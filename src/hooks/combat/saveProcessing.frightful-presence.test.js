@@ -1,30 +1,29 @@
-// @maintained-by-ai 2026-12-10
-// MA-0048 frightful-presence-specific seam ONLY: the Adult Blue Dracolich
-// "Frightful Presence" disk row (monsters.json, DC 18 WIS, dc_success none,
-// legacy repeat_save with NO `effect` key) byte-builds the save context
-// through extractConditionsFromSaveEffect and the FAILED-save player-prompt
-// lane routes armRepeatSaveClause down the FP-specific trackFrightfulPresence
-// leg — frightful_presence te + ONE merged owner-law finite clock
-// (2026-11-29 duration-law reversion: authored 1 minute at 1 round = 6
-// seconds ⇒ rounds: 10 + the until: 'combat' sweep marker; `rounds: Infinity`
-// RETIRED, the laundering-hardcoded constant stays gone)
-// that strips te + Frightened then grants the 24h immunity via the
-// frightful_presence_immunity_grant clause, zero damage.
-// Lane 6 facet 3 (2026-11-29): armRepeatSaveClause forwards the authored
+// @maintained-by-ai 2026-12-25
+// MA-0048 frightful-presence-specific seam ONLY (saveProcessing failed-save
+// lane): the Adult Blue Dracolich "Frightful Presence" disk row (monsters.json
+// — DC 18 WIS, dc_success none, legacy repeat_save with NO `effect` key,
+// keyed condition:'frightened', duration_minutes:1) byte-builds the save
+// context through extractConditionsFromSaveEffect; the FAILED-save lane routes
+// armRepeatSaveClause down the FP-specific trackFrightfulPresence leg —
+// frightful_presence te + ONE merged owner-law finite clock (authored 1 minute
+// ⇒ rounds:10 + until:'combat' sweep marker; `rounds: Infinity` RETIRED, the
+// laundering-hardcoded constant stays gone) that strips te + Frightened then
+// grants the 24h immunity via the frightful_presence_immunity_grant clause.
+// Zero damage.
+// Lane 6 facet 3: armRepeatSaveClause forwards the authored
 // repeat_save.duration_minutes as the service's autoSuccessMinutes — the
-// minutes:2 leg proves the thread actually forwards (not a hardcoded 1);
-// the Charisma-shape leg pins the row's save_type winning the repeat fork
-// and a minutes-less row riding the service default without fabrication.
-// W1(a) ROUTING RULING (2026-12-18, .opencode/plans/test-maintain-gated.md
-// SESSION 25 Wave 1): the FP leg keys on repeat_save.condition==='frightened'
-// — NOT on the absence of `effect` — so the arcanaloth Banishing Claw legacy
-// shape (repeat_save={save_type:'Charisma'}, no condition) arms NOTHING here
-// (its turn-END repeat is owned by soulTomeTrapService). The old
-// "arcanaloth-shape rides the FP service default" pin is flipped to the
-// fixed-routing census (shape leg + disk-honest end-to-end leg below).
-// (2026-12-10 trim: the disk-verbatim duration_minutes:1 leg was redundant —
-// the end-to-end test below resolves the disk row verbatim and pins the same
-// envelope/clock; its fingerprint folded into that test.)
+// minutes:2 leg proves the thread actually forwards (not a hardcoded 1); the
+// Charisma-shape leg pins the row's save_type winning the repeat fork and a
+// minutes-less row riding the service default without fabrication.
+// W1(a) ROUTING RULING (2026-12-18): the FP leg keys on
+// repeat_save.condition==='frightened' — NOT on the absence of `effect` — so
+// the arcanaloth Banishing Claw legacy shape (repeat_save={save_type:
+// 'Charisma'}, no condition) arms NOTHING here (its turn-END repeat is owned
+// by soulTomeTrapService); the disk-honest census leg pins that.
+// (2026-12-25 trim: the two W1(a) legs — a synthesized arcanaloth repeat_save
+// on an FP context and the full disk context — shared one execution path;
+// consolidated into the disk-honest census, which gains a failed-save
+// condition-grant non-vacuity anchor.)
 // Generic legs are owned elsewhere: fail/success condition grants —
 // saveProcessing.failed-save-conditions.test.js; FP success face + refusal
 // gate on disk rows (NPC inline lane) —
@@ -103,7 +102,7 @@ const BANISHING_CLAW_ROW = ARCANALOTH.actions.find(a => a.name === 'Banishing Cl
 // Context byte-built from the DATA row itself — the modal forwards exactly
 // these fields (buildAbilitySaveRollContext: save_dc/dc_success/
 // success_immunity/repeat_save verbatim, saveConditions via the extractor),
-// so the kept test locks row → FP-arm end to end.
+// so the tests lock row → FP-arm end to end.
 const fpContext = () => ({
     saveDc: FP_ROW.save_dc,
     saveType: FP_ROW.save_type,
@@ -123,7 +122,7 @@ beforeEach(() => {
 });
 
 describe('MA-0048 Frightful Presence adjudication', () => {
-    it('failed save vs disk-row context (DC 18 WIS, fail-only fear, legacy repeat_save): grants Frightened, FP te + merged finite owner-law clock (rounds: 10 + until:combat marker) with 24h-immunity-grant leg armed, zero damage, no success-face immunity', async () => {
+    it('failed save vs disk-row context (DC 18 WIS, legacy repeat_save with no `effect` key): grants Frightened + FP te + merged finite clock (rounds:10 + until:combat) with the 24h immunity-grant leg armed — zero damage, no success-face immunity', async () => {
         const promise = processSaveRoll({
             rollType: 'save',
             target: { name: TARGET, type: 'player' },
@@ -138,9 +137,9 @@ describe('MA-0048 Frightful Presence adjudication', () => {
 
         // Row → context extraction lock (DC 18, fail-only fear, W1(a) FP
         // fork: repeat_save names NO te `effect` AND keys condition:
-        // 'frightened' → trackFrightfulPresence; duration_minutes:1 disk
-        // fingerprint folded in from the retired disk-verbatim leg — the
-        // envelope below pins its forwarded value).
+        // 'frightened' → trackFrightfulPresence; the duration_minutes:1 disk
+        // fingerprint rides here — the te envelope below pins its forwarded
+        // value end to end).
         expect(fpContext()).toMatchObject({
             saveDc: 18,
             dcSuccess: 'none',
@@ -186,19 +185,16 @@ describe('MA-0048 Frightful Presence adjudication', () => {
     });
 });
 
-// LANE 6 FACET 3 (2026-11-29): armRepeatSaveClause no longer DROPS the
-// authored repeat_save.duration_minutes byte — it forwards it as the FP
-// service's autoSuccessMinutes parameter (fix#29 signature), retiring the
-// service-side FP_FRIGHTENED_MINUTES stopgap assumption for authored rows.
-// The minutes:2 leg proves the thread actually forwards (all seven disk FP
-// rows author duration_minutes:1, value-identical to the default — pinned
-// end-to-end by the MA-0048 test above); the Charisma-shape leg pins that a
-// condition-carrying row authoring NO minutes still rides the service default
-// (undefined hits the parameter default — nothing is fabricated here) AND that
-// the row's save_type wins the `repeatSave.save_type || saveType` repeat fork.
-// W1(a) (2026-12-18): the arcanaloth Banishing Claw shape (no effect, no
-// condition) is the NO-CONSUMER census — the FP leg stays barred; the old pin
-// that routed it through trackFrightfulPresence is flipped below.
+// LANE 6 FACET 3 (2026-11-29): armRepeatSaveClause forwards the authored
+// repeat_save.duration_minutes as the FP service's autoSuccessMinutes
+// parameter — the minutes:2 leg proves the thread actually forwards (all
+// seven disk FP rows author duration_minutes:1, value-identical to the
+// default — pinned end-to-end by the MA-0048 test above); the Charisma-shape
+// leg pins that the row's save_type wins the `repeatSave.save_type || saveType`
+// repeat fork and a condition-carrying row authoring NO minutes still rides
+// the service default (undefined hits the parameter default — nothing is
+// fabricated here). W1(a) (2026-12-18): the arcanaloth Banishing Claw shape
+// (no effect, no condition) is the NO-CONSUMER census — the FP leg stays barred.
 describe('lane 6 facet 3: repeat_save bytes forwarded through armRepeatSaveClause', () => {
     async function resolveWithRepeatSave(repeatSave) {
         const promise = processSaveRoll({
@@ -240,16 +236,9 @@ describe('lane 6 facet 3: repeat_save bytes forwarded through armRepeatSaveClaus
         expect(addExpiration.mock.calls[0][0]).toEqual(expect.objectContaining({ rounds: 10, until: 'combat' }));
     });
 
-    it('W1(a) no-consumer leg (arcanaloth Banishing Claw disk shape repeat_save={save_type:"Charisma"} — no effect, no condition): the FP leg stays BARRED — zero te writes, zero clocks, zero tracked logs (the misroute the ruling closed: it used to arm frightful_presence + strip a Frightened condition never held + grant immunity + log a false FP row)', async () => {
-        expect(BANISHING_CLAW_ROW.repeat_save).toEqual({ save_type: 'Charisma' }); // honest legacy non-FP disk fingerprint
-        await resolveWithRepeatSave(BANISHING_CLAW_ROW.repeat_save);
-
-        expect(runtimeStore['campaign.targetEffects']).toBeUndefined();
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(conditionLogs.some(e => e.automationType === 'frightful_presence_tracked')).toBe(false);
-    });
-
-    it('W1(a) disk-honest leg: the real arcanaloth Banishing Claw row (context byte-built from the row exactly like buildAbilitySaveRollContext) routes NO FP state — its turn-END repeat is owned by soulTomeTrapService, not this fork', async () => {
+    it('W1(a) no-consumer census: the real arcanaloth Banishing Claw row (context byte-built from the row exactly like buildAbilitySaveRollContext; repeat_save={save_type:"Charisma"} — no effect, no condition) routes NO FP state — its turn-END repeat is owned by soulTomeTrapService, not this fork', async () => {
+        // honest legacy non-FP disk fingerprint — the exact shape the ruling closed
+        expect(BANISHING_CLAW_ROW.repeat_save).toEqual({ save_type: 'Charisma' });
         const promise = processSaveRoll({
             rollType: 'save',
             target: { name: TARGET, type: 'player' },
@@ -272,6 +261,13 @@ describe('lane 6 facet 3: repeat_save bytes forwarded through armRepeatSaveClaus
         pendingSaveResolve({ success: false, roll: 4, total: 4, saveBonus: 0, rawRolls: [], mode: 'normal' });
         await promise;
 
+        // non-vacuity anchor: the save FAILED and the pipeline ran to the end —
+        // the row's Incapacitated clause landed through the generic condition lane
+        expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['incapacitated']);
+        // ...yet the FP leg stayed BARRED: zero te writes, zero clocks, zero
+        // tracked logs (the misroute the ruling closed: it used to arm
+        // frightful_presence + strip a Frightened condition never held + grant
+        // immunity + log a false FP row)
         expect(runtimeStore['campaign.targetEffects']).toBeUndefined();
         expect(addExpiration).not.toHaveBeenCalled();
         expect(conditionLogs.some(e => e.automationType === 'frightful_presence_tracked')).toBe(false);

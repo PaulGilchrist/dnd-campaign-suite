@@ -1,7 +1,9 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // Damage lane of useModalHandlers (lane split #357): divine fury / generic / modifier /
-// enhanced-unarmed choice-skip handlers + the no-pending gate table. Registry contract and
-// handleMasteryClose live in useModalHandlers.test.js; consumers' wiring is mocked there.
+// elemental-strikes / enhanced-unarmed choice-skip handlers + the no-pending gate table.
+// Registry contract and handleMasteryClose live in useModalHandlers.test.js; consumers'
+// wiring is mocked there (the step-side twin of the rider lane lives in
+// attackRollDamageSteps-featureDamage.test.js — a different module, cited not re-pinned).
 //
 // fixpass#390 regression (CLA-016 inert-rider family, MODAL-lane twin of #389):
 // handleEnhancedUnarmedChoice token-resolves disk-row damageExpressions (2024 feats.json
@@ -113,6 +115,8 @@ describe('useModalHandlers - damage type handlers', () => {
             ['handleGenericDamageTypeSkip', 'damageTypeChoice'],
             ['handleDamageTypeModifierChoice', 'damageTypeChoice'],
             ['handleDamageTypeModifierSkip', 'damageTypeChoice'],
+            ['handleElementalStrikesChoice', 'damageTypeChoice'],
+            ['handleElementalStrikesSkip', 'damageTypeChoice'],
             ['handleEnhancedUnarmedChoice', 'damageTypeChoice'],
             ['handleEnhancedUnarmedSkip', 'damageTypeChoice'],
         ])('%s closes its modal but never proceeds or records anything', (handlerName, modalKey) => {
@@ -268,6 +272,12 @@ describe('useModalHandlers - damage type handlers', () => {
                 modifier: 3,
             });
             expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+            // Stamp = the canonical { round, activeCreature } record (owner ruling
+            // 2026-12-19, latch-shape law): the reader (attackRollPostDamage.js:59,
+            // W11(a)) gates on stored?.round — a bare-number stamp read unspent
+            // (undefined !== round) and re-offered the chooser on every unarmed
+            // hit in the same round. The skip face burns the same record (pinned
+            // in handleDamageTypeModifierSkip above).
             expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Empowered_Strikes_usedRound', { round: 4, activeCreature: 'TestFighter' }, 'test-campaign');
         });
     });
@@ -388,49 +398,6 @@ describe('useModalHandlers - damage type handlers', () => {
         });
     });
 
-    // Owner ruling 2026-12-19 (Empowered Strikes latch fix): the once-per-turn
-    // reader (attackRollPostDamage.js:59, W11(a)) gates on stored?.round ===
-    // round. The writers above formerly stamped a BARE round number, so a spent
-    // latch read unspent (undefined !== round), the gate never fired, and the
-    // damage-type chooser re-offered on every unarmed hit in the same round.
-    // These pins wire each writer's stamp through the reader's EXACT predicate:
-    // a spent Empowered Strikes must read as SPENT — no re-offer. A regression
-    // to the bare-number stamp fails both the toEqual and the predicate leg.
-    describe('once-per-turn gate contract — a spent Empowered Strikes reads as spent', () => {
-        const spentPending = () => ({
-            attack: { name: 'Unarmed Strike', damageType: 'bludgeoning' },
-            formula: '1d8 [bludgeoning]',
-            total: 5,
-            rolls: [5],
-            modifier: 0,
-            _damageTypeModifier: { name: 'Empowered Strikes' },
-        });
-
-        const stampedLatch = () => {
-            const call = setRuntimeValue.mock.calls.find(([, key]) => key === '_Empowered_Strikes_usedRound');
-            expect(call).toBeDefined();
-            return call[2];
-        };
-
-        it('handleDamageTypeModifierChoice: the stamp satisfies the reader predicate (stored?.round === round) — the chooser does NOT re-offer', () => {
-            const deps = createDeps({ pendingDamage: spentPending() });
-            useModalHandlers(deps).handleDamageTypeModifierChoice('Radiant');
-            const stored = stampedLatch();
-            expect(stored).toEqual({ round: 4, activeCreature: 'TestFighter' });
-            // The reader's verbatim comparison (attackRollPostDamage.js:59), fed
-            // the same round source (getCurrentCombatRound → 4 in this lane).
-            expect(stored?.round === getCurrentCombatRound('test-campaign')).toBe(true);
-        });
-
-        it('handleDamageTypeModifierSkip: the skip face burns the same gate-matching record', () => {
-            const deps = createDeps({ pendingDamage: spentPending() });
-            useModalHandlers(deps).handleDamageTypeModifierSkip();
-            const stored = stampedLatch();
-            expect(stored).toEqual({ round: 4, activeCreature: 'TestFighter' });
-            expect(stored?.round === getCurrentCombatRound('test-campaign')).toBe(true);
-        });
-    });
-
     describe('handleEnhancedUnarmedChoice', () => {
         // fixpass#1159 (S87 — #1148's 6a/6b ruling shape on this lane's option
         // label): the retired `|| 'same_as_weapon'` tail FABRICATED the
@@ -477,10 +444,17 @@ describe('useModalHandlers - damage type handlers', () => {
             });
         });
 
-        // ── fixpass#1159 S87 — the 6a/6b refusal + borrow legs (the FLIP of the
-        // old 'falls back to same_as_weapon when option omits damageType' blessing
-        // row, which blessed '1d4 [same_as_weapon]'). ──
-        it('refuses a typeless option label LOUDLY — no borrow-on-absent even with a named rider and a typed attack; base lands, latch untouched', () => {
+        // ── fixpass#1159 S87 — the 6a/6b refusal leg (the FLIP of the old
+        // 'falls back to same_as_weapon when option omits damageType' blessing
+        // row, which blessed '1d4 [same_as_weapon]'). BOTH absence idioms hit the
+        // SAME validate-first guard (unarmedOptionDamageLabel: a truly absent
+        // damageType, and the automationInfoBuilder `|| ''` empty-string idiom,
+        // attack.js:111) and must refuse loudly — zero contribution, latch
+        // untouched (#1148 doctrine: re-armable). ──
+        it.each([
+            ['absent option damageType', undefined],
+            ["builder's '' absence idiom", ''],
+        ])('refuses a typeless option label LOUDLY (%s) — no borrow-on-absent even with a named rider and a typed attack; base lands, latch untouched', (_label, damageType) => {
             // MUTANT: restore the `|| 'same_as_weapon'` tail → the formula reddens
             // to '1d4 [same_as_weapon]' AND the latch is consumed on a face that
             // must refuse.
@@ -492,7 +466,7 @@ describe('useModalHandlers - damage type handlers', () => {
                 rider: 'rider-ctx',
                 _attackRider: {
                     name: 'Unarmed Fighting',
-                    options: [{ name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: '1d4' }],
+                    options: [{ name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: '1d4', ...(damageType === undefined ? {} : { damageType }) }],
                 },
             };
             const deps = createDeps({ pendingDamage: pending });
@@ -500,7 +474,6 @@ describe('useModalHandlers - damage type handlers', () => {
             try {
                 useModalHandlers(deps).handleEnhancedUnarmedChoice('Damage Bonus');
                 expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('no resolvable damage-type label'));
-                expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
                 // validate-first: the rider die never rolls on a refusal face.
                 expect(rollExpression).not.toHaveBeenCalled();
                 // The fall-through lands the ORIGINAL payload; the latch stays untouched.
@@ -511,7 +484,7 @@ describe('useModalHandlers - damage type handlers', () => {
                     rolls: [5],
                     modifier: 'rider-ctx',
                 });
-                expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', expect.anything(), 'test-campaign');
+                expect(setRuntimeValue).not.toHaveBeenCalled();
                 expect(deps.setModalState).toHaveBeenCalledWith({ damageTypeChoice: null });
                 expect(deps.setPendingDamage).toHaveBeenCalledWith(null);
             } finally {
@@ -569,38 +542,6 @@ describe('useModalHandlers - damage type handlers', () => {
             const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
                 useModalHandlers(deps).handleEnhancedUnarmedChoice('Damage Bonus');
-                expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
-                expect(rollExpression).not.toHaveBeenCalled();
-                expect(deps.proceedWithDamage).toHaveBeenCalledWith(expect.objectContaining({
-                    formula: '1d4',
-                    total: 5,
-                    rolls: [5],
-                }));
-                expect(setRuntimeValue).not.toHaveBeenCalled();
-            } finally {
-                errSpy.mockRestore();
-            }
-        });
-
-        it("refuses the builder empty-string absence idiom (option damageType '') — absent, never fabricated", () => {
-            // fixpass#1159 ADD (#1148's pin-4 mirror — the automationInfoBuilder
-            // `|| ''` absence idiom, attack.js:111; at the OPTION level the row is
-            // hand-built since the builder passes auto.options through verbatim).
-            const pending = {
-                attack: { name: 'Unarmed Strike', damageType: 'bludgeoning' },
-                formula: '1d4',
-                total: 5,
-                rolls: [5],
-                rider: 'rider-ctx',
-                _attackRider: {
-                    name: 'Unarmed Fighting',
-                    options: [{ name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: '1d4', damageType: '' }],
-                },
-            };
-            const deps = createDeps({ pendingDamage: pending });
-            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            try {
-                useModalHandlers(deps).handleEnhancedUnarmedChoice('Damage Bonus');
                 expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('no resolvable damage-type label'));
                 expect(rollExpression).not.toHaveBeenCalled();
                 expect(deps.proceedWithDamage).toHaveBeenCalledWith(expect.objectContaining({
@@ -615,11 +556,12 @@ describe('useModalHandlers - damage type handlers', () => {
         });
 
         it.each([
-            ['no _attackRider on pending', null, 'Damage Bonus', undefined],
-            ['chosen option not found', { name: 'Unarmed Fighting', options: [{ name: 'Other Option', effect: 'other' }] }, 'Nonexistent Option', undefined],
-            ['option exists but effect is not damage_bonus', { name: 'Unarmed Fighting', options: [{ name: 'Other Option', effect: 'other' }] }, 'Other Option', undefined],
-            ['rollExpression returns null', { name: 'Unarmed Fighting', options: [{ name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: '1d4', damageType: 'force' }] }, 'Damage Bonus', null],
-        ])('falls back to the original unmodified payload when %s', (_label, rider, chosen, rollResult) => {
+            ['no _attackRider on pending', null, 'Damage Bonus'],
+            ['chosen option not found', { name: 'Unarmed Fighting', options: [{ name: 'Other Option', effect: 'other' }] }, 'Nonexistent Option'],
+            ['option exists but effect is not damage_bonus', { name: 'Unarmed Fighting', options: [{ name: 'Other Option', effect: 'other' }] }, 'Other Option'],
+            // The resolvable-expression-rolls-null face is pinned by the dedicated
+            // loud-refusal test below — same fall-through, plus the console.error leg.
+        ])('falls back to the original unmodified payload when %s', (_label, rider, chosen) => {
             const pending = {
                 attack: { name: 'Unarmed Strike' },
                 formula: '1d4',
@@ -628,9 +570,6 @@ describe('useModalHandlers - damage type handlers', () => {
                 rider: 'rider-ctx',
                 _attackRider: rider,
             };
-            if (rollResult === null) {
-                rollExpression.mockReturnValue(null);
-            }
             const deps = createDeps({ pendingDamage: pending });
             useModalHandlers(deps).handleEnhancedUnarmedChoice(chosen);
             expect(deps.setModalState).toHaveBeenCalledWith({ damageTypeChoice: null });

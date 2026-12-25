@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // Lane: cleaveMastery step ASSEMBLED via buildAttackRollDamageSteps() (attackRollPostDamage.js:586).
 // Cleave Mastery (2024 feat): on a hit you may make ONE extra weapon attack against a
 // SECOND creature — weapon dice only, ability modifier stripped from damage.
@@ -21,18 +21,24 @@
 // now unconditional not.toHaveBeenCalled on setRuntimeValue (the store's only writable
 // key IS the latch, so any write at all on a guard arm is a violation).
 // Deterministic dice per #1026 (NdM -> each die floor(M/2)+1); RNG pinned for the d20.
-// Test map (6, all distinct source branches): t1 condition truth-table x4; t2 offer-guard
+// Test map (8, all distinct source branches): t1 condition truth-table x4; t2 offer-guard
 // arm table x4 + zero-writes/zero-log/zero-modal pins; t3 gridless offer — exact pipeline
 // modal bytes + exact UI-setter bytes (featureDescription incl.) + _cleaveAttackInfo strip;
-// t4 map-lane adjacency gate (Goblin in, Kobold out) + honest-null damage type
-// on a typeless record (fixpass#1159 S87 — the fabricated same_as_weapon tail
-// is retired); t5 resolve
-// hit — exact rollDamage payload + exact full addEntry call list; t6 resolve guard arms
-// (no rollDamage / empty name) consume nothing.
-// Old->new (this pass): loose stubRuntime -> strict keyed store; t3 redundant objectContaining
-// re-statement of title/targets -> verbatim full setter payload; t5 find+objectContaining
-// on ability_use -> exact full addEntry call list (attack-roll log now pinned too); guard
-// pins simplified from latch-key filters to unconditional not.toHaveBeenCalled.
+// t4 map-lane adjacency gate (Goblin in, Kobold out) + honest-null damage type on a
+// typeless record (fixpass#1159 S87 — the fabricated same_as_weapon tail is retired);
+// t5 resolve hit — exact rollDamage payload + exact full addEntry call list; t6 resolve
+// guard arms (no rollDamage / empty name) consume nothing; t7 no-formula refusal — loud
+// error, ONE honest row, no fabricated '0' roll, latch NOT burned (fixpass#628);
+// t8 resolve miss — zero-damage contract (total 0, rolls [], isAutoMiss context, stripped
+// formula) + the "— Miss" ability_use row.
+// Old->new (2026-12-24 pass): header test map was stale (said 6, file held 7 — t7 was
+// undocumented) — corrected, and t8 ADDED: the miss resolve branch (resolveCleaveMiss)
+// had no byte-level pin anywhere (the latch sibling's miss leg pins latch-burn + an
+// objectContaining attack-roll row only). t2 leg-1 label clarified.
+// Old->new (prior pass): loose stubRuntime -> strict keyed store; t3 redundant
+// objectContaining re-statement of title/targets -> verbatim full setter payload; t5
+// find+objectContaining on ability_use -> exact full addEntry call list; guard pins
+// simplified to unconditional not.toHaveBeenCalled.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -256,7 +262,7 @@ describe('cleaveMastery step (assembled)', () => {
   it('t2 offer guards: refuses to offer cleave on every guard miss — data {} and zero writes/stamps/logs/modal', async () => {
     const step = cleaveStep(steps);
     const legs = [
-      ['lastAttack missed', () => {
+      ['recorded attack missed (hit: false)', () => {
         seed('campaign', 'lastAttack', { hit: false, targetName: 'Orc', attackName: 'Greataxe' });
         collectWeaponMastery.mockReturnValue({ baseMastery: 'Cleave' });
       }],
@@ -466,5 +472,40 @@ describe('cleaveMastery step (assembled)', () => {
     });
     expect(ctx.setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
     errSpy.mockRestore();
+  });
+
+  it('t8 resolve miss: attack roll below AC — zero damage (total 0, no rolls, isAutoMiss context), the stripped formula is still the rolled formula, and the "— Miss" log row', async () => {
+    seed('campaign', 'lastAttack', HIT_ON_ORC);
+    collectWeaponMastery.mockReturnValue({ baseMastery: 'Cleave', extraMasteries: [] });
+    loadCombatSummary.mockResolvedValue(boardWithGoblin());
+    getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin', ac: 40 }], round: 1 });
+    // Pin RNG: d20 = floor(0.5*20)+1 = 11; bonus = STR 3 + prof 3 = 6; 17 < AC 40 -> miss.
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+
+    const rollDamage = vi.fn();
+    const ctx = makeCtx({ setSecondaryTargetModal: vi.fn(), attack: { name: 'Greataxe' }, rollDamage });
+    await cleaveStep(steps).handler(ctx);
+    await ctx.setSecondaryTargetModal.mock.calls[0][0].onTargetSelected('Goblin');
+
+    expect(rollDamage).toHaveBeenCalledTimes(1);
+    expect(rollDamage).toHaveBeenCalledWith({
+      name: 'Greataxe (Cleave)',
+      formula: '1d12',
+      total: 0,
+      rolls: [],
+      modifier: 0,
+      context: { targetName: 'Goblin', damageType: 'slashing', attackerName: 'TestChar', isAutoMiss: true },
+    });
+    // Row 0 (the attack-roll row, hit:false) is pinned by the latch sibling; the
+    // miss-specific bytes here are the zero-damage contract above + row 1:
+    expect(addEntry).toHaveBeenCalledTimes(2);
+    expect(addEntry.mock.calls[1]).toEqual(['test-campaign', {
+      type: 'ability_use',
+      characterName: 'TestChar',
+      abilityName: 'Cleave',
+      description: 'TestChar used Cleave on Greataxe against Goblin — Miss',
+      targetName: 'Goblin',
+    }]);
+    expect(ctx.setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
   });
 });

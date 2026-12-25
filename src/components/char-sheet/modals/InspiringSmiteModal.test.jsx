@@ -1,43 +1,41 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
- * InspiringSmiteModal — single-file lane (jsx:1-190, the whole modal). No siblings: this is the
+ * InspiringSmiteModal — single-file lane (the whole modal, jsx:1-219). No siblings: this is the
  * ONLY lane for this component. CharActionModals.async-confirm-handlers.test.jsx and
- * useCharActionsModalHandlers*.test.js MOCK it (they own the OPENING + the onConfirm(distribution)
- * CONSUMPTION seam); inspiringSmiteHandler.test.js / inspiringSmiteService.test.js own everything
- * DOWNSTREAM of the payload (temp-HP writes, latch, applyDamage math). Owned here is ONLY the
- * free-split ledger: selection, remaining-pool clamps, submit gate, and the exact distribution
- * payload this modal emits — plus the committed-latch face (fixpass#519 A5 distribution-modal
- * family, final describe): same-tick double-press dispatches once and the held latch is
- * terminal (the host await cannot reject — no catch-release leg).
+ * CharActionModals.target-selection-handlers.test.jsx MOCK it (they own the OPENING + the
+ * onConfirm(distribution) CONSUMPTION seam); inspiringSmiteHandler.test.js /
+ * inspiringSmiteRowActivation.test.js own everything DOWNSTREAM of the payload (temp-HP writes,
+ * latch, applyDamage math). Owned here is ONLY the free-split ledger: selection, remaining-pool
+ * clamps, submit gate, and the exact distribution payload this modal emits — plus the
+ * committed-latch face (fixpass#519 A5 distribution-modal family): same-tick double-press
+ * dispatches once and the held latch is terminal (the host await cannot reject — no
+ * catch-release leg).
  *
- * CLUSTER AUDIT (run2#1979 handoff prediction — "expect clusters 2-3 if it imports
- * applyDamage/combatData"): NOT APPLICABLE. The component imports NOTHING rules-adjacent —
- * jsx:1-3 is react + CSS + useOverlayEntranceFocus (its own hook lane; not pinned here).
- * - setCombatSummaryCache phantom: N/A — no combatData import anywhere in the component or file.
- * - applyDamage mirror overrides: N/A — zero vi.mock in this file; the modal is a pure
- *   presentational ledger, all math is its own local clamp arithmetic pinned via observables.
- * - targetEffects register: N/A — the modal never touches it; rows are written by the handler lane.
+ * Zero vi.mock: the modal is a pure presentational ledger, all math is its own local clamp
+ * arithmetic pinned via observables. It imports nothing rules-adjacent (react + CSS +
+ * useOverlayEntranceFocus — its own hook lane, not pinned here), so the cluster-audit hazards
+ * (setCombatSummaryCache phantom, applyDamage mirror overrides, targetEffects register) are N/A.
  *
- * TRIMMED (2026-11-27 audit; 17 → 15, same-branch deletions with rationale):
- * - 'auto-caps a single target typing past the pool and submits the full pool' — DELETE: the
- *   99→18 clamp is the identical Math.min(max, Number(v)) arm already pinned by the 999→18 typed
- *   clamp, and the { Ally1: 18 } submit is the identical payload already pinned (exact-copy) by
- *   the full-pool-blocks-second test. Zero discriminating power left.
- * - 'resets allocation to zero when a target is reselected' + 'returns a deselected target's
- *   share to the pool' → CONSOLIDATED: both exercise the ONE toggleTarget delete/reset branch
- *   (jsx:28-37); merged into one render that witnesses both observables (freed ledger + fresh
- *   reselection starting at 0).
- * - tempHp=0 typed-'5'→0 arm — DELETE: same Math.min(max=0) branch as the 999→18 clamp; the kept
- *   zero-pool test retains only what is unique at that edge: the pool-bar copy and both
- *   remaining>0 hide-guards rendering absent.
- * - 'steps allocation with the +/- buttons' mid-progress 'Allocated: 1 / 2' line — DELETE: bar
- *   arithmetic is byte-pinned by the ledger-tracking test; step bounds remain.
+ * TRIMMED (2026-12-24 audit; 16 → 15 verified via git, same-branch deletions with rationale):
+ * - 'Skip closes the modal; clicking the overlay or modal body does not' → TRIMMED to the
+ *   Skip → onSkip contract: the component has NO overlay/body close handler, so the not-called
+ *   assertions could never fail, and the .sp-overlay/.sp-modal class selectors were structural
+ *   implementation details, not behavior.
+ * - 'steps allocation with the +/- buttons, clamping at both bounds' + 'steps the + button only
+ *   up to the remaining pool' → CONSOLIDATED: both exercise the ONE adjustAllocation clamp
+ *   (jsx:73-79); the kept multi-target test witnesses plus-into-remaining, plus held at the
+ *   remaining bound, minus-into-zero, and minus held at the floor.
  *
- * STRENGTHENED: checkbox selection is now by accessible name (implicit label wraps the name;
- * positional getAllByRole index kept only where order IS the contract — allocation inputs mirror
- * creatureTargets order); confirm payload pinned toHaveBeenCalledTimes(1) + full-args exact shape
- * (single arg, no second); the over-allocation defect-face log is now byte-exact full-line +
- * exact distribution object + times(1), plus a post-refusal ledger witness.
+ * Earlier trims (2026-11-27 audit; its header claimed 17 → 15 but HEAD actually held 16): deleted the 99→18 auto-cap (identical Math.min arm
+ * as the typed clamp), consolidated the reselect-reset pair into the toggleTarget witness,
+ * deleted the tempHp=0 typed-'5'→0 arm (same Math.min(max=0) branch) and the mid-progress
+ * 'Allocated: 1 / 2' bar line (byte-pinned by the ledger-tracking test).
+ *
+ * Query law: checkbox selection is by accessible name (implicit label wraps the name);
+ * positional spinbutton index is kept ONLY where order IS the contract (allocation inputs mirror
+ * creatureTargets order); confirm payloads pinned toHaveBeenCalledTimes(1) + full-args exact
+ * shape (single arg, no second); the over-allocation refusal log is a byte-exact full-line pin +
+ * exact distribution object + times(1).
  */
 import { render, screen, fireEvent, act } from '@testing-library/react/pure';
 import InspiringSmiteModal from './InspiringSmiteModal';
@@ -117,11 +115,8 @@ describe('InspiringSmiteModal mount and selection', () => {
         expect(screen.getByRole('button', { name: /Inspire \(0\)/ })).toBeDisabled();
     });
 
-    it('Skip closes the modal; clicking the overlay or modal body does not', () => {
-        const { container } = render(<InspiringSmiteModal {...makeProps()} />);
-        fireEvent.click(container.querySelector('.sp-overlay'));
-        fireEvent.click(container.querySelector('.sp-modal'));
-        expect(mockOnSkip).not.toHaveBeenCalled();
+    it('Skip dispatches onSkip exactly once', () => {
+        render(<InspiringSmiteModal {...makeProps()} />);
         fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
         expect(mockOnSkip).toHaveBeenCalledTimes(1);
     });
@@ -158,19 +153,21 @@ describe('InspiringSmiteModal allocation ledger', () => {
         expect(Number(input.value)).toBe(0);
     });
 
-    it('steps allocation with the +/- buttons, clamping at both bounds', () => {
-        const { container } = render(<InspiringSmiteModal {...makeProps({ tempHp: 2 })} />);
+    it('steps allocation with the +/- buttons, clamping at both bounds and the remaining pool', () => {
+        const { container } = render(<InspiringSmiteModal {...makeProps()} />);
         selectTarget('Ally1');
-        const input = inputFor(0);
-        const [minus, plus] = container.querySelectorAll('.inspiring-smite-allocation')[0]
+        selectTarget('Ally2');
+        fireEvent.change(inputFor(0), { target: { value: '17' } });
+        const [ally2Minus, ally2Plus] = container.querySelectorAll('.inspiring-smite-allocation')[1]
             .querySelectorAll('.inspiring-smite-adjust-btn');
-        fireEvent.click(minus);
-        expect(Number(input.value)).toBe(0);
-        fireEvent.click(plus);
-        expect(Number(input.value)).toBe(1);
-        fireEvent.click(plus);
-        fireEvent.click(plus); // past the pool — stays clamped
-        expect(Number(input.value)).toBe(2);
+        fireEvent.click(ally2Plus);
+        expect(Number(inputFor(1).value)).toBe(1); // steps into the remaining pool
+        fireEvent.click(ally2Plus); // no remaining pool left to step into
+        expect(Number(inputFor(1).value)).toBe(1);
+        fireEvent.click(ally2Minus);
+        expect(Number(inputFor(1).value)).toBe(0);
+        fireEvent.click(ally2Minus); // at the floor — stays clamped
+        expect(Number(inputFor(1).value)).toBe(0);
     });
 
     it('returns a deselected target\'s share to the pool and restarts it at zero on reselect', () => {
@@ -224,19 +221,6 @@ describe('InspiringSmiteModal allocation ledger', () => {
         expect(Number(inputFor(1).value)).toBe(14);
         fireEvent.click(screen.getByRole('button', { name: /Inspire \(2\)/ }));
         expect(mockOnConfirm).toHaveBeenCalledWith({ Ally1: 4, Ally2: 14 });
-    });
-
-    it('steps the + button only up to the remaining pool', () => {
-        const { container } = render(<InspiringSmiteModal {...makeProps()} />);
-        selectTarget('Ally1');
-        selectTarget('Ally2');
-        fireEvent.change(inputFor(0), { target: { value: '17' } });
-        const [, ally2Plus] = container.querySelectorAll('.inspiring-smite-allocation')[1]
-            .querySelectorAll('.inspiring-smite-adjust-btn');
-        fireEvent.click(ally2Plus);
-        expect(Number(inputFor(1).value)).toBe(1);
-        fireEvent.click(ally2Plus); // no remaining pool left to step into
-        expect(Number(inputFor(1).value)).toBe(1);
     });
 
     it('renders an empty pool with both remaining-guards hidden when tempHp is 0', () => {

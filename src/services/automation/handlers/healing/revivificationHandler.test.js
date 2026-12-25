@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 //
 // ── revivificationHandler.js — rage-spended revival reaction lane ────────
 // SUBJECT: handle() (dispatch key `revivification`, automation/index.js:358):
@@ -138,11 +138,14 @@ describe('revivificationHandler', () => {
 
   // ── Pre-payment refusals ───────────────────────────────────
 
+  // One face per gate branch: an ABSENT bucket falls through `storedRage !=
+  // null` into the no-pool `?? 0` fallback; an exhausted bucket trips
+  // `currentRage <= 0` directly. undefined rides the null branch under
+  // `!= null`, a negative rides the 0 branch under `<= 0` — same branches,
+  // so one face each, no more.
   it.each([
-    ['absent (null)', null],
-    ['unset (undefined)', undefined],
-    ['zero', 0],
-    ['negative (corrupt store)', -1],
+    ['absent (null, no tracked pool)', null],
+    ['exhausted (0)', 0],
   ])('refuses before combat is even consulted when rage is %s, paying nothing', async (_label, rage) => {
     seedRuntime({ rage });
 
@@ -161,10 +164,12 @@ describe('revivificationHandler', () => {
   // Validate-first idiom per vowOfEnmityHandler fix#354(b): invalid bucket
   // → loud console.error naming the defect, exhaustion-shaped refusal popup,
   // ZERO writes; the bucket is never repaired or silently coerced.
+  // Two faces pin the whole guard domain: a non-numeric value that coerces
+  // to NaN ('abc'; an object or a literal NaN land on the same NaN), and a
+  // real number that is NOT finite (Infinity — pins the isFinite check, not
+  // a typeof/isNaN check).
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('refuses loudly with zero writes when ragePoints is %s — NaN would sail past `<= 0` and be spent', async (_label, rage) => {
     seedRuntime({ rage });

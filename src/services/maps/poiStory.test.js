@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // poiStory read helpers (map-campaign-weave §1-3) — the binding-level test
 // (hasAnyBinding) and the story index every weave surface renders from
 // (buildPoiStory → usePoiWeave → POIPopover/QuestPinLayer/trail): resolution
@@ -139,29 +139,22 @@ describe('poiStory — rowWithBindings', () => {
         expect(next.questIds).not.toBe(FULL_DRAFT.questIds);
     });
 
-    it('DELETES every key the draft leaves empty — absence is the unbound shape', () => {
+    it('absence is the unbound shape — keys the draft leaves empty are DELETED even when the row carried them; a filled key overwrites', () => {
         const bound = {
             id: 'b1', name: 'Inn',
             settlementId: 'Old', questIds: ['q-9'], npcIds: ['Ghost'], factionTags: ['f-9'],
         };
         const next = rowWithBindings(bound, {
-            settlementId: '', questIds: [], npcIds: [], factionTags: [],
+            settlementId: 'Phandalin', questIds: [], npcIds: [], factionTags: [],
         });
-        expect('settlementId' in next).toBe(false);
+        // Set-on-presence: the filled draft key overwrites the row's old value.
+        expect(next.settlementId).toBe('Phandalin');
+        // DELETE-on-absence: every empty draft key vanishes from the stored row.
         expect('questIds' in next).toBe(false);
         expect('npcIds' in next).toBe(false);
         expect('factionTags' in next).toBe(false);
         // Non-binding fields ride through byte-identical.
         expect(next.id).toBe('b1');
         expect(next.name).toBe('Inn');
-    });
-
-    it('a partial draft leaves the untouched keys alone', () => {
-        const row = { id: 'b1', questIds: ['q-1'] };
-        const next = rowWithBindings(row, {
-            settlementId: 'Phandalin', questIds: [], npcIds: [], factionTags: [],
-        });
-        expect(next.settlementId).toBe('Phandalin');
-        expect('questIds' in next).toBe(false);
     });
 });

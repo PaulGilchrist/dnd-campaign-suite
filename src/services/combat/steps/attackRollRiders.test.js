@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Lane: step-BODY behavior of all three attack-roll chooser riders in attackRollRiders.js —
 // CLA-188 Cunning Strike chooser, FT-022/023 Charger chooser, and the Superiority
 // maneuver hit/miss chooser. Gates, suppression, prompt
@@ -247,23 +247,19 @@ describe('buildCunningStrikeStep (CLA-188)', () => {
   // activeCreature } record — the legacy bare-number face tolerance was
   // removed from resolveRoundStamp (cunningStrikeUtils.js), so the old
   // 'legacy number form' suppression row is retired with it (a non-record
-  // face resolves to null = absent, never to a usable round).
-  it('used stamp, object form in current round → suppressed, sneak dice pass through, zero store side effects', async () => {
-    runtimeValues({ lastAttack: { hit: true }, _CunningStrike_usedRound: { round: 1, activeCreature: HOLDER } });
+  // face resolves to null = absent, never to a usable round). A current-round
+  // used OR skip stamp suppresses the offer and the stamp is KEPT for the
+  // whole round (charger-aligned latch): zero writes, zero target lookup.
+  it.each([
+    ['used', '_CunningStrike_usedRound'],
+    ['skipped', '_cunningStrikeSkippedRound'],
+  ])('%s stamp, object form in current round → suppressed, sneak dice pass through, zero side effects', async (_label, key) => {
+    runtimeValues({ lastAttack: { hit: true }, [key]: { round: 1, activeCreature: HOLDER } });
     const ctx = makeCtx();
     const result = await csStep.handler(ctx);
     expect(result).toEqual({ data: { sneakDice: 7 } });
     expect(ctx.setAttackRiderModal).not.toHaveBeenCalled();
     expect(getCombatContext).not.toHaveBeenCalled();
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-  });
-
-  it('skipped stamp in current round → suppressed and stamp KEPT for the whole round (charger-aligned latch)', async () => {
-    runtimeValues({ lastAttack: { hit: true }, _cunningStrikeSkippedRound: { round: 1, activeCreature: HOLDER } });
-    const ctx = makeCtx();
-    const result = await csStep.handler(ctx);
-    expect(result).toEqual({ data: { sneakDice: 7 } });
-    expect(ctx.setAttackRiderModal).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
@@ -276,12 +272,13 @@ describe('buildCunningStrikeStep (CLA-188)', () => {
     expect(result.modal?.type).toBe('cunningStrike');
   });
 
-  it('used in an earlier round → re-armed (round 2 vs stamp round 1)', async () => {
+  it('used in an earlier round → re-armed (round 2 vs stamp round 1), zero writes', async () => {
     runtimeValues({ lastAttack: { hit: true }, _CunningStrike_usedRound: { round: 1, activeCreature: HOLDER } });
     getCurrentCombatRound.mockReturnValue(2);
     const ctx = makeCtx();
     const result = await csStep.handler(ctx);
     expect(result.modal?.type).toBe('cunningStrike');
+    expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
   // fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX WAVE BATCH D: the
@@ -292,11 +289,15 @@ describe('buildCunningStrikeStep (CLA-188)', () => {
   // re-offer, and the corrupt face is never repaired or overwritten. The unset
   // baseline is already CANON at 'qualifying hit' above (fresh → offer + sink
   // bytes; readLatchRound's null leg resolves 0, which never matches the round).
+  // Representative faces — the corrupt shapes collapse into three distinct
+  // coercion paths through readLatchRound: a non-record face has no .round
+  // (a string or a bare number take the same path; the bare number pins the
+  // retired legacy face — corrupt, NOT absent), a record's .round coerces to
+  // NaN ('abc' and NaN are the same result), and Infinity is typeof-number
+  // yet non-finite — the "finiteness, not typeof" case.
   it.each([
-    ['a non-record string', 'Cunning Strike'],
-    ['a raw number', 4],
+    ['a raw number (retired legacy face)', 4],
     ['a record with a non-numeric round', { round: 'abc' }],
-    ['a record with a NaN round', { round: NaN }],
     ['a record with an Infinity round', { round: Infinity }],
   ])('round-latch NaN gate: corrupt _CunningStrike_usedRound (%s) → the chooser does NOT re-offer, zero writes, one loud console.error', async (_label, face) => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -330,6 +331,25 @@ describe('buildCunningStrikeStep (CLA-188)', () => {
     const result = await csStep.handler(ctx);
     expect(result).toEqual({ data: { sneakDice: sneakAttackDice } });
     expect(ctx.setAttackRiderModal).not.toHaveBeenCalled();
+  });
+
+  // The step-local matcher accepts the whole canonical CS family (mirrors
+  // CUNNING_STRIKE_FEATURE_NAMES): 2024 class data ships 'Cunning Strike'
+  // (Rogue 5) and 'Improved Cunning Strike' (Rogue 11) as attack_rider
+  // passives. The Devious-Strikes-priority ordering with all three present
+  // is pinned hook-side (useAttackDamageResolution.maneuvers.test.js); the
+  // fallback arms are only drivable at this seam.
+  it.each([
+    ['Improved Cunning Strike'],
+    ['Cunning Strike'],
+  ])('family member %s (no Devious Strikes present) still offers the chooser', async (name) => {
+    const passive = { name, type: 'attack_rider' };
+    const ctx = makeCtx({
+      playerStats: { name: HOLDER, level: 14, automation: { actions: [], passives: [passive] } },
+    });
+    const result = await csStep.handler(ctx);
+    expect(result.modal?.type).toBe('cunningStrike');
+    expect(result.modal?.props.action).toBe(passive);
   });
 
   it.each([
@@ -386,30 +406,31 @@ describe('buildChargerStep (FT-022/023)', () => {
     expect(getCombatContext).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['used stamp, object form', '_Charge_Attack_usedRound', { round: 1, activeCreature: HOLDER }],
-    ['skipped stamp, object form', '_Charge_Attack_skippedRound', { round: 1, activeCreature: HOLDER }],
-  ])('%s in current round suppresses the chooser — holder-scoped latch reads', async (_label, key, stamp) => {
-    runtimeValues({ lastAttack: { hit: true, attackerName: HOLDER }, [key]: stamp });
+  // The used-vs-skipped distinction is oncePerTurn.js's own matrix
+  // (oncePerTurn.test.js) — at this seam only the composition is pinned: a
+  // current-round latch suppresses the chooser (inert passthrough), and the
+  // latch keys are derived from the passive name and read 2-arg from the
+  // holder's store (the former 3rd-arg pin recorded a dead argument
+  // oncePerTurn.js stopped forwarding — fixpass#493).
+  it('used + skipped stamps in current round suppress the chooser — holder-scoped, name-derived latch reads', async () => {
+    runtimeValues({
+      lastAttack: { hit: true, attackerName: HOLDER },
+      _Charge_Attack_usedRound: { round: 1, activeCreature: HOLDER },
+      _Charge_Attack_skippedRound: { round: 1, activeCreature: HOLDER },
+    });
     const ctx = chargerCtx();
     const result = await chargerStep.handler(ctx);
     expect(result).toEqual({ data: {} });
     expect(ctx.setAttackRiderModal).not.toHaveBeenCalled();
-    // 2-arg exact shape: getRuntimeValue(characterKey, propertyName) is the
-    // full signature (useRuntimeState.js) — the read is a holder-keyed store
-    // lookup with no campaign parameter. The former 3rd-arg pin recorded a
-    // dead argument oncePerTurn.js stopped forwarding (fixpass#493); the
-    // helper-internal owner pins (oncePerTurn.test.js) are 2-arg/shape-agnostic.
     expect(getRuntimeValue).toHaveBeenCalledWith(HOLDER, '_Charge_Attack_usedRound');
     expect(getRuntimeValue).toHaveBeenCalledWith(HOLDER, '_Charge_Attack_skippedRound');
   });
 
-  it('re-arms in round 2 — latch round read from combat context, not getCurrentCombatRound', async () => {
+  it('re-arms in round 2 — a latch stamped in an earlier round no longer suppresses the chooser', async () => {
     runtimeValues({ lastAttack: { hit: true, attackerName: HOLDER }, _Charge_Attack_usedRound: { round: 1, activeCreature: HOLDER } });
     getCombatContext.mockResolvedValue({ round: 2, creatures: [] });
     const ctx = chargerCtx();
     const result = await chargerStep.handler(ctx);
     expect(result.modal?.type).toBe('charger');
-    expect(getCurrentCombatRound).not.toHaveBeenCalled();
   });
 });

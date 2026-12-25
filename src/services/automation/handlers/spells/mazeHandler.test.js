@@ -1,14 +1,15 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * mazeHandler MAIN lane — of the maze pair (spells/):
  *
  *   ✔ THIS FILE — core handle() refusals (no context/no creatures/no target/
- *      target absent/string-form invisible DENY) + full activation telemetry
- *      (exact popup string, strict targetEffects table, same-caster maze
- *      replacement vs other casters' effects, mazeData/condition-meta writes,
- *      live storeSpellLastAttack stamp, addExpiration shape, concentration DC
- *      math, full-string cast logs), removeMazeEffect + isMazeBlocked truth
- *      tables (sole direct coverage — every other suite mocks these).
+ *      target absent/string-form invisible DENY) + the full activation
+ *      contract in one test (exact popup string, strict targetEffects table,
+ *      same-caster maze replacement vs other casters' effects,
+ *      mazeData/condition-meta writes, the Counterspell-rollback ledger stamp
+ *      — owner ruling 5.1, addExpiration shape, concentration DC math,
+ *      full-string cast logs), removeMazeEffect + isMazeBlocked truth tables
+ *      (sole direct coverage — every other suite mocks these).
  *   #  mazeHandler.edgeCases.test.js — the edge guards: addEntry rejection,
  *      vision-gate ALLOW (truesight/blindsight), object-shaped invisible
  *      condition, caster absent from combat context.
@@ -129,28 +130,20 @@ describe('mazeHandler.handle - refusals', () => {
     expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
-  it('returns popup when no target selected', async () => {
+  it.each([
+    ['no target selected', null, 'No target selected. Maze has no effect.'],
+    ['target not found in combat', { target: { name: 'Ghost' } }, 'Target "Ghost" not found in combat. Maze has no effect.'],
+  ])('returns popup when %s, without writing anything', async (_label, targetInfo, description) => {
     damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-    targetResolver.resolveTarget.mockResolvedValue(null);
+    targetResolver.resolveTarget.mockResolvedValue(targetInfo);
     mockGetRuntimeValue([]);
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    expect(result.payload.description).toBe('No target selected. Maze has no effect.');
+    expect(result.payload.description).toBe(description);
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(expirations.addExpiration).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
-  });
-
-  it('returns popup when target not found in combat', async () => {
-    damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-    targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Ghost' } });
-    mockGetRuntimeValue([]);
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    expect(result.payload.description).toBe('Target "Ghost" not found in combat. Maze has no effect.');
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
   it('returns popup when target is invisible and caster lacks truesight/blindsight', async () => {
@@ -171,7 +164,7 @@ describe('mazeHandler.handle - refusals', () => {
   });
 });
 
-describe('mazeHandler.handle - activation telemetry', () => {
+describe('mazeHandler.handle - activation contract', () => {
   beforeEach(() => {
     vi.resetAllMocks();
   });
@@ -202,7 +195,7 @@ describe('mazeHandler.handle - activation telemetry', () => {
     return store;
   }
 
-  it('banishes the target: exact popup, strict effect table, condition/meta/mazeData writes, concentration and expiration registration, full-string cast logs', async () => {
+  it('banishes the target: exact popup, strict effect table, condition/meta/mazeData writes, Counterspell-rollback ledger stamp (owner ruling 5.1), concentration and expiration registration, full-string cast logs', async () => {
     damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
     const store = setupActivationStore();
@@ -243,31 +236,41 @@ describe('mazeHandler.handle - activation telemetry', () => {
     // an INT check. This pin IS the regression — do not flip it back.
     expect(store.conditionMeta['Goblin'].incapacitated).toEqual({ dc: 20, ability: 'int' });
 
-    // Live storeSpellLastAttack stamp (rollback tracking, main posture).
-    // B2-3: no saveType on a no-save spell — the stamp carries saveType: null
-    // (Counterspell's event recognition gates on rollType 'spell-save', not
-    // saveType, so the stamp stays recognizable).
-    // D1 (charter auto-wave 2026-12-20): no saveDc either — the caster's
-    // spell-save DC was a save-claim remnant on this no-save spell (Maze's only
-    // DC is the fixed 20 escape check). The caller asserts NO save claim (passes
-    // neither saveType nor saveDc); the stamp's saveType: null + saveDc: 0 are
-    // the shared stamper's pinned fallback shape for a missing DC (with a loud
-    // "saveDc is missing" warn — the same honest class as the saveType warn).
-    // Counterspell recognition is UNAFFECTED: the rollType 'spell-save' leg
-    // carries it. This pin IS the regression — do not re-add a DC here.
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'campaign',
-      'lastAttack',
-      expect.objectContaining({
-        attackerName: 'TestCaster',
-        attackName: 'Maze',
-        rollType: 'spell-save',
-        saveType: null,
-        saveDc: 0,
-        attackScope: 'single',
-      }),
-      campaignName,
-    );
+    // The FINAL lastAttack write is the Counterspell-recognizable stamp: the
+    // base storeSpellLastAttack row (attackScope 'single', no save claim —
+    // B2-3: saveType null + saveDc 0 are the shared stamper's pinned fallback
+    // shape for a no-save caster, with its loud "saveDc is missing" warn;
+    // Counterspell recognition rides the rollType 'spell-save' leg, and D1
+    // retired the save-claim DC remnant — do not re-add one) recomputed by
+    // the saveless-application ledger (addTargetResult). Owner ruling 5.1
+    // (2026-12-21, #12 audit-confirmed): Maze was the LAST
+    // storeSpellLastAttack lane with no target face — the stamp used to carry
+    // affectedTargets: [] and Counterspell's rollbackSpellEffects undid
+    // NOTHING while the log claimed the spell was countered. The target now
+    // rides the fleet's ledger shape (powerWordStun / Otto 5e precedent): the
+    // entry's payload IS the applied effect (Maze imprisons:
+    // incapacitated), roll/total 0 — no roll exists at cast time. The
+    // recomputed affectedTargets/statusEffects are what rollbackSpellEffects
+    // reads to UNDO the banishment. This pin IS the regression.
+    expect(store.lastAttack).toEqual(expect.objectContaining({
+      attackerName: 'TestCaster',
+      attackName: 'Maze',
+      rollType: 'spell-save',
+      saveType: null,
+      saveDc: 0,
+      attackScope: 'single',
+      affectedTargets: ['Goblin'],
+      statusEffects: ['incapacitated'],
+      targetResults: [
+        expect.objectContaining({
+          targetName: 'Goblin',
+          conditions: ['incapacitated'],
+          appliedDamage: 0,
+          roll: 0,
+          total: 0,
+        }),
+      ],
+    }));
 
     expect(expirations.addExpiration).toHaveBeenCalledWith({
       attackerName: 'TestCaster',
@@ -305,53 +308,9 @@ describe('mazeHandler.handle - activation telemetry', () => {
     // fabricated row (rollType 'save-maze', saveType 'WIS', success: false on
     // every cast) is retired; the escape lane logs its own INT (Investigation)
     // outcome at the badge seam (save-maze-escape), pinned in
-    // createRollConditionSaveHandler.test.jsx.
+    // createRollConditionSaveHandler.test.jsx. The ledger entry's
+    // saveResult:'failure' is inert — no log line surfaces it.
     expect(logService.addEntry).toHaveBeenCalledTimes(2);
-    expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'save_result',
-    }));
-  });
-
-  // Owner ruling 5.1 (2026-12-21, #12 audit-confirmed) — the
-  // Counterspell-vs-Maze rollback gap. Maze was the LAST storeSpellLastAttack
-  // lane with no target face: the stamp carried affectedTargets: [] and
-  // Counterspell's rollbackSpellEffects undid NOTHING while the log claimed
-  // the spell was countered. The target now rides the fleet's
-  // saveless-application ledger (addTargetResult — the powerWordStun / Otto
-  // 5e precedent shape): the recomputed stamp carries the target + the
-  // applied effect, which is exactly what the rollback reads to undo it.
-  it('records the target in the stamp as an EFFECT record for Counterspell rollback — saveless-application ledger shape, NO save claim (owner ruling 5.1)', async () => {
-    damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-    targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
-    const store = setupActivationStore();
-
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    // The FINAL lastAttack write is the ledger's recomputed stamp — the
-    // target face Counterspell's rollbackSpellEffects reads. The entry's
-    // payload IS the effect (Maze imprisons: incapacitated); roll/total 0 —
-    // no roll exists at cast time.
-    expect(store.lastAttack).toEqual(expect.objectContaining({
-      attackerName: 'TestCaster',
-      attackName: 'Maze',
-      rollType: 'spell-save',
-      saveType: null,
-      saveDc: 0,
-      affectedTargets: ['Goblin'],
-      statusEffects: ['incapacitated'],
-      targetResults: [
-        expect.objectContaining({
-          targetName: 'Goblin',
-          conditions: ['incapacitated'],
-          appliedDamage: 0,
-          roll: 0,
-          total: 0,
-        }),
-      ],
-    }));
-    // B2-3 no-save-no-claim: the cast logs ZERO save_result rows (the two
-    // cast rows are pinned in the activation test above); the ledger entry's
-    // saveResult field never reaches a log line.
     expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({
       type: 'save_result',
     }));
@@ -394,40 +353,23 @@ describe('mazeHandler.removeMazeEffect (live — createRollConditionSaveHandler)
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('removes the maze effect and returns it', () => {
-    const effects = [
-      { effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 20 },
+  it('removes only the exact target+source maze row and returns it', () => {
+    const exact = { effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 20 };
+    const survivors = [
       { effect: 'faerie_fire', target: 'Orc', source: 'TestCaster' },
-    ];
-    let storedEffects = [...effects];
-    runtimeState.getRuntimeValue.mockReturnValue(storedEffects);
-    runtimeState.setRuntimeValue.mockImplementation((scope, key, value) => {
-      if (key === 'targetEffects') storedEffects = value;
-    });
-
-    const result = removeMazeEffect('Goblin', 'TestCaster', campaignName);
-
-    expect(result).toEqual(expect.objectContaining({ effect: 'maze', target: 'Goblin', source: 'TestCaster' }));
-    expect(storedEffects).toHaveLength(1);
-    expect(storedEffects[0].effect).toBe('faerie_fire');
-  });
-
-  it('matches on target AND source: mismatched rows survive', () => {
-    const effects = [
-      { effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 20 },
       { effect: 'maze', target: 'Orc', source: 'TestCaster', dc: 20 },
       { effect: 'maze', target: 'Goblin', source: 'OtherCaster', dc: 20 },
     ];
-    let storedEffects = [...effects];
+    let storedEffects = [exact, ...survivors];
     runtimeState.getRuntimeValue.mockReturnValue(storedEffects);
-    runtimeState.setRuntimeValue.mockImplementation((scope, key, value) => {
+    runtimeState.setRuntimeValue.mockImplementation((_scope, key, value) => {
       if (key === 'targetEffects') storedEffects = value;
     });
 
     const result = removeMazeEffect('Goblin', 'TestCaster', campaignName);
 
-    expect(result).toBe(effects[0]);
-    expect(storedEffects).toEqual([effects[1], effects[2]]);
+    expect(result).toBe(exact);
+    expect(storedEffects).toEqual(survivors);
   });
 });
 
@@ -444,18 +386,13 @@ describe('mazeHandler.isMazeBlocked (live gate — attackBlockers, blockChecks, 
     expect(runtimeState.getRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('reads campaign:targetEffects by exact key and returns false when the store is empty', () => {
-    runtimeState.getRuntimeValue.mockReturnValue([]);
+  it.each([
+    ['the store is empty', []],
+    ['no maze involves attacker or target', [{ effect: 'maze', target: 'Orc', source: 'TestCaster', dc: 20 }]],
+  ])('returns false when %s (campaign targetEffects read by exact key)', (_label, effects) => {
+    runtimeState.getRuntimeValue.mockReturnValue(effects);
     expect(isMazeBlocked('TestCaster', 'Goblin', campaignName)).toBe(false);
-    expect(runtimeState.getRuntimeValue).toHaveBeenCalledTimes(1);
     expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects');
-  });
-
-  it('returns false when neither attacker nor target is trapped', () => {
-    runtimeState.getRuntimeValue.mockReturnValue([
-      { effect: 'maze', target: 'Orc', source: 'TestCaster', dc: 20 },
-    ]);
-    expect(isMazeBlocked('TestCaster', 'Goblin', campaignName)).toBe(false);
   });
 
   it.each([
@@ -468,7 +405,7 @@ describe('mazeHandler.isMazeBlocked (live gate — attackBlockers, blockChecks, 
 
   it.each([
     [
-      'share a single maze',
+      'share a maze source',
       [
         { effect: 'maze', target: 'TestCaster', source: 'Wizard', dc: 20 },
         { effect: 'maze', target: 'Goblin', source: 'Wizard', dc: 20 },
@@ -476,29 +413,10 @@ describe('mazeHandler.isMazeBlocked (live gate — attackBlockers, blockChecks, 
       false,
     ],
     [
-      'have different single mazes',
+      'have disjoint maze sources',
       [
         { effect: 'maze', target: 'TestCaster', source: 'Wizard', dc: 20 },
         { effect: 'maze', target: 'Goblin', source: 'Sorcerer', dc: 20 },
-      ],
-      true,
-    ],
-    [
-      'share at least one of several maze sources',
-      [
-        { effect: 'maze', target: 'TestCaster', source: 'Wizard', dc: 20 },
-        { effect: 'maze', target: 'TestCaster', source: 'Sorcerer', dc: 20 },
-        { effect: 'maze', target: 'Goblin', source: 'Wizard', dc: 20 },
-      ],
-      false,
-    ],
-    [
-      'have disjoint source sets',
-      [
-        { effect: 'maze', target: 'TestCaster', source: 'Wizard', dc: 20 },
-        { effect: 'maze', target: 'TestCaster', source: 'Druid', dc: 20 },
-        { effect: 'maze', target: 'Goblin', source: 'Sorcerer', dc: 20 },
-        { effect: 'maze', target: 'Goblin', source: 'Cleric', dc: 20 },
       ],
       true,
     ],

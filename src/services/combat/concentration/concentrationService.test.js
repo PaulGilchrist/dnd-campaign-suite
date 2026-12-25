@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 //
 // BASE CANONICAL lane — concentrationService orchestration (family map, all five lanes closed):
 //  - concentrationRules.test.js ....................... pure dice math truth-tables (#991) — rules are MOCKED here,
@@ -19,14 +19,15 @@
 // logging/storage collaborators stubbed; campaign-pinned writes (#934); exact bytes (#829); turn-based, no
 // wall-clock (#app); guards falsified by zero-match controls (#921); honest titles (#910).
 //
-// Old -> new map (22 -> 11 it-blocks / 12 cases):
+// Old -> new map (22 -> 11 it-blocks / 13 cases):
 //  roll combined-bonus / collaborator-args / displayRolls-fallback .... -> R1 (+allCreatures roster forwarding pin)
 //  roll aura-zero detail / negative bonus ................................. -> R2
 //  roll dragon char / dragon store-only / starry result-shape ........... -> R3 (it.each supply-source census;
 //                                                                                       starryFormConstellation has no
 //                                                                                       own test — store fallback lives here)
-//  roll disadvantage args ................................................... -> R4 (+rawRolls-suppression pin)
-//  roll advantage args (#969/6.2) .......................................... -> R5 (+both-dice display pin)
+//  roll disadvantage args ........................................... -> R4 (consolidated with advantage #969/6.2:
+//                                                                                       one it.each — rawRolls-suppression
+//                                                                                       + both-dice display pins)
 //  break null+spell / non-mutation / rules-delegate ..................... -> B1
 //  break not-found / no-concentration ..................................... -> B2 (+rules-not-called guard falsifier)
 //  add trim+id / replace / property-preservation .......................... -> A1 (+id-uniqueness track pin)
@@ -212,36 +213,27 @@ describe('rollConcentrationSave — orchestration of rules collaborators', () =>
         expect(result.displayRolls).toEqual([4]) // raw pre-floor roll surfaces for display
     })
 
-    it('disadvantage forwards to the rules call and suppresses raw-roll display', async () => {
-        rollConcentrationRules.mockReturnValue({ roll: 7, success: false, rawRolls: [7, 4] })
+    // R4/R5 consolidated — the flag rides through to the rules call in both
+    // directions (#969/6.2, owner ruling 2026-12-21: the GM tracker lane threads
+    // its collected advantage sources here); the display semantics differ per flag:
+    // disadvantage SUPPRESSES rawRolls (effective roll only), advantage surfaces
+    // BOTH dice (not suppressed the way disadvantage's are).
+    it.each([
+        ['disadvantage', { disadvantage: true }, { roll: 7, success: false, rawRolls: [7, 4] }, [3, 10, false, true, false], [7]],
+        ['advantage', { advantage: true }, { roll: 17, success: true, rawRolls: [9, 17] }, [3, 10, false, false, true], [9, 17]],
+    ])('%s forwards to the rules call and shapes displayRolls per its semantics', async (_label, flagArgs, rulesReturn, expectedRulesArgs, expectedDisplay) => {
+        rollConcentrationRules.mockReturnValue(rulesReturn)
         getCreatureSaveBonus.mockResolvedValue(3)
 
         const result = await rollConcentrationSaveSvc({
             creature: { name: 'Wizard', type: 'player' }, concentration: { spell: 'Bless', dc: 10 },
-            characters: [createCharacter('Wizard')], campaignNpcs: [], campaignName: CAMPAIGN, mapName: null, getName: (n) => n, disadvantage: true,
+            characters: [createCharacter('Wizard')], campaignNpcs: [], campaignName: CAMPAIGN, mapName: null, getName: (n) => n,
+            ...flagArgs,
         })
 
-        expect(rollConcentrationRules).toHaveBeenCalledWith(3, 10, false, true, false)
-        expect(result.success).toBe(false)
-        expect(result.displayRolls).toEqual([7]) // rawRolls ignored under disadvantage — effective roll only
-    })
-
-    // R5 — #969/6.2 (owner ruling 2026-12-21): the GM tracker lane threads its
-    // collected advantage sources here; the service forwards the flag to the
-    // rules call and the display surfaces BOTH dice (the advantage face is not
-    // suppressed the way disadvantage's rawRolls are).
-    it('advantage forwards to the rules call and displays both dice', async () => {
-        rollConcentrationRules.mockReturnValue({ roll: 17, success: true, rawRolls: [9, 17] })
-        getCreatureSaveBonus.mockResolvedValue(3)
-
-        const result = await rollConcentrationSaveSvc({
-            creature: { name: 'Wizard', type: 'player' }, concentration: { spell: 'Bless', dc: 10 },
-            characters: [createCharacter('Wizard')], campaignNpcs: [], campaignName: CAMPAIGN, mapName: null, getName: (n) => n, advantage: true,
-        })
-
-        expect(rollConcentrationRules).toHaveBeenCalledWith(3, 10, false, false, true)
-        expect(result.success).toBe(true)
-        expect(result.displayRolls).toEqual([9, 17]) // both dice ride the advantage display
+        expect(rollConcentrationRules).toHaveBeenCalledWith(...expectedRulesArgs)
+        expect(result.success).toBe(rulesReturn.success)
+        expect(result.displayRolls).toEqual(expectedDisplay)
     })
 })
 

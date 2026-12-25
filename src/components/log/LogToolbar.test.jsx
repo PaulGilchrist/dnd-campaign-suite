@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-11-28
-// TOOLBAR lane — Log.jsx toolbar + note-add chrome presence contracts only.
-// Not owned here: add-note submit/keyboard/short-circuit dispatch (#885 LogNotes),
-// note/roll/etc entry content and container loading/empty states (#876-#887,
-// pins at LogEntryRendering.test.jsx), entry routing (#879). The filter bar and
-// render window are owned by LogFilters.test.jsx; the "Post as:" author label
-// (composer census) is owned HERE.
+// @maintained-by-ai 2026-12-25
+// TOOLBAR lane — Log.jsx toolbar + composer PRESENCE contracts: heading,
+// composer chrome, and the author census (grouping/dedup/default faces by
+// origin). Not owned here: dispatch payloads/short-circuits/copy (#885
+// LogNotes), entry rendering + containers (#876-#887, pins at
+// LogEntryRendering.test.jsx), entry routing (#879), the filter bar and
+// render window (LogFilters.test.jsx).
 //
 // 2026-11-21 author-authority law (owner ruling): no Anonymous in the compose
 // lane. GM tab census = ['GM', ...players, ...initiative creatures] defaulting
@@ -17,6 +17,13 @@
 // into initiative appears ONLY under Initiative. A visitor tab stays FLAT:
 // zero optgroups, roster options only (TargetSelect.jsx conditional-group
 // idiom).
+//
+// 2026-12-25 trim: the standalone type-select test consolidated into the GM
+// composer test (its default-to-Note is also behaviorally pinned by the
+// LogNotes note-dispatch payload); duplicate flat-option assertions dropped
+// where groupCensus already proves the same options AND their group
+// structure; the composer-presence test no longer re-pins button/textarea
+// presence that the LogNotes dispatch tests already prove by using them.
 
 import { screen, within } from '@testing-library/react';
 import { beforeEach } from 'vitest';
@@ -36,23 +43,23 @@ describe('Log toolbar', () => {
     beforeEachSetup();
   });
 
-  it('GM tab: renders heading, note composer, and grouped census defaulting to GM', () => {
+  it('GM tab: composer chrome present, census defaults to GM under GM/Characters groups, type select defaults to Note', () => {
     setup(Log, []);
     expect(screen.getByRole('heading', { name: 'Log' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Add a note to the log...')).toBeInTheDocument();
-    // Disabled until text is typed (source: `!noteText.trim()` guard).
-    expect(postBtn()).toBeInTheDocument();
     expect(authorSelect()).toHaveValue('GM');
-    expect(flatOptions()).toEqual(['GM', 'Frodo', 'Aragorn']);
     expect(groupCensus()).toEqual([
       ['GM', ['GM']],
       ['Characters', ['Frodo', 'Aragorn']]
     ]);
+    expect(typeSelect()).toHaveValue('note');
   });
 
   it('GM tab: initiative creatures join under an Initiative group, deduped against the roster', async () => {
     mockState.combatSummary = { creatures: [{ name: 'Goblin' }, { name: 'Orc' }, { name: 'Frodo' }] };
     setup(Log, []);
+    // Frodo appears ONLY under Characters — the roster name is not duplicated
+    // as a monster-tier option.
     await vi.waitFor(() => {
       expect(groupCensus()).toEqual([
         ['GM', ['GM']],
@@ -60,15 +67,6 @@ describe('Log toolbar', () => {
         ['Initiative', ['Goblin', 'Orc']]
       ]);
     });
-    // The roster Frodo is NOT duplicated as a monster-tier option.
-    expect(flatOptions()).toEqual(['GM', 'Frodo', 'Aragorn', 'Goblin', 'Orc']);
-  });
-
-  it('GM tab: the Note|Narrative type select exists and defaults to Note', () => {
-    setup(Log, []);
-    expect(typeSelect()).toHaveValue('note');
-    expect(within(typeSelect()).getAllByRole('option').map(o => o.textContent))
-      .toEqual(['Note', 'Narrative']);
   });
 
   it('visitor: flat census even with initiative creatures — players only, no GM, no type select', () => {
@@ -84,7 +82,6 @@ describe('Log toolbar', () => {
 
   it('GM tab with no characters: only the GM group (no empty Characters optgroup)', () => {
     setup(Log, [], true, []);
-    expect(flatOptions()).toEqual(['GM']);
     expect(groupCensus()).toEqual([['GM', ['GM']]]);
   });
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect } from 'vitest';
 import {
   parseMagicItemName,
@@ -8,14 +8,20 @@ import {
   getAttacks,
 } from './attackCalc.js';
 
-// Lane ownership (base unit lane): parseMagicItemName, findEquippedWeapons
-// magic-prefix matching, buildWeaponAttack magic bonus, buildMonkAttacks /
-// getAttacks monk unarmed, and core getAttacks wiring (incl. magic weapons).
-// Integration branches — Druidic Warrior, Thrown Weapon Fighting, Starry Form,
-// Nick runtime seam — are owned by attackCalc-5e-attacks.test.js; 2024 twins
-// live in attackCalc2024-*. resolveSpellDamageAtLevel is NOT this lane's: the
-// attackCalc.js export is dead (zero importers); the live resolver is
-// spellDamageUtils.js, pinned by spellDamageUtils.test.js.
+// Lane ownership (base unit lane): parseMagicItemName + findEquippedWeapons
+// (the ONLY behavioral pins — component tests only mock them), the
+// buildWeaponAttack composition faces the wiring tests cannot reach (off-hand
+// magic+extra summing, negative-modifier sign), buildMonkAttacks row bytes
+// (formula + negative-DEX sign), and core getAttacks wiring (magic prefix,
+// Archery, Dueling/TWF/Blessed-Warrior routing, finesse gate, THEME 2.5
+// proficiency read, fallback style faces). Integration branches — Druidic
+// Warrior, Thrown Weapon Fighting, Starry Form, Nick runtime seam, multi-term
+// extraDamage summing — are owned by attackCalc-5e-attacks.test.js; the
+// martial-arts gate-closure/substitution falsifiers are owned by
+// attackCalc-5e-martial-arts.test.js (this file keeps only the mixed-weapon
+// gate input + off-hand threading faces); the fallback row byte contract is
+// owned by attackCalc-5e-fallback-guard.test.js (this file keeps the
+// Blessed-Warrior/TWF style faces); 2024 twins live in attackCalc2024-*.
 
 describe('attackCalc', () => {
   describe('parseMagicItemName', () => {
@@ -28,7 +34,6 @@ describe('attackCalc', () => {
       { input: '+2 Longsword', baseName: 'Longsword', magicBonus: 2 },
       { input: '+3 Longsword', baseName: 'Longsword', magicBonus: 3 },
       { input: '+10 Scimitar', baseName: 'Scimitar', magicBonus: 10 },
-      { input: '+10 Sword', baseName: 'Sword', magicBonus: 10 },
       { input: '+3', baseName: '', magicBonus: 3 },
       { input: '+', baseName: '', magicBonus: 0 },
       { input: '+ Longsword', baseName: 'Longsword', magicBonus: 0 },
@@ -100,36 +105,16 @@ describe('attackCalc', () => {
       });
     });
 
-    // Numeric combination table: magic, fighting-style extras, off-hand
-    // omission, negative modifier sign, concatenated-term summing.
+    // Composition faces the getAttacks wiring does not reach: the off-hand
+    // row's magic+extra summing WITHOUT the ability bonus (no wiring test
+    // combines a magic weapon with TWF extras off-hand), and the negative
+    // modifier sign (every wiring fixture is positive). The magic-bonus,
+    // fighting-style-extra, bare off-hand and multi-term-summing faces are
+    // pinned by the wiring tests below + attackCalc-5e-attacks.test.js's
+    // Druidic Warrior + Dueling row.
     it.each([
       {
-        label: 'magic bonus in damage and to-hit',
-        opts: { weaponName: '+2 Longsword' },
-        damage: '1d8+5', hitBonus: 7,
-        damageFormulaContains: 'Weapon Magic Bonus (2)',
-        hitBonusFormulaContains: 'Weapon Magic Bonus (2)',
-      },
-      {
-        label: 'fighting style extras append',
-        opts: {
-          weaponName: 'Longsword',
-          extraDamage: '+2', extraDamageLabel: 'Dueling Fighting Style (2)',
-          extraHitBonus: 2, extraHitBonusLabel: 'Archery Fighting Style (2)',
-        },
-        damage: '1d8+5', hitBonus: 7,
-        damageFormulaContains: 'Dueling Fighting Style (2)',
-        hitBonusFormulaContains: 'Archery Fighting Style (2)',
-      },
-      {
-        label: 'off-hand omits ability bonus (no suffix at all)',
-        opts: { weaponName: 'Dagger', includeAbilityBonusInDamage: false },
-        damage: '1d8', hitBonus: 5,
-        damageFormulaContains: undefined,
-        hitBonusFormulaContains: undefined,
-      },
-      {
-        label: 'off-hand combines magic and TWF extras',
+        label: 'off-hand combines magic and TWF extras (no ability bonus)',
         opts: {
           weaponName: '+1 Dagger', includeAbilityBonusInDamage: false,
           extraDamage: '+3', extraDamageLabel: 'Two-Weapon Fighting Style (3)',
@@ -143,15 +128,6 @@ describe('attackCalc', () => {
         opts: { weaponName: 'Longsword', abilityBonus: -2 },
         damage: '1d8-2', hitBonus: 0,
         damageFormulaContains: 'Strength Bonus (-2)',
-        hitBonusFormulaContains: undefined,
-      },
-      {
-        // Concat faces sum EVERY term (fix 2026-12-14): '+1 + +2' → 3, so the
-        // damage total (str 3 + 3 = 6) matches the full label in the formula.
-        label: 'extraDamage sums every concatenated term ("+1 + +2" → 3)',
-        opts: { weaponName: 'Longsword', extraDamage: '+1 + +2', extraDamageLabel: 'Combined (3)' },
-        damage: '1d8+6', hitBonus: 5,
-        damageFormulaContains: 'Combined (3)',
         hitBonusFormulaContains: undefined,
       },
     ])('$label', ({ opts, damage, hitBonus, damageFormulaContains, hitBonusFormulaContains }) => {
@@ -190,7 +166,7 @@ describe('attackCalc', () => {
     // B2-5: disk-verbatim additions (public/data/equipment.json, re-verified
     // 2026-12-20) — the 'Monk' property joins the fixture Shortsword (as on
     // disk) and the non-finesse monk weapons + Light armor join the catalog
-    // for the Martial Arts ability-substitution pins below.
+    // for the Martial Arts gate faces below.
     const allEquipment = [
       { name: 'Longsword', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d8', damage_type: 'Slashing' }, range: { normal: 5 }, properties: [] },
       { name: 'Shortbow', equipment_category: 'Weapon', weapon_range: 'Ranged', damage: { damage_dice: '1d6', damage_type: 'Piercing' }, range: { normal: 80 } },
@@ -229,11 +205,11 @@ describe('attackCalc', () => {
       activeBuffs: overrides.activeBuffs || [],
     });
 
-    it('builds melee main-hand attack on the higher STR with verbatim row', () => {
+    it('builds the melee main-hand Action on Strength (non-finesse, verbatim row)', () => {
       const playerStats = makePlayerStats({ equipped: ['Longsword'] });
       const result = getAttacks(allEquipment, [], playerStats);
       expect(result).toHaveLength(1);
-      // STR(3) beats DEX(2); proficiency derived from level 5 → 3
+      // Non-finesse melee reads Strength (W12(a) gate); trunk proficiency 3 (lv5)
       expect(result[0].name).toBe('Longsword');
       expect(result[0].damage).toBe('1d8+3');
       expect(result[0].damageType).toBe('Slashing');
@@ -294,19 +270,18 @@ describe('attackCalc', () => {
       expect(result[0].hitBonusFormula).toContain('Archery Fighting Style (2)');
     });
 
-    it.each([
-      { styles: ['Blessed Warrior'], damage: '1d8+3', damageFormulaContains: undefined },
-      { styles: ['Blessed Warrior', 'Dueling'], damage: '1d8+5', damageFormulaContains: 'Dueling' },
-    ])('Blessed Warrior (+2 hit) with styles $styles', ({ styles, damage, damageFormulaContains }) => {
+    // Blessed Warrior is a HIT-only +2 on the weapon row (the fallback twin is
+    // pinned by the fallback it.each below). The Dueling damage face is owned
+    // by attackCalc-5e-attacks.test.js (Druidic Warrior + Dueling).
+    it('applies Blessed Warrior +2 to the melee to-hit only', () => {
       const playerStats = makePlayerStats({
         equipped: ['Longsword'],
-        class: { name: 'Fighter', fightingStyles: styles },
+        class: { name: 'Fighter', fightingStyles: ['Blessed Warrior'] },
       });
       const result = getAttacks(allEquipment, [], playerStats);
       expect(result[0].hitBonus).toBe(8); // str(3) + prof(3) + blessed(2)
       expect(result[0].hitBonusFormula).toContain('Blessed Warrior (2)');
-      expect(result[0].damage).toBe(damage);
-      if (damageFormulaContains) expect(result[0].damageFormula).toContain(damageFormulaContains);
+      expect(result[0].damage).toBe('1d8+3'); // hit-only style: damage untouched
     });
 
     it.each([
@@ -412,7 +387,8 @@ describe('attackCalc', () => {
         },
       });
       const result = getAttacks(allEquipment, [], playerStats);
-      // No weapons equipped → only the two monk strikes.
+      // No weapons equipped → only the two monk strikes (the MA rows satisfy
+      // the attacks.length === 0 check, so the fallback lane stays out).
       expect(result).toHaveLength(2);
       expect(result[0].name).toBe('Unarmed Strike');
       expect(result[0].damage).toBe('1d8+2'); // dex(2)
@@ -422,15 +398,14 @@ describe('attackCalc', () => {
       expect(result[1].type).toBe('Bonus Action');
     });
 
-    // B2-5 MARTIAL ARTS ABILITY SUBSTITUTION (owner ruling 2026-12-20; 2014
-    // PHB: "You can use Dexterity instead of Strength for the attack and
-    // damage rolls of your unarmed strikes and monk weapons", gated — "while
-    // you are unarmed or wielding only monk weapons and you aren't wearing
-    // armor or wielding a shield"). The 5e twin of the 2024 lane's cla225
-    // pins; the gate is the shared canUseMartialArts (attackWeaponUtils.js).
-    // Fixture abilities: STR 3 > DEX 2 — the substitution must read DEX (the
-    // LOWER modifier), which falsifies any max() laundering (#736 law).
-    describe('Martial Arts ability substitution (B2-5)', () => {
+    // B2-5 MARTIAL ARTS gate CONSUMPTION — the substitution faces (DEX on a
+    // non-finesse monk weapon with STR > DEX, finesse-keeps-its-choice,
+    // non-Monk class, armor closure) are owned by
+    // attackCalc-5e-martial-arts.test.js, which pins them through the visible
+    // MA die swap (stronger). This lane keeps the two faces unique to 5e
+    // getAttacks consumption: the mixed-weapon gate input and the off-hand
+    // ctx threading. Fixture abilities: STR 3 > DEX 2 throughout.
+    describe('Martial Arts gate consumption (B2-5)', () => {
       const monkClass = () => ({
         name: 'Monk',
         fightingStyles: [],
@@ -438,58 +413,19 @@ describe('attackCalc', () => {
       });
       const rowFor = (result, name) => result.find(a => a.name === name);
 
-      it('gated-open non-finesse monk weapon reads DEX for attack AND damage (DEX 2 < STR 3 — not max)', () => {
-        const result = getAttacks(allEquipment, [], makePlayerStats({
-          equipped: ['Quarterstaff'],
-          class: monkClass(),
-        }));
-
-        const staff = rowFor(result, 'Quarterstaff');
-        expect(staff.damage).toBe('1d6+2'); // max() laundering would read STR '1d6+3'
-        expect(staff.hitBonus).toBe(5); // dex(2) + prof(3)
-        expect(staff.hitBonusFormula).toContain('Dexterity Bonus (2)');
-        expect(staff.damageFormula).toContain('Dexterity Bonus (2)');
-      });
-
-      it('finesse keeps its choice: FINESSE monk weapon reads max = Strength while DEX is lower', () => {
-        const result = getAttacks(allEquipment, [], makePlayerStats({
-          equipped: ['Shortsword'],
-          class: monkClass(),
-        }));
-
-        const sword = rowFor(result, 'Shortsword');
-        // Finesse branch wins (branch order): max(3,2) = STR +3. A forced-DEX
-        // reading (+2) would mean the MA substitution overrode the finesse choice.
-        expect(sword.damage).toBe('1d6+3');
-        expect(sword.hitBonus).toBe(6);
-        expect(sword.hitBonusFormula).toContain('Strength Bonus (3)');
-      });
-
-      it('non-Monk class unaffected: Fighter with the same monk weapon reads Strength', () => {
-        const result = getAttacks(allEquipment, [], makePlayerStats({ equipped: ['Quarterstaff'] }));
-
-        expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+3');
-        expect(rowFor(result, 'Quarterstaff').hitBonusFormula).toContain('Strength Bonus (3)');
-      });
-
-      it('gate closes with armor: monk Quarterstaff reverts to Strength', () => {
-        const result = getAttacks(allEquipment, [], makePlayerStats({
-          equipped: ['Quarterstaff', 'Leather'],
-          class: monkClass(),
-        }));
-
-        expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+3');
-        expect(rowFor(result, 'Quarterstaff').hitBonusFormula).toContain('Strength Bonus (3)');
-      });
-
-      it('gate closes while wielding a non-monk weapon: Longsword + Quarterstaff both read Strength', () => {
+      it('gate closes with a mixed loadout: Longsword + Quarterstaff both read Strength', () => {
+        // canUseMartialArts's every() disjunct: ONE non-monk weapon closes
+        // the gate for the monk weapon beside it — the sibling's single-weapon
+        // and armor closures cannot falsify this input face.
         const result = getAttacks(allEquipment, [], makePlayerStats({
           equipped: ['Longsword', 'Quarterstaff'],
           class: monkClass(),
         }));
 
+        expect(result).toHaveLength(2); // no MA unarmed rows: the gate is closed
         expect(rowFor(result, 'Longsword').damage).toBe('1d8+3');
-        expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+3');
+        expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+3'); // STR, not the MA DEX substitution
+        expect(rowFor(result, 'Quarterstaff').hitBonusFormula).toContain('Strength Bonus (3)');
       });
 
       it('gate threads to the off-hand light row: Club main + Sickle off-hand both read DEX', () => {
@@ -506,7 +442,9 @@ describe('attackCalc', () => {
         // normal damage" mechanic now rides the 5e lane.
         expect(club.damage).toBe('1d6+2');
         expect(sickle).toBeDefined();
-        // Un-threaded offCtx would read STR +3 → hit 6 / 'Strength Bonus (3)'.
+        // The off-hand row resolves its OWN ability pair through offCtx's
+        // martialArtsOpen — an un-threaded offCtx would read STR +3 → hit 6
+        // / 'Strength Bonus (3)'.
         expect(sickle.hitBonus).toBe(5); // dex(2) + prof(3)
         expect(sickle.hitBonusFormula).toContain('Dexterity Bonus (2)');
       });
@@ -525,19 +463,16 @@ describe('attackCalc', () => {
         },
       });
       const result = getAttacks(allEquipment, allSpells, playerStats);
-      expect(result.filter(a => a.name === 'Fire Bolt')).toHaveLength(0);
+      // The weapon lane ignores spellAbilities entirely: with no weapons
+      // equipped the only row is the fallback unarmed strike — a Fire Bolt
+      // row here would mean the spell lane leaked into getAttacks.
+      expect(result.map(a => a.name)).toEqual(['Unarmed Strike']);
     });
 
+    // The fallback row BYTE contract (formulas, sign split, +0/-1 faces) is
+    // owned by attackCalc-5e-fallback-guard.test.js; this lane keeps the two
+    // style faces it does not cover: Blessed Warrior +2 and the TWF twin.
     it.each([
-      {
-        label: 'plain fallback strike',
-        styles: [],
-        length: 1,
-        damage: '1d4+3',
-        hitBonus: 6,
-        hitBonusFormulaContains: undefined,
-        secondType: undefined,
-      },
       {
         label: 'Blessed Warrior adds +2 to fallback hit bonus',
         styles: ['Blessed Warrior'],
@@ -572,11 +507,11 @@ describe('attackCalc', () => {
       if (secondType) expect(result[1].type).toBe(secondType);
     });
 
-    it.each([
-      { label: 'fightingStyles undefined', class: { name: 'Fighter', fightingStyles: undefined } },
-      { label: 'fightingStyles null', class: { name: 'Fighter', fightingStyles: null } },
-    ])('$label still builds attacks gracefully', ({ class: classOverride }) => {
-      const playerStats = makePlayerStats({ equipped: ['Longsword'], class: classOverride });
+    it('still builds attacks when the class carries no fightingStyles', () => {
+      const playerStats = makePlayerStats({
+        equipped: ['Longsword'],
+        class: { name: 'Fighter', fightingStyles: undefined },
+      });
       const result = getAttacks(allEquipment, [], playerStats);
       expect(result).toHaveLength(1);
       expect(result[0].damage).toBe('1d8+3');

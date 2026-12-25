@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // Modal-surface lane: chooser rendering, selection gating, apply payloads,
 // committed-cost latch and Stalker's Flurry follow-up. Rider handler internals
 // live in services/automation/handlers/combat/attackRiderHandler*.test.js; the
@@ -81,8 +81,9 @@ describe('AttackRiderModal', () => {
       .toHaveTextContent('Choose an effect against Goblin A:');
     expect(screen.getAllByRole('radio')).toHaveLength(2);
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
-    expect(screen.getByRole('radio', { name: 'Burning Hands Goblin A' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Push Back Goblin A' })).toBeInTheDocument();
+    // The `<Option> <target>` accessible names are resolved by role in the
+    // selection test below and pinned exhaustively in
+    // AttackRiderModal.option-aria-labels.test.jsx.
     expect(screen.getByText(/— \+5 to next attack/)).toBeInTheDocument();
     expect(screen.getByText(/— Push 15 ft/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
@@ -195,14 +196,19 @@ describe('AttackRiderModal', () => {
     expect(applyRiderOption.mock.calls[0][4]).not.toContain('Withdraw');
   });
 
-  it('Cancel closes the modal, but clicking the backdrop does not', () => {
+  it('Cancel closes the modal without dispatching, but clicking the backdrop does not close', () => {
     const onClose = vi.fn();
     const { container } = render(<AttackRiderModal {...makeProps({ onClose })} />);
     fireEvent.click(container.firstChild);
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    // Pre-apply Cancel is the free unpaid exit (committed-cost family): it
+    // stays enabled and never spends anything.
+    expect(cancel).not.toBeDisabled();
+    expect(screen.queryByText(/committed/)).not.toBeInTheDocument();
+    fireEvent.click(cancel);
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(applyRiderOption).not.toHaveBeenCalled();
   });
 
   describe('Post-apply committed-cost lock (DG backlog)', () => {
@@ -288,17 +294,9 @@ describe('AttackRiderModal', () => {
       errorSpy.mockRestore();
     });
 
-    it('pre-apply Cancel on the multi-select chooser stays enabled and spends nothing (unpaid exit unchanged)', () => {
-      const onClose = vi.fn();
-      render(<AttackRiderModal {...makeProps({ action: cunningStrikeAction, onClose })} />);
-      clickCheckbox(1);
-      const cancel = screen.getByRole('button', { name: 'Cancel' });
-      expect(cancel).not.toBeDisabled();
-      expect(screen.queryByText(/committed/)).not.toBeInTheDocument();
-      fireEvent.click(cancel);
-      expect(onClose).toHaveBeenCalledTimes(1);
-      expect(applyRiderOption).not.toHaveBeenCalled();
-    });
+    // Pre-apply Cancel (enabled, spends nothing, closes) is pinned by the
+    // "Cancel closes the modal without dispatching" test above — no separate
+    // unpaid-exit case needed here.
   });
 
   it('renders safely with empty options and with an action that has no automation', () => {

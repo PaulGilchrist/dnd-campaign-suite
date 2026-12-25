@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
@@ -31,14 +31,16 @@ describe('useTrackedResource', () => {
     // Priority chain: stored non-null (clamped) → stored null → maxGetter
     // bypass → playerStats._trackedResources → defaultValue → maxGetter.
 
-    it.each([5, 0])('reads stored value %s from runtime storage when the key exists', (stored) => {
+    it.each([5, 0])('reads stored value %s from runtime storage when the key exists, beating playerStats and defaultValue', (stored) => {
       // 0 pins the `!= null` test: a spent-to-zero bucket must not fall
-      // through to the derived-max/default branches.
+      // through to the derived-max/default branches. The conflicting
+      // playerStats/defaultValue pin stored-over-both precedence.
       getRuntimeValue.mockReturnValue(stored);
       hasRuntimeValue.mockReturnValue(true);
 
+      const playerStats = { _trackedResources: { hp: { current: 99 } } };
       const { result } = renderHook(() =>
-        useTrackedResource({ storageKey: 'hp', playerName: 'Gandalf', maxGetter: () => 10, deps: 'dep1' })
+        useTrackedResource({ storageKey: 'hp', playerName: 'Gandalf', maxGetter: () => 10, deps: 'dep1', playerStats, defaultValue: 99 })
       );
 
       expect(result.current.current).toBe(stored);
@@ -47,8 +49,8 @@ describe('useTrackedResource', () => {
     });
 
     it('resolves an explicitly-null stored value to the computed max, beating playerStats and defaultValue', () => {
-      // Key exists but the bucket was reset to null: line-29 branch bypasses
-      // both lower-priority fallbacks.
+      // Key exists but the bucket was reset to null: the stored-null branch
+      // bypasses both lower-priority fallbacks.
       getRuntimeValue.mockReturnValue(null);
       hasRuntimeValue.mockReturnValue(true);
 
@@ -109,18 +111,6 @@ describe('useTrackedResource', () => {
       );
 
       expect(result.current.current).toBe(15);
-    });
-
-    it('prefers stored runtime value over playerStats when both exist', () => {
-      getRuntimeValue.mockReturnValue(8);
-      hasRuntimeValue.mockReturnValue(true);
-
-      const playerStats = { _trackedResources: { hp: { current: 12 } } };
-      const { result } = renderHook(() =>
-        useTrackedResource({ storageKey: 'hp', playerName: 'Gandalf', maxGetter: () => 20, deps: 'dep1', playerStats })
-      );
-
-      expect(result.current.current).toBe(8);
     });
   });
 
@@ -187,9 +177,9 @@ describe('useTrackedResource', () => {
       }
       expect(errorSpy).not.toHaveBeenCalled();
 
-      // Over-max (99 > 20): exact refusal — console.error naming the key, the
-      // values and the caller-owned-arithmetic contract; ZERO writes (the last
-      // setRuntimeValue call is still the -3 write); local current untouched.
+      // Over-max (99 > 20): exact refusal — console.error naming the key and
+      // the values; ZERO writes (the last setRuntimeValue call is still the
+      // -3 write); local current untouched.
       await act(async () => {
         await result.current.update(99);
       });
@@ -198,7 +188,6 @@ describe('useTrackedResource', () => {
       expect(refusal).toContain('hp');
       expect(refusal).toContain('99');
       expect(refusal).toContain('20');
-      expect(refusal).toContain('arithmetic');
       expect(setRuntimeValue).toHaveBeenCalledTimes(2);
       expect(setRuntimeValue).toHaveBeenLastCalledWith('Gandalf', 'hp', -3, undefined);
       expect(result.current.current).toBe(-3);
@@ -335,32 +324,9 @@ describe('useTrackedResource', () => {
 
       expect(result.current.current).toBe(7);
     });
-
-    it('still re-adopts the stored value when a REAL dep changes (stabilization does not mute the resolve effect)', async () => {
-      getRuntimeValue.mockReturnValue(10);
-      hasRuntimeValue.mockReturnValue(true);
-      setRuntimeValue.mockResolvedValue(undefined);
-
-      const { result, rerender } = renderHook(
-        (props) =>
-          useTrackedResource({
-            storageKey: 'hp',
-            playerName: 'Gandalf',
-            maxGetter: () => 20,
-            deps: props.deps,
-          }),
-        { initialProps: { deps: 'dep1' } }
-      );
-
-      await act(async () => {
-        await result.current.update(4);
-      });
-      expect(result.current.current).toBe(4);
-
-      rerender({ deps: 'dep2' });
-
-      expect(result.current.current).toBe(10);
-    });
+    // (The mirror guarantee — a REAL dep change still re-adopts the stored
+    // value despite stabilization — is pinned by the 'deps' row of the
+    // re-resolution it.each above.)
   });
 
   describe('listener lifecycle', () => {

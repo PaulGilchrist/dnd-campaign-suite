@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // SP-069 wiring lane ONLY: handleCreatureHpChange → breakHypnoticPatternOnDamage.
 // Rules lock — public/data/spells.json "hypnotic-pattern" (verbatim): "The spell ends
 // for an affected creature if it takes any damage." A GM HP-input reduction is

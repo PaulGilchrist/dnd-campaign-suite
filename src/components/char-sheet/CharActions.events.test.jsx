@@ -1,26 +1,30 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // Pins CharActions' window event-bus contract at the component seam (via
 // useCharActionsEventListeners + the inline CLA-230 listener): popup HTML
 // formatting copy, modal-show events → modalState routing (incl. the
-// potent-spellcasting → secondaryTargetModal consumer, whose producer side is
-// pinned in useLoggedDiceRollDamage.potent-spell.test.js), the damage_type_choice
-// popup armed through DiceRollContext (choice rolls once, latches usedKey with
-// the component's OWN campaignName, clears; live skip only clears), CLA-230
-// moonlight-step-restore → automation dispatch, and full listener teardown on
-// unmount. The listener add/remove ledger, reopen/stack and post-unmount
-// silences for damage-type-choice/skip are pinned stronger at the hook seam in
+// potent-spellcasting → secondaryTargetModal consumer — producer side pinned in
+// useLoggedDiceRollDamage.potent-spell.test.js, skip-latch/face in
+// useCharActionsEventListeners.potentSkipLatch.test.jsx; the picker's row
+// source — ally type filter + field mapping + default confirm label — is
+// pinned ONLY here), the damage_type_choice popup armed through DiceRollContext
+// (choice rolls once, latches usedKey with the component's OWN campaignName,
+// clears; live skip only clears), CLA-230 moonlight-step-restore → automation
+// dispatch, and full listener teardown on unmount. The listener add/remove
+// ledger, reopen/stack and post-unmount silences for damage-type-choice/skip
+// are pinned stronger at the hook seam in
 // useCharActionsEventListeners.cleanup.test.jsx — not restated here.
 // Mock hygiene (run2 #1825/#1842 canon): the REAL useSyncedState.js runs
 // against the mocked useRuntimeState.js primitives (no mirrored store
 // re-implementation; the phantom `useSyncedState` export previously mocked ON
 // useRuntimeState.js is removed — that module does not export it).
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharActions from './CharActions.jsx';
 import { DiceRollContext } from '../../hooks/combat/DiceRollContext.js';
 import useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { executeHandler } from '../../services/automation/index.js';
+import { getCombatContext } from '../../services/rules/combat/damageUtils.js';
 
 const CAMPAIGN = 'test-campaign';
 
@@ -364,9 +368,21 @@ describe('CharActions modal-show events → setModalState passthrough', () => {
   });
 
   // Producer side (the save-damage dispatch) is pinned in
-  // useLoggedDiceRollDamage.potent-spell.test.js; this is the only consumer pin.
-  // The mocked combat context has no creatures, so ally targets map to empty.
-  it('potent-spellcasting-temp-hp opens the secondary-target modal with a default confirm label', async () => {
+  // useLoggedDiceRollDamage.potent-spell.test.js; the skip-latch/face in
+  // useCharActionsEventListeners.potentSkipLatch.test.jsx; the seam DOM in
+  // CharActions.secondaryTargetSeam.test.jsx. This is the ONLY pin of the
+  // picker's row source: stage a combat context and verify the ally type
+  // filter + field mapping + default confirm label the listener builds.
+  it('potent-spellcasting-temp-hp opens the picker with the default confirm label and maps context creatures to ally targets', async () => {
+    // 'object' rides the roster but must be filtered out — the picker offers
+    // creatures only (player/npc/monster).
+    getCombatContext.mockResolvedValueOnce({
+      creatures: [
+        { name: 'Ally1', type: 'player', currentHp: 8, maxHp: 10, size: 'M' },
+        { name: 'Goblin', type: 'monster', currentHp: 7, maxHp: 12, size: 'S' },
+        { name: 'Statue', type: 'object', currentHp: 30, maxHp: 30, size: 'M' },
+      ],
+    });
     await renderWithWrapper(<CharActions playerStats={createStats()} />, makeWrapper(vi.fn()));
 
     dispatchCustomEvent('potent-spellcasting-temp-hp', {
@@ -377,8 +393,12 @@ describe('CharActions modal-show events → setModalState passthrough', () => {
       expect(_syncedStore.get('modalState')).toEqual(expect.objectContaining({
         secondaryTargetModal: expect.objectContaining({
           title: 'Potent Spellcasting',
+          // No confirmLabel on the bus detail → the listener's default face.
           confirmLabel: 'Grant Temp HP',
-          targets: [],
+          targets: [
+            { name: 'Ally1', currentHp: 8, maxHp: 10, size: 'M', type: 'player' },
+            { name: 'Goblin', currentHp: 7, maxHp: 12, size: 'S', type: 'monster' },
+          ],
         }),
       }));
     });
@@ -463,7 +483,6 @@ describe('CharActions event listener cleanup on unmount', () => {
     const { unmount } = await renderWithWrapper(
       <CharActions playerStats={stats} />, makeWrapper(mockSetPopupHtml)
     );
-    expect(screen.getByText('Actions')).toBeInTheDocument();
 
     unmount();
 

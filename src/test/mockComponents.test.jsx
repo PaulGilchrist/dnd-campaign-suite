@@ -1,19 +1,32 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
  * Contract tests for src/test/mockComponents.jsx.
  *
- * The 21 App.*.test.jsx suites replace real components with these mocks via
+ * The 26 App.*.test.jsx suites replace real components with these mocks via
  * vi.mock(), then drive the app by clicking mock testids and reading
- * rendered text. These tests pin that contract at the mock level so a mock
- * edit fails HERE — locally and with a clear name — instead of surfacing as
- * a confusing navigation failure inside an app suite:
- *   - every root testid a consuming suite queries is rendered, even when
- *     App omits every prop
- *   - every element testid/label a consuming suite actually queries is
- *     rendered with the right payload (echo testids no consumer reads are
- *     NOT pinned — the consumers are the real tests of those)
- *   - every callback fires with the exact payload consumers depend on, and
- *     fires ONLY its own callback (wiring isolation), exactly once
+ * rendered text. These tests pin the consumer-observable contract at the
+ * mock level so a mock edit fails HERE — locally and with a clear name —
+ * instead of surfacing as a confusing navigation failure inside an app
+ * suite:
+ *   - every root testid is rendered without crashing, even when App omits
+ *     every prop (the mount table is the plain outlets' entire contract)
+ *   - every callback behind a button a consumer clicks fires with the exact
+ *     payload consumers depend on, and fires ONLY its own callback (wiring
+ *     isolation), exactly once. The full wiring tables are pinned even where
+ *     no current consumer clicks every row — a miswire is a latent trap for
+ *     the next suite, and each row is a distinct handler, not a duplicate.
+ *   - content (labels, echo text) is pinned ONLY where a consuming suite
+ *     asserts the exact string, plus the mock's own branching logic; echo
+ *     testids no consumer reads are not pinned.
+ *
+ * Deliberately NOT pinned here:
+ *   - defensive click-safety for optional handlers App.jsx ALWAYS passes
+ *     (char-sheet, campaign-selection, wizard, sidebar char/admin,
+ *     maps-manager, map POI). The one conditional prop is Map's
+ *     onViewNewMap — its iff-render IS consumed and pinned below.
+ *   - rendered strings no consumer asserts (e.g. most MOCK_VIEW_LABELS
+ *     entries, the GM/player Maps-button label, the char-button active
+ *     class — the real component's class is covered by Sidebar.test.jsx).
  *
  * These tests describe the MOCKS, not production components — green here
  * makes no claim about real component behaviour. Subscriber event feeders
@@ -78,32 +91,25 @@ describe('all mocks: mount contract', () => {
 
 describe('MockCharSheet', () => {
   it.each([
-    ['summary with a name', { name: 'TestChar' }, 'TestChar'],
-    ['summary without a name', {}, 'no character'],
-    ['no summary at all', undefined, 'no character'],
+    ['with a summary', { name: 'TestChar' }, 'TestChar'],
+    ['with no summary', undefined, 'no character'],
   ])('renders the character name from %s', (_label, playerSummary, expected) => {
     render(<MockCharSheet playerSummary={playerSummary} />);
     expect(screen.getByTestId('character-name')).toHaveTextContent(expected);
   });
 
-  // App passes the character name (not the whole summary) to the delete flow.
-  it.each([
-    ['a summary', { name: 'TestChar' }, 'TestChar'],
-    ['no summary', undefined, undefined],
-  ])('fires onDeleteCharacter with the character name for %s', (_label, playerSummary, expectedArg) => {
+  // App passes the character NAME (not the whole summary) to the delete
+  // flow; App.sheet-swap-remount asserts the DELETE request names the
+  // freshly mounted character, so this payload is consumer-observed.
+  it('fires onDeleteCharacter with the character name', () => {
     const onDelete = vi.fn();
-    render(<MockCharSheet playerSummary={playerSummary} onDeleteCharacter={onDelete} />);
+    render(<MockCharSheet playerSummary={{ name: 'TestChar' }} onDeleteCharacter={onDelete} />);
     fireEvent.click(screen.getByTitle('Delete Character'));
-    expect(onDelete).toHaveBeenCalledWith(expectedArg);
+    expect(onDelete).toHaveBeenCalledWith('TestChar');
   });
 
-  it('delete button is click-safe when onDeleteCharacter is omitted', () => {
-    render(<MockCharSheet />);
-    expect(() => fireEvent.click(screen.getByTitle('Delete Character'))).not.toThrow();
-  });
-
-  // No testid — App.campaign-switch-wizards clicks it by visible label, so
-  // the label text is part of the contract.
+  // No testid — App.campaign-switch-wizards and App.runtime-events click it
+  // by visible label, so the label text is part of the contract.
   it('Edit button fires onEditCharacter exactly once', () => {
     const cb = vi.fn();
     render(<MockCharSheet onEditCharacter={cb} />);
@@ -112,8 +118,8 @@ describe('MockCharSheet', () => {
   });
 });
 
-// App.map-activate and App.map-deactivated-advisory read init-map-name to
-// prove the active map name reaches the Initiative view.
+// App.map-activate and App.map-enter-seed read init-map-name to prove the
+// active map name reaches the Initiative view.
 describe('MockInitiative', () => {
   it('renders the mapName seam, empty when App omits it', () => {
     const { rerender } = render(<MockInitiative campaignName="t" characters={[]} />);
@@ -132,19 +138,11 @@ describe('MockCampaignSelection', () => {
     mockState.characters = saved.characters;
   });
 
-  it('fires onCampaignSelect with the current mockState', () => {
-    mockState.campaignName = 'test-campaign';
-    mockState.characters = ['char1', 'char2'];
-    const onSelect = vi.fn();
-    render(<MockCampaignSelection onCampaignSelect={onSelect} />);
-    fireEvent.click(screen.getByTestId('select-campaign-btn'));
-    expect(onSelect).toHaveBeenCalledWith('test-campaign', ['char1', 'char2']);
-  });
-
   // The mock reads mockState at CLICK time, not render time. Consuming
-  // suites set mockState after render and before clicking — if the mock
-  // ever snapshots at render, every suite breaks at once.
-  it('reports mockState mutated AFTER render (live read, not snapshot)', () => {
+  // suites (e.g. App.state-transitions' zero-character re-select) set
+  // mockState after render and before clicking — if the mock ever
+  // snapshots at render, every suite breaks at once.
+  it('fires onCampaignSelect with mockState read live at click time', () => {
     const onSelect = vi.fn();
     render(<MockCampaignSelection onCampaignSelect={onSelect} />);
     mockState.campaignName = 'late-campaign';
@@ -152,27 +150,17 @@ describe('MockCampaignSelection', () => {
     fireEvent.click(screen.getByTestId('select-campaign-btn'));
     expect(onSelect).toHaveBeenCalledWith('late-campaign', [{ name: 'Late' }]);
   });
-
-  it('select-campaign-btn is click-safe when onCampaignSelect is omitted', () => {
-    render(<MockCampaignSelection />);
-    expect(() => fireEvent.click(screen.getByTestId('select-campaign-btn'))).not.toThrow();
-  });
 });
 
 describe('MockWizard', () => {
-  // Consuming suites (App.runtime-events) create a character through this
-  // fixed payload and then expect a "char-btn-New Character" to appear —
-  // the exact shape is the contract, even while editing an existing char.
-  const CREATED = { name: 'New Character', level: 1 };
-
-  it.each([
-    ['creating', undefined],
-    ['editing an existing character', { name: 'EditMe' }],
-  ])('complete fires onComplete with the fixed created-character payload when %s', (_label, characterData) => {
+  // App.runtime-events creates a character through this fixed payload and
+  // then expects campaignService.createCharacter + a
+  // "char-btn-New Character" — the exact shape is the contract.
+  it('complete fires onComplete with the fixed created-character payload', () => {
     const onComplete = vi.fn();
-    render(<MockWizard onComplete={onComplete} characterData={characterData} />);
+    render(<MockWizard onComplete={onComplete} />);
     fireEvent.click(screen.getByTestId('wizard-complete-btn'));
-    expect(onComplete).toHaveBeenCalledWith(CREATED);
+    expect(onComplete).toHaveBeenCalledWith({ name: 'New Character', level: 1 });
   });
 
   it('cancel fires onCancel exactly once', () => {
@@ -182,13 +170,10 @@ describe('MockWizard', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it('complete button is click-safe when onComplete is omitted', () => {
-    render(<MockWizard />);
-    expect(() => fireEvent.click(screen.getByTestId('wizard-complete-btn'))).not.toThrow();
-  });
-
   // Mixed matrix pins that each seam reads its OWN prop (a swap of
   // characterData/isEditing would otherwise pass single-prop tests).
+  // App.runtime-events, App.level-up-celebration and
+  // App.campaign-switch-wizards all query both testids.
   it.each([
     ['both set', { name: 'EditMe' }, true, 'EditMe', true],
     ['neither set', undefined, undefined, null, false],
@@ -214,7 +199,9 @@ describe('MockWizard', () => {
 
 // testid → the prop App.jsx wires to it. One shared callback would let a
 // miswired handler pass, so each test asserts its own handler fired and
-// every other nav handler stayed quiet.
+// every other nav handler stayed quiet. The full 12-handler table is pinned
+// even though no consumer currently clicks the encounter/factions/npcs/
+// quests/settlements rows — wiring is the mock's core contract.
 const SIDEBAR_NAV_BUTTONS = [
   ['back-to-campaigns-btn', 'onBackToCampaigns'],
   ['add-character-btn', 'onAddCharacter'],
@@ -244,21 +231,15 @@ describe('MockSidebar', () => {
     expect(screen.getByTestId('sidebar-campaign')).toHaveTextContent('my-campaign');
   });
 
-  // Mirrors MOCK_VIEW_LABELS in mockComponents.jsx. App.state-transitions
-  // and App.map-navigation assert these exact strings via
-  // sidebar-active-indicator. '' rows assert the indicator renders EMPTY
-  // (toHaveTextContent('') would pass trivially).
+  // Only the labels consuming suites assert ('Initiative' —
+  // App.state-transitions; 'Maps' — App.map-navigation) plus the mock's
+  // ternary branches are pinned. The remaining MOCK_VIEW_LABELS entries
+  // are content no consumer reads and are deliberately not echoed here.
+  // The '' row asserts the indicator renders EMPTY (toHaveTextContent('')
+  // would pass trivially).
   const ACTIVE_VIEW_CASES = [
-    ['encounter', 'Encounters', {}],
-    ['factions', 'Factions', {}],
     ['initiative', 'Initiative', {}],
     ['mapsManager', 'Maps', {}],
-    ['notes', 'Notes', {}],
-    ['quests', 'Quests', {}],
-    ['npcs', 'NPCs', {}],
-    ['settlements', 'Settlements', {}],
-    ['campaignLog', 'Log', {}],
-    ['music', 'Music', {}],
     ['unknownView', '', {}], // unknown views get an empty label, not a crash
     ['charSheet', 'Hero', { activeCharacter: { name: 'Hero' } }],
     ['charSheet', 'Character', {}], // no active character → generic label
@@ -277,17 +258,11 @@ describe('MockSidebar', () => {
     },
   );
 
+  // App.state-transitions (zero-character campaign) and App.map-navigation
+  // assert the indicator is ABSENT with no activeView.
   it('omits the active indicator when no activeView is provided', () => {
     render(<MockSidebar campaignName="test" />);
     expect(screen.queryByTestId('sidebar-active-indicator')).toBeNull();
-  });
-
-  it.each([
-    [true, 'Maps'],
-    [false, 'Map'],
-  ])('when isLocalhost is %s the maps button reads "%s" (GM vs player)', (isLocalhost, expected) => {
-    render(<MockSidebar campaignName="test" isLocalhost={isLocalhost} onMapsClick={vi.fn()} />);
-    expect(screen.getByTestId('maps-btn')).toHaveTextContent(expected);
   });
 
   it.each(SIDEBAR_NAV_BUTTONS)(
@@ -304,7 +279,8 @@ describe('MockSidebar', () => {
   );
 
   // The whole character object (not just the name) reaches the handler —
-  // App reads level and other fields from it.
+  // App.handleCharacterClick clones it into activeCharacter, and the sheet
+  // reads level and other fields from it.
   it('renders one button per character and fires onCharacterClick with the whole object', () => {
     const onClick = vi.fn();
     const characters = [{ name: 'Char1', level: 3 }, { name: 'Char2', level: 1 }];
@@ -315,25 +291,8 @@ describe('MockSidebar', () => {
     expect(onClick).toHaveBeenCalledWith({ name: 'Char1', level: 3 });
   });
 
-  it('character buttons are click-safe when onCharacterClick is omitted', () => {
-    render(<MockSidebar campaignName="test" characters={[{ name: 'Char1' }]} />);
-    expect(() => fireEvent.click(screen.getByTestId('char-btn-Char1'))).not.toThrow();
-  });
-
-  it('marks only the active character button with the active class', () => {
-    render(
-      <MockSidebar
-        campaignName="test"
-        characters={[{ name: 'ActiveChar' }, { name: 'InactiveChar' }]}
-        activeView="charSheet"
-        activeCharacter={{ name: 'ActiveChar' }}
-        onCharacterClick={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId('char-btn-ActiveChar')).toHaveClass('active');
-    expect(screen.getByTestId('char-btn-InactiveChar')).not.toHaveClass('active');
-  });
-
+  // The admin gate mirrors the production localhost-only law; App.state-transitions
+  // clicks admin-btn to reach the campaign-admin view.
   it.each([true, false])('admin button renders iff isLocalhost is %s, firing onRepairClick', (isLocalhost) => {
     const cb = vi.fn();
     render(<MockSidebar campaignName="test" isLocalhost={isLocalhost} onRepairClick={cb} />);
@@ -348,6 +307,8 @@ describe('MockSidebar', () => {
 });
 
 describe('MockMapsManager', () => {
+  // App.map-navigation reads mm-campaign and drives the map view through
+  // this fixed open payload.
   it('echoes the campaign and fires onOpenMap with the fixed "dungeon-1" id + row display name exactly once', () => {
     const onOpenMap = vi.fn();
     render(<MockMapsManager campaignName="my-campaign" onOpenMap={onOpenMap} />);
@@ -357,24 +318,14 @@ describe('MockMapsManager', () => {
     expect(onOpenMap).toHaveBeenCalledWith('dungeon-1', 'Dungeon 1');
   });
 
-  // App.map-activate and App.state-transitions click delete-map-btn; the
-  // handler is optional, so the button must never crash without it.
-  it.each([
-    ['provided', () => {
-      const onMapDeleted = vi.fn();
-      render(<MockMapsManager campaignName="t" onOpenMap={vi.fn()} onMapDeleted={onMapDeleted} />);
-      fireEvent.click(screen.getByTestId('delete-map-btn'));
-      expect(onMapDeleted).toHaveBeenCalledWith('dungeon-1');
-    }],
-    ['omitted', () => {
-      render(<MockMapsManager campaignName="t" onOpenMap={vi.fn()} />);
-      expect(() => fireEvent.click(screen.getByTestId('delete-map-btn'))).not.toThrow();
-    }],
-  ])('delete-map-btn is correct when onMapDeleted is %s', (_label, run) => run());
-
-  it('open-map-btn is click-safe when onOpenMap is omitted', () => {
-    render(<MockMapsManager campaignName="t" />);
-    expect(() => fireEvent.click(screen.getByTestId('open-map-btn'))).not.toThrow();
+  // App.map-activate clicks delete-map-btn and relies on the fixed id
+  // reaching onMapDeleted (the "delete a different map must not blank the
+  // armed one" flow).
+  it('delete-map-btn fires onMapDeleted with the fixed "dungeon-1" id', () => {
+    const onMapDeleted = vi.fn();
+    render(<MockMapsManager campaignName="t" onOpenMap={vi.fn()} onMapDeleted={onMapDeleted} />);
+    fireEvent.click(screen.getByTestId('delete-map-btn'));
+    expect(onMapDeleted).toHaveBeenCalledWith('dungeon-1');
   });
 });
 
@@ -405,7 +356,8 @@ describe('MockMap', () => {
     expect(screen.getByTestId('map-back-target')).toHaveTextContent('Base Camp');
   });
 
-  // App.map-deactivated-advisory branches on this echoed flag.
+  // App.map-enter-seed and App.map-deactivated-advisory branch on this
+  // echoed flag.
   it('map-is-active echoes the prop, defaulting to "true"', () => {
     const { rerender } = render(<MockMap mapName="m" campaignName="t" onBack={vi.fn()} />);
     expect(screen.getByTestId('map-is-active')).toHaveTextContent('true');
@@ -413,7 +365,8 @@ describe('MockMap', () => {
     expect(screen.getByTestId('map-is-active')).toHaveTextContent('false');
   });
 
-  // The advisory's jump button exists only while App passes the handler.
+  // The advisory's jump button exists only while App passes the handler —
+  // the one conditionally-wired prop in the mock surface.
   it('map-view-new-btn renders iff onViewNewMap is provided, firing it exactly once', () => {
     const onViewNewMap = vi.fn();
     const { rerender } = render(<MockMap mapName="m" campaignName="t" onBack={vi.fn()} />);
@@ -430,58 +383,50 @@ describe('MockMap', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  // App.map-navigation drives the POI stack through this fixed id; the
-  // handler is optional, so the button must never crash without it.
+  // App.map-navigation drives the POI stack through this fixed id.
   it('POI button fires onPoiEntered with "inner-cave"', () => {
     const onPoiEntered = vi.fn();
     render(<MockMap mapName="m" campaignName="t" onBack={vi.fn()} onPoiEntered={onPoiEntered} />);
     fireEvent.click(screen.getByTestId('map-enter-poi-btn'));
     expect(onPoiEntered).toHaveBeenCalledWith('inner-cave');
   });
-
-  it('POI button is click-safe when onPoiEntered is omitted', () => {
-    render(<MockMap mapName="m" campaignName="t" onBack={vi.fn()} />);
-    expect(() => fireEvent.click(screen.getByTestId('map-enter-poi-btn'))).not.toThrow();
-  });
 });
 
 // App.state-transitions asserts the player stays mounted (mounts===1) while
-// visible flips across navigation. Counters are module state — assert
-// DELTAS so test order inside this file cannot matter.
+// visible flips across navigation, reading the exported counters directly —
+// so the counter mechanism itself is part of the consumed contract.
+// Counters are module state — assert DELTAS so test order inside this file
+// cannot matter.
 describe('MockMusicPlayer', () => {
-  it('echoes campaign and mirrors visible as a data attribute', () => {
-    render(<MockMusicPlayer campaignName="my-campaign" visible={false} />);
+  it('mirrors visible as a data attribute and counts exactly one mount/unmount lifecycle', () => {
+    const before = { ...musicPlayerLifecycle };
+    const { rerender, unmount } = render(<MockMusicPlayer campaignName="my-campaign" visible={false} />);
     expect(screen.getByTestId('music-player')).toHaveAttribute('data-visible', 'false');
-    expect(screen.getByTestId('music-campaign')).toHaveTextContent('my-campaign');
-  });
-
-  it('mounts and unmounts exactly once per lifecycle', () => {
-    const before = { ...musicPlayerLifecycle };
-    const view = render(<MockMusicPlayer visible />);
     expect(musicPlayerLifecycle.mounts - before.mounts).toBe(1);
-    expect(musicPlayerLifecycle.unmounts - before.unmounts).toBe(0);
-    view.unmount();
-    expect(musicPlayerLifecycle.unmounts - before.unmounts).toBe(1);
-  });
 
-  it('does not remount when visible flips', () => {
-    const before = { ...musicPlayerLifecycle };
-    const { rerender } = render(<MockMusicPlayer visible={false} />);
-    rerender(<MockMusicPlayer visible />);
-    expect(musicPlayerLifecycle.mounts - before.mounts).toBe(1);
-    expect(musicPlayerLifecycle.unmounts - before.unmounts).toBe(0);
+    // Visible flips: the panel attribute tracks it, the player NEVER remounts.
+    rerender(<MockMusicPlayer campaignName="my-campaign" visible />);
     expect(screen.getByTestId('music-player')).toHaveAttribute('data-visible', 'true');
+    expect(musicPlayerLifecycle.mounts - before.mounts).toBe(1);
+    expect(musicPlayerLifecycle.unmounts - before.unmounts).toBe(0);
+
+    unmount();
+    expect(musicPlayerLifecycle.unmounts - before.unmounts).toBe(1);
   });
 });
 
 describe('MockCampaignAdmin', () => {
-  // App.state-transitions asserts the theme cycle through admin-theme.
-  it('echoes campaign name and theme', () => {
+  // App.state-transitions asserts the theme cycle through admin-theme
+  // (admin-campaign is read only by App.post-restore's OWN inline mock, so
+  // it is not echoed here).
+  it('echoes the theme prop', () => {
     render(<MockCampaignAdmin campaignName="my-campaign" theme="dark" />);
-    expect(screen.getByTestId('admin-campaign')).toHaveTextContent('my-campaign');
     expect(screen.getByTestId('admin-theme')).toHaveTextContent('dark');
   });
 
+  // App wires three distinct admin handlers; one shared callback would let
+  // a miswired handler pass, so each click asserts its own handler fired and
+  // the others stayed quiet.
   const ADMIN_BUTTONS = [
     ['admin-toggle-theme-btn', 'toggleTheme'],
     ['admin-rename-btn', 'onRenameCampaign'],

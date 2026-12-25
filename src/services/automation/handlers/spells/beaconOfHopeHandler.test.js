@@ -1,30 +1,32 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // beaconOfHopeHandler lane contract — Beacon of Hope (automation registry 'beacon_of_hope:' @ index.js:608).
-// Live dispatch: spellCastService/execution/triggerSpells.js → beaconOfHopeService.triggerBeaconOfHope →
+// Live dispatch: spellCastService/execution/triggerSpells.js:157 → beaconOfHopeService.triggerBeaconOfHope →
 // executeHandler → handle(). handle() side effects: one resolveMapPositions + one getCombatContext read;
 // ZERO state writes here — the concentration 'beacon_of_hope' targetEffect is written by
 // applyBeaconOfHopeEffect on the confirm lane (duration is a concentration latch, never a clock).
-// Live apply caller: useSimpleSpellHandlers.js:299 via the
-// pendingBeaconOfHope picker gate (spellGates.js:426 → CreatureTargetPopups.jsx:59 →
-// handleBeaconOfHopeConfirm). (confirmBeaconOfHope forwarder excised #1338 — zero callers.) Metamagic confirm-payload delegation is pinned in
-// useSpellMetamagicFlow/confirm-payloads.test.js — not re-pinned here.
+// Live apply caller: useSimpleSpellHandlers.js:470 (applySpell lane) via the pendingBeaconOfHope
+// picker gate (pendingStates.js:10 → CreatureTargetPopups.jsx:130 → handleBeaconOfHopeConfirm).
+// (confirmBeaconOfHope forwarder excised #1338 — zero callers.) Metamagic confirm-payload delegation
+// is pinned in useSpellMetamagicFlow/confirm-payloads.test.js and the popup gate wiring in
+// CharSpells.Popups.targetSelection.test.jsx — neither re-pinned here.
+// Writes go through writeTargetEffectsBucket (canonical targetEffects seam, 2026-12-01) — the real
+// module, deliberately unmocked; the setRuntimeValue assertions pin the handler's rows + skipSync=true
+// through it. Its empty-rows → deleteRuntimeKey evict branch is unreachable from this lane (the write
+// is gated on reasons.length > 0), so that mock key is declared but never exercised here.
 // VESTIGIAL OUTPUT FLAG (bane/enhanceAbility SP-039 precedent): 'beacon_of_hope_target_selection'
-// currently has ZERO renderer consumers — the live picker is the pendingBeaconOfHope gate above.
-// These exact-key pins preserve the dispatch contract should the popup lane be rewired; kept
-// full-payload toEqual, not toHaveProperty walks.
+// has ZERO renderer consumers (re-verified 2026-12-24) — the live picker is the pendingBeaconOfHope
+// gate above. These exact-key pins preserve the dispatch contract should the popup lane be rewired;
+// kept full-payload toEqual, not toHaveProperty walks.
 // Downstream consumers of the written targetEffects rows (own lanes, not tested here):
 // SavePromptModal WIS-advantage gate, automationPassives, conditionEffects/.Compute badges,
 // concentrationService drain by te.caster, restRules short/long clear, useInitiativeEffects clear.
 // Honest quirks pinned: the apply popup and logs always report the REQUESTED target count
 // ('${targetNames.length} of ${targetNames.length}', 'N creature(s) affected'), never the fresh-added
 // count; the cast log is skipped only when ALL targets were duplicates (reasons.length === 0).
-// Log spellLevel reads action.spell?.level behind a validate-first guard (#1183/S120 —
-// the retired `|| 3` tail; == null so a legal level 0 flows through) — spellSlotLevel is
-// deliberately NOT consulted on the log side (handle() payload slotLevel does consult it);
-// pinned below.
-// Log castingTime reads action.spell?.casting_time bare behind a validate-first guard
-// (#1178/S112 — the retired `|| '1 action'` tail; the minimal-action leg below pins the
-// honest omission + the loud guard).
+// Log fields: spellLevel/castingTime read action.spell?.level / action.spell?.casting_time behind
+// validate-first guards (#1183/S120, #1178/S112 — the retired `|| 3` / `|| '1 action'` fabrication
+// tails; a corrupt row gets honest omission + loud console.error, pinned below). spellSlotLevel is
+// deliberately NOT consulted on the log side (handle()'s payload slotLevel does consult it) — pinned below.
 // bless mirror seam (#1877): bless/bane lanes closed; this lane keeps the merge-not-replace
 // makeAction shape (automation overrides land INSIDE the { type: 'beacon_of_hope' } base).
 
@@ -37,6 +39,10 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+    // writeTargetEffectsBucket (real, unmocked) also imports deleteRuntimeKey; this lane's
+    // write is gated on reasons.length > 0 so the evict branch never fires — declared only
+    // so the mock covers the bucket module's full import surface.
+    deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -52,13 +58,14 @@ vi.mock('../../common/targetResolver.js', () => ({
 }));
 
 vi.mock('../../../rules/combat/rangeValidation.js', () => ({
-    rangeToFeet: vi.fn((r) => parseInt(r.replace(' feet', ''), 10) || 30),
+    rangeToFeet: vi.fn((r) => parseInt(r.replace(' feet', ''), 10)),
 }));
 
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as targetEffectDefs from '../../../combat/conditions/targetEffectDefinitions.js';
 import * as targetResolver from '../../common/targetResolver.js';
+import { addEntry } from '../../../ui/logService.js';
 import { handle, applyBeaconOfHopeEffect } from './beaconOfHopeHandler.js';
 
 const campaignName = 'TestCampaign';
@@ -146,65 +153,60 @@ describe('handle', () => {
                 automation: { type: 'beacon_of_hope' },
             },
         });
+        // This default-row pin also covers the spell.range / spell.level legs of the
+        // precedence chains below (makeAction's spell carries '30 feet' / level 3).
     });
 
-    it('pins the range fallback chain automation > spell', async () => {
-        const automationResult = await handle(
+    it('lets automation.range override spell.range and forwards the automation object verbatim', async () => {
+        const result = await handle(
             makeAction({ automation: { range: '60 feet', customField: 'value' } }),
             makePlayerStats(),
             campaignName,
             null,
         );
-        expect(automationResult.payload.range).toBe('60 feet');
-        expect(automationResult.payload.rangeFt).toBe(60);
-        expect(automationResult.payload.automation).toEqual({ type: 'beacon_of_hope', range: '60 feet', customField: 'value' });
-
-        const spellResult = await handle(
-            makeAction({ spell: { range: '45 feet' } }),
-            makePlayerStats(),
-            campaignName,
-            null,
-        );
-        expect(spellResult.payload.range).toBe('45 feet');
-        expect(spellResult.payload.rangeFt).toBe(45);
-        // '30 feet' literal fallback is pinned by the missing-automation/spell defaults test.
+        expect(result.payload.range).toBe('60 feet');
+        expect(result.payload.rangeFt).toBe(60);
+        expect(result.payload.automation).toEqual({ type: 'beacon_of_hope', range: '60 feet', customField: 'value' });
+        // The spell.range leg is pinned by the full-payload test above; the literal
+        // '30 feet' fallback by the minimal-row test below.
     });
 
-    it('pins the slot-level chain spellSlotLevel > spell.level', async () => {
-        let result = await handle(makeAction({ spellSlotLevel: 5 }), makePlayerStats(), campaignName, null);
+    it('lets spellSlotLevel override spell.level for the payload slotLevel', async () => {
+        const result = await handle(makeAction({ spellSlotLevel: 5 }), makePlayerStats(), campaignName, null);
         expect(result.payload.slotLevel).toBe(5);
-
-        result = await handle(makeAction({ spell: { level: 4 } }), makePlayerStats(), campaignName, null);
-        expect(result.payload.slotLevel).toBe(4);
-        // The slotless refusal is pinned by the defaults test below (Class A #1072 —
-        // the retired `|| 3` default never fabricates a slot).
+        // The spell.level leg is pinned by the full-payload test above; the slotless
+        // refusal by the minimal-row test below (Class A #1072 — the retired `|| 3`
+        // default never fabricates a slot).
     });
 
     it('refuses a minimal slotless action (Class A #1072) and defaults automation/range on an honest row', async () => {
-        // The bare { name } action carries NO slot source — the retired `|| 3`
-        // tail fabricated Beacon of Hope's base slot into the payload; now the
-        // cast refuses loudly (null, console-only per the B3-1/A5 family shape).
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const refused = await handle({ name: 'Beacon of Hope' }, makePlayerStats(), campaignName, null);
-        expect(refused).toBeNull();
-        expect(errorSpy).toHaveBeenCalledTimes(1);
-        expect(errorSpy.mock.calls[0][0]).toContain('beaconOfHopeHandler');
+        try {
+            // The bare { name } action carries NO slot source — the retired `|| 3`
+            // tail fabricated Beacon of Hope's base slot into the payload; now the
+            // cast refuses loudly (null, console-only per the B3-1/A5 family shape).
+            const refused = await handle({ name: 'Beacon of Hope' }, makePlayerStats(), campaignName, null);
+            expect(refused).toBeNull();
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy.mock.calls[0][0]).toContain('beaconOfHopeHandler');
 
-        // An honest row (disk-true level 3, no automation, no range) still defaults
-        // automation {} + range '30 feet' + null attackerPos without a mapName.
-        const result = await handle({ name: 'Beacon of Hope', spell: { level: 3 } }, makePlayerStats(), campaignName, null);
-        expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
-        expect(result.payload).toEqual({
-            type: 'beacon_of_hope_target_selection',
-            name: 'Beacon of Hope',
-            creatureTargets: ['Goblin', 'Orc'],
-            range: '30 feet',
-            rangeFt: 30,
-            slotLevel: 3,
-            attackerPos: null,
-            automation: {},
-        });
-        errorSpy.mockRestore();
+            // An honest row (disk-true level 3, no automation, no range) still defaults
+            // automation {} + range '30 feet' + null attackerPos without a mapName.
+            const result = await handle({ name: 'Beacon of Hope', spell: { level: 3 } }, makePlayerStats(), campaignName, null);
+            expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
+            expect(result.payload).toEqual({
+                type: 'beacon_of_hope_target_selection',
+                name: 'Beacon of Hope',
+                creatureTargets: ['Goblin', 'Orc'],
+                range: '30 feet',
+                rangeFt: 30,
+                slotLevel: 3,
+                attackerPos: null,
+                automation: {},
+            });
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 });
 
@@ -316,8 +318,6 @@ describe('applyBeaconOfHopeEffect', () => {
     });
 
     it('logs the cast entry and summary entry with full strings and fields', async () => {
-        const { addEntry } = await import('../../../ui/logService.js');
-
         await applyBeaconOfHopeEffect(
             makeAction(),
             makePlayerStats(),
@@ -340,14 +340,13 @@ describe('applyBeaconOfHopeEffect', () => {
             description: 'Cleric1 casts Beacon of Hope on Goblin, Orc. Targets gain advantage on WIS saves and death saves, and regain maximum HP from healing.',
             timestamp: expect.any(Number),
         });
-        const [, summaryEntry] = addEntry.mock.calls[1];
+        const [summaryCampaignArg, summaryEntry] = addEntry.mock.calls[1];
+        expect(summaryCampaignArg).toBe(campaignName);
         expect(summaryEntry.description).toBe('Beacon of Hope cast: 2 creature(s) affected.');
         expect(summaryEntry.spellName).toBe('Beacon of Hope');
     });
 
     it('reads spell.level for the log spellLevel — spellSlotLevel is ignored on the log side', async () => {
-        const { addEntry } = await import('../../../ui/logService.js');
-
         await applyBeaconOfHopeEffect(
             makeAction({ spell: { level: 5, casting_time: '1 bonus action' } }),
             makePlayerStats(),
@@ -396,7 +395,6 @@ describe('applyBeaconOfHopeEffect', () => {
             { target: 'Goblin', effect: 'beacon_of_hope' },
             { target: 'Orc', effect: 'beacon_of_hope' },
         ]);
-        const { addEntry } = await import('../../../ui/logService.js');
 
         const result = await applyBeaconOfHopeEffect(
             makeAction(),

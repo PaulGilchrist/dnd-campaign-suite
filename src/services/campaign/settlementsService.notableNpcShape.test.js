@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-02
+// @maintained-by-ai 2026-12-25
 /**
  * ONE canonical `notableNPCs` row shape (bug-settlements-editor-corrupts-
  * string-notableNPC-rows, shape ruling 2026-12-02).
@@ -10,20 +10,24 @@
  * rendered those rows blank and spread the string on the first keystroke,
  * persisting `{0:'O',1:'l',…,name:'Brenna'}` and destroying the stored name.
  *
- * THIS file owns the convergence seam in the canonical settlement lane:
+ * THIS file owns the notableNPCs half of the convergence seam in the canonical
+ * settlement lane:
  *  - `normalizeNotableNpc` / `normalizeSettlementRow` / `notableNpcName` units;
  *  - both READ legs (`loadSettlements`, `loadSettlement`) converge string ties;
  *  - the WRITE leg (`saveSettlement`) PUTs canonical objects — never a string,
- *    never a character-indexed object.
- * The face-level proof (names visible in the editor, save payload lossless)
- * rides the component lane in
- * src/components/settlements/Settlements.stringNotableNpcRows.test.jsx; the
- * Drafts chip label seam is pinned in CampaignBuilder.test.jsx.
+ *    never a character-indexed object (the charKeys census on the PUT body).
+ * Lane boundaries: the `services` twin — including both-halves-in-one-row — is
+ * pinned in settlementsService.serviceShape.test.js, so this fixture keeps
+ * `services: []` and the seams stay disjoint; the pure fetch contract (URL
+ * encoding, error faces, rename oldName addressing) in settlementsService.test.js;
+ * the face-level proof in Settlements.stringNotableNpcRows.test.jsx; the Drafts
+ * chip label seam in CampaignBuilder.test.jsx.
  *
  * Fetch is spied with the block's fail-loud default (campaign lockdown: an
- * unmocked call throws rather than reaching a live server), and object rows are
- * pinned by IDENTITY (`toBe`) — a row that already carries the canonical shape
- * must survive the read seam as the same untouched reference.
+ * unmocked call throws rather than reaching a live server), and canonical rows
+ * are pinned by IDENTITY (`toBe`) — a row that already carries the canonical
+ * shape must survive the seams as the same untouched reference (no re-stamp
+ * churn).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
@@ -36,13 +40,12 @@ import {
 } from './settlementsService.js';
 
 // The exact bytes the AI lane used to write (schema entitySchemas.js
-// notableNPCs STRING_LIST, pre-ruling) plus one already-corrupted row from the
-// editor's `{...npc}` spread, so the seam is pinned against both faces.
+// notableNPCs STRING_LIST, pre-ruling).
 const STRING_TIE_ROW = {
   name: 'RunR StrShape',
   size: 'village',
   description: 'probe',
-  services: ['blacksmith'],
+  services: [],
   notableNPCs: ['Oldhem the Ferryman', 'Mastrun Brennor'],
   rumors: ['x'],
   updatedAt: 1796221152740,
@@ -74,12 +77,9 @@ describe('settlementsService — canonical notableNPCs shape', () => {
   });
 
   describe('normalizeNotableNpc / normalizeSettlementRow / notableNpcName', () => {
-    it('converts a legacy string tie into the editor object, name verbatim', () => {
+    it('converts a legacy string tie into the editor object — and passes an object tie through by IDENTITY', () => {
       expect(normalizeNotableNpc('Oldhem the Ferryman'))
         .toEqual({ name: 'Oldhem the Ferryman', role: '', description: '' });
-    });
-
-    it('passes an object tie through UNCHANGED — same reference, never copied', () => {
       const tie = { name: 'Mayor Aldric', role: 'Mayor', description: 'Old and shrewd' };
       expect(normalizeNotableNpc(tie)).toBe(tie);
     });
@@ -99,14 +99,10 @@ describe('settlementsService — canonical notableNPCs shape', () => {
         name: 'RunR StrShape',
         size: 'village',
         description: 'probe',
-        // services strings converge too (twin ruling, see
-        // settlementsService.serviceShape.test.js) — this pin carries the
-        // CONVERGED row, not the raw string.
-        services: [{ type: 'blacksmith', name: '', description: '' }],
+        services: [],
         rumors: ['x'],
         updatedAt: 1796221152740,
       });
-      expect(charKeys(converged.notableNPCs[0])).toEqual([]);
     });
 
     it('returns an already-canonical row as the SAME reference (no re-stamp churn)', () => {
@@ -122,26 +118,36 @@ describe('settlementsService — canonical notableNPCs shape', () => {
   });
 
   describe('loadSettlements — read seam', () => {
-    it('converges string ties so the editor face sees names, keeping the envelope', async () => {
-      fetchSpy.mockResolvedValue(response({ settlements: [STRING_TIE_ROW] }));
+    it.each([
+      {
+        title: 'converges string ties so the editor face sees names, keeping the envelope',
+        makeBody: () => ({
+          body: { settlements: [STRING_TIE_ROW] },
+          check: (settled) => {
+            expect(Object.keys(settled)).toEqual(['settlements']);
+            expect(settled.settlements[0].notableNPCs).toEqual([
+              { name: 'Oldhem the Ferryman', role: '', description: '' },
+              { name: 'Mastrun Brennor', role: '', description: '' },
+            ]);
+            expect(settled.settlements[0].updatedAt).toBe(1796221152740);
+          },
+        }),
+      },
+      {
+        title: 'leaves a canonical list byte-identical (same row references, zero churn)',
+        makeBody: () => {
+          const canonical = { name: 'Ironhaven', notableNPCs: [{ name: 'Marta', role: '', description: '' }] };
+          return {
+            body: { settlements: [canonical] },
+            check: (settled) => { expect(settled.settlements[0]).toBe(canonical); },
+          };
+        },
+      },
+    ])('$title', async ({ makeBody }) => {
+      const { body, check } = makeBody();
+      fetchSpy.mockResolvedValue(response(body));
 
-      const body = await loadSettlements('test-campaign');
-
-      expect(Object.keys(body)).toEqual(['settlements']);
-      expect(body.settlements[0].notableNPCs).toEqual([
-        { name: 'Oldhem the Ferryman', role: '', description: '' },
-        { name: 'Mastrun Brennor', role: '', description: '' },
-      ]);
-      expect(body.settlements[0].updatedAt).toBe(1796221152740);
-    });
-
-    it('leaves a canonical list byte-identical (same row references, zero churn)', async () => {
-      const canonical = { name: 'Ironhaven', notableNPCs: [{ name: 'Marta', role: '', description: '' }] };
-      fetchSpy.mockResolvedValue(response({ settlements: [canonical] }));
-
-      const body = await loadSettlements('test-campaign');
-
-      expect(body.settlements[0]).toBe(canonical);
+      check(await loadSettlements('test-campaign'));
     });
   });
 
@@ -159,7 +165,7 @@ describe('settlementsService — canonical notableNPCs shape', () => {
   describe('saveSettlement — write seam', () => {
     it('PUTs the edited tie as a clean object — the original text survives losslessly', async () => {
       // Exactly what the editor holds after the GM retypes the first row's name
-      // on a row loaded from legacy string bytes.
+      // on a row loaded from legacy string bytes (second row still a string).
       const edited = {
         ...STRING_TIE_ROW,
         notableNPCs: [{ name: 'Brenna', role: '', description: '' }, 'Mastrun Brennor'],
@@ -177,26 +183,6 @@ describe('settlementsService — canonical notableNPCs shape', () => {
         { name: 'Mastrun Brennor', role: '', description: '' },
       ]);
       sent.notableNPCs.forEach(tie => expect(charKeys(tie)).toEqual([]));
-    });
-
-    it('never PUTs a bare string tie, even when the caller hands one over', async () => {
-      fetchSpy.mockResolvedValue(response({ success: true, settlement: STRING_TIE_ROW }));
-
-      await saveSettlement('test-campaign', STRING_TIE_ROW);
-
-      const sent = JSON.parse(fetchSpy.mock.calls[0][1].body);
-      expect(sent.notableNPCs.every(tie => typeof tie === 'object')).toBe(true);
-      expect(sent.notableNPCs[0].name).toBe('Oldhem the Ferryman');
-    });
-
-    it('addresses the rename leg by oldName while the body carries the canonical row', async () => {
-      fetchSpy.mockResolvedValue(response({ success: true, settlement: {} }));
-
-      await saveSettlement('c/1', { name: 'New Name', notableNPCs: ['Oldhem'] }, 'Old/Name');
-
-      const [url, init] = fetchSpy.mock.calls[0];
-      expect(url).toBe('/api/campaigns/c%2F1/settlements/Old%2FName');
-      expect(JSON.parse(init.body).notableNPCs).toEqual([{ name: 'Oldhem', role: '', description: '' }]);
     });
   });
 });

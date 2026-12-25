@@ -1,67 +1,43 @@
-// @maintained-by-ai 2026-11-27 — warding-flare te-PRODUCER lane over reactionDebuffHandler.js
-// (handleWardingFlare + its post-route wardingFlareUses spendUse channel +
-// logWardingFlareTail spend rows; effect 'disadvantage_on_attack_roll' →
-// EFFECT_ROUTES; automation/index.js `reaction_debuff`; live from classes.json
-// Light Domain 'Warding Flare' — CLA-383 fix locks: Warding Flare writes te
-// disadvantage_next_attack (te-producer model, mirrors verified Vicious
-// Mockery/Sap/Tumble) instead of the old post-roll second-d20 simulation, and
-// re-fires never on one resolved lastAttack thanks to the per-round latch.
-// Family nine-lane seam map lives in .attacksVsAlly.test.js header.
+// @maintained-by-ai 2026-12-24 — warding-flare te-PRODUCER lane over reactionDebuffHandler.js
+// (handleWardingFlare + post-route wardingFlareUses spendUse + logWardingFlareTail;
+// effect 'disadvantage_on_attack_roll' → EFFECT_ROUTES; live from classes.json Light
+// Domain 'Warding Flare'. Family nine-lane seam map: .attacksVsAlly.test.js header.)
 //
-// This lane owns:
-//  - the FULL success commit: exact popup via the REAL infoPopup builder
-//    (envelope + automation echo + defenderName/attackerName extras + prose),
-//    full-shape te row (effect/target/source/duration/appliedRound/frozen
-//    timestamp), addExpiration call census, and the ordered three-write
-//    setRuntimeValue census te → latch → wardingFlareUses spendUse — one of
-//    the two TRUE post-route spendUse routes (the other is attacksVsAlly's;
-//    the bardic default path is preSpent/setRuntimeObject, .uses lane). The
-//    uses key comes from the REAL getRuntimeUsesKey camelCase helper (never
-//    mocked here);
-//  - CLA-383 regression lock as OBSERVABLES: zero diceRoller calls and zero
-//    heal across the whole success route — no second d20 is ever simulated
-//    on this lane;
-//  - the refusal family consolidated into one it.each (no-attack,
-//    self-attack, per-round-latch): full-shape refusal popup, exactly ONE
-//    full-shape warding_flare_refused log row, full-array zero-commit
-//    censuses (NOT key-filtered finds), and gate-ORDER short-circuit pins —
-//    every refusal reads findLastAttack exactly once (the route never
-//    re-reads lastAttack), pre-range legs never open the range channel, and
-//    the latch refusal sits AFTER the range gate which, under the default
-//    rig's unresolved positions, reads positions once and short-circuits
-//    before isWithinRange;
-//  - latch re-arm on round wrap: latch=1 with round 2 reacts and commits the
-//    full three-write census with appliedRound/latch both 2 (proves round
-//    comparison, not latch-presence truthiness).
+// OWNED HERE:
+//  - FULL success commit: exact popup via the REAL infoPopup builder (envelope +
+//    automation echo + defenderName/attackerName/resolved extras + prose), full-shape
+//    te row, addExpiration census, ordered three-write census te → latch →
+//    wardingFlareUses spendUse (one of the two TRUE post-route spendUse routes; uses
+//    key from the REAL getRuntimeUsesKey), exact two-row tail; the CLA-383 lock as
+//    observables: zero diceRoller calls and zero heal across the whole success
+//    route — the resolved attack is adjudicated by te production, never a
+//    simulated second d20.
+//  - Refusal family (one it.each): no-attack, rollType gate (#803: a save stamp
+//    is refused at the trigger), self-attack, per-round latch — full-shape
+//    refusal popup, exactly ONE warding_flare_refused row, full-array zero-commit
+//    censuses (NOT key-filtered finds), gate-ORDER short-circuit pins (every
+//    refusal reads findLastAttack exactly once; pre-range legs never open the
+//    range channel; the latch refusal sits after the range gate, which under
+//    unresolved positions reads positions once and skips before isWithinRange).
+//  - Latch re-arm on round wrap: latch round 1 vs combat round 2 commits with
+//    appliedRound/latch both 2 (proves round comparison, not latch-presence).
+//  - Corrupt-latch NaN gate (fixpass#849 wave B): non-record and corrupt-.round
+//    faces FAIL CLOSED — refusal popup, zero rows, zero commits, one loud
+//    console.error; the zero-write census proves the corrupt face is never
+//    repaired or overwritten.
 //
-// NOT owned here (removed as duplicates / do not re-add): the out-of-range
-// gate pin — .disadvantage.test.js keeps the strictly-stronger copy (exact
-// refusal text, rangeToFeet/isWithinRange arg pins, the disk-authored '30 ft'
-// gate input — Class A #1122: the '30_ft' default leg is DELETED,
-// zero-write economy, refusal row shape; the weaker duplicate it flagged in
-// this file was already purged and stays purged), the Improved Warding Flare
-// tempHp math/tail copy (.disadvantage), exhaustion + no-combat-context
-// refusals (.earlyExits, CANONICAL there), bardic latch/marker/uses lanes
-// (.cuttingWords*, .uses), attacksVsAlly gates, generic popup prose of other
-// routes.
+// NOT OWNED HERE (do not re-add): out-of-range + corrupt-range gates and the
+// Improved Warding Flare tempHp tail (.disadvantage.test.js — range-gate owner;
+// it also pins the exact 3-arg resolveMapPositions census and fixpass#420's
+// 2-arg→3-arg call fix), exhaustion / no-combat-context / front-door guards
+// (.earlyExits.test.js, CANONICAL there), bardic latch/marker/uses lanes
+// (.cuttingWords*, .uses), attacksVsAlly gates (.attacksVsAlly.test.js).
 //
-// FIXED SOURCE DEFECT (fixpass#420, 2026-12-17): wardingFlareRangeGate used
-// to call resolveMapPositions(campaignName, playerName) — 2 args into the
-// 3-arg signature (reactionDebuffHandler.js :505-era) — so live the lookup
-// resolved null and the range refusal was unreachable. The call now passes
-// (campaignName, _mapName, playerName); the rig's resolveMapPositions
-// default (undefined) reproduces the positions-unresolved SKIP — an honest
-// live state (holder has no token on the map). The exact 3-arg census is
-// pinned in .disadvantage.test.js (the range-gate owner).
-//
-// Deterministic: FROZEN Date.now in beforeEach + bare vi.fn factories with ALL
-// lane defaults re-installed after resetAllMocks (no clearAllMocks residue, no
-// reliance on hoisted factory impls); infoPopup is the REAL dependency-free
-// builder (family-wide mirror-mock purge); store reads route through a
-// (charKey, key) router, never positional chains; applyHealingToTarget gets a
-// SYNC mockReturnValue (source seam unawaited). This route never touches
-// createSaveListener, so no afterEach stray-listener sweep is needed. No
-// churn expected.
+// Deterministic: FROZEN Date.now + bare vi.fn factories with ALL lane defaults
+// re-installed after resetAllMocks; infoPopup and getRuntimeUsesKey stay REAL;
+// store reads route through a (charKey, key) router, never positional chains;
+// applyHealingToTarget gets a SYNC mockReturnValue (source seam unawaited).
+// This route never touches createSaveListener — no afterEach sweep needed.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports (bare vi.fn factories — every default is re-installed
@@ -460,24 +436,18 @@ describe('reactionDebuffHandler — Warding Flare te-producer lane (CLA-383)', (
   // BOTH corrupt under the canonical { round, activeCreature } shape — the
   // guard must fail closed (popup refusal, zero rows, zero commits) instead of
   // answering "not used" and re-applying the disadvantage-next-attack te in
-  // the same round. The corrupt face is never repaired or overwritten.
+  // the same round.
   it('round-latch NaN gate: a corrupt latch fails closed — no te, no latch stamp, no expiration, no refusal row, one loud console.error', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       for (const face of ['Warding Flare', 1, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
-        const latchSeed = { [LATCH_KEY]: face };
-        useRuntimeState.getRuntimeValue.mockImplementation((charKey, key) => {
-          if (key === 'targetEffects') return [];
-          if (key.endsWith('Uses')) return 3;
-          if (key === LATCH_KEY) return latchSeed[LATCH_KEY];
-          return undefined;
-        });
+        routeRuntimeValue({ latch: face });
         setupAttack();
         errSpy.mockClear();
 
         const result = await handle(makeWardingFlareAction(), makeCleric(), campaignName, mapName);
 
-        expect(result).toEqual({
+        expect(result, `corrupt latch face: ${JSON.stringify(face)}`).toEqual({
           type: 'popup',
           payload: {
             type: 'automation_info',
@@ -487,10 +457,9 @@ describe('reactionDebuffHandler — Warding Flare te-producer lane (CLA-383)', (
           },
         });
         expect(logService.addEntry.mock.calls).toEqual([]); // no refusal row, no tail rows
-        expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+        expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]); // also proves the corrupt face is never overwritten
         expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
         expect(expirations.addExpiration.mock.calls).toEqual([]);
-        expect(latchSeed[LATCH_KEY]).toBe(face); // never repaired or overwritten
         expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
       }
     } finally {

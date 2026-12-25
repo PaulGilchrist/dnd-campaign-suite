@@ -1,6 +1,7 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // TashasLaughterModal NPC save-resolution lane (auto-roll at confirm): full failure
-// effect set, clean success with close, mixed-confirm seam, re-cast idempotency
+// effect set, the spellSlotLevel stamp-honesty seam (paid verbatim / absent honest
+// undefined), clean success with close, mixed-confirm seam, re-cast idempotency
 // (condition dedup + targetEffects replacement), and Heightened Spell disadvantage
 // on the NPC roll. NPC-vs-player routing lives in
 // TashasLaughterModal.player-saves.test.jsx (prompt payload + inertness until the
@@ -235,15 +236,18 @@ describe('TashasLaughterModal NPC saves', () => {
     });
 
     // fixpass#1260 (S225 staged plan batch 2 — Tasha's modal stamp): the
-    // spellSlotLevel prop IS the resolved/paid level (the service throws
-    // validate-first when both slot faces are missing — the payload always
-    // carries it; #1253 trace §3/§7 step 3). The destructure (:122) has NO
-    // default, so an absent prop stays undefined → the producer's honest-absent
-    // face (damageRollback's conditional spread adds no key) — never fabricated.
-    it('upcast cast stamps the PAID spellSlotLevel prop, not a base', async () => {
+    // spellSlotLevel prop IS the resolved/paid level, read AS-IS at the modal's
+    // stamp (:241). The destructure (:122) has NO default: a paid prop is
+    // stamped verbatim; an absent prop stays undefined → the producer's
+    // honest-absent face (damageRollback's `!= null` conditional spread —
+    // pinned in damageRollback.test.js #1256) — never a fabricated floor.
+    it.each([
+        ['paid upcast stamps the resolved level verbatim', { spellSlotLevel: 3 }, 3],
+        ['absent prop stamps an honest undefined, never a fabricated base', {}, undefined],
+    ])('stamp honesty: %s', async (_label, props, expected) => {
         seedRolls([0.01]); // natural 1 + 0 = 1 < DC 14
         try {
-            render(<TashasLaughterModal {...makeProps({ spellSlotLevel: 3 })} />);
+            render(<TashasLaughterModal {...makeProps(props)} />);
             await selectRows(['Goblin']);
             await clickConfirm();
 
@@ -251,33 +255,9 @@ describe('TashasLaughterModal NPC saves', () => {
                 expect(saveResultsFor('Goblin').length).toBe(1);
             });
 
-            // Paid 3 (vs the spell's disk base 1) — the modal reads the prop
-            // as-is at its own stamp; an unthreaded cfg stamps nothing.
-            expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
-                expect.objectContaining({ spellName: "Tasha's Hideous Laughter", overchannelSpellLevel: 3 }));
-        } finally {
-            Math.random.mockRestore();
-        }
-    });
-
-    it('honest absence: prop absent → the stamp cfg carries NO overchannelSpellLevel key', async () => {
-        seedRolls([0.01]); // natural 1 + 0 = 1 < DC 14
-        try {
-            render(<TashasLaughterModal {...makeProps()} />);
-            await selectRows(['Goblin']);
-            await clickConfirm();
-
-            await waitFor(() => {
-                expect(saveResultsFor('Goblin').length).toBe(1);
-            });
-
-            // The value-honesty check at the modal seam: the cfg carries
-            // undefined (never a fabricated floor), which the producer's
-            // conditional face (damageRollback.js `!= null` guard — pinned in
-            // damageRollback.test.js #1256) turns into an ABSENT row key →
-            // the resolver falls to the attackName lookup (base).
             const cfg = storeSpellLastAttack.mock.calls[0][1];
-            expect(cfg.overchannelSpellLevel).toBeUndefined();
+            expect(cfg.spellName).toBe("Tasha's Hideous Laughter");
+            expect(cfg.overchannelSpellLevel).toBe(expected);
         } finally {
             Math.random.mockRestore();
         }

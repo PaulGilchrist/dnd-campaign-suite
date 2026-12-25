@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 /**
  * CharSpells — target-selection modals (integration wiring).
  *
@@ -418,6 +418,9 @@ describe('CharSpells - Target selection modals', () => {
   it('renders no target-selection modal when no spell step is pending', () => {
     renderCharSpells();
 
+    // Sanity: the spells section itself rendered — otherwise the empty-dialog
+    // assertion below could pass vacuously on a blank render.
+    expect(screen.getByRole('heading', { name: 'Spells' })).toBeInTheDocument();
     expect(screen.queryAllByRole('dialog')).toHaveLength(0);
   });
 

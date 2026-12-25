@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-1369: Quasit "Invisibility" — formerly a zero-affordance prose-only row
 // with a junk attack_bonus:0 "+0" chip (§490) and no automation; normalized
 // onto the LIVE MA-0658/MA-0919 monster_self_buff seam by MA-1019's imp
@@ -16,20 +16,22 @@
 // (#1371).
 //
 // selfBuff family map: owner monsterSelfBuff.test.js (duergar enlarged +
-// invisible rows :190-197, ender consumer :355-392, enlarge leg :317);
-// ghost #1138 (ethereal 8h at-will); green-hag #1139 (invisible 1/Day);
-// imp #1140 (invisible, at will); quasit = THIS lane (invisible, at will);
-// sprite/wisp queued behind — their bytes never absorbed here.
+// invisible rows :108-117, triple-press snapshot() zero-write census
+// :259-262, ender consumer :365-402, enlarge leg :327); ghost #1138
+// (ethereal 8h at-will); green-hag #1139 (invisible 1/Day); imp #1140
+// (invisible, at will); quasit = THIS lane (invisible, at will); the
+// sprite + will-o-wisp at-will lanes have since shipped — their bytes are
+// never absorbed here.
 //
 // Maintainer trim (#1138/#1139/#1140 family lessons, rec #1140 applied):
 // - twin byte-mirror deleted: the quasit row is pinned verbatim here; the
-//   at-will twin shape by the imp lane, duergar row by owner :190-197, hag
-//   row by green-hag lane :96 — identity follows transitively (delete-citing).
+//   at-will twin shape by the imp lane, duergar row by owner :108-117, hag
+//   row by green-hag lane — identity follows transitively (delete-citing).
 // - endSelfBuffOnTrigger attack/inert ender tests deleted: generic consumer
-//   bytes for te `invisible` owned by monsterSelfBuff.test.js:355-392
+//   bytes for te `invisible` owned by monsterSelfBuff.test.js:365-402
 //   (same key; #1138/#1139/#1140 precedent).
-// - registry te bytes → golden targetEffectDefinitions.test.js:113/#1012;
-//   description clauses additionally owned by monsterSelfBuff.test.js:141.
+// - registry te bytes → golden targetEffectDefinitions.test.js:122/#1012;
+//   description clauses additionally owned by monsterSelfBuff.test.js:143-146.
 // - Rend/Scare inert pins folded into the isMonsterSelfBuffRow
 //   discriminator filter (#1035); Shape-Shift bytes owned by
 //   monsterShapeShift.ma1371-quasit.test.js (MA-1020 §216 stale-pin rule;
@@ -40,29 +42,40 @@
 //   (#1026); loud PC decoy + bystander survivor (#948/#1057); seam clock
 //   never wall-clock (MANDATORY).
 // Maintainer pass 2026-12-11 (imp-lane template 2026-12-11 applied):
-// citations re-verified against current owner line numbers (duergar row
-// :216→:190-197; ender consumer :327-405→:355-392; golden :110→:113;
-// copy-guards :138/:141). Trims: spellcasting_ability disk pin removed
-// (owned with behavioral context by MonsterAction.ma1016-fog-cloud-chip.
-// test.jsx:121; the verbatim description already pins the Charisma claim);
-// direct gate-null call removed (truth-table owner monsterAbilityUses.
-// test.js:122 + the flow's zero-spend census prove it end-to-end);
-// full-keyset Object.keys pin removed (order-sensitive data archaeology —
-// imp/green-hag lanes pin no keyset; junk-key absence is behaviorally inert
-// on an automation row); legendary/lair/reactions empty-array census removed
-// (data archaeology — brittle to unrelated disk growth; the discriminator
-// filter owns "only self-buff row" on the actions surface); press-2 te
-// re-pin removed (refusal-branch zero-write census owned by base
-// monsterSelfBuff.test.js snapshot() on the same effect-agnostic branch);
-// press-1 popup body re-pins removed (head 'turns invisible' kept as render
-// anchor per green-hag :147; tail 'Ends on attack…' owned by base
-// popupPhrase :196); post-press-3 clock-SET assertion REPLACED by
-// expirations[1] toEqual expirations[0] — same line, strictly stronger:
-// the re-grant arms the IDENTICAL round-counter stamp press-1's exact
-// toEqual already pins (imp/green-hag 2026-12-11 precedent).
+// Trims: spellcasting_ability disk pin removed (owned with behavioral
+// context by MonsterAction.ma1016-fog-cloud-chip.test.jsx:121-122; the
+// verbatim description already pins the Charisma claim); direct gate-null
+// call removed (truth-table owner monsterAbilityUses.test.js:122 + the
+// flow's zero-spend census prove it end-to-end); full-keyset Object.keys
+// pin removed (order-sensitive data archaeology — imp/green-hag lanes pin
+// no keyset; junk-key absence is behaviorally inert on an automation row);
+// legendary/lair/reactions empty-array census removed (data archaeology —
+// brittle to unrelated disk growth; the discriminator filter owns "only
+// self-buff row" on the actions surface); press-2 te re-pin removed
+// (refusal-branch zero-write census owned by base monsterSelfBuff.test.js
+// snapshot() :259-262 on the same effect-agnostic branch); press-1 popup
+// body re-pins removed (head 'turns invisible' kept as render anchor per
+// green-hag; tail 'Ends on attack…' owned by base popupPhrase :201);
+// post-press-3 clock-SET assertion REPLACED by expirations[1] toEqual
+// expirations[0] — same line, strictly stronger: the re-grant arms the
+// IDENTICAL round-counter stamp press-1's exact toEqual already pins.
 // old->new: disk[4]→disk[1]; grant-flow[4]→flow[1 honest triple-press];
-// enders[2]→0 (owner monsterSelfBuff.test.js:355-392);
-// registry[1]→golden #1012.
+// enders[2]→0 (owner monsterSelfBuff.test.js:365-402); registry[1]→golden
+// #1012.
+// Maintainer pass 2026-12-25: citations re-verified against the CURRENT
+// owner line numbers (duergar rows :190-197→:108-117; snapshot() census
+// :259-262; ender consumer :355-392→:365-402; enlarge leg :317→:327;
+// golden :113→:122; copy-guards :141→:143-146; popupPhrase :196→:201) —
+// the owner file grew a B4-5e whole-DB cast-face census (:404-442) that
+// shifted every citation below it. Family map updated: the sprite and
+// will-o-wisp at-will lanes have shipped since 2026-12-11. Press-3
+// cast-record comment aligned with what the census actually asserts (the
+// re-stamp writes IDENTICAL bytes, so a value pin could not distinguish it
+// — the zero-uses key census IS the contract). Tests UNCHANGED: 2 tests,
+// each uniquely covering (the quasit-only disk-row pin + the honest
+// at-will triple-press flow); no sibling lane owns the quasit row's bytes
+// (the B4-5e census only derives the cast spell NAME, never the automation
+// shape / uses-absence / discriminator uniqueness pinned in test 1).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isMonsterSelfBuffRow,
@@ -202,7 +215,7 @@ describe('MA-1369 honest triple press — AT WILL zero-spend, real te latch, re-
     expect(setPopupHtml).toHaveBeenLastCalledWith(expect.stringContaining('Already Invisible'));
 
     // The te drops early via an attack/cast ender (consumer bytes owned by
-    // monsterSelfBuff.test.js:355-392 — #1138/#1139/#1140 precedent).
+    // monsterSelfBuff.test.js:365-402 — #1138/#1139/#1140 precedent).
     // Simulated here by clearing the harness store, honest to this lane's
     // next press.
     store[TE_KEY] = [{ target: 'PC 1', effect: 'invisible', source: 'Archmage 1' }];
@@ -216,7 +229,9 @@ describe('MA-1369 honest triple press — AT WILL zero-spend, real te latch, re-
     expect(expirations).toHaveLength(2);
     expect(expirations[1]).toEqual(expirations[0]);
     expect(logs.filter(l => l.type === 'ability_use')).toHaveLength(0);
-    // Re-grant re-stamps the SAME cast record (at will, still zero spend).
+    // Re-grant leaves the SAME cast record standing (stampSelfBuffCastFace
+    // re-stamps identical bytes on every resolved grant; at will, still zero
+    // spend — the key census above is the zero-uses proof).
     expect(Object.keys(store)).toEqual([TE_KEY, CAST_KEY]);
   });
 });

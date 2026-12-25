@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-25
 // SP-005 unpaid-commit gate on the THREE area-effect confirm lanes
 // (bug-globe-amf-forcecage-confirm-free-casts-drained-slot, 2026-12-09): the
 // 2026-12-01 payment fix made these lanes pay at confirm via a bespoke
@@ -16,9 +16,17 @@
 // pending stays ARMED so the picker stays open for re-selection/Skip. Control
 // legs: the paid twin spends exactly one slot, stamps the ONE canonical spell row
 // (seam shape: picked targets + paid level), executes, and dismisses the pending.
-// Sibling file `useAreaEffectHandlers.slot-payment.test.js` owns the payment CALL
-// shape (it stubs prepareSpellCast with an unstamped metaCtx → never refuses);
-// THIS file owns the unpaid REFUSAL branch against the REAL service.
+// Sibling files own the rest of the paid face: dispatch + popup payloads for all
+// three lanes (confirm-payloads.test.js), the ruleset envelope (forcecage-
+// envelope.test.js), the second-press no-op (slot-payment.test.js), and the
+// seam's own payment/refusal mechanics (useConfirmableFlow.unpaid-confirm.test.js).
+// THIS file therefore pins only what is LANE-SPECIFIC: the unpaid refusal against
+// the REAL prepareSpellCast per lane (each lane's type-key wiring + its derived
+// `<spell>_refused` type), and on the paid side the real disk-level slot payment,
+// the per-lane B4-6c lastSpellCast stamp call site, and Forcecage's Ruby Dust
+// ledger order. Trim pass 2026-12-25: removed the seam-duplicate spell-row field
+// pins and the null-resolve popup-noise assertion (popup face owned by
+// confirm-payloads.test.js).
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -221,29 +229,29 @@ describe('Globe/Forcecage/Antimagic Field raw confirms — SP-005 refuse-on-unpa
     it(`${row.spellName}: paid twin spends exactly one slot, stamps one canonical row, executes, clears pending, logs no refusal`, async () => {
       store[row.slotKey] = 2
 
-      const { result, setPopupHtml } = renderLane(row)
+      const { result } = renderLane(row)
       let refusal
       await act(async () => {
         refusal = await result.current[row.handler](['AasimarTest'])
       })
 
       expect(refusal).toBeUndefined()
+      // Real disk-level payment: exactly one write, the lane's own slot tier.
       expect(slotWrites()).toEqual([[CASTER, row.slotKey, 1, CAMPAIGN]])
       expect(row.executes()).toHaveBeenCalledTimes(1)
-      expect(setPopupHtml).not.toHaveBeenCalled() // execute stub resolves null
       // The seam dismisses the chooser via its own state (no lane-local clear).
       expect(result.current.getPending(row.pending)).toBeNull()
       expect(refusalRows()).toHaveLength(0)
-      // ONE canonical spell row, seam shape: picker-chosen targets + paid level.
+      // ONE canonical spell row (seam-duplicate field shapes are pinned by
+      // useConfirmableFlow.unpaid-confirm.test.js — here only the lane-relevant
+      // bytes: the picker-chosen targets + the PAID level from the disk row).
       expect(spellRows()).toHaveLength(1)
       expect(spellRows()[0][1]).toEqual(expect.objectContaining({
         type: 'spell',
         characterName: CASTER,
-        targetName: 'AasimarTest',
         targets: ['AasimarTest'],
         spellName: row.spellName,
         spellLevel: SPELL_ROWS[row.spellName].level,
-        castingTime: SPELL_ROWS[row.spellName].casting_time,
       }))
       if (row.spellName === 'Forcecage') {
         // Ruby Dust rides the seam's beforeCastLog: consumed once payment

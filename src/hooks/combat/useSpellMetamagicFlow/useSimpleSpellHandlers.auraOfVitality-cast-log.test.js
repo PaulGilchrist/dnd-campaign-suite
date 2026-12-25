@@ -1,12 +1,17 @@
-// @maintained-by-ai 2026-12-06: 2026-12-06
-// bug-aura-of-vitality-cast-log-stamps-first-board-creature: the Aura of
-// Vitality healing-picker selection must be the ONLY cast-log target. The
-// allTargets default stamped targetName = creatureTargets[0] ("Ogre") plus the
-// full candidate list in the type:'spell' row while the hp_change row healed
-// the picked player — the SP-127/SP-052 family law (aid/trueSeeing/windWalk/
-// foresight confirmTargets precedent, see foresight-sp052 suite for the
-// breadth twin). This suite pins both seams of the auraOfVitality spec: the
-// confirmTargets selector and the runner's threading of the picker result.
+// @maintained-by-ai 2026-12-25
+// bug-aura-of-vitality-cast-log-stamps-first-board-creature — RUNNER leg only:
+// the auraOfVitality spec must (a) forward the DISK automation row bare
+// (Class A #1110 — the deleted `|| { type: 'aura_of_vitality' }` tail
+// fabricated a block on corrupt rows; the row is the sole author) with the
+// SP-127 paid-slot fold, and (b) thread the healing-picker selection through
+// to applyAuraOfVitalityEffect as the cast result, so the hp_change row heals
+// the PICKED player — never creatureTargets[0] ("Ogre").
+// Sibling coverage (NOT repeated here): the confirmTargets SELECTOR seam
+// (toArray(sel), allTargets-default mis-stamp) is pinned stronger for every
+// spec by useSimpleSpellHandlers.confirm-targets-sweep.test.js; the
+// spellSlotLevel UPCAST branch (metaCtx.slotLevel wins) is pinned end-to-end
+// by useSpellMetamagicFlow.sp127-aid-upcast-slot.test.js; dispatch-once +
+// popup payload by confirm-payloads.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/automation/index.js');
@@ -39,18 +44,16 @@ vi.mock('../../../services/rules/spells/spellPreparationService.js', () => ({
 import { useSimpleSpellHandlers } from './useSimpleSpellHandlers.js';
 import { applyAuraOfVitalityEffect } from '../../../services/automation/index.js';
 
-// Factory seam: capture the applyFn/getTargets each spec registers with
+// Factory seam: capture the applyFn the auraOfVitality spec registers with
 // createConfirmHandler (useSimpleSpellHandlers.js SIMPLE_SPELL_SPECS). The
 // alias keeps the rules-of-hooks lint quiet — the factory registers plain
 // closures, no React runtime is involved (foresight-sp052 precedent).
 function setup() {
     const applies = {};
-    const confirmTargets = {};
     const buildHandlers = useSimpleSpellHandlers;
     buildHandlers({
-        createConfirmHandler: (name, applyFn, getTargets) => {
+        createConfirmHandler: (name, applyFn) => {
             applies[name] = applyFn;
-            confirmTargets[name] = getTargets;
             return vi.fn();
         },
         createSkipHandler: () => vi.fn(),
@@ -61,14 +64,12 @@ function setup() {
         cfClearPending: vi.fn(),
         onExecute: vi.fn(),
     });
-    return { run: applies.auraOfVitality, getTargets: confirmTargets.auraOfVitality };
+    return { run: applies.auraOfVitality };
 }
 
 // Fixture mirrors 2024/spells.json Aura of Vitality (lv3, Self, concentration)
-// — INCLUDING the disk automation block (type/healExpression/range). Class A
-// #1110 fixture migration: the spec's `|| { type: 'aura_of_vitality' }` synth
-// tail is DELETED (bare disk forward — the row is the sole author), so the
-// fixture carries the disk shape it claims to mirror.
+// — INCLUDING the disk automation block (type/healExpression/range): the spec
+// forwards it bare, so the fixture carries the disk shape it claims to mirror.
 // First candidate is the Ogre — the filed bug stamped it as the cast target
 // while the picker healed FixtureFighter5e.
 function makePending(overrides = {}) {
@@ -90,39 +91,29 @@ function makePending(overrides = {}) {
     };
 }
 
-describe('Aura of Vitality confirm lane — picker selection is the cast-log target', () => {
+describe('Aura of Vitality confirm runner — the picker selection reaches the service, the disk row forwards bare', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    // Disjoint selections: neither is creatureTargets[0], so the allTargets
-    // default mis-stamp fails the pin.
-    for (const selection of [['FixtureFighter5e'], ['AasimarTest']]) {
-        it(`confirmTargets reports only ${selection[0]} and the runner threads the selection`, async () => {
-            const { run, getTargets } = setup();
-            const pending = makePending();
-
-            // createConfirmHandler seam calls getTargets(pending, selection)
-            expect(getTargets(pending, selection)).toEqual(selection);
-
-            await run(pending, selection);
-
-            expect(applyAuraOfVitalityEffect).toHaveBeenCalledTimes(1);
-            const [spellData, stats, campaignName, , result] = applyAuraOfVitalityEffect.mock.calls[0];
-            // Class A #1110: bare DISK automation forward — the spec's
-            // `|| { type: 'aura_of_vitality' }` tail is DELETED (the row is the
-            // sole author; the handler's #1077 guards refuse a corrupt row loud).
-            expect(spellData).toEqual({ name: 'Aura of Vitality', spell: pending.spell, automation: pending.spell.automation, spellSlotLevel: 3 });
-            expect(stats.name).toBe('ElderPaladin');
-            expect(campaignName).toBe('test-campaign');
-            expect(result).toEqual(selection);
-        });
-    }
-
-    it('spec no longer falls back to the allTargets default (selector is not allTargets)', () => {
-        const { getTargets } = setup();
+    it('applyAuraOfVitalityEffect gets the disk automation + folded slot level, and the selection as the cast result', async () => {
+        const { run } = setup();
         const pending = makePending();
+        // Disjoint from creatureTargets[0] ("Ogre") AND from the full candidate
+        // list — a mis-stamp of either witness fails the pin.
+        const selection = ['FixtureFighter5e'];
 
-        // The default would return the WHOLE candidate list; the clause must
-        // return only the selection instead.
-        expect(getTargets(pending, ['FixtureFighter5e'])).not.toEqual(pending.creatureTargets);
+        await run(pending, selection);
+
+        expect(applyAuraOfVitalityEffect).toHaveBeenCalledTimes(1);
+        const [spellData, , , , result] = applyAuraOfVitalityEffect.mock.calls[0];
+        // Class A #1110: bare DISK automation forward — the row is the sole
+        // author (a synth/wrapped block fails this shape). SP-127: spellSlotLevel
+        // folds metaCtx.slotLevel || spellLevel — the fallback branch (no paid
+        // slot stamped) lands here; the upcast branch is pinned end-to-end in
+        // useSpellMetamagicFlow.sp127-aid-upcast-slot.test.js.
+        expect(spellData).toEqual({ name: 'Aura of Vitality', spell: pending.spell, automation: pending.spell.automation, spellSlotLevel: 3 });
+        // The healing-picker selection is the ONLY target that reaches the
+        // service — the hp_change row heals the picked player, never the first
+        // board creature (the filed mis-stamp).
+        expect(result).toEqual(selection);
     });
 });

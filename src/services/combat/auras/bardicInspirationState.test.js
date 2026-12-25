@@ -1,34 +1,28 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // bardicInspirationState lane — unit home for the granted-inspiration runtime
-// readers (consumers: the popup-inline BI offer/commit lanes — handlePlainDamage.js
-// and useLoggedDiceRollAttack.js gate the offense button through
-// hasBardicInspirationOffense; CharSheet/DiceRoll hooks, which mock this module
-// in their own lanes). The <name>-biPrompt modal/key lane was DELETED
-// 2026-11-18 (bug-bi-offense-modal-rider-gate-arg-shape, owner decision: the
-// popup-inline button is the single offense lane, mirroring the 1a308c928
-// defense adjudication) — no rider/prompt producer may be reintroduced.
+// readers. Production consumers (grep-verified 2026-12-24): hitResolution.js
+// gates defense through hasBardicInspirationDefense; handlePlainDamage.js and
+// useLoggedDiceRollAttack.js gate the popup-inline offense button through
+// hasBardicInspirationOffense + the die-size readers. CharSheet/DiceRoll hook
+// tests mock this module in their own lanes. The <name>-biPrompt modal/key
+// lane was DELETED 2026-11-18 (bug-bi-offense-modal-rider-gate-arg-shape,
+// owner decision: the popup-inline button is the single offense lane) — no
+// rider/prompt producer may be reintroduced.
 // Constitution pins:
-// - No wall-clock anywhere in this module (grep-verified: no Date.now /
-//   setTimeout / setInterval). Inspiration offers wait indefinitely; state only
-//   moves at explicit seams (grant → runtime keys, consume → the popup commit
-//   handler nulls the die/options/grantedBy trio). Purity test below proves
-//   readers never mutate state.
-// - Runtime keys are the envelope: bardicInspirationDie / GrantedBy /
-//   CombatOptions / Uses. Ordered full mock.calls censuses pin every read by
-//   (name, key, campaign) exactly once per call — tests survive call-order
-//   refactors that positional Once-chains would not, and the granted-defense
-//   census doubles as proof the arm never touches the uses key.
+// - No wall-clock in this module: offers wait indefinitely; state moves only
+//   at explicit seams (grant → runtime keys, consume → the popup commit
+//   handler). The purity test proves readers never write the store.
+// - The store fake is scope-faithful: values resolve ONLY under the holder
+//   name + the test campaign, mirroring the production name-keyed store — a
+//   gate reading the wrong name, campaign, or key misses and its boolean
+//   flips, so scope errors fail behaviorally with no call-shape censuses.
 // - Die-size ladder verified against disk, not fabricated: 5e Bard stores the
 //   die in class_specific.bardic_inspiration_die, 2024 Bard in bardic_die —
 //   one dataset exercises each branch (d6 → d8@5 → d10@10 → d12@15).
-// - Uses envelope is dual-shape: plain number or { current };
-//   _trackedResources is the last-resort fallback when the runtime uses key is
-//   null — pinned once per function (defense and offense carry their own copy
-//   of that branch).
-// - DEAD EXPORTS UNPINNED (grep-verified 2026-11-27: hasBardicInspiration and
-//   getBardicInspirationGrantedBy have zero callers outside this module).
-//   hasBardicInspiration's truthiness gate is covered through the defense
-//   census; grantedBy is pinned nowhere. Do not re-pin — retire the exports.
+// - Uses envelope is dual-shape: plain number or { current }; _trackedResources
+//   is the last-resort fallback when the runtime uses key is null — pinned
+//   once per function (defense and offense carry their own copy of that
+//   branch).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -49,14 +43,18 @@ import classes5e from '../../../../public/data/classes.json';
 import classes2024 from '../../../../public/data/2024/classes.json';
 import { computeTrackedResources } from '../../rules/trackedResources.js';
 
-// Runtime store stand-in: mutable per-key map, read by exact key.
+// Runtime store stand-in: { [holderName]: { [key]: value } }, readable ONLY
+// under CAMPAIGN — a read scoped anywhere else misses like the real store.
+const CAMPAIGN = 'Campaign';
 let runtime;
 let warnSpy;
 
 beforeEach(() => {
   vi.resetAllMocks();
   runtime = {};
-  getRuntimeValue.mockImplementation((_name, key) => runtime[key]);
+  getRuntimeValue.mockImplementation((name, key, campaign) =>
+    campaign === CAMPAIGN ? runtime[name]?.[key] : undefined
+  );
   warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
@@ -77,25 +75,20 @@ describe('hasBardicInspirationDefense', () => {
     [JSON.stringify(['offense_add_to_damage']), false],
     [JSON.stringify([]), false],
   ])('granted die with options %s gates defense solely on defense_add_to_ac', (options, expected) => {
-    Object.assign(runtime, {
+    runtime.BardPlayer = {
       bardicInspirationDie: 'd6',
       bardicInspirationCombatOptions: options,
-    });
+    };
     // null stats proves the granted arm adjudicates from runtime keys alone.
-    expect(hasBardicInspirationDefense('BardPlayer', 'Campaign', null)).toBe(expected);
-    // Census: the granted arm reads die + options and NEVER the uses key.
-    expect(getRuntimeValue.mock.calls).toEqual([
-      ['BardPlayer', 'bardicInspirationDie', 'Campaign'],
-      ['BardPlayer', 'bardicInspirationCombatOptions', 'Campaign'],
-    ]);
+    expect(hasBardicInspirationDefense('BardPlayer', CAMPAIGN, null)).toBe(expected);
   });
 
   it('unparseable combatOptions fail closed (no defense) with a warning, never a throw', () => {
-    Object.assign(runtime, {
+    runtime.BardPlayer = {
       bardicInspirationDie: 'd6',
       bardicInspirationCombatOptions: 'not valid json',
-    });
-    expect(hasBardicInspirationDefense('BardPlayer', 'Campaign', null)).toBe(false);
+    };
+    expect(hasBardicInspirationDefense('BardPlayer', CAMPAIGN, null)).toBe(false);
     expect(warnSpy).toHaveBeenCalled();
   });
 
@@ -123,19 +116,15 @@ describe('hasBardicInspirationDefense', () => {
       expected: false,
     },
     {
-      label: 'missing stats short-circuit before the uses read',
+      label: 'missing stats deny (no throw on the null guard)',
       rawUses: 5,
       stats: null,
       expected: false,
-      reads: ['bardicInspirationDie'],
     },
-  ])('without a granted die: $label → $expected', ({ rawUses, stats, expected, reads }) => {
-    runtime.bardicInspirationUses = rawUses;
+  ])('without a granted die: $label → $expected', ({ rawUses, stats, expected }) => {
     const name = stats?.name ?? 'BardPlayer';
-    expect(hasBardicInspirationDefense(name, 'Campaign', stats)).toBe(expected);
-    expect(getRuntimeValue.mock.calls).toEqual(
-      (reads ?? ['bardicInspirationDie', 'bardicInspirationUses']).map((key) => [name, key, 'Campaign'])
-    );
+    runtime[name] = { bardicInspirationUses: rawUses };
+    expect(hasBardicInspirationDefense(name, CAMPAIGN, stats)).toBe(expected);
   });
 });
 
@@ -178,28 +167,21 @@ describe('hasBardicInspirationOffense', () => {
       expected: false,
     },
   ])('runtime reads: $label → $expected', ({ die, options = [], rawUses, stats, expected }) => {
-    Object.assign(runtime, {
+    runtime[stats.name] = {
       bardicInspirationDie: die,
       bardicInspirationCombatOptions: JSON.stringify(options),
       bardicInspirationUses: rawUses,
-    });
-    expect(hasBardicInspirationOffense(stats, 'Campaign')).toBe(expected);
-    // Census: the offense gate reads all three keys exactly once, in order,
-    // scoped to (stats.name, key, campaign) — even when the runtime arm hits.
-    expect(getRuntimeValue.mock.calls).toEqual([
-      ['BardPlayer', 'bardicInspirationDie', 'Campaign'],
-      ['BardPlayer', 'bardicInspirationCombatOptions', 'Campaign'],
-      ['BardPlayer', 'bardicInspirationUses', 'Campaign'],
-    ]);
+    };
+    expect(hasBardicInspirationOffense(stats, CAMPAIGN)).toBe(expected);
   });
 
   it('unparseable combatOptions fail closed when there are no Bard uses', () => {
-    Object.assign(runtime, {
+    runtime.BardPlayer = {
       bardicInspirationDie: 'd6',
       bardicInspirationCombatOptions: 'invalid json',
       bardicInspirationUses: 0,
-    });
-    expect(hasBardicInspirationOffense(bard(), 'Campaign')).toBe(false);
+    };
+    expect(hasBardicInspirationOffense(bard(), CAMPAIGN)).toBe(false);
     expect(warnSpy).toHaveBeenCalled();
   });
 
@@ -209,50 +191,42 @@ describe('hasBardicInspirationOffense', () => {
     // string whose .name is undefined — so every runtime lookup missed and the
     // offer died silently in every real lane while mocked-gate tests stayed
     // green. The gate signature is (playerStats, campaignName); callers on the
-    // surviving popup-inline lane MUST pass the object. A future caller that
-    // regresses to the string shape gets this exact false, never a true.
-    // Name-scoped store: keys resolve ONLY under the holder's real name (the
-    // production store is name-keyed; the shared mock's name-blind map would
-    // mask the miss).
-    Object.assign(runtime, {
+    // surviving popup-inline lane MUST pass the object. The scope-faithful
+    // store fake reproduces the real name-keyed miss: a string arg resolves
+    // nothing, so the gate returns false — never a true.
+    runtime.BardPlayer = {
       bardicInspirationDie: 8,
       bardicInspirationCombatOptions: JSON.stringify(['offense_add_to_damage']),
       bardicInspirationUses: { current: 1, max: 1 },
-    });
-    getRuntimeValue.mockImplementation((name, key) => (name === 'BardPlayer' ? runtime[key] : undefined));
+    };
     const stats = bard();
-    expect(hasBardicInspirationOffense(stats, 'Campaign')).toBe(true);
-    expect(hasBardicInspirationOffense(stats.name, 'Campaign')).toBe(false);
+    expect(hasBardicInspirationOffense(stats, CAMPAIGN)).toBe(true);
+    expect(hasBardicInspirationOffense(stats.name, CAMPAIGN)).toBe(false);
   });
 });
 
 // W1(a) minimum-1 floor wiring (owner ruling SESSION 20): the seed floor in
-// trackedResources.js addChannelAndInspiration (sibling maxGD/maxWP floors)
-// seeds a fresh CHA≤10 bard {1,1} instead of the raw {0,0}/{-1,-1}. These
-// gates' _trackedResources fallback branch is the FRESH-bard read (no runtime
-// uses key yet) — pre-floor the {0,0} seed made a fresh CHA≤10 bard read 0
-// available here (never offered BI); the seed floor resolves the face, so no
-// gate-side floor exists (a gate floor would ALSO mask a genuinely-spent
-// pool of 0 — the spent face must stay 0). Real seed module → real gates:
-// the two W1(a) faces pinned end-to-end in one wiring test.
+// trackedResources.js addChannelAndInspiration seeds a fresh CHA≤10 bard
+// {1,1} instead of the raw {0,0}/{-1,-1}. The seed shape itself is pinned in
+// trackedResources.test.js — this test pins the SEAM: the real seed output
+// feeds the gates' _trackedResources fallback (fresh bard, no runtime keys
+// yet). Pre-floor the {0,0} seed made a fresh CHA≤10 bard read 0 available
+// here (never offered BI); a gate-side floor must NOT exist — it would mask a
+// genuinely-spent pool of 0, so the spent face stays 0 in the matrices above.
 describe('W1(a) floored seed wiring — fresh CHA≤10 bard', () => {
-  it.each([
-    ['CHA 10 (bonus 0)', 0],
-    ['CHA 8 (bonus -2)', -2],
-  ])('%s: computeTrackedResources seeds {1,1} → both availability gates read 1 with no runtime uses key', (_label, chaBonus) => {
+  it('computeTrackedResources output seeds BI 1 → both availability gates read 1 with no runtime keys', () => {
     const stats = {
       name: 'BardPlayer',
       class: { name: 'Bard' },
       level: 3,
-      abilities: [{ name: 'Charisma', bonus: chaBonus }],
+      abilities: [{ name: 'Charisma', bonus: -2 }],
     };
     stats._trackedResources = computeTrackedResources(stats);
-    expect(stats._trackedResources.bardicInspirationUses).toEqual({ current: 1, max: 1 });
 
-    // Fresh bard: no runtime uses key — both gates take the _trackedResources
-    // fallback branch onto the floored seed.
-    expect(hasBardicInspirationDefense('BardPlayer', 'Campaign', stats)).toBe(true);
-    expect(hasBardicInspirationOffense(stats, 'Campaign')).toBe(true);
+    // Fresh bard: no runtime keys at all — both gates take the
+    // _trackedResources fallback onto the floored seed.
+    expect(hasBardicInspirationDefense('BardPlayer', CAMPAIGN, stats)).toBe(true);
+    expect(hasBardicInspirationOffense(stats, CAMPAIGN)).toBe(true);
   });
 });
 
@@ -264,10 +238,9 @@ describe('getBardicInspirationDieSize', () => {
       [null, null], [undefined, null], ['', null], [0, null], [-4, null], ['invalid', null],
     ];
     for (const [die, expected] of cases) {
-      runtime.bardicInspirationDie = die;
-      expect(getBardicInspirationDieSize('BardPlayer', 'Campaign')).toBe(expected);
+      runtime.BardPlayer = { bardicInspirationDie: die };
+      expect(getBardicInspirationDieSize('BardPlayer', CAMPAIGN)).toBe(expected);
     }
-    expect(getRuntimeValue).toHaveBeenCalledWith('BardPlayer', 'bardicInspirationDie', 'Campaign');
   });
 });
 
@@ -313,11 +286,15 @@ describe('getBardicInspirationDieSizeFromClass', () => {
 
 describe('purity of inspiration queries', () => {
   it('status readers never write to the runtime store — offers wait indefinitely, consumption is the popup commit handler\'s explicit clear', () => {
-    Object.assign(runtime, { bardicInspirationDie: 'd8', bardicInspirationCombatOptions: JSON.stringify([]), bardicInspirationUses: 2 });
-    hasBardicInspirationDefense('BardPlayer', 'Campaign', bard());
-    hasBardicInspirationDefense('BardPlayer', 'Campaign', null);
-    hasBardicInspirationOffense(bard(), 'Campaign');
-    getBardicInspirationDieSize('BardPlayer', 'Campaign');
+    runtime.BardPlayer = {
+      bardicInspirationDie: 'd8',
+      bardicInspirationCombatOptions: JSON.stringify([]),
+      bardicInspirationUses: 2,
+    };
+    hasBardicInspirationDefense('BardPlayer', CAMPAIGN, bard());
+    hasBardicInspirationDefense('BardPlayer', CAMPAIGN, null);
+    hasBardicInspirationOffense(bard(), CAMPAIGN);
+    getBardicInspirationDieSize('BardPlayer', CAMPAIGN);
     getBardicInspirationDieSizeFromClass(bard());
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });

@@ -1,37 +1,47 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // #1902 dominateHandler.monster — NAME-VARIANT lane of the dominate trio
 // (#1901 beast / THIS monster / #1903 person). Internals canon lives in
 // dominateHandler.beast.test.js (read its header first): cast-seam keys, the
 // no-target branch, NPC auto-save delegation, charm mechanics (dedup/latch/
-// ledger defaults) and the console-catch template are NOT re-run here; the
-// resolveTarget-beats-decoy disambiguation belongs to the #1903 person lane.
+// ledger defaults), the success/failure full-string templates (incl. the
+// saveBonus lane-result read) and the console-catch template are NOT re-run
+// here; the resolveTarget-beats-decoy disambiguation, the G5 ladder-
+// SELECTION canon (loud malformed/non-numeric legs) and the 2024 no-ladder
+// leg belong to the #1903 person lane.
 //
-// Unique here (2026-12-11 audit):
-// 1. Hour-scale REST-rung backstop clock: Monster's disk row is 'Up to 1 hour'
-//    ⇒ {600,'rest'} — a NEW initiative roll must NEVER drain it (the
+// Unique here (2026-12-25 audit):
+// 1. Hour-scale REST-rung backstop clock: the monster disk row is 'Up to 1
+//    hour' ⇒ {600,'rest'} — a NEW initiative roll must NEVER drain it (the
 //    person/beast 'combat' rung does drain), rests do, maturity at +600.
 // 2. DISK ANCHOR: every clock leg rides the REAL public/data/spells.json row
 //    (5e duration + upcast ladder {8:'1_hour', 9:'8_hours'}; the 2024 row is
-//    hour-scale with NO ladder) — the hand-copied ladder fixture is gone and a
-//    drift guard pins the row (precedent:
-//    useSimpleSpellHandlers.animalFriendship.test.js data-drift guard).
-// 3. Monster-name plumbing strings: rollType 'save-dominate-monster', reason
-//    'Dominate Monster spell', and the class-true rest-rung early-end copy
-//    'A rest ends it earlier.' (vs the person lane's combat-rung copy).
+//    hour-scale with NO ladder) — a drift guard pins the rows (precedent:
+//    dominateHandler.person.test.js).
+// 3. saveType-less service shell: the REAL trigger hop (triggerSpells.js →
+//    dominateMonsterService.triggerDominateMonster) builds the automation
+//    shell WITHOUT saveType (that shape is pinned by
+//    dominateMonsterService.test.js, service lane — the literal here is
+//    fixture-only). The beast shell CARRIES saveType, so only this lane can
+//    prove the handler's saveType:'WIS' at the prompt/ledger seam is a
+//    HARDCODE, not an echo of automation.saveType.
+// 4. Class-true REST-rung early-end copy 'A rest ends it earlier.' — the
+//    'rest' rung never claims an initiative roll (the combat-rung copy says
+//    'A new combat or a rest ends it earlier.', pinned by #1901).
 //
-// Trimmed this pass as REDUNDANT vs #1901 beast canon (same handler, same
-// branches, full strings already pinned there): the no-target early-return
-// popup and the '[Dominate Monster] Error:' console prefix — name-variant
-// re-runs of one shared template added zero confidence.
-//
-// Caller-shape note: the REAL trigger hop (triggerSpells.js →
-// dominateMonsterService.triggerDominateMonster) builds the automation shell
-// WITHOUT saveType; that shell shape is pinned by dominateMonsterService.test.js
-// (service lane), so the literal here is fixture-only. The handler hardcodes
-// saveType:'WIS' at prompt/ledger/rollback regardless.
+// Trimmed this pass (2026-12-25) as REDUNDANT vs #1901 beast canon / #1903
+// person lane — one shared handler that branches on the spell name NOWHERE,
+// so every name-variant string is one template: the fixpass#1256 upcast
+// falsifier (beast AND person each pin the same handler line — a third copy
+// of a name-independent stamp adds nothing), the success-leg full-string
+// re-run incl. the 'save-dominate-monster' slug (a pure function of
+// shell.name through the regex #1901 pins), the failed-leg rollType/reason/
+// charm-write identity pins (#1901 pins the templates + charm mechanics; the
+// person lane trimmed the same family 2026-12-11), and the no-target popup /
+// console prefix (#1901 pins both as a strict superset).
 // Seam notes:
-// - buildSaveDc stubbed to 17 (≠ shell saveDc 15) so every DC pin proves the
-//   source is buildSaveDc, not action.automation.saveDc (DC trap pattern).
+// - buildSaveDc stubbed to 17 (≠ shell saveDc 15): the handler's DC source
+//   is buildSaveDc on every leg (DC-trap pattern); no saveDc string is
+//   re-pinned here — the ledger template is #1901 canon.
 // - Turn-based: all writes are cast-time only; no timers, no wall-clock decay.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -81,8 +91,7 @@ vi.mock('../../../dice/diceRoller.js', () => ({
 import { handle } from './dominateHandler.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { addEntry } from '../../../ui/logService.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { storeSpellLastAttack } from '../../common/damageRollback.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 // G2 drain-matrix legs drive the REAL queue predicates (module unmocked here).
@@ -92,7 +101,7 @@ import spells5e from '../../../../../public/data/spells.json';
 import spells2024 from '../../../../../public/data/2024/spells.json';
 
 const campaignName = 'test-campaign';
-// 17 ≠ service-shell saveDc 15 → pins that DC flows from buildSaveDc.
+// 17 ≠ shell saveDc 15 → pins that DC flows from buildSaveDc.
 const DC = 17;
 
 const MONSTER_ROW = spells5e.find(s => s.name === 'Dominate Monster');
@@ -138,122 +147,21 @@ describe('dominateHandler.handle (Dominate Monster — name-variant lane)', () =
     vi.clearAllMocks();
   });
 
-  it('saveType-less monster service shell: exact cast seam, WIS hardcoded, monster-name full strings', async () => {
-    // Live lane-result shape: the awaited dispatch carries saveBonus (never a
-    // bare bonus) — the copy must render the REAL number (fixpass#2 idiom).
-    setupBaseMocks({ success: true, roll: 12, total: 17, saveBonus: 5 });
-
-    const result = await handle(makeServiceShell(), makePlayerStats(), campaignName, null);
-
-    // Shell reaches buildSaveDc byte-identical (no saveType), DC trap 17 ≠ 15.
-    expect(buildSaveDc).toHaveBeenCalledWith(
-      { type: 'dominate_monster', saveDc: 15, targetName: 'Goblin', advantage: false },
-      expect.any(Object),
-    );
-    // Prompt target is resolveTarget's, not automation.targetName; saveType 'WIS' is the
-    // handler's hardcode, disambiguated for the trio only through this saveType-less shell.
-    expect(resolveTarget).toHaveBeenCalledWith(campaignName, 'TestCaster');
-    expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Goblin',
-      attackerName: 'TestCaster',
-      saveType: 'WIS',
-      saveDc: DC,
-      dcSuccess: 'none',
-      advantage: false,
-      disadvantage: false,
-      condition: 'charmed',
-    });
-    expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, {
-      casterName: 'TestCaster',
-      spellName: 'Dominate Monster',
-      saveType: 'WIS',
-      saveDc: DC,
-      attackScope: 'single',
-    });
-    expect(addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'ability_use',
-      characterName: 'TestCaster',
-      abilityName: 'Dominate Monster',
-      description: 'TestCaster casts Dominate Monster on Goblin! Goblin must make a WIS save (DC 17) or become Charmed.',
-      promptId: 'test-prompt-id',
-    });
-
-    // Success leg monster-name plumbing: unique rollType + own-name popup/prose.
-    expect(result).toEqual({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: 'Dominate Monster',
-        description: 'Goblin succeeded on WIS save (DC 17) against Dominate Monster. Roll: 12 + 5 = 17.',
-      },
-    });
-    expect(addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'save_result',
-      characterName: 'TestCaster',
-      rollType: 'save-dominate-monster',
-      targetName: 'Goblin',
-      saveDc: DC,
-      saveType: 'WIS',
-      success: true,
-      description: 'Goblin succeeded on WIS save against Dominate Monster.',
-    });
-  });
-
-  // fixpass#1256 (S225 staged plan batch 1 — Dominate ×3, one shared handler):
-  // the service resolves the PAID slot (generic lane: SP-007 metaCtx.slotLevel;
-  // metamagic lane: modifiedSpell.level) and the stamp must record it. MUTANT:
-  // revert the handler's overchannelSpellLevel cfg line → RED here.
-  it('fixpass#1256 upcast falsifier: an upcast cast stamps the PAID slot level, not the disk-row base', async () => {
-    setupBaseMocks({ success: true });
-
-    // Paid lv9 vs the real 5e disk row's base (level 8, ladder {8,9}) — a
-    // spell.level read would stamp 8 and redden this pin.
-    await handle(makeServiceShell(9), makePlayerStats(), campaignName, null);
-
-    expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, {
-      casterName: 'TestCaster',
-      spellName: 'Dominate Monster',
-      saveType: 'WIS',
-      saveDc: DC,
-      attackScope: 'single',
-      overchannelSpellLevel: 9,
-    });
-  });
-
-  it('failed-save prose derives the monster name: rollType, reason, rest-rung early-end copy', async () => {
-    // Live lane-result shape: saveBonus rides the dispatch — the failed-leg
-    // copy renders the real number (fixpass#2 Cat-1 misread class).
+  it('saveType-less monster service shell: WIS hardcoded at prompt+ledger; failed-save copy carries the class-true REST-rung early-end', async () => {
     setupBaseMocks({ success: false, roll: 5, total: 7, saveBonus: 2 });
     getRuntimeValue.mockReturnValue([]);
 
     const result = await handle(makeServiceShell(), makePlayerStats(), campaignName, null);
 
-    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'save_result',
-      rollType: 'save-dominate-monster',
-      success: false,
-      description: 'Goblin failed WIS save against Dominate Monster and is Charmed.',
-    }));
-    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'condition',
-      action: 'applied',
-      characterName: 'Goblin',
-      condition: 'Charmed',
-      reason: 'Dominate Monster spell',
-    }));
-    // Class-true sweep copy: the 'rest' rung never claims an initiative roll
-    // (the person lane's 'combat' rung copy says 'A new combat or a rest...').
-    expect(result).toEqual({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: 'Dominate Monster',
-        description: 'Goblin failed WIS save (DC 17) against Dominate Monster. Roll: 5 + 2 = 7 — Goblin is Charmed by TestCaster. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost. A rest ends it earlier.',
-      },
-    });
-    // Charm mechanics themselves (dedup, latch shape, single-write count) are #1901 canon —
-    // only the monster-name identity of the write is checked here.
-    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
+    // The real service shell carries NO saveType — if the handler echoed
+    // automation.saveType instead of hardcoding, both pins would read undefined.
+    expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ saveType: 'WIS' }));
+    expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, expect.objectContaining({ saveType: 'WIS' }));
+
+    // Class-true sweep copy: the 'rest' rung NEVER claims an initiative roll
+    // (the combat-rung copy says 'A new combat or a rest ends it earlier.').
+    expect(result.payload.description).toContain('A rest ends it earlier.');
+    expect(result.payload.description).not.toContain('new combat');
   });
 
   describe('REST-rung backstop clock (real disk row — hour scale)', () => {

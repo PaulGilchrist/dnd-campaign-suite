@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/rules/features/viciousMockeryService.js', () => ({
@@ -181,14 +181,6 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
             expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestWizard', 'test-campaign');
         });
 
-        it('skips twin damage when twin target is the primary or not in combat', async () => {
-            const fn = createFn();
-            await callHandler(fn, { metamagicTwinTarget: 'Goblin' });
-            await callHandler(fn, { metamagicTwinTarget: 'NonExistent' });
-
-            expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
-        });
-
         it('grants twin save disadvantage from corona aura with damageType and skips elder champion', async () => {
             getCoronaSaveDisadvantage.mockReturnValue({ disadvantage: true });
 
@@ -243,14 +235,6 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
             expect(deps.setPopupHtml.mock.calls[1][0](undefined)).toEqual(expect.objectContaining(twinPopupPatch));
         });
 
-        it('skips multi target damage when target is the primary or not in combat', async () => {
-            const fn = createFn();
-            await callHandler(fn, { multiTarget: 'Goblin' });
-            await callHandler(fn, { multiTarget: 'NonExistent' });
-
-            expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
-        });
-
         it('falls back to plain damage without saveDC/saveType, skips the multi save roll, and passes ignoreResistance through', async () => {
             hasIgnoreResistance.mockReturnValue(true);
 
@@ -286,14 +270,15 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
         // and refuses loudly when it is absent — BEFORE any write of the leg (no
         // disadvantage-stamp consume, no save roll, no log row, no engine call,
         // no popup patch): the primary adjudication stands, multiTarget takes
-        // zero damage. Mutant: drop the guard → the second apply fires
-        // (call-count pin RED); move the guard after the log row → the
-        // zero-write pin RED.
+        // zero damage. The guard (:510) sits BEFORE the save/plain face branch
+        // (:515), so one face pins the refusal for BOTH faces; the two seeds
+        // cover the guard's two branches (!Array.isArray → null, length===0 →
+        // []). Mutant: drop the guard → the second apply fires (call-count pin
+        // RED); move the guard after the log row → the zero-write pin RED.
         it.each([
             { desc: 'null', seed: null },
             { desc: 'empty', seed: [] },
-            { desc: 'undefined (mount omission)', seed: undefined },
-        ])('refuses the multi-target SAVE face loudly on a $desc character list — zero writes, no throw, second target untouched (#52 family)', async ({ seed }) => {
+        ])('refuses the multi-target leg loudly on a $desc character list — zero writes, no throw, second target untouched (#52 family)', async ({ seed }) => {
             const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             const fn = createFn({ characters: seed });
 
@@ -305,24 +290,6 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
             expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
             expect(rollSaveForCreature).toHaveBeenCalledTimes(1);
             expect(deps.logEntry).toHaveBeenCalledTimes(1);
-            expect(deps.setPopupHtml).toHaveBeenCalledTimes(1);
-            errSpy.mockRestore();
-        });
-
-        it.each([
-            { desc: 'null', seed: null },
-            { desc: 'empty', seed: [] },
-            { desc: 'undefined (mount omission)', seed: undefined },
-        ])('refuses the multi-target PLAIN face loudly on a $desc character list — zero writes, no throw, second target untouched (#52 family)', async ({ seed }) => {
-            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            const fn = createFn({ characters: seed });
-
-            await callHandler(fn, { multiTarget: 'Orc', saveDc: undefined, saveType: undefined });
-
-            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Multi-target leg REFUSED'));
-            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-            expect(rollSaveForCreature).toHaveBeenCalledTimes(1);
-            expect(deps.logEntry).toHaveBeenCalledTimes(1); // no pre-save multi row
             expect(deps.setPopupHtml).toHaveBeenCalledTimes(1);
             errSpy.mockRestore();
         });
@@ -361,9 +328,28 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
     });
 
     // The twin and multi legs are parallel call sites of the same second-target
-    // wiring (saveModifiers advantage, potent-cantrip halving); one call carrying
-    // both legs covers each leg's wiring without near-duplicate tests.
+    // wiring (skip guard, saveModifiers advantage, potent-cantrip halving); one
+    // call carrying both legs covers each leg's wiring without near-duplicate
+    // tests.
     describe('twin and multi legs together', () => {
+        // Both legs open with the SAME second-target resolution guard (twin
+        // :368, multi :493): the named target IS the primary, or is not on the
+        // board at all → the leg skips. One parameterized test pins both guards.
+        it.each([
+            { leg: 'twin', contextKey: 'metamagicTwinTarget' },
+            { leg: 'multi', contextKey: 'multiTarget' },
+        ])('skips the $leg leg when the named target is the primary or not in combat', async ({ contextKey }) => {
+            const fn = createFn();
+            await callHandler(fn, { [contextKey]: 'Goblin' });      // same creature as the primary
+            await callHandler(fn, { [contextKey]: 'NonExistent' }); // not on the board
+
+            // Each call ran the primary adjudication ONLY — the second-target
+            // leg applied nothing, rolled no save, patched no popup.
+            expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
+            expect(rollSaveForCreature).toHaveBeenCalledTimes(2);
+            expect(deps.setPopupHtml).toHaveBeenCalledTimes(2);
+        });
+
         it('grants both second-target legs save advantage from against_spell saveModifiers', async () => {
             const fn = createFn({ characters: orcWithSpellAdvantage });
             await callHandler(fn, { metamagicTwinTarget: 'Orc', multiTarget: 'Orc' });

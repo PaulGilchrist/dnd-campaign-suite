@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // MA-1530: Steam Mephit Steam Breath cone picker — CON DC 10, 2d4 Fire,
 // 15-ft Cone. Confirms the picker grants the authored fail clause
 // "the target's Speed decreases by 10 feet until the end of the mephit's
@@ -88,7 +88,7 @@ const BREATH = STEAM.actions.find(a => a.name === 'Steam Breath');
 
 let randomSpy;
 function spyRandom(value) {
-  // Constant-seq clamp: the save seam draws 2 raw d20s per NPC (:59-60) plus
+  // Constant-seq clamp: the save seam draws multiple raw d20s per NPC plus
   // prompt-id noise — a flat stream is outcome-deterministic for any count.
   randomSpy = vi.spyOn(Math, 'random').mockImplementation(() => value);
 }

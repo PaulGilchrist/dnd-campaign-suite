@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PrimalCompanionSummonModal from './PrimalCompanionSummonModal.jsx';
@@ -68,12 +68,12 @@ describe('PrimalCompanionSummonModal', () => {
   });
 
   it('lists every companion type with its AC, HP, speed, and attack stats, with Cancel and a disabled Summon button', () => {
-    renderModal();
+    const { container } = renderModal();
     expect(screen.getByText('Choose a primal beast to bond with:')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Summon Primal Companion/ })).toBeDisabled();
 
-    const body = screen.getByText('Choose a primal beast to bond with:').parentElement;
+    const body = container.querySelector('.sp-body');
     expect(body.textContent).toContain('Beast of the Land');
     expect(body.textContent).toContain('Medium');
     expect(body.textContent).toContain('AC 13 + WIS modifier, HP 7+5xRanger level');
@@ -86,7 +86,7 @@ describe('PrimalCompanionSummonModal', () => {
   });
 
   it('omits stat lines for missing fields rather than rendering "undefined" (ledger :194)', () => {
-    renderModal({
+    const { container } = renderModal({
       action: {
         name: 'Summon Primal Companion',
         automation: {
@@ -96,7 +96,7 @@ describe('PrimalCompanionSummonModal', () => {
         },
       },
     });
-    const body = screen.getByText('Choose a primal beast to bond with:').parentElement;
+    const body = container.querySelector('.sp-body');
     expect(body.textContent).toContain('Peaceful Beast');
     expect(body.textContent).toContain('HP 10+3xRanger level');
     expect(body.textContent).not.toContain('undefined');

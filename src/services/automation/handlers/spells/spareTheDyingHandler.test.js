@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 //
 // SP-110 spareTheDyingHandler EXECUTION lane — automation/index.js registry
 // `spare_the_dying` (handle → automation_info picker; applySpareTheDying is
@@ -146,7 +146,7 @@ describe('spareTheDyingHandler', () => {
             expect(result.payload.targets).toBeUndefined()
         })
 
-        it('returns error when no combat context', async () => {
+        it('refuses with a popup when no combat context exists', async () => {
             getCombatContext.mockResolvedValue(null)
 
             const result = await handle(
@@ -156,8 +156,14 @@ describe('spareTheDyingHandler', () => {
                 null
             )
 
-            expect(result.type).toBe('popup')
-            expect(result.payload.description).toContain('No combat context found')
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Spare the Dying',
+                    description: 'No combat context found. Cannot apply Spare the Dying.',
+                },
+            })
         })
 
         // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2):
@@ -283,8 +289,34 @@ describe('spareTheDyingHandler', () => {
             expect(result.payload.description).toBe('Ally1 is no longer a valid target for Spare the Dying. Target must be a living creature at 0 Hit Points.')
             expect(setRuntimeValue).not.toHaveBeenCalled()
             expect(addEntry).not.toHaveBeenCalled()
-            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Ally1'))
+            expect(errSpy).toHaveBeenCalledWith('[spareTheDying] Invalid target refused: Ally1')
             errSpy.mockRestore()
+        })
+
+        it('refuses with a popup and zero writes when the combat context is gone at apply time', async () => {
+            // Picker→confirm race: the target existed when the picker opened
+            // but combat has since closed — apply must refuse loudly, writing
+            // nothing and logging nothing.
+            getCombatContext.mockResolvedValue(null)
+
+            const result = await applySpareTheDying(
+                { name: 'Spare the Dying' },
+                playerStats,
+                campaignName,
+                null,
+                { targetName: 'Ally1' }
+            )
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Spare the Dying',
+                    description: 'No combat context found. Cannot apply Spare the Dying.',
+                },
+            })
+            expect(setRuntimeValue).not.toHaveBeenCalled()
+            expect(addEntry).not.toHaveBeenCalled()
         })
 
         it('stabilizes a dying-modelled monster via cs, healing nothing and defaulting missing deathFailures', async () => {

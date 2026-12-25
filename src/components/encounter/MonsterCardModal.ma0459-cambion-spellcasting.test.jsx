@@ -1,29 +1,28 @@
-// @maintained-by-ai 2026-11-28 — MA-0459 lane, trimmed 5→2 (ma0532/#2091 twin):
-// one pure-function data lock (strip-tags markup-only proof + BY-name extraction +
-// tier gates + row-level save_dc/save_type pair folded into one test) + one e2e
-// (five chips render — the zero-affordance regression — and a Dominate Person click
-// routes the DC-14 WIS save seam through buildAbilitySaveRollContext + logs one
-// ability_use cast). Vacuous drops: DC-arith restatement (8+CHA+PB=14 — same class
-// cut at ma0532/#2090; strip-tags full-text pin already locks the "spell save DC 14"
-// prose and the e2e proves save_dc 14 reaches the seam), per-qualifier <em> toContain
-// bytes (subsumed by byte-for-byte strip-tags equality), counter bytes on chips
-// (render format pinned by ability-save-uses.test.jsx:127 '(2/Day · 2 left)' and
-// 2/Day Each + 1/Day tier gates by ma0543-cyclops-oracle 'Cyclops Oracle Spellcasting chips' describe; gate BINDING for this
-// row is data-locked here), save-clickable absence negative (spell-attack seam owned
-// by MonsterCardModal.spell-attack.test.jsx), generic spend/refuse/advisory lanes
-// cited-skipped to owners (spellcasting.test.jsx #588 :195/:281-315/:518-533; usage
-// .test.js #571). loadSpells mock now returns the FULL disk tables (ma0619/bullywug
-// #2090/ma0532 pattern, lazy const refs) — the old 5e-subset/2024:[] mock is the
-// shape that forces findMonsterSpell's fallback branch. Dead mocks purged by
-// empirical bisect (ma0532 twin, same lanes): damageUtils, rangeValidation,
-// mapsService, abilityLookup. Key-order indexOf dropped (non-behavioral). Disk note:
-// cambion carries NO Fiendish Luck and fly is speed.fly 60 ft. (movement lane) — no
-// coverage owed here. MA-0459 data lock origin: row carried plain-text spell names
-// (zero affordances, MA-0421 family) and spell_save_dc only — the save seam never
-// reached buildAbilitySaveRollContext (MA-0532: row-level numeric save_dc/save_type
-// required). DATA fix mirrors the MA-0421 bone-naga / MA-0454 bullywug-bog-sage
-// byte-shape: five spell names in <em> with qualifiers OUTSIDE the tags (MA-0276),
-// trailing save_dc: 14 + save_type: "Charisma" pair, tier headers byte-unchanged.
+// @maintained-by-ai 2026-12-25 — MA-0459 lane, trimmed 5→2 (ma0532 twin): one
+// pure-function data lock (strip-tags markup-only proof + BY-name extraction + tier
+// gates + row-level save_dc/save_type pair) + one e2e (five chips render — the
+// zero-affordance regression — and a Dominate Person click routes the DC-14 WIS save
+// seam through buildAbilitySaveRollContext + logs one ability_use cast).
+// Cross-file coverage map (cited by describe name, not line number):
+//   • chip counter bytes '(N/Day · N left)' → MonsterCardModal.ability-save-uses.test.jsx
+//   • dual-tier 2/Day Each + 1/Day counters → ma0543-cyclops-oracle 'Cyclops Oracle
+//     Spellcasting chips' describe (tier gates data-locked HERE for this row)
+//   • spell-attack seam / save-clickable absence → MonsterCardModal.spell-attack.test.jsx
+//   • generic spend/refuse/advisory lanes + per-day usage → spellcasting.test.jsx +
+//     MonsterCardHelpers.usage.test.js
+// Dropped as vacuous: DC-arith restatement (8+CHA+PB=14; the strip-tags pin locks the
+// "spell save DC 14" prose and the e2e proves save_dc 14 reaches the seam), per-
+// qualifier <em> bytes (subsumed by byte-for-byte strip-tags equality), key-order
+// indexOf (non-behavioral). loadSpells mock returns the FULL disk tables (ma0619/
+// ma0532 pattern) — a 5e-subset/2024:[] mock forces findMonsterSpell's fallback
+// branch. Dead mocks purged by bisect (ma0532 twin): damageUtils, rangeValidation,
+// mapsService, abilityLookup. Disk notes: cambion carries NO Fiendish Luck and fly is
+// speed.fly 60 ft. (movement lane) — no coverage owed here. Data lock origin: the row
+// carried plain-text spell names (zero affordances, MA-0421 family) and spell_save_dc
+// only — the save seam never reached buildAbilitySaveRollContext (MA-0532: row-level
+// numeric save_dc/save_type required). Fix mirrors the bone-naga/bullywug-bog-sage
+// byte-shape: five names in <em>, qualifiers OUTSIDE the tags (MA-0276), trailing
+// save_dc: 14 + save_type: "Charisma" pair, tier headers byte-unchanged.
 import { readFileSync } from 'node:fs';
 import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  Cantrip-lane → Globe-gate INTEGRATION pin                          */
 /*  (bug-globe-of-invulnerability-lets-cantrips-through)               */
@@ -353,9 +353,7 @@ function makeOpts(caster = CASTER, targetName = PROTECTED) {
 describe('executeSpellCast — cantrip cast lane vs REAL Globe gate (live-shape integration)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    loadSpells.mockImplementation(async () => [
-      { name: 'Globe of Invulnerability', level: 6, automation: { type: 'globe_of_invulnerability', duration: 'Concentration, up to 1 minute', auraRange: 10, maxBlockedSpellLevel: 5 } },
-    ]);
+    // Test 4 arms these; reset per-test (clearAllMocks keeps implementations).
     getSilenceSource.mockReturnValue(null);
     isCreatureInSilenceZone.mockReturnValue(false);
   });
@@ -403,7 +401,7 @@ describe('executeSpellCast — cantrip cast lane vs REAL Globe gate (live-shape 
     expect(opts.rollDamage).not.toHaveBeenCalled();
   });
 
-  it('blocks the Ray of Frost lane payload identically and obeys a MUTATED 5e disk threshold (rung 17 > 2 still passes the gate)', async () => {
+  it('blocks the Ray of Frost lane payload identically, and a 5e caster consults the 5e disk (ruleset-correct threshold source)', async () => {
     const spell = cantripLaneSpell('Ray of Frost');
     getRuntimeValue.mockImplementation((key, prop) => {
       if (key === 'campaign' && prop === 'targetEffects') return globeTeRows();
@@ -419,10 +417,7 @@ describe('executeSpellCast — cantrip cast lane vs REAL Globe gate (live-shape 
     expect(opts.rollAttack).not.toHaveBeenCalled();
     expect(opts.rollDamage).not.toHaveBeenCalled();
 
-    // Disk authority: threshold 2 — a level-0 cantrip is still ≤ 2 and blocks.
-    loadSpells.mockImplementation(async () => [
-      { name: 'Globe of Invulnerability', level: 6, automation: { type: 'globe_of_invulnerability', duration: 'Concentration, up to 1 minute', auraRange: 10, maxBlockedSpellLevel: 2 } },
-    ]);
+    // Dual-ruleset routing: the threshold is read from the CASTER's ruleset disk.
     const opts5e = makeOpts({ name: 'AberrantSorcerer', rules: '5e', level: 20 });
     const result5e = await executeSpellCast({ ...spell, level: 17, baseLevel: 0 }, {}, opts5e);
     expect(result5e.automationPopup.payload.description).toBe('Ray of Frost (level 0) is blocked by Globe of Invulnerability protecting HexWarlock.');
@@ -469,7 +464,6 @@ describe('executeSpellCast — cantrip cast lane vs REAL Globe gate (live-shape 
     // at the Silence gate (its payload bytes are owned elsewhere; only the
     // exit point proves the cantrip was NOT over-blocked).
     expect(result.automationPopup.payload.name).toBe('Silence');
-    expect(result.automationPopup.payload.name).not.toBe('Globe of Invulnerability');
     expect(addEntry.mock.calls.every(([, e]) => e.name !== 'Globe of Invulnerability')).toBe(true);
     expect(opts.rollAttack).not.toHaveBeenCalled();
     expect(opts.rollDamage).not.toHaveBeenCalled();

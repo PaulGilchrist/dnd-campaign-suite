@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
  * notesService — client-side fetch contract for the GM campaign-notes family.
  *
@@ -141,7 +141,11 @@ describe('notesService', () => {
 
       await expect(loadNotes('test-campaign')).rejects.toThrow(expected);
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error loading notes:', expect.any(Error));
+      // the logged error is the surfaced one — not a different failure
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Error loading notes:',
+        expect.objectContaining({ message: expected })
+      );
     });
   });
 
@@ -205,7 +209,11 @@ describe('notesService', () => {
 
       await expect(saveNotes('test-campaign', 'not an array')).rejects.toThrow(expected);
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error saving notes:', expect.any(Error));
+      // the logged error is the surfaced one — not a different failure
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Error saving notes:',
+        expect.objectContaining({ message: expected })
+      );
       expect(consoleWarnSpy).not.toHaveBeenCalled(); // only sanctioned 409s reach warn
     });
   });
@@ -238,7 +246,11 @@ describe('notesService', () => {
 
       await expect(deleteNote('test-campaign', 'missing-id')).rejects.toThrow(expected);
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error deleting note:', expect.any(Error));
+      // the logged error is the surfaced one — not a different failure
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Error deleting note:',
+        expect.objectContaining({ message: expected })
+      );
     });
   });
 });

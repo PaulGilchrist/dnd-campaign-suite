@@ -1,56 +1,27 @@
-// @maintained-by-ai 2026-11-28
-// Lane: feature-driven damage in the attack pipeline — the two post-damage-calc steps
-// owned by attackRollPostDamage.js. Services (features/*.js, automation handlers) own
-// grant/consume store and per-spell internals (#945-#951); THIS lane pins only the
-// pipeline-step bytes of the generic featureRiders dispatcher (idx 14) and the
-// unarmed damageTypeModifiers step (idx 15).
-//
-// Composition map (verified against attackRollDamageSteps.js buildAttackRollDamageSteps()):
-//   steps[14] = buildFeatureRidersStep()   name 'featureRiders'      subscribe 'celestial:applied' emit 'riders:applied'
-//   steps[15] = buildDamageTypeModifiersStep() name 'damageTypeModifiers' subscribe 'riders:applied' emit 'dmg_type:modified'
-// Structure (names/order/subscribe-emit chain) is owned by attackRollDamageSteps.test.js
-// exact ordered-names toEqual — cited here, not re-pinned. The GRANT side of
-// empoweredStrikesDamageType is owned by damageTypeModifierHandler.test.js; this lane
-// pins only the step-side consume/clear bytes. This file covers handler behavior only.
-//
-// fixpass#389 regression (CLA-016 inert-rider family): the damageTypeModifiers rider
-// lane token-resolves disk-row damageExpressions (2024 feats.json Unarmed Fighting
-// '1d6/1d8 + STR modifier') through resolveDiceExpression BEFORE rolling — the raw
-// token string is NULL to diceRoller (NdM/constants only), which made the rider inert
-// for every character. Positive-STR + negative-STR (the #385 sign-aware fold rides
-// the resolver) legs at the lane tail; the resolver's own bytes are owned by
-// automationExpressions.test.js (:290/:313), cited here, not re-pinned.
-//
-// W6(a) ruling (test-maintain-gated.md, Wave 6 — REPLACEMENT SEMANTICS): the disk
-// feat text is literal ('1d6 plus your Strength modifier INSTEAD OF the normal
-// damage of an Unarmed Strike' — 2024 feats.json:3248), so the rider lane's stored-
-// option composition REPLACES the base unarmed-strike damage roll (formula/total/
-// rolls), never adds to it. The #389/#390 pins below flip with the ruling same-
-// change; the modal-lane twin flips in useModalHandlers-damage.test.js.
-//
-// CANON (family #2205-#2209): the runtime fake is a strict argument-keyed store that
-// throws on unknown owner|key bytes or off-campaign traffic — a wrong-key read fails
-// loudly instead of inheriting a blanket mockReturnValue. Tripwires (must never run in
-// this lane): rollExpressionMaximized, parseConstant, rollD20, loadCombatSummary,
-// setRuntimeObject. Owner ruling 2026-12-19 [10] REMOVED rollExpressionDoubled from
-// the tripwire set: the rider's crit face legitimately rolls the canonical doubled
-// dispatcher (crits double damage dice). fixpass#1167 (S97) then deleted the
-// crit-face tests with the born-dead stored-selection lane — the doubled stub below
-// remains for the source module's binding but is no longer asserted here. Dice stub
-// (deterministic #1026): half-max rolls, 1d6 -> [4]/total 4; the '1d4' ctx values
-// are supplied directly.
-// Dead module mocks dropped 2026-11-28: bardicInspirationState (BI-offense rider lane
-// deleted), resourceCheck, ui/utils (none reachable from buildAttackRollDamageSteps()).
+// @maintained-by-ai 2026-12-24
+// Lane: the two post-damage-calc pipeline steps owned by attackRollPostDamage.js —
+//   steps[14] featureRiders: the generic feature-module dispatcher (condition gate,
+//     data chaining, modal/popup interrupt, awaited sideEffects).
+//   steps[15] damageTypeModifiers: the unarmed damage-type/rider faces — Empowered
+//     Strikes stored-type consume/clear, once-per-turn round latches (corrupt-latch
+//     fail-closed, fixpass#849 Batch D), auto-Force on a resisted/immune target,
+//     damageTypeChoice modal carries (#391 rider-carry), and the Elemental Attunement
+//     Elemental Strikes pause face (B3 fixpass#1137).
+// Owned elsewhere (cited, NOT re-pinned here): step composition/order —
+// attackRollDamageSteps.test.js golden census; the empoweredStrikesDamageType GRANT —
+// damageTypeModifierHandler.test.js; the modal COMMIT lane (choice/skip handlers,
+// rider token-resolve rolls) — useModalHandlers-damage.test.js; the shared EA offer
+// gate (row-first, active flag, save-contract validation) — elementalStrikesHandler
+// .test.js (this lane pins only the pipeline FACE: the pause shape + the token).
+// CANON (#2205-#2209): the runtime fake is a strict argument-keyed store that throws
+// on unknown owner|key traffic — a wrong-key read fails loudly. Dice stub (deterministic
+// #1026): half-max rolls, 1d6 -> [4]/total 4; the '1d4' ctx values are supplied directly.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Strict runtime store (#2205-#2209): only this lane's real traffic ──────
 // Reads: empowered-strikes stored damage type, the two oncePerTurn round latches,
-// and (B3 fixpass#1137) the Elemental Attunement active flag — read ONLY when the
-// striker carries the EA row (row-first gate), i.e. the EA-face cases below; every
-// other case here has no class.major, so the face short-circuits before the read.
-// fixpass#1167 (S97): the Chosen Rider + Unarmed Fighting `_selectedOption`
-// selection tokens are GONE — the born-dead stored-selection lane was deleted
-// (see attackRollPostDamage.js), so neither key is read nor written here anymore.
+// and the Elemental Attunement active flag (read ONLY when the striker carries the
+// EA row — row-first gate; every other case has no class.major and short-circuits).
 // Writes: the empowered-strikes stored damage-type clear.
 const CAMPAIGN = 'test-campaign';
 const runtimeStore = new Map(); // `owner|key` → value
@@ -88,10 +59,7 @@ vi.mock('../../dice/diceRoller.js', () => {
     }),
     // Provided because attackRollPostDamage.js imports rollExpressionDoubled
     // (module binding across the step chain — same reason as the tripwires
-    // below). The stub mirrors the live doubled shape (crit-ledger-shape twin:
-    // single-set rolls, doubledRolls list, total = 2×dice + flat modifier kept
-    // once); fixpass#1167 (S97) deleted the crit-face tests that drove it with
-    // the born-dead stored-selection lane, so it is no longer asserted here.
+    // below). No crit-face test runs in this lane; the stub keeps the binding.
     rollExpressionDoubled: vi.fn((formula) => {
       const p = formula ? parseNdM(formula) : null;
       if (!p) throw new Error(`unexpected doubled roll in feature-damage lane: ${formula}`);
@@ -172,8 +140,8 @@ vi.mock('../../rules/combat/rangeValidation.js', () => ({
 
 vi.mock('../../automation/common/savePrompt.js', () => ({
   createSaveListener: vi.fn(() => ({ promptId: 'test-prompt-id', promise: Promise.resolve({ success: true }) })),
-  // B3 (fixpass#1137): the Elemental Strikes face consumes the EA row's save contract
-  // through buildSaveDc — a finite DC so the face's finiteness gate passes.
+  // The Elemental Strikes face consumes the EA row's save contract through
+  // buildSaveDc — a finite DC so the shared gate's finiteness check passes.
   buildSaveDc: vi.fn(() => 15),
 }));
 
@@ -262,12 +230,16 @@ describe('featureRiders step (steps[14]) — dispatcher bytes', () => {
     });
   });
 
-  it('invokes only condition-true features, handing each (ctx, currentData)', async () => {
+  it('gates on condition and chains feature data: false-condition handlers never run, null results skip, each feature receives the previous data', async () => {
     const skipped = vi.fn();
     const fired = vi.fn(async () => null);
+    const second = vi.fn(async () => ({ data: { formula: '1d8+3 + 4 [Smite]', total: 15, rolls: [8, 3, 4] } }));
+    const last = vi.fn(async () => ({ data: { formula: '1d8+3 + 4 [Smite] + 5 [Bonus]', total: 20, rolls: [8, 3, 4, 5] } }));
     featureModules.push(
       { condition: () => false, handler: skipped },
       { condition: () => true, handler: fired },
+      { condition: () => true, handler: second },
+      { condition: () => true, handler: last },
     );
 
     const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3] });
@@ -275,24 +247,8 @@ describe('featureRiders step (steps[14]) — dispatcher bytes', () => {
 
     expect(skipped).not.toHaveBeenCalled();
     expect(fired).toHaveBeenCalledWith(ctx, { formula: '1d8+3', total: 11, rolls: [8, 3] });
-    expect(result).toEqual({ data: { formula: '1d8+3', total: 11, rolls: [8, 3] } });
-  });
-
-  it('chains feature data in order: null results are skipped, later data replaces earlier', async () => {
-    featureModules.push(
-      { condition: () => true, handler: async () => null },
-      {
-        condition: () => true,
-        handler: async () => ({ data: { formula: '1d8+3 + 4 [Smite]', total: 15, rolls: [8, 3, 4] } }),
-      },
-    );
-    const last = vi.fn(async () => ({ data: { formula: '1d8+3 + 4 [Smite] + 5 [Bonus]', total: 20, rolls: [8, 3, 4, 5] } }));
-    featureModules.push({ condition: () => true, handler: last });
-
-    const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-    const result = await step.handler(ctx);
-
-    // Third feature must receive the second feature's output, not the original data.
+    expect(second).toHaveBeenCalledWith(ctx, { formula: '1d8+3', total: 11, rolls: [8, 3] });
+    // The fourth feature must receive the third feature's output, not the original data.
     expect(last).toHaveBeenCalledWith(ctx, { formula: '1d8+3 + 4 [Smite]', total: 15, rolls: [8, 3, 4] });
     expect(result).toEqual({
       data: { formula: '1d8+3 + 4 [Smite] + 5 [Bonus]', total: 20, rolls: [8, 3, 4, 5] },
@@ -321,24 +277,29 @@ describe('featureRiders step (steps[14]) — dispatcher bytes', () => {
     expect(afterPopup).not.toHaveBeenCalled();
   });
 
-  it('applies feature data then awaits sideEffects', async () => {
-    const calls = [];
+  it('applies feature data and keeps the step unsettled until sideEffects completes', async () => {
+    let releaseGate;
+    const gate = new Promise((resolve) => { releaseGate = resolve; });
+    let settledWhileGateOpen = false;
     featureModules.push({
       condition: () => true,
       handler: async () => ({
         data: { formula: '1d8+3 + 6 [Feature]', total: 17, rolls: [8, 3, 6] },
-        sideEffects: async () => {
-          await Promise.resolve();
-          calls.push('sideEffects');
-        },
+        sideEffects: async () => { await gate; },
       }),
     });
 
     const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-    const result = await step.handler(ctx);
+    const pending = step.handler(ctx);
+    pending.then(() => { settledWhileGateOpen = true; });
+    // Macrotask barrier: a handler that forgot to await sideEffects would have
+    // settled by now; the correct handler stays pending on the open gate.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settledWhileGateOpen).toBe(false);
 
-    expect(result).toEqual({ data: { formula: '1d8+3 + 6 [Feature]', total: 17, rolls: [8, 3, 6] } });
-    expect(calls).toEqual(['sideEffects']);
+    releaseGate();
+    expect(await pending).toEqual({ data: { formula: '1d8+3 + 6 [Feature]', total: 17, rolls: [8, 3, 6] } });
+    expect(settledWhileGateOpen).toBe(true);
   });
 });
 
@@ -407,13 +368,12 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
   // records are BOTH corrupt under the canonical { round, activeCreature }
   // shape — the guard must fail closed (continue-skip, zero writes) instead of
   // answering "not used" and re-applying the modifier/rider in the same round.
-  // The corrupt face is never repaired or overwritten. The spent-face and
-  // unset-baseline pins stay at the arms above/below (:377 consume-and-clear,
-  // :389 spent-face skip, :460 fresh rider replacement).
-  it('round-latch NaN gate: corrupt damage-type modifier latch fails closed — token survives, no consume, one loud console.error per face', async () => {
+  // The corrupt face is never repaired or overwritten.
+  it('round-latch NaN gate: corrupt latches fail closed on BOTH lanes — no consume/replacement, one loud console.error per corrupt read', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      for (const face of ['Empowered Strikes', 4, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+      for (const face of ['Empowered Strikes', 'Chosen Rider', 4, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        // Damage-type modifier lane: stored type survives, nothing consumed.
         runtimeStore.clear();
         runtimeStore.set('TestChar|_Empowered_Strikes_usedRound', face);
         runtimeStore.set('TestChar|empoweredStrikesDamageType', 'psychic');
@@ -428,16 +388,8 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
         expect(runtimeStore.get('TestChar|empoweredStrikesDamageType')).toBe('psychic'); // never cleared
         expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
         expect(errSpy).toHaveBeenCalledWith('[attackRollPostDamage] Refusing damage-type modifier "Empowered Strikes" — stored round latch is not a finite number:', 'TestChar', '_Empowered_Strikes_usedRound');
-      }
-    } finally {
-      errSpy.mockRestore();
-    }
-  });
 
-  it('round-latch NaN gate: corrupt unarmed rider latch fails closed — no replacement dice, one loud console.error per face', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      for (const face of ['Chosen Rider', 4, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        // Unarmed rider lane: no replacement dice, nothing stamped.
         runtimeStore.clear();
         runtimeStore.set('TestChar|_Chosen_Rider_usedRound', face);
         errSpy.mockClear();
@@ -503,13 +455,12 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
     expect(r2.modal).toEqual(expectedModal);
   });
 
-  // fixpass#391: the modal return now CARRIES the rider row in data — the pause
-  // snapshot (actionPipeline.js:55 spreads result.data) + applyPauseState hand
-  // it to pendingDamage._attackRider, the routing key InlineChoiceModals.jsx:159
-  // branches on. Pre-fix the data-less return dropped the carry → clicks fell to
-  // handleGenericDamageTypeChoice's `${formula} + ${bonusExpr}` composition (the
-  // '+ undefined'/NaN face) and handleEnhancedUnarmedChoice was unreachable.
-  it('opens the Enhanced Unarmed Strike choice modal CARRYING the rider row — the sole rider path post-S97 (stored-selection lane deleted)', async () => {
+  // fixpass#391: the rider modal pause CARRIES the rider row in data — the
+  // pause snapshot (actionPipeline.js spreads result.data) + applyPauseState
+  // hand it to pendingDamage._attackRider, the routing key the modal lane
+  // branches on. Pre-fix the data-less return dropped the carry → clicks fell
+  // to the generic damage-type composition ('+ undefined'/NaN face).
+  it('opens the Enhanced Unarmed Strike choice modal CARRYING the rider row', async () => {
     const ctx = makeUnarmedCtx([CHOSEN_RIDER]);
 
     expect(await step.handler(ctx)).toEqual({
@@ -521,25 +472,12 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
     });
   });
 
-  // ── fixpass#1167 (S97 — Class E dead-code DELETE): the stored-selection rider
-  // tests that lived here are DELETED with the born-dead `_selectedOption` lane
-  // (attackRollPostDamage.js resolveUnarmedRiderOption). Census: the key had ZERO
-  // production writers in ANY revision (`git log --all -S '_selectedOption'`; the
-  // birth commit cd26759cd 2026-06-15 authored the read/clear only) — the live
-  // flow routes the choice through the modal lane (face D, handleEnhancedUnarmed
-  // Choice), which never writes `_selectedOption`. Every adjudicated contract those
-  // tests pinned (W6(a) replacement, #389 CLA-016 token-resolve + anti-wedge
-  // consume, owner ruling 2026-12-19 [10] crit-doubles, #385 sign fold, #1159
-  // validate-first label gate) is carried by the LIVE modal lane's own pins in
-  // useModalHandlers-damage.test.js — zero coverage lost. The surviving step-side
-  // rider coverage is the modal-pause pin above (#391 rider-carry).
-
   // ── B3 (fixpass#1137) — Elemental Attunement ELEMENTAL STRIKES face ─────────
   // While the attunement is active, an Unarmed Strike hit offers the per-strike
-  // damage-type choice (PHB 2024 pp.106-107). The face is the additive tail of the
-  // damageTypeModifiers step: it fires ONLY on a clean unarmed hit for a character
-  // that carries the EA row AND has the attunement active, and it consumes the row's
-  // OWN save contract (never re-authored).
+  // damage-type choice (PHB 2024 pp.106-107). The shared OFFER GATE (row-first,
+  // active flag, save-contract validation, DC resolution) is pinned directly in
+  // elementalStrikesHandler.test.js — this lane pins only the pipeline FACE:
+  // the pause shape, the _elementalStrikes token, and the no-double-face gate.
   describe('Elemental Strikes face (B3 fixpass#1137)', () => {
     const EA_ROW = {
       name: 'Elemental Attunement',
@@ -577,34 +515,18 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
       expect(result.data.rolls).toEqual([4]);
     });
 
-    it('does NOT fire when the attunement is inactive — damage lands untouched', async () => {
-      // Flag absent (runtimeStore cleared) → the face reads null → returns null.
-      const ctx = makeEaCtx({ targetName: 'Goblin' });
-      expect(await step.handler(ctx)).toEqual({ data: { formula: '1d4', total: 4, rolls: [4] } });
-      expect(buildSaveDc).not.toHaveBeenCalled();
-    });
-
-    it('does NOT fire for a character WITHOUT the EA row even when the flag is set (row-first gate reads no flag)', async () => {
+    it('a stored Empowered-Strikes type OWNS the hit — the Elemental Strikes face stays silent (no double face)', async () => {
+      runtimeStore.set('TestChar|empoweredStrikesDamageType', 'psychic');
       runtimeStore.set('TestChar|elementalAttunementActive', true);
-      // makeUnarmedCtx playerStats has NO class.major → no EA row → the face
-      // short-circuits BEFORE the flag read (row-first discipline).
-      const ctx = makeUnarmedCtx([]);
-      expect(await step.handler(ctx)).toEqual({ data: { formula: '1d4', total: 4, rolls: [4] } });
-      expect(buildSaveDc).not.toHaveBeenCalled();
-    });
+      const ctx = makeUnarmedCtx([EMPOWERED_STRIKES], { damageType: 'bludgeoning' }, { class: { major: { features: [EA_ROW] } } });
 
-    it('refuses LOUDLY on an incomplete save contract — the strike lands at normal damage, nothing fabricated', async () => {
-      runtimeStore.set('TestChar|elementalAttunementActive', true);
-      const badRow = { name: 'Elemental Attunement', automation: { type: 'elemental_attunement' } };
-      const ctx = makeUnarmedCtx([], {}, { class: { major: { features: [badRow] } } });
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        expect(await step.handler(ctx)).toEqual({ data: { formula: '1d4', total: 4, rolls: [4] } });
-        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('save contract'), 'TestChar');
-        expect(buildSaveDc).not.toHaveBeenCalled();
-      } finally {
-        errSpy.mockRestore();
-      }
+      const result = await step.handler(ctx);
+
+      expect(ctx.attack.damageType).toBe('psychic');
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', 'empoweredStrikesDamageType', null, 'test-campaign');
+      // No EA modal on top of the applied stored type — the additive face never shadows one.
+      expect(result).toEqual({ data: { formula: '1d4', total: 4, rolls: [4] } });
+      expect(buildSaveDc).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // CONTAINER DISPATCH lane — owns type→component routing for Log.jsx ENTRY_COMPONENTS.
 // This lane proves WHICH component each entry type resolves to (root-class marker
 // bytes only), never WHAT the leaf says. Leaf content is owned by the leaf lanes:
@@ -149,18 +149,24 @@ describe('Log container dispatch', () => {
     // The row's readable bytes (label, message excerpt) are LogGeneric's lane.
     const wrappers = Array.from(q('.log-entries').children);
     expect(wrappers.map(w => w.children.length)).toEqual([1, 1, 1]);
-    expect(q('.log-entry.log-generic')).toBeInTheDocument();
+    // The ghost occupies its OWN slot (newest-first: note b, ghost, note a) —
+    // a count-only pin would still pass if it displaced a sibling to an
+    // earlier/later position, so pin the middle wrapper explicitly.
+    expect(wrappers[1].querySelector('.log-generic')).toBeInTheDocument();
   });
 
   it('shows the exact loading placeholder when not initialized', () => {
     setup(Log, [note({ noteText: 'hi' })], false);
-    expect(q('.log-loading')).toHaveTextContent('Loading log...');
+    // Exact copy law (#829): trim past the spinner icon's whitespace, then
+    // EXACT — substring matching would let appended copy slip through.
+    expect(q('.log-loading').textContent.trim()).toBe('Loading log...');
     expect(document.querySelectorAll('.log-entry').length).toBe(0);
   });
 
   it('shows the exact empty placeholder when initialized with no entries', () => {
     setup(Log, []);
-    expect(q('.log-empty')).toHaveTextContent('No entries yet. Roll dice or add a note to get started.');
+    // Exact copy law (#829) — same trim-then-exact treatment as .log-loading.
+    expect(q('.log-empty').textContent.trim()).toBe('No entries yet. Roll dice or add a note to get started.');
     expect(document.querySelectorAll('.log-entry').length).toBe(0);
   });
 

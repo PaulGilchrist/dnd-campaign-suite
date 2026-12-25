@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // skillValidation FLAT-FAMILY CLOSER — this file's lane: validateSkills warning MESSAGES +
 // getSkillInfo public façade. Sibling lanes are cited, never re-pinned:
 //   • -core: getSkillLimits totals / fromX shapes / the 2024 base details clause verbatim.
@@ -275,10 +275,11 @@ describe('getSkillInfo — per-skill attribution', () => {
     })).toEqual({ isAllowed: true, source: 'Class, Race, Background', isPreSelected: true });
   });
 
-  it('reports skills it cannot see — unknown name, majors container, feat grants', async () => {
+  it('reports a majors-granted skill as not allowed — the façade never consults major or feat pools', async () => {
     // Honest façade asymmetry (analog of #2051's resistances attribution quirk): validateSkills
     // honors major pools (major-feature lane) and feat pools (feats lane), but getSkillInfo
-    // reads only class/race/background skill strings — such skills report as not allowed.
+    // reads only class/race/background skill strings — a skill granted ONLY via a major pool
+    // (Stealth via Student of War) reports as not allowed, and feat data is never even loaded.
     vi.mocked(dataLoader.fetchClassData).mockResolvedValue({
       skill_proficiencies: 'Arcana', // synthetic — Stealth lives only in the majors decoy container
       majors: [{

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useCharActionModals from './useCharActionModals.js';
@@ -180,9 +180,10 @@ describe('useCharActionModals — integration', () => {
     // resumeRef is an internal pipeline ref (useState/useRef-owned); its
     // behavior is pinned by useAttackDamageResolution's own resume tests.
     const { resumeRef, ...rest } = adrArg;
-    // pin the ref CONTAINER shape — a bare function or dropped seam instead
-    // of { current } must fail here, not just nullish.
-    expect('current' in resumeRef).toBe(true);
+    // pin the ref CONTAINER behaviorally: a bare function or dropped seam
+    // (undefined .current) fails, as does a ref pre-seeded with anything
+    // other than null (no pipeline exists before the first attack).
+    expect(resumeRef.current).toBe(null);
     expect(rest).toEqual({
       playerStats: args.playerStats,
       campaignName: args.campaignName,

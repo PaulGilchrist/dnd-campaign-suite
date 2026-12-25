@@ -1,48 +1,41 @@
-// @maintained-by-ai 2026-12-11
-// CLA-219 / #1885: charm NPC inline adjudication honours the Heightened Spell /
-// Magical Ambush disadvantage transport and the charmAdvantages advantage transport —
-// 2d20 keep-low/keep-high, applied exactly once per target.
+// @maintained-by-ai 2026-12-25
+// CLA-219 / #1885: charm inline adjudication honours the Heightened Spell /
+// Magical Ambush disadvantage transport and the charmAdvantages advantage
+// transport — 2d20 keep-low/keep-high, applied exactly once per target.
 //
-// Pair seam map (canonical split recorded in charmSpellUtils.aura-immunity.test.js, #1884):
-// - #1884 owns: aura-immunity suppression leg, legacy charmed writes + 600/'rest'
-//   expiration latch, no-target and empty-combat refusal popups, the OPEN leg of the
-//   saveConditions:['charmed'] prompt spread, every buildCharmSummary branch (full
-//   strings), and the rollSaveForCreature result → createAutoResolvedSave payload
-//   pass-through.
-// - #1885 (THIS file) owns: rollNpcSave's no-creature 2d20 mode math (live for the
-//   Crown of Madness / Dominate missing-creature fallback), the foldMagicalAmbush
-//   decision table, the metamagicHeighten direct transport, the charmAdvantages
-//   advantage transport, resolveCharmTargetNames metaCtx precedence, and the
-//   storeSpellLastAttack once-before-loop snapshot.
+// Pair seam map (canonical split recorded in charmSpellUtils.aura-immunity.test.js,
+// #1884):
+// - #1884 owns: aura-immunity suppression leg, charmed write + 600/'rest'
+//   expiration latch, refusal popups, the OPEN saveConditions:['charmed'] spread
+//   leg, every buildCharmSummary branch, and the rollSaveForCreature result →
+//   createAutoResolvedSave payload pass-through.
+// - #1885 (THIS file) owns: rollNpcSave's no-creature 2d20 mode math (live for
+//   the Crown of Madness / Dominate missing-creature fallback — those lanes pin
+//   delegation only), the foldMagicalAmbush decision table, the metamagicHeighten
+//   direct transport, the charmAdvantages advantage transport,
+//   resolveCharmTargetNames metaCtx precedence, and the storeSpellLastAttack
+//   once-before-loop snapshot + CLA-312 paid-level threading.
 //
-// Pruned here 2026-12-11 as redundant with #1884 (stronger version lives there):
-// the no-target refusal popup (full popup equality + aura gate-order there) and the
-// saved-only summary branch (full string + zero-write legs pinned by #1884's
-// successful-save test). The rollNpcSave creature-path direct test was pruned: the
-// transport rows below pin the delegation arg order end-to-end through the REAL
-// rollSaveForCreature, and #1884 pins its result pass-through.
+// KNOWN FLAG: charmMonsterHandler.js builds its config literal INLINE inside
+// handle() (charmMonsterHandler.js:4-10) and exports no config object, so the
+// shell pair (charmMonsterHandler.test.js / charmPersonHandler.test.js) vi.mock
+// handleCharmSpell and pin the delegation table only; this file hand-writes a
+// byte-matched CHARMSHIELD_CONFIG and drives handleCharmSpell directly. It
+// DELIBERATELY omits saveConditions (charmPerson-only key) — the exact-shape
+// promptFor() below pins the CLOSED leg of the `...(config.saveConditions ? … :
+// {})` spread; #1884 pins the OPEN leg.
 //
 // foldMagicalAmbush's early-return guard (metamagicHeighten already set) is
-// deliberately NOT pinned: removing it re-spreads metaCtx with identical content and
-// the same single disadvantage — behaviorally inert; every user-visible outcome is
-// covered by the decision-table rows below.
+// deliberately NOT pinned: removing it re-spreads metaCtx with identical content
+// — behaviorally inert; every user-visible outcome is covered by the
+// decision-table rows below.
 //
-// KNOWN FLAG (re-verified 2026-12-11): charmMonsterHandler.js builds its config
-// literal INLINE inside handle() (charmMonsterHandler.js:4-10) and exports no config
-// object, so the shell pair (charmMonsterHandler.test.js / charmPersonHandler.test.js)
-// vi.mock handleCharmSpell and pin the delegation table only; this file hand-writes a
-// byte-matched CHARMSHIELD_CONFIG and drives handleCharmSpell directly. It
-// DELIBERATELY omits saveConditions (charmPerson-only key, charmPersonHandler.js:9) —
-// the exact-shape promptFor() below pins the CLOSED leg of the
-// `...(config.saveConditions ? … : {})` spread; #1884 pins the OPEN leg.
-//
-// Caller liveness (grep-verified 2026-12-11): automation/index.js dispatches
-// charm_person/charm_monster → the two shells → handleCharmSpell. The multi-target
-// chooser lane (charmMonsterService.triggerCharmMonster → charmActionMetaCtx) rebuilds
-// the action carrying metamagicHeighten + charmMonsterTargets + charmMonsterAdvantages
-// and re-enters executeHandler, bypassing executeSpellCast's choke-point fold — which
-// is exactly why foldMagicalAmbush exists in this util. The magical_ambush passive is
-// real: public/data/classes.json ("effect": "magical_ambush"). No game timers —
+// Caller liveness: automation/index.js dispatches charm_person/charm_monster →
+// the two shells → handleCharmSpell. The multi-target chooser lane
+// (charmMonsterService.triggerCharmMonster → charmActionMetaCtx) rebuilds the
+// action carrying metamagicHeighten + charmMonsterTargets + charmMonsterAdvantages
+// and re-enters executeHandler, bypassing executeSpellCast's choke-point fold —
+// which is exactly why foldMagicalAmbush exists in this util. No game timers —
 // turn-based; every promise settles per-cast via await.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -208,6 +201,7 @@ describe('rollNpcSave — no-creature 2d20 mode math', () => {
         { label: 'plain roll keeps the first die', advantage: false, disadvantage: false, rolls: [15, 4], roll: 15, success: true },
         { label: 'advantage keeps the higher die', advantage: true, disadvantage: false, rolls: [5, 18], roll: 18, success: true },
         { label: 'disadvantage keeps the lower die', advantage: false, disadvantage: true, rolls: [15, 4], roll: 4, success: false },
+        { label: 'tie at the DC still succeeds (>= comparison)', advantage: false, disadvantage: false, rolls: [14, 3], roll: 14, success: true },
     ])('$label', ({ advantage, disadvantage, rolls, roll, success }) => {
         rollD20.mockReturnValueOnce(rolls[0]).mockReturnValueOnce(rolls[1]);
 
@@ -332,38 +326,24 @@ describe('storeSpellLastAttack — once per cast, before the target loop', () =>
 // face. The service's `spell,` passthrough carries the producer's faces onto the
 // action (charmMonsterService.js:117): `level` = the disk base, `upcastLevel`
 // = the paid slot IFF upcast (SpellDetailPopup :592/:602) — so
-// `action.spell?.upcastLevel ?? action.spell?.level` IS the paid level. The
-// runner's metaCtx carrier is NOT the route (the gated pendings carry NO metaCtx
-// carrier at all; fixpass#1268 deleted the runner's dead wrong-key `_metaCtx`
-// spread there, Class E — #1253 trace §4).
+// `action.spell?.upcastLevel ?? action.spell?.level` IS the paid level.
 describe('storeSpellLastAttack — upcast threading (fixpass#1260, CLA-312 face)', () => {
-    it('upcast cast stamps the PAID slot level, not the base', async () => {
+    it.each([
+        { label: 'upcast cast stamps the PAID slot level, not the base', spell: { name: 'Charm Monster', level: 5, upcastLevel: 6 }, level: 6 },
+        { label: 'base cast (no upcastLevel) stamps the base level — the `?? level` leg', spell: { name: 'Charm Monster', level: 5 }, level: 5 },
+    ])('$label', async ({ spell, level }) => {
         getCombatContextResolved([bandit('Bandit 1')]);
 
         await handleCharmSpell({
             name: 'Charm Monster',
             automation: { type: 'charm_monster', saveDc: 14 },
             metaCtx: { charmMonsterTargets: ['Bandit 1'] },
-            // Paid 6 vs the fixture spell face's base 5 — a `spell.level` read
-            // would stamp 5 and redden; an unthreaded cfg stamps nothing.
-            spell: { name: 'Charm Monster', level: 5, upcastLevel: 6 },
+            spell,
         }, plainPlayerStats(), CAMPAIGN, CHARMSHIELD_CONFIG);
 
+        // A `spell.level` read would stamp 5 on the upcast row and redden; an
+        // unthreaded cfg stamps nothing on either row.
         expect(storeSpellLastAttack).toHaveBeenCalledWith(CAMPAIGN,
-            expect.objectContaining({ spellName: 'Charm Monster', overchannelSpellLevel: 6 }));
-    });
-
-    it('base cast (no upcastLevel) stamps the base level — the derivation `?? level` leg', async () => {
-        getCombatContextResolved([bandit('Bandit 1')]);
-
-        await handleCharmSpell({
-            name: 'Charm Monster',
-            automation: { type: 'charm_monster', saveDc: 14 },
-            metaCtx: { charmMonsterTargets: ['Bandit 1'] },
-            spell: { name: 'Charm Monster', level: 5 },
-        }, plainPlayerStats(), CAMPAIGN, CHARMSHIELD_CONFIG);
-
-        expect(storeSpellLastAttack).toHaveBeenCalledWith(CAMPAIGN,
-            expect.objectContaining({ spellName: 'Charm Monster', overchannelSpellLevel: 5 }));
+            expect.objectContaining({ spellName: 'Charm Monster', overchannelSpellLevel: level }));
     });
 });

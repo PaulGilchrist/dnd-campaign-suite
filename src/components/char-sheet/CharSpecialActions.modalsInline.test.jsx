@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // CharSpecialActions inline-modal-host lane: the mount/dismiss/confirm seams of the
 // grid-hosted inline modals — what each feature-row click mounts (title, prompt,
 // confirm label), what Skip/No/Cancel dismisses WITHOUT side effects, and which
@@ -8,17 +8,24 @@
 //   CharSpecialActions.featureChoice.test.jsx.
 // - Aspect-of-the-Wilds open/confirm/cancel and buff stamping:
 //   CharSpecialActions.handlers.test.jsx.
+// - Bolstering Performance CONFIRM routing (confirmBolsteringPerformance args +
+//   popup): CharSpecialActions.handlers.test.jsx (stronger: also pins the
+//   popup's feature-name leg). This file keeps its OPEN copy + silent Skip.
 // - Crafting distribution accounting (per-target grants, stock caps, log wording):
 //   CharSpecialActions.craftingHandlers.test.jsx. This file keeps the meal/treat
 //   OPEN/Skip/zero-stock refusals (craftingHandlers' header hands those here).
 // - executeHandler popup-result rendering (buildAutomationPopupHtml):
 //   automationClickHandlers/useMagicDevice lanes — the modals.test.jsx header's
 //   "Popup ... handling" citation names this file, but popup-RESULT rendering is
-//   owned there; here only null/undefined results + confirm-path popups live.
-// - Portent apply-arg threading + die-apply error catch, and the Moonlight Step
-//   YES slot-consume via confirmTeleport: CharSpecialActions.combatHandlers.test.jsx
-//   (2026-11-27 overlap note: this file also witnesses those confirms as part of
-//   its mount→confirm→popup seam tables).
+//   owned there; here only the null-result guard + confirm-path popups live.
+// - Portent die-apply ERROR catch (rejected applyPortentChoice closes with
+//   console.error only, no popup): CharSpecialActions.combatHandlers.test.jsx.
+//   This file owns the apply-SUCCESS lane (full arg threading + uncloned
+//   eventData + popup) and the Cancel dismiss.
+// - Moonlight Step YES/NO lanes + confirmTeleport slotLevel args (this file's
+//   YES arm pins the PAYLOAD's action threading — the latch file's payload
+//   reuses the row action, so identity is ambiguous there); the same-tick
+//   double-press latch: CharSpecialActions.moonlightStepSlotLatch.test.jsx.
 // - Modal internals (arcane / elemental / combat / weapons onClose behaviour):
 //   CharSpecialActions.modalOnClose.*.test.jsx.
 // - Gnomish/elfish lineage chooser hosts: CharSpecialActions.gnomishLineage.test.jsx
@@ -37,7 +44,6 @@ import { addEntry } from '../../services/ui/logService.js';
 import { confirmTeleport } from '../../services/automation/handlers/class-warlock/tempTeleportHandler.js';
 import { applyPortentChoice } from '../../services/automation/handlers/class-wizard/portentHandler.js';
 import { setTempHp } from '../../services/automation/handlers/buffs/tempHpService.js';
-import { confirmBolsteringPerformance } from '../../services/automation/handlers/buffs/tempHpBuffHandler.js';
 import { confirmEncouragingSong, skipEncouragingSong } from '../../services/automation/handlers/buffs/encouragingSongHandler.js';
 
 let capturedPopup = null;
@@ -114,7 +120,8 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
         });
 
         if (consumes) {
-          // Slot consumed via the warlock handler, and its popup confirms the step.
+          // Slot consumed via the warlock handler with the PAYLOAD's own action
+          // object (not the row's richer action entry) — payload threading.
           expect(confirmTeleport).toHaveBeenCalledWith({ name: 'Moonlight Step' }, playerStats, 'test', false, 3);
           await waitFor(() => {
             expect(capturedPopup).toContain('Moonlight Step');
@@ -129,23 +136,33 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
   });
 
   describe('Portent Modal', () => {
-    it('echoes the target, original roll and hit flag, applies the chosen die with the uncloned event data, and closes', async () => {
+    it('echoes the target, original roll and hit flag, applies the chosen die with the full payload threading, and closes', async () => {
       const eventData = { d20: 15, bonus: 3, hit: true };
+      const playerStats = createPlayerStats({
+        specialActions: [
+          { name: 'Portent', description: 'Replace a roll.', automation: { type: 'portent' } },
+        ],
+      });
+      // Production-shaped payload: EVERY field the chooser's dispatch threads
+      // (usePortentHandlers destructures action/playerStats/campaignName/
+      // targetName/eventType/eventData/context). The payload must carry them
+      // all — toEqual ignores undefined-valued keys, so a payload missing a
+      // field would let a destructure that DROPS that field pass silently.
       executeHandler.mockResolvedValue({
         type: 'modal',
         modalName: 'portentDiceChoice',
         payload: {
+          action: { name: 'Portent' },
+          playerStats,
+          campaignName: 'test',
           targetName: 'Goblin',
           eventType: 'attack',
           eventData,
+          context: {},
           diceOptions: [3, 7],
         },
       });
-      renderAndClickRow('Portent', createPlayerStats({
-        specialActions: [
-          { name: 'Portent', description: 'Replace a roll.', automation: { type: 'portent' } },
-        ],
-      }));
+      renderAndClickRow('Portent', playerStats);
 
       // PortentBlock is the real inline component: mount by testId, then pin
       // the display echoes threaded from the dispatched payload. The total and
@@ -161,30 +178,40 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
       await waitFor(() => {
         expect(screen.queryByTestId('portent-modal')).not.toBeInTheDocument();
       });
-      // Full object-destructure shape (the payload reached the handler
-      // uncloned: eventData keeps reference identity through host + chooser).
+      // Full object-destructure shape: every threaded field reaches the
+      // handler, and eventData keeps reference identity through host + chooser
+      // (the payload reached the handler uncloned).
       expect(applyPortentChoice).toHaveBeenCalledTimes(1);
-      expect(applyPortentChoice.mock.calls[0][0]).toEqual({
+      const callArg = applyPortentChoice.mock.calls[0][0];
+      expect(callArg).toEqual({
+        action: { name: 'Portent' },
+        playerStats,
+        campaignName: 'test',
         targetName: 'Goblin',
         eventType: 'attack',
         eventData,
+        context: {},
         chosenDie: 3,
       });
-      expect(applyPortentChoice.mock.calls[0][0].eventData).toBe(eventData);
+      expect(callArg.eventData).toBe(eventData);
       expect(capturedPopup).toContain('Portent');
       expect(capturedPopup).toContain('Die applied.');
     });
 
     // Cancel is the chooser's dismiss seam: closes with NOTHING applied, and
-    // state fully clears so a re-click re-mounts the prompt.
-    it('Cancel dismisses the chooser without applying a die or popping anything', async () => {
+    // the lane state fully clears so a re-click re-dispatches and re-mounts.
+    it('Cancel dismisses the chooser without applying a die, then a re-click remounts it', async () => {
       executeHandler.mockResolvedValue({
         type: 'modal',
         modalName: 'portentDiceChoice',
         payload: {
+          action: { name: 'Portent' },
+          playerStats: createPlayerStats(),
+          campaignName: 'test',
           targetName: 'Goblin',
           eventType: 'attack',
           eventData: { d20: 15, bonus: 3, hit: true },
+          context: {},
           diceOptions: [3, 7],
         },
       });
@@ -204,14 +231,29 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
       expect(applyPortentChoice).not.toHaveBeenCalled();
       expect(capturedPopup).toBeNull();
       expect(setRuntimeValue).not.toHaveBeenCalled();
+
+      // The dismiss cleared the lane state: the next row click runs the
+      // automation again and mounts a fresh chooser.
+      fireEvent.click(screen.getByText('Portent:'));
+      await waitFor(() => {
+        expect(screen.getByTestId('portent-modal')).toBeInTheDocument();
+      });
+      expect(executeHandler).toHaveBeenCalledTimes(2);
     });
   });
 
   describe('Creature-selection host (open, labels, skip)', () => {
+    // maxTargets values are deliberately NON-DEFAULT (celestial 3 vs the
+    // producer default 5 at celestialResilienceHandler.js:70 auto.maxAllies || 5;
+    // performance 2 vs tempHpBuffHandler.js:163 auto.targets || 6): the
+    // description copy is asserted from the SAME payload field (fix#158/
+    // fix#164 drift law), so a re-typed literal in the house copy goes RED
+    // when these arms run. executeHandler is mocked, so the producer defaults
+    // themselves are pinned by the handlers' own unit tests, not here.
     const celestialPayload = {
       action: { name: 'Celestial Resilience' },
       creatureTargets: [{ name: 'Ally1' }, { name: 'Ally2' }],
-      maxTargets: 5,
+      maxTargets: 3,
       selfTempHp: 10,
       allyTempHp: 5,
     };
@@ -221,7 +263,7 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
       playerStats: performanceStats,
       campaignName: 'test',
       creatureTargets: [{ name: 'Ally1' }],
-      maxTargets: 6,
+      maxTargets: 2,
       tempHp: 5,
     };
     const songStats = createPlayerStats();
@@ -240,9 +282,8 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
         name: 'Celestial Resilience',
         automation: { type: 'celestial_resilience' },
         openResult: { type: 'modal', modalName: 'celestialResilienceModal', payload: celestialPayload },
-        // Coupling pin (fix#158/fix#164 law): number from data, word
-        // 'allies' from house copy. Producer default owned by
-        // celestialResilienceHandler.js:70 (auto.maxAllies || 5).
+        // Coupling pin (fix#158/fix#164 drift law): number from the live
+        // payload (non-default 3 — see above), word 'allies' from house copy.
         description: `Choose up to ${celestialPayload.maxTargets} allies to gain temporary hit points from your Celestial Resilience.`,
         note: /You gain 10 temporary hit points\. Each selected ally gains 5 temporary hit points\./,
         confirmLabel: 'Grant Resilience',
@@ -270,19 +311,14 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
         name: 'Bolstering Performance',
         automation: { type: 'temp_hp_buff' },
         openResult: { type: 'modal', modalName: 'bolsteringPerformanceTarget', payload: performancePayload },
-        // Coupling pin (fix#158/fix#164 law): number from data, word
-        // 'allies' from house copy. Producer default owned by
-        // tempHpBuffHandler.js:163 (auto.targets || 6).
+        // Coupling pin (fix#164 drift law): non-default maxTargets (2) so the
+        // copy assertion catches a re-typed literal. CONFIRM routing is owned
+        // by handlers.test.jsx (stronger popup pin) — not re-pinned here.
         description: `Choose up to ${performancePayload.maxTargets} allies to gain temporary hit points.`,
         note: /Each target gains 5 temporary hit points\./,
         confirmLabel: 'Inspire',
         skipHandler: null,
         skipPopup: null,
-        confirm: {
-          handler: confirmBolsteringPerformance,
-          args: [performancePayload.action, performanceStats, 'test', ['Ally1'], 5],
-          popup: /Allies inspired\./,
-        },
       },
       {
         name: 'Encouraging Song',
@@ -373,47 +409,6 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
         if (skipPopup) expect(capturedPopup).toMatch(skipPopup);
         else expect(capturedPopup).toBeNull();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-      }
-    );
-
-    // Drift arms (fix#164 recipe): copy and enforcement must read the SAME
-    // payload maxTargets — a re-typed literal in copy goes RED when the
-    // producer number shifts. Default arms above stay live (celestial 5 via
-    // celestialResilienceHandler.js:70 auto.maxAllies || 5; performance 6
-    // via tempHpBuffHandler.js:163 auto.targets || 6 — defaults producer-owned).
-    const driftCouplingCases = [
-      {
-        name: 'Celestial Resilience',
-        automation: { type: 'celestial_resilience' },
-        modalName: 'celestialResilienceModal',
-        basePayload: celestialPayload,
-        maxTargets: 3,
-      },
-      {
-        name: 'Bolstering Performance',
-        automation: { type: 'temp_hp_buff' },
-        modalName: 'bolsteringPerformanceTarget',
-        basePayload: performancePayload,
-        maxTargets: 2,
-      },
-    ];
-
-    it.each(driftCouplingCases)(
-      '$name copy interpolates live maxTargets=$maxTargets and equals the picker cap',
-      async ({ name, automation, modalName, basePayload, maxTargets }) => {
-        executeHandler.mockResolvedValue({ type: 'modal', modalName, payload: { ...basePayload, maxTargets } });
-
-        renderAndClickRow(name, statsFor({ name, automation }), {
-          characters: [{ name: 'Ally1' }, { name: 'Ally2' }],
-        });
-
-        // Drift leg: the SAME payload field drives the copy — a re-typed
-        // literal '5'/'6' in the house copy goes RED when the producer number
-        // shifts. The picker cap itself is not rendered by the shared modal
-        // mock, so the copy node is the only observable (no second re-parse of
-        // the same textContent).
-        const copy = await screen.findByText(/Choose up to \d+ allies/);
-        expect(copy).toHaveTextContent(`Choose up to ${maxTargets} allies`);
       }
     );
 
@@ -522,27 +517,23 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
     });
   });
 
-  describe('executeHandler null/undefined handling', () => {
+  describe('executeHandler null result handling', () => {
     // Probe by MOUNT testId: the row label's node text is `Name:` (name and
     // colon are separate text nodes), so a plain-name text matcher would never
     // match and the negative assertion would be VACUOUS. Positive controls
     // exist for the Portent testId: PortentBlock in the Portent Modal suite above.
+    // ONE falsy shape is enough: the guard is `if (!result) return;`
+    // (CharSpecialActions.jsx:885) — null and undefined ride the SAME branch,
+    // so a second arm would re-run identical code with zero added confidence.
     // (S77 fixpass#1144: the Destructive Stride null-case is GONE with the
     // CharSpecialActions DS row-click host — the standalone row was deleted and
     // the mechanic re-homed onto the Step-of-the-Wind flow.)
-    const nullCases = [
-      { name: 'Portent', automation: { type: 'portent' }, testId: 'portent-modal' },
-    ];
+    it('handles executeHandler returning null silently without opening its modal', async () => {
+      executeHandler.mockResolvedValue(null);
 
-    it.each(nullCases.flatMap(c => [
-      { ...c, result: null, resultLabel: 'null' },
-      { ...c, result: undefined, resultLabel: 'undefined' },
-    ]))('handles executeHandler returning $resultLabel for $name silently without opening its modal', async ({ name, automation, testId, result }) => {
-      executeHandler.mockResolvedValue(result);
-
-      renderAndClickRow(name, createPlayerStats({
+      renderAndClickRow('Portent', createPlayerStats({
         specialActions: [
-          { name, description: `${name} description.`, automation },
+          { name: 'Portent', description: 'Portent description.', automation: { type: 'portent' } },
         ],
       }));
 
@@ -550,7 +541,7 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
         expect(executeHandler).toHaveBeenCalled();
       });
 
-      expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('portent-modal')).not.toBeInTheDocument();
       expect(capturedPopup).toBeNull();
     });
   });

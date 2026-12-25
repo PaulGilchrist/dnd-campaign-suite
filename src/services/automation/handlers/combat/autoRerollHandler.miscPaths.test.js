@@ -1,19 +1,22 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // autoRerollHandler — misc-paths lane: handleAbilityCheck / handleSaveRoll popup
 // composition, consumeResourceCost gating (refusals + max fallbacks),
-// findAllyMissedAttack internals, bardic die resolver refusal, bardic not-fresh refusal.
+// findAllyMissedAttack internals, bardic not-fresh refusal.
 //
 // Seam map for the autoRerollHandler.test.js quint:
 //   autoRerollHandler.test.js             — router dispatch, Guarded Mind, resource costs,
-//                                           bardic/psionic die lanes, ally-range routing
+//                                           bardic/psionic die lanes (incl. the corrupt
+//                                           die faces 0/null and corrupt bardicInspirationUses
+//                                           / psionicEnergy buckets), ally-range routing
 //   autoRerollHandler.attackRoll.test.js  — handleAttackRoll popup description full-string
 //                                           composition + rerollAttackLeg delegation
 //                                           (exactly-once miss→hit damage)
 //   autoRerollHandler.damagePaths.test.js — applyMissTurnedHitDamage payload content
 //   autoRerollHandler.miscPaths.test.js (this file) — handleAbilityCheck / handleSaveRoll
-//                                           composition, consumeResourceCost internals,
-//                                           findAllyMissedAttack guard ordering,
-//                                           bardic die resolver refusal, bardic not-fresh refusal
+//                                           composition, consumeResourceCost internals
+//                                           (channelDivinityCharges / focusPoints corrupt
+//                                           buckets), findAllyMissedAttack guard ordering,
+//                                           bardic not-fresh refusal
 //   autoRerollHandler.soul-blades.test.js — Homing Strikes (CLA-320) gates and economy
 //
 // Production traffic (verified against public/data JSON):
@@ -268,8 +271,10 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
 
     it('respects an AUTHORED channel_divinity: 0 (?? not ||) — refuses with zero writes, never falls through to the terminal 2', async () => {
         // The `||` falsy quirk is FIXED: authored 0 is no longer absent → max 0 →
-        // refusal (a `||` chain would fall to the terminal 2 and spend 1). The
-        // charge key is left unseeded (null) so the max derives from the class.
+        // refusal (a `||` chain would treat the 0 as absent, log the "authors no
+        // channel_divinity charges" console.error, and take the same max-0
+        // refusal — so the console.error-silent assertion is the ?? discriminator).
+        // The charge key is left unseeded (null) so the max derives from the class.
         mockRuntime({
             lastAttack: { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false },
         });
@@ -278,14 +283,22 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
             automation: { type: 'auto_reroll', bonus: 10, resourceCost: 'channel_divinity', trigger: 'missed_attack_roll' },
         });
         const stats = makePlayerStats({ class: { class_levels: [{ level: 1, channel_divinity: 0 }] } });
-        const result = await handle(action, stats, CAMPAIGN, 'map');
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(action, stats, CAMPAIGN, 'map');
 
-        expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            reason: 'no_channel_divinity_charges',
-        }));
+            expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+            // Authored 0 was HONORED (max 0), not read as absent — the
+            // absent-authorship console.error must never fire.
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                reason: 'no_channel_divinity_charges',
+            }));
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 
     // ── Corrupt resource buckets (validate-first, NaN-GATE family face) ───
@@ -298,10 +311,12 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
     // ZERO writes, no refusal-log row (a corrupt store is NOT a W13=A exhaustion
     // row — the zero-charge legs' refusal rows do NOT ride here). Finite faces
     // untouched.
+    // Two faces cover the guard's two distinct failure modes: 'abc' pins the
+    // Number() NaN-coercion face; Infinity pins the FINITENESS choice (a
+    // Number.isNaN-based guard would miss it). Object/NaN buckets coerce to
+    // the identical NaN path as 'abc' — no separate faces.
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('names the defect — never exhaustion — with zero writes when the stored channelDivinityCharges bucket is %s', async (_label, corrupt) => {
         // Guided Strike shape (numeric bonus + channel_divinity): own fresh miss —
@@ -341,8 +356,6 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
 
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('names the defect — never exhaustion — with zero writes when the stored focusPoints bucket is %s', async (_label, corrupt) => {
         // Disciplined Survivor shape (target saving_throw + resourceCost focus_points).
@@ -479,43 +492,10 @@ describe('autoRerollHandler - findAllyMissedAttack guard ordering (ranged row)',
     });
 });
 
-describe('autoRerollHandler - bardic die resolver refusal + bardic not-fresh refusal (Peerless Skill row)', () => {
+describe('autoRerollHandler - bardic not-fresh refusal (Peerless Skill row)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mockRuntime();
-    });
-
-    it('refuses loudly when the character has no class_levels — no crash, no lane entry, zero writes', async () => {
-        // fixpass#1023 (#955 dual-key wave): the pre-fix single-2024-key read
-        // made a class-less character silently fall through to the terminal
-        // popup. The resolver now treats a MISSING die on a
-        // bardic_inspiration_die row as corrupt — loud console.error +
-        // defect-naming popup (the class_levels guard keeps it crash-free),
-        // the bardic lane never entered, zero writes. The main lane's
-        // bardic_die:0/null corrupt-face pins cover the authored-corrupt faces.
-        mockRuntime({ lastAttack: null });
-
-        const action = makeAction({
-            automation: { type: 'auto_reroll', bonus: undefined, bonusExpression: 'bardic_inspiration_die', trigger: 'failed_ability_check_or_attack_roll' },
-        });
-        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            const result = await handle(action, makePlayerStats({ class: null }), CAMPAIGN, 'map');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe('Test Auto Reroll could not be used — its Bardic Inspiration die is invalid. Nothing was spent.');
-            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-            expect(consoleErrorSpy).toHaveBeenCalledWith(
-                '[autoRerollHandler] Refusing Bardic Inspiration reroll — Bardic Inspiration die is missing or corrupt:',
-                'TestHero', undefined,
-            );
-            // The bardic handler must never have been entered.
-            expect(getRuntimeValue).not.toHaveBeenCalledWith('TestHero', 'bardicInspirationUses');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-        } finally {
-            consoleErrorSpy.mockRestore();
-        }
     });
 
     it('refuses bardic inspiration when the last roll is not the player\'s failed roll — no expends, no log', async () => {

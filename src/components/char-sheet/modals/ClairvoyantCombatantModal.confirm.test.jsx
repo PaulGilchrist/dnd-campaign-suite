@@ -1,53 +1,65 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
- * ClairvoyantCombatantModal — CONFIRM seam lane.
+ * ClairvoyantCombatantModal — CONFIRM seam lane (9 its / 11 runs).
  *
  * Ownership map (siblings, do not duplicate here):
- * - .test.jsx        — info-screen text, custom action name render, Cancel → onClose
- * - .edgeCases.jsx   — targetEffects/activeBuffs preservation + success-save filtering
- * - .expiration.jsx  — armed-clock queue depth/shape (rounds=10, anchorless, trio) + cancel
- * - .result.jsx      — result-screen UI, Done/overlay clicks, save_result log content
- * This lane owns ONLY what fires at confirm: button gating, the ONE full-dispatch
- * contract on empty stores (exact campaign targetEffects write + ONE merged
- * player-store write with exact key set per CLA-053/§39 + single createSaveListener
- * mint + single exact ability_use row wired to its promptId + the confirm-latch:
- * the roll affordance is gone after the click, so no second-commit lane exists),
- * prop flow-through into every confirm-side outlet, Pact Magic expenditure
- * (exact slot decrement + ordered log pair + the B5-12 fence-B corrupt-bucket
- * refusal face + floor), save-result listener lifecycle +
- * the fix#145 unmount drain, and addEntry rejection resilience (only real
- * .catch sites).
+ * - .test.jsx           — info-screen text, note branches (incl. BOTH unusable
+ *                         "no uses" faces + Cancel escape), custom action name,
+ *                         mount purity (zero service calls, no listener armed)
+ * - .edgeCases.jsx      — populated live stores: foreign-entry preservation at arm +
+ *                         triple-specific te filtering on success; truthy
+ *                         non-array store guards at arm
+ * - .expiration.jsx     — armed-clock queue depth/byte shape (rounds=10, anchorless,
+ *                         removal trio, until marker) + save success/failure trim seams
+ * - .result.jsx         — result-screen UI, Done/overlay clicks, save_result log content
+ * - .save-dismissed.jsx — dismissed un-strand, mismatch guard, trailing-dismiss inertness
+ * This lane owns ONLY what fires at confirm: the ONE gate face the base lane never
+ * renders (pactSlotLevel 0 stays gated), the ONE full-dispatch contract on empty stores
+ * (exact campaign targetEffects write + ONE merged player-store write with exact key set
+ * per CLA-053/§39 + single createSaveListener mint + single exact ability_use row wired
+ * to its promptId + the post-flush confirm latch), the fixpass#551 same-tick
+ * double-press ref latch, prop flow-through into every confirm-side outlet, Pact Magic
+ * expenditure (exact slot write + ordered log pair + the B5-12 fence-B corrupt-bucket
+ * refusal + zero-floor), addEntry rejection resilience, and the save-result listener
+ * lifecycle + the fix#145 unmount drain.
  *
- * FLAG resolution (run2#1951 faces — fixpass#456 adjudications):
- * - jsx:239 (run2#1951 era) inline style on the "no uses" note — FIXED at
- *   970a9a7ea (sp-note-danger class); the component carries zero inline styles.
- * - The "no try/catch in handleConfirm" flag (setRuntimeValue jsx:64 /
- *   createSaveListener jsx:99, run2#1951 era) — DESIGN-EXACT per the #449 F3/
- *   #370 precedent: the te write is now writeTargetEffectsBucket (jsx:93/:163),
- *   a SYNC function over boundary-caught store writers (setRuntimeValue/
- *   deleteRuntimeKey .catch every fetch lane — the #434 transport-catch idiom),
- *   so its await cannot reject; createSaveListener (jsx:140) is sync and mints
- *   locally; every addEntry await carries its call-site .catch (pinned below).
- *   A modal-side catch would be a dead branch — "never invent a catch" stands.
- * - The unusable info screen rendered no Cancel (trapped-user defect) — FIXED
- *   fixpass#456: the else-branch now offers Cancel → onClose (the base lane's
- *   pre-staged pin flipped with the fix).
- * - The save listeners (now jsx:263/:265) self-remove on arrival but were never
- *   removed on unmount — FIXED fixpass#456 via the StepsOfTheFeyTauntModal
- *   fix#145 ledger idiom (unmount drain); the drain pin lives in the lifecycle
- *   section below.
- * - B5-12 (fixpass#859 cross-fence finding): the pact-SLOT bucket was read
- *   unguarded at the spend branch (corrupt cell → NaN−1 into the CLA-053
- *   merged write; empty bucket → −1) — FIXED via the fence-B twin guard
- *   (readPactSlotSpend, the HurlThroughHellModal mirror); the refusal + floor
- *   pins live in the Pact section below.
+ * Why the latch/drain/guard tests exist (fixpass IDs are the stable anchor; line refs
+ * intentionally omitted — they drift):
+ * - fixpass#551: the ref latch is the ONLY guard in the same-tick window — setStep
+ *   ('result') batches the info face away before the first await, so without it every
+ *   outlet census reads times(2). The post-flush face (roll affordance gone) is pinned
+ *   by the full-dispatch test.
+ * - fixpass#456 defect 4 (StepsOfTheFeyTauntModal fix#145 ledger idiom): unmount with
+ *   the prompt still pending must drain BOTH window listeners — a late save-result
+ *   would otherwise write log + store from a dead closure.
+ * - fixpass#859 / B5-12 fence-B twin (mirrors HurlThroughHellModal-branches.test.jsx):
+ *   the pact-spend read is pre-validated BEFORE any write AND before the committed
+ *   latch — a corrupt cell refuses loudly (info screen intact, Cancel works — the
+ *   trapped-user law); an absent cell keeps the rules-true default, floored at 0.
+ * - No try/catch around the awaited service legs is DESIGN-EXACT: the te write is
+ *   writeTargetEffectsBucket (a sync function over boundary-caught store writers),
+ *   createSaveListener is sync, and every addEntry await carries its own call-site
+ *   .catch (pinned below). A modal-side catch would be a dead branch.
+ *
+ * Trim history (2026-12-24): gating it.each 3→1 (the base lane pins BOTH unusable faces
+ * with a stronger superset — note copy + button absence + Cancel→onClose +
+ * expectZeroServiceCalls; only the slot-level-0 face is unique here); the standalone
+ * zero-floor test folded into the Pact it.each as case 3 (same mock shape, same
+ * assertions); the double-press census slimmed to once-only counts (exact payloads /
+ * key sets are owned by the full-dispatch test); the lifecycle test's
+ * duplicate-dispatch-after-detach leg removed (fully implied by the add-count-1 +
+ * remove-same-identity pins); the missing deleteRuntimeKey mock key added
+ * (targetEffectsBucket.js imports it — every sibling lane provides it) and
+ * vi.restoreAllMocks() added to afterEach (house spy-restore rule; the per-test manual
+ * mockRestore calls went with it).
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import ClairvoyantCombatantModal from './ClairvoyantCombatantModal.jsx';
 
-// ── Mocked modules (keys = exactly what the component imports; the whole
-// import graph is mock-replaced except React-only useOverlayEntranceFocus) ──
+// ── Mocked modules (keys = exactly what the component + the unmocked write seam
+// import; the whole import graph is mock-replaced except React-only
+// useOverlayEntranceFocus) ──
 
 let promptCounter = 0;
 
@@ -74,6 +86,12 @@ vi.mock('../../../services/encounters/combatData.js', () => ({
 }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+  // deleteRuntimeKey is the unmocked writeTargetEffectsBucket's drain-to-evict
+  // outlet — the mock must carry the full import surface the real module consumes
+  // (family rule: every sibling lane provides it). Never called in this lane (the
+  // arm only ever APPENDS te rows); pinned here so a future success-dispatch test
+  // cannot trip over an undefined binding.
+  deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(() => Promise.resolve()),
   setRuntimeObject: vi.fn(),
@@ -149,6 +167,7 @@ const exactAbilityUseEntry = (featureName, targetName, saveType, saveDc, promptI
 // House rule: mockReset (not clearAllMocks — it keeps mockResolvedValue/impl),
 // then re-arm the default implementations the component needs to function.
 afterEach(() => {
+  vi.restoreAllMocks();
   createSaveListener.mockReset().mockImplementation(() => ({
     promptId: `cla-confirm-prompt-${++promptCounter}`,
   }));
@@ -161,14 +180,15 @@ afterEach(() => {
 // ── Confirm lane ──
 
 describe('ClairvoyantCombatantModal - confirm seam', () => {
-  // ── Gating: no valid resource → no confirm affordance, fully inert ──
+  // ── Gating: the ONE gate face the base lane never renders. The base lane pins
+  // BOTH "no uses" faces with a stronger superset (exact note copy + roll-button
+  // absence + sole Cancel + Cancel→onClose + expectZeroServiceCalls); this lane
+  // keeps only the slot-level-0 face — recharge on + slots available but
+  // pactSlotLevel 0 — which discriminates the pactSlotLevel > 0 clause of the
+  // needsPactSlot gate (the base lane's cases never reach it). ──
 
-  it.each([
-    { label: 'no uses, no Pact Magic recharge', currentUses: 3, maxUses: 3, pactMagicRecharge: false, pactSlotLevel: 0, pactSlotsAvailable: false },
-    { label: 'no uses, recharge on but no slots', currentUses: 3, maxUses: 3, pactMagicRecharge: true, pactSlotLevel: 2, pactSlotsAvailable: false },
-    { label: 'no uses, recharge on, slot level 0', currentUses: 3, maxUses: 3, pactMagicRecharge: true, pactSlotLevel: 0, pactSlotsAvailable: true },
-  ])('gates confirm when unusable ($label): no button, zero writes', (testCase) => {
-    renderModal(testCase);
+  it('gates confirm when unusable (recharge on, slots available, slot level 0): no button, zero writes', () => {
+    renderModal({ currentUses: 3, maxUses: 3, pactMagicRecharge: true, pactSlotLevel: 0, pactSlotsAvailable: true });
     expect(screen.queryByRole('button', { name: /Clairvoyant Combatant/ })).not.toBeInTheDocument();
     expect(runtime.setRuntimeObject).not.toHaveBeenCalled();
     expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
@@ -229,19 +249,15 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
     expect(screen.queryByRole('button', { name: /Clairvoyant Combatant/ })).not.toBeInTheDocument();
   });
 
-  // ── Same-tick double-press (fixpass#551 B4-FAMILY SELF-APPLY FLEET;
-  // ShieldBash #481 / #511 / #519 / #521 idiom, REF-ONLY #548 WildCompanion
-  // shape): the seam latch above is POST-FLUSH — both dispatches below land
-  // BEFORE React re-renders, so the disappeared affordance cannot stand the
-  // second press down. The CLA-053 merged write is near-idempotent on the
-  // VALUE axis, but a double-press still re-fires the chain: a SECOND te-row
-  // append, a second createSaveListener mint (a second save prompt — the
-  // save-lane twist: two prompts double-resolve the save axis), a second
-  // merged write, and a duplicate ability_use row. Raw-dispatchEvent shape
-  // (#511/#521 mutant-discriminating): the ref latch is the only guard in the
-  // window — WITHOUT it every census below reads times(2). No committed face
-  // survives to pin: setStep('result') batches the info face away BEFORE the
-  // first await (null interim render), so the ref is the whole defense.
+  // ── Same-tick double-press (fixpass#551 B4-FAMILY SELF-APPLY FLEET; the ref
+  // latch is the ONLY guard in this window): both dispatches land BEFORE React
+  // re-renders, so the disappeared affordance cannot stand the second press
+  // down. Raw-dispatchEvent shape (#511/#521 mutant-discriminating): WITHOUT the
+  // ref latch every census below reads times(2) — a second te-row append, a
+  // second save-prompt mint (two prompts double-resolve the save axis), a second
+  // merged write, and a duplicate ability_use row. Exact payloads/key sets are
+  // owned by the full-dispatch test; this census pins the once-only counts + the
+  // null interim render (nothing left to re-click). ──
   it('same-tick double-press dispatches the full contract exactly once — one te write, one merged write, one prompt mint, one trigger row', async () => {
     renderModal();
 
@@ -255,24 +271,9 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
       expect(runtime.setRuntimeObject).toHaveBeenCalledTimes(1);
     });
 
-    // Campaign lane: exactly ONE targetEffects write (no duplicate te-row append).
     expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(runtime.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [exactTargetEffect], CAMPAIGN);
-
-    // Player lane: ONE merged write (§39).
-    const [playerName, payload, campaign] = runtime.setRuntimeObject.mock.calls[0];
-    expect(playerName).toBe(PLAYER);
-    expect(campaign).toBe(CAMPAIGN);
-    expect(payload.clairvoyantCombatantUses).toBe(2); // currentUses 1 + 1, stamped once
-
-    // Prompt + log: ONE mint (the save-lane twist — a second prompt would
-    // double-resolve the save axis), ONE exact ability_use row.
     expect(createSaveListener).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledTimes(1);
-    expect(addEntry).toHaveBeenCalledWith(
-      CAMPAIGN,
-      exactAbilityUseEntry(FEATURE, TARGET, 'Wisdom', 13, createSaveListener.mock.results[0].value.promptId),
-    );
 
     // Null interim render: the step flipped to 'result' with result===null —
     // nothing left to re-click (the ref is the whole defense).
@@ -316,12 +317,16 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
     expect(payload.activeBuffs[0].name).toBe(featureName);
   });
 
-  // ── Pact Magic expenditure: exact slot decrement + ordered log pair ──
+  // ── Pact Magic expenditure: exact slot write + ordered log pair. Case 3 is
+  // the fence-B floor face: no stored cell AND no playerStats fallback keeps the
+  // rules-true default (0) — Math.max(0, …) inside readPactSlotSpend closes the
+  // negative-count write (the old unguarded expression wrote -1). ──
 
   it.each([
     { label: 'runtime store slot', runtimeSlots: 3, spellAbilities: undefined, expected: 2 },
     { label: 'playerStats.spellAbilities fallback', runtimeSlots: null, spellAbilities: { spell_slots_level_2: 4 }, expected: 3 },
-  ])('Pact Magic expenditure ($label): decrements spell_slots_level_2 to $expected, consumes no use, logs pact + ability_use in order', async (t) => {
+    { label: 'no cell AND no stats — floored at 0', runtimeSlots: null, spellAbilities: undefined, expected: 0 },
+  ])('Pact Magic spend ($label): merged write carries spell_slots_level_2 = $expected, no use consumed, pact + ability_use rows logged in order', async (t) => {
     runtime.getRuntimeValue.mockImplementation((key, prop) => {
       if (key === 'campaign' && prop === 'targetEffects') return [];
       if (key === PLAYER && prop === 'spell_slots_level_2') return t.runtimeSlots;
@@ -353,8 +358,8 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
     // Exactly two log entries, in order: pact expenditure first, prompt log
     // last. The spend row names the slot as the activation cost ("to use", the
     // healingHandler spend idiom): the pact arm never writes the uses key (the
-    // key-set pin below proves it), so the old "restore a use" claim was false
-    // — flipped with the fix (fixpass#324, #322/PP92 twin), exact log bytes.
+    // key-set pin above proves it), so no use is ever restored (fixpass#324 —
+    // the old "restore a use" claim was false; exact log bytes).
     const pactEntry = {
       type: 'ability_use',
       characterName: PLAYER,
@@ -368,15 +373,12 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
     ]);
   });
 
-  // ── fixpass#859 cross-fence finding B5-12 — FENCE-B TWIN (mirrors the
-  // HurlThroughHellModal-branches.test.jsx corrupt-cell refusal face :488-515
-  // + the no-cell/no-stats floor :463-478): the old unguarded read wrote
-  // NaN−1 (corrupt cell) or −1 (empty bucket) into the CLA-053 merged write.
-  // readPactSlotSpend pre-validates BEFORE any write AND before the committed
-  // latch: the corrupt face refuses with a loud console and the info screen
-  // stays intact (Cancel works — the fixpass#456 defect-3 trapped-user law);
-  // the absent face keeps the rules-true default, floored at 0. Finiteness,
-  // not typeof. ──
+  // ── B5-12 fence-B twin (mirrors the HurlThroughHellModal-branches.test.jsx
+  // corrupt-cell refusal + no-cell floor faces): readPactSlotSpend pre-validates
+  // BEFORE any write AND before the committed latch — a corrupt slot cell
+  // ('abc' → NaN) used to ride the CLA-053 merged write into the slot pool.
+  // Finiteness, not typeof; the guard refuses loudly and leaves the corrupt
+  // bucket in place (never repairs it). ──
 
   it('pact arm with a corrupt slot cell refuses before any spend — loud console, info screen intact, zero writes/prompts/rows, bucket never repaired', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -412,29 +414,6 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
     expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
     expect(createSaveListener).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
-    consoleSpy.mockRestore();
-  });
-
-  it('pact arm with no cell AND no stats floors the decrement at 0 — the negative-count write is closed (fence-B twin floor)', async () => {
-    // afterEach default: getRuntimeValue → null everywhere; playerStats has
-    // no spellAbilities — the same no-cell/no-stats face as the
-    // HurlThroughHell floor test (HurlThroughHellModal-branches.test.jsx:463).
-    renderModal({
-      currentUses: 3,
-      maxUses: 3,
-      pactMagicRecharge: true,
-      pactSlotLevel: 2,
-      pactSlotsAvailable: true,
-    });
-    clickConfirm();
-
-    await waitFor(() => {
-      expect(runtime.setRuntimeObject).toHaveBeenCalledTimes(1);
-    });
-    const payload = runtime.setRuntimeObject.mock.calls[0][1];
-    // The old unguarded expression wrote -1 here; Math.max(0, …) inside the
-    // helper keeps the counter in its honest domain (>= 0).
-    expect(payload.spell_slots_level_2).toBe(0);
   });
 
   // ── addEntry rejection: only real .catch site (component logs, flow completes) ──
@@ -453,11 +432,12 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
     expect(runtime.setRuntimeObject).toHaveBeenCalledTimes(1);
     expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(1); // te write once, no invented retry
     expect(addSpy).toHaveBeenCalledWith('save-result', expect.any(Function));
-    consoleSpy.mockRestore();
-    addSpy.mockRestore();
   });
 
   // ── save-result listener lifecycle: armed once, promptId-gated, detaches ──
+  // (The detached listener is inert by construction — add-count-1 +
+  // removeEventListener on the SAME identity fully determine it; no extra
+  // duplicate-dispatch leg needed.)
 
   it('arms the save-result listener once, ignores foreign promptIds, resolves once, detaches on same identity', async () => {
     const addSpy = vi.spyOn(window, 'addEventListener');
@@ -489,23 +469,12 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
       expect(removeSpy).toHaveBeenCalledWith('save-result', saveListener);
     });
     expect(addEntry.mock.calls.filter(([, e]) => e.type === 'save_result')).toHaveLength(1);
-
-    // Duplicate dispatch after detach → inert.
-    window.dispatchEvent(new CustomEvent('save-result', {
-      detail: { promptId, roll: 5, total: 12, success: false },
-    }));
-    await act(async () => {});
-    expect(addEntry.mock.calls.filter(([, e]) => e.type === 'save_result')).toHaveLength(1);
-
-    addSpy.mockRestore();
-    removeSpy.mockRestore();
   });
 
   // ── fixpass#456 face 4: unmount drain (StepsOfTheFeyTauntModal fix#145
-  //    ledger idiom, DivineSparkModal #449 F4 template) — a modal that dies
-  //    with the prompt still pending must not leave its listeners live on
-  //    window: a late save-result then wrote the log + store from a dead
-  //    closure (the filed post-close store-write claim). ──
+  //    ledger idiom) — a modal that dies with the prompt still pending must not
+  //    leave its listeners live on window: a late save-result then wrote the log
+  //    + store from a dead closure (the filed post-close store-write claim). ──
 
   it('drains both save listeners on unmount while the prompt is pending: a late save-result is inert (no log, no post-close store write)', async () => {
     const addSpy = vi.spyOn(window, 'addEventListener');
@@ -536,8 +505,5 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
     await act(async () => {});
     expect(addEntry.mock.calls.filter(([, e]) => e.type === 'save_result')).toHaveLength(0);
     expect(runtime.setRuntimeObject).toHaveBeenCalledTimes(1);
-
-    addSpy.mockRestore();
-    removeSpy.mockRestore();
   });
 });

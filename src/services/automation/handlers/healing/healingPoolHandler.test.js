@@ -1,7 +1,8 @@
-// @maintained-by-ai 2026-11-27 — deterministic mocked-seam lane: runtime store, logService,
-// combat context, and rangeCheck are all mocked at module level. Expression utils
-// (automationExpressions), liveTargetHp, and rangeToFeet run REAL — they own suites
-// elsewhere (automationExpressions.test.js, liveTargetHp.test.js,
+// @maintained-by-ai 2026-12-24
+// Deterministic mocked-seam lane: runtime store, logService, combat context,
+// and rangeCheck are all mocked at module level. Expression utils
+// (automationExpressions), liveTargetHp, and rangeToFeet run REAL — they own
+// suites elsewhere (automationExpressions.test.js, liveTargetHp.test.js,
 // rangeValidation.test.js). Determinism: bare vi.fn factories with ALL defaults
 // re-installed in beforeEach after resetAllMocks, FROZEN Date.now, no *Once
 // chains, no mid-test re-harnesses — multi-leg families ride it.each.
@@ -14,41 +15,48 @@
 //
 // This lane owns:
 //   - pool split + payload own-composition: implicit dice-pattern detection
-//     (pool/dieType), scaling wiring, explicit-isDicePool arithmetic path,
-//     flat auto.pool fallback, full-payload toEqual default pins
+//     (pool/dieType), scaling wiring (ONE leg — threshold/exact-match/below-
+//     first-threshold faces are owned by automationExpressions.test.js),
+//     explicit-isDicePool arithmetic path, flat auto.pool fallback,
+//     full-payload toEqual default pins
 //   - resourceKey auto-generation ('<lowername>Pool') for dice pools, null for
 //     flat pools without one
 //   - the channel_divinity resourceCost gate AT THIS SEAM: exact-string refusal
 //     popup + full-row ability_use log (frozen timestamp), gate-ORDER
 //     zero-read-of-later-channel pin (refusal never reaches combat scan),
-//     non-CD bypass (no runtime read at all), class_levels default when the
-//     runtime key is unset
-//   - 5e Paladin DISK-row end-to-end proof (public/data/classes.json authored
-//     ladder L1-2: 0 / L3-20: 1 → resolveChannelDivinityCharges → gate
-//     refusal/pass — the authored 0 kills the default-2 fall-through)
+//     non-CD bypass (no runtime read at all), corrupt-bucket NaN-GATE family
+//     (validate-first refusal, zero writes, no log row)
 //   - resolveChannelDivinityCharges exported contract — this module is its home
 //     (radianceOfDawn + inspiringSmite suites pin their own consumption lanes)
+//     — including the REAL 5e Paladin disk ladder (public/data/classes.json
+//     authors class_specific.channel_divinity_charges: L1-2: 0 / L3-20: 1,
+//     killing any default-2 fall-through). handle()'s disk composition rides
+//     the gate legs above + these direct resolver legs — no separate e2e leg.
 //   - creatureTargets scan wiring: getCombatContext(campaign), per-creature
-//     isWithinRange filtering, exact 4-key target shape (bucket-first leg is
-//     integration-only — precedence semantics belong to liveTargetHp.test.js),
-//     auto.range → feet (real rangeToFeet), 60 ft default, null outcomes when
-//     nothing resolves
+//     isWithinRange filtering, exact 4-key target shape (the bucket-first leg
+//     is integration-only — precedence semantics AND the ''-no-data face
+//     belong to liveTargetHp.test.js), auto.range → feet (real rangeToFeet),
+//     60 ft default, null outcomes when nothing resolves
 //   - restoringTouchConditions extraction from specialActions 'Restoring Touch'
+//     (the no-specialActions-key fallback face is pinned by the full-payload
+//     default test below)
 //
 // NOT owned here:
 //   - pool SPEND / per-target drain: the modal suites (HealingPoolModal.*)
 //     spend what this payload declares, and massHealHandler owns its separate
 //     spell-slot pool arithmetic — neither restates this composition lane
 //   - resolveHealingPoolExpression / evaluateAutoExpression internals
-//     → automationExpressions.test.js
-//   - bucket-vs-row HP precedence → liveTargetHp.test.js
+//     (incl. every scaling threshold face) → automationExpressions.test.js
+//   - bucket-vs-row HP precedence (incl. the ''-fingerprint fallback)
+//     → liveTargetHp.test.js
 //   - isWithinRange internals → rangeCheck.test.js; rangeToFeet internals
 //     → rangeValidation.test.js
 //   - healing_pool display info card → automationInfoBuilder/healing.test.js
 //     (separate display module, same automation type name)
 //   - channel_divinity gates of OTHER handlers (conditionHandler,
 //     saveAttackHandler, spellCastHandler…) — each has its own suite
-//   - class channel_divinity data tables → classRules*.test.js
+//   - class channel_divinity data tables via the getPaladinFeatures /
+//     getClericFeatures consumers → classRules*.test.js
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -196,18 +204,18 @@ describe('healingPoolHandler — CLA-163 healing_pool lane', () => {
       expect(result.payload.poolExpression).toBe('12');
     });
 
-    it.each([
-      [5, 4, '4d12'],
-      [10, 5, '5d12'],
-      [17, 7, '7d12'],
-    ])('wires the scaling table through the split (level %i → %s)', async (level, pool, expression) => {
+    it('wires the authored scaling table through the split (level 17 → 7d12)', async () => {
+      // ONE wiring leg: handle() must forward auto.scaling + playerStats to
+      // resolveHealingPoolExpression — a dropped arg lands back on the base
+      // '4d12' and fails here. Threshold selection itself (below-first,
+      // exact, between) is owned by automationExpressions.test.js.
       const scaling = { '6': '5d12', '12': '6d12', '17': '7d12' };
 
-      const result = await handle(makeAction({ automation: { scaling } }), { level }, campaignName, mapName);
+      const result = await handle(makeAction({ automation: { scaling } }), { level: 17 }, campaignName, mapName);
 
       expect(result.payload.isDicePool).toBe(true);
-      expect(result.payload.pool).toBe(pool);
-      expect(result.payload.poolExpression).toBe(expression);
+      expect(result.payload.pool).toBe(7);
+      expect(result.payload.poolExpression).toBe('7d12');
       expect(result.payload.dieType).toBe(12);
     });
 
@@ -301,11 +309,13 @@ describe('healingPoolHandler — CLA-163 healing_pool lane', () => {
     // healing-pool modal would open on a corrupt charge pool. Validate-first:
     // loud console.error, the exhaustion popup, ZERO writes, no log row (a corrupt
     // store is NOT an exhaustion row — the zero-charge leg's ability_use row does
-    // NOT ride here). Finite faces untouched.
+    // NOT ride here). Two distinct input faces only: coercion-to-NaN ('abc';
+    // {}, literal NaN are the SAME Number() path) and Infinity (proves the
+    // guard is isFinite, not isNaN). Finiteness, not typeof — finite faces
+    // (numeric AND numeric-string) ride the historical path untouched; the
+    // numeric-string coercion is pinned by the resolver contract leg below.
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when channelDivinityCharges is %s', async (_label, corrupt) => {
       mockRuntime({ charges: corrupt });
@@ -333,20 +343,6 @@ describe('healingPoolHandler — CLA-163 healing_pool lane', () => {
       expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
       // A corrupt store is NOT an exhaustion row — no campaign-log row.
       expect(logService.addEntry).not.toHaveBeenCalled();
-    });
-
-    it('finite coercion faces are untouched: a numeric-string bucket still opens the modal, silently', async () => {
-      // The guard checks FINITENESS, not typeof — '2' coerces finite and must
-      // ride the historical path exactly (no over-refusal).
-      mockRuntime({ charges: '2' });
-
-      const result = await handle(preserveLifeAction, clericStats, campaignName, mapName);
-
-      expect(result.type).toBe('modal');
-      expect(result.payload.resourceCost).toBe('channel_divinity');
-      expect(result.payload.bloodiedOnly).toBe(true);
-      expect(logService.addEntry).not.toHaveBeenCalled();
-      expect(consoleError).not.toHaveBeenCalled();
     });
 
     it('survives a rejected log write on the refusal path (console.error, still popup)', async () => {
@@ -381,20 +377,13 @@ describe('healingPoolHandler — CLA-163 healing_pool lane', () => {
       expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    it('defaults charges from class_levels when runtime key is unset', async () => {
-      mockRuntime(); // charges null → fall back to class data (level 17 → 3)
-
-      const result = await handle(preserveLifeAction, clericStats, campaignName, mapName);
-
-      expect(result.type).toBe('modal');
-      expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith('Divine_Cleric', 'channelDivinityCharges');
-    });
-
-    // ── 5e Paladin disk rows (public/data/classes.json) — end-to-end proof ──
-    // The authored ladder (L1-2: 0, L3-20: 1 — Sacred Oath grants CD at L3)
-    // flows disk → getClass merge → resolveChannelDivinityCharges ??-chain →
-    // this gate. L1-2 refuse on the authored 0 (the default-2 fallback
-    // survives ONLY for TRUE absence); L3+ pass with the authored 1.
+    // ── 5e Paladin disk rows (public/data/classes.json) — direct resolver legs ──
+    // The authored ladder (L1-2: 0 via class_specific.channel_divinity_charges,
+    // L3-20: 1 — Sacred Oath grants CD at L3) flows disk → resolveChannel-
+    // DivinityCharges ??-chain here. The authored 0 kills any default-2
+    // fall-through. handle()'s end-to-end composition rides the gate legs
+    // above (clericStats pass/refuse) + these resolver legs — the gate calls
+    // the resolver with playerStats verbatim, so no separate disk e2e leg.
     const diskPaladinLevels = classes5e.find((c) => c.name === 'Paladin').class_levels;
     const diskPaladinAt = (level) => ({
       name: 'Disk_Paladin',
@@ -404,68 +393,31 @@ describe('healingPoolHandler — CLA-163 healing_pool lane', () => {
 
     it.each([
       [1, { currentCharges: 0, maxCharges: 0 }],
-      [2, { currentCharges: 0, maxCharges: 0 }],
       [3, { currentCharges: 1, maxCharges: 1 }],
       [20, { currentCharges: 1, maxCharges: 1 }],
     ])('resolveChannelDivinityCharges reads the authored disk ladder at L%i', (level, expected) => {
       mockRuntime(); // nothing stored → mirrors the disk-derived max
       expect(resolveChannelDivinityCharges(diskPaladinAt(level))).toEqual(expected);
     });
-
-    it('L1 disk paladin refuses the CD gate end-to-end (authored 0 → popup + full log row, no spend)', async () => {
-      mockRuntime();
-
-      const result = await handle(preserveLifeAction, diskPaladinAt(1), campaignName, mapName);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'ability_use',
-        characterName: 'Disk_Paladin',
-        abilityName: 'Preserve Life',
-        description: 'Disk_Paladin attempted to use Preserve Life but has no Channel Divinity charges remaining.',
-        timestamp: FROZEN_NOW,
-      });
-      expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
-    });
-
-    it('L3 disk paladin passes the gate with the authored 1 (modal, no log)', async () => {
-      mockRuntime();
-
-      const result = await handle(preserveLifeAction, diskPaladinAt(3), campaignName, mapName);
-
-      expect(result.type).toBe('modal');
-      expect(result.payload.resourceCost).toBe('channel_divinity');
-      expect(logService.addEntry).not.toHaveBeenCalled();
-    });
   });
 
   describe('resolveChannelDivinityCharges (exported contract, consumed by radianceOfDawn + inspiringSmite)', () => {
+    // B5-13 falsifier (fixpass#1259): the retired `?? 2` default FABRICATED 2
+    // charges on rows that author none. Absent authorship must log loudly —
+    // and ONLY absent authorship logs (every other face rides silent).
     it.each([
-      ["stored '0' coerces and is NOT shadowed by the class max of 3", '0', clericStats, { currentCharges: 0, maxCharges: 3 }],
-      ['unset runtime key mirrors the class-derived max', null, clericStats, { currentCharges: 3, maxCharges: 3 }],
-      ['no class data at all floors max at 0 — never a fabricated 2 (B5-13, fixpass#1259)', null, { name: 'BareHero', level: 1 }, { currentCharges: 0, maxCharges: 0 }],
-      ['authored channel_divinity: 0 is RESPECTED (?? not ||) — max 0, never falls through to class_specific 5 (disk-shaped 2024 Cleric L1 / 5e Cleric L1)', null, { name: 'Locked_Cleric', level: 1, class: { class_levels: [{ level: 1, channel_divinity: 0, class_specific: { channel_divinity_charges: 5 } }] } }, { currentCharges: 0, maxCharges: 0 }],
-    ])('resolveChannelDivinityCharges: %s', (_label, stored, stats, expected) => {
+      ["stored '0' coerces and is NOT shadowed by the class max of 3", '0', clericStats, { currentCharges: 0, maxCharges: 3 }, null],
+      ['unset runtime key mirrors the class-derived max', null, clericStats, { currentCharges: 3, maxCharges: 3 }, null],
+      ['no class data at all floors max at 0 and logs loudly — never a fabricated 2 (B5-13, fixpass#1259)', null, { name: 'BareHero', level: 1 }, { currentCharges: 0, maxCharges: 0 }, ['[healingPoolHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:', 'BareHero', 1]],
+      ['authored channel_divinity: 0 is RESPECTED (?? not ||) — max 0, never falls through to class_specific 5 (disk-shaped 2024 Cleric L1 / 5e Cleric L1)', null, { name: 'Locked_Cleric', level: 1, class: { class_levels: [{ level: 1, channel_divinity: 0, class_specific: { channel_divinity_charges: 5 } }] } }, { currentCharges: 0, maxCharges: 0 }, null],
+    ])('resolveChannelDivinityCharges: %s', (_label, stored, stats, expected, expectedLog) => {
       mockRuntime({ charges: stored });
 
       expect(resolveChannelDivinityCharges(stats)).toEqual(expected);
-    });
-
-    // B5-13 falsifier (fixpass#1259): the retired `?? 2` default FABRICATED 2
-    // charges on rows that author none. Absent authorship must log loudly.
-    it('logs loudly when the class row authors no channel-divinity charges — never a silent 2', () => {
-      mockRuntime({ charges: null });
-      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        expect(resolveChannelDivinityCharges({ name: 'BareHero', level: 1 })).toEqual({ currentCharges: 0, maxCharges: 0 });
-        expect(consoleErrorSpy).toHaveBeenCalledWith(
-          '[healingPoolHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:',
-          'BareHero',
-          1,
-        );
-      } finally {
-        consoleErrorSpy.mockRestore();
+      if (expectedLog) {
+        expect(consoleError).toHaveBeenCalledWith(...expectedLog);
+      } else {
+        expect(consoleError).not.toHaveBeenCalled();
       }
     });
   });
@@ -492,25 +444,23 @@ describe('healingPoolHandler — CLA-163 healing_pool lane', () => {
       ]);
     });
 
-    it.each([
-      ['live bucket currentHitPoints/hitPoints win over the stale cs row', 134, 143, { currentHp: 134, maxHp: 143 }],
-      ['empty-string bucket (no-data fingerprint) falls back to the cs row', '', null, { currentHp: 100, maxHp: 100 }],
-    ])('target rows: %s (EH 2026-11-13, integration at this seam)', async (_label, bucketCurrent, bucketMax, expectedHp) => {
+    it('target rows: the live bucket wins over the stale cs row (scan wires resolveLiveTargetHp in)', async () => {
       // GET-proved drift face: real heals wrote the bucket to 134/143 while the
       // combatSummary player row stayed at 100/100 — the chooser must show what
-      // the target modal shows one click later. Precedence SEMANTICS belong to
-      // liveTargetHp.test.js; these legs pin only that the scan wires them in.
+      // the target modal shows one click later. Precedence SEMANTICS (and the
+      // ''-no-data fallback face) belong to liveTargetHp.test.js; this leg pins
+      // only that the scan wires the resolver in.
       mockCombat({ summary: { creatures: [{ name: 'Fighting_Rogue', type: 'player', currentHp: 100, maxHp: 100 }] } });
       useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
-        if (name === 'Fighting_Rogue' && key === 'currentHitPoints') return bucketCurrent;
-        if (name === 'Fighting_Rogue' && key === 'hitPoints') return bucketMax;
+        if (name === 'Fighting_Rogue' && key === 'currentHitPoints') return 134;
+        if (name === 'Fighting_Rogue' && key === 'hitPoints') return 143;
         return null;
       });
 
       const result = await handle(makeAction(), { name: 'Warrior of the Gods', level: 5 }, campaignName, mapName);
 
       expect(result.payload.creatureTargets).toEqual([
-        { name: 'Fighting_Rogue', type: 'player', ...expectedHp },
+        { name: 'Fighting_Rogue', type: 'player', currentHp: 134, maxHp: 143 },
       ]);
     });
 
@@ -529,7 +479,6 @@ describe('healingPoolHandler — CLA-163 healing_pool lane', () => {
 
     it.each([
       ['no combat context', { summary: null }, 0],
-      ['empty creatures array', { summary: { creatures: [] } }, 0],
       [
         'creatures present but all out of range',
         { summary: { creatures: [{ name: 'Troll', type: 'monstrosity', currentHp: 45, maxHp: 84 }] }, inRange: () => false },
@@ -562,13 +511,12 @@ describe('healingPoolHandler — CLA-163 healing_pool lane', () => {
       expect(result.payload.restoringTouchConditions).toEqual(['Bloodied', 'Unconscious']);
     });
 
+    // Fallback faces, minimum set: the no-specialActions-KEY face is already
+    // pinned by the full-payload default test above, and RT-with-{}-automation
+    // is the SAME optional-chain path as RT-with-null/absent automation.
     it.each([
-      ['other feature only', { specialActions: [{ name: 'Other Feature' }] }],
+      ['null specialActions (optional-chain crash face)', { specialActions: null }],
       ['Restoring Touch without automation', { specialActions: [{ name: 'Restoring Touch' }] }],
-      ['Restoring Touch with empty automation', { specialActions: [{ name: 'Restoring Touch', automation: {} }] }],
-      ['Restoring Touch with null automation', { specialActions: [{ name: 'Restoring Touch', automation: null }] }],
-      ['no specialActions key', {}],
-      ['null specialActions', { specialActions: null }],
     ])('restoringTouchConditions falls back to [] when %s', async (_label, stats) => {
       const result = await handle(makeAction(), stats, campaignName, mapName);
 

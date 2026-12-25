@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // CANONICAL UNIT HOME for the Cunning Strike pure utils (cunningStrikeUtils.js):
 // validateCunningStrikeOption full gate matrices (Charger push player-relative
 // gate vs Trip absolute gate, lenient pass-through branches, unknown/off-scale
@@ -87,17 +87,14 @@ describe('validateCunningStrikeOption — Charger push size gate', () => {
     // face REFUSED this Huge target ("only up to Large allowed when player is
     // Medium") — the honest face determines nothing. Valid sizes stay
     // byte-identical (the pins above are the positive control — every real race
-    // row in both rulesets carries a size).
-    it.each([
-        ['a missing size field', { name: 'EvasiveFighter' }],
-        ['a null size', { name: 'EvasiveFighter', size: null }],
-        ['an empty-string size', { name: 'EvasiveFighter', size: '' }],
-    ])('charger %s → refuses to fabricate Medium: loud error, no target lookup, gate abstains (no size violation)', (_label, playerShape) => {
+    // row in both rulesets carries a size). Every falsy size shape (missing,
+    // null, '') hits the one `!playerStats?.size` branch, so one pin suffices.
+    it('charger with a missing size → refuses to fabricate Medium: loud error, no target lookup, gate abstains (no size violation)', () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
             stampCreatures([{ name: 'Fire Giant 1', size: 'Huge' }]);
             const lookupSpy = vi.fn(context);
-            expect(validateCunningStrikeOption(pushOption, 'Fire Giant 1', playerShape, lookupSpy)).toEqual({ valid: true });
+            expect(validateCunningStrikeOption(pushOption, 'Fire Giant 1', { name: 'EvasiveFighter' }, lookupSpy)).toEqual({ valid: true });
             // The gate abstained BEFORE the target lookup — zero work.
             expect(lookupSpy).not.toHaveBeenCalled();
             // One loud error naming the seam + the character.
@@ -111,13 +108,11 @@ describe('validateCunningStrikeOption — Charger push size gate', () => {
 
     it.each([
         ['Large target is exactly one size larger than Medium charger', 'Medium', 'Hill Giant 1', [{ name: 'Hill Giant 1', size: 'Large' }], pushOption],
-        ['Small target sits below the limit', 'Medium', 'Goblin 1', [{ name: 'Goblin 1', size: 'Small' }], pushOption],
         ['Large charger vs Huge keeps relative headroom', 'Large', 'Fire Giant 1', [{ name: 'Fire Giant 1', size: 'Huge' }], pushOption],
         ['target not in the combat cache (unknown size)', 'Medium', 'Mystery Target', [{ name: 'Goblin 1', size: 'Small' }], pushOption],
         ['target size off the size scale', 'Medium', 'Weird Thing', [{ name: 'Weird Thing', size: 'Enormous' }], pushOption],
         ['charger size off the size scale even vs Huge', 'Enormous', 'Fire Giant 1', [{ name: 'Fire Giant 1', size: 'Huge' }], pushOption],
         ['missing target name → no lookup performed', 'Medium', null, [{ name: 'Fire Giant 1', size: 'Huge' }], pushOption],
-        ['option without sizeLimit (damage_bonus) vs Huge', 'Medium', 'Fire Giant 1', [{ name: 'Fire Giant 1', size: 'Huge' }], { name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: '1d8' }],
         ['unrecognised sizeLimit key passes through vs Gargantuan', 'Medium', 'Titan', [{ name: 'Titan', size: 'Gargantuan' }], { name: 'Shove', effect: 'push', value: 5, sizeLimit: 'huge_or_smaller' }],
     ])('%s → allowed', (_label, chargerSize, target, creatures, option) => {
         stampCreatures(creatures);

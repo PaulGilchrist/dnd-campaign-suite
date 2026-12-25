@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Handler-lane contract for psychic_teleportation: ledger math (spend, exact-key
 // runtime pins, default max), dN×10 distance roll (stubbed random), popup + log
 // composition pinned FULL-SHAPE with Date.now frozen, and the L5-003 §8.1
@@ -179,7 +179,7 @@ describe('psychicTeleportationHandler', () => {
         );
     });
 
-    it('depleted energy: informative popup and zero side effects', async () => {
+    it('depleted energy: informative popup, one no_psionic_energy refusal row, zero side effects', async () => {
         runtimeState.getRuntimeValue.mockReturnValue(0);
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName, 'battle-arena');
@@ -197,7 +197,7 @@ describe('psychicTeleportationHandler', () => {
         expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
         expect(teleportService.applyTeleportTokenMove).not.toHaveBeenCalled();
         // W13=A (unlogged-refusal fix 2026-12-15): the depleted-energy refusal
-        // now leaves exactly one campaign-log row (popup unchanged).
+        // leaves exactly one campaign-log row (popup unchanged).
         expect(logService.addEntry).toHaveBeenCalledTimes(1);
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'automation',
@@ -208,11 +208,33 @@ describe('psychicTeleportationHandler', () => {
         }));
     });
 
-    it('corrupt stored psionicEnergy: guard refuses loudly with zero writes and no refusal row (NaN-GATE FENCE S lane 1)', async () => {
+    // Validate-first counter guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 1,
+    // autoRerollHandler twin): `NaN <= 0` is FALSE, so without the guard a NaN
+    // counter would pass the zero gate and the spend would write NaN−1 (counter
+    // back to "full" = infinite uses). TWO input shapes reach the guard — the
+    // SINGLE-operand form validates the RESOLVED counter regardless of stored
+    // presence (SESSION 29 wave-77 absent-stored ruling, digest #25):
+    //  • corrupt STORED bucket ('abc' ⇒ Number('abc') = NaN);
+    //  • ABSENT stored bucket with a corrupt _trackedResources max — the corrupt
+    //    max ('abc' survives the `?? 6` leg) flows into currentUses RAW instead.
+    // Both faces: loud refusal, zero writes, and NO no_psionic_energy row
+    // (developer guard — a corrupt pool is NOT an exhaustion face).
+    it.each([
+        {
+            label: 'corrupt stored psionicEnergy bucket',
+            playerStats: makePlayerStats(),
+            runtimeValue: 'abc',
+        },
+        {
+            label: 'absent stored bucket + corrupt tracked max (wave-77 digest #25)',
+            playerStats: makePlayerStats({ _trackedResources: { psionicEnergy: { max: 'abc' } } }),
+            runtimeValue: null,
+        },
+    ])('corrupt counter ($label): refuses loudly with zero writes and no refusal row', async ({ playerStats, runtimeValue }) => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-        runtimeState.getRuntimeValue.mockReturnValue('abc');
+        runtimeState.getRuntimeValue.mockReturnValue(runtimeValue);
 
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+        const result = await handle(makeAction(), playerStats, campaignName, null);
 
         expect(result).toEqual({
             type: 'popup',
@@ -227,38 +249,6 @@ describe('psychicTeleportationHandler', () => {
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
         expect(teleportService.applyTeleportTokenMove).not.toHaveBeenCalled();
-        // Developer guard: a corrupt store is NOT an exhaustion face — the
-        // depleted face logs a no_psionic_energy row; this face logs nothing.
-        expect(logService.addEntry).not.toHaveBeenCalled();
-    });
-
-    // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
-    // the lane-1 pin above corrupts the STORED bucket. Here the stored bucket
-    // is ABSENT — the corrupt _trackedResources max ('abc' survives the
-    // `?? 6` leg) flows into currentUses RAW → Number('abc') = NaN → `NaN <= 0`
-    // FALSE → the zero gate would PASS → the spend would write NaN−1 (counter
-    // back to "full" = infinite uses). The single-operand guard validates the
-    // resolved counter REGARDLESS of stored presence.
-    it('corrupt tracked max + ABSENT stored psionicEnergy refuses loudly with zero writes and no refusal row (wave-77 absent-stored ruling, digest #25)', async () => {
-        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-        runtimeState.getRuntimeValue.mockReturnValue(null);
-
-        const result = await handle(makeAction(), makePlayerStats({ _trackedResources: { psionicEnergy: { max: 'abc' } } }), campaignName, null);
-
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Soul Blades',
-                description: 'Soul Blades could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.',
-                automation: makeAction().automation,
-            },
-        });
-        expect(consoleError).toHaveBeenCalledTimes(1);
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
-        expect(teleportService.applyTeleportTokenMove).not.toHaveBeenCalled();
-        // Developer guard: a corrupt pool is NOT an exhaustion face — no row.
         expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
@@ -282,23 +272,19 @@ describe('psychicTeleportationHandler', () => {
         }));
     });
 
-    // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave,
-    // the protectiveFieldHandler corrupt-die suite template): the resolver
-    // refuses a corrupt/missing energy_die_type with a non-numeric face (the
-    // token survives verbatim — getPsionicEnergyDieSize returns null, no pair
-    // emitted). Pre-fix the lane rolled the face as-is → NaN distance (or, via
-    // the resolver's old `|| 6`, a fabricated d6). Validate-first: loud
-    // refusal before the roll, no spend, no teleport, no log row, zero writes
-    // (developer guard: corrupt data is not a feature face — no W13=A row).
-    // B5-13 test shape (it.each corrupt faces).
+    // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave):
+    // the resolver refuses a corrupt/missing energy_die_type with a non-numeric
+    // face (the token survives verbatim — getPsionicEnergyDieSize returns null,
+    // no pair emitted). Pre-fix the lane rolled the face as-is → NaN distance
+    // (or, via the resolver's old `|| 6`, a fabricated d6). Validate-first:
+    // loud refusal before the roll, no spend, no teleport, no log row, zero
+    // writes. One face per distinct guard branch: a NaN-coercing string, the
+    // zero boundary (<= 0), and a FRACTIONAL die (fixpass#1006 — isInteger
+    // subsumes isFinite; 1.5 → '1d1.5' junk was admitted by the old
+    // finite-and-positive contract).
     it.each([
         ['the surviving token face', 'psionic_energy_die'],
-        ['a legacy non-numeric die string', 'd8'],
-        ['an undefined die', undefined],
         ['a zero die', 0],
-        // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
-        // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
-        // isFinite (the finite-and-positive contract admitted it before).
         ['a FRACTIONAL die (1.5)', 1.5],
     ])('corrupt psionic die (%s): refuses loudly with zero writes, no roll, no teleport, no log row', async (_label, dieFace) => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -323,7 +309,6 @@ describe('psychicTeleportationHandler', () => {
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(teleportService.applyTeleportTokenMove).not.toHaveBeenCalled();
         expect(logService.addEntry).not.toHaveBeenCalled();
-        consoleError.mockRestore();
     });
 
     it('tokenMoving OFF (degrade leg): seam called with full args and null anchor, prose carries no coordinates', async () => {

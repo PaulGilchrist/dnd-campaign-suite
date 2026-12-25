@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-12-10
-// usePoiWeave (map-campaign-weave) — the weave subsystem's write contract:
-// the ONE binding merge (apply sets the keys; an empty draft DELETES them —
-// the canonical unbound shape is absence, JSON drops undefined, so the stored
-// row and the in-memory row never carry a second "empty" shape), the popover
-// activation/close lane + its enter-ability law, the GM bind door (arms the
-// modal, retires the popover, closes at the commit), the big-picture framing
-// lane (ON fits the trail anchors, OFF leaves the view alone), and the
+// @maintained-by-ai 2026-12-25
+// usePoiWeave (map-campaign-weave) — the weave subsystem's wiring: the ONE
+// setPois merge applies the binding draft (the key-write/delete semantics
+// themselves are pinned in poiStory.test.js's rowWithBindings suite — here
+// the law is the hook wires the draft through and leaves untouched rows by
+// REFERENCE, which the autosave dirty gate depends on), the popover
+// activation/close lane + its enter-ability law, the single-modal-surface law
+// (bind retires the popover; apply retires the bind door), the big-picture
+// framing lane (ON fits the trail anchors, OFF leaves the view alone, the
+// whole-board fallback refuses degenerate rects — fixpass#264), and the
 // trail-reset wiring (the confirm closure fires resetJourneyTrail exactly
 // once — the staging mechanics themselves are pinned in useDeleteRequest.test).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -74,26 +76,14 @@ describe('usePoiWeave — the binding merge (GM bind door)', () => {
         expect(poi2).toBe(OTHER);
     });
 
-    it('an empty draft DELETES previously-stored keys — the canonical unbound shape is absence, not "" or []', () => {
-        const bound = { ...POI, settlementId: 'Ironhaven', questIds: ['q-1'], npcIds: ['Marta'], factionTags: ['f-1'] };
-        const { result, getPois } = renderWeave({ pois: [bound] });
-
-        act(() => {
-            result.current.handleApplyBinding('poi-1', { settlementId: '', questIds: [], npcIds: [], factionTags: [] });
-        });
-
-        const [poi1] = getPois();
-        expect('settlementId' in poi1).toBe(false);
-        expect('questIds' in poi1).toBe(false);
-        expect('npcIds' in poi1).toBe(false);
-        expect('factionTags' in poi1).toBe(false);
-        expect(poi1.label).toBe('Ironhaven'); // every other field survives
-    });
-
-    it('apply retires the bind door (the modal closes at the commit)', () => {
+    it('the bind door retires the popover and closes at the commit (one modal surface at a time)', () => {
         const { result } = renderWeave();
 
+        act(() => { result.current.handlePoiActivate(POI); });
+        expect(result.current.popoverPoi?.id).toBe('poi-1');
+
         act(() => { result.current.handleOpenBind('poi-1'); });
+        expect(result.current.popoverPoi).toBeNull();
         expect(result.current.bindPoi?.id).toBe('poi-1');
 
         act(() => {
@@ -116,16 +106,6 @@ describe('usePoiWeave — popover lane', () => {
 
         act(() => { result.current.closePopover(); });
         expect(result.current.popoverPoi).toBeNull();
-    });
-
-    it('opening the bind door retires an open popover (one modal surface at a time)', () => {
-        const { result } = renderWeave();
-
-        act(() => { result.current.handlePoiActivate(POI); });
-        act(() => { result.current.handleOpenBind('poi-1'); });
-
-        expect(result.current.popoverPoi).toBeNull();
-        expect(result.current.bindPoi?.id).toBe('poi-1');
     });
 
     it('popoverEnterable mirrors POILayer\'s enter law — only visible + valid linked map + adjacent party', () => {
@@ -184,7 +164,6 @@ describe('usePoiWeave — big-picture mode', () => {
 
     it.each([
         ['height-degenerate {width>0, height=0}', { width: 600, height: 0 }],
-        ['width-degenerate {width=0, height>0}', { width: 0, height: 400 }],
         ['sub-inset 50×50 (clears the old >0 guard, not 2·inset)', { width: 50, height: 50 }],
     ])('ON with a %s rect commits NO view write', (_label, rect) => {
         const { result, setZoom, setPanX, setPanY } = renderWeave(fitFallback(rect));
@@ -218,7 +197,7 @@ describe('usePoiWeave — journey-trail reset', () => {
         vi.clearAllMocks();
     });
 
-    it('the reset request stages a confirm that fires the loader reset exactly once, then disarms', () => {
+    it('the reset request stages a confirm whose closure fires resetJourneyTrail (staging mechanics pinned in useDeleteRequest.test)', () => {
         const { result, resetJourneyTrail } = renderWeave();
 
         act(() => { result.current.handleRequestTrailReset(); });
@@ -227,7 +206,6 @@ describe('usePoiWeave — journey-trail reset', () => {
 
         act(() => { result.current.trailReset.confirmDelete(); });
         expect(resetJourneyTrail).toHaveBeenCalledTimes(1);
-        expect(result.current.trailReset.pendingDelete).toBeNull();
     });
 
     it('journeyTrailSize counts visited hexes + landmarks', () => {

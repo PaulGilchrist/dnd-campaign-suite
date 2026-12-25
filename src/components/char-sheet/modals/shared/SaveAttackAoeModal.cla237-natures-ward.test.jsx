@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // CLA-237 regression: Nature's Ward (2024 Druid, Circle of the Land lv10)
 // resistance ignored on the PC save-damage prompt lane. Persisted combatSummary
 // player entries are minimal stubs (CLA-119 family — no automation/computedStats),
@@ -161,7 +161,13 @@ const failedSaveDetail = {
   total: 7,
 };
 
-async function castFailOnSelf(props = {}) {
+const selfApplies = () => applyDamageToTarget.mock.calls.filter(c => c[1] === 'Wild_Sage_Druid');
+
+// expectedApplies = the number of self-targeted apply legs the scenario must
+// produce (1 primary-only, 2 with a secondary) — the wait holds until the
+// FULL leg set has landed, never resolving on the first apply while a
+// secondary leg is still in flight.
+async function castFailOnSelf(props = {}, expectedApplies = 1) {
   await act(async () => {
     render(<SaveAttackAoeModal {...baseProps} {...props} />);
   });
@@ -172,11 +178,9 @@ async function castFailOnSelf(props = {}) {
     dispatchSaveResult(failedSaveDetail);
   });
   await waitFor(() => {
-    expect(applyDamageToTarget.mock.calls.some(c => c[1] === 'Wild_Sage_Druid')).toBe(true);
+    expect(selfApplies()).toHaveLength(expectedApplies);
   });
 }
-
-const selfApplies = () => applyDamageToTarget.mock.calls.filter(c => c[1] === 'Wild_Sage_Druid');
 
 // CLA-237 regression lock: the resolved character in the forwarded characters
 // array must carry the land_resistance passive (full stats, not cs stub).
@@ -209,7 +213,7 @@ describe('SaveAttackAoeModal — CLA-237 Nature\'s Ward save-damage lane', () =>
   });
 
   it('secondary save-damage leg rolls, pays, and forwards its own damage with the SAME full-stat characters', async () => {
-    await castFailOnSelf({ secondaryDamage: '2d6', secondaryDamageType: 'Necrotic' });
+    await castFailOnSelf({ secondaryDamage: '2d6', secondaryDamageType: 'Necrotic' }, 2);
 
     const applied = selfApplies();
     expect(applied).toHaveLength(2);
@@ -227,19 +231,22 @@ describe('SaveAttackAoeModal — CLA-237 Nature\'s Ward save-damage lane', () =>
 
   it('missing full-stat characters prop is loud on BOTH prompt legs, never silently forwards cs stubs', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await castFailOnSelf({ characters: undefined, secondaryDamage: '2d6', secondaryDamageType: 'Necrotic' });
+    try {
+      await castFailOnSelf({ characters: undefined, secondaryDamage: '2d6', secondaryDamageType: 'Necrotic' }, 2);
 
-    const applied = selfApplies();
-    expect(applied).toHaveLength(2);
-    // Both legs degrade to an EMPTY defense set (never the automation-less stubs).
-    for (const call of applied) {
-      expect(call[4].characters).toEqual([]);
+      const applied = selfApplies();
+      expect(applied).toHaveLength(2);
+      // Both legs degrade to an EMPTY defense set (never the automation-less stubs).
+      for (const call of applied) {
+        expect(call[4].characters).toEqual([]);
+      }
+      const messages = errSpy.mock.calls.map(c => String(c[0]));
+      // Primary guard fires with its own message (no "secondary" qualifier)...
+      expect(messages.some(m => m.includes('CLA-237') && m.includes('save-damage lane') && !m.includes('secondary'))).toBe(true);
+      // ...and the secondary-leg twin guard fires too.
+      expect(messages.some(m => m.includes('CLA-237') && m.includes('secondary save-damage lane'))).toBe(true);
+    } finally {
+      errSpy.mockRestore();
     }
-    const messages = errSpy.mock.calls.map(c => String(c[0]));
-    // Primary guard fires with its own message (no "secondary" qualifier)...
-    expect(messages.some(m => m.includes('CLA-237') && m.includes('save-damage lane') && !m.includes('secondary'))).toBe(true);
-    // ...and the secondary-leg twin guard fires too.
-    expect(messages.some(m => m.includes('CLA-237') && m.includes('secondary save-damage lane'))).toBe(true);
-    errSpy.mockRestore();
   });
 });

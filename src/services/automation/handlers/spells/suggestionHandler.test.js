@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // # suggestionHandler — Suggestion (SP-113): single-target WIS save, dcSuccess 'none', Charmed
 // on fail, damage-break ender. NOT a delegation shell — unlike the charmMonster/charmPerson pair
 // (#1883 shells over charmSpellUtils), this module imports NO charmSpellUtils: it is its own
 // canonical home, so full inline pins stay. massSuggestion is a DISTINCT module (multi-target
 // orchestration) owned by its own pair of test files — nothing here is mirrored there, and this
-// file is suggestionHandler's ONLY coverage (grep-verified 2026-12-11).
+// file is suggestionHandler's ONLY coverage (grep-verified 2026-12-11, re-verified 2026-12-25:
+// the spellCastService/execution siblings mock handleSuggestion wholesale; suggestionService
+// .test.js owns the trigger seam; charmImmunity.test.js owns the oracle's two faces).
 //
 // Caller liveness: automation/index.js imports handle as handleSuggestion → HANDLER_MAP
 // suggestion → executeHandler dynamic dispatch. Spell rows ship in BOTH rulesets
@@ -24,15 +26,17 @@
 // (a short OR long rest sweeps it; an initiative roll never does). Concentration remains the
 // primary ender downstream; the handler itself sets no timer and never reads auto.duration.
 //
-// Trim map (2026-12-11, 18 → 10): pre-save wiring (resolveTarget args + ledger stamp + exact
-// save-prompt contract) folded into one test; the success path (popup + ledger + save_result +
-// exact ability_use + no-write negative pins) folded into one; the failure side effects
-// (backstop clock + condition log + ledger + save_result + popup) folded into one; the two
-// addEntry-rejection path tests folded into one (success 2 caught errors, then failure +3);
-// stale 'NO duration' expiration name corrected to the 4800-round 'rest' backstop pin. Kept
-// one-test-per-unique-lane: targetless guard, custom-name parameterization, charmed condition
-// legs (fresh + dedupe/preserve), missing-automation and non-array-condition crash guards,
-// heightened disadvantage.
+// Trim map (2026-12-25, 14 → 9 blocks / 10 runtime cases): the two immunity auto-success tests
+// (5e gate + ruling-5.7 general gate) consolidated into ONE it.each — same face, only the oracle
+// consulted, its arg surface and the prose reason differ; their two FALSIFIER siblings removed
+// as redundant (oracle consultation is pinned by the consolidated test's toHaveBeenCalledWith,
+// and the non-immune path is pinned by every failure-path test running on the default-false
+// oracle). The heightened-disadvantage leg folded into the pre-save wiring contract test (same
+// createSaveListener contract, both boolean legs). The non-array-condition guard folded into the
+// condition-write normalization test (fresh/dedupe/undefined/junk — one lane). Kept
+// one-test-per-unique-lane: targetless guard, wiring contract, immunity auto-success
+// (parameterized), custom-name threading, success-path contract, condition normalization,
+// failure side effects, addEntry resilience, missing-automation guard.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/savePrompt.js', () => ({
@@ -65,9 +69,9 @@ vi.mock('../../common/targetResolver.js', () => ({
 // B2-4 charm-immunity-service-law: the oracle is mocked wholesale here — this
 // file owns the handler's CONSULTATION of the gate (immune → auto-success), not
 // the oracle's two faces (charmImmunity.test.js owns those). Default false keeps
-// every pre-existing pin byte-identical (resetAllMocks restores this factory impl).
-// Ruling 5.7 adds the 2024 general condition-immunity face (isConditionImmune2024)
-// to the same import surface — same false-default discipline.
+// every failure-path pin on the normal save lane (resetAllMocks restores this
+// factory impl). Ruling 5.7 adds the 2024 general condition-immunity face
+// (isConditionImmune2024) to the same import surface — same false-default discipline.
 vi.mock('../../../rules/features/charmImmunity.js', () => ({
   isCharmedImmune: vi.fn(() => Promise.resolve(false)),
   isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
@@ -149,7 +153,7 @@ describe('suggestionHandler.handle', () => {
     expect(storeSpellLastAttack).toHaveBeenCalledTimes(2);
   });
 
-  it('wires the pre-save lane: resolveTarget args, rollback ledger stamp, and the exact save-prompt contract', async () => {
+  it('wires the pre-save lane: resolveTarget args, rollback ledger stamp, and the exact save-prompt contract — disadvantage false, true under heightened metamagic', async () => {
     setupBaseMocks();
 
     await handle(makeAction(), makePlayerStats(), campaignName, null);
@@ -162,8 +166,8 @@ describe('suggestionHandler.handle', () => {
       saveDc: 17,
       attackScope: 'single',
     });
-    // dcSuccess 'none' + condition 'charmed' are the spell's contract; disadvantage:false also
-    // pins the falsy-metamagic leg (the heightened-true leg has its own test below).
+    // dcSuccess 'none' + condition 'charmed' are the spell's contract; the falsy-metamagic
+    // leg pins disadvantage:false (the heightened-true leg is asserted below).
     expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
       targetName: 'Goblin',
       saveType: 'WIS',
@@ -172,17 +176,55 @@ describe('suggestionHandler.handle', () => {
       disadvantage: false,
       condition: 'charmed',
     });
+
+    // Heightened spell flips the prompt's disadvantage leg on.
+    await handle(makeAction({ metaCtx: { metamagicHeighten: true } }), makePlayerStats(), campaignName, null);
+    expect(createSaveListener).toHaveBeenLastCalledWith(campaignName, expect.objectContaining({
+      disadvantage: true,
+    }));
   });
 
-  // ── B2-4 charm-immunity-service-law (W12(a) precedent) ─────────────────────
-  it('a charm-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, immune popup, NO charmed/expiration write', async () => {
+  // ── B2-4 charm-immunity-service-law (W12(a) precedent) + Ruling 5.7 (owner ruling 2026-12-21,
+  // the 2024 GENERAL condition-immunity rule) ─────────────────────────────────
+  // Both auto-success gates share one face — no prompt, null-roll success ledger, honest immune
+  // popup, zero condition/expiration writes. They differ only in WHICH oracle is consulted, its
+  // arg surface (the 2024 general gate carries the condition THIS effect imposes), and the prose
+  // reason. The non-immune path is pinned by every failure-path test below (default-false
+  // oracle → normal save), so no separate falsifier is needed.
+  const immuneGateCases = [
+    {
+      label: '5e charm-immunity gate (isCharmedImmune)',
+      arm: () => { isCharmedImmune.mockResolvedValue(true); },
+      expectConsulted: () => {
+        // Consulted with the resolved target row + the transported roster (5th arg).
+        expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }]);
+      },
+      reason: 'immune to being charmed',
+    },
+    {
+      label: '2024 general Charmed-condition gate (isConditionImmune2024, ruling 5.7)',
+      arm: () => {
+        // The 5e clause gate stays dark for a 2024 target (is5eCharmContext skips);
+        // the ruling-5.7 general-rule oracle is the enforcing face.
+        isCharmedImmune.mockResolvedValue(false);
+        isConditionImmune2024.mockResolvedValue(true);
+      },
+      expectConsulted: () => {
+        // Consulted with the resolved target row + roster + the condition THIS effect imposes
+        // ('charmed') — the general oracle, not a charm reimplementation.
+        expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }], 'charmed');
+      },
+      reason: 'immune to the Charmed condition',
+    },
+  ];
+
+  it.each(immuneGateCases)('a charm/condition-immune target ($label) AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, immune popup, NO charmed/expiration write', async ({ arm, expectConsulted, reason }) => {
     setupBaseMocks();
-    isCharmedImmune.mockResolvedValue(true);
+    arm();
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
 
-    // The oracle is consulted with the resolved target row + the transported roster (5th arg).
-    expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }]);
+    expectConsulted();
     // No save prompt is armed for an immune target.
     expect(createSaveListener).not.toHaveBeenCalled();
     // Auto-success ledger + save_result (roll/total null — no roll occurred).
@@ -199,68 +241,10 @@ describe('suggestionHandler.handle', () => {
       rollType: 'save-suggestion',
       targetName: 'Goblin',
       success: true,
-      description: 'Goblin automatically succeeds on the save against Suggestion (immune to being charmed).',
-    }));
-    // NO charmed condition write, NO expiration.
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addExpiration).not.toHaveBeenCalled();
-    // Honest immune popup.
-    expect(result).toEqual({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: 'Suggestion',
-        description: 'Goblin is immune to being charmed — Suggestion has no effect.',
-      },
-    });
-  });
-
-  it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed on fail)', async () => {
-    setupBaseMocks({ success: false });
-    isCharmedImmune.mockResolvedValue(false);
-    getRuntimeValue.mockReturnValue([]);
-
-    await handle(makeAction(), makePlayerStats(), campaignName, null, []);
-
-    expect(isCharmedImmune).toHaveBeenCalled();
-    expect(createSaveListener).toHaveBeenCalled();
-    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
-  });
-
-  // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity rule ──
-  it('a 2024 Charmed-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, immune popup, NO charmed/expiration write', async () => {
-    setupBaseMocks();
-    // The 5e clause gate stays dark for a 2024 target (is5eCharmContext skips);
-    // the ruling-5.7 general-rule oracle is the enforcing face.
-    isCharmedImmune.mockResolvedValue(false);
-    isConditionImmune2024.mockResolvedValue(true);
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
-
-    // The oracle is consulted with the resolved target row + roster + the condition
-    // THIS effect imposes ('charmed') — the general oracle, not a charm reimplementation.
-    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }], 'charmed');
-    // No save prompt is armed for an immune target.
-    expect(createSaveListener).not.toHaveBeenCalled();
-    // Auto-success ledger + save_result (roll/total null — no roll occurred), mirroring
-    // the 5e gate's face exactly; the description names the GENERAL-RULE basis.
-    expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Goblin',
-      saveResult: 'success',
-      roll: null,
-      total: null,
-      conditions: [],
-      appliedDamage: 0,
-    });
-    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'save_result',
-      rollType: 'save-suggestion',
-      targetName: 'Goblin',
-      success: true,
-      description: 'Goblin automatically succeeds on the save against Suggestion (immune to the Charmed condition).',
+      description: `Goblin automatically succeeds on the save against Suggestion (${reason}).`,
     }));
     // NO charmed condition write, NO expiration — the suppressed imposition leaves
-    // the same honest trace the charm gate leaves (zero silent skips).
+    // the same honest trace (zero silent skips).
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(addExpiration).not.toHaveBeenCalled();
     // Honest immune popup.
@@ -269,22 +253,9 @@ describe('suggestionHandler.handle', () => {
       payload: {
         type: 'automation_info',
         name: 'Suggestion',
-        description: 'Goblin is immune to the Charmed condition — Suggestion has no effect.',
+        description: `Goblin is ${reason} — Suggestion has no effect.`,
       },
     });
-  });
-
-  it('FALSIFIER (5e byte-identical): a 5e target with NEITHER gate firing takes the normal save — the 2024 oracle never suppresses a 5e roll', async () => {
-    setupBaseMocks({ success: false });
-    isCharmedImmune.mockResolvedValue(false);
-    isConditionImmune2024.mockResolvedValue(false);
-    getRuntimeValue.mockReturnValue([]);
-
-    await handle(makeAction(), makePlayerStats(), campaignName, null, []);
-
-    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'charmed');
-    expect(createSaveListener).toHaveBeenCalled();
-    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
   });
 
   it('tracks a custom action.name through abilityName, ledger spellName and popup name while the prose stays literal', async () => {
@@ -355,20 +326,29 @@ describe('suggestionHandler.handle', () => {
     expect(types).toEqual(['ability_use', 'save_result']);
   });
 
-  it('on a failed save: writes charmed onto the target through the runtime store (fresh and dedupe/preserve legs)', async () => {
+  it('normalizes stored conditions before the charmed write: fresh append, case-insensitive dedupe/preserve, and non-array (undefined/junk) → empty', async () => {
     setupBaseMocks({ success: false });
+
+    // Fresh: no stored conditions → charmed appended alone.
     getRuntimeValue.mockReturnValue([]);
-
     await handle(makeAction(), makePlayerStats(), campaignName, null);
-
     expect(getRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', campaignName);
-    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
+    expect(setRuntimeValue).toHaveBeenLastCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
 
     // Uppercase 'CHARMED' filtered case-insensitively; 'frightened' preserved; append order held.
     getRuntimeValue.mockReturnValue(['CHARMED', 'frightened']);
     await handle(makeAction(), makePlayerStats(), campaignName, null);
-
     expect(setRuntimeValue).toHaveBeenLastCalledWith('Goblin', 'activeConditions', ['frightened', 'charmed'], campaignName);
+
+    // Non-array stored values normalize to empty instead of crashing (undefined leg:
+    // the `|| []` tail; junk leg: the Array.isArray guard).
+    getRuntimeValue.mockReturnValue(undefined);
+    await handle(makeAction(), makePlayerStats(), campaignName, null);
+    expect(setRuntimeValue).toHaveBeenLastCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
+
+    getRuntimeValue.mockReturnValue('not-an-array');
+    await handle(makeAction(), makePlayerStats(), campaignName, null);
+    expect(setRuntimeValue).toHaveBeenLastCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
   });
 
   it('on a failed save: arms the 8-hour backstop clock (4800 rounds, rest-swept) and logs condition + save_result + ledger + popup exactly', async () => {
@@ -447,8 +427,8 @@ describe('suggestionHandler.handle', () => {
   });
 
   it('defaults missing automation to {} into buildSaveDc', async () => {
-    // The automation || {} guard is load-bearing: buildSaveDc reads auto.saveDc and would throw
-    // on undefined.
+    // The automation || {} guard is load-bearing: the real buildSaveDc reads auto.saveDc
+    // and would throw on undefined.
     resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
     buildSaveDc.mockReturnValue(10);
     createSaveListener.mockReturnValue({
@@ -460,30 +440,8 @@ describe('suggestionHandler.handle', () => {
     const ps = makePlayerStats();
     const result = await handle({ name: 'Suggestion' }, ps, campaignName, null);
 
-    expect(result.type).toBe('popup');
     expect(buildSaveDc).toHaveBeenCalledWith({}, ps);
-  });
-
-  it('defaults non-array stored conditions to empty (undefined and junk legs)', async () => {
-    setupBaseMocks({ success: false });
-
-    getRuntimeValue.mockReturnValue(undefined);
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
-    expect(setRuntimeValue).toHaveBeenLastCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
-
-    getRuntimeValue.mockReturnValue('not-an-array');
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
-    expect(setRuntimeValue).toHaveBeenLastCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
-  });
-
-  it('heightened spell forces disadvantage on the save prompt', async () => {
-    setupBaseMocks({ success: false });
-    getRuntimeValue.mockReturnValue([]);
-
-    await handle(makeAction({ metaCtx: { metamagicHeighten: true } }), makePlayerStats(), campaignName, null);
-
-    expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      disadvantage: true,
-    }));
+    // The guard let the FULL flow run (failed save → charmed popup), not just return a popup.
+    expect(result.payload.description).toContain('Charmed by Suggestion');
   });
 });

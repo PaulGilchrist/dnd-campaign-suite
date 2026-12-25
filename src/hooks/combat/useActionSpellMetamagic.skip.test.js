@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Authoritative lane for handleActionMetamagicSkip: clear pending, spend NO
 // sorcery points, write NO cast row of its own (one-row law, improve
 // attack-spell-double-cast-row, 2026-12-03 — the chooser's duplicate actor row
@@ -91,7 +91,7 @@ describe('useActionSpellMetamagic - handleActionMetamagicSkip', () => {
     expect(executeSpellCast.mock.calls[0][1]).toEqual({});
   });
 
-  it('does nothing when there is no pending action', () => {
+  it('does nothing when there is no pending action — no payment, no cast, no row', () => {
     const { result } = renderHook(() => useActionSpellMetamagic(makeHookProps()));
 
     act(() => {
@@ -99,7 +99,10 @@ describe('useActionSpellMetamagic - handleActionMetamagicSkip', () => {
     });
 
     expect(result.current.pendingActionMetamagic).toBeNull();
+    expect(spendSorceryPoints).not.toHaveBeenCalled();
+    expect(logMetamagicUse).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
+    expect(prepareSpellCast).not.toHaveBeenCalled();
     expect(executeSpellCast).not.toHaveBeenCalled();
   });
 });

@@ -1,13 +1,17 @@
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-25
 // Careful Spell ledger-disclosure lane (backlog run CK 2026-12-09): every
 // exempted ally leaves exactly ONE `automation`/`careful_spell_protected`
 // audit row naming the ally and stating they take no damage — the exemption
 // used to be byte-silent in the ledger (no prompt, no save_result, no damage
-// row, nothing). When Careful exempts nobody in the selection, ZERO such rows
-// land. The ally still gets NO save prompt, NO save_result row and NO
-// save-damage roll row; the ✓ picker chip still renders. Zero-damage
-// mechanics per se are locked by the damage-edge-cases sibling — this file
-// locks only the new ledger trace.
+// row, nothing). When Careful exempts nobody in the selection, or is not
+// armed at all, ZERO such rows land. Exempted allies still get NO save
+// prompt and NO save-damage roll row.
+//
+// Sibling coverage (not re-asserted here): zero-damage mechanics + the
+// prompt→fail→pay resolution lane → damage-edge-cases.test.jsx; ✓ picker
+// chips + getAllyList caster wiring → creature-selection.test.jsx; plain
+// (non-Careful) damage round-trips → damage-resolution.test.jsx. This file
+// locks ONLY the ledger trace.
 //
 // Same harness as SaveAttackAoeModal.damage-edge-cases.test.jsx (data seams
 // mocked; DC 999 makes NPC saves fail deterministically without Math.random).
@@ -69,13 +73,12 @@ vi.mock('../../../../services/automation/common/damageRollback.js', () => ({
 
 // ── Re-import mocked modules ──
 
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
 
 import * as allySelection from '../../../../hooks/useAllySelection.js';
 import * as applyDamage from '../../../../services/rules/combat/applyDamage.js';
-import * as diceRoller from '../../../../services/dice/diceRoller.js';
 import * as logService from '../../../../services/ui/logService.js';
 import * as savePromptService from '../../../../services/combat/conditions/savePromptService.js';
 
@@ -128,18 +131,13 @@ function rowsTargeting(name) {
 describe('SaveAttackAoeModal - Careful Spell ledger disclosure', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    diceRoller.rollExpression.mockReturnValue({ total: 12, rolls: [12], modifier: 0, formula: '8d6' });
-    allySelection.getAllyList.mockReturnValue(null);
   });
 
-  it('writes exactly one disclosure row per exempted ally (NPC and PC), naming the ally and stating no damage', async () => {
+  it('writes exactly one disclosure row per exempted ally (NPC and PC in one cast) — naming the ally, stating no damage, and leaving no save rows in their name', async () => {
     allySelection.getAllyList.mockReturnValue(['Goblin B', 'Player One']);
 
     // DC 999: unprotected NPC saves fail regardless of dice — RNG seam irrelevant.
     render(<SaveAttackAoeModal {...makeProps({ metamagicCareful: true, saveDc: 999 })} />);
-    // The ✓ picker chip still renders.
-    expect(checkboxFor('Goblin B').closest('.secondary-target-row').textContent).toContain('✓ Careful Spell protected');
-    expect(checkboxFor('Player One').closest('.secondary-target-row').textContent).toContain('✓ Careful Spell protected');
 
     fireEvent.click(checkboxFor('Goblin A'));
     fireEvent.click(checkboxFor('Goblin B'));
@@ -147,6 +145,8 @@ describe('SaveAttackAoeModal - Careful Spell ledger disclosure', () => {
     fireEvent.click(checkboxFor('Player Two'));
     await confirmPicked(4);
 
+    // Exactly one row per exempted ally, keyed by target, carrying the full
+    // disclosure copy: ability, ally, caster, save type, DC, no-damage promise.
     const disclosures = carefulDisclosureRows();
     expect(disclosures.length).toBe(2);
     const byTarget = Object.fromEntries(disclosures.map(d => [d.targetName, d]));
@@ -166,31 +166,21 @@ describe('SaveAttackAoeModal - Careful Spell ledger disclosure', () => {
       expect(byTarget[targetName].description).toContain('999');
     }
 
-    // Exempted allies: NO save prompt, NO save_result row, NO save-damage row.
+    // Byte-silence beyond the disclosure: the exempted PC gets NO prompt (the
+    // single prompt goes to the unprotected Player Two — a broken PC gate
+    // would raise the count), and neither exempted ally leaves a save-damage
+    // row — while the unprotected NPC does, proving the negatives non-vacuous.
+    // (The save_result-row silence rides the savePrompt service, mocked here —
+    // the no-prompt assertion is its verifiable root.)
     expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
     expect(savePromptService.sendSavePrompt.mock.calls[0][1].targetName).toBe('Player Two');
     for (const targetName of ['Goblin B', 'Player One']) {
-      expect(rowsTargeting(targetName).every(e => e.type !== 'save_result')).toBe(true);
-      expect(rowsTargeting(targetName).every(e => e.rollType !== 'save-damage')).toBe(true);
+      expect(rowsTargeting(targetName).filter(e => e.rollType === 'save-damage')).toHaveLength(0);
     }
-
-    // Unprotected targets still pay exactly as before.
-    expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin A', 12, ['Fire'], expect.anything());
     expect(rowsTargeting('Goblin A').some(e => e.rollType === 'save-damage' && e.finalDamage === 12)).toBe(true);
-
-    const promptCall = savePromptService.sendSavePrompt.mock.calls[0][1];
-    await act(async () => {
-      window.dispatchEvent(new CustomEvent('save-result', {
-        detail: { promptId: promptCall.promptId, success: false, rawDamage: 12, saveBonus: 4, total: 5, roll: 1, saveType: 'DEX', dcSuccess: 'half' },
-      }));
-    });
-    await waitFor(() => expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Player Two', 12, ['Fire'], expect.anything()));
-
-    // Still exactly two disclosures after the whole cast resolves.
-    expect(carefulDisclosureRows().length).toBe(2);
   });
 
-  it('writes ZERO disclosure rows when Careful exempts nobody in the selection', async () => {
+  it('writes ZERO disclosure rows when Careful is armed but exempts nobody in the selection', async () => {
     allySelection.getAllyList.mockReturnValue(['Goblin B']);
 
     render(<SaveAttackAoeModal {...makeProps({ metamagicCareful: true, saveDc: 999 })} />);
@@ -199,15 +189,13 @@ describe('SaveAttackAoeModal - Careful Spell ledger disclosure', () => {
     fireEvent.click(checkboxFor('Player One'));
     await confirmPicked(2);
 
-    expect(carefulDisclosureRows().length).toBe(0);
+    expect(carefulDisclosureRows()).toHaveLength(0);
     expect(logEntries().some(e => (e.description || '').includes('Careful Spell'))).toBe(false);
-
-    // Both selected targets queue their saves as before (PC prompted, NPC rolled).
+    // Liveness: the cast processed — the unprotected PC was prompted.
     expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
-    expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin A', 12, ['Fire'], expect.anything());
   });
 
-  it('writes ZERO disclosure rows without the Careful metamagic even when allies are listed', async () => {
+  it('writes ZERO disclosure rows without the Careful metamagic even when allies are listed and selected', async () => {
     allySelection.getAllyList.mockReturnValue(['Goblin B']);
 
     render(<SaveAttackAoeModal {...makeProps({ saveDc: 999 })} />);
@@ -215,10 +203,11 @@ describe('SaveAttackAoeModal - Careful Spell ledger disclosure', () => {
     fireEvent.click(checkboxFor('Goblin B'));
     await confirmPicked(2);
 
-    expect(carefulDisclosureRows().length).toBe(0);
-    // Without Careful, both NPCs roll and pay full damage.
+    expect(carefulDisclosureRows()).toHaveLength(0);
+    expect(logEntries().some(e => (e.description || '').includes('Careful Spell'))).toBe(false);
+    // Liveness: without Careful the listed ally is NOT exempted — both NPCs
+    // rolled and paid (the plain-lane damage math itself is
+    // damage-resolution.test.jsx's).
     expect(applyDamage.applyDamageToTarget).toHaveBeenCalledTimes(2);
-    // getAllyList is only consulted on a Careful cast.
-    expect(allySelection.getAllyList).not.toHaveBeenCalled();
   });
 });

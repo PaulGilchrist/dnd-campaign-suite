@@ -1,7 +1,9 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Generic save/delete flows from the settlement editor: rename target on edit
-// saves, create-save reload/close, the in-flight Save/Delete locks, and the
-// generic error-recovery lanes (button re-enabled, modal + draft survive).
+// saves, create-save reload/close, the in-flight Save/Delete locks, editor
+// close on a successful in-form delete, and the VERBATIM server-error face of
+// both reject lanes (a non-transport message must render as-is — the other
+// side of the plainSaveError swap boundary).
 // Intentionally NOT duplicated here (sibling lanes):
 //   - row-affordance delete (aria chip, no editor open, Escape, one delete)
 //       -> Settlements.row-delete.test.jsx
@@ -10,7 +12,10 @@
 //       -> common/useDeleteRequest.test.js
 //   - duplicate-name and 409-conflict error copy -> duplicate-name.test.jsx /
 //     conflict-reload.test.jsx; prefill/dirty-gate -> generate.test.jsx;
-//     loading/empty/new-modal/generate-face -> modalActions.test.jsx
+//     loading/empty/new-modal/generate-face -> modalActions.test.jsx;
+//     TRANSPORT-failure banner copy, the rejected-save posture (editor stays
+//     open, draft intact), Save/Delete re-arm, and the one-line console
+//     censuses -> save-transport-error.test.jsx / save-error-single-log.test.jsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import Settlements from './Settlements.jsx';
@@ -80,10 +85,8 @@ const openNewForm = (name = 'My Settlement') => {
   fireEvent.change(screen.getByRole('textbox', { name: /name\s?\*/i }), { target: { value: name } });
 };
 
-// Render one settlement, open its edit modal. The window.confirm spy proves the
-// retired native-confirm tier stays unused (the shared dialog must arm instead).
+// Render one settlement and open its edit modal.
 const openEditForm = (name) => {
-  vi.spyOn(globalThis.window, 'confirm').mockReturnValue(true);
   settlementMockStore.items = [makeSettlement(name)];
   render(<Settlements campaignName="test" />);
   fireEvent.click(screen.getByRole('button', { name: /edit settlement/i }));
@@ -165,25 +168,32 @@ describe('Settlements - save and delete behavior', () => {
       });
     });
 
-    it('on a rejected save, re-enables Save and keeps the modal open with the draft intact', async () => {
+    // The transport-failure face (plain-English swap) and the rejected-save
+    // posture (editor stays open, draft intact, Save re-armed) are pinned in
+    // the siblings (save-transport-error / save-error-single-log). The unique
+    // face here: a NON-transport (server) error must render VERBATIM —
+    // plainSaveError swaps only TypeError/AbortError.
+    it('a non-transport save failure renders its message verbatim and re-arms Save', async () => {
       mockSaveSettlement.mockRejectedValue(new Error('Save failed'));
 
       openNewForm();
       const saveBtn = screen.getByRole('button', { name: /save/i });
       fireEvent.click(saveBtn);
 
-      await waitFor(() => {
-        expect(saveBtn).not.toBeDisabled();
-      });
-
-      expect(screen.getByRole('heading', { name: 'New Settlement' })).toBeInTheDocument();
-      expect(screen.getByRole('textbox', { name: /name\s?\*/i })).toHaveValue('My Settlement');
-      expect(screen.getByText('Save failed')).toBeInTheDocument();
+      const banner = await screen.findByText('Save failed');
+      expect(banner.closest('.settlements-form-error')).not.toBeNull();
+      // showError (catch) and setSaving(false) (finally) land in one batch,
+      // so the re-arm is observable in the same render as the banner.
+      expect(saveBtn).not.toBeDisabled();
     });
   });
 
   describe('Delete', () => {
     it('in-form Delete arms the shared dialog naming the settlement (no native confirm); Cancel is inert, Confirm deletes once with a "Deleting…" lock and closes', async () => {
+      // Native `Delete Settlement "X"?` tier retired (backlog 2026-11-16 XD):
+      // the shared dialog must arm instead. mockReturnValue(false) keeps a
+      // regression from opening jsdom's unimplemented native dialog.
+      const confirmSpy = vi.spyOn(globalThis.window, 'confirm').mockReturnValue(false);
       let resolveDelete;
       settlementMockStore.deleteItem.mockImplementation(() => new Promise((resolve) => {
         resolveDelete = resolve;
@@ -193,8 +203,7 @@ describe('Settlements - save and delete behavior', () => {
       const deleteBtn = screen.getByRole('button', { name: 'Delete' });
       fireEvent.click(deleteBtn);
 
-      // Native `Delete Settlement "X"?` tier retired (backlog 2026-11-16 XD).
-      expect(globalThis.window.confirm).not.toHaveBeenCalled();
+      expect(confirmSpy).not.toHaveBeenCalled();
       expect(screen.getByRole('heading', { name: 'Delete Settlement' })).toBeInTheDocument();
       expect(dialog()).toHaveTextContent('Delete Me');
 
@@ -220,26 +229,20 @@ describe('Settlements - save and delete behavior', () => {
       });
     });
 
-    it('re-enables Delete, keeps the editor open, and shows the verbatim banner when a delete fails', async () => {
+    // The transport face (plain-English swap), the editor-survives/Delete-
+    // re-arm legs, and the banner surface class are pinned in the census rig
+    // (save-error-single-log.test.jsx). The unique face here: a NON-transport
+    // (server) error renders VERBATIM — owner ruling 2026-12-14 (silent-
+    // delete-banner family): the catch must raise the banner, never swallow
+    // the failure, and server copy must not be swapped or blanked.
+    it('a non-transport delete failure raises the banner with the message verbatim', async () => {
       settlementMockStore.deleteItem.mockRejectedValue(new Error('Delete failed'));
 
       openEditForm('Keep Me');
-      const deleteBtn = screen.getByRole('button', { name: 'Delete' });
-      fireEvent.click(deleteBtn);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
       fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Yes, Delete Permanently' }));
 
-      await waitFor(() => {
-        expect(deleteBtn).not.toBeDisabled();
-      });
-
-      expect(screen.getByRole('heading', { name: 'Edit Settlement' })).toBeInTheDocument();
-      // FLIPPED 2026-12-14 (owner ruling — silent-delete-banner family): the
-      // delete catch now raises the banner; the mocked hook rejects with a
-      // plain (non-transport) Error, so its message renders VERBATIM — the
-      // server-error face (mirrors the Quests.delete-close template leg; the
-      // transport face's plain-English swap is pinned in the census rig).
-      const banner = screen.getByText('Delete failed');
-      expect(banner.closest('.settlements-form-error')).not.toBeNull();
+      expect(await screen.findByText('Delete failed')).toBeInTheDocument();
     });
   });
 });

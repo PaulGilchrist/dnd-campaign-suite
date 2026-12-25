@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // Save-flow lane for AOEConditionModal (NON-overlay path): cast logging +
 // storeSpellLastAttack, NPC auto-save resolution, the player prompt round trip
 // (payload, pendingSaveListenerPrompts registration, minimal-detail ?? 0
@@ -165,23 +165,19 @@ describe('AOEConditionModal save flow', () => {
         getAllyList.mockReturnValue(null);
     });
 
-    it('selection wrapper flips to the dynamic display:none inline when the summary shows (dynamic-data exception)', async () => {
-        // fix#313 recipe pin, positive half: the one lawful inline style on the
-        // non-overlay wrapper is visibility derived from showResults (the
-        // selection-phase half is pinned by test.jsx). Selection phase inline is
-        // display-free; after every NPC target resolves it must read exactly
-        // display:none and still carry no static decoration (those live in CSS).
+    it('hides the selection wrapper (dynamic display:none) once the cast resolves and the summary shows', async () => {
+        // fix#313 recipe pin, RESULTS half only: showResults drives the wrapper's
+        // one lawful inline style to display:none once the summary gate opens.
+        // The selection-phase half (inline is decoration-free at selection time)
+        // is pinned by AOEConditionModal.test.jsx; the summary text on this exact
+        // path is pinned by the failed-NPC test below — only the flip is new here.
         render(<AOEConditionModal {...makeProps({ saveDc: ALWAYS_FAIL_DC })} />);
         const wrapper = document.querySelector('.sp-overlay').parentElement;
-        expect(wrapper.getAttribute('style') || '').not.toMatch(/margin|padding|background|color|cursor/i);
 
         selectTarget('Goblin');
         await flush(clickApply);
 
-        expect(summaryText()).toMatch(/0\s*targets saved,\s*1\s*target failed/);
-        const inline = wrapper.getAttribute('style') || '';
-        expect(inline).toMatch(/display:\s*none/);
-        expect(inline).not.toMatch(/margin|padding|background|color|cursor|font|opacity/i);
+        expect(wrapper.getAttribute('style') || '').toMatch(/display:\s*none/);
     });
 
     it('logs the cast, stores the AoE attack, and applies blinded with both log entries on a failed NPC save', async () => {
@@ -343,7 +339,7 @@ describe('AOEConditionModal save flow', () => {
         expect(addExpiration).not.toHaveBeenCalled();
 
         // Genuinely minimal detail: no roll/total/saveBonus — pins the ?? 0
-        // fallback on the logged save_result row (AOEConditionModal.jsx :86-88).
+        // zero-fill on the logged save_result row (buildSaveResultEntry).
         await flush(() => fireEvent(window, new CustomEvent('save-result', {
             detail: { promptId: payload.promptId, success: false },
         })));
@@ -378,16 +374,13 @@ describe('AOEConditionModal save flow', () => {
         selectTarget('PlayerAlly');
         await flush(clickApply);
 
-        // Both NPCs auto-resolved (DC 23 beats even Orc's +2); each gets its own write.
+        // Both NPCs auto-resolved (DC 23 beats even Orc's +2); each gets its own
+        // condition write. The exact write shape and the +0 failed-save row are
+        // pinned by the failed-NPC test above — only the per-target split is new.
         expect(conditionWritesFor('Goblin')).toHaveLength(1);
         expect(conditionWritesFor('Orc')).toHaveLength(1);
-        expect(conditionWritesFor('Goblin')[0][2]).toContain('blinded');
-        expect(conditionWritesFor('Orc')[0][2]).toContain('blinded');
 
-        const goblinSave = saveResultFor('Goblin');
-        expect(goblinSave).toMatchObject({ success: false, saveBonus: 0 });
-        expect(goblinSave.total).toBe(goblinSave.roll);
-
+        // Orc exercises the save-bonus arithmetic: total = roll + 2 CON.
         const orcSave = saveResultFor('Orc');
         expect(orcSave).toMatchObject({ success: false, saveBonus: 2 });
         expect(orcSave.total).toBe(orcSave.roll + 2);

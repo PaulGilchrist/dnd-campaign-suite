@@ -1,45 +1,53 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 //
 // Coverage ownership (CharSummary family delegation):
 //   - Character name in the sheet header, and the delete-confirm leaf
 //     contract (onDeleteCharacter fires ONLY when window.confirm is
-//     accepted). Header action-button presence per origin face is owned by
-//     CharSummary.VisitorButtonFace.test.jsx (both loopback spellings +
-//     visitor negation) — not restated here. The cross-layer single-dialog
-//     count with the REAL useCharacterManagement behind the leaf →
-//     CharSummary-DeleteConfirm.test.jsx (fix#36 queue: hook-level guard
-//     removed, leaf is sole owner).
-//   - Subtitle-row fallbacks (no subrace / no race type / no subclass). The
-//     exact full-line grammar of the untouched fixture is pinned (fixture-
-//     derived) by CharSummary-FixtureContract.test.jsx; XP/milestone suffix
-//     content → CharSummary-XPModes.test.jsx.
+//     accepted — accept AND cancel cases). Header action-button presence per
+//     origin face is owned by CharSummary.VisitorButtonFace.test.jsx; the
+//     cross-layer single-dialog count with the REAL useCharacterManagement
+//     behind the leaf → CharSummary-DeleteConfirm.test.jsx (fix#36 queue:
+//     hook-level guard removed, leaf is sole owner).
+//   - Subtitle-row exact full-line grammar, both override faces in one
+//     parameterized test (subrace/race-type/subclass absent → no
+//     parentheticals; present → matched parens with the subclass type). The
+//     fixture-derived grammar of the untouched default sheet is pinned by
+//     CharSummary-FixtureContract.test.jsx; XP/milestone suffix content →
+//     CharSummary-XPModes.test.jsx.
 //   - One integration pin that CharSummary wires playerStats.imagePath +
 //     campaignName + name into the REAL AvatarImage (every other sibling mocks
 //     it). The AvatarImage URL-branch matrix (absolute, campaign prefix,
 //     http(s) passthrough) and initial-fallback live in
 //     src/components/common/AvatarImage.test.jsx — not restated here.
 //     Modal open/close flow → CharSummary-Prerequisites.test.jsx.
-//   - StatListsBlock row CONTENT: Senses (join + See Invisibility append),
-//     Proficiencies (join order with 'N from: X' filter), Languages join.
-//     One consolidated guard test proves null/empty sources suppress the
-//     Senses/Proficiencies/Languages/Background rows in a single render
-//     (tools are suppressed with the row when proficiencies itself is empty).
-//     Absence of all empty-list rows on the untouched fixture is pinned by
-//     CharSummary-FixtureContract.test.jsx. Vulnerabilities row
-//     → CharSummary-OtherEffects.test.jsx.
-//   - Background row presence (negatives folded into the consolidated
-//     guard test); popup content on click →
-//     CharSummary-UI-Interactions.test.jsx.
+//   - StatListsBlock row CONTENT: Senses joined list + all three sight-buff
+//     wording branches (none / see_invisibility → 'See Invisibility' /
+//     true_seeing → 'Truesight 120 ft. (True Seeing)' — the LANE GZ
+//     subsumption wording) in one parameterized test; Proficiencies join
+//     order with the 'N from: X' synthetic-entry filter; Languages +
+//     Background plain rows in one render. One consolidated guard test proves
+//     null/empty sources suppress the Senses/Proficiencies/Languages/
+//     Background rows in a single render (tools are suppressed with the row
+//     when proficiencies itself is empty). Absence of all empty-list rows on
+//     the untouched fixture is pinned by CharSummary-FixtureContract.
+//     test.jsx. Vulnerabilities row → CharSummary-OtherEffects.test.jsx;
+//     background popup content on click → CharSummary-UI-Interactions.
+//     test.jsx.
 //   - Short rest button open/close flow is owned by CharSummary-Prerequisites
-//     .test.jsx (which also asserts the modal is closed pre-click) — the
-//     former "renders without opening" test here was a subset and was removed.
+//     .test.jsx (which also asserts the modal is closed pre-click).
 //
 //   Trim notes (2026-11-26, 15 runs → 11): the header test's button-presence
 //   loop duplicated VisitorButtonFace's GM-face assertions (kept only the
 //   name, which FixtureContract delegates here); the five per-row absence
-//   tests (senses null, proficiencies null/empty ×2, languages null,
-//   background '') share one behavior — "empty optional rows render nothing"
-//   — and were consolidated into one render.
+//   tests share one behavior — "empty optional rows render nothing" — and
+//   were consolidated into one render.
+//   Trim notes (2026-12-24, 11 tests → 8): the two subtitle faces and the
+//   two senses cases are each ONE behavior parameterized over faces (the
+//   senses parameterization also adds the previously unowned true_seeing →
+//   "Truesight 120 ft. (True Seeing)" branch, CharSummary.jsx StatListsBlock);
+//   Languages + Background are plain rows folded into one render. No
+//   assertion weakened — every consolidated face keeps its exact full-row
+//   .toBe pin.
 
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -185,39 +193,39 @@ describe('CharSummary - Display', () => {
     });
 
     // -------------------------------------------------------------------
-    // Subtitle row — exact full-line grammar, both subclass faces (the
-    // subclass-PRESENT face of the untouched default fixture stays owned by
-    // FixtureContract; these two pins use explicit override fixtures)
+    // Subtitle row — exact full-line grammar, both override faces in one
+    // parameterized test (the subclass-PRESENT face of the UNTOUCHED default
+    // fixture stays owned by FixtureContract; these pins use explicit
+    // override fixtures). Face 1 is the regression pin for the 2026-11-26
+    // stray-")" defect (run2#1677, re-confirmed run2#1690-94, fixed
+    // 2026-12-13): the subclass group is ONE conditional expression, so the
+    // closing ')' can never render without its opener — a subclass-less
+    // character gets no parenthetical at all. Face 2 pins the subclass-
+    // present grammar unchanged (both parens, subclass type inside them).
+    // (The XP levelSuffix legitimately adds "(milestone)" — XPModes owns
+    // that content.)
     // -------------------------------------------------------------------
     describe('Subtitle', () => {
-        it('falls back to the race name and opens no parentheticals when subrace, race type and subclass are absent', () => {
-            const stats = {
-                ...mockPlayerStats,
-                race: { name: 'Elf' },
-                class: { name: 'Wizard', subclass: null },
-            };
+        it.each([
+            {
+                face: 'subrace, race type and subclass are absent — no parentheticals',
+                stats: { ...mockPlayerStats, race: { name: 'Elf' }, class: { name: 'Wizard', subclass: null } },
+                expected: 'Elf, Wizard, Level 5 (milestone), Lawful Good',
+            },
+            {
+                face: 'race type and subclass are present — matched parenthetical with the subclass type inside',
+                stats: {
+                    ...mockPlayerStats,
+                    race: { name: 'Elf', type: 'High Elf' },
+                    class: { name: 'Wizard', subclass: { name: 'Evocation', type: 'Choice' } },
+                },
+                expected: 'Elf (high elf), Wizard (evocation-choice), Level 5 (milestone), Lawful Good',
+            },
+        ])('renders the exact full-line grammar when $face', ({ stats, expected }) => {
             renderSummary(stats);
-            // Exact full-line grammar (strongest form). The 2026-11-26
-            // stray-")" defect (run2#1677, re-confirmed run2#1690-94) is
-            // fixed 2026-12-13: the subclass group is now ONE conditional
-            // expression (mirroring the race-type idiom above it), so the
-            // closing ')' can never render without its opener — a
-            // subclass-less character gets no parenthetical at all. (The XP
-            // levelSuffix legitimately adds "(milestone)" — XPModes owns
-            // that content.)
-            expect(subtitleText()).toBe('Elf, Wizard, Level 5 (milestone), Lawful Good');
-        });
-
-        it('wraps the subclass name and type in a matched parenthetical when a subclass is present', () => {
-            const stats = {
-                ...mockPlayerStats,
-                race: { name: 'Elf', type: 'High Elf' },
-                class: { name: 'Wizard', subclass: { name: 'Evocation', type: 'Choice' } },
-            };
-            renderSummary(stats);
-            // The subclass-PRESENT face renders EXACTLY as before the fix —
-            // both parens present, the subclass type appended inside them.
-            expect(subtitleText()).toBe('Elf (high elf), Wizard (evocation-choice), Level 5 (milestone), Lawful Good');
+            // Exact full-line grammar (strongest form) — order, separators and
+            // paren matching, not just value presence.
+            expect(subtitleText()).toBe(expected);
         });
     });
 
@@ -239,26 +247,41 @@ describe('CharSummary - Display', () => {
     });
 
     // -------------------------------------------------------------------
-    // Stat-list rows — content (Senses join + buff append, Proficiencies
-    // join with synthetic-entry filter, Languages join)
+    // Stat-list rows — content. Senses: joined list + the sight-buff append
+    // in one parameterized test covering ALL THREE wording branches of
+    // StatListsBlock (no buff → nothing appended; see_invisibility →
+    // 'See Invisibility'; true_seeing → 'Truesight 120 ft. (True Seeing)' —
+    // the LANE GZ subsumption wording from sightBuffs.js, previously unowned
+    // by any sibling). Proficiencies: join order + synthetic-entry filter.
+    // Languages/Background: plain rows, one render.
     // -------------------------------------------------------------------
     describe('Stat list rows', () => {
-        it('renders all senses joined by comma, without See Invisibility when inactive', () => {
-            const stats = {
-                ...mockPlayerStats,
+        it.each([
+            {
+                face: 'no sight buff is active — nothing appended',
+                buffs: [],
                 senses: [{ name: 'Blindsight', value: '60 ft' }, { name: 'Darkvision', value: '120 ft' }],
-            };
-            renderSummary(stats);
-            const row = statRowText('Senses:');
-            expect(row).toBe('Senses: Blindsight 60 ft, Darkvision 120 ft');
-            expect(row).not.toContain('See Invisibility');
-        });
-
-        it('appends See Invisibility to the senses row while the see_invisibility buff is active', () => {
-            getActiveBuffs.mockReturnValue([{ name: 'See Invisibility', effect: 'see_invisibility' }]);
-            const stats = { ...mockPlayerStats, senses: [{ name: 'Darkvision', value: '60 ft' }] };
-            renderSummary(stats);
-            expect(statRowText('Senses:')).toBe('Senses: Darkvision 60 ft, See Invisibility');
+                expected: 'Senses: Blindsight 60 ft, Darkvision 120 ft',
+            },
+            {
+                face: 'the see_invisibility buff is active — "See Invisibility" appended',
+                buffs: [{ name: 'See Invisibility', effect: 'see_invisibility' }],
+                senses: [{ name: 'Darkvision', value: '60 ft' }],
+                expected: 'Senses: Darkvision 60 ft, See Invisibility',
+            },
+            {
+                face: 'the true_seeing buff is active — truesight subsumes the wording',
+                buffs: [{ name: 'True Seeing', effect: 'true_seeing' }],
+                senses: [{ name: 'Darkvision', value: '60 ft' }],
+                expected: 'Senses: Darkvision 60 ft, Truesight 120 ft. (True Seeing)',
+            },
+        ])('renders the joined senses row when $face', ({ buffs, senses, expected }) => {
+            getActiveBuffs.mockReturnValue(buffs);
+            renderSummary({ ...mockPlayerStats, senses });
+            // Exact full-row text pins the join, the separators and the
+            // append wording at once (the no-buff face's exact match also
+            // proves no 'See Invisibility' leaks in).
+            expect(statRowText('Senses:')).toBe(expected);
         });
 
         it('joins real proficiencies and tools in order, filtering out synthetic "N from: Source" entries', () => {
@@ -272,14 +295,10 @@ describe('CharSummary - Display', () => {
             expect(screen.queryByText(/10 from:/)).not.toBeInTheDocument();
         });
 
-        it('renders all languages joined by comma in order', () => {
+        it('renders the Languages and Background rows from their values', () => {
             const stats = { ...mockPlayerStats, languages: ['Common', 'Dwarvish', 'Celestial'] };
             renderSummary(stats);
             expect(statRowText('Languages:')).toBe('Languages: Common, Dwarvish, Celestial');
-        });
-
-        it('renders the background name in its own row', () => {
-            renderSummary();
             expect(statRowText('Background:')).toBe('Background: Soldier');
         });
     });

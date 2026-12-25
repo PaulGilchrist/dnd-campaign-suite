@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-0024 lair-action gated-row model — service BEHAVIOR lane + whole-DB
 // lair DATA census. This file once carried ~60 per-ticket data-lock
 // describes (587 its); it verifies the service contract once and drives
@@ -49,6 +49,20 @@
 // advisory_message face (own effect copy, no cast claim), the unresolvable
 // refusals, and the save/attack/zone/damage lanes stamp NOTHING. Pinned
 // per-row in the whole-DB sweep + the advisory/refusal contract tests.
+//
+// 2026-12-25 maintenance pass: re-audited every test against the source and
+// the disk data — all 15 it-blocks kept (classification truth tables, the
+// four resolveLairRow faces, and the 9 whole-DB tripwires each pin a distinct
+// branch or data invariant; sibling MonsterCardModal.lair-*.test.jsx and
+// banish-transport.test.js explicitly delegate these lanes here). Strengthened:
+// the advisory census now passes an explicit setRuntimeValue spy so the
+// cast-face stamp lane is hermetic (was falling through to the real
+// useRuntimeState write, harmless only via setup.js's inert fetch mock).
+// Assertion-message labels on the untouched-handler guards made meaningful.
+// Verified alive: the zone-join lair_-group guard has real non-lair carriers
+// (antimagic_field, no_healing); canRollExpression('1dlO')===false is kept as
+// the census's negative control (diceRoller.test.js owns the general truth
+// table but not this typo token).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   isLairRowClickable,
@@ -147,7 +161,7 @@ describe('resolveLairRow — one click, one adjudicated effect', () => {
     expect(res).toEqual({ resolved: true, affordance: 'damage' });
     expect(h.handleDamage).toHaveBeenCalledTimes(1);
     expect(h.handleDamage).toHaveBeenCalledWith(row.name, row.damage_dice_primary, '', row);
-    expectHandlersUntouched(h, undefined, HANDLER_LANES.filter(l => l !== 'handleDamage'));
+    expectHandlersUntouched(h, 'damage lane', HANDLER_LANES.filter(l => l !== 'handleDamage'));
     expect(h.setPopupHtml).not.toHaveBeenCalled();
   });
 
@@ -160,7 +174,7 @@ describe('resolveLairRow — one click, one adjudicated effect', () => {
       deps: { addEntry: (_c, e) => { logs.push(e); return Promise.resolve(); }, setRuntimeValue },
     });
     expect(res).toEqual({ resolved: true, affordance: 'advisory' });
-    expectHandlersUntouched(h, undefined, HANDLER_LANES);
+    expectHandlersUntouched(h, 'advisory cast face', HANDLER_LANES);
     // B4-5: the cast-face advisory record stamps the campaign cast-event
     // record (#789 shape — the gate's second leg; the advisory key is the
     // spell name; cold board cache → round 1). The creature_within_5ft_casts_spell
@@ -201,7 +215,7 @@ describe('resolveLairRow — one click, one adjudicated effect', () => {
     expect(logs[0].abilityName).toBe(expectedAbility);
     expect(logs[0].characterName).toBe('Test 1');
     expect(logs[0].description).toContain('Zero effect');
-    expectHandlersUntouched(h, undefined, HANDLER_LANES);
+    expectHandlersUntouched(h, 'refusal face', HANDLER_LANES);
     // B4-5: the refusal face stamps NOTHING (the proceeding-face principle —
     // a blocked cast is not a cast).
     expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -311,7 +325,9 @@ describe('monsters.json lair census — whole-DB tripwires (replaces per-ticket 
       const logs = [];
       await resolveLairRow({
         action: la, monsterName: `Census ${key}`, campaignName: 'test-campaign', ...h,
-        deps: { addEntry: (_c, e) => { logs.push(e); return Promise.resolve(); } },
+        // setRuntimeValue spy keeps the cast-face stamp lane hermetic (the
+        // stamp contract itself is censused in the whole-DB routing sweep).
+        deps: { addEntry: (_c, e) => { logs.push(e); return Promise.resolve(); }, setRuntimeValue: vi.fn() },
       });
       expect(logs, key).toHaveLength(1);
       expect(logs[0].type, key).toBe('ability_use');

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // MA-0399 Black Pudding Split + MA-1249 Ochre Jelly arming/species prose.
 // Row carries automation {type:'reaction', trigger:'bloodied_or_lightning_slashing',
 // effect:'split'}; the gate reads live combatSummary HP (bloodied: ≤ floor(maxHp/2)
@@ -113,6 +113,7 @@ describe('MA-0399 splitTriggerEvidence once-per-branch truth table', () => {
     // damage_type path — not-bloodied + case-insensitive match, immune 0-dealt still "subjected to"
     expect(ev(slashingAttack({ damageTypes: ['lightning'] }), combatant({ currentHp: 60 }))).toMatchObject({ satisfied: true, via: 'damage_type', damageType: 'lightning' });
     expect(ev(slashingAttack({ actualDamage: 0 }), combatant())).toMatchObject({ satisfied: true, via: 'damage_type', damageType: 'Slashing' });
+    expect(ev({ ...slashingAttack(), damageTypes: undefined }, combatant({ currentHp: 60 }))).toMatchObject({ satisfied: true, via: 'damage_type', damageType: 'Slashing' }); // no damageTypes array → primaryDamageType fallback leg
     // refusals
     expect(ev(slashingAttack({ damageTypes: ['Piercing'], primaryDamageType: 'Piercing' }), combatant({ currentHp: 60 }))).toMatchObject({ satisfied: false, reason: 'trigger' });
     expect(ev(slashingAttack({ targetName: 'AasimarTest' }), combatant({ currentHp: 60 })).satisfied).toBe(false); // aimed at ANOTHER creature
@@ -138,25 +139,22 @@ describe('MA-0399 splitGate event stamps + floor(hp/2)', () => {
   // laundered NaN → 0: `round > 0` FALSE → the round-latch gate SKIPPED
   // (fail-open) and the raw corrupt round rode the latch (permanent fail-open).
   // Census: the sole producer (dispatcher `Number(cs?.round ?? 1)`) never hands
-  // a non-finite round on a healthy face — corrupt-only. Direct RAW calls (no
-  // helper default launders the corrupt face — S49/#1166[a] discipline).
-  // Mutant: restore `|| 0` → the corrupt rows proceed (ok:true) → every
-  // assertion reddens.
-  it.each([
-    ['NaN', NaN],
-    ['non-numeric string', 'abc'],
-    ['undefined', undefined],
-  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+  // a non-finite round on a healthy face — corrupt-only. ONE face suffices:
+  // NaN/'abc'/undefined all ride the same Number.isFinite branch, and the
+  // retired `|| 0` launders all three to 0 — restoring it reddens this case.
+  // Direct RAW calls (no helper default launders the corrupt face — S49/#1166[a]
+  // discipline).
+  it('corrupt currentRound (NaN) — round_corrupt refusal + loud console.error', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const g = splitGate({ lastAttack: slashingAttack(), monster: combatant({ currentHp: 60 }), monsterName: MONSTER, currentRound, usedRound: 0, auto });
+      const g = splitGate({ lastAttack: slashingAttack(), monster: combatant({ currentHp: 60 }), monsterName: MONSTER, currentRound: NaN, usedRound: 0, auto });
       expect(g.ok).toBe(false);
       expect(g.reason).toBe('round_corrupt');
       expect(g.message).toBe('Split: the combat round is unreadable — nothing rolled, nothing spent.');
       expect(errSpy).toHaveBeenCalledTimes(1);
       expect(errSpy).toHaveBeenCalledWith(
         '[MA-0399] Split — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
-        { monsterName: MONSTER, currentRound },
+        { monsterName: MONSTER, currentRound: NaN },
       );
     } finally {
       errSpy.mockRestore();
@@ -188,14 +186,9 @@ describe('Class A #1168 (S68) Split corrupt-row honest absence', () => {
     );
     errorSpy.mockRestore();
   });
-
-  it('splitGate refuses a corrupt row\'s damage press with the existing trigger refusal (zero writes)', () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const gate = splitGate({ lastAttack: slashingAttack(), monster: combatant({ currentHp: 60 }), monsterName: MONSTER, currentRound: 1, usedRound: 0, auto: corruptAuto });
-    expect(gate.ok).toBe(false);
-    expect(gate.reason).toBe('trigger');
-    errorSpy.mockRestore();
-  });
+  // (splitGate's corrupt-row 'trigger' pass-through is NOT re-tested: the gate's
+  // !trigger.satisfied mapping leg is owned by the Piercing refusal above — the
+  // corrupt row only changes WHY the evidence refuses, not how the gate routes it.)
 });
 
 // Class A #1184 (S114 — the non-zero default-tails census, Split minHp face):
@@ -210,9 +203,11 @@ describe('Class A #1168 (S68) Split corrupt-row honest absence', () => {
 // Mutant: restore `|| 10` → the bloodied leg PROCEEDS on a corrupt row → the
 // refusal assertions redden.
 describe('Class A #1184 (S114) Split corrupt minHp honest absence', () => {
+  // TWO faces suffice: missing and non-numeric both ride Number('…') → NaN (the
+  // same branch); zero is the SEPARATE clause (`minHp !== 0` — a 0 floor would
+  // drop the RAW "10+ HP" clause and let the bloodied leg proceed).
   it.each([
     ['missing', {}],
-    ['non-numeric', { minHp: 'abc' }],
     ['zero', { minHp: 0 }],
   ])('a row without usable minHp (%s) refuses the bloodied leg while the elemental leg stays live + loud console.error', (_label, auto) => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -229,15 +224,8 @@ describe('Class A #1184 (S114) Split corrupt minHp honest absence', () => {
     );
     errorSpy.mockRestore();
   });
-
-  it('splitGate refuses a corrupt row\'s bloodied press with the existing trigger refusal (zero writes)', () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const corruptAuto = { type: 'reaction', trigger: 'bloodied_or_lightning_slashing', effect: 'split', damageTypes: ['Lightning', 'Slashing'] };
-    const gate = splitGate({ lastAttack: null, monster: combatant({ currentHp: 30 }), monsterName: MONSTER, currentRound: 1, usedRound: 0, auto: corruptAuto });
-    expect(gate.ok).toBe(false);
-    expect(gate.reason).toBe('trigger');
-    errorSpy.mockRestore();
-  });
+  // (splitGate's corrupt-row 'trigger' pass-through is NOT re-tested — same
+  // ownership note as the #1168 block above.)
 });
 
 describe('MA-0399 resolveMonsterGatedReaction split wiring', () => {

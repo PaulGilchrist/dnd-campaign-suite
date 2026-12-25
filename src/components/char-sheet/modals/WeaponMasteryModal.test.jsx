@@ -1,7 +1,7 @@
-// @maintained-by-ai 2026-11-28
-// Consolidated option-list tests (dedupe + Graze-exclusion + unknown fallback) into one
-// two-render test; folded dispatch-args coverage into the activate/result flow and switched
-// it to select the non-default option (Push) so the dispatched name is pinned to selection.
+// @maintained-by-ai 2026-12-25
+// 11 tests: option-list derivation (dedupe/Graze/unknown/empty), description priority,
+// damage-gating, selection state, dispatch→result→Done flow, escaped-render regression,
+// committed-latch arms (null settle + same-tick double-press), Skip, target auto-detect.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import WeaponMasteryModal from './WeaponMasteryModal.jsx';
@@ -111,7 +111,7 @@ describe('WeaponMasteryModal', () => {
     expect(screen.getAllByText('Feature')).toHaveLength(1);
   });
 
-  it('derives the option list: dedupes overlapping sources, skips Graze in both sources, raw name for unknowns', async () => {
+  it('derives the option list: dedupes overlapping sources, skips Graze in both sources, raw name for unknowns, inert on empty inputs', async () => {
     const view = await renderModal({ baseMastery: 'Vex', extraMasteries: ['Vex', 'Graze', 'CustomMastery'] });
 
     // Base Vex appears once (extra duplicate dropped); extras Graze skipped;
@@ -125,8 +125,14 @@ describe('WeaponMasteryModal', () => {
 
     // Base-source Graze is excluded too — the modal renders inert, no Graze row.
     view.unmount();
-    await renderModal({ baseMastery: 'Graze', extraMasteries: [] });
+    const grazeView = await renderModal({ baseMastery: 'Graze', extraMasteries: [] });
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
+
+    // Null/empty inputs render an inert, empty chooser with Activate disabled.
+    grazeView.unmount();
+    await renderModal({ baseMastery: null, extraMasteries: null });
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Activate' })).toBeDisabled();
   });
 
   it('prefers loaded mastery descriptions and falls back to MASTERY_EFFECTS text', async () => {
@@ -174,12 +180,8 @@ describe('WeaponMasteryModal', () => {
   it('dispatches the selected mastery with stats, campaign, and target, then replaces the screen with the rendered result and closes via Done', async () => {
     const onClose = vi.fn();
     // Producer-shape plain copy — buildMasteryDescription builds plain prose.
-    // The fixture previously echoed the sink's HTML-parsing behavior with
-    // `<strong>` + a STRONG tagName pin; MIGRATED per the injection-audit wave
-    // rule (pins asserting injected-HTML behavior migrate, never delete) at
-    // Wave C #23 — the escaped-render test below carries the discriminating
-    // coverage. (The prompt-screen `<b>` pin is the JSX prompt face — not this
-    // sink — and stays.)
+    // (Injection-audit Wave C #23 migrated the old HTML-sink pin here; the
+    // escaped-render test below carries the discriminating coverage.)
     applyMasteryEffect.mockResolvedValue(popup('Push applied to Goblin — pushed up to 10 feet straight away from you.'));
     await renderModal({ targetName: 'Goblin', onClose });
 
@@ -203,13 +205,10 @@ describe('WeaponMasteryModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  // Escaped-render regression (injection-audit Wave C #23, 2026-12-15): the
-  // result face renders the handler description as JSX text (the old
-  // dangerouslySetInnerHTML sink is gone) — a markup-laden targetName (the
-  // GM-authored-data face buildMasteryDescription interpolates) must render
-  // LITERALLY, never as injected elements. Mutant-discriminating against a
-  // sink regression: the raw literal copy fails getByText (text split across
-  // injected elements) and the element census bites independently.
+  // Escaped-render regression (injection-audit Wave C #23, 2026-12-15): the result
+  // face renders the handler description as JSX text (the old dangerouslySetInnerHTML
+  // sink is gone) — a markup-laden targetName (GM-authored data) must render
+  // LITERALLY, never as injected elements.
   it('result copy escapes markup in targetName — literal text, zero element injection', async () => {
     const hostile = 'Sap applied to <b>Bolgor</b> — Disadvantage on next attack roll.';
     applyMasteryEffect.mockResolvedValue(popup(hostile));
@@ -225,13 +224,10 @@ describe('WeaponMasteryModal', () => {
   });
 
   it('null settle leaves the selection view committed-inert under the held latch — resolved-settle truth, no re-click invitation', async () => {
-    // Flipped with the fixpass#551 SUB-BATCH B latch (FiendishLegacy defect-2
-    // template): the null arm (unknown mastery name — corrupt feature data
-    // only; MASTERY_EFFECTS covers every real mastery) is a RESOLVED settle,
-    // not a reject, and the latch has NO release leg (no retry face exists) —
-    // the selection view stays open but COMMITTED-INERT: both footer faces
-    // disabled + the family note. Mutant-discriminating against a
-    // held-latch regression that re-armed the faces: the disabled pins bite.
+    // fixpass#551 SUB-BATCH B (FiendishLegacy defect-2 template): the null arm
+    // (unknown mastery name — corrupt feature data only) is a RESOLVED settle,
+    // not a reject, and the latch has NO release leg — the selection view stays
+    // open but COMMITTED-INERT: both footer faces disabled + the family note.
     applyMasteryEffect.mockResolvedValue(null);
     await renderModal();
 
@@ -248,18 +244,15 @@ describe('WeaponMasteryModal', () => {
     expect(applyMasteryEffect).toHaveBeenCalledTimes(1);
   });
 
-  // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
-  // FLEET, SUB-BATCH B; ShieldBash #481 / #511 / #519 / #521 / #524 / #528
-  // idiom): handleActivate awaited applyMasteryEffect INLINE with NO
-  // dispatchedRef latch — a same-tick double-press re-fired the effect write
-  // over the await window (double targetEffects rows + double log rows on the
-  // ungated mastery legs). Raw-dispatchEvent same-tick shape (#511/#521
-  // mutant-discriminating): jsdom fires onClick on programmatically disabled
-  // buttons, so the ref latch is the only guard in the window. HOLD verdict
-  // (#519 discipline): applyMasteryEffect cannot reject (sync bucket writes +
-  // lenient context legs + loadMonsters resolves [] on failure + floating
-  // addEntry .catch) and NO retry face exists — the latch holds through the
-  // settle; the result view is the terminal truth.
+  // Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY FLEET,
+  // SUB-BATCH B; ShieldBash #481 family idiom): handleActivate awaited
+  // applyMasteryEffect INLINE with NO dispatchedRef latch — a same-tick
+  // double-press re-fired the effect write over the await window (double
+  // targetEffects rows + double log rows). Raw-dispatchEvent same-tick shape
+  // (#511/#521 mutant-discriminating): jsdom fires onClick on programmatically
+  // disabled buttons, so the ref latch is the only guard in the window. HOLD
+  // verdict (#519): applyMasteryEffect cannot reject and NO retry face exists —
+  // the latch holds through the settle; the result view is the terminal truth.
   it('same-tick double-press on Activate applies once, commits both footer faces inert, and swaps to the result view', async () => {
     let resolveApply;
     applyMasteryEffect.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));
@@ -320,14 +313,6 @@ describe('WeaponMasteryModal', () => {
 
     await selectAndActivate('Advantage');
     expect(applyMasteryEffect).toHaveBeenCalledWith('Vex', mockPlayerStats, mockCampaignName, 'Ogre');
-  });
-
-  it('shows an inert modal with no options and disabled Activate when masteries are empty', async () => {
-    await renderModal({ baseMastery: null, extraMasteries: null });
-
-    expect(screen.getByText('Weapon Mastery — Longsword Attack')).toBeInTheDocument();
-    expect(screen.queryAllByRole('radio')).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Activate' })).toBeDisabled();
   });
 
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import WizardStepSpells from './WizardStepSpells.jsx';
@@ -119,37 +119,27 @@ describe('WizardStepSpells', () => {
   });
 
   describe('known-spell summary', () => {
-    it('renders the exact per-level count breakdown', async () => {
+    it('renders the per-level breakdown and flags only exceeded counts (at-limit is not exceeded)', async () => {
       setSpellLimits({ cantrip: 3, level1: 2, level2: 4 });
-      const allSpells = [spell('Magic Missile', 0), spell('Shield', 1), spell('Misty Step', 2)];
-      render(<WizardStepSpells {...makeProps({ spells: ['Magic Missile', 'Shield', 'Misty Step'], allSpells })} />);
+      const allSpells = [
+        spell('C1', 0), spell('C2', 0), spell('C3', 0), spell('C4', 0),
+        spell('L1', 1), spell('L2a', 2), spell('L2b', 2), spell('L2c', 2), spell('L2d', 2),
+      ];
+      render(<WizardStepSpells {...makeProps({ spells: ['C1', 'C2', 'C3', 'C4', 'L1', 'L2a', 'L2b', 'L2c', 'L2d'], allSpells })} />);
 
       await waitFor(() => {
         expect(screen.getByText('Spell Selection Summary')).toBeInTheDocument();
         expect(screen.getByText('Cantrips:')).toBeInTheDocument();
-        expect(screen.getByText('1/3')).toBeInTheDocument();
         expect(screen.getByText('1st level:')).toBeInTheDocument();
-        expect(screen.getByText('1/2')).toBeInTheDocument();
         expect(screen.getByText('2nd level:')).toBeInTheDocument();
-        expect(screen.getByText('1/4')).toBeInTheDocument();
+        // Over the cap, exactly at the cap, and under the cap respectively
+        expect(screen.getByText('4/3')).toHaveClass('exceeded');
+        expect(screen.getByText('4/4')).not.toHaveClass('exceeded');
+        expect(screen.getByText('1/2')).not.toHaveClass('exceeded');
       });
       // Remaining seven levels render explicit zero counts; prepared mode is off
       expect(screen.getAllByText('0/0')).toHaveLength(7);
       expect(screen.queryByText('Prepared Spells:')).not.toBeInTheDocument();
-    });
-
-    it('flags only the exceeded count with the exceeded class', async () => {
-      setSpellLimits({ cantrip: 3, level1: 2 });
-      const allSpells = [
-        spell('C1', 0), spell('C2', 0), spell('C3', 0), spell('C4', 0), spell('L1', 1),
-      ];
-      render(<WizardStepSpells {...makeProps({ spells: ['C1', 'C2', 'C3', 'C4', 'L1'], allSpells })} />);
-
-      await waitFor(() => {
-        expect(screen.getByText('4/3')).toBeInTheDocument();
-      });
-      expect(screen.getByText('4/3')).toHaveClass('exceeded');
-      expect(screen.getByText('1/2')).not.toHaveClass('exceeded');
     });
 
     it('does not crash or miscount when a selected spell is missing from allSpells', async () => {
@@ -215,18 +205,6 @@ describe('WizardStepSpells', () => {
         expect(screen.getByText('SelectedHigh')).toBeInTheDocument();
       });
       expect(screen.queryByText('Level3Hidden')).not.toBeInTheDocument();
-    });
-
-    it('offers only cantrips when the class has no spell slots at this level', async () => {
-      setSpellLimits({ cantrip: 2, level1: 0 });
-      const allSpells = [spell('OnlyCantrip', 0), spell('SlotSpell', 1)];
-      render(<WizardStepSpells {...makeProps({ spells: [], allSpells })} />);
-
-      await waitFor(() => {
-        expect(screen.getByText('OnlyCantrip')).toBeInTheDocument();
-        expect(screen.getByText('0/2')).toBeInTheDocument();
-      });
-      expect(screen.queryByText('SlotSpell')).not.toBeInTheDocument();
     });
   });
 

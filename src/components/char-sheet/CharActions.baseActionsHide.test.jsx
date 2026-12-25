@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // Component-level click-lane coverage for CharActions' Hide & Dodge buttons:
 // rendered spans must reach their hook handlers with the component's props
 // wired (playerStats skill data, conditionEffects, cannotAct, name/campaign)
@@ -285,10 +285,13 @@ describe('CharActions Hide/Dodge click lane', () => {
     await clickByText('Hide');
 
     // Exact bonus pins playerStats skill data reaching the roll; {} proves no
-    // forced mode leaks in when no conditionEffects are supplied. The writes
-    // pin the component's getRuntimeValue/setRuntimeValue/addEntry wiring —
+    // forced mode leaks in when no conditionEffects are supplied. The count
+    // pin proves one press fires the handler exactly once (a double-bound
+    // click lane would double-roll and double-charge). The writes pin the
+    // component's getRuntimeValue/setRuntimeValue/addEntry wiring —
     // byte-exact stamp contents are owned by the hook lane.
     await waitFor(() => {
+      expect(rollSkillCheck).toHaveBeenCalledTimes(1);
       expect(rollSkillCheck).toHaveBeenCalledWith('Stealth', 5, {});
       expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'activeConditions', expect.arrayContaining(['invisible']), CAMPAIGN);
       expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'activeBuffs', expect.arrayContaining([{ name: 'Hide', effect: 'advantage_on_stealth' }]), CAMPAIGN);
@@ -343,8 +346,11 @@ describe('CharActions Hide/Dodge click lane', () => {
     await clickByText('Dodge');
 
     // Full toggleBuff payload pins playerStats.name + campaignName props reaching
-    // the handler; byte-exact expiry/log copy is owned by the hook lane.
+    // the handler; the count pin proves one press toggles exactly once (a
+    // double-bound click lane would double-charge the action slot). Byte-exact
+    // expiry/log copy is owned by the hook lane.
     await waitFor(() => {
+      expect(toggleBuff).toHaveBeenCalledTimes(1);
       expect(toggleBuff).toHaveBeenCalledWith(
         'TestCharacter',
         'Dodge',

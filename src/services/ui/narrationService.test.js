@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Spoken narration service (combat Phase 1 + travel extension) — the pure
 // logic: log-entry → descriptor mapping, combatSummary seam diffs, the travel
 // density law + travel descriptors, template sentences (Log-view phrasing
@@ -6,6 +6,8 @@
 // the server copy), and the serialized queue (order, depth cap, cancel).
 // Descriptor→sentence phrasing is pinned ONCE per type in the buildTemplateSentence
 // families below; the seam tests here own which descriptor a row earns.
+// The hook wiring lives in useNarration.test.js; the server sanitizer twin's
+// contract is pinned in server/services/ai/promptBuilder.test.js.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
     NARRATION_MODES,
@@ -26,7 +28,7 @@ describe('narrationService — modes', () => {
 });
 
 describe('narrateEventFromLogEntry — hp_change', () => {
-    it('damage carries amount/source/threshold/hp legs', () => {
+    it('damage carries its legs: amount/source/threshold/hp/isPlayer (and the downed-player shape)', () => {
         expect(narrateEventFromLogEntry({
             type: 'hp_change', targetName: 'Thorin', delta: -8, currentHp: 12, maxHp: 20,
             sourceName: 'Goblin', threshold: 'bloodied', isPlayer: true,
@@ -34,9 +36,7 @@ describe('narrateEventFromLogEntry — hp_change', () => {
             type: 'damage', targetName: 'Thorin', amount: 8, sourceName: 'Goblin',
             threshold: 'bloodied', currentHp: 12, maxHp: 20, isPlayer: true,
         });
-    });
-
-    it('a downed player carries the dead threshold + player + unconscious legs (applyDamage producer shape)', () => {
+        // applyDamage producer shape: dead threshold + player + unconscious.
         expect(narrateEventFromLogEntry({
             type: 'hp_change', targetName: 'Thorin', delta: -12, currentHp: 0, maxHp: 12,
             threshold: 'dead', isPlayer: true, isUnconscious: true,
@@ -51,47 +51,37 @@ describe('narrateEventFromLogEntry — hp_change', () => {
             .toEqual({ type: 'healing', targetName: 'Goblin', amount: 7 });
     });
 
-    it('partially absorbed hits disclose both legs (delta = real HP movement, logService law)', () => {
+    it('temp-HP absorption discloses both legs — partial (delta = real HP movement) and fully absorbed (delta 0)', () => {
+        // logService law: `delta` carries only the real-HP movement; absorption is disclosed separately.
         expect(narrateEventFromLogEntry({ type: 'hp_change', targetName: 'HexWarlock', delta: -3, tempHpAbsorbed: 5, tempHpBefore: 20, tempHpAfter: 15 }))
-            .toMatchObject({ type: 'damage', amount: 3, tempHpAbsorbed: 5 });
-    });
-
-    it('a FULLY absorbed hit (delta 0 + absorption) is still a narratable blow', () => {
+            .toEqual({ type: 'damage', targetName: 'HexWarlock', amount: 3, tempHpAbsorbed: 5 });
+        // A FULLY absorbed hit (delta 0 + absorption) is still a narratable blow.
         expect(narrateEventFromLogEntry({ type: 'hp_change', targetName: 'HexWarlock', delta: 0, tempHpAbsorbed: 8, tempHpBefore: 25, tempHpAfter: 17 }))
-            .toMatchObject({ type: 'damage', amount: 8, tempHpAbsorbed: 8, fullyAbsorbed: true });
+            .toEqual({ type: 'damage', targetName: 'HexWarlock', amount: 8, tempHpAbsorbed: 8, fullyAbsorbed: true });
     });
 
-    it('a true no-HP-change row narrates NOTHING', () => {
+    it('a true no-HP-change row, or a missing targetName/delta, narrates NOTHING', () => {
         expect(narrateEventFromLogEntry({ type: 'hp_change', targetName: 'Thorin', delta: 0 })).toBeNull();
-    });
-
-    it('missing targetName or delta ⇒ null', () => {
         expect(narrateEventFromLogEntry({ type: 'hp_change', delta: -4 })).toBeNull();
         expect(narrateEventFromLogEntry({ type: 'hp_change', targetName: 'Thorin' })).toBeNull();
     });
 });
 
 describe('narrateEventFromLogEntry — spell / death_save / encounter / others', () => {
-    it('spell maps caster+spell (+target when the SP-127 stamp exists)', () => {
+    it('spell maps caster+spell (+target when the SP-127 stamp exists) — and NEVER invents an actor', () => {
         expect(narrateEventFromLogEntry({ type: 'spell', characterName: 'Gandalf', spellName: 'Fire Bolt', targetName: 'Goblin' }))
             .toEqual({ type: 'spell', casterName: 'Gandalf', spellName: 'Fire Bolt', targetName: 'Goblin' });
         expect(narrateEventFromLogEntry({ type: 'spell', characterName: 'Gandalf', spellName: 'Shield' }))
             .toEqual({ type: 'spell', casterName: 'Gandalf', spellName: 'Shield' });
-    });
-
-    it('a spell row without caster or spell name narrates NOTHING (never invents an actor)', () => {
         expect(narrateEventFromLogEntry({ type: 'spell', spellName: 'Fire Bolt' })).toBeNull();
         expect(narrateEventFromLogEntry({ type: 'spell', characterName: 'Gandalf' })).toBeNull();
     });
 
-    it('death_save maps the outcome legs', () => {
+    it('death_save maps the outcome legs — a row with no outcome signal narrates NOTHING', () => {
         expect(narrateEventFromLogEntry({ type: 'death_save', characterName: 'Thorin', success: false, roll: 6 }))
             .toEqual({ type: 'deathSave', creatureName: 'Thorin', success: false, roll: 6 });
         expect(narrateEventFromLogEntry({ type: 'death_save', characterName: 'Thorin', result: 'stable', totalSuccesses: 3 }))
             .toEqual({ type: 'deathSave', creatureName: 'Thorin', result: 'stable' });
-    });
-
-    it('a death_save row with no outcome signal narrates NOTHING', () => {
         expect(narrateEventFromLogEntry({ type: 'death_save', characterName: 'Thorin' })).toBeNull();
     });
 
@@ -104,12 +94,14 @@ describe('narrateEventFromLogEntry — spell / death_save / encounter / others',
         expect(narrateEventFromLogEntry({ type: 'encounter', action: 'loot_awarded' })).toBeNull();
     });
 
-    it('every other log type is silence (rolls, conditions, notes, ai rows…)', () => {
+    it('every other log type is silence (rolls, conditions, notes, ai rows, travel rows, garbage)', () => {
         for (const entry of [
             { type: 'roll', rollType: 'attack', characterName: 'Thorin', total: 17 },
             { type: 'condition', action: 'applied', characterName: 'Thorin', condition: 'Poisoned' },
             { type: 'note', message: 'table chatter' },
             { type: 'ai_ruling' },
+            // Travel rows ride travelNarrationStep — the combat door stays combat-only.
+            { type: 'travel', action: 'advance', terrain: 'plains' },
             null,
             undefined,
             'not-an-object',
@@ -144,29 +136,25 @@ describe('isBoardClearLogEntry — the board-wipe retire predicate', () => {
         })).toBe(true);
     });
 
-    it('a non-clear automation row NEVER matches (silent pass-through, no retire)', () => {
+    it('anything that is NOT a board-wipe automation row NEVER matches (silent pass-through, no retire)', () => {
+        // A non-clear automation row.
         expect(isBoardClearLogEntry({
             type: 'automation',
             automationType: 'attack_of_opportunity',
             characterName: 'Goblin',
             description: 'Goblin takes an opportunity attack.',
         })).toBe(false);
-        // Copy containing the phrase NOT at the start is not a board-clear row.
+        // The phrase NOT at the start is not a board-clear row.
         expect(isBoardClearLogEntry({
             type: 'automation',
             description: 'Zones note: Combat board cleared: yesterday.',
         })).toBe(false);
-    });
-
-    it('other log types with a board-clear-shaped description NEVER match', () => {
+        // Other log types with a board-clear-shaped description.
         expect(isBoardClearLogEntry({
             type: 'note',
             message: 'Combat board cleared: 1 monster evicted.',
         })).toBe(false);
-        expect(isBoardClearLogEntry({
-            type: 'automation',
-            description: 42,
-        })).toBe(false);
+        expect(isBoardClearLogEntry({ type: 'automation', description: 42 })).toBe(false);
         expect(isBoardClearLogEntry(null)).toBe(false);
         expect(isBoardClearLogEntry(undefined)).toBe(false);
         expect(isBoardClearLogEntry('Combat board cleared: 1 monster evicted.')).toBe(false);
@@ -176,11 +164,15 @@ describe('isBoardClearLogEntry — the board-wipe retire predicate', () => {
 describe('narrateSeamsFromCombatSummary', () => {
     const creature = (name) => ({ name, currentHp: 10, maxHp: 10 });
 
-    it('a round advance is a round seam', () => {
+    it('a round-only change and a turn-only change each emit exactly one seam', () => {
         expect(narrateSeamsFromCombatSummary(
             { round: 2, activeCreatureName: 'Goblin', creatures: [creature('Goblin')] },
             { round: 3, activeCreatureName: 'Goblin', creatures: [creature('Goblin')] },
         )).toEqual([{ type: 'round', round: 3 }]);
+        expect(narrateSeamsFromCombatSummary(
+            { round: 2, activeCreatureName: 'Goblin', creatures: [creature('Goblin'), creature('Orc')] },
+            { round: 2, activeCreatureName: 'Orc', creatures: [creature('Goblin'), creature('Orc')] },
+        )).toEqual([{ type: 'turn', creatureName: 'Orc' }]);
     });
 
     it('a round RESET (new initiative roll → 1) announces too — and the turn seam NEVER carries a round leg (owner listen 2026-12-07)', () => {
@@ -197,26 +189,13 @@ describe('narrateSeamsFromCombatSummary', () => {
         expect(seams.find(s => s.type === 'turn')).not.toHaveProperty('round');
     });
 
-    it('an active-creature change with no round change is a turn seam only', () => {
-        expect(narrateSeamsFromCombatSummary(
-            { round: 2, activeCreatureName: 'Goblin', creatures: [creature('Goblin'), creature('Orc')] },
-            { round: 2, activeCreatureName: 'Orc', creatures: [creature('Goblin'), creature('Orc')] },
-        )).toEqual([{ type: 'turn', creatureName: 'Orc' }]);
-    });
-
-    it('a null/empty active name never narrates a turn', () => {
-        expect(narrateSeamsFromCombatSummary(
-            { round: 2, activeCreatureName: 'Goblin', creatures: [creature('Goblin')] },
-            { round: 2, activeCreatureName: null, creatures: [creature('Goblin')] },
-        )).toEqual([]);
-    });
-
-    it('no change ⇒ no seams', () => {
+    it('silence: an unchanged doc, a null/empty active name, and a missing/invalid next doc', () => {
         const doc = { round: 2, activeCreatureName: 'Goblin', creatures: [creature('Goblin')] };
         expect(narrateSeamsFromCombatSummary(doc, doc)).toEqual([]);
-    });
-
-    it('a missing/invalid next doc is silence', () => {
+        expect(narrateSeamsFromCombatSummary(
+            doc,
+            { round: 2, activeCreatureName: null, creatures: [creature('Goblin')] },
+        )).toEqual([]);
         expect(narrateSeamsFromCombatSummary({ round: 1 }, null)).toEqual([]);
         expect(narrateSeamsFromCombatSummary({ round: 1 }, undefined)).toEqual([]);
     });
@@ -233,13 +212,12 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
     });
 
     it('a terrain change ALWAYS speaks (from→to legs), restarting the count', () => {
-        let state = { lastTerrain: 'plains', sinceSpoken: 2 };
-        const step = travelNarrationStep(state, advance('forest'));
+        const step = travelNarrationStep({ lastTerrain: 'plains', sinceSpoken: 2 }, advance('forest'));
         expect(step.events).toEqual([{ type: 'terrain', terrain: 'forest', fromTerrain: 'plains' }]);
         expect(step.state).toEqual({ lastTerrain: 'forest', sinceSpoken: 0 });
     });
 
-    it('plain advances hold until the every-3rd-hex seam, then speak + reset', () => {
+    it('plain advances hold until the every-3rd-hex seam, then speak + reset; a terrain-less advance counts but never speaks', () => {
         let state = { lastTerrain: 'plains', sinceSpoken: 0 };
         const held1 = travelNarrationStep(state, advance('plains'));
         expect(held1.events).toEqual([]);
@@ -250,15 +228,13 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
         const spoken = travelNarrationStep(held2.state, advance('plains'));
         expect(spoken.events).toEqual([{ type: 'advance', terrain: 'plains' }]);
         expect(spoken.state).toEqual({ lastTerrain: 'plains', sinceSpoken: 0 });
+        // Terrain-less advance: the count moves, but no terrain line is spoken.
+        const bare = travelNarrationStep(spoken.state, { type: 'travel', action: 'advance', terrain: null });
+        expect(bare.events).toEqual([]);
+        expect(bare.state).toEqual({ lastTerrain: 'plains', sinceSpoken: 1 });
     });
 
-    it('an advance row without terrain counts but never speaks a terrain line', () => {
-        const step = travelNarrationStep({ lastTerrain: null, sinceSpoken: 0 }, { type: 'travel', action: 'advance', terrain: null });
-        expect(step.events).toEqual([]);
-        expect(step.state.sinceSpoken).toBe(1);
-    });
-
-    it('advance_with_event always speaks the event AND updates the terrain memory', () => {
+    it('advance_with_event always speaks the event AND updates the terrain memory (count NOT reset)', () => {
         const step = travelNarrationStep(
             { lastTerrain: 'plains', sinceSpoken: 2 },
             { type: 'travel', action: 'advance_with_event', terrain: 'mountains', eventType: 'combat', eventTitle: 'Ambush from the Brush' },
@@ -266,15 +242,37 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
         expect(step.events).toEqual([{
             type: 'event', phase: 'triggered', eventType: 'combat', eventTitle: 'Ambush from the Brush', terrain: 'mountains',
         }]);
-        // The count is NOT reset (the event seam owns the line) but the terrain
-        // memory moves — the next plain advance diffs against the event hex.
+        // The event seam owns the line, so the count is NOT reset — but the
+        // terrain memory moves: the next plain advance diffs against the event hex.
         expect(step.state).toEqual({ lastTerrain: 'mountains', sinceSpoken: 2 });
     });
 
-    it('event_accept speaks the accepted phase, leaving the bag alone', () => {
-        const state = { lastTerrain: 'forest', sinceSpoken: 1 };
-        const step = travelNarrationStep(state, { type: 'travel', action: 'event_accept', terrain: 'forest', eventType: 'npc', eventTitle: 'Travelling Merchant' });
-        expect(step.events).toEqual([{ type: 'event', phase: 'accepted', eventType: 'npc', eventTitle: 'Travelling Merchant', terrain: 'forest' }]);
+    // The always-speak seams that leave the density bag ALONE (the march
+    // continues — only the interrupt changed): one table, one contract.
+    it.each([
+        ['event_accept',
+            { type: 'travel', action: 'event_accept', terrain: 'forest', eventType: 'npc', eventTitle: 'Travelling Merchant' },
+            [{ type: 'event', phase: 'accepted', eventType: 'npc', eventTitle: 'Travelling Merchant', terrain: 'forest' }]],
+        ['extreme_weather',
+            { type: 'travel', action: 'extreme_weather', terrain: 'plains', weather: 'Extreme' },
+            [{ type: 'weather', weather: 'Extreme' }]],
+        ['route_committed',
+            { type: 'travel', action: 'route_committed', terrain: 'plains', routeName: 'Bleak Expanse' },
+            [{ type: 'route', routeName: 'Bleak Expanse' }]],
+        // The route descriptor needs its NAME leg — without it, silence.
+        ['route_committed without a name',
+            { type: 'travel', action: 'route_committed', terrain: 'plains' },
+            []],
+        ['challenge_opened',
+            { type: 'travel', action: 'challenge_opened', terrain: 'plains', title: 'The Broken Wagon' },
+            [{ type: 'challenge', phase: 'opened', title: 'The Broken Wagon' }]],
+        ['challenge_resolved',
+            { type: 'travel', action: 'challenge_resolved', terrain: 'plains', title: 'The Broken Wagon', outcome: 'success' },
+            [{ type: 'challenge', phase: 'resolved', title: 'The Broken Wagon' }]],
+    ])('%s yields its descriptor and leaves the density bag untouched', (_label, entry, expectedEvents) => {
+        const state = { lastTerrain: 'plains', sinceSpoken: 1 };
+        const step = travelNarrationStep(state, entry);
+        expect(step.events).toEqual(expectedEvents);
         expect(step.state).toEqual(state);
     });
 
@@ -293,73 +291,18 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
         expect(step.state).toEqual(FRESH_TRAVEL_DENSITY);
     });
 
-    it('extreme_weather speaks the halt with the weather leg', () => {
-        const state = { lastTerrain: 'plains', sinceSpoken: 1 };
-        const step = travelNarrationStep(state, { type: 'travel', action: 'extreme_weather', terrain: 'plains', weather: 'Extreme' });
-        expect(step.events).toEqual([{ type: 'weather', weather: 'Extreme' }]);
-        expect(step.state).toEqual(state);
-    });
-
-    it('route_committed yields the route descriptor carrying the NAME, bag untouched (travel-route-choices plan stub seam)', () => {
-        const state = { lastTerrain: 'plains', sinceSpoken: 2 };
-        const step = travelNarrationStep(state, {
-            type: 'travel', action: 'route_committed', terrain: 'plains', routeName: 'Bleak Expanse',
-            message: 'Route committed — "Bleak Expanse" (Environmental Hazard, danger 4/5).',
-        });
-        // The density bag is untouched: the march continues, only the road
-        // changed name. (The sentence is pinned in the template family below.)
-        expect(step.events).toEqual([{ type: 'route', routeName: 'Bleak Expanse' }]);
-        expect(step.state).toEqual(state);
-    });
-
-    it('a route_committed row without a name is silence (the descriptor needs its leg)', () => {
-        const state = { lastTerrain: 'plains', sinceSpoken: 1 };
-        const step = travelNarrationStep(state, { type: 'travel', action: 'route_committed', terrain: 'plains' });
-        expect(step.events).toEqual([]);
-        expect(step.state).toEqual(state);
-    });
-
-    it('challenge_opened yields the challenge descriptor with the TITLE leg, bag untouched (events-expansion plan stub seam)', () => {
-        const state = { lastTerrain: 'plains', sinceSpoken: 2 };
-        const step = travelNarrationStep(state, {
-            type: 'travel', action: 'challenge_opened', terrain: 'plains',
-            challengeId: 'plains-puzzle-wagon', title: 'The Broken Wagon', source: 'wander',
-            message: 'Challenge opened — "The Broken Wagon".',
-        });
-        // The density bag is untouched: the march continues, only the interrupt changed.
-        expect(step.events).toEqual([{ type: 'challenge', phase: 'opened', title: 'The Broken Wagon' }]);
-        expect(step.state).toEqual(state);
-    });
-
-    it('challenge_resolved yields the phase-resolved descriptor with the TITLE leg (bag untouched)', () => {
-        const state = { lastTerrain: 'plains', sinceSpoken: 1 };
-        const step = travelNarrationStep(state, {
-            type: 'travel', action: 'challenge_resolved', terrain: 'plains',
-            challengeId: 'plains-puzzle-wagon', title: 'The Broken Wagon', outcome: 'success',
-            message: 'Challenge resolved — "The Broken Wagon": success. no cost.',
-        });
-        expect(step.events).toEqual([{ type: 'challenge', phase: 'resolved', title: 'The Broken Wagon' }]);
-        expect(step.state).toEqual(state);
-    });
-
-    it('every non-seam travel row is silence (forced_march/skip/reroll/exhausted/refused/knowledge/refusal/challenge_roll/provoke)', () => {
+    it('every non-seam and malformed travel row is silence with the bag untouched', () => {
         const state = { lastTerrain: 'plains', sinceSpoken: 1 };
         for (const action of ['forced_march', 'event_skip', 'event_reroll', 'day_exhausted', 'enter_refused', 'cancel', 'knowledge_check', 'route_refused', 'challenge_roll', 'event_provoke']) {
             const step = travelNarrationStep(state, { type: 'travel', action, terrain: 'plains' });
             expect(step.events).toEqual([]);
             expect(step.state).toEqual(state);
         }
-    });
-
-    it('a malformed entry is silence with the bag untouched', () => {
-        const state = { lastTerrain: 'plains', sinceSpoken: 1 };
-        expect(travelNarrationStep(state, null).events).toEqual([]);
-        expect(travelNarrationStep(state, 'not-an-object').events).toEqual([]);
-        expect(travelNarrationStep(state, {}).events).toEqual([]);
-    });
-
-    it('the combat descriptor door stays combat-only (travel rows are null there)', () => {
-        expect(narrateEventFromLogEntry({ type: 'travel', action: 'advance', terrain: 'plains' })).toBeNull();
+        for (const junk of [null, 'not-an-object', {}]) {
+            const step = travelNarrationStep(state, junk);
+            expect(step.events).toEqual([]);
+            expect(step.state).toEqual(state);
+        }
     });
 });
 
@@ -451,24 +394,23 @@ describe('buildTemplateSentence — Log-view phrasing parity', () => {
 });
 
 describe('sanitizeAiLine — client half of the two-sided sanitizer law', () => {
-    it('keeps a clean sentence verbatim', () => {
+    it('cleans an AI ramble to one speakable line — markdown, fences, wrapping quotes, narrator preambles, emoji, ragged whitespace', () => {
         expect(sanitizeAiLine('The goblin shrieks as your shield drinks the blow.')).toBe('The goblin shrieks as your shield drinks the blow.');
-    });
-
-    it('strips markdown, fences, wrapping quotes, narrator preambles, emoji, and ragged whitespace', () => {
         expect(sanitizeAiLine('```\n**Narrator:** "The goblin 🐲 falls!"\n```')).toBe('The goblin falls!');
         expect(sanitizeAiLine('  Round   3\n begins. ')).toBe('Round 3 begins.');
+        // Divergence pins — the server twin (promptBuilder.test.js) pins the
+        // SAME contract; these catch the two copies drifting apart.
+        expect(sanitizeAiLine("Narrator's tale begins.")).toBe("Narrator's tale begins."); // preamble needs its colon
+        expect(sanitizeAiLine('The "goblin" fell.')).toBe('The "goblin" fell.'); // only WRAPPING quote runs strip
+        expect(sanitizeAiLine(`Narrator: ${'a'.repeat(215)}`)).toBe('a'.repeat(215)); // cap measured AFTER sanitizing
     });
 
-    it('empty / non-string / fence-only ⇒ null (the template speaks)', () => {
+    it('unusable ⇒ null: empty / non-string / fence-only / past the 220-char cap (fail closed, never a truncated line)', () => {
         expect(sanitizeAiLine('')).toBeNull();
         expect(sanitizeAiLine('   ')).toBeNull();
         expect(sanitizeAiLine('```')).toBeNull();
         expect(sanitizeAiLine(null)).toBeNull();
         expect(sanitizeAiLine(42)).toBeNull();
-    });
-
-    it('a ramble past the 220-char cap fails closed (never a truncated line)', () => {
         expect(sanitizeAiLine('word '.repeat(60))).toBeNull();
         expect(sanitizeAiLine('a'.repeat(220))).toBe('a'.repeat(220));
         expect(sanitizeAiLine('a'.repeat(221))).toBeNull();
@@ -538,33 +480,22 @@ describe('createNarrationQueue — serialized, capped, cancellable', () => {
         expect(spoken).toEqual([]); // nothing spoken — pending dropped, in-flight voided
     });
 
-    it('a throwing resolveLine skips its line (logged) and the queue moves on', async () => {
+    it('a bad line never stalls the queue — a throwing resolveLine OR speakLine is skipped (logged), the next line speaks', async () => {
         const spoken = [];
         const queue = createNarrationQueue({
             resolveLine: async (event) => {
                 if (event.id === 1) throw new Error('boom');
                 return `line-${event.id}`;
             },
-            speakLine: async (text) => { spoken.push(text); },
-        });
-        queue.push({ id: 1 });
-        queue.push({ id: 2 });
-        await vi.waitFor(() => expect(spoken).toEqual(['line-2']));
-        expect(errorSpy).toHaveBeenCalled();
-    });
-
-    it('a throwing speakLine moves on (logged) — one bad line never stalls the queue', async () => {
-        const spoken = [];
-        const queue = createNarrationQueue({
-            resolveLine: async (event) => `line-${event.id}`,
             speakLine: async (text) => {
-                if (text === 'line-1') throw new Error('voice broken');
+                if (text === 'line-2') throw new Error('voice broken');
                 spoken.push(text);
             },
         });
-        queue.push({ id: 1 });
-        queue.push({ id: 2 });
-        await vi.waitFor(() => expect(spoken).toEqual(['line-2']));
-        expect(errorSpy).toHaveBeenCalled();
+        queue.push({ id: 1 }); // resolution throws
+        queue.push({ id: 2 }); // resolution ok, speech throws
+        queue.push({ id: 3 }); // clean
+        await vi.waitFor(() => expect(spoken).toEqual(['line-3']));
+        expect(errorSpy).toHaveBeenCalledTimes(2);
     });
 });

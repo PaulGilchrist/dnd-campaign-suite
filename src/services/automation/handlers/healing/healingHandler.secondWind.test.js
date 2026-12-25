@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 //
 // ── #1812 secondWind lane — healingHandler.js handleSelfHealing ───────────
 // SUBJECT: the generic self_healing branch of handleSelfHealing in
@@ -19,10 +19,10 @@
 //     → full popup shape (ordered mock.calls censuses)
 //   - Fortified Health marked when the heal lands; NOT marked on the
 //     zero-delta race (self-path markFortifiedIfHealed both conditions)
-//   - refusal family with zero-spend censuses (setRuntimeValue.mock.calls
-//     === []): full-HP gate before any roll, 0-HP unconscious RAW refusal,
-//     full-HP runtime bucket outranking a stale damaged snapshot, and the
-//     0-use gate ordering before the HP gates
+//   - refusal family, one parameterized it.each with the full zero-spend
+//     census (setRuntimeValue.mock.calls === []): full-HP gate before any
+//     roll, full-HP runtime bucket outranking a stale damaged snapshot, 0-HP
+//     unconscious RAW refusal, and the 0-use gate ordering before the HP gates
 //   - zero-delta race (gate passes → rolls → actualHeal 0): no use spent,
 //     '. No use spent' tail, row logs unchanged uses
 //   - hit_die_roll branch: healAmount = computeHitDieRecovery total with
@@ -40,6 +40,13 @@
 //   - generic self-path dispatch/gate/uses bookkeeping, hit-dice cost gate,
 //     bloodiedOnly, maximize/reroll branch selection → healingHandler.test.js (#1815)
 //   - handleUsesHealing / handleFlatHeal → healingHandler.targeted.test.js (#1814)
+//
+// Re-sweep 2026-12-24 (#1812): 8 blocks → 7. The standalone
+// bucket-outranks-stale-snapshot refusal folded into the HP-refusal it.each
+// as case 2 (identical skeleton, and it now rides the FULL zero-spend +
+// refusal-row census the standalone lacked). Flat-expression census hardened
+// from expect.anything() to the actual ps. All other blocks kept: each pins
+// a law the sibling suites explicitly delegate here (see lane map above).
 //
 // Deterministic: all seams mocked, no timers, inert fetch from setup.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -242,21 +249,39 @@ describe('CLA-305 Second Wind generic self_healing branch', () => {
     });
   });
 
+  // One parameterized skeleton for the whole HP-precondition refusal family:
+  // popup, zero rolls, zero applies, zero SSE rows, zero writes, and exactly
+  // one campaign-log refusal row (W13=A unlogged-refusal fix 2026-12-15:
+  // selfHealingHpRefusal writes via common/refusalLog.js → addEntry).
+  // The runtime bucket and the dispatch snapshot are separate inputs
+  // (selfHealingHpRefusal reads the bucket first) — case 2 pins the
+  // bucket-outranks-stale-snapshot rule with the full zero-spend census.
+  const FULL_HP_REFUSAL_LOG = {
+    type: 'automation',
+    automationType: 'second_wind_refused',
+    reason: 'at_full_hp',
+    description: 'Second Wind refused: already at full HP. Nothing spent.',
+  };
+
   it.each([
     {
       case: 'full HP',
-      currentHitPoints: 94,
+      bucketHp: 94,
+      snapshotHp: 94,
       description: 'Second Wind: Already at full HP (4 uses remaining). No use spent.',
-      refusalLog: {
-        type: 'automation',
-        automationType: 'second_wind_refused',
-        reason: 'at_full_hp',
-        description: 'Second Wind refused: already at full HP. Nothing spent.',
-      },
+      refusalLog: FULL_HP_REFUSAL_LOG,
+    },
+    {
+      case: 'full-HP runtime bucket outranking a stale damaged snapshot',
+      bucketHp: 94,
+      snapshotHp: 89,
+      description: 'Second Wind: Already at full HP (4 uses remaining). No use spent.',
+      refusalLog: FULL_HP_REFUSAL_LOG,
     },
     {
       case: '0 HP (unconscious RAW refusal)',
-      currentHitPoints: 0,
+      bucketHp: 0,
+      snapshotHp: 0,
       description: "Second Wind can't be used while unconscious at 0 Hit Points.",
       refusalLog: {
         type: 'automation',
@@ -265,12 +290,12 @@ describe('CLA-305 Second Wind generic self_healing branch', () => {
         description: "Second Wind refused: can't be used while unconscious at 0 Hit Points. Nothing spent.",
       },
     },
-  ])('refuses at $case before any roll with zero side effects', async ({ currentHitPoints, description, refusalLog }) => {
-    runtimeMap({ secondWindUses: 4, currentHitPoints });
+  ])('refuses at $case before any roll with zero side effects', async ({ bucketHp, snapshotHp, description, refusalLog }) => {
+    runtimeMap({ secondWindUses: 4, currentHitPoints: bucketHp });
 
     const result = await handle(
       makeSecondWind(),
-      makeFighterStats({ currentHitPoints }),
+      makeFighterStats({ currentHitPoints: snapshotHp }),
       campaignName,
       null,
     );
@@ -288,21 +313,8 @@ describe('CLA-305 Second Wind generic self_healing branch', () => {
     expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
     expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
-    // W13=A (unlogged-refusal fix 2026-12-15): selfHealingHpRefusal now leaves
-    // exactly one campaign-log refusal row (popup unchanged).
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining(refusalLog));
-  });
-
-  it('refuses on the full-HP runtime bucket even when the dispatch snapshot still reads damaged (bucket outranks snapshot)', async () => {
-    runtimeMap({ secondWindUses: 4, currentHitPoints: 94 });
-
-    const result = await handle(makeSecondWind(), makeFighterStats({ currentHitPoints: 89 }), campaignName, null);
-
-    expect(result.payload.description).toBe('Second Wind: Already at full HP (4 uses remaining). No use spent.');
-    expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-    expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
-    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
   });
 
   it('blocks first on the 0-use gate before the HP gates', async () => {
@@ -350,10 +362,11 @@ describe('CLA-305 Second Wind generic self_healing branch', () => {
     };
     runtimeMap({ wholenessOfBodyUses: 1, currentHitPoints: 89 });
 
-    await handle(action, makeFighterStats(), campaignName, null);
+    const ps = makeFighterStats();
+    await handle(action, ps, campaignName, null);
 
     expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-      [expect.anything(), 'EvasiveFighter', 54, campaignName],
+      [ps, 'EvasiveFighter', 54, campaignName],
     ]);
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       ['EvasiveFighter', 'wholenessOfBodyUses', 0, campaignName, true],

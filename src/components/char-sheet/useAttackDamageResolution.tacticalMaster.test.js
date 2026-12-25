@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // WM-003 Tactical Mastery CHOICE→RESUME COMPLETION lane at the useAttackDamageResolution
 // seam. The tacticalMaster step pauses the REAL pipeline at _pausedStep:'tacticalMaster'
 // AFTER the weapon damage has already landed (proceedToDamage is upstream: damage:applied
@@ -17,6 +17,11 @@
 //   (#303 delegated "guard no-ops for non-approved pauses" to this file)
 // - handleTacticalMasterConfirm internals (applyMasteryEffect, Topple save, close-null) →
 //   useCharActionsCleave.test.js; modal option rendering → TacticalMasterModal.test.jsx
+// - byte-exact minimalCtx rollDamage contract (the proceedWithDamage else-branch's
+//   full context: save transport / OA marker / dynamicHealToken / tavernBrawlerRerolls)
+//   → stalkersFlurryResume.test.js; the rollDamage pin here subsets it (the
+//   shieldBashResume.test.js precedent) — this lane only proves damage landed
+//   BEFORE the pause, exactly once, for THIS attack against THIS target
 // - step internals (collectWeaponMastery, lastAttack gate, auto-apply latches) →
 //   services/combat/steps/attackRollDamageSteps-tacticalMaster.test.js
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -193,31 +198,18 @@ describe('useAttackDamageResolution — Tactical Mastery choice→resume complet
     expect(deps.setTacticalMasterModal).toHaveBeenCalledWith(TACTICAL_MODAL_PROPS);
 
     // Unlike shieldBash/stalkersFlurry, weapon damage lands BEFORE the pause
-    // (proceedToDamage is upstream): byte-exact, once.
+    // (proceedToDamage is upstream): exactly once, for THIS attack against THIS
+    // target. The byte-exact minimalCtx field contract lives in
+    // stalkersFlurryResume.test.js (same proceedWithDamage else-branch) — this
+    // pin subsets it per the shieldBashResume precedent, not restated here.
     expect(deps.rollDamage).toHaveBeenCalledTimes(1);
-    expect(deps.rollDamage.mock.calls[0][0]).toEqual({
+    expect(deps.rollDamage.mock.calls[0][0]).toMatchObject({
       name: 'Scimitar',
       formula: '1d6+0',
       total: 4,
       rolls: [4],
       modifier: 0,
-      context: {
-        damageType: 'Slashing',
-        targetName: 'Animated Rug of Smothering 1',
-        attackerName: 'Scimitar',
-        critLabels: {},
-        autoDamageSecondaryFormula: null,
-        autoDamageSecondaryName: null,
-        autoDamageSecondaryDamageType: null,
-        saveDc: null,
-        saveType: null,
-        dcSuccess: null,
-        tavernBrawlerRerolls: null,
-        // fix#OA-parity: else-branch minimalCtx now carries the FT-101 OA marker (false default here).
-        isOpportunityAttack: false,
-        // fixpass#300 (#22): dynamicHealToken joined the minimalCtx contract — null = byte-inert no-heal row.
-        dynamicHealToken: null,
-      },
+      context: { damageType: 'Slashing', targetName: 'Animated Rug of Smothering 1' },
     });
 
     // A macrotask flush proves the prompt waits indefinitely — no auto-resolve

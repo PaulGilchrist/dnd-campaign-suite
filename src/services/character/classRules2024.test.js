@@ -1,13 +1,39 @@
-// @maintained-by-ai 2026-11-27 — audit+trim: full-shape pins on proficiencies/Wizard/Warlock, plateau cases cut, getClass major tests merged; header cites re-verified against source bytes
-import { describe, it, expect, vi } from 'vitest';
-import classRules from './classRules2024.js';
-import classes2024 from '../../../public/data/2024/classes.json';
-
+// @maintained-by-ai 2026-12-24
+// 2026-12-24 audit+trim pass (consolidations, no coverage loss):
+//  (1) four per-class disk-proficiency getClass pins → one it.each;
+//  (2) two order-grant tests → one it.each, negative legs upgraded to REAL
+//      wrong-order values (Thaumaturge/Magician, cf. spellCalc2024.js:627/631);
+//  (3) getMartialArtsDie refusal faces (5 + the fractional face) → one 6-face
+//      test with the per-call count + message pin;
+//  (4) ~20 scattered 'missing class_levels/class' default tests → one
+//      defensive-defaults table (getMonkFeatures stays separate: its refusal
+//      logs loudly and needs its own spy);
+//  (5) Sorcerer sorcery_points + metamagic ladders → one FULL-SHAPE it.each
+//      (stronger: every row now pins maxInnateSorcery/creatingSpellSlotCosts);
+//  (6) Moon negative legs (raw subclass shape / other major) merged — same
+//      false branch of the isMoonDruid gate;
+//  (7) major-merge present/null legs merged — both arms of the `if (major)`;
+//  (8) getRogueFeatures expertise pair merged (passthrough + [] default);
+//  (9) REMOVED the disk-wide short-abbreviation scan: it asserted the SHAPE
+//      of classes.json, not module behavior (the converter maps short names
+//      when present and keeps originals when not — both shapes are handled);
+//  (10) FIXED the getRogueSneakAttack positional-index quirk test, which was
+//      NON-discriminating: at level 5 with a level-9 row at index 0, BOTH a
+//      positional and a find-by-level impl return {0,6}. The fixture is now
+//      level 1, which actually separates the two impls.
+//
 // Lane: 2024 classRules (this file) — closes the dual-ruleset pair with
 // classRules.test.js (5e lane). Owns public/data/2024/classes.json
 // (separate disk; dataLoader.getDataPath() routes rules==='2024' here, so
 // no cross-lane pin reuse — 5e names/values from the 5e lane are deliberately
 // NOT copied: Moon formula pins, Archdruid Infinity, Arcane Ward max are 5e-only).
+//
+// Cross-file ownership (checked 2026-12-24 before trimming):
+//  - rules-proficiencies.implementsOfMercy.test.js explicitly names THIS file
+//    as the owner of the lv3 major-feature merge lane.
+//  - attackCalc2024.cla225-martial-arts-gate.test.js owns the CONSUMER-side
+//    die-refusal guard (attackCalc2024 validates before building expressions);
+//    this file owns the service-level getter contract (null + loud log).
 //
 // Pair closure (handoff from the 5e lane):
 //  - 2024 capstone is FINITE: disk Druid L20 wild_shape:4 (no Archdruid
@@ -66,7 +92,13 @@ import classes2024 from '../../../public/data/2024/classes.json';
 // Ladder-trim policy (2026-11-27 audit): it.each levels are kept only where the
 // level is discriminating (a bump boundary, a both-sides pair, a plateau cap
 // that kills an off-by-one, or the level-1 zero leg). Repeated values on the
-// same branch were cut.
+// same branch were cut. 2026-12-24 additions: same-branch redundancy is also
+// cut inside formulas (Moon [20,6] — same floor branch as [17,5]) and the
+// defensive-default faces live in ONE table instead of per-getter blocks.
+
+import { describe, it, expect, vi } from 'vitest';
+import classRules from './classRules2024.js';
+import classes2024 from '../../../public/data/2024/classes.json';
 
 const diskClass = (name) => classes2024.find((c) => c.name === name);
 const diskLevels = (name) => diskClass(name).class_levels;
@@ -91,34 +123,22 @@ describe('classRules2024 (2024)', () => {
       expect(result.class_levels).toHaveLength(20);
     });
 
-    it('disk-wide scan: no short ability abbreviations exist on disk (conversion is character-JSON path only)', () => {
-      const shorts = classes2024.flatMap((c) => c.saving_throw_proficiencies).filter((s) => s.length <= 3);
-      expect(shorts).toEqual([]);
-    });
-
     it('converts short names merged in from playerSummary (synthetic wizard-path input)', () => {
       const result = classRules.getClass(classes2024, { class: { name: 'Wizard', saving_throw_proficiencies: ['INT', 'WIS'] } });
       expect(result.saving_throw_proficiencies).toEqual(['Intelligence', 'Wisdom']);
     });
 
-    it('maps disk Fighter weapon/armor strings verbatim (exact 6 entries)', () => {
-      const result = classRules.getClass(classes2024, { class: { name: 'Fighter' } });
-      expect(result.proficiencies).toEqual(['Simple Weapons', 'Martial Weapons', 'Light Armor', 'Medium Armor', 'Heavy Armor', 'Shields']);
-    });
-
-    it('maps disk Rogue Finesse-or-Light string + Thieves Tools verbatim (exact 5 entries)', () => {
-      const result = classRules.getClass(classes2024, { class: { name: 'Rogue' } });
-      expect(result.proficiencies).toEqual(['Simple Weapons', 'Finesse Martial Weapons', 'Light Martial Weapons', 'Light Armor', "Thieves' Tools"]);
-    });
-
-    it('skips armor_training "None" and Choose-prefixed tools (disk Monk exact list)', () => {
-      const result = classRules.getClass(classes2024, { class: { name: 'Monk' } });
-      expect(result.proficiencies).toEqual(['Simple Weapons', 'Light Martial Weapons']);
-    });
-
-    it('maps disk Druid verbatim: armor string yields Shields, Herbalism Kit tool kept, skill_proficiency_choices ignored (exact 4)', () => {
-      const result = classRules.getClass(classes2024, { class: { name: 'Druid' } });
-      expect(result.proficiencies).toEqual(['Simple Weapons', 'Light Armor', 'Shields', 'Herbalism Kit']);
+    it.each([
+      ['Fighter', ['Simple Weapons', 'Martial Weapons', 'Light Armor', 'Medium Armor', 'Heavy Armor', 'Shields']],
+      ['Rogue', ['Simple Weapons', 'Finesse Martial Weapons', 'Light Martial Weapons', 'Light Armor', "Thieves' Tools"]],
+      // Monk: armor_training 'None' skipped + Choose-prefixed tools skipped
+      ['Monk', ['Simple Weapons', 'Light Martial Weapons']],
+      // Druid: 'Light armor and Shields' yields both; Herbalism Kit kept;
+      // skill_proficiency_choices (field name mismatch, FLAG-A) ignored
+      ['Druid', ['Simple Weapons', 'Light Armor', 'Shields', 'Herbalism Kit']],
+    ])('maps disk %s weapon/armor/tool strings verbatim (exact list)', (name, expected) => {
+      const result = classRules.getClass(classes2024, { class: { name } });
+      expect(result.proficiencies).toEqual(expected);
     });
 
     it('FLAG-A: no disk class ever emits a Skill: proficiency (all strings Choose-prefixed or field-name mismatch)', () => {
@@ -141,22 +161,16 @@ describe('classRules2024 (2024)', () => {
       ]);
     });
 
-    it('adds exactly Martial Weapons + Heavy Armor for Divine Order Protector Cleric; other orders add nothing', () => {
-      const base = classRules.getClass(classes2024, { class: { name: 'Cleric' } });
-      const protector = classRules.getClass(classes2024, { class: { name: 'Cleric', divineOrder: 'Protector' } });
-      expect(protector.proficiencies).toEqual([...base.proficiencies, 'Martial Weapons', 'Heavy Armor']);
-      // negative leg: non-Protector order value grants nothing extra
-      const pacifier = classRules.getClass(classes2024, { class: { name: 'Cleric', divineOrder: 'Pacifier' } });
-      expect(pacifier.proficiencies).toEqual(base.proficiencies);
-    });
-
-    it('adds exactly Martial Weapons + Medium Armor for Primal Order Warden Druid; other orders add nothing', () => {
-      const base = classRules.getClass(classes2024, { class: { name: 'Druid' } });
-      const warden = classRules.getClass(classes2024, { class: { name: 'Druid', primalOrder: 'Warden' } });
-      expect(warden.proficiencies).toEqual([...base.proficiencies, 'Martial Weapons', 'Medium Armor']);
-      // negative leg: wrong order key for the class grants nothing
-      const other = classRules.getClass(classes2024, { class: { name: 'Druid', primalOrder: '_other_' } });
-      expect(other.proficiencies).toEqual(base.proficiencies);
+    it.each([
+      ['Cleric', 'divineOrder', 'Protector', ['Martial Weapons', 'Heavy Armor'], 'Thaumaturge'],
+      ['Druid', 'primalOrder', 'Warden', ['Martial Weapons', 'Medium Armor'], 'Magician'],
+    ])('adds exactly the %s order grants; a REAL wrong-order value adds nothing', (name, orderKey, order, grants, wrongOrder) => {
+      const base = classRules.getClass(classes2024, { class: { name } });
+      const withOrder = classRules.getClass(classes2024, { class: { name, [orderKey]: order } });
+      expect(withOrder.proficiencies).toEqual([...base.proficiencies, ...grants]);
+      // negative leg: a real sibling order value (not the granting one) adds nothing
+      const wrong = classRules.getClass(classes2024, { class: { name, [orderKey]: wrongOrder } });
+      expect(wrong.proficiencies).toEqual(base.proficiencies);
     });
 
     it('resolves persisted subclass.name against disk majors as a disk clone (Cleric short-ish + Druid 2024 long name; runtime customProp never rides the resolved major — quirk)', () => {
@@ -211,13 +225,13 @@ describe('classRules2024 (2024)', () => {
 
     // Moon formula (source: >1 → 1; >5 → floor(level/3)), disk name verbatim.
     // L1 proves the >1 gate stays closed; L2/L6 prove disk is overridden;
-    // L17/L20 cap the floor ladder.
+    // L17 pins the floor ladder (17/3 = 5.67 → 5 — round/ceil would give 6).
+    // (L20 was cut 2026-12-24: same floor branch as L17, adds nothing.)
     it.each([
       [1, 0],   // no override at L1 (disk value 0)
       [2, 1],   // disk 0.25 overridden
       [6, 2],   // disk 1 overridden by floor(6/3)
       [17, 5],
-      [20, 6],
     ])('applies Moon formula over disk at level %i', (level, expected) => {
       const playerStats = {
         class: { name: 'Druid', major: { name: 'Circle of the Moon' }, class_levels: diskLevels('Druid') },
@@ -226,18 +240,14 @@ describe('classRules2024 (2024)', () => {
       expect(classRules.getDruidMaxWildShapeChallengeRating(playerStats)).toBe(expected);
     });
 
-    it('ignores the raw persisted subclass shape for the Moon boost — resolved class.major is the only channel (level 8 falls back to disk CR)', () => {
-      const playerStats = { class: { name: 'Druid', subclass: { name: 'Circle of the Moon' }, class_levels: diskLevels('Druid') }, level: 8 };
-      expect(classRules.getDruidMaxWildShapeChallengeRating(playerStats)).toBe(1);
-    });
-
-    it('does not override for other disk majors (Circle of the Stars at level 8 → disk 1)', () => {
-      const playerStats = { class: { name: 'Druid', major: { name: 'Circle of the Stars' }, class_levels: diskLevels('Druid') }, level: 8 };
-      expect(classRules.getDruidMaxWildShapeChallengeRating(playerStats)).toBe(1);
-    });
-
-    it('returns 0 when class_levels is missing', () => {
-      expect(classRules.getDruidMaxWildShapeChallengeRating({ class: { name: 'Druid' }, level: 3 })).toBe(0);
+    it('Moon boost requires the RESOLVED major named Circle of the Moon — raw subclass shape or a different major fall back to disk CR', () => {
+      // raw persisted subclass never rides the boost channel (resolved
+      // class.major is the only channel) — L8 disk CR is 1
+      const rawSubclass = { class: { name: 'Druid', subclass: { name: 'Circle of the Moon' }, class_levels: diskLevels('Druid') }, level: 8 };
+      expect(classRules.getDruidMaxWildShapeChallengeRating(rawSubclass)).toBe(1);
+      // a different resolved major grants nothing
+      const stars = { class: { name: 'Druid', major: { name: 'Circle of the Stars' }, class_levels: diskLevels('Druid') }, level: 8 };
+      expect(classRules.getDruidMaxWildShapeChallengeRating(stars)).toBe(1);
     });
   });
 
@@ -253,11 +263,6 @@ describe('classRules2024 (2024)', () => {
       const playerStats = { class: { name: 'Druid', class_levels: diskLevels('Druid') }, level };
       expect(classRules.getDruidWildShapeUses(playerStats)).toBe(expected);
     });
-
-    it('returns 0 when class_levels is missing', () => {
-      expect(classRules.getDruidWildShapeUses({ class: { name: 'Druid' }, level: 3 })).toBe(0);
-      expect(classRules.getDruidWildShapeUses({})).toBe(0);
-    });
   });
 
   describe('getDruidBeastKnownForms', () => {
@@ -270,25 +275,16 @@ describe('classRules2024 (2024)', () => {
       const playerStats = { class: { name: 'Druid', class_levels: diskLevels('Druid') }, level };
       expect(classRules.getDruidBeastKnownForms(playerStats)).toBe(expected);
     });
-
-    it('returns 0 when class_levels is missing', () => {
-      expect(classRules.getDruidBeastKnownForms({ class: { name: 'Druid' }, level: 3 })).toBe(0);
-    });
   });
 
   describe('getDruidBeastFlySpeed', () => {
     // disk beast_fly_speed Yes/No verbatim; L7/L8 is the boundary.
     it.each([
-      [1, false],
       [7, false],
       [8, true],
     ])('reads disk beast_fly_speed verbatim at level %i', (level, expected) => {
       const playerStats = { class: { name: 'Druid', class_levels: diskLevels('Druid') }, level };
       expect(classRules.getDruidBeastFlySpeed(playerStats)).toBe(expected);
-    });
-
-    it('returns false when class_levels is missing', () => {
-      expect(classRules.getDruidBeastFlySpeed({ class: { name: 'Druid' }, level: 8 })).toBe(false);
     });
   });
 
@@ -339,24 +335,21 @@ describe('classRules2024 (2024)', () => {
       expect(l12.reactions.map((f) => f.name)).toEqual(['Slow Fall', 'Deflect Attacks']);
     });
 
-    it('merges disk Circle of the Moon major features filtered by feature.level (level 3)', () => {
-      const playerStats = {
+    it('merges disk Circle of the Moon major features filtered by feature.level (level 3); skips them entirely when major is null', () => {
+      const withMajor = classRules.getFeatures({
         class: { name: 'Druid', class_levels: diskLevels('Druid'), major: diskClass('Druid').majors.find((m) => m.name === 'Circle of the Moon') },
         level: 3,
-      };
-      const result = classRules.getFeatures(playerStats);
-      expect(result.bonusActions.map((f) => f.name)).toContain('Wild Shape'); // disk Druid L2
-      expect(result.specialActions.map((f) => f.name)).toContain('Circle Forms'); // major @3
-      expect(result.specialActions.map((f) => f.name)).toContain('Circle of the Moon Spells'); // major @3
-      expect(namesIn(result)).not.toContain('Improved Circle Forms'); // major @6
-      expect(namesIn(result)).not.toContain('Lunar Form'); // major @14
-    });
+      });
+      expect(withMajor.bonusActions.map((f) => f.name)).toContain('Wild Shape'); // disk Druid L2
+      expect(withMajor.specialActions.map((f) => f.name)).toContain('Circle Forms'); // major @3
+      expect(withMajor.specialActions.map((f) => f.name)).toContain('Circle of the Moon Spells'); // major @3
+      expect(namesIn(withMajor)).not.toContain('Improved Circle Forms'); // major @6
+      expect(namesIn(withMajor)).not.toContain('Lunar Form'); // major @14
 
-    it('excludes major features when major is null', () => {
-      const playerStats = { class: { name: 'Druid', class_levels: diskLevels('Druid'), major: null }, level: 3 };
-      const names = namesIn(classRules.getFeatures(playerStats));
-      expect(names).toContain('Wild Shape');
-      expect(names).not.toContain('Circle Forms');
+      // null-major arm: base features still land, no major features
+      const nullMajor = classRules.getFeatures({ class: { name: 'Druid', class_levels: diskLevels('Druid'), major: null }, level: 3 });
+      expect(namesIn(nullMajor)).toContain('Wild Shape');
+      expect(namesIn(nullMajor)).not.toContain('Circle Forms');
     });
 
     it('returns empty categories when class_levels is empty', () => {
@@ -380,10 +373,6 @@ describe('classRules2024 (2024)', () => {
         const playerStats = { class: { name: 'Fighter', class_levels: diskLevels('Fighter') }, level };
         expect(classRules.getSecondWind(playerStats)).toBe(expected);
       });
-
-      it('returns 0 when class_levels is missing', () => {
-        expect(classRules.getSecondWind({ class: { name: 'Fighter' }, level: 5 })).toBe(0);
-      });
     });
 
     describe('getWeaponMastery', () => {
@@ -396,10 +385,6 @@ describe('classRules2024 (2024)', () => {
       ])('reads disk weapon_mastery verbatim at level %i', (level, expected) => {
         const playerStats = { class: { name: 'Fighter', class_levels: diskLevels('Fighter') }, level };
         expect(classRules.getWeaponMastery(playerStats)).toBe(expected);
-      });
-
-      it('returns 0 when class_levels is missing', () => {
-        expect(classRules.getWeaponMastery({ class: { name: 'Fighter' }, level: 5 })).toBe(0);
       });
     });
 
@@ -417,35 +402,25 @@ describe('classRules2024 (2024)', () => {
         expect(classRules.getMartialArtsDie(playerStats)).toBe(expected);
       });
 
-      // fixpass#935 (owner ruling 2026-12-21 THEME 1.3 — FLIPPED): the d4 default
-      // is DELETED — an absent level row or an absent/corrupt martial_arts_die is
-      // a data defect: validate-first refusal (null + one loud console.error per
-      // call). The 2024 disk authors the die on every Monk row (FLAG-C), so no
-      // disk arm ever reaches this face.
-      it('validate-first refusal: an absent level row or an absent/corrupt die returns null + a loud console.error (the d4 default is DELETED)', () => {
+      // fixpass#935 (owner ruling 2026-12-21 THEME 1.3 — FLIPPED) + fixpass#1006
+      // (ledger #10, Theme-1 die family): the d4 default is DELETED — an absent
+      // level row, an absent/corrupt/fractional die is a data defect: validate-first
+      // refusal (null + exactly one loud console.error per call). The 2024 disk
+      // authors the die on every Monk row (FLAG-C), so no disk arm reaches this face.
+      it('validate-first refusal: absent/corrupt/fractional die → null + one loud console.error per call (the d4 default is DELETED)', () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        // no field on the level-matching row
-        expect(classRules.getMartialArtsDie({ class: { class_levels: [{ level: 5 }] }, level: 5 })).toBeNull();
-        // no class at all (find over `|| []` misses)
-        expect(classRules.getMartialArtsDie({ class: {}, level: 5 })).toBeNull();
-        // no level match (L10 row vs a level-5 character)
-        expect(classRules.getMartialArtsDie({ class: { class_levels: [{ level: 10, martial_arts_die: 8 }] }, level: 5 })).toBeNull();
-        // corrupt 0-byte die (no d0 exists in RAW)
-        expect(classRules.getMartialArtsDie({ class: { class_levels: [{ level: 5, martial_arts_die: 0 }] }, level: 5 })).toBeNull();
-        // corrupt non-numeric die
-        expect(classRules.getMartialArtsDie({ class: { class_levels: [{ level: 5, martial_arts_die: 'abc' }] }, level: 5 })).toBeNull();
-        expect(errSpy).toHaveBeenCalledTimes(5);
-        errSpy.mockRestore();
-      });
-
-      // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): the
-      // finite-and-positive contract ADMITTED FRACTIONAL dice (1.5 → '1d1.5'
-      // junk vocabulary). isInteger subsumes isFinite — a fractional face is
-      // refused here too. The integer path is byte-identical (the it.each above).
-      it('fixpass#1006: a FRACTIONAL martial_arts_die (1.5) is refused — null + loud console.error', () => {
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(classRules.getMartialArtsDie({ class: { class_levels: [{ level: 5, martial_arts_die: 1.5 }] }, level: 5 })).toBeNull();
-        expect(errSpy).toHaveBeenCalledTimes(1);
+        const faces = [
+          { class: { class_levels: [{ level: 5 }] }, level: 5 },                        // field absent on the level row
+          { class: {}, level: 5 },                                                        // no class_levels at all
+          { class: { class_levels: [{ level: 10, martial_arts_die: 8 }] }, level: 5 },    // no level match
+          { class: { class_levels: [{ level: 5, martial_arts_die: 0 }] }, level: 5 },     // corrupt 0-byte die (no d0 exists in RAW)
+          { class: { class_levels: [{ level: 5, martial_arts_die: 'abc' }] }, level: 5 }, // corrupt non-numeric die
+          { class: { class_levels: [{ level: 5, martial_arts_die: 1.5 }] }, level: 5 },   // fractional die (#1006: isInteger subsumes isFinite — '1d1.5' junk refused)
+        ];
+        for (const playerStats of faces) {
+          expect(classRules.getMartialArtsDie(playerStats)).toBeNull();
+        }
+        expect(errSpy).toHaveBeenCalledTimes(faces.length);
         expect(String(errSpy.mock.calls[0][0])).toContain('refusing to fabricate a Martial Arts die');
         errSpy.mockRestore();
       });
@@ -460,10 +435,6 @@ describe('classRules2024 (2024)', () => {
         const playerStats = { class: { name: 'Monk', class_levels: diskLevels('Monk') }, level };
         expect(classRules.getFocusPoints(playerStats)).toBe(expected);
       });
-
-      it('returns 0 when class_levels is missing', () => {
-        expect(classRules.getFocusPoints({ class: { name: 'Monk' }, level: 5 })).toBe(0);
-      });
     });
 
     describe('getUnarmoredMovementIncrease', () => {
@@ -476,10 +447,6 @@ describe('classRules2024 (2024)', () => {
       ])('reads disk unarmored_movement_increase verbatim at level %i', (level, expected) => {
         const playerStats = { class: { name: 'Monk', class_levels: diskLevels('Monk') }, level };
         expect(classRules.getUnarmoredMovementIncrease(playerStats)).toBe(expected);
-      });
-
-      it('returns 0 when class_levels is missing', () => {
-        expect(classRules.getUnarmoredMovementIncrease({ class: { name: 'Monk' }, level: 5 })).toBe(0);
       });
     });
 
@@ -494,10 +461,6 @@ describe('classRules2024 (2024)', () => {
       ])('reads disk favored_enemy verbatim at level %i', (level, expected) => {
         const playerStats = { class: { name: 'Ranger', class_levels: diskLevels('Ranger') }, level };
         expect(classRules.getFavoredEnemy(playerStats)).toBe(expected);
-      });
-
-      it('returns 0 when class_levels is missing', () => {
-        expect(classRules.getFavoredEnemy({ class: { name: 'Ranger' }, level: 5 })).toBe(0);
       });
     });
 
@@ -515,15 +478,12 @@ describe('classRules2024 (2024)', () => {
         expect(classRules.getRogueSneakAttack(playerStats)).toEqual(expected);
       });
 
-      it('indexes class_levels positionally at level-1 (quirk: does not find-by-level)', () => {
-        // Row says level 9 (5d6) but sits at index 0; a find-by-level impl
-        // would return {1,6} from… nowhere — positional read finds nothing.
-        const playerStats = { class: { class_levels: [{ level: 9, sneak_attack_num_d6: 5 }] }, level: 5 };
-        expect(classRules.getRogueSneakAttack(playerStats)).toEqual({ dice_count: 0, dice_value: 6 });
-      });
-
-      it('returns default {0,6} when class is missing', () => {
-        expect(classRules.getRogueSneakAttack({})).toEqual({ dice_count: 0, dice_value: 6 });
+      it('indexes class_levels positionally at level-1 — NOT find-by-level (quirk: a level-1 character reads index 0 even when that row is labeled level 9)', () => {
+        // Discriminating fixture (fixed 2026-12-24): positional read takes
+        // index 0 → 5d6; a find-by-level impl (level === 1) would find nothing
+        // → {0,6}. The old level-5 fixture returned {0,6} under BOTH impls.
+        const playerStats = { class: { class_levels: [{ level: 9, sneak_attack_num_d6: 5 }] }, level: 1 };
+        expect(classRules.getRogueSneakAttack(playerStats)).toEqual({ dice_count: 5, dice_value: 6 });
       });
     });
 
@@ -541,10 +501,6 @@ describe('classRules2024 (2024)', () => {
         const playerStats = { class: { name: 'Warlock', class_levels: diskLevels('Warlock') }, level };
         expect(classRules.getEldritchInvocations(playerStats)).toBe(expected);
       });
-
-      it('returns 0 when class_levels is missing', () => {
-        expect(classRules.getEldritchInvocations({ class: { name: 'Warlock' }, level: 5 })).toBe(0);
-      });
     });
 
     describe('getClericFeatures', () => {
@@ -559,10 +515,6 @@ describe('classRules2024 (2024)', () => {
       ])('reads disk channel_divinity verbatim at level %i', (level, expected) => {
         const playerStats = { class: { name: 'Cleric', class_levels: diskLevels('Cleric') }, level };
         expect(classRules.getClericFeatures(playerStats)).toEqual(expected);
-      });
-
-      it('returns defaults when class is missing', () => {
-        expect(classRules.getClericFeatures({})).toEqual({ maxChannelDivinity: 0, destroyUndeadCR: null });
       });
     });
 
@@ -599,16 +551,6 @@ describe('classRules2024 (2024)', () => {
           wildShapeLimitations: 'walk, swim, or fly',
         });
       });
-
-      it('returns defaults when class_levels is missing', () => {
-        const result = classRules.getDruidFeatures({ class: { name: 'Druid' }, level: 3 });
-        expect(result).toEqual({
-          maxWildShapeUses: 0,
-          maxWildShapeChallengeRating: 0,
-          beastKnownForms: 0,
-          wildShapeLimitations: 'walk or swim only (no fly)',
-        });
-      });
     });
 
     describe('getPaladinFeatures', () => {
@@ -634,43 +576,29 @@ describe('classRules2024 (2024)', () => {
         expect(classRules.getPaladinFeatures(statsAt(5)).extraAttacks).toBe(1);
         expect(namesIn(classRules.getFeatures(statsAt(5)))).toContain('Extra Attack');
       });
-
-      it('returns defaults when class_levels is missing', () => {
-        expect(classRules.getPaladinFeatures({ class: {}, level: 5 })).toEqual({ maxChannelDivinity: 0, auraRange: null, extraAttacks: 1 });
-      });
     });
 
     describe('getSorcererFeatures', () => {
-      // disk Sorcerer sorcery_points verbatim (0 at L1, == level after)
+      // disk Sorcerer sorcery_points (0 at L1, == level after) AND the hardcoded
+      // metamagicKnown ladder (FLAG-D: disk has no metamagic column) pinned in
+      // ONE full-shape table — every threshold boundary from both sides
+      // (2/3, 9/10, 16/17), plus the hardcoded constants on every row.
       it.each([
-        [1, 0],
-        [5, 5],
-        [20, 20],
-      ])('reads disk sorcery_points verbatim at level %i', (level, expected) => {
+        [1, 0, 0],
+        [2, 2, 0],
+        [3, 3, 2],
+        [5, 5, 2],
+        [9, 9, 2],
+        [10, 10, 4],
+        [16, 16, 4],
+        [17, 17, 6],
+        [20, 20, 6],
+      ])('level %i: full shape (sorcery_points %i, metamagicKnown %i)', (level, points, metamagic) => {
         const playerStats = { class: { name: 'Sorcerer', class_levels: diskLevels('Sorcerer') }, level };
-        expect(classRules.getSorcererFeatures(playerStats).maxSorceryPoints).toBe(expected);
-      });
-
-      // FLAG-D: metamagicKnown is a hardcoded source formula — disk has no
-      // metamagic column. Every threshold boundary pinned from both sides
-      // (2/3, 9/10, 16/17); L1 shares the L2 branch, L20 the L17 branch.
-      it.each([
-        [2, 0],
-        [3, 2],
-        [9, 2],
-        [10, 4],
-        [16, 4],
-        [17, 6],
-      ])('applies hardcoded metamagicKnown formula at level %i', (level, expected) => {
-        const playerStats = { class: { name: 'Sorcerer', class_levels: diskLevels('Sorcerer') }, level };
-        expect(classRules.getSorcererFeatures(playerStats).metamagicKnown).toBe(expected);
-      });
-
-      it('returns defaults when class_levels is missing (maxInnateSorcery: 2 is hardcoded — FLAG-D)', () => {
-        expect(classRules.getSorcererFeatures({ class: {}, level: 5 })).toEqual({
-          maxSorceryPoints: 0,
-          metamagicKnown: 2,
-          maxInnateSorcery: 2,
+        expect(classRules.getSorcererFeatures(playerStats)).toEqual({
+          maxSorceryPoints: points,
+          metamagicKnown: metamagic,
+          maxInnateSorcery: 2, // FLAG-D: hardcoded, no disk column
           creatingSpellSlotCosts: [],
         });
       });
@@ -724,16 +652,6 @@ describe('classRules2024 (2024)', () => {
           arcanumLevels: { level6: 1, level7: 1, level8: 0, level9: 0 },
           arcanums: [{ name: 'Foresight', level: 9 }],
           invocations: [{ name: 'Eldritch Sight' }],
-        });
-      });
-
-      it('returns defaults when class is missing', () => {
-        expect(classRules.getWarlockFeatures({})).toEqual({
-          invocationsKnown: 0,
-          hasArcanum: false,
-          arcanumLevels: null,
-          arcanums: [],
-          invocations: [],
         });
       });
     });
@@ -799,25 +717,17 @@ describe('classRules2024 (2024)', () => {
         const playerStats = { class: { name: 'Ranger', class_levels: diskLevels('Ranger') }, level };
         expect(classRules.getRangerFeatures(playerStats)).toEqual(expected);
       });
-
-      it('returns defaults when class_levels is missing', () => {
-        expect(classRules.getRangerFeatures({ class: {}, level: 5 })).toEqual({ favoredEnemies: 0, extraAttacks: 1 });
-      });
     });
 
     describe('getRogueFeatures', () => {
-      it('delegates sneak attack to disk L7 row and passes through runtime expertise (full shape)', () => {
-        const playerStats = { class: { name: 'Rogue', class_levels: diskLevels('Rogue') }, level: 7, expertise: ['Stealth', 'Persuasion'] };
-        expect(classRules.getRogueFeatures(playerStats)).toEqual({
+      it('delegates sneak attack to disk rows, passes through runtime expertise, and defaults expertise to []', () => {
+        const statsAt = (level) => ({ class: { name: 'Rogue', class_levels: diskLevels('Rogue') }, level });
+        expect(classRules.getRogueFeatures({ ...statsAt(7), expertise: ['Stealth', 'Persuasion'] })).toEqual({
           sneakAttack: { dice_count: 4, dice_value: 6 }, // disk L7
           expertise: ['Stealth', 'Persuasion'],
         });
-      });
-
-      it('returns empty expertise by default and defaults when class is missing', () => {
-        const playerStats = { class: { name: 'Rogue', class_levels: diskLevels('Rogue') }, level: 5 };
-        expect(classRules.getRogueFeatures(playerStats)).toEqual({ sneakAttack: { dice_count: 3, dice_value: 6 }, expertise: [] });
-        expect(classRules.getRogueFeatures({})).toEqual({ sneakAttack: { dice_count: 0, dice_value: 6 }, expertise: [] });
+        // expertise not persisted → [] (never undefined)
+        expect(classRules.getRogueFeatures(statsAt(5))).toEqual({ sneakAttack: { dice_count: 3, dice_value: 6 }, expertise: [] });
       });
     });
 
@@ -844,15 +754,47 @@ describe('classRules2024 (2024)', () => {
         });
         expect(classRules.getBardFeatures(statsAt(9)).magicalSecrets).toBeNull();
       });
+    });
+  });
 
-      it('returns defaults when class_levels is missing', () => {
-        expect(classRules.getBardFeatures({ class: {}, level: 10 })).toEqual({
-          bardicDie: 0,
-          songOfRestDie: null,
-          magicalSecrets: null,
-          subclassMagicalSecrets: 0,
-        });
-      });
+  // Consolidated 2026-12-24: every getter's defensive face when class_levels or
+  // class is missing — 0/false for scalars, documented default shapes for
+  // aggregates. Replaces ~20 one-line per-getter tests. getMonkFeatures is NOT
+  // here: its refusal logs loudly (pinned with its own spy in its describe).
+  describe('defensive defaults', () => {
+    it.each([
+      ['getDruidMaxWildShapeChallengeRating', { class: { name: 'Druid' }, level: 3 }, 0],
+      ['getDruidWildShapeUses', { class: { name: 'Druid' }, level: 3 }, 0],
+      ['getDruidWildShapeUses', {}, 0],
+      ['getDruidBeastKnownForms', { class: { name: 'Druid' }, level: 3 }, 0],
+      ['getDruidBeastFlySpeed', { class: { name: 'Druid' }, level: 8 }, false],
+      ['getSecondWind', { class: { name: 'Fighter' }, level: 5 }, 0],
+      ['getWeaponMastery', { class: { name: 'Fighter' }, level: 5 }, 0],
+      ['getFocusPoints', { class: { name: 'Monk' }, level: 5 }, 0],
+      ['getUnarmoredMovementIncrease', { class: { name: 'Monk' }, level: 5 }, 0],
+      ['getFavoredEnemy', { class: { name: 'Ranger' }, level: 5 }, 0],
+      ['getRogueSneakAttack', {}, { dice_count: 0, dice_value: 6 }],
+      ['getEldritchInvocations', { class: { name: 'Warlock' }, level: 5 }, 0],
+      ['getClericFeatures', {}, { maxChannelDivinity: 0, destroyUndeadCR: null }],
+      ['getDruidFeatures', { class: { name: 'Druid' }, level: 3 }, {
+        maxWildShapeUses: 0,
+        maxWildShapeChallengeRating: 0,
+        beastKnownForms: 0,
+        wildShapeLimitations: 'walk or swim only (no fly)',
+      }],
+      ['getPaladinFeatures', { class: {}, level: 5 }, { maxChannelDivinity: 0, auraRange: null, extraAttacks: 1 }],
+      ['getSorcererFeatures', { class: {}, level: 5 }, {
+        maxSorceryPoints: 0,
+        metamagicKnown: 2, // level-based formula still fires (>=3) without any disk row
+        maxInnateSorcery: 2,
+        creatingSpellSlotCosts: [],
+      }],
+      ['getWarlockFeatures', {}, { invocationsKnown: 0, hasArcanum: false, arcanumLevels: null, arcanums: [], invocations: [] }],
+      ['getRangerFeatures', { class: {}, level: 5 }, { favoredEnemies: 0, extraAttacks: 1 }],
+      ['getRogueFeatures', {}, { sneakAttack: { dice_count: 0, dice_value: 6 }, expertise: [] }],
+      ['getBardFeatures', { class: {}, level: 10 }, { bardicDie: 0, songOfRestDie: null, magicalSecrets: null, subclassMagicalSecrets: 0 }],
+    ])('%s returns its honest default when class_levels/class is missing', (getter, playerStats, expected) => {
+      expect(classRules[getter](playerStats)).toEqual(expected);
     });
   });
 });

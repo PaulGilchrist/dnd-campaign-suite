@@ -1,11 +1,12 @@
-// @maintained-by-ai 2026-12-10 — deterministic modal-delegation contract pins for buffHandler.
+// @maintained-by-ai 2026-12-25 — deterministic modal-delegation contract pins for buffHandler.
 // One picker-lane table drives the three delegation lanes (Blessing of the
 // Trickster, Corona of Light, Telepathic Speech): modal name + creature-target
-// payload shape, the already-active popup (name-match lanes — including the
-// default feature-name fallback — vs Corona's effect match), and
-// null-combatSummary tolerance. confirmTelepathicSpeech adds: CHA miles
-// (min 1) + level-minutes → rounds/sweep-class expiration, the Awakened-Mind-
-// only awakenedMindTarget key, the toggle-off leg, and the ability_use log.
+// payload shape, the already-active popup (Telepathic Speech matches stored
+// buffs by NAME, Corona matches by EFFECT; Trickster has NO guard — owner
+// ruling #45), and null-combatSummary tolerance. confirmTelepathicSpeech
+// adds: the nameless-action feature-name fallback, CHA miles (min 1) +
+// level-minutes → rounds/sweep-class expiration, the Awakened-Mind-only
+// awakenedMindTarget key, the toggle-off leg, and the ability_use log.
 // All IO mocked; breaks only when a lane's contract intentionally changes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -87,8 +88,9 @@ const PICKER_LANES = [
     // blessing still opens the picker (pinned below).
     hasActiveGuard: false,
     action: { name: 'Blessing of the Trickster', automation: { type: 'buff', effect: 'advantage_on_stealth' } },
-    // NAMELESS action pins the `action.name || 'Blessing of the Trickster'`
-    // default-feature fallback; this lane matches stored buffs by NAME.
+    // This lane reads NEITHER action.name NOR stored buffs (the caster-bucket
+    // guard is RETIRED) — the nameless action below only exercises the
+    // no-guard path in the mutant-killer test further down.
     activeAction: { automation: { type: 'buff', effect: 'advantage_on_stealth' } },
     activeBuff: { name: 'Blessing of the Trickster' },
     popupFeatureName: 'Blessing of the Trickster',

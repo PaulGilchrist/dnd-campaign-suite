@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // FT-045 Heavy Armor Master (2024) consumer-seam lane: applyDamage feature
 // reduction → HP → log. Owns applyFeatureDamageReduction (applyDamage.js):
 // worn-armor truth via inventory.equipped names resolved by the REAL
@@ -289,7 +289,7 @@ describe('FT-045 Heavy Armor Master damage reduction (applyDamage consumer seam)
     expect(hamLogCalls().filter(c => c[1].automationType === 'heavy_armor_master_applied')).toHaveLength(0);
   });
 
-  it('non-holder in Heavy armor takes full damage with zero heavy_armor_master logs', async () => {
+  it('no HAM automation row: a heavy-armored target without the feat takes full damage with zero heavy_armor_master logs', async () => {
     const result = await hit([createHolder({ ham: false })], 6, ['Slashing']);
 
     expect(result.finalDamage).toBe(6);
@@ -313,9 +313,14 @@ describe('#16 GM-declared magical weapons vs the 5e Heavy Armor Master reduction
     vi.clearAllMocks();
   });
 
-  // DEFAULT-OFF law: flag absent ⇒ today's behavior BYTE-IDENTICAL.
-  it('flag absent: the 5e HAM reduces Slashing by 3 exactly as today', async () => {
-    const result = await hit([create5eHolder()], 10, ['Slashing']);
+  // DEFAULT-OFF law: no attacker identity readable ⇒ today's behavior
+  // BYTE-IDENTICAL — both when the flag is simply absent and when the call
+  // carries no attackerName for the gate to consult (never guess).
+  it.each([
+    { label: 'flag absent', opts: {} },
+    { label: 'flag ON but no attackerName on the call', opts: { magicalFlag: true, attackerName: null } },
+  ])('$label: the 5e HAM reduces Slashing by 3 — default behavior', async ({ opts }) => {
+    const result = await hit([create5eHolder()], 10, ['Slashing'], 112, opts);
 
     expect(result.finalDamage).toBe(7);
     expect(result.damageReducedByFeature).toBe(3);
@@ -349,15 +354,6 @@ describe('#16 GM-declared magical weapons vs the 5e Heavy Armor Master reduction
     expect(result.finalDamage).toBe(7);
     expect(result.damageReducedByFeature).toBe(5);
     expect(hamLogCalls().filter(c => c[1].automationType === 'heavy_armor_master_applied')).toHaveLength(1);
-  });
-
-  // HONEST LIMIT (the CLA-023 twin): no attacker identity on this call ⇒ the
-  // gate cannot read a declaration ⇒ default behavior (never guess).
-  it('flag ON but no attackerName on the call: the reduction stands (no attacker identity, no suppression)', async () => {
-    const result = await hit([create5eHolder()], 10, ['Slashing'], 112, { magicalFlag: true, attackerName: null });
-
-    expect(result.finalDamage).toBe(7);
-    expect(result.damageReducedByFeature).toBe(3);
   });
 
   // Reason precedence: the damage-type gate fires FIRST — a Fire hit never

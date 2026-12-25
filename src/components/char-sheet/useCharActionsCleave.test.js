@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // useCharActionsCleave hook seam: the two user-facing handlers plus the dismiss.
 // - handleCleaveAttack: cleave second-target attack/miss resolution, modifier-free
 //   damage, and byte-exact campaign logs.
@@ -525,9 +525,12 @@ describe('useCharActionsCleave', () => {
             });
             expect(deps.setRuntimeValue).not.toHaveBeenCalled();
             // No failure logs on pass/null rows; the already-prone row still logs the
-            // save failure but never re-writes the condition (guard above is the pin).
+            // save failure but never re-writes the condition — the guard skips the
+            // write, not the log (both legs pinned).
             if (!saveResult || saveResult.success) {
                 expect(deps.addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({ rollType: 'save-topple' }));
+            } else {
+                expect(deps.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({ rollType: 'save-topple' }));
             }
         });
 

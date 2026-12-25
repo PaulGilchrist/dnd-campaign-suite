@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Lane: buildAttackRollDamageSteps() idx 16 + 17 ─────────────────────────
@@ -34,6 +34,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // the HP write; the row now claims 0 Poison — resisted, exact bytes +
 // zero-damage-write census; the unconditional condition leg still applies and
 // is still claimed honestly).
+// Fold-cut map (2026-12-24 trim pass, old → new):
+//   fixpass#651 resolved-finalDamage row → folded into the CLA-244 table
+//                                         (per-row resolved engine value; the
+//                                         no-await mutant still stamps
+//                                         undefined → RED, and a hardcoded
+//                                         finalDamage constant → RED)
+//   no-'weapon' type faces x2            → one it.each (both-keys-absent /
+//                                         race-face rows, per-row copy legs)
+//   player finite + numeric-string      → one it.each (same expectations)
+//   refusal table 'explicit null' row   → dropped: the strict store's `?? null`
+//                                         makes it byte-identical to the
+//                                         absent-bucket row (same path).
 
 // ── Strict runtime store (#2205-#2209): only this lane's real traffic ──────
 // Reads: (playerName, poisonedWeaponsActive), (campaign, lastAttack) x2,
@@ -272,23 +284,31 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       }
     });
 
-    it('CLA-244 RAW: rolls max(2,useCount)*spellLevel d12, applies exact table total, logs exact entry', async () => {
+    // fixpass#651 (async-propagation trio site 3 — the log-row face): the engine is
+    // ASYNC (applyDamage.js:1286); the site used to stamp `finalDamage: app?.finalDamage`
+    // on the UN-AWAITED result — the row ALWAYS carried undefined. Each row below seeds
+    // a DISTINCT resolved engine value (mockResolvedValueOnce), so the row pin proves
+    // it reads the engine result, never a constant. Mutant-discriminating both ways:
+    // drop the await → the row stamps undefined (Promise face) → RED; hardcode a
+    // finalDamage constant → rows 2-3 (17/3 ≠ the factory's 42) → RED.
+    // #52 family (Class-C — the #897 Contact Patron template): the step used
+    // to hardcode `characters: null` into the engine's player branch
+    // (findPlayerStatsForTarget, applyDamage.js:1467 → :1360) — the old
+    // `characters: null` contract pin at the apply call below is RETIRED
+    // (it masked the TypeError face). The step now forwards the REAL party
+    // list — this file's canonical runtime-store read — pinned as exact bytes.
+    it('CLA-244 RAW: rolls max(2,useCount)*spellLevel d12, applies exact table total, logs exact entry stamping the RESOLVED engine finalDamage', async () => {
       // Hand-derived once (#815): useCount 2, lvl 1 → 2*1=2; 2, 2 → 4; 3, 3 → 9.
-      // #52 family (Class-C — the #897 Contact Patron template): the step used
-      // to hardcode `characters: null` into the engine's player branch
-      // (findPlayerStatsForTarget, applyDamage.js:1467 → :1360) — the old
-      // `characters: null` contract pin at the apply call below is RETIRED
-      // (it masked the TypeError face). The step now forwards the REAL party
-      // list — this file's canonical runtime-store read — pinned as exact bytes.
       const partyList = [{ name: 'TestChar' }];
       runtimeStore.set('characters|characters', partyList);
       const rows = [
-        { overchannelUseCount: 2, overchannelSpellLevel: 1, formula: '2d12' },
-        { overchannelUseCount: 2, overchannelSpellLevel: 2, formula: '4d12' },
-        { overchannelUseCount: 3, overchannelSpellLevel: 3, formula: '9d12' },
+        { overchannelUseCount: 2, overchannelSpellLevel: 1, formula: '2d12', resolved: 42 },
+        { overchannelUseCount: 2, overchannelSpellLevel: 2, formula: '4d12', resolved: 17 },
+        { overchannelUseCount: 3, overchannelSpellLevel: 3, formula: '9d12', resolved: 3 },
       ];
-      for (const { formula, ...ctxOverrides } of rows) {
+      for (const { formula, resolved, ...ctxOverrides } of rows) {
         vi.clearAllMocks();
+        applyDamageToTarget.mockResolvedValueOnce({ finalDamage: resolved });
         const roll = ROLL_TABLE[formula]; // byte→total lookup, never re-parse (#1032)
         const ctx = makeCtx({ overchannelActive: true, ...ctxOverrides });
 
@@ -296,6 +316,7 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
 
         expect(rollExpression).toHaveBeenCalledTimes(1);
         expect(rollExpression).toHaveBeenCalledWith(formula);
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
         expect(applyDamageToTarget).toHaveBeenCalledWith(
           { summaryId: 'cs-1' },
           'TestChar',
@@ -314,47 +335,11 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
           modifier: 0,
           damageType: 'Necrotic',
           targetName: 'TestChar',
-          finalDamage: 42,
+          finalDamage: resolved,
           note: 'Overchannel self-damage (ignores resistance/immunity)',
         });
         expect(result).toEqual({ data: {} });
       }
-    });
-
-    // fixpass#651 (async-propagation trio site 3 — the log-row face): the engine is
-    // ASYNC (applyDamage.js:1286); the site stamped `finalDamage: app?.finalDamage`
-    // on the UN-AWAITED result — the row ALWAYS carried undefined (the
-    // damage-reduction leg, LogRollEntry.jsx:251, never rendered for overchannel
-    // rows). The await landed (the handler was already async). This regression pins
-    // the RESOLVED face: the row stamps the engine's ACTUAL finalDamage — a value
-    // distinct from the factory mock's 42, so it proves the row reads the engine
-    // result, never a constant. Mutant-discriminating: drop the await → the row
-    // stamps undefined (Promise face) → the pin below goes RED.
-    it('fixpass#651 regression: the log row stamps the RESOLVED engine finalDamage — never undefined from the un-awaited Promise', async () => {
-      // #52 family: the party list the step forwards to the engine (the guard
-      // below the roll requires a real list — see the CLA-244 pin above).
-      runtimeStore.set('characters|characters', [{ name: 'TestChar' }]);
-      applyDamageToTarget.mockImplementationOnce(() => Promise.resolve({ finalDamage: 17 }));
-      const ctx = makeCtx({ overchannelActive: true, overchannelUseCount: 2, overchannelSpellLevel: 1 });
-
-      const result = await steps[16].handler(ctx);
-
-      expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-      expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-        type: 'roll',
-        characterName: 'TestChar',
-        rollType: 'overchannel-damage',
-        name: 'Overchannel',
-        formula: '2d12',
-        rolls: [7, 7],
-        total: 14,
-        modifier: 0,
-        damageType: 'Necrotic',
-        targetName: 'TestChar',
-        finalDamage: 17,
-        note: 'Overchannel self-damage (ignores resistance/immunity)',
-      });
-      expect(result).toEqual({ data: {} });
     });
 
     // #52 family (Class-C — the #897 Contact Patron template, the self-target
@@ -371,8 +356,7 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
     // RED); return { data: {} } or undefined → the abort-token pin RED (only
     // literal null breaks the chain — undefined would throw on result.data).
     it.each([
-      { desc: 'absent bucket (null)', seed: undefined },
-      { desc: 'explicit null', seed: null },
+      { desc: 'absent bucket (reads null)', seed: undefined },
       { desc: 'empty list', seed: [] },
     ])('overchannel self-damage REFUSED on a $desc character list — loud console.error, null abort token, zero writes, no throw (#52 family)', async ({ seed }) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -671,6 +655,7 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
         rawDamage: 11,
         sourceName: null,
       });
+      expect(addEntry).toHaveBeenCalledTimes(1); // prompt row only — save succeeded, no outcome row
       expect(result).toEqual({ data: { _done: true } });
     });
 
@@ -687,13 +672,24 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
     // revert either `|| 'weapon'` → the pinned rows claim 'weapon' (RED);
     // revert the fold to primaryDamageType-only → the race row loses
     // 'slashing' (RED); drop a type-leg gate → 'null' renders (RED).
-    it('poison armed, hit, failed save, damage type ABSENT → NO fabricated \'weapon\' type in the prompt row, outcome row, or popup — type legs gate, numeric claims stay', async () => {
+    it.each([
+      {
+        desc: "damage type ABSENT (both keys)",
+        lastAttack: { hit: true, targetName: 'Goblin', primaryDamage: 11 },
+        promptTypeLeg: '',        // "take damage plus 2d8"
+        outcomeTypeLeg: '',       // "(plus 11 damage)"
+        popupTypeLeg: '',         // "<strong>11</strong>"
+      },
+      {
+        desc: "primaryDamageType ABSENT but damageType 'slashing' present (the un-awaited-handoff race face)",
+        lastAttack: { hit: true, targetName: 'Goblin', damageType: 'slashing', primaryDamage: 11 },
+        promptTypeLeg: 'slashing ',
+        outcomeTypeLeg: ' slashing',
+        popupTypeLeg: ' slashing',
+      },
+    ])('poison armed, hit, failed save, $desc → NO fabricated \'weapon\' type in the prompt row, outcome row, or popup — type legs gate, numeric claims stay', async ({ lastAttack, promptTypeLeg, outcomeTypeLeg, popupTypeLeg }) => {
       runtimeStore.set('TestChar|poisonedWeaponsActive', true);
-      runtimeStore.set('campaign|lastAttack', {
-        hit: true,
-        targetName: 'Goblin',
-        primaryDamage: 11,
-      });
+      runtimeStore.set('campaign|lastAttack', lastAttack);
       createSaveListener.mockImplementation(() => ({
         promptId: 'prompt-1',
         promise: Promise.resolve({ success: false }),
@@ -711,54 +707,20 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
         targetName: 'Goblin',
         saveType: 'CON',
         saveDc: 13,
-        description: 'Poisoned weapon: Goblin must make a DC 13 CON save or take damage plus 2d8 Poison damage and gain the Poisoned condition until the end of your next turn.',
+        description: `Poisoned weapon: Goblin must make a DC 13 CON save or take ${promptTypeLeg}damage plus 2d8 Poison damage and gain the Poisoned condition until the end of your next turn.`,
         success: null,
       });
       expect(addEntry).toHaveBeenNthCalledWith(2, 'test-campaign', {
         type: 'ability_use',
         characterName: 'TestChar',
         abilityName: 'Poisoned Weapons',
-        description: 'Poison dose triggered on Goblin — target failed CON save (DC 13), took 10 Poison damage (plus 11 damage) and gained Poisoned condition.',
+        description: `Poison dose triggered on Goblin — target failed CON save (DC 13), took 10 Poison damage (plus 11${outcomeTypeLeg} damage) and gained Poisoned condition.`,
         targetName: 'Goblin',
       });
       expect(setPopupHtml).toHaveBeenCalledWith({
         type: 'automation_info',
         name: 'Poisoned Weapons',
-        description: '<strong>Goblin</strong> failed the CON save (DC 13).<br/>Took <strong>11</strong> + <strong>10 Poison</strong> = <strong>21 total damage</strong>.<br/><br/><em>Condition lasts until the end of your next turn.</em>',
-      });
-      expect(result).toEqual({ data: { _done: true } });
-    });
-
-    it('poison armed, hit, failed save, primaryDamageType ABSENT but damageType present (the un-awaited-handoff race face) → the outcome claims the recorded damageType, never \'weapon\'', async () => {
-      runtimeStore.set('TestChar|poisonedWeaponsActive', true);
-      runtimeStore.set('campaign|lastAttack', {
-        hit: true,
-        targetName: 'Goblin',
-        damageType: 'slashing',
-        primaryDamage: 11,
-      });
-      createSaveListener.mockImplementation(() => ({
-        promptId: 'prompt-1',
-        promise: Promise.resolve({ success: false }),
-      }));
-      loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin', currentHp: 30 }] });
-      const setPopupHtml = vi.fn();
-      const ctx = makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats, setPopupHtml });
-
-      const result = await steps[17].handler(ctx);
-
-      expect(addEntry).toHaveBeenCalledTimes(2);
-      expect(addEntry).toHaveBeenNthCalledWith(2, 'test-campaign', {
-        type: 'ability_use',
-        characterName: 'TestChar',
-        abilityName: 'Poisoned Weapons',
-        description: 'Poison dose triggered on Goblin — target failed CON save (DC 13), took 10 Poison damage (plus 11 slashing damage) and gained Poisoned condition.',
-        targetName: 'Goblin',
-      });
-      expect(setPopupHtml).toHaveBeenCalledWith({
-        type: 'automation_info',
-        name: 'Poisoned Weapons',
-        description: '<strong>Goblin</strong> failed the CON save (DC 13).<br/>Took <strong>11 slashing</strong> + <strong>10 Poison</strong> = <strong>21 total damage</strong>.<br/><br/><em>Condition lasts until the end of your next turn.</em>',
+        description: `<strong>Goblin</strong> failed the CON save (DC 13).<br/>Took <strong>11${popupTypeLeg}</strong> + <strong>10 Poison</strong> = <strong>21 total damage</strong>.<br/><br/><em>Condition lasts until the end of your next turn.</em>`,
       });
       expect(result).toEqual({ data: { _done: true } });
     });
@@ -924,9 +886,12 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       expect(result).toEqual({ data: { _done: true } });
     });
 
-    it('player leg, finite face untouched: 30 − 10 poison → 20 written, guard silent, absent tempHp never written', async () => {
+    it.each([
+      { desc: 'finite number', seed: 30 },
+      { desc: "numeric-string '30' (guard checks finiteness, not typeof)", seed: '30' },
+    ])('player leg, $desc face untouched: 30 − 10 poison → 20 written, guard silent, absent tempHp never written', async ({ seed }) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      armPoisonOnPlayer({ currentHitPoints: 30 });
+      armPoisonOnPlayer({ currentHitPoints: seed });
 
       await steps[17].handler(playerPoisonCtx());
 
@@ -935,17 +900,6 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       expect(setRuntimeValue).toHaveBeenCalledWith('Thorin', 'currentHitPoints', 20, 'test-campaign');
       expect(runtimeStore.get('Thorin|currentHitPoints')).toBe(20);
       expect(runtimeStore.has('Thorin|tempHp')).toBe(false);
-    });
-
-    it("player leg, numeric-string face untouched: '30' rides the same arithmetic (guard checks finiteness, not typeof)", async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      armPoisonOnPlayer({ currentHitPoints: '30' });
-
-      await steps[17].handler(playerPoisonCtx());
-
-      expect(errSpy).not.toHaveBeenCalled();
-      expect(setRuntimeValue).toHaveBeenCalledWith('Thorin', 'currentHitPoints', 20, 'test-campaign');
-      expect(runtimeStore.get('Thorin|currentHitPoints')).toBe(20);
     });
 
     it('player leg, tempHp absorb face untouched on a finite bucket: 4 temp absorbs, HP 30 → 24, both bucket writes land', async () => {

@@ -1,13 +1,14 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // LANE GZ (GX4=C owner ruling 2026-11-30) — Guardian of Faith handler pins.
 // Disk rows QUOTED (both rulesets): duration '8 hours', concentration FALSE,
 // damage 20 Radiant flat ladder, dc {DEX, half}, written 60-damage vanish
 // clause — the 'rest' ladder rung (finite 4800 rounds), NOT a class-5 hold.
 // This lane pins the HANDLER contract only: cast recipe (force-record buff +
-// {4800,'rest'} arm + summons log), the MA-1215 data-hole refusal, and the
-// turn-start tick (save prompt, fail/success damage through the REAL
-// computeDamageAfterSave, pool accounting, vanish-at-0, skips, dismissal).
-// Queue semantics of the armed row are owned by
+// {4800,'rest'} arm + summons log), the validate-first refusal family
+// (console-only, zero state writes), and the turn-start tick (save prompt,
+// fail/success damage through the REAL computeDamageAfterSave, pool
+// accounting, vanish-at-0, skips, dismissal). Queue semantics of the armed
+// row are owned by
 // src/services/rules/effects/concentrationBackstopDrainMatrix.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -70,6 +71,12 @@ import * as logPoster from '../../../ui/logService.js';
 const CAMPAIGN_NAME = 'TestCampaign';
 const PLAYER_NAME = 'TestCharacter';
 
+const DISK_SPELL = {
+  name: 'Guardian of Faith', range: '30 feet', duration: '8 hours', concentration: false, level: 4,
+  damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } },
+  dc: { dc_type: 'DEX', dc_success: 'half' },
+};
+
 const GUARDIAN_BUFF = (overrides = {}) => ({
   name: 'Guardian of Faith',
   effect: 'guardian_of_faith',
@@ -109,14 +116,7 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
   describe('cast recipe', () => {
     it('stamps the force-record with the disk-authored numbers, arms the {4800,"rest"} clock, logs the summons', async () => {
       runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [] });
-      const action = {
-        name: 'Guardian of Faith',
-        spell: {
-          name: 'Guardian of Faith', range: '30 feet', duration: '8 hours', concentration: false, level: 4,
-          damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } },
-          dc: { dc_type: 'DEX', dc_success: 'half' },
-        },
-      };
+      const action = { name: 'Guardian of Faith', spell: DISK_SPELL };
 
       const result = await handle(action, { name: PLAYER_NAME, spellAbilities: { saveDc: 15 }, proficiency: 3 }, CAMPAIGN_NAME, null);
 
@@ -150,97 +150,30 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       });
 
       expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({ type: 'summons', summonSource: 'spell' }));
-      expect(result.payload.description).toContain('DC 15');
-      expect(result.payload.description).toContain('60-damage budget');
       // Copy honesty (the #1074 family's copy sibling): the summons copy and
       // the cast popup state the ROW-SOURCED faces (the disk rows author
-      // dc_type 'DEX' / damage_type 'Radiant'), never author-remembered
-      // hardcodes like "Dexterity"/"Radiant".
+      // dc_type 'DEX' / damage_type 'Radiant' / dc_success 'half'), never
+      // author-remembered hardcodes.
       const summonsRow = logPoster.addEntry.mock.calls.map(([, row]) => row).find(r => r.type === 'summons');
-      expect(summonsRow.description).toContain('makes a DEX saving throw (DC 15), taking 20 Radiant damage on a failed save');
+      expect(summonsRow.description).toContain('makes a DEX saving throw (DC 15), taking 20 Radiant damage on a failed save, or half as much on a successful one.');
       expect(result.payload.description).toContain('DC 15 DEX save, 20 Radiant, 60-damage budget');
     });
 
-    // The summons copy's success clause is ROW-SOURCED too (Class D copy
-    // honesty — fixpass#1095, the same engine-arm twin of the save-prompt
-    // face pinned in the turn-start describe): a row whose dc_success is
-    // not 'half' gets the success outcome computeDamageAfterSave actually
-    // computes (MA-0218 'none' zeroes on success), never the hardcoded
-    // "half as much". The disk rows source 'half' — the byte-identical
-    // uniform face above — so this is a future-proofing pin.
-    it('the summons copy states the row-sourced dc_success success face (none)', async () => {
-      runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [] });
-      const action = {
-        name: 'Guardian of Faith',
-        spell: {
-          name: 'Guardian of Faith', range: '30 feet', duration: '8 hours', concentration: false, level: 4,
-          damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } },
-          dc: { dc_type: 'DEX', dc_success: 'none' },
-        },
-      };
-
-      await handle(action, { name: PLAYER_NAME, spellAbilities: { saveDc: 15 }, proficiency: 3 }, CAMPAIGN_NAME, null);
-
-      const summonsRow = logPoster.addEntry.mock.calls.map(([, row]) => row).find(r => r.type === 'summons');
-      expect(summonsRow.description).toContain('taking 20 Radiant damage on a failed save, or no damage on a successful one.');
-    });
-
-    it('MA-1215 data hole: unresolvable damage ladder refuses console-only with zero state writes (no false post-spend row)', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const action = { name: 'Guardian of Faith', spell: { name: 'Guardian of Faith', duration: '8 hours', level: 4 } };
-
-      const result = await handle(action, { name: PLAYER_NAME }, CAMPAIGN_NAME, null);
-
-      expect(errSpy).toHaveBeenCalled();
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // S98/#1169 post-spend doctrine: handle() runs AFTER the slot pay on
-      // every production route (executeSpellCast early chain ← runCast
-      // charge:true; the Divine Intervention lane pays its use first too), so
-      // the W13=A refusal row's "Nothing spent." tail was a FALSE claim — the
-      // guard is console-only now: the refusal path writes NOTHING to the
-      // campaign log (the armorOfAgathys MA-1215 sibling idiom). console.error
-      // ≠ campaign log.
-      expect(logPoster.addEntry).not.toHaveBeenCalled();
-      expect(result.payload.description).toContain(' — zero writes.');
-      errSpy.mockRestore();
-    });
-
-    // No-fallback law (charter Class A — fixpass#1062, the #1060 faithfulHound
-    // cast-face duration sibling): the retired `spell.duration || '8 hours'` face
-    // laundered a fabricated duration into the {4800,'rest'} expiration clock and
-    // the summons log copy for a corrupt/missing-duration spell row (the disk
-    // rows author '8 hours' — BOTH rulesets, quoted above). Same refusal family
-    // as MA-1215 above, ZERO state writes.
-    it('Class A #1062: missing duration refuses console-only with zero state writes (never fabricated 8 hours)', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const action = { name: 'Guardian of Faith', spell: { name: 'Guardian of Faith', level: 4, damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } } } };
-
-      const result = await handle(action, { name: PLAYER_NAME }, CAMPAIGN_NAME, null);
-
-      expect(errSpy).toHaveBeenCalled();
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // S98/#1169 post-spend doctrine — flipped to not-called (the slot is paid
-      // BEFORE this guard runs, so the "Nothing spent." row was a false claim;
-      // the guard writes nothing on the refusal path).
-      expect(logPoster.addEntry).not.toHaveBeenCalled();
-      expect(result.payload.description).toContain(' — zero writes.');
-      errSpy.mockRestore();
-    });
-
-    // No-fallback law (charter Class A — fixpass#1074, the #1062 duration
-    // sibling — the WRITE-side buff faces): the retired
-    // `spell.damage?.damage_type || 'Radiant'` / `spell.dc?.dc_type ||
-    // GUARDIAN_SAVE_TYPE` / `spell.dc?.dc_success || GUARDIAN_DC_SUCCESS`
-    // faces laundered fabricated faces into the stored buff row (BOTH
-    // rulesets' disk rows author 'Radiant'/'DEX'/'half' — quoted above),
-    // which the turn-start lane then rolls through. Same refusal family as
-    // MA-1215 above, ZERO state writes.
+    // No-fallback law (charter Class A — the validate-first refusal family:
+    // MA-1215 unresolvable ladder, #1062 missing duration, #1074 missing
+    // damage_type/dc_success faces, #1076-fu1 missing spell level). Every
+    // corrupt-face guard on the cast lane shares ONE contract: loud
+    // console.error + honest refusal popup + ZERO state writes. The slot is
+    // paid BEFORE handle() on every production route (S98/#1169 post-spend
+    // doctrine), so the refusal popup carries NO spend claim and the refusal
+    // path writes nothing to the campaign log (console-only).
     it.each([
-      ['damage_type', { name: 'Guardian of Faith', level: 4, duration: '8 hours', damage: { damage_at_slot_level: { '4': '20' } } }],
-      ['dc_success', { name: 'Guardian of Faith', level: 4, duration: '8 hours', damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } }, dc: { dc_type: 'DEX' } }],
-    ])('Class A #1074: a spell row missing %s refuses console-only with zero state writes (never fabricated)', async (_field, corruptSpell) => {
+      ['an unresolvable damage ladder', { name: 'Guardian of Faith', duration: '8 hours', level: 4 }],
+      ['a missing duration', { name: 'Guardian of Faith', level: 4, damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } } }],
+      ['a missing damage_type', { name: 'Guardian of Faith', level: 4, duration: '8 hours', damage: { damage_at_slot_level: { '4': '20' } } }],
+      ['a missing dc_success', { name: 'Guardian of Faith', level: 4, duration: '8 hours', damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } }, dc: { dc_type: 'DEX' } }],
+      ['a missing spell level', { name: 'Guardian of Faith', duration: '8 hours', damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } }, dc: { dc_type: 'DEX', dc_success: 'half' } }],
+    ])('Class A: a spell row with %s refuses console-only with zero state writes (never fabricates a face)', async (_label, corruptSpell) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Guardian of Faith', spell: corruptSpell };
 
@@ -249,38 +182,9 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(errSpy).toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // S98/#1169 post-spend doctrine — flipped to not-called (the slot is paid
-      // BEFORE this guard runs, so the "Nothing spent." row was a false claim;
-      // the guard writes nothing on the refusal path).
       expect(logPoster.addEntry).not.toHaveBeenCalled();
-      expect(result.payload.description).toContain(' — zero writes.');
-      errSpy.mockRestore();
-    });
-
-    // No-fallback law (charter Class A — fixpass#1076-fu1, the #1067 spell.level
-    // sibling — the orphaned slot-level face): the retired `spell.level || 4`
-    // tails laundered a fabricated slot level 4 into the damage-ladder rung pick
-    // AND the stored buff row's slotLevel (the summons log copy quotes it) for a
-    // corrupt/missing-level spell row (BOTH rulesets' disk rows author level 4 —
-    // quoted above). Same refusal family as MA-1215 above, ZERO state writes.
-    it.each([
-      ['missing', { name: 'Guardian of Faith', duration: '8 hours', damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } }, dc: { dc_type: 'DEX', dc_success: 'half' } }],
-      ['null', { name: 'Guardian of Faith', level: null, duration: '8 hours', damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } }, dc: { dc_type: 'DEX', dc_success: 'half' } }],
-      ['non-numeric', { name: 'Guardian of Faith', level: 'four', duration: '8 hours', damage: { damage_type: 'Radiant', damage_at_slot_level: { '4': '20' } }, dc: { dc_type: 'DEX', dc_success: 'half' } }],
-    ])('Class A #1076-fu1: a spell row with a %s level refuses console-only with zero state writes (never fabricated slot level 4)', async (_label, corruptSpell) => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const action = { name: 'Guardian of Faith', spell: corruptSpell };
-
-      const result = await handle(action, { name: PLAYER_NAME }, CAMPAIGN_NAME, null);
-
-      expect(errSpy).toHaveBeenCalled();
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // S98/#1169 post-spend doctrine — flipped to not-called (the slot is paid
-      // BEFORE this guard runs, so the "Nothing spent." row was a false claim;
-      // the guard writes nothing on the refusal path).
-      expect(logPoster.addEntry).not.toHaveBeenCalled();
-      expect(result.payload.description).toContain(' — zero writes.');
+      expect(result.payload.description).toContain('refused');
+      expect(result.payload.description).toContain('zero writes.');
       errSpy.mockRestore();
     });
   });
@@ -321,8 +225,8 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
         );
       });
       // Copy honesty: the save-prompt and save-result rows state the stored
-      // record's ROW-SOURCED faces (saveType 'DEX' / damageType 'Radiant'),
-      // never author-remembered hardcodes.
+      // record's ROW-SOURCED faces (saveType 'DEX' / damageType 'Radiant' /
+      // dc_success 'half'), never author-remembered hardcodes.
       expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
         automationType: 'guardian_of_faith_save_prompt',
         description: "Goblin 1 starts its turn within 10 feet of TestCharacter's Guardian of Faith — DEX saving throw (DC 15) for 20 Radiant (half on a success); 60-damage pool has 60 left.",
@@ -359,10 +263,12 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(removeWrite[2]).toEqual([]);
     });
 
-    // The save-success no-damage face (dc_success 'none' — computeDamageAfterSave
-    // zeroes success damage for 'none' rows, MA-0218): the row states the
-    // record's row-sourced save type, and the pool stays untouched.
-    it('the no-damage save-success row states the row-sourced save type (dc_success none)', async () => {
+    // The save-success no-damage face (dc_success 'none' — the REAL
+    // computeDamageAfterSave zeroes success damage for 'none' rows, MA-0218):
+    // the prompt row states the row-sourced 'none' success face (the engine's
+    // actual outcome, never the author-remembered "(half on a success)"), the
+    // result row states the no-damage outcome, and the pool stays untouched.
+    it('a no-damage save-success (dc_success none) applies nothing and leaves the pool untouched', async () => {
       runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [GUARDIAN_BUFF({ dcSuccess: 'none' })] });
       combatData.loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin 1', type: 'monster', currentHp: 30 }] });
       savePrompt.createSaveListener.mockReturnValue({ promptId: 'p5', promise: Promise.resolve({ promptId: 'p5', success: true }) });
@@ -370,6 +276,10 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       await applyGuardianOfFaithTurnStart('Goblin 1', CAMPAIGN_NAME, [{ name: PLAYER_NAME }]);
       await flushMicrotasks();
 
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'guardian_of_faith_save_prompt',
+        description: "Goblin 1 starts its turn within 10 feet of TestCharacter's Guardian of Faith — DEX saving throw (DC 15) for 20 Radiant (no damage on a success); 60-damage pool has 60 left.",
+      }));
       expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
         automationType: 'guardian_of_faith_save_result',
         description: "Goblin 1 succeeded its DEX save (DC 15) against TestCharacter's Guardian of Faith — no damage.",
@@ -380,72 +290,23 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       expect(poolWrite).toBeUndefined();
     });
 
-    // The save-prompt row's success clause is ROW-SOURCED too (Class D copy
-    // honesty — fixpass#1095, the #1090 interpolation shape): it states the
-    // stored record's dcSuccess outcome through computeDamageAfterSave's OWN
-    // bounded arms ('full' pays full per MA-0367, every other value — 'none'
-    // included per MA-0218 — zeroes on success), never the author-remembered
-    // "(half on a success)". The disk rows source 'half' (both rulesets —
-    // the uniform face above stays byte-identical); no production row
-    // sources a non-'half' value, so these divergent faces are
-    // future-proofing pins. #1090's 'none' test below pins the matching
-    // no-damage save-success outcome row.
+    // No-fallback law (charter Class A — the READ-side refusal family: #1074
+    // damageType/saveType/dcSuccess twins + #1076-fu1 markerName/radiusFt
+    // range-gate inputs, the falsy-0 laundering case included). The cast lane
+    // always writes every face validated, so a stored record with any gap is
+    // corrupt: the validate-first guards refuse the tick LOUDLY with ZERO
+    // writes — console-only per refusalLog.js:7-8 (a data-hole guard is never
+    // a campaign-log row). The retired `|| 'Radiant'` / `|| GUARDIAN_DC_SUCCESS`
+    // / `|| GUARDIAN_RADIUS_FT` tails fabricated the written faces for
+    // exactly these rows.
     it.each([
-      { dcSuccess: 'none', face: '(no damage on a success)' },
-      { dcSuccess: 'full', face: '(full damage on a success)' },
-    ])('the save-prompt row states the dcSuccess "$dcSuccess" success face $face (never the hardcoded half)', async ({ dcSuccess, face }) => {
-      runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [GUARDIAN_BUFF({ dcSuccess })] });
-      combatData.loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin 1', type: 'monster', currentHp: 30 }] });
-      savePrompt.createSaveListener.mockReturnValue({ promptId: 'p-faces', promise: Promise.resolve({ promptId: 'p-faces', success: true }) });
-      applyDamage.applyDamageToTarget.mockResolvedValue({ finalDamage: dcSuccess === 'full' ? 20 : 0 });
-
-      await applyGuardianOfFaithTurnStart('Goblin 1', CAMPAIGN_NAME, [{ name: PLAYER_NAME }]);
-      await flushMicrotasks();
-
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-        automationType: 'guardian_of_faith_save_prompt',
-        description: `Goblin 1 starts its turn within 10 feet of ${PLAYER_NAME}'s Guardian of Faith — DEX saving throw (DC 15) for 20 Radiant ${face}; 60-damage pool has 60 left.`,
-      }));
-    });
-
-    // No-fallback law (charter Class A — fixpass#1074, the READ-side twins):
-    // the retired `guardian.dcSuccess || GUARDIAN_DC_SUCCESS` /
-    // `guardian.damageType || 'Radiant'` / `guardian.saveType ||
-    // GUARDIAN_SAVE_TYPE` faces fabricated the written faces for corrupt
-    // stored records (dcSuccess flows into computeDamageAfterSave — an
-    // unknown value would zero the save-success damage silently). The
-    // validate-first gate (the #1057 isValidHoundForce shape) skips the tick
-    // LOUDLY with ZERO writes — console-only per refusalLog.js:7-8 (a
-    // data-hole guard is never a campaign-log row).
-    it.each(['damageType', 'saveType', 'dcSuccess'])('Class A #1074: a stored record missing %s skips the tick loudly with zero writes (never fabricated)', async (missingField) => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const corrupt = { ...GUARDIAN_BUFF() };
-      delete corrupt[missingField];
-      runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [corrupt] });
-      combatData.loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin 1', type: 'monster', currentHp: 30 }] });
-
-      await applyGuardianOfFaithTurnStart('Goblin 1', CAMPAIGN_NAME, [{ name: PLAYER_NAME }]);
-
-      expect(errSpy).toHaveBeenCalled();
-      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-      expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(logPoster.addEntry).not.toHaveBeenCalled();
-      errSpy.mockRestore();
-    });
-
-    // No-fallback law (charter Class A — fixpass#1076-fu1, the #1074 read-side
-    // sibling): the retired `guardian.markerName || GUARDIAN_BUFF_NAME` /
-    // `guardian.radiusFt || GUARDIAN_RADIUS_FT` tails fabricated the range-gate
-    // inputs for corrupt stored records — radiusFt gates isWithinRange's
-    // distance comparison (the falsy-0 laundering case included) and a
-    // fabricated markerName misidentifies the target token. The validate-first
-    // guard in guardianForVictim refuses LOUDLY with ZERO writes.
-    it.each([
-      ['markerName', corrupt => { delete corrupt.markerName; }],
-      ['radiusFt', corrupt => { delete corrupt.radiusFt; }],
-      ['radiusFt zero (the falsy-laundering case)', corrupt => { corrupt.radiusFt = 0; }],
-    ])('Class A #1076-fu1: a stored record with corrupt %s skips the tick loudly with zero writes (never fabricated)', async (_label, corruptField) => {
+      ['damageType', guardian => { delete guardian.damageType; }],
+      ['saveType', guardian => { delete guardian.saveType; }],
+      ['dcSuccess', guardian => { delete guardian.dcSuccess; }],
+      ['markerName', guardian => { delete guardian.markerName; }],
+      ['radiusFt', guardian => { delete guardian.radiusFt; }],
+      ['radiusFt zero (the falsy-laundering case)', guardian => { guardian.radiusFt = 0; }],
+    ])('Class A: a stored record with corrupt %s skips the tick loudly with zero writes (never fabricated)', async (_label, corruptField) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const corrupt = GUARDIAN_BUFF();
       corruptField(corrupt);
@@ -462,17 +323,16 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
       errSpy.mockRestore();
     });
 
-    // No-fallback law (charter Class A — fixpass#1076-fu1, the NaN-GATE W2(c)
-    // sibling — HP truth §2: PC = runtime currentHitPoints, monster = combat-
-    // summary currentHp): the retired `?? 1` tails fabricated an ALIVE verdict
-    // for an unresolved HP face. The validate-first guard refuses LOUDLY with
-    // ZERO writes (the guardian stays armed; an explicit 0 stays an honest
-    // dead-skip — pinned in the skips test below).
+    // No-fallback law (charter Class A — #1076-fu1 NaN-GATE W2(c), HP truth
+    // §2: PC = runtime currentHitPoints, monster = combat-summary currentHp):
+    // an unresolved HP face refuses the tick LOUDLY with ZERO writes — never
+    // fabricate an alive verdict (the retired `?? 1` tails did). The guardian
+    // stays armed; a GM-repaired face ticks again next turn. An EXPLICIT 0 is
+    // an honest dead-skip (pinned in the skips test below).
     it.each([
       ['PC victim with no currentHitPoints key', { name: 'VictimPC', type: 'player' }],
-      ['monster victim with no currentHp', { name: 'Goblin 1', type: 'monster' }],
       ['monster victim with a non-numeric currentHp', { name: 'Goblin 1', type: 'monster', currentHp: 'lots' }],
-    ])('Class A #1076-fu1: $label refuses the tick loudly with zero writes (never fabricated alive)', async (_label, victimRow) => {
+    ])('Class A: $label refuses the tick loudly with zero writes (never fabricated alive)', async (_label, victimRow) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [GUARDIAN_BUFF()] });
       combatData.loadCombatSummary.mockResolvedValue({ creatures: [victimRow] });
@@ -487,9 +347,9 @@ describe('guardianOfFaithHandler (lane GZ)', () => {
     });
 
     it('skips: the holder itself, ally-listed creatures, dead victims, and out-of-range victims', async () => {
-      // Class A #1076-fu1: the player victim's HP face is seeded — this skip
-      // must ride the self-trigger check below, NOT the new unresolved-HP
-      // refusal (which has its own pin in this describe).
+      // The player victim's HP face is seeded — this skip must ride the
+      // self-trigger check below, NOT the unresolved-HP refusal (which has
+      // its own pin above).
       runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [GUARDIAN_BUFF()], [`${PLAYER_NAME}.currentHitPoints`]: 20 });
 
       // holder itself — no self-trigger

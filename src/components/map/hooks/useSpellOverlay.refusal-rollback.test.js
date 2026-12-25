@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-25
 // LANE: useSpellOverlay named-refusal rollback (bug-overlay-falsy-param-
 // placement-silent-ghost). A refused add (server fail-closed 400 with a
 // plain-English error, no SSE frame published) used to leave the optimistic
@@ -9,7 +9,10 @@
 // (Map.jsx wires the shared map-notice toast); a transport failure keeps the
 // row (the pinned keep-optimistic law — pinned by the transport-failure test
 // below; useSpellOverlay.test.js trimmed its subset copy 2026-12-13) and shows
-// no notice. Sibling seams: POST bytes/debounce/SSE adoption stay in
+// no notice. The accepted-add negative (row kept, no notice on success) is
+// asserted inside the rollback test: the accepted row survives and the notice
+// fires exactly once there, so any spurious success-path notice fails it.
+// Sibling seams: POST bytes/debounce/SSE adoption stay in
 // useSpellOverlay.test.js; the input-lane clamp that prevents falsy rows is
 // pinned in SpellOverlayControls.test.jsx.
 import { renderHook, act } from '@testing-library/react';
@@ -70,16 +73,6 @@ describe('useSpellOverlay named-refusal rollback', () => {
     expect(consoleSpy).toHaveBeenCalledWith('Spell overlay add refused (400):', REFUSAL);
   });
 
-  it('keeps the row and shows no notice on an accepted add', async () => {
-    const { result } = getHook();
-    act(() => {
-      result.current.addOverlay(valid);
-    });
-    await act(async () => {});
-    expect(result.current.overlays).toEqual([valid]);
-    expect(onWriteRejected).not.toHaveBeenCalled();
-  });
-
   it('keeps the row and shows no notice on transport failure (pinned keep-optimistic law)', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     fetchSpy.mockRejectedValue(new Error('API fail'));
@@ -109,7 +102,7 @@ describe('useSpellOverlay named-refusal rollback', () => {
     expect(onWriteRejected).toHaveBeenCalledTimes(1);
   });
 
-  it('survives a refusal with no onWriteRejected callback wired (third arg optional)', async () => {
+  it('mounts and rolls back with no options argument (third arg optional)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     fetchSpy.mockResolvedValue(refusedResponse);
     const { result } = renderHook(() => useSpellOverlay(campaignName, 'test-map'));

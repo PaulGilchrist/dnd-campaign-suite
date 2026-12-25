@@ -1,43 +1,22 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect } from 'vitest';
 import { computeRaceBuffs } from './raceBuffService.js';
 import races5e from '../../../public/data/races.json';
 import races2024 from '../../../public/data/2024/races.json';
 
-// Coverage notes (audited 2026-11-27):
-// - This file is the sole behavioral home for computeRaceBuffs: consumers
+// Coverage notes (re-audited 2026-12-24):
+// - This file is the sole behavioral home for computeRaceBuffs: every consumer
 //   (src/config/utils.js, src/hooks/wizard/useWizardAbilities.js,
-//   src/components/character-creation/WizardStepAbilities.jsx) all vi.mock it in
-//   their own tests, so nothing here is duplicated elsewhere.
-// - Serial-comma regex fix (bug-list item, fixed): the addSkillProficiencies2024
-//   capture class now includes commas, so serial-comma lists ("Insight,
-//   Perception, or Survival skill") parse. The prose lane is additionally
-//   GATED on the trait not carrying proficiency_choices — the structured
-//   choices shape is the sole canonical path when present, prose is the
-//   fallback for prose-only rows. Disk has ZERO prose-only rows (Elf "Keen
-//   Senses" is the only "proficiency in the" trait and carries choices), so
-//   the regex fix is latent-capability and the gate is double-grant
-//   prevention; the Elf disk-behavior-unchanged outcome is pinned below.
-// - fixpass#55 discovery, 5e side (fixed): add5eTraitResistances now uses the
-//   clause-capture idiom (whole clause to sentence end + 'the' guard + "and"
-//   split + trailing-"damage" strip), mirroring race-rules/2024.js. Pinned
-//   below: Water Genasi verbatim prose grants BOTH types (the disk row rides
-//   on subrace racial_traits, which bypass this tokenizer — the subrace flow
-//   now grants the recorded types through the STRUCTURED damage_resistance
-//   field instead, owner ruling 2026-12-18, pinned below); Tiefling's prose
-//   face stays verbatim-case (Q9 adds the structured "Fire" face beside it);
-//   Dragonborn's garbage "the" grant dropped.
-// - Owner ruling 2026-12-18 (resistance-lane grant family): applySubraceBuffs
-//   now reads the structured damage_resistance field for 5e — the canonical
-//   subrace grant lane (sibling: race-rules/5e.js getResistances). Every
-//   Genasi subrace on disk grants its recorded resistance; the Dragonborn
-//   ancestry types converge to the same outcome.
-// - Owner ruling 2026-12-19 Q9 (EXTEND BOTH, uniformity): addDamageResistance
-//   is now ONE consistent structured-field read for BOTH rulesets at BOTH
-//   levels (race + subrace) through normalizeDamageResistanceTypes — the 5e
-//   race-level fields (Dwarf "Poison" · Tiefling "Fire") become read here,
-//   and the 5e-only subrace block in applySubraceBuffs is subsumed by the one
-//   unified reader.
+//   WizardStepAbilities.jsx, quickBuildService.js) either vi.mocks it or only
+//   exercises it end-to-end, so nothing here is duplicated elsewhere.
+// - Disk anchors follow the Data Authority law: Genasi/Dragonborn/Dwarf/
+//   Tiefling/Elf/Half-Elf rows are read verbatim from public/data — a disk
+//   change must update this file in the same change.
+// - History (the behaviors pinned below): serial-comma capture + choices gate
+//   (prose is the fallback lane, structured proficiency_choices is canonical);
+//   clause-capture "and" splitting for 5e resistance prose (fixpass#55);
+//   structured damage_resistance as the canonical grant lane at race AND
+//   subrace level for both rulesets (owner rulings 2026-12-18 + 2026-12-19 Q9).
 
 const DEFAULT_BUFFS = {
   abilityScoreIncreases: [],
@@ -101,26 +80,20 @@ describe('raceBuffService', () => {
       // "subrace cannot be resolved" boundary test below.
     });
 
-    it('applies starting_proficiencies from race and subrace, ruleset-agnostic', () => {
+    it('applies starting_proficiencies and deduplicates languages from race and subrace, ruleset-agnostic', () => {
       const race = {
         starting_proficiencies: ['Perception'],
-        subraces: [{ name: 'High Elf', starting_proficiencies: ['Stealth'] }],
-      };
-      const expected = [{ name: 'Perception' }, { name: 'Stealth' }];
-      expect(computeRaceBuffs(race, { race: { subrace: { name: 'High Elf' } } }, '5e').proficiencies).toEqual(expected);
-      expect(computeRaceBuffs(race, { race: { subrace: { name: 'High Elf' } } }, '2024').proficiencies).toEqual(expected);
-    });
-
-    it('deduplicates languages when race and subrace overlap', () => {
-      const race = {
         languages: ['Common'],
-        subraces: [{ name: 'High Elf', languages: ['Common', 'Elvish'] }],
+        subraces: [{ name: 'High Elf', starting_proficiencies: ['Stealth'], languages: ['Common', 'Elvish'] }],
       };
-      const result = computeRaceBuffs(race, { race: { subrace: { name: 'High Elf' } } }, '5e');
-      expect(result.languages).toEqual(['Common', 'Elvish']);
+      const playerData = { race: { subrace: { name: 'High Elf' } } };
+      const expectedProfs = [{ name: 'Perception' }, { name: 'Stealth' }];
+      expect(computeRaceBuffs(race, playerData, '5e').proficiencies).toEqual(expectedProfs);
+      expect(computeRaceBuffs(race, playerData, '2024').proficiencies).toEqual(expectedProfs);
+      expect(computeRaceBuffs(race, playerData, '5e').languages).toEqual(['Common', 'Elvish']);
     });
 
-    it('passes race traits through exactly once (never double-pushes Trance)', () => {
+    it('passes race traits through exactly once (never double-pushes)', () => {
       const race = {
         traits: [
           { name: 'Darkvision', description: '60 ft.' },
@@ -149,23 +122,26 @@ describe('raceBuffService', () => {
       expect(result.resistances).toEqual(['fire', 'cold']);
     });
 
-    it('fixpass#55 discovery: coordinated "and" clause grants BOTH types — Water Genasi "Water Walk" verbatim prose', () => {
-      // Verbatim races.json row (5e Water Genasi "Water Walk"): ONE "resistance
-      // to" prefix coordinates TWO types; the clause capture splits on "and"
-      // and strips each part's trailing "damage". NOTE (comment context flipped
-      // by the 2026-12-18 ruling): the disk row rides on subrace racial_traits,
-      // which applySubraceBuffs still pushes RAW — the prose never reaches this
-      // tokenizer through the Genasi+subrace flow — but the subrace flow no
-      // longer DROPS the recorded resistance: applySubraceBuffs now grants the
-      // structured damage_resistance field for 5e (pinned in the Genasi grant
-      // battery below), so Water Genasi characters receive Acid + Cold either
-      // way. This pin keeps the race-level-trait tokenizer face honest.
+    it('5e resistance prose: a coordinated "and" clause grants BOTH types — verbatim disk line (Water Genasi) + a generic pair', () => {
+      // Verbatim races.json row (5e Water Genasi "Water Walk", riding on
+      // subrace racial_traits): ONE "resistance to" prefix coordinates TWO
+      // types; the clause capture splits on "and" and strips each part's
+      // trailing "damage". NOTE: the Genasi+subrace flow pushes subrace
+      // racial_traits prose RAW (never through this tokenizer) and grants the
+      // recorded types through the STRUCTURED damage_resistance field instead
+      // (owner ruling 2026-12-18, pinned in the Genasi battery below) — this
+      // pin feeds the verbatim row in directly to keep the race-level
+      // tokenizer face honest.
       const genasi = races5e.find(r => r.name === 'Genasi');
-      const waterGenasi = genasi.subraces.find(sr => sr.name === 'Water Genasi');
-      const waterWalk = waterGenasi.racial_traits.find(t => t.index === 'water-walk');
+      const waterWalk = genasi.subraces.find(sr => sr.name === 'Water Genasi').racial_traits.find(t => t.index === 'water-walk');
       expect(waterWalk.description).toContain('resistance to acid and cold damage');
-      const result = computeRaceBuffs({ traits: [waterWalk] }, {}, '5e');
-      expect(result.resistances).toEqual(['acid', 'cold']);
+      expect(computeRaceBuffs({ traits: [waterWalk] }, {}, '5e').resistances).toEqual(['acid', 'cold']);
+      // A DIFFERENT type pair, each part carrying its own trailing "damage":
+      // proves the splitter is generic, not pinned to acid/cold.
+      const synthetic = {
+        traits: [{ name: 'Coordinated Resistance', description: 'You have resistance to poison damage and thunder damage.' }],
+      };
+      expect(computeRaceBuffs(synthetic, {}, '5e').resistances).toEqual(['poison', 'thunder']);
     });
 
     it('owner ruling 2026-12-18: EVERY Genasi subrace on disk grants its recorded resistance (wizard flow, verbatim disk rows)', () => {
@@ -197,13 +173,30 @@ describe('raceBuffService', () => {
       expect(genasi.subraces.map(sr => sr.name).sort()).toEqual(Object.keys(expected).sort());
     });
 
-    it('owner ruling 2026-12-18 convergence: Dragonborn subrace grants its recorded structured ancestry type', () => {
-      // Same family outcome as the Genasi fix: the base race's "resistance to
-      // the damage type …" prose is untyped ('the' guard, pinned above), and
-      // the recorded type lives in the structured damage_resistance field —
-      // which the 5e subrace lane now reads. Base Dragonborn (no subrace)
-      // stays byte-identical [] (pinned below).
+    it('owner rulings 2026-12-18/2026-12-19 Q9: structured damage_resistance is read at race AND subrace level — disk anchors', () => {
+      // Race level: Dwarf records "Poison" in the structured field while its
+      // trait prose says "resistance AGAINST poison damage", which the "resistance
+      // to …" scanner never matched (pre-Q9 the wizard lane granted a Dwarf
+      // NOTHING). Tiefling records Fire TWICE (field + "Hellish Resistance"
+      // prose) so both faces surface: canonical "Fire" + verbatim-case "fire"
+      // (report-only case duplication — zero production consumers read
+      // raceBuffs.resistances). Base Dragonborn: the 'the' guard drops the
+      // literal "the" the old \w+ capture granted, and the race row carries NO
+      // race-level damage_resistance (the ancestry type lives in the subrace
+      // field), so it stays [].
+      const dwarf = races5e.find(r => r.name === 'Dwarf');
+      expect(dwarf.damage_resistance).toBe('Poison');
+      expect(computeRaceBuffs(dwarf, {}, '5e').resistances).toEqual(['Poison']);
+
+      const tiefling = races5e.find(r => r.name === 'Tiefling');
+      expect(tiefling.damage_resistance).toBe('Fire');
+      expect(computeRaceBuffs(tiefling, {}, '5e').resistances).toEqual(['Fire', 'fire']);
+
       const dragonborn = races5e.find(r => r.name === 'Dragonborn');
+      expect(computeRaceBuffs(dragonborn, {}, '5e').resistances).toEqual([]);
+
+      // Subrace level: the Gold Dragonborn ancestry type (same family outcome
+      // as the Genasi fix — the structured field is the recorded grant).
       const gold = dragonborn.subraces.find(sr => sr.name === 'Gold Dragonborn');
       expect(gold.damage_resistance).toBe('Fire');
       expect(
@@ -211,83 +204,48 @@ describe('raceBuffService', () => {
       ).toEqual(['Fire']);
     });
 
-    it('owner ruling 2026-12-19 Q9: 5e race-level fields become read — Dwarf grants the recorded "Poison" (the prose scanner never matched "resistance against poison damage")', () => {
-      // The 5e Dwarf records its resistance in the race-level structured
-      // field (verbatim races.json: damage_resistance "Poison"); the trait
-      // prose says "resistance AGAINST poison damage", which the
-      // add5eTraitResistances clause scanner ("resistance to …") never
-      // matched — pre-Q9 the wizard-buff lane granted a Dwarf NOTHING.
-      const dwarf = races5e.find(r => r.name === 'Dwarf');
-      expect(dwarf.damage_resistance).toBe('Poison');
-      expect(computeRaceBuffs(dwarf, {}, '5e').resistances).toEqual(['Poison']);
+    it('owner ruling 2026-12-19 Q9: the structured field is ONE consistent read for both rulesets, with deduplication', () => {
+      const resolve = (ruleset, subResistance) =>
+        computeRaceBuffs(
+          { damage_resistance: 'fire', subraces: [{ name: 'Variant', damage_resistance: subResistance }] },
+          { race: { subrace: { name: 'Variant' } } },
+          ruleset
+        ).resistances;
+      expect(resolve('2024', 'fire')).toEqual(['fire']);
+      expect(resolve('2024', 'cold')).toEqual(['fire', 'cold']);
+      // Q9 twin: the same structured fixture grants identically under 5e —
+      // the read is ruleset-agnostic (one normalizer, both rulesets).
+      expect(resolve('5e', 'fire')).toEqual(['fire']);
+      expect(resolve('5e', 'cold')).toEqual(['fire', 'cold']);
     });
 
-    it('owner ruling 2026-12-19 Q9: race-level damage_resistance becomes read — Tiefling grants the recorded "Fire" (structured) alongside the verbatim-case prose face; Dragonborn "the damage type" garbage grant stays dropped', () => {
-      // Q9 extended the wizard-buff lane to the race-level structured field
-      // (Dwarf "Poison" · Tiefling "Fire", verbatim races.json). Tiefling's
-      // fire resistance is recorded TWICE on disk (race field + "Hellish
-      // Resistance" trait prose), so both faces surface: the canonical "Fire"
-      // from the field, the verbatim-case "fire" from the tokenizer (the
-      // fixpass#55 contract is kept — its synthetic pins below). The case
-      // duplication is report-only: zero production consumers read
-      // raceBuffs.resistances (all four consume abilityScoreIncreases only).
-      const tiefling = races5e.find(r => r.name === 'Tiefling');
-      expect(tiefling.damage_resistance).toBe('Fire');
-      expect(computeRaceBuffs(tiefling, {}, '5e').resistances).toEqual(['Fire', 'fire']);
-      // Dragonborn "Damage Resistance" (verbatim): the 'the' guard drops the
-      // literal "the" the old \w+ capture granted — and the Dragonborn race
-      // row carries NO race-level damage_resistance (the ancestry type lives
-      // in the subrace field), so base Dragonborn stays [].
-      const dragonborn = races5e.find(r => r.name === 'Dragonborn');
-      expect(computeRaceBuffs(dragonborn, {}, '5e').resistances).toEqual([]);
-    });
-
-    it('coordinated "and" list with a different type pair proves the capture is generic (fixpass#55 pattern)', () => {
-      // Synthetic variant of the Water Genasi shape with a DIFFERENT pair, each
-      // part carrying its own trailing "damage": proves the splitter is generic,
-      // not pinned to acid/cold.
-      const race = {
-        traits: [{
-          name: 'Synthetic Coordinated Resistance',
-          description: 'You have resistance to poison damage and thunder damage.',
-        }],
-      };
-      const result = computeRaceBuffs(race, {}, '5e');
-      expect(result.resistances).toEqual(['poison', 'thunder']);
-    });
-
-    it('builds 5e trait proficiencies from proficiencies arrays and the canonical single-object proficiency_choices', () => {
+    it('5e trait proficiency lane: fixed arrays, single-object choices, and the missing-"from" guard (synthetic + disk anchors)', () => {
       // Canonical disk shape (public/data/races.json): ONE {choose, from}
       // object per trait — never an array (bug-racebuff-single-object-
-      // proficiency-choices-throws retired the array fixture). A choice
-      // object without a usable "from" emits nothing (guarded like the
-      // 2024 sibling lane).
-      const race = {
+      // proficiency-choices-throws: this lane used to .forEach an array shape
+      // no 5e row ever carried and threw unhandled TypeErrors). A choice
+      // object without a usable "from" emits nothing.
+      const synthetic = {
         traits: [
           { name: 'Skill Proficiency', proficiencies: ['Perception'] },
           { name: 'Skill Choice', proficiency_choices: { choose: 2, from: ['Skill: Stealth', 'Skill: Athletics'] } },
           { name: 'Empty Choice', proficiency_choices: { choose: 1 } },
         ],
       };
-      const result = computeRaceBuffs(race, {}, '5e');
-      expect(result.proficiencies).toEqual([
+      expect(computeRaceBuffs(synthetic, {}, '5e').proficiencies).toEqual([
         { name: 'Perception' },
         { name: '2 from: Skill: Stealth, Skill: Athletics', isChoice: true, choose: 2, from: ['Skill: Stealth', 'Skill: Athletics'] },
       ]);
-    });
 
-    it('regression: real 5e disk rows (Dwarf, Half-Elf) compute without throwing (single-object proficiency_choices)', () => {
-      // The live crash face: Dwarf "Tool Proficiency" and Half-Elf "Skill
-      // Versatility" carry single-object proficiency_choices; the 5e trait
-      // lane used to .forEach them (unhandled TypeError through
-      // validateAbilityTotals). The lane must read the rows AS SHIPPED and
-      // surface each choice group as one isChoice entry.
+      // Disk regression face: Dwarf "Tool Proficiency" and Half-Elf "Skill
+      // Versatility" carry single-object proficiency_choices; the lane must
+      // read the rows AS SHIPPED and surface each choice group as one
+      // isChoice entry.
       const dwarf = races5e.find(r => r.name === 'Dwarf');
       const halfElf = races5e.find(r => r.name === 'Half-Elf');
       expect(dwarf && halfElf).toBeTruthy();
 
-      const dwarven = computeRaceBuffs(dwarf, {}, '5e');
-      const toolChoice = dwarven.proficiencies.find(p => p.isChoice && p.from?.includes("Smith's Tools"));
+      const toolChoice = computeRaceBuffs(dwarf, {}, '5e').proficiencies.find(p => p.isChoice && p.from?.includes("Smith's Tools"));
       expect(toolChoice).toEqual({
         name: '1 from: Smith\'s Tools, Brewer\'s Supplies, Mason\'s Tools',
         isChoice: true,
@@ -295,8 +253,7 @@ describe('raceBuffService', () => {
         from: ["Smith's Tools", "Brewer's Supplies", "Mason's Tools"],
       });
 
-      const elven = computeRaceBuffs(halfElf, {}, '5e');
-      const skillChoice = elven.proficiencies.find(p => p.isChoice && p.choose === 2);
+      const skillChoice = computeRaceBuffs(halfElf, {}, '5e').proficiencies.find(p => p.isChoice && p.choose === 2);
       expect(skillChoice).toBeTruthy();
       expect(skillChoice.from.length).toBe(18);
       expect(skillChoice.name).toBe(`2 from: ${skillChoice.from.join(', ')}`);
@@ -325,26 +282,18 @@ describe('raceBuffService', () => {
       expect(computeRaceBuffs(race, playerData, '2024').hitPointBonusPerLevel).toBe(1);
     });
 
-    it('applies damage_resistance from race and subrace with deduplication — ONE consistent read, both rulesets (owner ruling 2026-12-19 Q9)', () => {
-      const resolve = (ruleset, subResistance) =>
-        computeRaceBuffs(
-          { damage_resistance: 'fire', subraces: [{ name: 'Variant', damage_resistance: subResistance }] },
-          { race: { subrace: { name: 'Variant' } } },
-          ruleset
-        ).resistances;
-      expect(resolve('2024', 'fire')).toEqual(['fire']);
-      expect(resolve('2024', 'cold')).toEqual(['fire', 'cold']);
-      // Q9 twin: the same structured fixture grants identically under 5e —
-      // the read is ruleset-agnostic (one normalizer, both rulesets).
-      expect(resolve('5e', 'fire')).toEqual(['fire']);
-      expect(resolve('5e', 'cold')).toEqual(['fire', 'cold']);
-    });
-
-    it('parses 2024 skill proficiencies from trait descriptions ("and" and "or" separators)', () => {
+    it('parses 2024 skill proficiencies from prose: "and", "or", and serial-comma separators', () => {
+      // Zero prose-only rows exist on disk (the only "proficiency in the" trait,
+      // Elf "Keen Senses", carries proficiency_choices — gated in the next
+      // test), so the third fixture exercises the widened comma-inclusive
+      // capture directly. NOTE (report-only): a prose-only "A, B, or C" row
+      // grants ALL as fixed — the splitter conflates and/or; future data must
+      // author proficiency_choices for pick-one semantics.
       const race = {
         traits: [
           { name: 'Skill Proficiency', description: 'Proficiency in the Perception and Stealth skills' },
           { name: 'Tool Proficiency', description: 'Proficiency in the Perception or Investigation skill' },
+          { name: 'Keen Senses', description: 'You have proficiency in the Insight, Perception, or Survival skill.' },
         ],
       };
       const result = computeRaceBuffs(race, {}, '2024');
@@ -353,58 +302,23 @@ describe('raceBuffService', () => {
         { name: 'Skill: Stealth' },
         { name: 'Skill: Perception' },
         { name: 'Skill: Investigation' },
-      ]);
-    });
-
-    it('Elf disk-behavior-unchanged pin: Keen Senses ships choose-1-of-3 choices and ZERO fixed prose grants', () => {
-      // The only 2024 disk trait with "proficiency in the" prose carries BOTH
-      // the serial-comma sentence AND proficiency_choices. The gate makes the
-      // structured choices the sole canonical path, so the prose lane must not
-      // also grant the three skills as fixed (pre-fix the regex never matched
-      // the serial comma, so this exact output is unchanged on disk).
-      const elf = races2024.find(r => r.name === 'Elf');
-      expect(elf).toBeTruthy();
-      const keenSenses = elf.traits.find(t => t.name === 'Keen Senses');
-      expect(keenSenses.description).toContain('Insight, Perception, or Survival');
-      expect(keenSenses.proficiency_choices).toBeTruthy();
-      expect(computeRaceBuffs(elf, {}, '2024').proficiencies).toEqual([
-        { name: 'Skill: Insight', isChoice: true, choose: 1 },
-        { name: 'Skill: Perception', isChoice: true, choose: 1 },
-        { name: 'Skill: Survival', isChoice: true, choose: 1 },
-      ]);
-    });
-
-    it('parses a prose-only serial-comma skill list into the fixed skills the splitter yields', () => {
-      // Latent-capability pin: zero prose-only rows exist on disk, so this
-      // fixture exercises the widened capture directly. NOTE (report-only):
-      // a prose-only "A, B, or C" row grants ALL as fixed — the splitter
-      // conflates and/or; future data must author proficiency_choices for
-      // pick-one semantics.
-      const race = {
-        traits: [
-          { name: 'Keen Senses', description: 'You have proficiency in the Insight, Perception, or Survival skill.' },
-        ],
-      };
-      const result = computeRaceBuffs(race, {}, '2024');
-      expect(result.proficiencies).toEqual([
         { name: 'Skill: Insight' },
         { name: 'Skill: Perception' },
         { name: 'Skill: Survival' },
       ]);
     });
 
-    it('gate: prose + proficiency_choices on one trait emits ONLY the choices, never fixed prose grants', () => {
-      const race = {
-        traits: [
-          {
-            name: 'Keen Senses',
-            description: 'You have proficiency in the Insight, Perception, or Survival skill.',
-            proficiency_choices: { choose: 1, from: ['Skill: Insight', 'Skill: Perception', 'Skill: Survival'] },
-          },
-        ],
-      };
-      const result = computeRaceBuffs(race, {}, '2024');
-      expect(result.proficiencies).toEqual([
+    it('gate: a trait with BOTH prose and proficiency_choices emits ONLY the choices — Elf disk pin (Keen Senses, choose-1-of-3, zero fixed grants)', () => {
+      // The only 2024 disk trait with "proficiency in the" prose carries BOTH
+      // the serial-comma sentence AND proficiency_choices. The gate makes the
+      // structured choices the sole canonical path, so the prose lane must not
+      // also grant the three skills as fixed (double-grant prevention).
+      const elf = races2024.find(r => r.name === 'Elf');
+      expect(elf).toBeTruthy();
+      const keenSenses = elf.traits.find(t => t.name === 'Keen Senses');
+      expect(keenSenses.description).toContain('Insight, Perception, or Survival');
+      expect(keenSenses.proficiency_choices).toBeTruthy();
+      expect(computeRaceBuffs(elf, {}, '2024').proficiencies).toEqual([
         { name: 'Skill: Insight', isChoice: true, choose: 1 },
         { name: 'Skill: Perception', isChoice: true, choose: 1 },
         { name: 'Skill: Survival', isChoice: true, choose: 1 },

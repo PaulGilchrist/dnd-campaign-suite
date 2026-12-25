@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Natural Recovery lane: Druid 2024 slot recovery UI
 // wiring — gating flags, budget/disable states, CLA-232 merged-batch apply, once-per-
 // long-rest consumption, stale-apply refusal, and consumed/re-armed display.
@@ -145,7 +145,7 @@ describe('ShortRestModal - Natural Recovery', () => {
     expect(screen.queryByRole('heading', { name: 'Natural Recovery' })).not.toBeInTheDocument();
     unmountNoPassive();
 
-    // Class gate is required too (ShortRestModal.jsx:259 isDruid term): a Cleric
+    // Class gate is required too (the isDruid term in computeDruidRestFlags): a Cleric
     // carrying the passive must NOT get the section (Ranger Tireless is a separate lane).
     renderModal({ level: 5, automation: { passives: [{ type: 'natural_recovery' }], actions: [] } });
     expect(screen.queryByRole('heading', { name: 'Natural Recovery' })).not.toBeInTheDocument();
@@ -269,12 +269,14 @@ describe('ShortRestModal - Natural Recovery', () => {
     // true reachability: the picker's canAdd gate (`selected < available`) fails
     // CLOSED on a NaN available, so the corrupt bucket arrives via the mid-rest
     // corruption race (the commit reads the slot buckets FRESH — the same lane the
-    // stale-apply test above drives). Pre-fix: Math.min(max, NaN + count) RETURNED
-    // NaN into the merged batch write.
+    // stale-apply test above drives). Two distinct pre-fix failure faces only:
+    // 'abc' represents the NaN-coercion family (Number('abc') === Number({}) ===
+    // Number(NaN) === NaN → Math.min returned NaN into the merged batch);
+    // Infinity is the other face (Number(Infinity) passes ?? and typeof but fails
+    // isFinite — pre-fix Math.min(max, Infinity + count) SILENTLY clamped to max,
+    // an over-recovery write). Finite faces (numeric strings) untouched.
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses the whole batch loudly with zero writes when spell_slots_level_1 is corrupted mid-rest (%s)', async (_label, corrupt) => {
       setupGetRuntimeValue({ spell_slots_level_1: 0, spell_slots_level_2: 1, spell_slots_level_3: 2, naturalRecoverySlots: 10 });
@@ -302,14 +304,13 @@ describe('ShortRestModal - Natural Recovery', () => {
       }
     });
 
-    // run2#294 fold: the vacuous coverage.test.jsx:414 test ('allows completing short
-    // rest without making Natural Recovery selections' — clicked Complete, asserted only
-    // that the modal header was still mounted) was deleted in the pass #295 restructure;
-    // its subject is owned honestly here. Truth (ShortRestModal.jsx:85-106): the whole
-    // Natural Recovery branch is selection-gated — with zero selections the complete
-    // NEVER reaches applyNaturalRecoverySelections (:50-62, the only writer of the
+    // Replaces a former vacuous "allows completing short rest without selections" test
+    // (clicked Complete, asserted only that the modal was still mounted). Honest subject:
+    // the whole Natural Recovery branch in applyRequestedRestorations is
+    // selection-gated — with zero selections the complete
+    // NEVER reaches applyNaturalRecoverySelections (the only writer of the
     // naturalRecoverySlots: 0 consumption stamp) and never logs natural_recovery_refused
-    // (:97-103, refusal requires selections > 0 AND spent slots). The rest itself
+    // (refusal requires selections > 0 AND spent slots). The rest itself
     // completes; the feature stays armed.
     it('completing with zero selections: rest succeeds, feature stays armed (zero writes), no refusal log, no recovery detail', async () => {
       setupGetRuntimeValue({ spell_slots_level_1: 0, spell_slots_level_2: 1, spell_slots_level_3: 2, naturalRecoverySlots: 10 });
@@ -322,19 +323,20 @@ describe('ShortRestModal - Natural Recovery', () => {
       // Conservation law: nothing selected → nothing written. All three setRuntimeBatch
       // sites in the modal are intent-gated (arcane request, NR selections>0, swap
       // click), so a zero-selection druid complete must produce ZERO batch calls —
-      // above all never the naturalRecoverySlots: 0 consumption stamp (:60).
+      // above all never the naturalRecoverySlots: 0 consumption stamp in
+      // applyNaturalRecoverySelections.
       expect(setRuntimeBatchMock).not.toHaveBeenCalled();
       const naturalWrites = setRuntimeValueMock.mock.calls.filter(
         (call) => String(call[1]).startsWith('spell_slots_level_') || call[1] === 'naturalRecoverySlots'
       );
       expect(naturalWrites).toHaveLength(0);
 
-      // Refusal log is selection-gated (:86/:88): choosing nothing is not a refusal.
+      // Refusal log is selection-gated in applyRequestedRestorations: choosing nothing is not a refusal.
       const refusals = addEntry.mock.calls.filter(c => c[1]?.automationType === 'natural_recovery_refused');
       expect(refusals).toHaveLength(0);
 
       // The rest completes honestly: one short_rest entry, claiming no slot recovery
-      // (buildNaturalRecoveryDetail :164 requires applied AND selections > 0).
+      // (buildNaturalRecoveryDetail requires applied AND selections > 0).
       const log = addEntry.mock.calls.map(c => c[1]).find(e => e && e.type === 'short_rest');
       expect(log).toBeDefined();
       expect(log.message).not.toContain('Natural Recovery:');

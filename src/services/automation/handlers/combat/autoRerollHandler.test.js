@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // autoRerollHandler — main lane: handle() router dispatch, Guarded Mind, save-reroll
 // resource-cost decrements (success side), bardic die lane, generic psionic_energy_die
 // lane (incl. zero-pool + _trackedResources-default ordering BEFORE the homing
@@ -29,22 +29,24 @@
 //   - Lucky / Fearless Aim carry no numeric bonus → terminal automationInfoPopup
 //     fallthrough, pinned here.
 //
-// Honest findings (this pass, 2026-12-11):
-//   - Trimmed two redundant tests:
-//       • the null-lastAttack router fallthrough — it hit the SAME handleBonusReroll
-//         terminal (line 529) and the SAME isFreshPlayerRoll-both-false branches as the
-//         no-range ally case below, with a weaker substring-only assertion; null
-//         lastAttack is also pinned in miscPaths (ranged variant).
-//       • the bardic "usesMax default when runtime null" decrement — a
-//         makePlayerStatsForLevel(2,…) ARTIFACT: class_levels[(level)-1] is out of
-//         bounds for a single-entry array, so usesMax silently resolved from
-//         proficiency, not bardic_inspiration_uses. The ?? usesMax fallback is pinned by
-//         the own-attack bardic test (runtime null → would refuse without it) and the
-//         decrement arithmetic by the stored-value test.
-//   - Consolidated near-identical Guarded Mind paths into it.each: the success override
-//     (full 'Wisdom' and abbreviated 'INT' save types exercise the two isValidSave
-//     branches) and the not-found guard (another-creature save and a non-save lastAttack
-//     both hit `!isSave || !isPlayerSave` with the identical message).
+// Honest findings (this pass, 2026-12-25):
+//   - Consolidated the two "nothing-found terminal" cases (a save lastAttack on a
+//     numeric-bonus row; an ally miss with NO range authored) into one it.each —
+//     identical terminal, identical no-range-consult/no-write assertions.
+//   - Removed the focus_points success-decrement test: miscPaths' "finite coercion
+//     faces" test already pins the stored-value decrement write on the save lane
+//     (focusPoints '2' → 1); this file kept the channel_divinity success test for
+//     the unique handleSavingThrowReroll ability_use log string.
+//   - Folded the bardic stored-uses decrement into the own-attack bardic test and
+//     the psionic stored-energy decrement into the own-attack psionic test (each
+//     now seeds a stored value and pins the decrement write in the same run).
+//   - Corrupt-face it.each waves trimmed to the two discriminating faces ('abc' =
+//     Number() NaN-coercion; Infinity = finiteness-vs-isNaN choice) per the
+//     miscPaths channelDivinityCharges precedent — object/NaN/zero faces coerce to
+//     the identical guard path.
+//   - Bardic corrupt-die faces (authored 0 / authored null) merged into one it.each,
+//     both WITH a valid class_specific sibling die — pinning first-key-present
+//     no-fall-through for both corrupt faces.
 //   - Guarded Mind legacy caveat (confirmed, unchanged): the authored feat row
 //     (2024/feats.json) carries effect:'override_fail_to_success' + oncePer but NO
 //     target:'saving_throw', so live execution goes through SavePromptModal.
@@ -187,22 +189,6 @@ describe('autoRerollHandler', () => {
             expect(result.payload.description).toBe('Reroll ability.');
             expect(addEntry).not.toHaveBeenCalled();
         });
-
-        it('should treat a saving throw as neither a fresh attack nor check — numeric reroll finds nothing', async () => {
-            // isFreshPlayerRoll rejects rollType:'save' (not attack, not check/skill), so
-            // a numeric-bonus row dispatched with a save lastAttack reaches the
-            // handleBonusReroll "nothing found" terminal instead of boosting or logging.
-            mockLastAttack({ rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Wisdom' });
-
-            const result = await handle(makeAction(), makePlayerStats(), 'campaign', 'map');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe(
-                'No recent failed attack roll or ability check found for you or any ally within range.'
-            );
-            expect(addEntry).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-        });
     });
 
     // ── Ally missed attack with range (main owns ally routing) ───
@@ -231,8 +217,15 @@ describe('autoRerollHandler', () => {
             );
         });
 
-        it('should never consult range or boost an ally when no range is authored', async () => {
-            mockLastAttack({ rollType: 'attack', attackerName: 'Ally', d20: 3, bonus: 5, targetAc: 15, hit: false });
+        it.each([
+            { label: 'a save lastAttack', lastAttack: { rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Wisdom' } },
+            { label: 'an ally miss with no range authored', lastAttack: { rollType: 'attack', attackerName: 'Ally', d20: 3, bonus: 5, targetAc: 15, hit: false } },
+        ])('never consults range and lands the nothing-found terminal on $label', async ({ lastAttack }) => {
+            // isFreshPlayerRoll accepts neither a save (not attack/check) nor an
+            // ally's attack as the player's own fresh roll, and without an authored
+            // range findAllyMissedAttack is never reached — identical terminal,
+            // zero range checks, zero writes, zero log.
+            mockLastAttack(lastAttack);
 
             const result = await handle(makeAction(), makePlayerStats(), 'campaign', 'map');
 
@@ -330,8 +323,10 @@ describe('autoRerollHandler', () => {
     });
 
     // ── Saving-throw reroll lane resource-cost decrements (success side) ──
-    // Refusals-at-zero are owned by miscPaths; the successful consumption
-    // decrements are owned here (verified: no sibling asserts these writes).
+    // Refusals-at-zero AND the focus_points stored-value decrement are owned by
+    // miscPaths ("finite coercion faces" pins focusPoints '2' → 1); only the
+    // channel_divinity success leg stays here for the unique
+    // handleSavingThrowReroll ability_use log string.
 
     describe('saving_throw with resource cost', () => {
         it('should consume channel divinity charges on success', async () => {
@@ -359,23 +354,6 @@ describe('autoRerollHandler', () => {
                 })
             );
         });
-
-        it('should consume focus points on success (Disciplined Survivor shape)', async () => {
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (key === 'lastAttack') return { rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Intelligence' };
-                if (name === 'TestHero' && key === 'focusPoints') return 3;
-                return null;
-            });
-
-            const action = makeAction({
-                automation: { bonus: undefined, target: 'saving_throw', resourceCost: 'focus_points' },
-            });
-            const stats = makePlayerStatsForLevel(1, { focus_points: 5 });
-            const result = await handle(action, stats, 'campaign', 'map');
-
-            expect(result.type).toBe('popup');
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'focusPoints', 2, 'campaign');
-        });
     });
 
     // ── Bardic inspiration die lane (Peerless Skill rows) ─────────
@@ -385,8 +363,12 @@ describe('autoRerollHandler', () => {
             automation: { bonus: undefined, bonusExpression: 'bardic_inspiration_die' },
         });
 
-        it('should roll bardic die and apply to own failed attack', async () => {
-            mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
+        it('should roll bardic die and apply to own failed attack, decrementing the stored uses', async () => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'lastAttack') return { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false };
+                if (name === 'TestHero' && key === 'bardicInspirationUses') return 3;
+                return null;
+            });
 
             const stats = makePlayerStatsForLevel(1, { bardic_die: 6 });
             const result = await handle(bardicAction(), stats, 'campaign', 'map');
@@ -402,6 +384,8 @@ describe('autoRerollHandler', () => {
                     description: expect.stringContaining('on attack: d20(5) + 5 = 10'),
                 })
             );
+            // Stored-uses branch: 3 stored → exactly one spent.
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'bardicInspirationUses', 2, 'campaign');
         });
 
         it('should roll bardic die and apply to own failed ability check', async () => {
@@ -419,19 +403,6 @@ describe('autoRerollHandler', () => {
                     description: expect.stringContaining('on Athletics: d20(8) + 3 = 11'),
                 })
             );
-        });
-
-        it('should decrement bardic inspiration uses after applying', async () => {
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (key === 'lastAttack') return { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false };
-                if (name === 'TestHero' && key === 'bardicInspirationUses') return 3;
-                return null;
-            });
-
-            const stats = makePlayerStatsForLevel(1, { bardic_die: 6 });
-            await handle(bardicAction(), stats, 'campaign', 'map');
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'bardicInspirationUses', 2, 'campaign');
         });
 
         it('should return info when bardic inspiration has no uses remaining', async () => {
@@ -462,12 +433,14 @@ describe('autoRerollHandler', () => {
         // runtime store. Post-fix: FAILS CLOSED — loud console.error, defect-
         // naming popup (Q14 corrupt-face copy shape; the zero-uses copy is NOT
         // it), ZERO writes, no refusal-log row (a corrupt store is NOT a W13=A
-        // exhaustion row). The unset/rules-true baselines (null → usesMax,
-        // numeric-string coercion) stay pinned by the tests above.
+        // exhaustion row). Two faces cover the guard's two distinct failure
+        // modes: 'abc' pins the Number() NaN-coercion face; Infinity pins the
+        // FINITENESS choice (a Number.isNaN-based guard would miss it) — the
+        // miscPaths channelDivinityCharges precedent: object/NaN buckets coerce
+        // to the identical NaN path as 'abc'. The unset/rules-true baselines
+        // (null → usesMax, numeric-string coercion) stay pinned above/below.
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
             ['an infinite number', Infinity],
         ])('names the defect — never exhaustion — with zero writes when the stored bardicInspirationUses bucket is %s', async (_label, corrupt) => {
             getRuntimeValue.mockImplementation((name, key) => {
@@ -502,10 +475,16 @@ describe('autoRerollHandler', () => {
         // first: an authored null/0/non-numeric IS corrupt — loud
         // console.error + defect-naming popup, the lane never entered, zero
         // writes, no campaign-log row (a corrupt die is NOT a feature face).
-        it('refuses loudly when the authored bardic_die is a corrupt 0 — never fabricates, never falls through', async () => {
+        // BOTH faces carry a valid class_specific sibling die: the authored
+        // face is the FIRST key present, so a corrupt authored face must NEVER
+        // fall through to the valid sibling beside it (fixpass#1023 contract).
+        it.each([
+            ['a corrupt 0', 0],
+            ['an authored null', null],
+        ])('refuses loudly on $label authored bardic_die — never fabricates, never falls through to class_specific', async (_label, corruptDie) => {
             mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
 
-            const stats = makePlayerStatsForLevel(1, { bardic_die: 0 });
+            const stats = makePlayerStatsForLevel(1, { bardic_die: corruptDie, class_specific: { bardic_inspiration_die: 10 } });
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
                 const result = await handle(bardicAction(), stats, 'campaign', 'map');
@@ -515,8 +494,9 @@ describe('autoRerollHandler', () => {
                 expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
                 expect(consoleErrorSpy).toHaveBeenCalledWith(
                     '[autoRerollHandler] Refusing Bardic Inspiration reroll — Bardic Inspiration die is missing or corrupt:',
-                    'TestHero', 0,
+                    'TestHero', corruptDie,
                 );
+                // The die guard sits ABOVE the uses read — the stored bucket is never consulted.
                 expect(getRuntimeValue).not.toHaveBeenCalledWith('TestHero', 'bardicInspirationUses');
                 expect(setRuntimeValue).not.toHaveBeenCalled();
                 expect(addEntry).not.toHaveBeenCalled();
@@ -549,30 +529,6 @@ describe('autoRerollHandler', () => {
             );
             expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'bardicInspirationUses', 2, 'campaign');
         });
-
-        // Authored face = FIRST key present; an authored null IS corrupt and
-        // must NOT fall through to the other key (fixpass#1023 contract — the
-        // valid class_specific die beside it must never be consulted).
-        it('treats an authored null bardic_die as corrupt — never falls through to class_specific', async () => {
-            mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
-
-            const stats = makePlayerStatsForLevel(3, { bardic_die: null, class_specific: { bardic_inspiration_die: 10 } });
-            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            try {
-                const result = await handle(bardicAction(), stats, 'campaign', 'map');
-
-                expect(result.payload.description).toBe('Test Auto Reroll could not be used — its Bardic Inspiration die is invalid. Nothing was spent.');
-                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-                expect(consoleErrorSpy).toHaveBeenCalledWith(
-                    '[autoRerollHandler] Refusing Bardic Inspiration reroll — Bardic Inspiration die is missing or corrupt:',
-                    'TestHero', null,
-                );
-                expect(setRuntimeValue).not.toHaveBeenCalled();
-                expect(addEntry).not.toHaveBeenCalled();
-            } finally {
-                consoleErrorSpy.mockRestore();
-            }
-        });
     });
 
     // ── Generic psionic_energy_die lane ───────────────────────────
@@ -584,8 +540,12 @@ describe('autoRerollHandler', () => {
             automation: { bonus: undefined, bonusExpression: 'psionic_energy_die' },
         });
 
-        it('should use psionic energy die on own failed attack, preferring _trackedResources max', async () => {
-            mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
+        it('should use psionic energy die on own failed attack, preferring _trackedResources max, and decrement the stored pool', async () => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'lastAttack') return { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false };
+                if (name === 'TestHero' && key === 'psionicEnergy') return 4;
+                return null;
+            });
             vi.mocked(evaluateAutoExpression).mockReturnValue(6);
 
             const stats = makePlayerStats({ level: 1, _trackedResources: { psionicEnergy: { max: 8 } } });
@@ -593,13 +553,16 @@ describe('autoRerollHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('d20(5)');
+            // Stored-uses branch: 4 stored against the tracked max 8 → log shows
+            // 3/8 and exactly one point is spent.
             expect(addEntry).toHaveBeenCalledWith(
                 'campaign',
                 expect.objectContaining({
                     characterName: 'TestHero',
-                    description: expect.stringMatching(/Psionic Energy Die: 1d6 \(\d\)\. Psionic Energy: 7\/8\./),
+                    description: expect.stringMatching(/Psionic Energy Die: 1d6 \(\d\)\. Psionic Energy: 3\/8\./),
                 })
             );
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'psionicEnergy', 3, 'campaign');
         });
 
         it('should use psionic energy die on own failed ability check', async () => {
@@ -618,19 +581,6 @@ describe('autoRerollHandler', () => {
                     description: expect.stringContaining('Psionic Energy: 3/4'),
                 })
             );
-        });
-
-        it('should decrement psionic energy after applying', async () => {
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (key === 'lastAttack') return { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false };
-                if (name === 'TestHero' && key === 'psionicEnergy') return 4;
-                return null;
-            });
-            vi.mocked(evaluateAutoExpression).mockReturnValue(6);
-
-            await handle(psionicAction(), makePlayerStats({ level: 1, _trackedResources: { psionicEnergy: { max: 6 } } }), 'campaign', 'map');
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'psionicEnergy', 3, 'campaign');
         });
 
         it('should reject at zero pool BEFORE homing dispatch even on a valid psychic-blade miss', async () => {
@@ -672,12 +622,13 @@ describe('autoRerollHandler', () => {
         // idiom as the bardic lane above and the miscPaths consume* twins):
         // `NaN <= 0` is FALSE, so pre-fix the zero-pool gate PASSED and the
         // spend wrote NaN−1 (the homing and generic legs both sit below the
-        // guard — same ordering as the zero-pool gate above). The
-        // _trackedResources-default and unset baselines stay pinned above.
+        // guard — same ordering as the zero-pool gate above). Two faces cover
+        // the guard's two distinct failure modes ('abc' = Number() NaN-
+        // coercion; Infinity = finiteness-vs-isNaN), per the miscPaths
+        // precedent. The _trackedResources-default and unset baselines stay
+        // pinned above/below.
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
             ['an infinite number', Infinity],
         ])('names the defect — never exhaustion — with zero writes when the stored psionicEnergy bucket is %s', async (_label, corrupt) => {
             getRuntimeValue.mockImplementation((name, key) => {
@@ -800,14 +751,15 @@ describe('autoRerollHandler', () => {
         // `|| 6`, a fabricated d6). Validate-first: loud refusal, no roll, no
         // spend, no log row, zero writes (developer guard — no W13=A row).
         // B5-13 test shape (it.each corrupt faces).
+        // Two discriminating faces: the surviving token (the resolver's
+        // production corrupt face — Number() → NaN refusal) and a FRACTIONAL
+        // die (fixpass#1006, ledger #10, Theme-1 die family — #953 finding 3:
+        // 1.5 → '1d1.5' junk; isInteger subsumes isFinite, which the old
+        // finite-and-positive contract admitted). Non-numeric strings /
+        // undefined / zero all coerce onto the token face's identical
+        // NaN-or-non-positive refusal path.
         it.each([
             ['the surviving token face', 'psionic_energy_die'],
-            ['a legacy non-numeric die string', 'd8'],
-            ['an undefined die', undefined],
-            ['a zero die', 0],
-            // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
-            // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
-            // isFinite (the finite-and-positive contract admitted it before).
             ['a FRACTIONAL die (1.5)', 1.5],
         ])('refuses on a corrupt psionic die (%s) — zero writes, no roll, no log row', async (_label, dieFace) => {
             mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-0895 lane: Goblin Hexer "Jinx" (reactions[0]) — press the gated chip over the
 // attacker's pending HIT popup before Done (parry §235 window). Press order census:
 // round-latch → uses → pending-identity → save-spec gates FIRST (refusals LOG-ONLY:
@@ -31,6 +31,11 @@
 // the identity-contract note above; parry/redirect registry pins + acBonus removed
 // (sibling-owned above); dispatcher lastAttack re-pin removed (the FAILED-press leg
 // owns the merge bytes).
+// 2026-12-25 trims: jinxGate corrupt-round pin removed — the resolver-level
+// corrupt-round census owns that gate leg end-to-end through the public entry
+// (same reason, message, console.error, zero roll/write); dispatcher leg trimmed
+// to routing + pendingJinx arming (resolver byte contract owned by the
+// FAILED-press leg); redundant nested beforeEach removed.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   isMonsterJinxRow,
@@ -207,26 +212,6 @@ describe('MA-0895 gate census — round > uses > identity > spec, RAW trigger is
       expect(gate.message).toBeTruthy();
     }
   });
-
-  // #1178/S113 — corrupt-round guard (the #1174 S107 round-latch family,
-  // encounters sibling — canonical census: monsterGuardianProtection.js
-  // guardianProtectionGate). RAW gateParams override: the base currentRound: 1
-  // is overwritten by the explicit corrupt value — no laundering (#1174
-  // fixture-launder lesson).
-  it.each([NaN, 'abc', undefined])('jinxGate refuses a non-finite round (%s) — round_corrupt, exact message, loud console.error', (bad) => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const gate = jinxGate(gateParams({ currentRound: bad }));
-      expect(gate.ok).toBe(false);
-      expect(gate.reason).toBe('round_corrupt');
-      expect(gate.message).toBe('Jinx: the combat round is unreadable — nothing rolled, nothing spent.');
-      expect(errorSpy).toHaveBeenCalledTimes(1);
-      expect(String(errorSpy.mock.calls[0][0])).toContain('[MA-0895] Jinx — corrupt combat round');
-      expect(errorSpy.mock.calls[0][1]).toEqual({ monsterName: HEXER, currentRound: bad });
-    } finally {
-      errorSpy.mockRestore();
-    }
-  });
 });
 
 describe('MA-0895 press legs — attacker WIS save inline, machine-stamped, latch+spend both legs', () => {
@@ -389,33 +374,28 @@ describe('MA-0895 dispatcher — the jinx_negate arm routes through the pending 
         return null;
       }),
       setRuntimeValue: vi.fn(async (characterKey, propertyName, value) => {
-        if (propertyName === 'monsterReactionUses') store.reactionUses = value;
-        if (propertyName === '_jinx_negate_usedRound') store.latches = { jinx: value };
         if (characterKey === 'campaign') store.campaign[propertyName] = value;
       }),
       addEntry: vi.fn(async (campaignName, entry) => { store.logs.push(entry); }),
     };
     const result = await resolveMonsterGatedReaction({ action: JINX_ROW, monsterName: HEXER, campaignName: CAMPAIGN, deps });
-    // Routing proof only — the FAILED-press leg above owns the resolver's full
-    // byte contract (lastAttack merge, save log, write order).
-    expect(result).toMatchObject({ resolved: true, success: false, saveTotal: 5, remaining: 998 });
+    // Routing proof only — the FAILED-press leg owns the resolver's full byte
+    // contract (write order, latch, spend, save log); this leg proves the
+    // dispatcher routes the jinx_negate arm and arms the pending stamp.
+    expect(result).toMatchObject({ resolved: true, success: false, saveTotal: 5 });
     expect(store.campaign.pendingJinx).toMatchObject({ attackerName: 'Bandit 1', targetName: HEXER, consumed: false });
-    expect(store.latches.jinx).toBe(1);
-    expect(store.reactionUses.jinx_negate).toBe(1);
   });
 });
 
 // #1178/S113 — corrupt-round resolver pins (the #1174 S107 round-latch family,
 // encounters sibling — canonical census: monsterGuardianProtection.js
-// guardianProtectionGate). RAW resolveMonsterJinxRow calls (the press helper's
-// `currentRound = 1` default launders ONLY undefined — the #1174
-// fixture-launder lesson): every corrupt shape is passed explicitly. The gate
-// refuses BEFORE any dice (rollD20 zero-call) and before any write.
+// guardianProtectionGate). SOLE corrupt-round census (the jinxGate-level pin was
+// trimmed 2026-12-25 — same gate leg, covered end-to-end here). RAW
+// resolveMonsterJinxRow calls (the press helper's `currentRound = 1` default
+// launders ONLY undefined — the #1174 fixture-launder lesson): every corrupt
+// shape is passed explicitly. The gate refuses BEFORE any dice (rollD20
+// zero-call) and before any write.
 describe('MA-0895 corrupt-round resolver guard (#1178/S113 — round_corrupt refusal, zero writes, zero rolls, loud)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it.each([NaN, 'abc', undefined])('resolver refuses a non-finite round (%s) — jinx_refused transport, no roll, no writes, loud console.error', async (bad) => {
     const { store, deps } = makeDeps({ roll: 10 });
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

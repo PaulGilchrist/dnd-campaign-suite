@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25 — IMPROVE-AND-TRIM pass: 8→8 cases. CONSOLIDATED the twin-call exact-config test: the full exact config census (incl. dcSuccess:'none') now lives once in the default-selection test; the dead-heightenTarget test slimmed to the single stamp run (B7-A #30 falsifier — the identical-clean-twin call was redundant). STRENGTHENED: missing-duration refusal pins the FULL popup string; the no-creatures gate adds the addEntry/setRuntimeValue zero-spend pins ("touches nothing" was under-pinned); the concentration test uses a marker summary object so a fabricated-empty-object pass-through fails deep equality. All seam-map line refs re-verified vs current bytes (index.js :266→:274/:538→:560, useSimpleSpellHandlers :412→:580 path moved under useSpellMetamagicFlow/, summary :265-267→buildWebSummary :240-244); .cast-immunity added to the sibling map.
 // ── webAreaSave QUINTET #1992 (main) — handle() CAST ORCHESTRATION ──
 // Full seam map: webAreaSaveHandler.areaSave.test.js header (#1989, owns the
-// recurring processWebAreaSave lane). Liveness: automation/index.js:266 import,
-// :538 'web_area_save' → handle; fired by useSimpleSpellHandlers.js:412
-// areaExecute('web_area_save','DEX') — re-verified at source 2026-12-11.
+// recurring processWebAreaSave lane). Liveness: automation/index.js:274
+// import, :560 'web_area_save' → handle; fired by
+// useSpellMetamagicFlow/useSimpleSpellHandlers.js:580
+// areaExecute('web_area_save','DEX') — re-verified at source 2026-12-25.
 // THIS FILE owns the cast lane: combat-context gate; target selection
 //   (areaSpellUtils.js:19-22 resolveSelectedSpellTargets — no-metaCtx default
 //   is ALL creatures INCLUDING the caster, run honestly); exact
@@ -13,15 +14,18 @@
 //   the cast lane owns the meta, the recurring lane never writes it;
 //   addTargetResult ledgers; ordered ability_use/condition/save_result
 //   full-string rows); storeSpellLastAttack rollback anchor; summary full
-//   strings BOTH branches (:265-267); mixed multi-target loop; concentration
-//   positive leg (dc 15 from spellAbilities.saveDc — areaSpellUtils.js:28-29;
-//   the fallback legs live in #1990).
+//   strings BOTH branches (buildWebSummary :240-244, call site :376); mixed
+//   multi-target loop; concentration positive leg (dc 15 from
+//   spellAbilities.saveDc — areaSpellUtils.js:28-29; the fallback legs live
+//   in #1990).
 // NOT here (verified owned by siblings): recurring-lane internals → #1989
 //   .areaSave; guard shapes (no-match selection, null combatSummary, fallback
 //   DCs, missing automation, roll-less saveResult) → #1990 .edgeCases; [web]
 //   console.error catch legs → #1991 .errors; _web_<caster> tracking key, web
 //   te stamps, merged expirations (finite 600 + until:'rest' — the ≥1-hour
-//   ladder class, sweepClassForRounds(600)) → #1993 .zone.
+//   ladder class, sweepClassForRounds(600)) → #1993 .zone; cast-time
+//   condition-immunity gate → .cast-immunity (#34(iii), REAL immunities
+//   module).
 // No range gating in the cast lane: handle() never calls isWithinRange —
 //   negative pin below; the recurring lane's range gate is #1989's.
 // No dice (saves faked via captured createSaveListener promises), no timers:
@@ -183,8 +187,10 @@ describe('webAreaSaveHandler.handle — cast orchestration', () => {
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.name).toBe('Web');
-      expect(result.payload.description).toContain('refused');
-      expect(result.payload.description).toContain('— zero writes.');
+      // Full-string pin (refuseMissingWebDuration composes this exactly).
+      expect(result.payload.description).toBe(
+        "Web refused: the spell row's duration could not be resolved — zero writes.",
+      );
       expect(errSpy).toHaveBeenCalledWith(
         '[webAreaSaveHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
         corrupt,
@@ -212,11 +218,13 @@ describe('webAreaSaveHandler.handle — cast orchestration', () => {
         description: 'No creatures in combat. Web has no effect.',
       },
     });
-    // Gate returns before storeSpellLastAttack (:181) — no rollback, zone,
-    // concentration, or save work.
+    // Gate returns before storeSpellLastAttack (:271) — no rollback, zone,
+    // concentration, save, or log work: "touches nothing" in full.
     expect(damageRollback.storeSpellLastAttack).not.toHaveBeenCalled();
     expect(concentrationService.addConcentration).not.toHaveBeenCalled();
     expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+    expect(logService.addEntry).not.toHaveBeenCalled();
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
   it('defaults to ALL creatures INCLUDING the caster when no targets specified', async () => {
@@ -226,9 +234,14 @@ describe('webAreaSaveHandler.handle — cast orchestration', () => {
 
     const result = await handle(makeAction(null), makePlayerStats(), campaignName, null);
 
-    const configs = savePrompt.createSaveListener.mock.calls.map(c => c[1]);
-    expect(configs.map(c => c.targetName)).toEqual(['Goblin', 'Orc', 'TestCaster']);
-    expect(configs.every(c => c.saveType === 'DEX' && c.saveDc === 15)).toBe(true);
+    // Full exact config census: target order AND the complete prompt payload
+    // (dcSuccess:'none' is the save-prompt contract — pinned here, the one
+    // place the clean-shape exact config lives).
+    expect(savePrompt.createSaveListener.mock.calls.map(c => c[1])).toEqual([
+      { targetName: 'Goblin', saveType: 'DEX', saveDc: 15, dcSuccess: 'none' },
+      { targetName: 'Orc', saveType: 'DEX', saveDc: 15, dcSuccess: 'none' },
+      { targetName: 'TestCaster', saveType: 'DEX', saveDc: 15, dcSuccess: 'none' },
+    ]);
     expect(conditionWritesFor('Goblin')).toHaveLength(1);
     expect(conditionWritesFor('TestCaster')).toHaveLength(0);
     // Full-string own-composition canonical (1 affected / 2 saved).
@@ -242,8 +255,13 @@ describe('webAreaSaveHandler.handle — cast orchestration', () => {
     expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
   });
 
-  it('createSaveListener gets the exact cast-lane config; the dead heightenTarget byte never reaches it', async () => {
-    await handle(makeAction({ targets: ['Goblin'] }), makePlayerStats(), campaignName, null);
+  it('the dead heightenTarget byte never reaches the save-prompt config (B7-A #30 inertness)', async () => {
+    // B7-A #30 (S268 family sweep): the metaCtx.heightenTarget disadvantage
+    // read was DELETED as dead — the lane's only producer (areaExecute) stamps
+    // metaCtx { targets } only. If the dead read ever returns, the config
+    // grows a disadvantage key and this exact toEqual fails. The
+    // no-heightenTarget twin call is redundant: the default-selection test's
+    // exact config census already pins the clean shape.
     await handle(
       makeAction({ targets: ['Goblin'], heightenTarget: 'Goblin' }),
       makePlayerStats(),
@@ -251,20 +269,13 @@ describe('webAreaSaveHandler.handle — cast orchestration', () => {
       null,
     );
 
-    // B7-A #30 (S268 family sweep): the metaCtx.heightenTarget disadvantage read
-    // was DELETED as dead — the lane's only producer (areaExecute) stamps metaCtx
-    // { targets } only — so BOTH calls carry the identical exact config with NO
-    // disadvantage key, even when a fixture stamps the dead byte (buildPromptPayload
-    // normalizes the absent key to false).
-    expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(2);
-    for (const call of savePrompt.createSaveListener.mock.calls) {
-      expect(call[1]).toEqual({
-        targetName: 'Goblin',
-        saveType: 'DEX',
-        saveDc: 15,
-        dcSuccess: 'none',
-      });
-    }
+    expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
+    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
+      targetName: 'Goblin',
+      saveType: 'DEX',
+      saveDc: 15,
+      dcSuccess: 'none',
+    });
   });
 
   it('success leg: no Restrained writes, exact success ledger and save_result row', async () => {
@@ -305,7 +316,7 @@ describe('webAreaSaveHandler.handle — cast orchestration', () => {
     // Stored conditions null → filtered [] + append (exact array, not contains).
     await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    // Rollback anchor composed at handle :181-187.
+    // Rollback anchor composed at handle :271-277.
     expect(damageRollback.storeSpellLastAttack).toHaveBeenCalledWith(campaignName, {
       casterName: 'TestCaster',
       spellName: 'Web',
@@ -389,12 +400,18 @@ describe('webAreaSaveHandler.handle — cast orchestration', () => {
   });
 
   it('registers concentration with saveDc 15 from spellAbilities and persists the summary', async () => {
+    // Marker object: registerSpellConcentration must pass the LIVE combatSummary
+    // through to addConcentration + storage.set — a fabricated empty object
+    // would fail the deep-equality pins (a mocked {} return cannot tell them
+    // apart).
+    const summary = { round: 3, combatantCount: 2 };
+    combatData.getCombatSummary.mockReturnValue(summary);
+
     await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    // getCombatSummary is mocked to {} — pin the exact summary through.
     expect(concentrationService.addConcentration).toHaveBeenCalledWith(
-      {}, 'TestCaster', 'Web', 15,
+      summary, 'TestCaster', 'Web', 15,
     );
-    expect(storage.set).toHaveBeenCalledWith('combatSummary', {}, campaignName);
+    expect(storage.set).toHaveBeenCalledWith('combatSummary', summary, campaignName);
   });
 });

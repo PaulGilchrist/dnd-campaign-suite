@@ -1,44 +1,41 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
  * HurlThroughHellModal — save-resolution behavior lane.
  *
- * Component line cites re-verified against CURRENT HurlThroughHellModal.jsx bytes.
+ * Owns the three save arms' SIDE EFFECTS as observable behavior (subset
+ * assertions, robust to copy tweaks): the store writes (activeConditions +
+ * targetEffects with 4-arg campaign pins), the engine call's FULL argument
+ * shape (players-only `characters` filter, attackerName, no resistance
+ * bypass), the roll-expression wiring, the fiend-vs-non-fiend damage routing
+ * (fiend: engine never invoked), the success arm's total inertness, and the
+ * EXACT addExpiration payload — never re-pin that payload elsewhere.
  *
- * Owns the three save arms as observable behavior (subset assertions, robust to copy
- * tweaks): store writes, damage routing by monsterType, the save_result/roll ledger
- * fields, popup detail fields, and the EXACT addExpiration payload (jsx :164-166) —
- * never re-pin that payload elsewhere. The full ledger rows live in
- * HurlThroughHellModal-branches.test.jsx (18 blocks / 28 cases); result-screen copy
- * and Done in HurlThroughHellModal.resultScreen.test.jsx (2 cases, 2 arms); dismissed
- * arm copy in HurlThroughHellModal.save-dismissed.test.jsx; info-screen render and
- * close in HurlThroughHellModal.test.jsx.
+ * Sibling lanes (do not restate here): the full addEntry ledger rows and
+ * popup detail are pinned BYTE-EXACT per save arm (non-fiend fail / fiend
+ * fail / success / negative modifier) in HurlThroughHellModal-branches.test
+ * .jsx, together with the engine-result matrix (roll vs finalDamage vs
+ * intercept vs null), store read-backs (existing conditions preserved, seeded
+ * effects preserved by identity), listener lifecycle and the refusal gates;
+ * result-screen copy + Done in .resultScreen.test.jsx; dismissed-arm copy in
+ * .save-dismissed.test.jsx; info-screen render, close and the double-press
+ * latch in HurlThroughHellModal.test.jsx.
  *
- * Negative assertions run AFTER the handler's terminal setResult (jsx :216) has
- * rendered the result screen, so "nothing happened" claims have real teeth.
+ * Negative assertions run AFTER the handler's terminal setResult has rendered
+ * the result screen, so "nothing happened" claims have real teeth.
  *
- * Method (#1956 canon, owed-fix pass 2026-11-27): the old 15ms pre-dispatch sleep is
- * GONE — handleConfirm and handleSaveResult chains are pure microtasks (every awaited
- * service returns an already-resolved promise), so bounded `act(async ...)` flushes
- * replace sleeps and the terminal waitFor alike. ZERO timers remain in this file.
- * window.dispatchEvent is the correct dispatch face here: the component registers its
- * own window listeners at :233-234, not through the mocked createSaveListener
- * (resultScreen/save-dismissed dispatch the same way). Listener DETACH (:214-215),
- * promptId mismatch (:170) and the unmount leak + duplicate-resolve face are
- * -branches-exclusive (its flags 4/pinned) — cross-cited here, not restated; this
- * lane's popups toHaveLength(1) is a cheap in-tree duplicate-firing tripwire.
+ * Method (#1956 canon): handleConfirm and handleSaveResult chains are pure
+ * microtasks (every awaited service returns an already-resolved promise), so
+ * bounded `act(async ...)` flushes replace sleeps — ZERO timers in this file.
+ * window.dispatchEvent is the correct dispatch face: the component registers
+ * its own window listeners directly, not through the mocked createSaveListener.
  *
- * WRITE-side arity: setRuntimeValue is a plain vi.fn (NOT -branches' live-cells mock),
- * so it does not swallow campaignName — the 4-arg CAMPAIGN pins below land directly
- * (#1878). getRuntimeValue is genuinely 2-arg in the store (useRuntimeState.js:63),
- * so the source's :148 two-arg targetEffects read is correct, not a defect.
- *
- * Mock-key audit (vs the component's 11 imports): every vi.mock key is imported by the
- * component (savePrompt {createSaveListener, logSaveDismissed}, logService {addEntry},
- * useRuntimeState {getRuntimeValue, setRuntimeValue}, applyDamage {applyDamageToTarget},
- * combatData {getCombatSummary, getCurrentCombatRound}, diceRoller {rollExpression},
- * expirations {addExpiration}) — no phantom exports; only useOverlayEntranceFocus
- * imports unmocked (pure DOM focus hook, jsdom-safe). Nothing is re-armed per test
- * (no per-test overrides), so clearAllMocks keeping factory implementations is safe.
+ * WRITE-side arity: setRuntimeValue is a plain vi.fn (NOT -branches' live-cells
+ * mock, whose write signature swallows campaignName), so the 4-arg CAMPAIGN
+ * pins below land directly. writeTargetEffectsBucket rides REAL and writes
+ * through the mocked setRuntimeValue; the mock also exposes deleteRuntimeKey
+ * (the bucket's drain-to-evict leg) so the module's import surface stays
+ * complete. getRuntimeValue is genuinely 2-arg in the store (useRuntimeState),
+ * so the source passing campaignName as a third arg is inert, not a defect.
  */
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -47,7 +44,7 @@ import HurlThroughHellModal from './HurlThroughHellModal.jsx';
 // ── Mocked modules ──
 
 vi.mock('../../../services/automation/common/savePrompt.js', () => ({
-  // save-dismissed sweep (2026-11-05): components under test may now import the shared dismissal log helper.
+  // save-dismissed sweep (2026-11-05): components under test may import the shared dismissal log helper.
   logSaveDismissed: vi.fn(() => Promise.resolve()),
   createSaveListener: vi.fn(() => ({ promptId: 'test-prompt-id-123' })),
 }));
@@ -59,13 +56,16 @@ vi.mock('../../../services/ui/logService.js', () => ({
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(() => Promise.resolve()),
+  // Imported by the REAL writeTargetEffectsBucket (drain-to-evict leg) — the
+  // mock surface must stay complete even though these tests never empty the bucket.
+  deleteRuntimeKey: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('../../../services/rules/combat/applyDamage.js', () => ({
-  // ASYNC contract (applyDamage.js:1286) — the component awaits the engine call
-  // (fixpass#458 follow-on 1), so the mock must resolve. The old sync object was
-  // the artifact that masked the missing-await race; finalDamage 11 ≠ the rolled
-  // 22 so the popup's final-damage face bites (roll-row pin stays 22).
+  // ASYNC contract — the component awaits the engine call, so the mock must
+  // resolve. The resolved value is NOT load-bearing here: the engine-result
+  // matrix (roll vs finalDamage vs intercept vs null) and the popup faces are
+  // byte-pinned in -branches; this lane only asserts the CALL shape.
   applyDamageToTarget: vi.fn(() => Promise.resolve({ finalDamage: 11 })),
 }));
 
@@ -93,9 +93,9 @@ vi.mock('../../../services/rules/effects/expirations.js', () => ({
   addExpiration: vi.fn(),
 }));
 
-// ── Re-import mocked modules ──
+// ── Re-import mocked modules (logService stays mock-only: its ledger rows are
+// pinned byte-exact in -branches, so this lane asserts no addEntry calls) ──
 
-import * as logService from '../../../services/ui/logService.js';
 import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js';
 import * as combatData from '../../../services/encounters/combatData.js';
 import * as applyDamage from '../../../services/rules/combat/applyDamage.js';
@@ -125,14 +125,10 @@ const makeProps = (overrides = {}) => ({
   ...overrides,
 });
 
-// Capture popups once per test (survives mid-test failure without leaking into siblings).
-let popups = [];
-const onPopup = (e) => popups.push(e.detail);
-
 // Bounded microtask flushes — every chain here is microtask-only (no timers).
 // The pre-dispatch flush lets handleConfirm finish (writes, ability_use ledger,
-// listener registration at :233-234); the post flush drains handleSaveResult to
-// its terminal removeEventListener + setResult (:214-216).
+// save-listener registration); the post flush drains handleSaveResult to its
+// terminal removeEventListener + setResult.
 const flush = () => act(async () => { await Promise.resolve(); });
 
 const dispatchSaveResult = async (detail) => {
@@ -151,27 +147,24 @@ async function confirmThenResolve(props, dispatch) {
   render(<HurlThroughHellModal {...makeProps(props)} />);
   fireEvent.click(screen.getByRole('button', { name: /Hurl Through Hell/ }));
   await dispatch();
-  // setResult (:216) rendered the result screen inside the flush above — this loose
-  // terminal-state signal (copy itself owned by .resultScreen.test.jsx) makes the
-  // mock assertions below terminal, not racy.
+  // The terminal setResult rendered the result screen inside the flush above —
+  // this loose terminal-state signal (copy itself owned by .resultScreen.test.jsx)
+  // makes the mock assertions below terminal, not racy.
   expect(screen.getByText(/(failed|succeeded).*save/)).toBeInTheDocument();
 }
 
 beforeEach(() => {
   vi.clearAllMocks(); // keeps factory implementations — nothing needs re-arming
-  popups = [];
-  window.addEventListener('damage-popup', onPopup);
 });
 
 afterEach(() => {
   cleanup();
-  window.removeEventListener('damage-popup', onPopup);
 });
 
 // ── Tests ──
 
 describe('HurlThroughHellModal save resolution', () => {
-  it('failed save (non-fiend): incapacitates, hurls, applies Psychic damage, logs both rows, queues return, pops up', async () => {
+  it('failed save (non-fiend): incapacitates with campaign-arg writes, rolls 4d10 through the engine (players-only characters), queues the exact return expiration', async () => {
     await confirmThenResolve({}, dispatchFail);
 
     expect(diceRoller.rollExpression).toHaveBeenCalledWith('4d10');
@@ -200,8 +193,10 @@ describe('HurlThroughHellModal save resolution', () => {
       CAMPAIGN
     );
     // Rolled damage flows through the engine against the live combat summary
-    // (stable fixture — a swapped/rebuilt roster fails the pin) with ONLY players
-    // in the characters option.
+    // (stable fixture — a swapped/rebuilt roster fails the pin) with the FULL
+    // option shape: ONLY players in `characters`, no resistance bypass, the
+    // caster named as attacker. (-branches pins the engine-result matrix and
+    // the ledger rows — NOT this call shape.)
     expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
       combatData.getCombatSummary(CAMPAIGN),
       'Goblin1',
@@ -209,26 +204,7 @@ describe('HurlThroughHellModal save resolution', () => {
       ['Psychic'],
       { campaignName: CAMPAIGN, characters: [{ name: 'Elf Mage', type: 'player' }], ignoreResistance: false, attackerName: 'Throg' }
     );
-    expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      type: 'save_result',
-      characterName: 'Throg',
-      targetName: 'Goblin1',
-      saveType: 'WIS',
-      saveDc: 16,
-      success: false,
-      saveRoll: 8,
-      saveTotal: 10,
-    }));
-    expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      type: 'roll',
-      characterName: 'Throg',
-      rollType: 'damage',
-      targetName: 'Goblin1',
-      damageType: 'Psychic',
-      formula: '4d10',
-      total: 22,
-    }));
-    // Owned pin (:229): the return-to-space teleport expires at the end of the
+    // Owned pin: the return-to-space teleport expires at the end of the
     // caster's next turn (2 rounds) with this exact full-shape payload.
     expect(expirations.addExpiration).toHaveBeenCalledWith({
       attackerName: 'Throg',
@@ -237,21 +213,9 @@ describe('HurlThroughHellModal save resolution', () => {
       campaignName: CAMPAIGN,
       rounds: 2,
     });
-
-    expect(popups).toHaveLength(1); // in-tree duplicate-fire tripwire (leak face: -branches flag 4)
-    expect(popups[0]).toEqual(expect.objectContaining({
-      targetName: 'Goblin1',
-      sourceName: 'Throg',
-      spellName: 'Hurl Through Hell',
-      damageType: 'Psychic',
-      rolls: [15, 7],
-      formula: '4d10',
-      popupText: expect.stringContaining('failed WIS save'),
-    }));
-    expect(popups[0].popupText).toContain('11 Psychic damage');
   });
 
-  it('failed save (fiend): still incapacitated, hurled, and scheduled to return — but never damaged', async () => {
+  it('failed save (fiend): still incapacitated and scheduled to return with the fiend target interpolated — but the engine is never invoked', async () => {
     // 'Orc Warrior' is the monsterType:'fiend' creature in the combat summary fixture.
     await confirmThenResolve({ targetName: 'Orc Warrior' }, dispatchFail);
 
@@ -269,8 +233,8 @@ describe('HurlThroughHellModal save resolution', () => {
       ]),
       CAMPAIGN
     );
-    // Fiend arm must still queue the return — full shape with the target interpolated
-    // into BOTH the top-level name and the effect entry (this lane owns the payload).
+    // Fiend arm must still queue the return — target interpolated into BOTH the
+    // top-level name and the effect entry (this lane owns the payload).
     expect(expirations.addExpiration).toHaveBeenCalledWith({
       attackerName: 'Throg',
       targetName: 'Orc Warrior',
@@ -279,38 +243,17 @@ describe('HurlThroughHellModal save resolution', () => {
       rounds: 2,
     });
 
+    // The routing essence: a fiend takes NO damage — the engine is never invoked.
+    // (-branches pins the fiend ledger rows/popup byte-exact, NOT this negative.)
     expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ type: 'roll' }));
-    expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      type: 'save_result',
-      targetName: 'Orc Warrior',
-      success: false,
-      description: expect.stringContaining('(Fiend)'),
-    }));
-
-    expect(popups).toHaveLength(1);
-    expect(popups[0].popupText).toContain('no Psychic damage');
   });
 
-  it('successful save: fully inert — no conditions, effects, damage, or expiration; logs success and pops up', async () => {
+  it('successful save: fully inert — no condition/effect writes, no engine call, no expiration', async () => {
     await confirmThenResolve({}, dispatchSuccess);
 
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith('Goblin1', 'activeConditions', expect.any(Array), CAMPAIGN);
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.any(Array), CAMPAIGN);
     expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
     expect(expirations.addExpiration).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ type: 'roll' }));
-
-    expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      type: 'save_result',
-      characterName: 'Throg',
-      targetName: 'Goblin1',
-      success: true,
-      saveRoll: 15,
-      saveTotal: 17,
-    }));
-
-    expect(popups).toHaveLength(1);
-    expect(popups[0].popupText).toContain('succeeded on WIS save');
   });
 });

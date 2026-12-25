@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // #1901 dominateHandler.beast — canonical home for dominateHandler.handle internals.
 // FIRST of the dominate TRIO (#1901 beast / #1902 monster / #1903 person, back-to-back),
 // and the trio is ONE spell-name-driven module, NOT charm-shell-style (#1883) config
@@ -34,6 +34,20 @@
 //   G5 upcast-ladder legs (resolveAuthoredDuration highest-rung-≤-slot selection + the
 //   malformed/non-numeric loud legs are owned by dominateHandler.person.test.js; the
 //   Monster rest-rung by dominateHandler.monster.test.js).
+// - Trimmed OUT 2026-12-25: (1) the fixpass#1256 upcast-stamp leg — the SAME
+//   name-independent shared-handler line (action.spellSlotLevel →
+//   overchannelSpellLevel) is pinned identically in dominateHandler.monster.test.js
+//   and dominateHandler.person.test.js; the trio keeps it in ONE file, not three.
+//   (2) The Ruling 5.7 FALSIFIER leg — oracle-false → normal save is the default
+//   path of EVERY other test here (the module mock defaults false), and roster
+//   forwarding is pinned by the immunity test's call-arg. (3) The vacuous
+//   windowEvents 'save-result' leg + its spy — nothing in the loaded graph
+//   dispatches window events (savePrompt.js, the only dispatch site, is
+//   module-mocked; sendSaveResult/createSaveListener not-called are the real
+//   pins). The two NPC delegation legs CONSOLIDATED into one: the advantage cast
+//   proves BOTH flag positions (disadvantage,false / advantage,true) — strictly
+//   stronger than the (false,false) pin it replaced — and the player leg keeps
+//   the lane-exclusivity counts.
 // - Downstream 'dominated' consumers live OUTSIDE this file: damage-triggered repeat saves
 //   + domination end are applyDamage.findDomination/handleDominateRepeatSave (own lane);
 //   turn-bound command enforcement is GM adjudication carried in the note/popup text — no
@@ -55,7 +69,7 @@
 //   is buildSaveDc, not action.automation.saveDc.
 // - makeAction MERGES automation overrides into the shell (never replaces).
 // - Turn-based: all writes are cast-time only; no timers, no wall-clock decay.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
@@ -169,20 +183,9 @@ function setupBaseMocks(saveResult = { success: true }, isNpc = false) {
 }
 
 describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
-  let windowEvents;
   beforeEach(() => {
     vi.clearAllMocks();
     buildSaveDc.mockReturnValue(DC);
-    // Capture dispatched CustomEvents (save-result rides the NPC dispatch leg).
-    windowEvents = [];
-    vi.spyOn(window, 'dispatchEvent').mockImplementation(event => {
-      windowEvents.push(event);
-      return true;
-    });
-  });
-
-  afterEach(() => {
-    window.dispatchEvent.mockRestore();
   });
 
   describe('cast seam (exact keys)', () => {
@@ -218,35 +221,6 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
         expect(empty.payload.description).toBe('No target selected. Dominate has no effect.');
       }
       expect(createSaveListener).not.toHaveBeenCalled();
-    });
-
-    // fixpass#1256 (S225 staged plan batch 1 — Dominate ×3, one shared handler):
-    // the service resolves the PAID slot (generic lane: SP-007 metaCtx.slotLevel;
-    // metamagic lane: modifiedSpell.level) and the stamp must record it. MUTANT:
-    // revert the handler's overchannelSpellLevel cfg line → RED here.
-    it('fixpass#1256 upcast falsifier: an upcast cast stamps the PAID slot level, not the base', async () => {
-      setupBaseMocks({ success: true });
-
-      // Paid lv6 vs the 5e row's disk-true base (level 4 — the fixture's spell
-      // face carries it): a spell.level read would stamp 4 and redden this pin.
-      await handle(
-        makeAction({}, {
-          spell: { name: 'Dominate Beast', level: 4, duration: 'Up to 1 minute' },
-          spellSlotLevel: 6,
-        }),
-        makePlayerStats(),
-        campaignName,
-        null,
-      );
-
-      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, {
-        casterName: 'TestCaster',
-        spellName: 'Dominate Beast',
-        saveType: 'WIS',
-        saveDc: DC,
-        attackScope: 'single',
-        overchannelSpellLevel: 6,
-      });
     });
 
     it('opens WIS prompt with exact args, DC from buildSaveDc, mapName ignored, full-string cast log', async () => {
@@ -308,22 +282,25 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
   });
 
   describe('NPC auto-save (rollNpcSave delegation — internals owned by pair #1884/#1885)', () => {
-    it('delegates to charmSpellUtils.rollNpcSave and resolves via the prompt-free auto lane', async () => {
+    it('delegates creature passthrough + BOTH flag positions to the REAL rollNpcSave on the prompt-free auto lane; player targets never delegate', async () => {
       rollSaveForCreature.mockReturnValue({ roll: 8, total: 10, bonus: 2, success: false, rawRolls: [8, 12] });
       setupBaseMocks({ success: false }, true);
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction({ advantage: true }), makePlayerStats(), campaignName, null);
 
-      // Creature branch passthrough: arg order (creature, 'WIS', dc, disadvantage, advantage).
+      // Creature branch passthrough: arg order (creature, 'WIS', dc, disadvantage,
+      // advantage) — the advantage cast pins BOTH flag positions at once (the
+      // swapped-flag mutant reddens position 5; the plain cast would prove neither).
       expect(rollSaveForCreature).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'Goblin', type: 'npc', saveBonuses: { WIS: 2 } }),
         'WIS',
         DC,
         false,
-        false,
+        true,
       );
       // Regression (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
-      // after-auto-resolve): the auto-rolled save rides the prompt-free lane.
+      // after-auto-resolve): the auto-rolled save rides the prompt-free lane
+      // with the roll attached — no prompt is ever armed for an NPC.
       expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         targetName: 'Goblin',
         saveType: 'WIS',
@@ -332,27 +309,16 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
         condition: 'charmed',
       }), { roll: 8, total: 10, bonus: 2, success: false, rawRolls: [8, 12] });
       expect(createSaveListener).not.toHaveBeenCalled();
-      expect(sendSaveResult).not.toHaveBeenCalled();
-      expect(windowEvents.filter(e => e.type === 'save-result')).toEqual([]);
-    });
 
-    it('advantage is forwarded on the delegation; player targets never delegate', async () => {
-      rollSaveForCreature.mockReturnValue({ roll: 4, total: 6, bonus: 2, success: false, rawRolls: [4, 18] });
-      setupBaseMocks({ success: false }, true);
-
-      await handle(makeAction({ advantage: true }), makePlayerStats(), campaignName, null);
-
-      expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), 'WIS', DC, false, true);
-
+      // Player leg: the listener arms and the delegation never fires again.
       setupBaseMocks({ success: true });
 
       await handle(makeAction({ advantage: true }), makePlayerStats(), campaignName, null);
 
       expect(rollSaveForCreature).toHaveBeenCalledTimes(1);
-      // NPC leg rode the prompt-free auto lane; the player leg armed the
-      // listener; neither books a saveResult any more.
       expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
       expect(createSaveListener).toHaveBeenCalledTimes(1);
+      // Neither leg books a saveResult any more.
       expect(sendSaveResult).not.toHaveBeenCalled();
     });
   });
@@ -565,17 +531,8 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
         },
       });
     });
-
-    it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed on fail)', async () => {
-      setupBaseMocks({ success: false });
-      isConditionImmune2024.mockResolvedValue(false);
-      getRuntimeValue.mockReturnValue([]);
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
-
-      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'player' }, [], 'charmed');
-      expect(createSaveListener).toHaveBeenCalled();
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
-    });
+    // (The oracle-false → normal-save falsifier leg was trimmed 2026-12-25:
+    // false is the module-mock default every OTHER test in this file rides,
+    // and roster forwarding is pinned by the call-arg above.)
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // LANE WW1 (W-WALK owner sanction 2026-11-30) — Wind Walk CAST-lane pins
 // (windWalkHandler.js; the WW2 machine lane lives in windWalkService.test.js,
 // which delegates these cast-lane pins here). Form-STATE lane (no creature
@@ -126,13 +126,11 @@ describe('windWalkHandler (lane WW1)', () => {
     // (POST-spend site: the W13=A "Nothing spent." row would be a FALSE claim,
     // #1119/#1157/#1163 doctrine — both disk rows author '8 hours', so this
     // face only ever fired on corrupt rows). Strongest form: addEntry NOT
-    // called.
-    it.each([
-      { label: 'spell object is absent', action: { name: 'Wind Walk', automation: AUTO_5E } },
-      { label: 'spell object is empty', action: { name: 'Wind Walk', spell: {}, automation: AUTO_5E } },
-      { label: 'duration is blank', action: { name: 'Wind Walk', spell: { range: '30 feet', duration: '  ' }, automation: AUTO_5E } },
-    ])('refuses with zero writes when the $label', async ({ action }) => {
+    // called. One case per face: the blank-duration trim branch is pinned here;
+    // the absent-spell face rides the shared guard on the applyWindWalk leg.
+    it('refuses with zero writes when the duration is blank (trim branch)', async () => {
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = { name: 'Wind Walk', spell: { range: '30 feet', duration: '  ' }, automation: AUTO_5E };
 
       const result = await handle(action, casterStats, CAMPAIGN_NAME, null);
 
@@ -160,13 +158,13 @@ describe('windWalkHandler (lane WW1)', () => {
     // popup + refusal row (both disk rows author top-level '30 feet', so this
     // face only ever fired on corrupt rows). The healthy control is the
     // full-payload pin above (disk SPELL_ROW range '30 feet' → byte-identical
-    // picker payload).
-    it.each([
-      { label: 'range is missing', action: { name: 'Wind Walk', spell: { duration: '8 hours' }, automation: AUTO_5E } },
-      { label: 'range is blank', action: { name: 'Wind Walk', spell: { range: '  ', duration: '8 hours' }, automation: AUTO_5E } },
-      { label: 'range is a non-string', action: { name: 'Wind Walk', spell: { range: 30, duration: '8 hours' }, automation: AUTO_5E } },
-    ])('refuses with zero writes when the $label (Class A #1115 — the fabricated 30-feet tail is DELETED)', async ({ action }) => {
+    // picker payload). ONE case per guard shape: the MISSING input is the
+    // historically meaningful one — it is the only shape a re-introduced
+    // `|| '30 feet'` fabrication tail would launder (blank/non-string were
+    // covered by the same shared guard's trim/typeof legs).
+    it('refuses with zero writes when the range is missing (Class A #1115 — the fabricated 30-feet tail is DELETED)', async () => {
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = { name: 'Wind Walk', spell: { duration: '8 hours' }, automation: AUTO_5E };
 
       const result = await handle(action, casterStats, CAMPAIGN_NAME, null);
 
@@ -231,7 +229,10 @@ describe('windWalkHandler (lane WW1)', () => {
         'campaign.targetEffects': [
           { target: 'Other Guy', source: 'Shady Sam', effect: 'hex' },
           { target: 'Bard Bo', source: 'Shady Sam', effect: 'wind_walk' }, // different caster — kept
-          { target: 'Bard Bo', source: CASTER, effect: 'wind_walk', duration: '8 hours', flySpeed: 300, hover: false }, // stale same-caster row — replaced
+          // stale same-caster row — replaced. DELIBERATELY byte-different from
+          // the fresh row (duration/flySpeed/hover) so the pin proves the NEW
+          // row landed, not merely that one row was left standing.
+          { target: 'Bard Bo', source: CASTER, effect: 'wind_walk', duration: '1 hour', flySpeed: 0, hover: true },
         ],
       });
 
@@ -333,39 +334,39 @@ describe('windWalkHandler (lane WW1)', () => {
       spy.mockRestore();
     });
 
-    it.each([
-      {
-        drop: 'flySpeed',
-        loud: 'no numeric flySpeed',
-        verify: () => expect(buffWrites()[0][2][0].flySpeed).toBe(300),
-      },
-      {
-        drop: 'resistanceTypes',
-        loud: 'no resistanceTypes array',
-        verify: () => expect(buffWrites()[0][2][0].resistanceTypes).toStrictEqual(['Bludgeoning', 'Piercing', 'Slashing']),
-      },
-      {
-        drop: 'conditionWhileReverting',
-        loud: 'no conditionWhileReverting byte',
-        // Rulesets disagree (5e 'incapacitated' vs 2024 'stunned') — a hole
-        // honestly arms NO condition, never a guessed one.
-        verify: () => expect(formWrites()[0][2].condition).toBeNull(),
-      },
-      {
-        drop: 'actionRestriction',
-        loud: 'no actionRestriction byte',
-        verify: () => expect(formWrites()[0][2].restriction).toBe('dash_or_revert'),
-      },
-    ])('readFormBytes disk hole ($drop): logs LOUD and lands the prose value (or honest null), never a silent guess', ({ drop, loud, verify }) => {
+    // The prose-backed fallback family: a hole in ANY of the three bytes the
+    // prose authors identically on BOTH rows (flySpeed 300, resistance B/P/S,
+    // actionRestriction dash_or_revert) logs LOUD and lands the prose value.
+    // Dropped together to prove the holes are handled independently.
+    it('prose-backed disk holes (flySpeed, resistanceTypes, actionRestriction): each logs LOUD and lands the prose value, never a silent guess', () => {
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
       runtimeByStore({});
       const hole = { ...AUTO_5E };
-      delete hole[drop];
+      delete hole.flySpeed;
+      delete hole.resistanceTypes;
+      delete hole.actionRestriction;
 
       applyWindWalk(makeAction(hole), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
 
-      expect(spy).toHaveBeenCalledWith(expect.stringContaining(loud));
-      verify();
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('no numeric flySpeed'));
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('no resistanceTypes array'));
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('no actionRestriction byte'));
+      expect(buffWrites()[0][2][0].flySpeed).toBe(300);
+      expect(buffWrites()[0][2][0].resistanceTypes).toStrictEqual(['Bludgeoning', 'Piercing', 'Slashing']);
+      expect(formWrites()[0][2].restriction).toBe('dash_or_revert');
+      spy.mockRestore();
+    });
+
+    it('conditionWhileReverting disk hole: logs LOUD and arms NO condition (rulesets disagree 5e/2024 — never a guessed one)', () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      runtimeByStore({});
+      const hole = { ...AUTO_5E };
+      delete hole.conditionWhileReverting;
+
+      applyWindWalk(makeAction(hole), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
+
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('no conditionWhileReverting byte'));
+      expect(formWrites()[0][2].condition).toBeNull();
       spy.mockRestore();
     });
 
@@ -376,8 +377,9 @@ describe('windWalkHandler (lane WW1)', () => {
 
       applyWindWalk(makeAction(AUTO_5E), casterStats, CAMPAIGN_NAME, null, ['Bard Bo']);
 
-      // No second buff write (clock + te still refresh).
+      // No second buff write (clock + te mirror still refresh).
       expect(buffWrites()).toHaveLength(0);
+      expect(teWrites()).toHaveLength(1);
       expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
     });
 

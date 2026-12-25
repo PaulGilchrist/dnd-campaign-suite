@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Cunning Strike (Rogue 2024) resume-after-choice seam — CLA-188: a hit with
 // sneak dice available pauses the REAL pipeline at _pausedStep:'cunningStrike'
 // (the modal is opened by the step via setAttackRiderModal; the hook must hold
@@ -207,7 +207,9 @@ describe('useAttackDamageResolution — Cunning Strike pipeline resume (CLA-188)
     if (cunningStrikeCostUsed > 0) {
       expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, '_cunningStrikeCostUsed', 0, 'test-campaign');
     } else {
-      expect(setRuntimeValue).not.toHaveBeenCalledWith(CHAR, '_cunningStrikeCostUsed', 0, 'test-campaign');
+      // Zero spent → the accumulator is never written at all (not even a
+      // no-op 0 reset; key-scoped so a stray non-zero write would fail too).
+      expect(setRuntimeValue.mock.calls.some(c => c[1] === '_cunningStrikeCostUsed')).toBe(false);
     }
     expect(resumeRef.current).toBeNull();
 

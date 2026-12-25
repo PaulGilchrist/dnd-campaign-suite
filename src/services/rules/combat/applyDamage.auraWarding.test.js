@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Regression tests for CLA-022: Aura of Warding resistances must be applied
 // during damage calculation (not just displayed in the UI).
 //
@@ -21,9 +21,11 @@
 // CONDITION immunities (never damage), and aura-sourced halvings deliberately do NOT
 // enter passiveResistances, so logPassiveResistance stays silent for them.
 //
-// Census structure (4 its / 6 cases):
-// - T1 it.each: each Aura of Warding type halves 20→10, consulted DURING the
-//   damage calc with the exact producer args (#903/#967)
+// Census structure (4 its / 4 cases):
+// - T1: a ward type halves 20→10, consulted DURING the damage calc with the
+//   exact producer args (#903/#967). ONE type suffices: the consumer's
+//   membership check (applyDamage.js classifyDamageTypeDetails) is
+//   type-agnostic, so the old it.each ran three identical consumer paths.
 // - T2: zero-reduction census — ward-active out-of-grant type AND ward-inactive
 //   in-grant type both land full (byte-distinct fixtures #1022; the two distinct
 //   reaches of the aura-resistances length guard #1035)
@@ -169,24 +171,22 @@ describe('applyDamageToTarget — Aura of Warding resistances (CLA-022)', () => 
     vi.restoreAllMocks();
   });
 
-  // T1 — ward-hit census over the full Aura of Warding grant (#903).
-  it.each(['Radiant', 'Necrotic', 'Psychic'])(
-    'halves %s damage 20→10 for a player inside a paladin\u2019s Aura of Warding',
-    async (damageType) => {
-      computeAuraComboEffects.mockResolvedValue(wardingAuraEffects());
-      const characters = [createMinimalCharacter('Cleric')];
-      const cs = makeCombatSummary([createPlayerCreature('Cleric')]);
+  // T1 — ward-hit census (#903). Radiant chosen so T1 (ward ACTIVE → 10) and
+  // T2 leg B (ward INACTIVE → 20) contrast on the SAME input.
+  it('halves Radiant damage 20→10 for a player inside a paladin’s Aura of Warding', async () => {
+    computeAuraComboEffects.mockResolvedValue(wardingAuraEffects());
+    const characters = [createMinimalCharacter('Cleric')];
+    const cs = makeCombatSummary([createPlayerCreature('Cleric')]);
 
-      const result = await applyDamageToTarget(cs, 'Cleric', 20, [damageType], { campaignName: CAMPAIGN, characters });
+    const result = await applyDamageToTarget(cs, 'Cleric', 20, ['Radiant'], { campaignName: CAMPAIGN, characters });
 
-      // Consumer contract (#967 exact bytes): consulted DURING the damage calc.
-      expect(computeAuraComboEffects).toHaveBeenCalledWith({ targetName: 'Cleric', characters });
-      expect(result.finalDamage).toBe(10);
-      expect(result.damageReduced).toBe(true);
-      expect(result.resistanceDetails).toEqual([{ damageType, status: 'resistant' }]);
-      expect(result.newHp).toBe(20); // runtime HP 30 − halved 10, store-faithful
-    },
-  );
+    // Consumer contract (#967 exact bytes): consulted DURING the damage calc.
+    expect(computeAuraComboEffects).toHaveBeenCalledWith({ targetName: 'Cleric', characters });
+    expect(result.finalDamage).toBe(10);
+    expect(result.damageReduced).toBe(true);
+    expect(result.resistanceDetails).toEqual([{ damageType: 'Radiant', status: 'resistant' }]);
+    expect(result.newHp).toBe(20); // runtime HP 30 − halved 10, store-faithful
+  });
 
   // T2 — zero-reduction census, two distinct reaches of the aura-resistances
   // length guard in resolveCreatureDefenses (#1035).
@@ -269,10 +269,8 @@ describe('5e disk row — Aura of Warding carries the 2014 categorical spell-dam
 
     expect(warding.automation.resistances).toEqual(['Spell']);
     expect(warding.description).toContain('resistance to damage from spells');
-    // Shape guard: the alignment was marker-only — the aura envelope is untouched.
-    expect(warding.automation.type).toBe('passive_buff');
-    expect(warding.automation.target).toBe('allies_in_range');
-    expect(warding.automation.range_expression).toBe('10_ft');
-    expect(warding.automation.casting_time).toBe('passive');
+    // Envelope fields (type/target/range_expression/casting_time) deliberately
+    // NOT pinned here — they are not consumed by applyDamage's damage lane;
+    // envelope drift belongs to the automation-passives lane, not this census.
   });
 });

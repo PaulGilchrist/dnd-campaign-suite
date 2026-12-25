@@ -1,15 +1,38 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // ─── Lane: POIContextMenu — menu face contract ───────────────────────────────
-// Owned here: option census/labels per POI state, click + Enter/Space dispatch
-// payloads and the close contract, the native-confirm-free Delete contract,
-// link-picker faces (open/pick/hint/cap/close), Escape dismiss-zero-write,
-// the inline rename editor (commit/revert/refused-blank), and backdrop
-// stopPropagation.
+// Owned here: option census/labels per POI state, click dispatch payloads and
+// the close contract, the native-confirm-free Delete contract, the
+// arbitrary-key zero-write guard, link-picker faces (source-kind routing,
+// open/pick placement+payload, empty hints, six-item cap, close-button
+// reset), Escape dismiss-zero-write (focus-agnostic window listener, picker
+// state reset, no surviving listener), the inline rename editor
+// (pre-fill / Enter+blur commit / Escape revert + blur-race guard /
+// refused-blank rollback), and backdrop stopPropagation.
 // NOT OWNED — cited to owner lanes:
-//   open-focus / arrow rove / focus-restore tier → POIContextMenu.keyboard.test.jsx
+//   keyboard tier (open-focus, arrow rove, Enter/Space activation, focus
+//     restore)      → POIContextMenu.keyboard.test.jsx (hex host) and
+//     ../map/ItemContextMenu.keyboard.test.jsx (the shared MenuOption
+//     Enter+Space seam — ONE component, ONE activation branch, MenuOption.jsx:17)
 //   viewport clamp geometry                      → POIContextMenu.viewport-clamp.test.jsx
+//   Bind… row + row-shift math                    → POIContextMenu.bind.test.jsx
 //   staged delete descriptor + cancel inertness  → usePoiManagement.test.js
 //   host wiring (toolbar, selection state)       → HexMap.test.jsx
+//
+// Trimmed 2026-12-25 (improve-and-trim pass): dropped the per-row Enter/Space
+// activation it.each (hex Enter activation is pinned by keyboard.test.jsx
+// rove→activate + rename-arm; Space rides the SAME MenuOption branch and is
+// pinned with exact args/once/preventDefault by the indoor seam suite; the
+// per-row payloads are pinned by this file's click lane) and the picker Enter
+// face (same shared seam + picker rows' rove membership in keyboard.test.jsx
+// + the picker click face below). Dropped the Escape "menu root" target case
+// (implied by the menuitem+board pair: any listener at-or-below the root
+// passes the menuitem case; only a window-level listener passes the board
+// case). Dropped the empty-label pre-fill case (as written it is
+// indistinguishable from the 'City A' case — `label || ''` only differs for
+// a MISSING label, which the app never produces). Consolidated the rename
+// Escape-revert and blur-race tests into one sequence (the race is a strict
+// superset) and parameterized the two picker source-kind and two empty-hint
+// tests (the hints gained a zero-link assertion).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import POIContextMenu from './POIContextMenu.jsx';
@@ -100,7 +123,9 @@ describe('POIContextMenu', () => {
 
     // Every item click: exact payload to the owning callback, exactly once,
     // plus the close contract. Rename stays open inline (no onClose). Delete
-    // is pinned by the dedicated no-native-confirm test below.
+    // is pinned by the dedicated no-native-confirm test below. The keyboard
+    // activation face rides the shared MenuOption seam (see the header's
+    // NOT OWNED list) and re-fires these same onActivate closures.
     it.each([
         { name: 'Hide', props: {}, item: 'Hide', callback: 'onToggleVisibility', args: ['poi-1'], expectClose: true },
         {
@@ -170,6 +195,17 @@ describe('POIContextMenu', () => {
         expect(defaultProps.onToggleVisibility).toHaveBeenCalledTimes(1);
     });
 
+    // The menu-level keydown (the shared useMenuRoving handler — its rove
+    // faces are owned by POIContextMenu.keyboard.test.jsx) must stay
+    // zero-write for every key that is not a rove/activation key.
+    it('a non-activating key on a menuitem dispatches nothing (menu-local keys stay zero-write)', () => {
+        renderMenu();
+        fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Hide', exact: true }), { key: 'a' });
+        Object.values(defaultProps)
+            .filter((v) => typeof v === 'function')
+            .forEach((fn) => expect(fn).not.toHaveBeenCalled());
+    });
+
     describe('link picker', () => {
         // The source lists follow poiLinkSourceKind (settlement-maps plan §4
         // item 5.1): city/settlement POIs offer SETTLEMENT maps only, every
@@ -179,21 +215,14 @@ describe('POIContextMenu', () => {
             settlement: ['phandalin.json'],
         };
 
-        it('city POI offers only the settlement maps', () => {
-            renderMenu({ linkMapsByKind: BOTH_KINDS });
+        it.each([
+            { name: 'a city POI', type: 'city', shown: 'Phandalin', hidden: 'Dungeon Map' },
+            { name: 'a non-city POI', type: 'dungeon', shown: 'Dungeon Map', hidden: 'Phandalin' },
+        ])('$name offers only its own kind of maps', ({ type, shown, hidden }) => {
+            renderMenu({ pois: [{ ...BASE_POI, type }], linkMapsByKind: BOTH_KINDS });
             fireEvent.click(screen.getByText('Link to Map...'));
-            expect(screen.getByText('Phandalin')).toBeInTheDocument();
-            expect(screen.queryByText('Dungeon Map')).not.toBeInTheDocument();
-        });
-
-        it('non-city POI keeps the indoor-only picker', () => {
-            renderMenu({
-                pois: [{ ...BASE_POI, type: 'dungeon' }],
-                linkMapsByKind: BOTH_KINDS,
-            });
-            fireEvent.click(screen.getByText('Link to Map...'));
-            expect(screen.getByText('Dungeon Map')).toBeInTheDocument();
-            expect(screen.queryByText('Phandalin')).not.toBeInTheDocument();
+            expect(screen.getByText(shown)).toBeInTheDocument();
+            expect(screen.queryByText(hidden)).not.toBeInTheDocument();
         });
 
         it('opens showing formatted map names between Link and Delete, then links and closes on pick', () => {
@@ -206,20 +235,26 @@ describe('POIContextMenu', () => {
             expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
         });
 
-        it('shows the settlement hint when a city has no settlement maps to link', () => {
-            renderMenu({ linkMapsByKind: { indoor: ['dungeon-map.json'], settlement: [] } });
-            fireEvent.click(screen.getByText('Link to Map...'));
-            expect(screen.getByText('No settlement maps available')).toBeInTheDocument();
-            expect(defaultProps.onLinkMap).not.toHaveBeenCalled();
-        });
-
-        it('shows the indoor hint when a non-city POI has no indoor maps', () => {
-            renderMenu({
-                pois: [{ ...BASE_POI, type: 'tower' }],
+        // Each fixture leaves the POI's OWN kind empty and the OTHER kind
+        // populated: the hint can only render if the correct list was chosen.
+        it.each([
+            {
+                name: 'a city with no settlement maps',
+                type: 'city',
+                linkMapsByKind: { indoor: ['dungeon-map.json'], settlement: [] },
+                hint: 'No settlement maps available',
+            },
+            {
+                name: 'a non-city POI with no indoor maps',
+                type: 'tower',
                 linkMapsByKind: { indoor: [], settlement: ['phandalin.json'] },
-            });
+                hint: 'No indoor maps available',
+            },
+        ])('shows the "$hint" face for $name and never links', ({ type, linkMapsByKind, hint }) => {
+            renderMenu({ pois: [{ ...BASE_POI, type }], linkMapsByKind });
             fireEvent.click(screen.getByText('Link to Map...'));
-            expect(screen.getByText('No indoor maps available')).toBeInTheDocument();
+            expect(screen.getByText(hint)).toBeInTheDocument();
+            expect(defaultProps.onLinkMap).not.toHaveBeenCalled();
         });
 
         it('caps the picker at six items', () => {
@@ -240,50 +275,13 @@ describe('POIContextMenu', () => {
         });
     });
 
-    // Keyboard face (improvement 2026-11-13): options are focusable
-    // <g role="menuitem"> rows whose Enter/Space keydown fires the SAME
-    // onActivate closure as the row's click, exactly once (an SVG <g> never
-    // synthesises a click from a keypress). Per-row dispatch payloads are
-    // pinned through the click face above; rove/open-focus/focus-restore are
-    // owned by POIContextMenu.keyboard.test.jsx.
-    describe('keyboard activation', () => {
-        it.each([
-            { name: 'Enter', key: 'Enter' },
-            { name: 'Space', key: ' ' },
-        ])('$key on a menuitem fires the row action exactly once and closes', ({ key }) => {
-            renderMenu();
-            fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Hide', exact: true }), { key });
-            expect(defaultProps.onToggleVisibility).toHaveBeenCalledWith('poi-1');
-            expect(defaultProps.onToggleVisibility).toHaveBeenCalledTimes(1);
-            expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
-            // The menu is native-confirm-free on every activation face.
-            expect(confirmSpy).not.toHaveBeenCalled();
-        });
-
-        it('a non-activating key on a menuitem dispatches nothing (menu-local keys stay zero-write)', () => {
-            renderMenu();
-            fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Hide', exact: true }), { key: 'a' });
-            Object.values(defaultProps)
-                .filter((v) => typeof v === 'function')
-                .forEach((fn) => expect(fn).not.toHaveBeenCalled());
-        });
-
-        it('opens the link picker on Enter on Link to Map... and links exactly once on Enter on a map row', () => {
-            renderMenu({ linkMapsByKind: { indoor: [], settlement: ['dungeon-map.json'] } });
-            fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Link to Map...', exact: true }), { key: 'Enter' });
-            expect(menuitemNames()).toEqual(['Hide', 'Rename', 'Link to Map...', 'Dungeon Map', 'Delete', '✕']);
-            fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Dungeon Map', exact: true }), { key: 'Enter' });
-            expect(defaultProps.onLinkMap).toHaveBeenCalledWith('poi-1', 'dungeon-map.json');
-            expect(defaultProps.onLinkMap).toHaveBeenCalledTimes(1);
-            expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
-        });
-    });
-
     // Escape = dismiss-zero-write, riding the same onClose backdrop path as
     // the svg-root click (modal-family law of 3f41dc16b). The window-level
-    // listener must answer regardless of where focus lives — menu root, a
-    // menuitem, or the board behind the menu — and it must NEVER activate the
-    // focused option. Escape inside the rename input is owned by the input's
+    // listener must answer regardless of where focus lives — a menuitem or
+    // the board behind the menu — and it must NEVER activate the focused
+    // option. (A menu-root target adds nothing: any listener at-or-below the
+    // root passes the menuitem case, and only a window-level listener passes
+    // the board case.) Escape inside the rename input is owned by the input's
     // own revert-and-close (see 'rename input' below; its onClose-times-1
     // assertion also pins that the window listener does not double-handle).
     describe('Escape dismissal (zero-write)', () => {
@@ -296,7 +294,6 @@ describe('POIContextMenu', () => {
 
         it.each([
             { name: 'a menuitem', getTarget: () => screen.getByRole('menuitem', { name: 'Hide', exact: true }) },
-            { name: 'the menu root', getTarget: () => screen.getByRole('menu') },
             { name: 'the board behind the menu', getTarget: () => window },
         ])('Escape on $name dismisses via onClose with zero activation', ({ getTarget }) => {
             renderMenu();
@@ -331,12 +328,9 @@ describe('POIContextMenu', () => {
     });
 
     describe('rename input', () => {
-        it.each([
-            { label: 'City A', expected: 'City A' },
-            { label: '', expected: '' },
-        ])('shows an input pre-filled with %s when showRename matches this POI', ({ label, expected }) => {
-            renderMenu({ showRename: 'poi-1', pois: [{ ...BASE_POI, label }] });
-            expect(screen.getByRole('textbox')).toHaveValue(expected);
+        it('shows an input pre-filled with the POI label when showRename matches this POI', () => {
+            renderMenu({ showRename: 'poi-1' });
+            expect(screen.getByRole('textbox')).toHaveValue('City A');
         });
 
         it('does not show the input when showRename targets another POI', () => {
@@ -359,33 +353,25 @@ describe('POIContextMenu', () => {
         });
 
         // Improvement 2026-11-13 (backlog "POI inline rename has no cancel
-        // face"): Escape = revert-and-close (input's OWN handler; the window
-        // listener's `.context-menu-input` guard keeps it from
-        // double-handling, hence onClose exactly once), and a refused blank
-        // commit is visibly rolled back instead of closing silently.
-        it('Escape reverts-and-closes: onRename never called, onClose once (zero-write cancel)', () => {
+        // face"): Escape = revert-and-close (the input's OWN handler; the
+        // window listener's `.context-menu-input` guard keeps it from
+        // double-handling, hence onClose exactly once), and a blur racing the
+        // teardown must not resurrect the cancelled draft. The mocked onClose
+        // changes no parent state, so the input stays mounted for the blur
+        // face — the cancelled-draft guard has to swallow it.
+        it('Escape reverts-and-closes, and a blur racing the teardown never commits the cancelled draft', () => {
             renderMenu({ showRename: 'poi-1' });
             const input = screen.getByRole('textbox');
             fireEvent.change(input, { target: { value: 'Abandoned Keep' } });
             fireEvent.keyDown(input, { key: 'Escape' });
+            expect(defaultProps.onRename).not.toHaveBeenCalled();
+            expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
+            fireEvent.blur(input);
             expect(defaultProps.onRename).not.toHaveBeenCalled();
             expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
             // Every other mutation callback stays untouched too.
             ['onToggleVisibility', 'onDelete', 'onLinkMap', 'onUnlinkMap', 'onRemoveRoads', 'setShowRename']
                 .forEach((key) => expect(defaultProps[key]).not.toHaveBeenCalled());
-        });
-
-        it('a blur racing the Escape teardown never commits the cancelled draft', () => {
-            // The mocked onClose changes no parent state, so the input stays
-            // mounted for the test — a blur landing on it after the cancel
-            // must be swallowed by the cancelled-draft guard.
-            renderMenu({ showRename: 'poi-1' });
-            const input = screen.getByRole('textbox');
-            fireEvent.change(input, { target: { value: 'Abandoned Keep' } });
-            fireEvent.keyDown(input, { key: 'Escape' });
-            fireEvent.blur(input);
-            expect(defaultProps.onRename).not.toHaveBeenCalled();
-            expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
         });
 
         it('a refused blank commit visibly restores the old label and keeps the editor open', () => {

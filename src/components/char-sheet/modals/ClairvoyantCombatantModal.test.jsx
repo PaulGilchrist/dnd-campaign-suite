@@ -1,73 +1,82 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
- * ClairvoyantCombatantModal — BASE lane (info-screen / mount contract only; closes the family).
+ * ClairvoyantCombatantModal — BASE lane (info screen / mount contract).
  *
- * Ownership map (siblings, do not duplicate here):
- * - .confirm.jsx    — 10 tests (fixpass#456 added the unmount-drain pin; 9 re-verified
- *                     2026-11-27, sweep #1951): button gating it.each,
- *                     full-dispatch census on EMPTY stores (exact te write + ONE merged write,
- *                     same-object identity), confirm-latch, createSaveListener args,
- *                     ability_use payload, listener lifecycle, unmount listener drain,
- *                     Pact Magic expenditure writes, addEntry rejection
- * - .edgeCases.jsx  — 3 tests (re-verified 2026-11-27, sweep #1952): NON-EMPTY stores, foreign
- *                     te/buff preservation at arm, triple-specific te filtering on success,
- *                     malformed non-array activeBuffs
- * - .expiration.jsx — 6 tests (re-verified 2026-11-27, sweep #1953: it.each 2 cases + 4 its):
- *                     armed-clock queue byte shape (rounds=10, anchorless, trio), cancel-to-empty,
- *                     foreign-target clock trim (flagged), non-array queue
- * - .result.jsx     — 3 tests (re-verified 2026-11-27, sweep #1954): result-screen copy, exact
- *                     save_result log payload, Done/close contract
- * - .save-dismissed.jsx — dismissed result view (jsx:256-257) + save_dismissed row
- * This lane owns ONLY the info screen: exact full-line description copy (target / save /
- * failed-save paragraphs, props flowing through), the four note branches' exact copy — uses
- * line (:220), Pact Magic cost line (:230), and BOTH "no uses" variants (:241/:242; sole home
- * of the 'No Pact Magic slots available.' copy), header featureName resolution (custom vs
- * fallback, :17), Cancel → onClose, and the mount purity contract: a fresh mount fires ZERO
- * service calls and arms NO window listener.
+ * Family ownership map (siblings — do not duplicate here):
+ * - .confirm.jsx        — confirm dispatch: gating on unusable props, the EMPTY-store
+ *                         full-dispatch census, confirm latch, prop flow-through into the
+ *                         outlets, Pact Magic spend + B5-12 fence, listener lifecycle +
+ *                         unmount drain, addEntry rejection resilience.
+ * - .edgeCases.jsx      — non-empty/malformed stores: foreign-entry preservation at arm,
+ *                         triple-specific removal on save-success, non-array guards.
+ * - .expiration.jsx     — armed-clock queue byte shape, trim clauses, save-failure clock
+ *                         survival, null-queue key omission.
+ * - .result.jsx         — result-screen copy, escaped render, Done/close contract,
+ *                         save_result log payload.
+ * - .save-dismissed.jsx — dismissed result view, save_dismissed row, mismatch + trailing
+ *                         inertness.
  *
- * Defect faces (run2#1951 ×4 — fixpass#456 adjudications; honest pins, never laundered —
- * #1920 no forced clicks, #1912 no nicer fixture shapes):
- * - jsx:300-317 (was :238-244) — the exhausted info screen rendered NO buttons at all: no
- *   roll affordance AND no Cancel escape hatch (user trapped until tab close). FIXED
- *   fixpass#456: the else-branch now offers the file's own dismiss idiom (Cancel →
- *   onClose); this lane's no-uses pin flipped from the honest ABSENCE to presence exactly
- *   as its pre-fix comment directed (handoff #1954 assigned the pin here; the confirm lane
- *   pins gating by button query, never a forced click).
- * - jsx:239 (run2#1951 era) inline style on the "no uses" note — FIXED at 970a9a7ea
- *   (replaced by the sp-note-danger class; the component now carries zero inline styles).
- *   Never style-probed: a presence-pin locks a defect, an absence-pin launders it, and no
- *   behavior reads the color.
- * - save listeners uncleaned on unmount (was jsx:202-203, now armed at jsx:263/:265) —
- *   FIXED fixpass#456 via the StepsOfTheFeyTauntModal fix#145 ledger idiom (unmount
- *   drain; DivineSparkModal #449 F4 template). This lane never arms a listener
- *   (mount-purity addSpy census proves it) and never dispatches, so the drain pin lives
- *   in the confirm lane's lifecycle section by construction.
+ * This lane owns ONLY the info screen + the mount contract:
+ * - mount purity: a fresh mount fires ZERO mocked service outlets and arms NEITHER
+ *   window listener type the component can arm ('save-result' / 'save-dismissed');
+ * - exact description-paragraph copy (target / save / failed-save) with props flowing
+ *   through — distinct props prove template AND flow-through in one render;
+ * - every actionable note branch's exact copy (uses-available, Pact slot cost) with the
+ *   roll + Cancel pair, and Cancel closing exactly once with no confirm-side effects;
+ * - BOTH "no uses" variants — sole home of the 'No Pact Magic slots available.' copy —
+ *   with the fixpass#456 trapped-user escape (roll absent, Cancel present, exactly one
+ *   button) and its Cancel click;
+ * - single-source featureName (#636/#654 naming law): the header AND the roll button
+ *   render the custom action name, or the factory default when the action has no name.
  *
- * Trimmed since last maintenance (2026-11-27):
- * - description-copy it.each 2→1 test: the three paragraphs are pure prop templates
- *   (targetName/saveType/saveDc); the default-props case was a same-branch duplicate of the
- *   distinct-props case, which additionally proves flow-through. Default props stay witnessed
- *   by the mount-purity and actionable-note renders.
- * - Phantom mock keys getCombatSummary/loadCombatSummary (combatData) and clearRuntimeState
- *   (useRuntimeState) purged — component imports (jsx:2-7) are exactly createSaveListener,
- *   logSaveDismissed, addEntry, KEY, getCurrentCombatRound, getRuntimeValue, setRuntimeValue,
- *   setRuntimeObject; useOverlayEntranceFocus is React-only, unmocked family-wide.
- * - Stale sibling test-count cites fixed (confirm 12→9, edgeCases 5→3, expiration 6 re-verified,
- *   result 6→3).
- * - Mount-purity census widened to all eight imported service functions and BOTH listener
- *   event types the component can arm ('save-result' + 'save-dismissed').
+ * Mock graph: keys = exactly what the component imports from the mocked modules, plus
+ * setRuntimeValue — the store outlet of the real (unmocked) writeTargetEffectsBucket
+ * module the component imports. Unmocked on purpose: sweepClassForRounds (pure
+ * durationLadder leaf), writeTargetEffectsBucket (real seam — never reached here, this
+ * lane never clicks confirm), useOverlayEntranceFocus (React-only, unmocked family-wide).
+ *
+ * Defect faces (run2#1951 ×4 — fixpass#456 adjudications; honest pins, never laundered):
+ * - the exhausted info branch once rendered an action set of ZERO — no roll affordance
+ *   AND no Cancel escape (user trapped until tab close). FIXED fixpass#456: the branch
+ *   now offers the file's own dismiss idiom (Cancel → onClose); this lane's no-uses pin
+ *   flipped from the honest ABSENCE to presence exactly as its pre-fix comment directed.
+ *   Gating (roll absent) is additionally pinned by the confirm lane by button query —
+ *   never a forced click.
+ * - the "no uses" note once carried an inline style — FIXED at 970a9a7ea (sp-note-danger
+ *   class; the component now carries zero inline styles). Never style-probed: a
+ *   presence-pin locks a defect, an absence-pin launders it, and no behavior reads the
+ *   color.
+ * - the save listeners were once never removed on unmount — FIXED fixpass#456 via the
+ *   ledger drain idiom. This lane never arms a listener (the mount-purity census proves
+ *   it) and never dispatches, so the drain pin lives in the confirm lane's lifecycle
+ *   section by construction.
+ *
+ * Trimmed since last maintenance (2026-11-27 → 2026-12-24): 11 → 8 test runs.
+ * - the header + roll-button featureName it.eachs (4 runs) consolidated into ONE it.each
+ *   (2 runs): both faces read the same single-source featureName, so one custom-name
+ *   case and one fallback-name case now pin header AND button together. Mutant
+ *   discrimination unchanged — a hardcoded face fails the custom case on whichever
+ *   outlet it broke.
+ * - the standalone Cancel test folded into the note-branch it.each: the actionable
+ *   screen's Cancel is the same handleCancel the no-uses block already clicks, but it
+ *   sits beside the roll affordance. Each note-branch case now clicks its own Cancel
+ *   (closes once, no args, zero service calls) — strictly stronger than the old
+ *   standalone pin (one screen, one click) and one test fewer.
+ * - stale line-number cites and the wrong import-list claim replaced: the component
+ *   also imports sweepClassForRounds/writeTargetEffectsBucket/useOverlayEntranceFocus
+ *   and does NOT import setRuntimeValue directly.
  */
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import ClairvoyantCombatantModal from './ClairvoyantCombatantModal.jsx';
 
-// ── Mocked modules (keys = exactly what the component imports, jsx:2-7) ──
+// ── Mocked modules ──
 
 vi.mock('../../../services/automation/common/savePrompt.js', () => ({
   // save-dismissed sweep (2026-11-05): the component imports the shared dismissal log helper.
   logSaveDismissed: vi.fn(() => Promise.resolve()),
-  // Constant promptId is inert here: this lane pins that createSaveListener is NEVER called
-  // and never dispatches, so the unique-id anti-hijack idiom has no surface in this file.
+  // Constant promptId is inert here: this lane pins that createSaveListener is NEVER
+  // called and never dispatches, so the unique-id anti-hijack idiom has no surface.
   createSaveListener: vi.fn(() => ({ promptId: 'factory-default' })),
 }));
 
@@ -85,6 +94,8 @@ vi.mock('../../../services/encounters/combatData.js', () => ({
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
+  // Not imported by the component itself — it is the store outlet of the real
+  // (unmocked) writeTargetEffectsBucket module the component imports.
   setRuntimeValue: vi.fn(() => Promise.resolve()),
   setRuntimeObject: vi.fn(),
 }));
@@ -146,7 +157,7 @@ afterEach(() => {
   runtime.setRuntimeObject.mockReset();
 });
 
-// Assert NONE of the eight imported service outlets fired (mount/cancel are inert).
+// Assert NONE of the mocked service outlets fired (mount and Cancel are inert).
 function expectZeroServiceCalls() {
   expect(runtime.getRuntimeValue).not.toHaveBeenCalled();
   expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
@@ -167,7 +178,7 @@ describe('ClairvoyantCombatantModal - base (info-screen / mount contract)', () =
     expect(getRollButton()).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     // Nothing of the confirm lane fires before the user clicks: no reads, writes, prompt
-    // mint, or log, and neither listener the component can arm (:202-203) is ever added.
+    // mint, or log, and neither listener the component can arm is ever added.
     expectZeroServiceCalls();
     expect(
       addSpy.mock.calls.filter(([type]) => type === 'save-result' || type === 'save-dismissed')
@@ -190,7 +201,7 @@ describe('ClairvoyantCombatantModal - base (info-screen / mount contract)', () =
     )).toBeInTheDocument();
   });
 
-  // ── Note branches: exact copy of every actionable-screen note ──
+  // ── Note branches: exact copy of every actionable-screen note + its Cancel contract ──
 
   it.each([
     { label: 'uses available', props: { currentUses: 1, maxUses: 3 }, note: 'Uses available: 2 / 3 (Short or Long Rest).' },
@@ -199,12 +210,21 @@ describe('ClairvoyantCombatantModal - base (info-screen / mount contract)', () =
       props: { currentUses: 3, maxUses: 3, pactMagicRecharge: true, pactSlotLevel: 2, pactSlotsAvailable: true },
       note: 'Cost: Expend a Pact Magic spell slot (level 2) to use Clairvoyant Combatant.',
     },
-  ])('shows the exact $label note with an actionable roll + Cancel pair', (t) => {
-    renderModal(t.props);
+  ])('shows the exact $label note with a roll + Cancel pair; Cancel closes once and dispatches nothing', (t) => {
+    const onClose = vi.fn();
+    renderModal({ ...t.props, onClose });
 
     expect(getParagraph(t.note)).toBeInTheDocument();
     expect(getRollButton()).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
+    // The actionable screen's Cancel is the same handleCancel the no-uses block clicks,
+    // but here it sits beside the roll affordance: it must close exactly once with no
+    // args and fire no confirm-lane service call (a Cancel→confirm mis-wire would fail
+    // both the onClose and the zero-calls pins).
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledWith();
+    expectZeroServiceCalls();
   });
 
   // ── Note branches: BOTH unusable "no uses" variants + the trapped-user escape ──
@@ -225,11 +245,10 @@ describe('ClairvoyantCombatantModal - base (info-screen / mount contract)', () =
     renderModal({ ...t.props, onClose });
 
     expect(getParagraph(t.note)).toBeInTheDocument();
-    // fixpass#456 face 3 (trapped-user fix): the pre-fix pin recorded the honest
-    // ABSENCE (an action set of ZERO — user trapped until tab close) and directed
-    // this flip; the exhausted branch now offers the file's own dismiss idiom. The
-    // roll affordance stays absent (gating is the confirm lane's pin, never a forced
-    // click here).
+    // fixpass#456 trapped-user fix: the pre-fix pin recorded the honest ABSENCE (an
+    // action set of ZERO — user trapped until tab close) and directed this flip; the
+    // exhausted branch now offers the file's own dismiss idiom. The roll affordance
+    // stays absent (gating is the confirm lane's pin, never a forced click here).
     expect(screen.queryByRole('button', { name: 'Clairvoyant Combatant' })).toBeNull();
     expect(screen.getAllByRole('button')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -239,41 +258,19 @@ describe('ClairvoyantCombatantModal - base (info-screen / mount contract)', () =
     expectZeroServiceCalls();
   });
 
-  // ── Header featureName resolution ──
+  // ── Single-source featureName (#636/#654 naming law): header + roll button ──
+  // Both faces read the one derived featureName, so one case per face-resolution pins
+  // them together. Mutant-discriminating: reverting EITHER face to the hardcoded
+  // literal fails the custom case (that outlet shows the factory default while the
+  // custom name is expected); dropping the `|| default` fallback fails the second case.
 
   it.each([
-    { label: 'custom action name', action: { name: 'Awakened Mind' }, expected: 'Awakened Mind' },
-    { label: 'missing action name falls back to default', action: {}, expected: FEATURE },
-  ])('header shows $label', (t) => {
+    { label: 'the custom action name', action: { name: 'Spectral Sight' }, expected: 'Spectral Sight' },
+    { label: 'the factory default on a missing action name', action: {}, expected: FEATURE },
+  ])('header and roll button both show $label', (t) => {
     renderModal({ action: t.action });
 
     expect(screen.getByText(t.expected, { selector: '.sp-header' })).toBeInTheDocument();
-  });
-
-  // ── Roll-button featureName resolution (#636/#654 naming law) ──
-  // The roll button reads the single-source featureName, so a renamed action shows
-  // ITS name on the button — never the factory default. Mutant-discriminating:
-  // reverting the button to the hardcoded literal fails the custom case (the
-  // button reads "Clairvoyant Combatant" while the custom name is expected).
-  it.each([
-    { label: 'the custom action name', action: { name: 'Spectral Sight' }, expected: 'Spectral Sight' },
-    { label: 'the default on a missing action name', action: {}, expected: FEATURE },
-  ])('roll button shows $label', (t) => {
-    renderModal({ action: t.action });
-
     expect(screen.getByRole('button', { name: t.expected })).toBeInTheDocument();
-  });
-
-  // ── Close behavior ──
-
-  it('Cancel calls onClose exactly once with no args and triggers no confirm-side effects', () => {
-    const onClose = vi.fn();
-    renderModal({ onClose });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalledWith();
-    expectZeroServiceCalls();
   });
 });

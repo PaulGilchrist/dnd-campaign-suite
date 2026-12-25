@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 //
 // ── CLA-159 standalone Hand of Healing lane — healingHandler.js seams ─────
 // SUBJECT: handleMonkHealing / performMonkHeal / applyMonkHeal / collectTouchTargets
@@ -254,17 +254,23 @@ describe('CLA-159 standalone Hand of Healing lane', () => {
     expect(setRuntimeValue.mock.calls).toEqual([]);
   });
 
-  it("picker (CLA-163) flags hasPhysiciansTouch false (never undefined) when the feature is absent from specialActions", async () => {
+  it("picker (CLA-163) keeps hasPhysiciansTouch a strict boolean (never undefined) on both absent faces", async () => {
     targetResolver.resolveTarget.mockResolvedValue(null);
     damageUtils.getCombatContext.mockResolvedValue(combatCs);
 
-    const result = await handle(hohAction, { ...monkStats, specialActions: [{ name: 'Flurry of Healing and Harm' }] }, campaignName, null, []);
-
     // Picker branch proof (pending) + the strict boolean contract at the
-    // picker payload's derivation: the feature-absent face is false, never
-    // undefined (the commit-face coercion is pinned in monk.test.js).
-    expect(result.payload.pending).toBe(true);
-    expect(result.payload.hasPhysiciansTouch).toBe(false);
+    // picker payload's derivation (healingHandler.js:576 — a separate scope
+    // from the commit-face coercion pinned in monk.test.js). The face that
+    // CAN break is specialActions ENTIRELY ABSENT: the optional chain yields
+    // undefined and only the || false coercion lands strict false; the
+    // feature-absent-from-array face (.some() === false) is pinned alongside.
+    const arrayFace = await handle(hohAction, { ...monkStats, specialActions: [{ name: 'Flurry of Healing and Harm' }] }, campaignName, null, []);
+    expect(arrayFace.payload.pending).toBe(true);
+    expect(arrayFace.payload.hasPhysiciansTouch).toBe(false);
+
+    const undefinedFace = await handle(hohAction, { ...monkStats, specialActions: undefined }, campaignName, null, []);
+    expect(undefinedFace.payload.pending).toBe(true);
+    expect(undefinedFace.payload.hasPhysiciansTouch).toBe(false);
   });
 
   it('picker-skip on a DAMAGED self confirms through the choke with the canonical d12+WIS formula and the Focus spend row', async () => {

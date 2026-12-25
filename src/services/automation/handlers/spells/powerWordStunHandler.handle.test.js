@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * SOLE lane for powerWordStunHandler.js — LIVE via automation/index.js:249,557
  * (`power_word_stun` dispatch). powerWordStunService.test.js vi.mock's
@@ -13,32 +13,24 @@
  * (turn-seam expiry, rounds: undefined). Unknown HP (no currentHp, no
  * hit_points.current) on a 2024 caster falls to the speed_zero branch —
  * pinned behavior, not a rules claim.
- * Consolidated 2026-12-11 (19 → 10): per-path log/meta/expiration assertions folded
- * into the two comprehensive path tests; the two non-array coercion tests merged
- * (same Array.isArray-false branch); the >150 hit_points fallback test dropped
- * (fallback pinned once, at the RAW boundary); the addEntry-rejection speed_zero
- * twin dropped (identical .catch pattern); the no-automation edge test dropped
- * (production dispatch is keyed on automation.type — unreachable branch).
+ * The >150 band is EDITION-SPLIT (#1198, mirroring the #1046 fleshToStone split):
+ * 2024 caster (rules:'2024') → speed_zero; 5e caster (default/absent rules) → NO
+ * effect — the 5e text's only non-stun outcome ("Otherwise, the spell has no
+ * effect") is zero writes + one ability_use cast row. Unknown HP routes by the
+ * same split.
+ * B2-3 no-save-no-claim (#925 Class-D): NO save_result row in ANY band — Power
+ * Word Stun rolls no save at cast in either edition; the honest rows are the
+ * per-band condition-applied entry + the counterspell ledger (ability_use cast
+ * row in the 5e no-effect band). Band tests pin the ABSENCE of save_result rows
+ * (strongest form: filter all addEntry calls).
  * Mock isolation: addEntry's resolve implementation is re-armed in beforeEach so a
  * rejecting test cannot leak its implementation (vi.clearAllMocks keeps impls).
- * Added 2026-12-18 (10 → 11): speed_zero non-array coercion twin (backlog :721 —
- * mirrors the handler's :12-13 Array.isArray guard onto the speed_zero path;
- * string input would spread char-by-char unguarded).
- * Migrated 2026-12-21 (#925 Class-D, B2-3 no-save-no-claim): the cast-time
- * save_result row (success:false, rollType 'save-power-word-stun') is REMOVED —
- * Power Word Stun rolls no save at cast in either edition; the honest rows are
- * the per-band condition-applied entry + the counterspell ledger. Both band
- * tests now pin the ABSENCE of any save_result row (strongest form: filter all
- * addEntry calls), and the Stunned path pins its condition-applied row.
- * Split 2026-12-23 (#1198 S178, mirroring the #1046 fleshToStone edition split):
- * the >150 band was ungated — the 2024 speed_zero face ran for 5e casters too,
- * though the 5e text says "Otherwise, the spell has no effect". Now: 2024 caster
- * (rules:'2024') → speed_zero (face byte-identical to the pre-split pins; the
- * unknown-HP routing pin follows the 2024 caster); 5e caster (default/absent
- * rules) → NO effect: zero setRuntimeValue/addExpiration/addTargetResult writes,
- * one ability_use cast row, no condition/save_result rows. The dead actionsTaken
- * local (declared+pushed, never read — Class E trace in the fixpass record) was
- * deleted with the restructure.
+ * Trimmed 2026-12-25 (13 → 12): the two per-band non-array coercion tests
+ * (identical Array.isArray-false guards duplicated at handler :12-13 / :52-53)
+ * CONSOLIDATED into one parameterized both-bands test; the speed_zero append test
+ * STRENGTHENED to seed ['stunned','frightened'] so it genuinely contrasts the stun
+ * band's dedupe — the old ['frightened']-only seed passed even with a stunned
+ * filter added to the speed_zero path.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -167,6 +159,7 @@ describe('powerWordStunHandler.handle - guard paths', () => {
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toContain('No target selected');
     }
   });
@@ -223,16 +216,6 @@ describe('powerWordStunHandler.handle - target with 150 HP or fewer (Stunned)', 
 
     expect(conditionsWrittenTo('Goblin')).toEqual(['Frightened', 'stunned']);
   });
-
-  it('should coerce non-array stored conditions (null or string) to a clean list', async () => {
-    for (const stored of [null, 'stunned']) {
-      vi.clearAllMocks();
-      setupMocks({ context: lowHpContext, targetName: 'Goblin', conditions: stored });
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(conditionsWrittenTo('Goblin')).toEqual(['stunned']);
-    }
-  });
 });
 
 describe('powerWordStunHandler.handle - 2024 target with more than 150 HP (Speed 0)', () => {
@@ -275,21 +258,14 @@ describe('powerWordStunHandler.handle - 2024 target with more than 150 HP (Speed
     expect(result.payload.description).toContain('300 HP');
   });
 
-  it('should append speed_zero to existing conditions without filtering', async () => {
-    setupMocks({ context: highHpContext, targetName: 'Dragon', conditions: ['frightened'] });
+  it('should append speed_zero to existing conditions WITHOUT filtering (contrast: the stun band dedupes)', async () => {
+    // Seeded with an existing 'stunned' so the assertion genuinely pins the
+    // absence of a stunned-filter on this path (handler :52-54) — a
+    // ['frightened']-only seed passed even with a dedupe filter added here.
+    setupMocks({ context: highHpContext, targetName: 'Dragon', conditions: ['stunned', 'frightened'] });
     await handle(makeAction(), makePlayerStats('2024'), campaignName, null);
 
-    expect(conditionsWrittenTo('Dragon')).toEqual(['frightened', 'speed_zero']);
-  });
-
-  it('should coerce non-array stored conditions (null or string) to a clean list', async () => {
-    for (const stored of [null, 'frightened']) {
-      vi.clearAllMocks();
-      setupMocks({ context: highHpContext, targetName: 'Dragon', conditions: stored });
-      await handle(makeAction(), makePlayerStats('2024'), campaignName, null);
-
-      expect(conditionsWrittenTo('Dragon')).toEqual(['speed_zero']);
-    }
+    expect(conditionsWrittenTo('Dragon')).toEqual(['stunned', 'frightened', 'speed_zero']);
   });
 });
 
@@ -325,6 +301,34 @@ describe('powerWordStunHandler.handle - 5e target with more than 150 HP (no effe
     expect(result.payload.description).toContain('no effect');
     expect(result.payload.description).toContain('300 HP');
     expect(result.payload.description).toContain('more than 150');
+  });
+});
+
+describe('powerWordStunHandler.handle - non-array stored conditions (both bands)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    addEntry.mockImplementation(() => Promise.resolve());
+  });
+
+  it('should coerce null or string stored conditions to a clean list in BOTH bands', async () => {
+    // One parameterized test for the identical Array.isArray-false guard
+    // duplicated in applyPowerWordStun (:12-13) and applyPowerWordSpeedZero
+    // (:52-53): a non-array (null, or a string that would otherwise spread
+    // char-by-char unguarded — backlog :721) is discarded wholesale before the
+    // write, so each band lands on exactly its one condition.
+    const bands = [
+      { context: lowHpContext, targetName: 'Goblin', playerStats: makePlayerStats(), expected: ['stunned'] },
+      { context: highHpContext, targetName: 'Dragon', playerStats: makePlayerStats('2024'), expected: ['speed_zero'] },
+    ];
+    for (const band of bands) {
+      for (const stored of [null, 'stunned']) {
+        vi.clearAllMocks();
+        setupMocks({ context: band.context, targetName: band.targetName, conditions: stored });
+        await handle(makeAction(), band.playerStats, campaignName, null);
+
+        expect(conditionsWrittenTo(band.targetName)).toEqual(band.expected);
+      }
+    }
   });
 });
 

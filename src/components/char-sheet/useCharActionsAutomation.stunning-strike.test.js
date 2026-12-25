@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // CLA-342 Stunning Strike row-gate lane (gateStunningStrike / markStunningStrikeUsed):
 // a save_only 'Stunning Strike' row (trigger monk_weapon_or_unarmed_hit) arms ONLY on your
 // own melee HIT (not auto-miss), once per turn, with a legal OTHER-creature target CURRENTLY
@@ -194,8 +194,10 @@ describe('CLA-342 Stunning Strike row gate (own melee hit, once per turn)', () =
                 name: 'Stunning Strike',
                 description: `Stunning Strike refused — ${token}: ${message}`,
             }));
-            // Zero-spend: no focusPoints decrement, no _StunningStrike_usedRound stamp.
+            // Zero-spend: no focusPoints decrement, no _StunningStrike_usedRound
+            // stamp (the latch rides the mocked markOncePerTurn writer — assert cold).
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(markOncePerTurn).not.toHaveBeenCalled();
             expect(hooks.executeHandler).not.toHaveBeenCalled();
         });
     });

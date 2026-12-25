@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-02
+// @maintained-by-ai 2026-12-25
 /**
  * ONE canonical `services` row shape (bug-settlements-editor-corrupts-string-
  * services-rows, twin of settlementsService.notableNpcShape.test.js, owner
@@ -18,10 +18,13 @@
  * `{type: 'blacksmith', name: '', description: ''}`.
  *
  * THIS file owns the services half of the convergence seam:
- *  - `normalizeService` / `normalizeSettlementRow` units;
+ *  - `normalizeService` unit + the `normalizeSettlementRow` both-halves pass;
  *  - both READ legs (`loadSettlements`, `loadSettlement`) converge string rows;
  *  - the WRITE leg (`saveSettlement`) PUTs canonical objects — never a string,
  *    never a character-indexed object.
+ * Not re-pinned here (already owned elsewhere): the `normalizeSettlementRow`
+ * identity/no-key pass-through (sibling notableNpcShape file), rename URL
+ * encoding and the pure fetch contract (settlementsService.test.js).
  * The face-level proof (types visible in the editor, save payload lossless)
  * rides the component lane in
  * src/components/settlements/Settlements.stringServiceRows.test.jsx; the AI
@@ -87,7 +90,6 @@ describe('settlementsService — canonical services shape', () => {
       // The ruling says TYPE, not business name: `name` stays empty and the
       // raw text rides verbatim in `type`, even when it names a business.
       expect(normalizeService('innkeep')).toEqual({ type: 'innkeep', name: '', description: '' });
-      expect(normalizeService('blacksmith').name).toBe('');
     });
 
     it('passes an object service through UNCHANGED — same reference, never copied', () => {
@@ -95,42 +97,25 @@ describe('settlementsService — canonical services shape', () => {
       expect(normalizeService(svc)).toBe(svc);
     });
 
-    it('row seam converges only the services — every other field survives byte-exact', () => {
-      const converged = normalizeSettlementRow(STRING_SERVICE_ROW);
+    it('row seam converges BOTH string lists in one pass, every other field survives byte-exact', () => {
+      const converged = normalizeSettlementRow({
+        ...STRING_SERVICE_ROW,
+        notableNPCs: ['Oldhem the Ferryman'],
+      });
       expect(converged.services).toEqual([
         { type: 'blacksmith', name: '', description: '' },
         { type: 'innkeep', name: '', description: '' },
       ]);
+      expect(converged.notableNPCs).toEqual([{ name: 'Oldhem the Ferryman', role: '', description: '' }]);
       expect(converged).toMatchObject({
         name: 'RunS StrSvc',
         size: 'village',
         description: 'probe',
-        notableNPCs: [],
         rumors: [],
         draft: true,
         updatedAt: 1796224219105,
       });
       expect(charKeys(converged.services[0])).toEqual([]);
-    });
-
-    it('converges string ties AND string services in the same row in one pass (both rulings, one seam)', () => {
-      const converged = normalizeSettlementRow({
-        ...STRING_SERVICE_ROW,
-        notableNPCs: ['Oldhem the Ferryman'],
-      });
-      expect(converged.notableNPCs).toEqual([{ name: 'Oldhem the Ferryman', role: '', description: '' }]);
-      expect(converged.services[0]).toEqual({ type: 'blacksmith', name: '', description: '' });
-    });
-
-    it('returns an already-canonical row as the SAME reference (no re-stamp churn)', () => {
-      const canonical = {
-        name: 'Ironhaven',
-        services: [{ type: 'inn', name: 'The Rusty Anchor', description: '' }],
-      };
-      expect(normalizeSettlementRow(canonical)).toBe(canonical);
-      // …and a row with no services key at all is untouched too (never invent one).
-      const noServices = { name: 'Bravor' };
-      expect(normalizeSettlementRow(noServices)).toBe(noServices);
     });
   });
 
@@ -190,27 +175,6 @@ describe('settlementsService — canonical services shape', () => {
         { type: 'innkeep', name: '', description: '' },
       ]);
       sent.services.forEach(svc => expect(charKeys(svc)).toEqual([]));
-    });
-
-    it('never PUTs a bare string service, even when the caller hands one over', async () => {
-      fetchSpy.mockResolvedValue(response({ success: true, settlement: STRING_SERVICE_ROW }));
-
-      await saveSettlement('test-campaign', STRING_SERVICE_ROW);
-
-      const sent = JSON.parse(fetchSpy.mock.calls[0][1].body);
-      expect(sent.services.every(svc => typeof svc === 'object')).toBe(true);
-      expect(sent.services[0].type).toBe('blacksmith');
-      expect(sent.services[0].name).toBe('');
-    });
-
-    it('addresses the rename leg by oldName while the body carries the canonical row', async () => {
-      fetchSpy.mockResolvedValue(response({ success: true, settlement: {} }));
-
-      await saveSettlement('c/1', { name: 'New Name', services: ['temple'] }, 'Old/Name');
-
-      const [url, init] = fetchSpy.mock.calls[0];
-      expect(url).toBe('/api/campaigns/c%2F1/settlements/Old%2FName');
-      expect(JSON.parse(init.body).services).toEqual([{ type: 'temple', name: '', description: '' }]);
     });
   });
 });

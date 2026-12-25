@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 /*
  * useMapLoader — travelInit derivation lane.
  *
@@ -71,8 +71,13 @@ describe('useMapLoader - travel state', () => {
         vi.clearAllMocks();
     });
 
-    it('restores a full travel block verbatim, keeping an explicit numeric dailyBudget over pace derivation', async () => {
+    // Budget-at-mount weather seed (improve 2026-10-26-E budget-at-mount):
+    // an explicit numeric dailyBudget in the file is the stamped resume
+    // authority — it survives untouched, never re-derived from pace or from
+    // the persisted weather's budgetMod (run-E one-frame-off fix).
+    it('restores a full travel block verbatim — an explicit numeric dailyBudget survives both pace derivation and a weather mod', async () => {
         const result = await renderLoadedMap({
+            weather: { condition: 'storm', label: 'Storm', budgetMod: 0.75 },
             travelState: {
                 travelMode: 'active',
                 travelPace: 'fast',
@@ -86,7 +91,8 @@ describe('useMapLoader - travel state', () => {
             },
         });
 
-        // dailyBudget 12 ≠ the fast-derived 5, proving the explicit value wins.
+        // Explicit 12 survives the typeof-number branch untouched: the
+        // weather-modded fast-derived counterfactual is floor(5 × 0.75) = 3.
         expect(result.current.travelInit).toEqual({
             travelMode: 'active',
             travelPace: 'fast',
@@ -163,8 +169,9 @@ describe('useMapLoader - travel state', () => {
             },
         });
 
-        // A truthy-but-invalid pace is preserved and drives the recompute
-        // (real fast budget is 5); everything invalid falls back to defaults.
+        // The preserved truthy pace 'fast' drives the junk-budget recompute
+        // (real fast budget is 5, not normal's 4); every invalid sibling
+        // field falls back to its default.
         expect(result.current.travelInit).toEqual({
             travelMode: 'active',
             travelPace: 'fast',
@@ -187,21 +194,18 @@ describe('useMapLoader - travel state', () => {
         expect(result.current.travelInit.dailyBudget).toBe(0);
     });
 
-    // Budget-at-mount weather seed (improve 2026-10-26-E): the persisted
-    // weather's budgetMod applies ONLY to the re-derive arm — a trip missing
-    // a numeric dailyBudget never adopts the un-modded base (run-E
-    // one-frame-off fix), while an explicit numeric budget is the stamped
-    // resume authority and is never re-derived.
-    it.each([
-        ['a missing dailyBudget re-derives weather-modded from the file weather', {}, 3],
-        ['an explicit dailyBudget survives untouched even under a weather mod', { dailyBudget: 12 }, 12],
-    ])('%s', async (_label, travelStateOverrides, expectedBudget) => {
+    // The re-derive arm of the weather seed: the persisted weather's
+    // budgetMod applies to a trip MISSING a numeric dailyBudget — it never
+    // adopts the un-modded base (run-E one-frame-off fix). The immunity arm
+    // (explicit numeric survives the mod) is proven by the verbatim-restore
+    // test above, whose full-shape pin carries dailyBudget 12 under mod 0.75.
+    it('re-derives a missing dailyBudget with the file weather mod applied', async () => {
         const result = await renderLoadedMap({
             weather: { condition: 'storm', label: 'Storm', budgetMod: 0.75 },
-            travelState: { travelMode: 'active', destination: 'City', travelPace: 'normal', ...travelStateOverrides },
+            travelState: { travelMode: 'active', destination: 'City', travelPace: 'normal' },
         });
 
-        // floor(4 × 0.75) = 3 on the re-derive arm; 12 ≠ floor(12 × 0.75) = 9.
-        expect(result.current.travelInit.dailyBudget).toBe(expectedBudget);
+        // floor(4 × 0.75) = 3 — never the un-modded base 4.
+        expect(result.current.travelInit.dailyBudget).toBe(3);
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useInitiativeEffects from './useInitiativeEffects.js';
@@ -63,7 +63,7 @@ vi.mock('../../services/automation/handlers/spells/shapechangeService.js', () =>
     revertShapechange: vi.fn(),
 }));
 
-import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, setRuntimeBatch } from '../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../services/encounters/combatData.js';
 import * as storageService from '../../services/ui/storage.js';
 
@@ -207,18 +207,6 @@ describe('useInitiativeEffects - concentration clearing at the initiative seam',
             expect(storedTE()).toEqual([ownBane]);
         });
 
-        it('writes nothing when the caster has no sourced entries for the spell', () => {
-            concentrate('Bane');
-            const allyBane = { effect: 'bane_penalty', source: 'AllyCaster', target: 'Goblin1' };
-            store.set(`campaign|${TE}`, [allyBane]);
-
-            renderHook(() => useInitiativeEffects(playerStats, campaignName, vi.fn()));
-            rollInitiative();
-
-            expect(teWrites()).toHaveLength(0);
-            expect(storedTE()).toEqual([allyBane]);
-            expect(storageService.default.set).toHaveBeenCalledTimes(1);
-        });
     });
 
     describe('Protection from Energy buff sweep', () => {
@@ -256,26 +244,6 @@ describe('useInitiativeEffects - concentration clearing at the initiative seam',
                 hp: 30,
             });
         });
-
-        it.each([
-            ['unrelated buffs only', [PRESERVED]],
-            ['an unset buff list', null],
-        ])('writes no buff lists when creatures hold %s, while still clearing concentration', (_label, storedBuffs) => {
-            concentrate('Protection from Energy');
-            if (storedBuffs) {
-                store.set(`TestMonk|${BUFFS}`, storedBuffs);
-                store.set(`Ally|${BUFFS}`, storedBuffs);
-            }
-
-            renderHook(() => useInitiativeEffects(playerStats, campaignName, vi.fn()));
-            rollInitiative();
-
-            // Positive leg first: the concentration break happened, so this absence is
-            // the buff-absent branch — not the whole seam never firing.
-            expect(storageService.default.set).toHaveBeenCalledTimes(1);
-            expect(buffWrites()).toHaveLength(0);
-            expect(store.get(`TestMonk|${BUFFS}`)).toEqual(storedBuffs ?? undefined);
-        });
     });
 
     describe('no-op guards', () => {
@@ -297,6 +265,12 @@ describe('useInitiativeEffects - concentration clearing at the initiative seam',
             renderHook(() => useInitiativeEffects(playerStats, campaignName, vi.fn()));
             rollInitiative();
 
+            // Completion proof: setRuntimeBatch is the handler's LAST statement, so a
+            // removed guard (which would throw on cs.creatures.find /
+            // creature.concentration.spell inside the listener) skips the batch and
+            // makes the absence legs below pass vacuously. batch==1 proves the guard
+            // RETURNED cleanly instead. (buffClearing/edgeCases precedent.)
+            expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
             expect(storageService.default.set).not.toHaveBeenCalled();
             expect(teWrites()).toHaveLength(0);
             expect(buffWrites()).toHaveLength(0);

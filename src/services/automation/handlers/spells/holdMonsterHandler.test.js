@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * Behavioral lane for holdMonsterHandler.handle (save execution / paralysis of
  * the Hold Monster + Hold Person twins). Sibling coverage, NOT duplicated here:
@@ -8,6 +8,13 @@
  *   • concentrationBackstopDrainMatrix.test.js — clauseDurationClock parsing of the
  *     'Up to 1 minute' backstop duration (this file pins only that the handler ARMS
  *     that clock with the right attacker/target/effects shape).
+ * 2026-12-25 pass: consolidated the upcast-stamp pair and the multi-target
+ * all-fail/mixed pair into parameterized rows; collapsed the repeat-save meta
+ * DC/ability rows (an explicit saveType 'WIS' yields the identical meta as the
+ * undefined default — one row pins both legs); dropped the 5.7 falsifier row
+ * (the oracle consultation is pinned by the auto-success test, the normal save
+ * lane by every other test); added the empty-creature-list leg to the
+ * combat-context guard.
  * 2026-12-19 Q13 pass: the failed-save meta pin now carries the holdRepeatSave
  * lane marker (HOLD_REPEAT_SAVE_MARKER — the turn-end consumer's key; the
  * consumer's adjudication pins live in holdMonsterService.test.js).
@@ -140,8 +147,11 @@ describe('holdMonsterHandler.handle', () => {
   });
 
   describe('combat context validation', () => {
-    it('returns popup when combat context has no creatures', async () => {
-      getCombatContext.mockResolvedValue(null);
+    it.each([
+      { label: 'null context', context: null },
+      { label: 'empty creature list', context: { ...baseCombatContext, creatures: [] } },
+    ])('returns popup when combat context has no creatures ($label)', async ({ context }) => {
+      getCombatContext.mockResolvedValue(context);
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -237,12 +247,11 @@ describe('holdMonsterHandler.handle', () => {
     });
 
     // saveDc 17 (≠ the default 15) pins that the handler writes buildSaveDc's
-    // OUTPUT into the repeat-save meta, not a hardcoded constant (upcast DCs).
-    it.each([
-      { label: 'explicit saveType', automation: { saveDc: 17 } },
-      { label: 'missing saveType defaults to WIS', automation: { saveType: undefined, saveDc: 17 } },
-    ])('records repeat-save meta with exact DC, lowercased WIS ability and the turn-end lane marker ($label)', async ({ automation }) => {
-      await handleFailedSave(automation);
+    // OUTPUT into the repeat-save meta, not a hardcoded constant (upcast DCs);
+    // saveType undefined pins the `|| 'WIS'` default leg of the ability field —
+    // an explicit saveType 'WIS' yields the identical meta, so no second row.
+    it('records repeat-save meta with exact DC, lowercased WIS ability and the turn-end lane marker', async () => {
+      await handleFailedSave({ saveType: undefined, saveDc: 17 });
 
       expect(setRuntimeValue).toHaveBeenCalledWith(
         targetName,
@@ -351,26 +360,19 @@ describe('holdMonsterHandler.handle', () => {
   // service's action.spellSlotLevel stays BASE — the paid level rides ONLY the
   // spell face (#1253 trace §4).
   describe('upcast threading (fixpass#1260, CLA-312 face)', () => {
-    it('upcast cast stamps the PAID slot level, not the base', async () => {
-      await handle(
-        { ...makeAction({}, { holdMonsterTargets: [targetName] }), spell: { name: 'Hold Monster', level: 5, upcastLevel: 6 } },
-        makePlayerStats(), campaignName, null,
-      );
-
+    it.each([
       // Paid 6 vs the fixture spell face's base 5 — a `spell.level` read would
       // stamp 5 and redden; an unthreaded cfg stamps nothing.
-      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
-        expect.objectContaining({ spellName: 'Hold Monster', overchannelSpellLevel: 6 }));
-    });
-
-    it('base cast (no upcastLevel) stamps the base level — the derivation `?? level` leg', async () => {
+      { label: 'upcast cast stamps the PAID slot level', spell: { name: 'Hold Monster', level: 5, upcastLevel: 6 }, paid: 6 },
+      { label: 'base cast (no upcastLevel) stamps the base level — the derivation `?? level` leg', spell: { name: 'Hold Monster', level: 5 }, paid: 5 },
+    ])('$label', async ({ spell, paid }) => {
       await handle(
-        { ...makeAction({}, { holdMonsterTargets: [targetName] }), spell: { name: 'Hold Monster', level: 5 } },
+        { ...makeAction({}, { holdMonsterTargets: [targetName] }), spell },
         makePlayerStats(), campaignName, null,
       );
 
       expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
-        expect.objectContaining({ spellName: 'Hold Monster', overchannelSpellLevel: 5 }));
+        expect.objectContaining({ spellName: 'Hold Monster', overchannelSpellLevel: paid }));
     });
   });
 
@@ -414,8 +416,13 @@ describe('holdMonsterHandler.handle', () => {
       });
     }
 
-    it('paralyzes every failed target and summarizes both names', async () => {
-      setupMultiTarget(false, false);
+    it.each([
+      { label: 'every target fails', goblinSave: false, orcSave: false, orcParalyzed: true,
+        expected: '2 creature(s) paralyzed: Goblin, Orc. 0 creature(s) saved: .' },
+      { label: 'mixed results', goblinSave: false, orcSave: true, orcParalyzed: false,
+        expected: '1 creature(s) paralyzed: Goblin. 1 creature(s) saved: Orc.' },
+    ])('paralyzes every failed target and summarizes both lanes ($label)', async ({ goblinSave, orcSave, orcParalyzed, expected }) => {
+      setupMultiTarget(goblinSave, orcSave);
 
       const result = await handle(
         makeAction({}, { holdMonsterTargets: [targetName, orcName] }),
@@ -424,23 +431,13 @@ describe('holdMonsterHandler.handle', () => {
         null,
       );
 
+      expect(result.payload.description).toBe(expected);
       expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'activeConditions', ['paralyzed'], campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledWith(orcName, 'activeConditions', ['paralyzed'], campaignName);
-      expect(result.payload.description).toBe('2 creature(s) paralyzed: Goblin, Orc. 0 creature(s) saved: .');
-    });
-
-    it('handles mixed save results', async () => {
-      setupMultiTarget(false, true);
-
-      const result = await handle(
-        makeAction({}, { holdMonsterTargets: [targetName, orcName] }),
-        makePlayerStats(),
-        campaignName,
-        null,
-      );
-
-      expect(result.payload.description).toBe('1 creature(s) paralyzed: Goblin. 1 creature(s) saved: Orc.');
-      expect(setRuntimeValue).not.toHaveBeenCalledWith(orcName, 'activeConditions', expect.anything(), campaignName);
+      if (orcParalyzed) {
+        expect(setRuntimeValue).toHaveBeenCalledWith(orcName, 'activeConditions', ['paralyzed'], campaignName);
+      } else {
+        expect(setRuntimeValue).not.toHaveBeenCalledWith(orcName, 'activeConditions', expect.anything(), campaignName);
+      }
     });
 
     it('counts unknown targets as saved (not found) without a save prompt', async () => {
@@ -559,6 +556,9 @@ describe('holdMonsterHandler.handle', () => {
   // 2024 PC's DECLARED Paralyzed immunity is NOT covered there; this roster-based
   // 2024 gate is ADDITIVE (placed after the existing gate). Hold carries NO
   // per-spell immunity clause in either edition → STANDS ALONE. PER-TARGET.
+  // The oracle FALSE face needs no pin here: the consultation shape is pinned
+  // below, and the normal save lane a false-returning target takes is pinned by
+  // every other test in this file.
   describe('Ruling 5.7 — 2024 general condition-immunity gate', () => {
     const playerCtx = {
       creatures: [
@@ -568,10 +568,6 @@ describe('holdMonsterHandler.handle', () => {
       players: [{ name: casterName, gridX: 5, gridY: 10 }],
       placedItems: [],
     };
-
-    beforeEach(() => {
-      isConditionImmune2024.mockResolvedValue(false);
-    });
 
     it('a 2024 Paralyzed-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, ZERO paralyzed writes, counts as saved', async () => {
       isConditionImmune2024.mockResolvedValue(true);
@@ -601,17 +597,6 @@ describe('holdMonsterHandler.handle', () => {
       expect(setRuntimeValue).not.toHaveBeenCalled();
       expect(addExpiration).not.toHaveBeenCalled();
       expect(result.payload.description).toContain('1 creature(s) saved');
-    });
-
-    it('FALSIFIER: a NON-immune target takes the normal save (5.7 oracle false → prompt armed, paralyzed on fail)', async () => {
-      isConditionImmune2024.mockResolvedValue(false);
-      getCombatContext.mockResolvedValue(playerCtx);
-
-      await handle(makeAction({}, { holdMonsterTargets: ['Goblin'] }), makePlayerStats(), campaignName, null, []);
-
-      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'player' }, [], 'paralyzed');
-      expect(createSaveListener).toHaveBeenCalled();
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['paralyzed'], campaignName);
     });
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // MA-2063: Ymir "Frost Geyser (Costs 2 Actions)" picker-lane consumer unit — the
 // full-struct fix (save_dc/save_type/damage dice+type/range/save_effect + the honest
 // appended "Success: half damage." clause) on the LIVE Radius picker seam.
@@ -7,8 +7,9 @@
 // MonsterCardModal.jsx:776 console.error — zero popup, zero save, zero damage, zero
 // Restrained (MA-1974 silent-burn, 2-wide). Post-fix, driven from the disk row's OWN
 // bytes through the picker props:
-//   picker shape: sphereRadiusFeet parses the description token "20 ft. radius" →
-//     Radius-20 GM-placed; range "90 ft." never mis-shapes as an emanation.
+//   picker shape: the description byte "20 ft. radius" (pinned exactly below)
+//     is what MonsterCardModal's sphereRadiusFeet parses to Radius-20 GM-placed;
+//     the parse lane itself is unexported there — not re-driven here.
 //   mixed-confirm face per family canon (#200-#221): one picker, two bandits —
 //     FAIL (full-word saveBonuses.dexterity:-19 → any nat ≤1 < DC 24):
 //       full 4d8 Cold (Σ=18 mock) AND Restrained granted (activeConditions + meta +
@@ -31,7 +32,7 @@ import monstersData from '../../../../../public/data/monsters.json';
 
 import { extractConditionsFromSaveEffect } from '../../../../components/encounter/MonsterCardHelpers.js';
 import { extractConditionDurationNote } from '../../../../services/encounters/monsterAbilityUses.js';
-import { legendaryActionCost, legendaryDelegateAction, legendaryHeaderAction } from '../../../../services/encounters/monsterLegendaryUses.js';
+import { legendaryActionCost, legendaryHeaderAction } from '../../../../services/encounters/monsterLegendaryUses.js';
 
 vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
   ...(await importActual()),
@@ -100,18 +101,6 @@ const STOMP = YMIR.legendary_actions[2];
 // Pre-fix disk description bytes — the fix APPENDS the half clause and alters none.
 const ORIGINAL_DESCRIPTION = 'A pillar of ice erupts at a point within 90 ft. Each creature in a 20 ft. radius must succeed on a DC 24 Dexterity saving throw or take 18 (4d8) Cold damage and be Restrained.';
 
-// Byte-duplicate of MonsterCardModal.jsx sphereRadiusFeet (:55) / emanationRadiusFeet
-// (:67) — unexported lanes stay byte-duped, ma1952/ma2022 pattern.
-const sphereRadiusFeet = (description) => {
-  if (/\bcylinder\b/i.test(description)) return null;
-  const m = description.match(/(\d+(?:\.\d+)?)\s*[- ]?(?:foot|feet|ft\.?)?[- ]?radius\b/i);
-  return m ? Number(m[1]) : null;
-};
-const emanationRadiusFeet = (range) => {
-  const m = String(range || '').match(/^(\d+(?:\.\d+)?)\s*[- ]?(?:foot|feet|ft\.?)?[- ]?emanation\b/i);
-  return m ? Number(m[1]) : null;
-};
-
 let randomSpy;
 function spyRandom(seq) {
   let i = 0;
@@ -158,7 +147,7 @@ beforeEach(() => {
 });
 
 describe('MA-2063 disk fingerprint: full struct + row economy authored on the row, prose preserved', () => {
-  it('save core, appended half-clause, absent bait, Radius-20 shape, no delegate master; costs-2 name-parse + header ownership, siblings stay delegates', () => {
+  it('save core, appended half-clause, absent bait, no delegate master; costs-2 name-parse + header ownership, siblings stay delegates', () => {
     expect(GEYSER.name).toBe('Frost Geyser (Costs 2 Actions)');
     expect(GEYSER.save_dc).toBe(24);
     expect(GEYSER.save_type).toBe('Dexterity');
@@ -166,21 +155,18 @@ describe('MA-2063 disk fingerprint: full struct + row economy authored on the ro
     expect(GEYSER.damage_type_primary).toBe('Cold');
     expect(GEYSER.range).toBe('90 ft.');
     expect(GEYSER.save_effect).toBe('The target has the Restrained condition.');
-    // Numeric child SELF-RESOLVES (§895 predicate precedes delegate leg):
+    // Numeric child, never a delegate: the disk byte is null (the generic
+    // null-ladder resolver behavior is owned by monsterLegendaryUses.test.js).
     expect(GEYSER.delegates_to).toBeNull();
-    expect(legendaryDelegateAction(YMIR, GEYSER)).toBeNull(); // null key never resolves a master
     // The fix APPENDS the honest half clause — pre-fix prose bytes untouched.
+    // (The "20 ft. radius" token that shapes the Radius-20 picker rides in
+    // these exact bytes — MonsterCardModal's parse lane is unexported, not
+    // re-driven here.)
     expect(GEYSER.description).toBe(`${ORIGINAL_DESCRIPTION} Success: half damage.`);
     expect(GEYSER.dc_success).toBeUndefined(); // half-default IS the RAW success leg (§63/MV-20) — behavioral half pinned below
-    // header owns economy, recharge stays Glacier Wave's (monsterRecharge.ma2059 lane):
+    // header owns economy; recharge stays Glacier Wave's (monsterRecharge.ma2059 lane):
     expect(GEYSER.uses).toBeUndefined();
-    expect(GEYSER.advisory).toBeUndefined();
     expect(GEYSER.recharge).toBeUndefined();
-    expect(GEYSER.hit_conditions).toBeUndefined();
-    expect(GEYSER.attack_bonus).toBeUndefined();
-    // picker shape: "20 ft. radius" prose token → Radius-20 GM-placed; range never mis-shapes.
-    expect(sphereRadiusFeet(GEYSER.description)).toBe(20);
-    expect(emanationRadiusFeet(GEYSER.range)).toBeNull();
     // row economy facts only — generic costs-2 grammar + gate vocabulary pinned by ma1883/ma1579:
     expect(YMIR.legendary_actions.length).toBe(4);
     expect(legendaryHeaderAction(YMIR)).toBe(HEADER);

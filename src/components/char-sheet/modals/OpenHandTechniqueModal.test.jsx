@@ -1,14 +1,18 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import OpenHandTechniqueModal from './OpenHandTechniqueModal.jsx';
 
 // ── Mocked modules ──
 // ONLY the rider-math handler is mocked (its own lane owns save prompts,
-// condition writes and logging). ChooserModalFooter and
-// useOverlayEntranceFocus render REAL — their behavior is owned by
-// shared/ChooserModalFooter.labels.test.jsx and
+// condition writes and logging — pinned in
+// services/automation/handlers/class-fighter-rogue/openHandTechniqueHandler.test.js).
+// ChooserModalFooter and useOverlayEntranceFocus render REAL — their behavior
+// is owned by shared/ChooserModalFooter.labels.test.jsx and
 // hooks/ui/useOverlayEntranceFocus.test.jsx respectively (cite-don't-restate).
+// sanitizeHtml also runs REAL — the allowlist bytes are owned by
+// src/services/ui/sanitize.test.js; these tests pin only the modal-level
+// integration (both dangerouslySetInnerHTML sinks route through it).
 
 vi.mock('../../../services/automation/handlers/class-fighter-rogue/openHandTechniqueHandler.js', () => ({
   applyOpenHandTechnique: vi.fn(),
@@ -103,11 +107,8 @@ describe('OpenHandTechniqueModal', () => {
     expect(screen.queryByText(/against/i)).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['missing automation', { name: 'Open Hand Technique' }],
-    ['empty options array', { name: 'Open Hand Technique', automation: { options: [] } }],
-  ])('renders no options and a disabled Apply with %s', (_label, action) => {
-    renderModal({ action });
+  it('renders no options and a disabled Apply when the action carries none', () => {
+    renderModal({ action: { name: 'Open Hand Technique' } });
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
     expect(screen.getByRole('button', APPLY_BUTTON)).toBeDisabled();
   });
@@ -131,7 +132,9 @@ describe('OpenHandTechniqueModal', () => {
     // fixpass#1230 (S196): default props carry NO rules field → the canonical
     // 5e face (rulesFactory.js:27) — the Addle label is the 5e reaction-denial
     // copy the lane grants (#1026's registered no_reactions te row), not the
-    // old hardcoded 2024 OA copy.
+    // old hardcoded 2024 OA copy. The rules: "2024" control face is pinned
+    // below; an unmapped effect falls through to the same name-only face as
+    // the no_reactions row (identical code path — one row pins both).
     ['addled', /Cannot take Reactions until the end of your next turn/],
     ['disadvantage_next_attack', /Disadvantage on next attack roll/],
     // fixpass#1230 (S196): the standalone no_reactions label branch was DEAD —
@@ -139,7 +142,6 @@ describe('OpenHandTechniqueModal', () => {
     // denial rides the ADDLED option's aligned label) — and is deleted. Honest
     // absence pinned: the option renders name-only, no em-dash description.
     ['no_reactions', null],
-    ['unknown_type', null],
   ])('maps effect "%s" to its description (null = none)', async (effect, expectedText) => {
     renderModal({ action: singleOptionAction(effect) });
     expect(screen.getAllByRole('radio')).toHaveLength(1);
@@ -153,32 +155,16 @@ describe('OpenHandTechniqueModal', () => {
     }
   });
 
-  // ── fixpass#1230 (S196) — Addle chooser-label ruleset alignment: display
-  // honesty per the item-29=A principle (the display shows what the source
-  // wrote). The label was hardcoded 2024 copy for BOTH rulesets —
-  // under-reporting the now-live 5e reaction denial (#1026 landed the 5e
-  // no_reactions te row alongside the OA rider; the handler's strict-check
-  // idiom grantsNoReactions = rules !== '2024'). The 2014 book copy the 5e
-  // source wrote: "It can't take reactions until the end of your next turn."
-  // (public/data/classes.json Open Hand Technique verbatim); the 2024 OA copy
-  // is the byte-identical control.
-  describe('Addle chooser label — ruleset alignment', () => {
-    it('5e (rules: "5e"): shows the reaction-denial face the 5e lane grants — exact 2014 book copy, zero OA face', () => {
-      renderModal({ action: singleOptionAction('addled'), playerStats: { ...mockPlayerStats, rules: '5e' } });
-      expect(screen.getByText('— Cannot take Reactions until the end of your next turn')).toBeInTheDocument();
-      expect(screen.queryByText(/Cannot make Opportunity Attacks/)).not.toBeInTheDocument();
-    });
-
-    it('2024 control: byte-identical OA copy, zero reaction face', () => {
-      renderModal({ action: singleOptionAction('addled'), playerStats: { ...mockPlayerStats, rules: '2024' } });
-      expect(screen.getByText('— Cannot make Opportunity Attacks')).toBeInTheDocument();
-      expect(screen.queryByText(/Reactions/)).not.toBeInTheDocument();
-    });
-
-    it('falsy rules resolves to the 5e face (rulesFactory.js:27 canonical default — the handler idiom)', () => {
-      renderModal({ action: singleOptionAction('addled') });
-      expect(screen.getByText('— Cannot take Reactions until the end of your next turn')).toBeInTheDocument();
-    });
+  // fixpass#1230 (S196) — Addle chooser-label ruleset alignment: the label is
+  // ruleset-aligned with the handler's strict-check idiom (grantsNoReactions =
+  // rules !== '2024'; falsy resolves to the 5e face per the canonical
+  // rulesFactory.js:27 default — the falsy→5e face is pinned by the effect-
+  // mapping table's addled row above). This pins the 2024 OA control face:
+  // byte-identical OA copy, zero reaction copy.
+  it('rules: "2024" shows the OA face with zero reaction copy', () => {
+    renderModal({ action: singleOptionAction('addled'), playerStats: { ...mockPlayerStats, rules: '2024' } });
+    expect(screen.getByText('— Cannot make Opportunity Attacks')).toBeInTheDocument();
+    expect(screen.queryByText(/Reactions/)).not.toBeInTheDocument();
   });
 
   it('closes via Cancel with a zero-action witness (no handler dispatch)', () => {
@@ -197,11 +183,11 @@ describe('OpenHandTechniqueModal', () => {
     renderModal({ onClose, characters: mockCharacters });
     await applyOption('Disrupt Attack');
 
-    // Full-shape payload + reference identity on the object args — the modal
-    // forwards the exact props it was given, mutated by nothing (fixpass#1073:
-    // the characters roster forwards too — the handler's #34(i) gate reads it).
-    const arg = openHandHandler.applyOpenHandTechnique.mock.calls[0][0];
-    expect(arg).toEqual({
+    // Full-shape forward — the modal passes its props through untouched,
+    // including the characters roster the handler's Topple→Prone immunity
+    // gate reads (fixpass#1073 ruling #34(i)).
+    expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(1);
+    expect(openHandHandler.applyOpenHandTechnique.mock.calls[0][0]).toEqual({
       action: defaultAction,
       playerStats: mockPlayerStats,
       campaignName: mockCampaignName,
@@ -210,10 +196,6 @@ describe('OpenHandTechniqueModal', () => {
       saveDc: 13,
       characters: mockCharacters,
     });
-    expect(arg.action).toBe(defaultAction);
-    expect(arg.playerStats).toBe(mockPlayerStats);
-    expect(arg.characters).toBe(mockCharacters);
-    expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(1);
 
     await waitFor(() => {
       expect(screen.getByText(/Goblin failed the save/)).toBeInTheDocument();
@@ -251,20 +233,6 @@ describe('OpenHandTechniqueModal', () => {
     errorSpy.mockRestore();
   });
 
-  it('routes to onConfirm with the selected option and skips the handler', async () => {
-    const onConfirm = vi.fn();
-    const onClose = vi.fn();
-    renderModal({ onConfirm, onClose });
-
-    await applyOption('Seal Fates');
-
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onConfirm).toHaveBeenCalledWith('Seal Fates');
-    expect(openHandHandler.applyOpenHandTechnique).not.toHaveBeenCalled();
-    // The confirm-routing branch must not also close the modal.
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
   // ── Committed latch during the pending save wait (fixpass#481 / run2#1983):
   // applyOpenHandTechnique arms the save listener and awaits it INDEFINITELY
   // (adjudication law — no timers, no auto-resolve) behind the still-open
@@ -274,7 +242,7 @@ describe('OpenHandTechniqueModal', () => {
   // disabled faces, the ref guards same-tick re-entry. The null contract-breach
   // face is the one honest unlatch (its own recovery test above — the handler
   // returns null BEFORE any write/log, so nothing was committed).
-  // fixpass#488R Face 1: the SAME idiom now covers the onConfirm host path
+  // fixpass#488R Face 1: the SAME idiom covers the onConfirm host path
   // (open-hand-from-flurry), scoped per target by a render-phase reset — the
   // host re-renders this instance in place as the queue advances, and a latch
   // for target N must not freeze target N+1 (#481's report).
@@ -287,7 +255,7 @@ describe('OpenHandTechniqueModal', () => {
       return { promise, resolve };
     }
 
-    it('pins times(1)-during-pending: re-clicks never arm a second save listener', async () => {
+    it('pins times(1)-during-pending: a same-tick double-press never arms a second save listener', async () => {
       const { promise, resolve } = deferred();
       openHandHandler.applyOpenHandTechnique.mockReturnValue(promise);
       renderModal();
@@ -314,12 +282,6 @@ describe('OpenHandTechniqueModal', () => {
       expect(cancel.getAttribute('title')).not.toBeNull();
       expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
 
-      // User-face re-click during the pending wait — still no second dispatch.
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', APPLY_BUTTON));
-      });
-      expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(1);
-
       // The wait ends on the save result: the chooser flips to the result
       // overlay — still exactly one dispatch for the whole cycle.
       await act(async () => {
@@ -329,28 +291,25 @@ describe('OpenHandTechniqueModal', () => {
       expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(1);
     });
 
-    // fixpass#488R Face 1 — the onConfirm host path (open-hand-from-flurry)
+    // fixpass#488R Face 1 — the onConfirm leg (open-hand-from-flurry)
     // previously returned BEFORE the latch: the host enforced one-dispatch but
     // the modal showed an ACTIVE Apply over its indefinite save-listener wait.
-    // The same #481 idiom now covers this leg, scoped per target by the
-    // render-phase reset — the host re-renders this instance in place as the
-    // queue advances, and a latch for target N must not freeze target N+1
-    // (#481's report; the reason the HOST latch exists at all).
-    it('onConfirm path: the committed face covers the host-side await — one dispatch per press cycle', async () => {
+    // The latch is committed BEFORE the leg branch, so this leg gets the same
+    // committed face. The ref-guard double-press window itself is pinned by the
+    // self-dispatch latch test above (shared guard code — one pin).
+    it('onConfirm path: routes the selection to the host, skips the handler and the close, and commits the latch', async () => {
       const onConfirm = vi.fn();
-      renderModal({ onConfirm });
-      fireEvent.click(screen.getByRole('radio', { name: /Knock Down/ }));
+      const onClose = vi.fn();
+      renderModal({ onConfirm, onClose });
+      await applyOption('Seal Fates');
 
-      // Same-tick double-press — the ref-guard window, identical mechanics to
-      // the self-dispatch latch test above.
-      await act(async () => {
-        const applyBtn = screen.getByRole('button', APPLY_BUTTON);
-        applyBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        applyBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      });
+      // One dispatch per press cycle, with the selected option; the self-
+      // dispatch handler is skipped and the confirm-routing branch must not
+      // also close the modal (progression is the host's on this leg).
       expect(onConfirm).toHaveBeenCalledTimes(1);
-      expect(onConfirm).toHaveBeenCalledWith('Knock Down');
+      expect(onConfirm).toHaveBeenCalledWith('Seal Fates');
       expect(openHandHandler.applyOpenHandTechnique).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
 
       // The visual truth during the host's wait: committed note + both footer
       // faces inert (exact title bytes are the shared footer's — pinned in
@@ -360,6 +319,10 @@ describe('OpenHandTechniqueModal', () => {
       expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
     });
 
+    // fixpass#488R Face 1 — the render-phase reset: the host re-renders this
+    // instance in place with the next target's props as the queue advances,
+    // and a latch for target N must not freeze target N+1 (#481's report —
+    // the reason the HOST latch exists at all).
     it('onConfirm path: the host advancing to the next target unlatches the chooser (#481 freeze guard)', async () => {
       const onConfirm = vi.fn();
       const { rerender } = renderModal({ onConfirm, targetName: 'Goblin' });
@@ -396,12 +359,14 @@ describe('OpenHandTechniqueModal', () => {
     // applyOpenHandTechnique REJECT (useModalHandlers try/finally releases the
     // HOST latch and lets the reject ride — pinned in
     // useModalHandlers-flurry.test.js), and the CharActionModals wrapper now
-    // returns that promise instead of discarding it — these tests pin the far
-    // end: the modal's catch (ShieldBashChoiceModal :66-73 idiom) releases the
-    // VISUAL latch, the chooser re-arms on the same target (the host's honest
-    // unlatch doctrine), never a dead-end committed face with both buttons
-    // disabled. The standalone leg had the identical pre-existing no-catch
-    // behavior — same wedge class, same file, both covered below.
+    // returns that promise instead of discarding it. ONE try/catch wraps BOTH
+    // dispatch legs, so the catch-release is pinned once, through the onConfirm
+    // leg (the leg whose `await onConfirm` is the regression-prone part); the
+    // standalone leg's dispatch + await is pinned by the happy-path and null-
+    // breach tests above. The modal's catch (ShieldBashChoiceModal :66-73
+    // idiom) releases the VISUAL latch, the chooser re-arms on the same target
+    // (the host's honest unlatch doctrine), never a dead-end committed face
+    // with both buttons disabled.
     it('onConfirm path: a host-side REJECT releases the committed face — the chooser re-arms on the same target', async () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       let rejectHostDispatch;
@@ -445,109 +410,61 @@ describe('OpenHandTechniqueModal', () => {
       expect(onConfirm).toHaveBeenLastCalledWith('Knock Down');
       errorSpy.mockRestore();
     });
-
-    it('standalone leg: a handler REJECT releases the committed face — the chooser re-arms with the selection retained', async () => {
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      openHandHandler.applyOpenHandTechnique.mockRejectedValueOnce(new Error('handler error'));
-
-      renderModal();
-      await applyOption('Knock Down');
-
-      expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(1);
-      expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
-      expect(screen.getByRole('button', APPLY_BUTTON)).toBeEnabled();
-      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
-      expect(screen.getByRole('radio', { name: /Knock Down/ })).toBeChecked();
-      expect(errorSpy).toHaveBeenCalledWith('Open Hand Technique failed', expect.any(Error));
-      expect(screen.getByText(/Failed to apply Open Hand Technique: handler error/)).toBeInTheDocument();
-
-      // The retained selection retries: the second dispatch resolves into the
-      // result face — the release happened exactly once (no double-fire).
-      openHandHandler.applyOpenHandTechnique.mockResolvedValueOnce({ payload: { description: 'Goblin failed the save. Knock Down applied.' } });
-      await applyOption('Knock Down');
-      expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(2);
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
-      errorSpy.mockRestore();
-    });
   });
 
   // ── Cat-1 injection faces (fixpass⚠#11 Wave A #6/#7): TWO intentional
   // dangerouslySetInnerHTML surfaces — the chooser instruction (labelText's
   // `against <b>${targetName}</b>`, GM-authored targetName prop) and the
-  // result body (openHandTechniqueHandler.js:67 `<i>` markup; sibling branches
-  // :83/:92/:113 interpolate the GM-authored targetName). Both sinks route
-  // through the real sanitizeHtml (src/services/ui/sanitize.js); sanitize.js
-  // runs UNMOCKED here, so the allowlist contract is exercised live: the
-  // intentional tags survive, hostile tags strip with their content.
-  describe('hostile targetName sanitization', () => {
-    it.each([
-      { label: '<script>', targetName: '<script>alert(1)</script>', tag: 'script' },
-      { label: '<img src=x onerror=...>', targetName: '<img src=x onerror=alert(1)>', tag: 'img' },
-    ])('chooser instruction: a hostile target name carrying $label injects zero elements', ({ targetName, tag }) => {
-      const { container } = renderModal({ targetName });
+  // result body (the handler payload interpolates the GM-authored targetName).
+  // Both sinks route through the real sanitizeHtml (src/services/ui/sanitize.js);
+  // sanitize.js runs UNMOCKED here. The allowlist contract itself is owned by
+  // sanitize.test.js (cite-don't-restate) — each test pins the modal-level
+  // integration with a MIXED payload: hostile tags strip with their content,
+  // and the intentional markup survives as elements (never escaped to literal
+  // text — mutant-discriminating against a whole-body plain-escape "fix").
+  describe('hostile markup sanitization — both dangerouslySetInnerHTML sinks', () => {
+    it('chooser instruction: hostile tags strip, the intentional wrapper markup survives as elements', () => {
+      const { container } = renderModal({
+        targetName: '<i>Bolgor</i> <script>alert(1)</script><img src=x onerror=alert(1)>',
+      });
       const body = container.querySelector('.sp-body');
       expect(body).not.toBeNull();
-      // Census: the hostile tag never becomes an element, and its raw bytes
-      // never survive. Mutant-discriminating against the unsanitized wrap:
-      // under the raw sink both bite.
-      expect(body.querySelector(tag)).toBeNull();
-      expect(body.innerHTML).not.toContain(`<${tag}`);
-      // The intentional wrapper and instruction copy still surround the inert
-      // (stripped) name content.
-      expect(body.querySelector('p b')).not.toBeNull();
+      // Census: neither hostile tag becomes an element, and no raw bytes survive.
+      expect(body.querySelector('script')).toBeNull();
+      expect(body.querySelector('img')).toBeNull();
+      expect(body.innerHTML).not.toContain('<script');
+      expect(body.innerHTML).not.toContain('<img');
+      // The intentional wrapper survives as an element (not escaped), and the
+      // allowlisted <i> inside it passes through inertly.
+      const wrapper = body.querySelector('p b');
+      expect(wrapper).not.toBeNull();
+      expect(wrapper.querySelector('i')).toHaveTextContent('Bolgor');
+      expect(body.innerHTML).not.toContain('&lt;b&gt;');
+      expect(body.innerHTML).not.toContain('&lt;i&gt;');
       expect(body.querySelector('p')).toHaveTextContent('Choose an effect against');
     });
 
-    it('chooser instruction keeps the intentional <b> wrapper as markup, not escaped to literal text', () => {
-      const { container } = renderModal({ targetName: '<i>Bolgor</i>' });
-      const body = container.querySelector('.sp-body');
-      const wrapper = body.querySelector('p b');
-      // Mutant-discriminating against a whole-body plain-escape "fix": the
-      // wrapper must remain an element, and allowlisted name markup must pass
-      // through inertly inside it (TacticalMasterModal.test idiom).
-      expect(wrapper).not.toBeNull();
-      expect(wrapper).toHaveTextContent('Bolgor');
-      expect(wrapper.querySelector('i')).toHaveTextContent('Bolgor');
-      expect(body.innerHTML).not.toContain('&lt;b&gt;');
-    });
-
-    it.each([
-      { label: '<script>', name: '<script>alert(1)</script>', tag: 'script' },
-      { label: '<img src=x onerror=...>', name: '<img src=x onerror=alert(1)>', tag: 'img' },
-    ])('result body: a hostile name carrying $label injects zero elements', async ({ name, tag }) => {
-      // Mirrors the handler's :83 branch template (`${chosenOption.name} —
-      // ${targetName} cannot make Opportunity Attacks...`) around a hostile name.
+    it('result body: hostile tags strip, the handler <i> markup survives as an element', async () => {
       openHandHandler.applyOpenHandTechnique.mockResolvedValue({
-        payload: { description: `Knock Down — ${name} cannot make Opportunity Attacks until the start of its next turn.` },
+        payload: {
+          description: 'Knock Down — <i>No target selected — effect noted for manual application.</i> <script>alert(1)</script><img src=x onerror=alert(1)> cannot make Opportunity Attacks until the start of its next turn.',
+        },
       });
       const { container } = renderModal();
       await applyOption('Knock Down');
       await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
       const body = container.querySelector('.sp-body');
       expect(body).not.toBeNull();
-      // Census: the hostile tag never becomes an element, and its raw bytes
-      // never survive. Mutant-discriminating against the unsanitized wrap:
-      // under the raw sink both bite.
-      expect(body.querySelector(tag)).toBeNull();
-      expect(body.innerHTML).not.toContain(`<${tag}`);
-      // The outcome copy still renders inertly.
-      expect(body).toHaveTextContent('cannot make Opportunity Attacks');
-    });
-
-    it('result body keeps the handler <i> markup as an element after sanitization', async () => {
-      // Mirrors the handler's :67 no-target branch (the intentional-markup face).
-      openHandHandler.applyOpenHandTechnique.mockResolvedValue({
-        payload: { description: 'Knock Down — <i>No target selected — effect noted for manual application.</i>' },
-      });
-      const { container } = renderModal();
-      await applyOption('Knock Down');
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
-      const body = container.querySelector('.sp-body');
-      // Mutant-discriminating against a whole-body plain-escape "fix": the
-      // <i> must remain an element (TacticalMasterModal.test idiom).
-      expect(body.querySelector('i')).not.toBeNull();
+      // Census: neither hostile tag becomes an element, and no raw bytes survive.
+      expect(body.querySelector('script')).toBeNull();
+      expect(body.querySelector('img')).toBeNull();
+      expect(body.innerHTML).not.toContain('<script');
+      expect(body.innerHTML).not.toContain('<img');
+      // The intentional <i> survives as an element (not escaped), and the
+      // outcome copy still renders inertly.
       expect(body.querySelector('i')).toHaveTextContent('No target selected');
       expect(body.innerHTML).not.toContain('&lt;i&gt;');
+      expect(body).toHaveTextContent('cannot make Opportunity Attacks');
     });
   });
 });

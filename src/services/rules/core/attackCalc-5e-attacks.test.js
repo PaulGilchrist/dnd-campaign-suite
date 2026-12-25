@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { readFileSync } from 'fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getAttacks } from './attackCalc.js';
@@ -164,12 +164,10 @@ describe('attackCalc getAttacks edge cases', () => {
   });
 
   describe('Thrown Weapon Fighting', () => {
-    it('disk lock (#1233): the space variant "Short Sword" never exists on equipment.json', () => {
-      // The canonical 'Shortsword' row's presence is guarded at module load
-      // (diskWeapon); this pin guards the other half of the #1233 census law.
-      expect(diskEquipment.some(e => e.name === 'Short Sword'), 'the space variant must stay absent').toBe(false);
-    });
-
+    // #1233 census law ("Short Sword" never exists on disk; the builder
+    // exact-matches the canonical 'Shortsword') is enforced by the load-time
+    // diskWeapon('Shortsword') guard + the space-name rejection face below —
+    // a standalone equipment.json census test added no behavioral confidence.
     it('real-disk-name leg (#1234): TWF + equipped disk Shortsword row builds the thrown attack', () => {
       // Pre-fix capture: with the 'Short Sword' match this fixture produced NO thrown
       // row — the space-name literal never appears on disk, so the builder was dead.

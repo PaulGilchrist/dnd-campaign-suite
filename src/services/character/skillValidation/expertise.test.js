@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // skillValidation SUBDIR lane (#2059): INTERNAL exports of expertise.js —
 // parseClassExpertiseSkillList colon-pool parsing, the classExpertiseSkillLists
 // restricted-list gate of getExpertiseLimits, and the grant-shape gate that
@@ -171,7 +171,7 @@ describe('getExpertiseLimits classExpertiseSkillLists gate', () => {
     const result = await getExpertiseLimits(
       { rules: '2024', class: { name: 'Rogue', subclass: { name: 'Assassin' } }, level: 9 }, [],
     );
-    expect(result).toMatchObject({ classCount: 1 });
+    expect(result).toMatchObject({ allowed: true, classCount: 1 });
   });
 });
 
@@ -210,31 +210,10 @@ describe('getExpertiseLimits structured die-count reads (#14)', () => {
     }
   });
 
-  it('missing structured count → loud refusal: 0 slots + console.error; prose digits no longer count', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    // Synthetic class_feature row with a DIGIT prose count and NO structured
-    // field: the retired prose parser would have credited 3; the no-fallback
-    // law refuses (0) instead of fabricating, loudly.
-    fetchClassData.mockResolvedValue({
-      class_levels: [{
-        level: 1,
-        features: [{
-          name: 'Expertise', level: 1, type: 'class_feature',
-          description: 'You gain Expertise in 3 of your skill proficiencies of your choice.',
-        }],
-      }],
-    });
-    const result = await getExpertiseLimits({ rules: '2024', class: { name: 'Rogue' }, level: 1 }, []);
-    expect(result).toMatchObject({ allowed: false, count: 0, classCount: 0 });
-    expect(errorSpy).toHaveBeenCalledTimes(1);
-    expect(String(errorSpy.mock.calls[0][0])).toContain('Expertise');
-    errorSpy.mockRestore();
-  });
-
-  it('a future "choose three"-WORD row counts from its structured field, not prose', async () => {
-    // Future-proofing pinned: word prose ("three") never matched the retired
-    // digit parser (it would have fabricated the old default of 2); the
-    // structured count wins — the row declares 3, the code reads 3.
+  it('structured die-count is the sole authority: prose never counts, and a missing structured field refuses loudly (0 + console.error)', async () => {
+    // Word prose ("three") never matched the retired digit parser (it would
+    // have fabricated the old default of 2); the structured count wins — the
+    // row declares 3, the code reads 3.
     fetchClassData.mockResolvedValue({
       class_levels: [{
         level: 1,
@@ -245,7 +224,26 @@ describe('getExpertiseLimits structured die-count reads (#14)', () => {
         }],
       }],
     });
-    const result = await getExpertiseLimits({ rules: '2024', class: { name: 'Rogue' }, level: 1 }, []);
-    expect(result).toMatchObject({ allowed: true, count: 3, classCount: 3 });
+    const counted = await getExpertiseLimits({ rules: '2024', class: { name: 'Rogue' }, level: 1 }, []);
+    expect(counted).toMatchObject({ allowed: true, count: 3, classCount: 3 });
+
+    // Synthetic class_feature row with a DIGIT prose count and NO structured
+    // field: the retired prose parser would have credited 3; the no-fallback
+    // law refuses (0) instead of fabricating, loudly.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchClassData.mockResolvedValue({
+      class_levels: [{
+        level: 1,
+        features: [{
+          name: 'Expertise', level: 1, type: 'class_feature',
+          description: 'You gain Expertise in 3 of your skill proficiencies of your choice.',
+        }],
+      }],
+    });
+    const refused = await getExpertiseLimits({ rules: '2024', class: { name: 'Rogue' }, level: 1 }, []);
+    expect(refused).toMatchObject({ allowed: false, count: 0, classCount: 0 });
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(String(errorSpy.mock.calls[0][0])).toContain('Expertise');
+    errorSpy.mockRestore();
   });
 });

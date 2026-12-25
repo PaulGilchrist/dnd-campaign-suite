@@ -1,39 +1,37 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * imprisonment PAIR lane 2/2 — handle() orchestration (automation.imprisonment,
  * sole production entry via automation/index.js). Partners:
  * imprisonmentHandler.helpers.test.js owns isImprisonmentBlocked + the 2-arg
  * getImprisonmentEffects store read; imprisonmentHandler.restore-balance.test.js
  * owns the Restore Balance consume seam (owner ruling 6.1 2026-12-21, #911
- * observation); no overlap here.
+ * observation) INCLUDING the Heightened-disadvantage transport onto the NPC
+ * dice + saveConfig (its consume-miss pin) — no overlap here.
  *
- * Re-audit 2026-12-11 (source changed since the 2026-10-16 pass):
- *  - Mocks are now EXACTLY the modules imprisonmentHandler.js imports. Removed
- *    dead mocks whose assertions had become vacuous:
- *      · savePromptService.sendSaveResult + window 'save-result' listeners —
- *        the handler has no dispatch lane at all; the prompt-free proof for
- *        NPC auto-resolves is createAutoResolvedSave-called /
- *        createSaveListener-not-called.
- *      · expirations.addExpiration — class-5 (owner ruling D2=B 2026-11-29):
- *        the handler imports NO expirations module, so a
- *        not.toHaveBeenCalled() pin through a dead mock protects nothing.
- *        The behavioral surface (te row duration 'Until dispelled', zero
- *        conditions, single state write) is pinned in the failure-corridor
- *        tests; the ONLY ender is the GM badge-✕ release.
- *  - writeTargetEffectsBucket runs UNMOCKED (thin pass-through onto the
+ * Re-audit 2026-12-25 (trim pass, 21 → 16 runs; same behavioral surface):
+ *  - REMOVED 'NPC + Heightened rides the NPC dice + saveConfig' — the
+ *    restore-balance sibling owns that transport with a MOCKED consume
+ *    (stronger: no real-module coupling through an empty store).
+ *  - CONSOLIDATED the two failed-save corridor tests (te replacement array +
+ *    logs/recorded result/popup) into one; the options[0] falsifier dropped
+ *    its production-list twin — the corridor pins the '(Burial)' face.
+ *  - TRIMMED the validate-first refusal table 5 → 3: one representative per
+ *    guard branch (not-array / not-string / blank-string).
+ *  - CONSOLIDATED the two log-rejection corridors into one it.each.
+ *
+ * Standing laws pinned here:
+ *  - fixpass#1205 (S133): prisonType is the VALIDATE-FIRST-proven AUTHORED
+ *    face — handle()'s guard refuses an envelope whose options lack a non-
+ *    blank-string options[0] LOUDLY (console.error + full-string popup, ZERO
+ *    writes/logs/saves, before the save prompt); the retired `|| 'Slumber'`
+ *    fabrication tail is gone. Fixtures carry the production options list (the
+ *    sole producer imprisonmentService.js and the 2024 disk row BOTH author
+ *    'Burial' first), so the composed-string pins read '(Burial)'.
+ *  - Class-5 duration law (owner ruling D2=B 2026-11-29): 'Until dispelled' is
+ *    indeterminate — cleared ONLY by manual GM action, never a sweep seam; the
+ *    te row is the ONLY state written (no conditions, no expiration queue).
+ *    writeTargetEffectsBucket runs UNMOCKED (thin pass-through onto the
  *    mocked setRuntimeValue — mocking it would test the mock).
- *  - Class-5 duration law: 'Until dispelled' is indeterminate — cleared ONLY
- *    by manual GM action, never a sweep seam; counts advance at round seams
- *    only (no wall-clock anywhere in this handler).
- *
- * fixpass#1205 (S133): prisonType is the VALIDATE-FIRST-proven AUTHORED face —
- * handle()'s guard refuses an envelope whose options lack a non-blank-string
- * options[0] LOUDLY (console.error + full-string popup, ZERO writes/logs/
- * saves, before the save prompt — the openHandTechniqueHandler #1166 S100[e]
- * shape); the retired `|| 'Slumber'` fabrication tail is gone. Fixtures carry
- * the production options list (the sole producer imprisonmentService.js and
- * the 2024 disk row BOTH author 'Burial' first — Slumber is 5th of 5, never
- * the authored default), so the composed-string pins read '(Burial)'.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -167,7 +165,7 @@ describe('imprisonmentHandler.handle', () => {
     expect(rollSaveForCreature).not.toHaveBeenCalled();
   });
 
-  it('metamagic Heightened flips the prompt to disadvantage:true', async () => {
+  it('metamagic Heightened flips the player prompt to disadvantage:true (CLA-219 player-leg transport)', async () => {
     setupBaseMocks({ success: true, roll: 12, total: 14, bonus: 2 });
 
     await handle(makeAction({ metaCtx: { metamagicHeighten: true } }), makePlayerStats(), campaignName, null);
@@ -244,33 +242,6 @@ describe('imprisonmentHandler.handle', () => {
     expect(createSaveListener).not.toHaveBeenCalled();
   });
 
-  // CLA-219 (#23 Heightened forwarding, fixpass#907's landed shape): the
-  // Heightened disadvantage transports to the NPC dice (rollSaveForCreature's
-  // 4th positional — disadvantage) and rides the honest saveConfig. Ruling
-  // 6.1 (#959): this lane NOW consults Restore Balance per cast — no armed
-  // holder under this file's empty-store mock, so the EFFECTIVE flags equal
-  // the cast-time flags and ride both legs (the consume faces are owned by
-  // imprisonmentHandler.restore-balance.test.js). The player-leg
-  // disadvantage:true pin above is the other half of the same transport.
-  it('NPC + Heightened: the disadvantage RIDES the NPC dice and the honest saveConfig', async () => {
-    const creature = setupBaseMocks({ success: false, roll: 11, total: 13, bonus: 9 }, true);
-    const rolled = { success: false, roll: 5, total: 7, bonus: 2, rawRolls: [5, 9] };
-    rollSaveForCreature.mockReturnValue(rolled);
-
-    await handle(makeAction({ metaCtx: { metamagicHeighten: true } }), makePlayerStats(), campaignName, null);
-
-    expect(rollSaveForCreature).toHaveBeenCalledWith(creature, 'WIS', 15, true, false);
-    expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Goblin',
-      saveType: 'WIS',
-      saveDc: 15,
-      dcSuccess: 'none',
-      advantage: false,
-      disadvantage: true,
-    }, rolled);
-    expect(createSaveListener).not.toHaveBeenCalled();
-  });
-
   it('save success: logs ability_use + save_result, records the success result, returns the success popup, writes no state', async () => {
     setupBaseMocks({ success: true, roll: 12, total: 14, bonus: 2 });
 
@@ -320,7 +291,7 @@ describe('imprisonmentHandler.handle', () => {
     expect(addEntryCalls(e => e?.type === 'condition')).toHaveLength(0);
   });
 
-  it('failed save: replaces only the caster\'s own imprisonment te (preserving others) and writes the exact class-5 row', async () => {
+  it('failed save: replaces only the caster\'s own imprisonment te (preserving others), writes the exact class-5 row, and logs the failure result + save_result + condition entries', async () => {
     const seed = [
       { effect: 'imprisonment', target: 'Goblin', source: 'TestCaster', prisonType: 'Slumber', duration: 'Until dispelled' },
       { effect: 'imprisonment', target: 'Goblin', source: 'RivalArchmage', prisonType: 'Chaining', duration: 'Until dispelled' },
@@ -331,9 +302,7 @@ describe('imprisonmentHandler.handle', () => {
       key === 'campaign' && subKey === 'targetEffects' ? seed : []);
     setupBaseMocks({ success: false, roll: 5, total: 7, bonus: 2 });
 
-    const result = await handle(
-      makeAction({ automation: { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: ['Burial'] } }),
-      makePlayerStats(), campaignName, null);
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
     // Writer reads WITH campaignName pass-through (the helpers lane's predicate
     // read is deliberately 2-arg).
@@ -349,13 +318,6 @@ describe('imprisonmentHandler.handle', () => {
       seed[3],
       { effect: 'imprisonment', target: 'Goblin', source: 'TestCaster', prisonType: 'Burial', duration: 'Until dispelled' },
     ], campaignName);
-    expect(result.payload.description).toBe('Goblin failed WIS save and is imprisoned (Burial).');
-  });
-
-  it('failed save: records the failure result and logs save_result + condition entries with full composed strings', async () => {
-    setupBaseMocks({ success: false, roll: 5, total: 7, bonus: 2 });
-
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
 
     expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
       targetName: 'Goblin',
@@ -390,6 +352,24 @@ describe('imprisonmentHandler.handle', () => {
       note: 'Goblin is imprisoned (Burial) by Imprisonment.',
       timestamp: expect.any(Number),
     });
+
+    expect(result.payload.description).toBe('Goblin failed WIS save and is imprisoned (Burial).');
+  });
+
+  // fixpass#1205 S133: prisonType = auto.options[0] — the AUTHORED face, no
+  // fabrication tail. Falsifier: a non-default lead displays (options[0] is
+  // the stamp, never a static tail). The production list's '(Burial)' face is
+  // pinned by the failed-save corridor test above.
+  it('prisonType = auto.options[0] (the authored face; display-only; no per-type behavior) — a non-default lead wins', async () => {
+    setupBaseMocks({ success: false, roll: 3, total: 5, bonus: 2 });
+
+    const result = await handle(
+      makeAction({ automation: { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: ['Chaining', 'Hedged Prison'] } }),
+      makePlayerStats(), campaignName, null);
+
+    expect(result.payload.description).toBe('Goblin failed WIS save and is imprisoned (Chaining).');
+    const written = setRuntimeValue.mock.calls[0][2];
+    expect(written[written.length - 1].prisonType).toBe('Chaining');
   });
 
   it.each([
@@ -407,37 +387,17 @@ describe('imprisonmentHandler.handle', () => {
     }));
   });
 
-  // fixpass#1205 S133: prisonType = auto.options[0] — the AUTHORED face, no
-  // fabrication tail. Falsifiers: a non-default lead displays (options[0] is
-  // the stamp, never a static tail) and the production list stamps its authored
-  // lead 'Burial' (the 2024 disk row / imprisonmentService shape).
-  it.each([
-    ['only the first option wins', ['Chaining', 'Hedged Prison'], 'Chaining'],
-    ['the production options list stamps its authored lead', PRODUCTION_OPTIONS, 'Burial'],
-  ])('prisonType = auto.options[0] (the authored face; display-only; no per-type behavior) — %s → %s', async (_label, options, expectedType) => {
-    setupBaseMocks({ success: false, roll: 3, total: 5, bonus: 2 });
-
-    const result = await handle(
-      makeAction({ automation: { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options } }),
-      makePlayerStats(), campaignName, null);
-
-    expect(result.payload.description).toBe(`Goblin failed WIS save and is imprisoned (${expectedType}).`);
-    const written = setRuntimeValue.mock.calls[0][2];
-    expect(written[written.length - 1].prisonType).toBe(expectedType);
-  });
-
   // fixpass#1205 S133 (B5-13 / charter Class A — the retired `|| 'Slumber'`
   // tail's replacement): an envelope with NO authored prison type refuses
   // LOUDLY before any work — console.error naming the defect + full-string
-  // popup, ZERO writes/logs/saves (the openHandTechniqueHandler #1166 S100[e]
-  // shape: refuse BEFORE the save prompt). The old 'no options → Slumber' row
-  // pinned the fabrication; it flips here, never deleted.
+  // popup, ZERO writes/logs/saves (refuse BEFORE the save prompt). One case
+  // per guard branch of resolveAuthoredPrisonType: not-array / not-string /
+  // blank-string. The old 'no options → Slumber' row pinned the fabrication;
+  // it flips here, never deleted.
   it.each([
     ['no options', { type: 'imprisonment', saveType: 'WIS', saveDc: 15 }],
     ['empty options array', { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: [] }],
-    ['non-string options[0]', { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: [{ name: 'Burial' }] }],
     ['blank options[0]', { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: ['   '] }],
-    ['non-array options', { type: 'imprisonment', saveType: 'WIS', saveDc: 15, options: 'Burial' }],
   ])('automation with %s refuses LOUDLY — console.error + popup, zero writes/logs/saves', async (_label, automation) => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -470,41 +430,29 @@ describe('imprisonmentHandler.handle', () => {
     }
   });
 
-  describe('log rejection resilience (every addEntry .catch guard)', () => {
-    it('failure path with every log rejecting: popup still resolves, te still written, all 3 guards log', async () => {
-      setupBaseMocks({ success: false, roll: 5, total: 7, bonus: 2 });
-      addEntry.mockImplementation(() => Promise.reject(new Error('log error')));
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  // Every addEntry call site is .catch-guarded: a rejecting log lane never
+  // breaks the corridor — the popup still resolves and the state write still
+  // lands. Failure path: 3 guards (ability_use + save_result + condition);
+  // success path: 2 guards (ability_use + save_result).
+  it.each([
+    ['failure path', { success: false, roll: 5, total: 7, bonus: 2 }, 'Goblin failed WIS save and is imprisoned (Burial).', 1, 3],
+    ['success path', { success: true, roll: 12, total: 14, bonus: 2 }, 'Goblin succeeded on WIS save against Imprisonment.', 0, 2],
+  ])('%s with every log rejecting: popup still resolves, all guards log', async (_label, saveResult, expectedDescription, expectedWrites, guardCount) => {
+    setupBaseMocks(saveResult);
+    addEntry.mockImplementation(() => Promise.reject(new Error('log error')));
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      try {
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+    try {
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-        expect(result.payload.description).toBe('Goblin failed WIS save and is imprisoned (Burial).');
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        // ability_use + save_result + condition guards — every catch live.
-        await vi.waitFor(() => expect(consoleSpy).toHaveBeenCalledTimes(3));
-        consoleSpy.mock.calls.forEach(call => {
-          expect(call[0]).toBe('[imprisonment] Error:');
-        });
-      } finally {
-        consoleSpy.mockRestore();
-      }
-    });
-
-    it('success path with log rejecting: popup resolves and both guards (ability_use + save_result) log', async () => {
-      setupBaseMocks({ success: true, roll: 12, total: 14, bonus: 2 });
-      addEntry.mockImplementation(() => Promise.reject(new Error('log error')));
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      try {
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-        expect(result.payload.description).toBe('Goblin succeeded on WIS save against Imprisonment.');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        await vi.waitFor(() => expect(consoleSpy).toHaveBeenCalledTimes(2));
-      } finally {
-        consoleSpy.mockRestore();
-      }
-    });
+      expect(result.payload.description).toBe(expectedDescription);
+      expect(setRuntimeValue).toHaveBeenCalledTimes(expectedWrites);
+      await vi.waitFor(() => expect(consoleSpy).toHaveBeenCalledTimes(guardCount));
+      consoleSpy.mock.calls.forEach(call => {
+        expect(call[0]).toBe('[imprisonment] Error:');
+      });
+    } finally {
+      consoleSpy.mockRestore();
+    }
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // SP-075: handleMagicMissileConfirm hardcoded isUpcast:false and took slotLevel
 // from spell.level, so prepareSpellCast paid the lv1 slot even when the popup
 // carried a Level 2/4 selection on spell.upcastLevel — the lv-N slot was never
@@ -164,8 +164,11 @@ describe('SP-075 Magic Missile — confirm lane pays the upcast slot', () => {
       playerName: CASTER,
       campaignName: CAMPAIGN,
       isUpcast,
-      ...(isUpcast ? { upcastLevel: slotLevel } : {}),
     }));
+    // The popup's chosen tier rides the options ONLY when actually upcast;
+    // the base tier sends no upcastLevel. A hardcoded tier (SP-075's bug
+    // shape) fails this in one direction or the other.
+    expect(prepareArgs[2].upcastLevel).toBe(isUpcast ? slotLevel : undefined);
     // Exactly one execute: the unrewritten spell + the distribution/slot metaCtx.
     expect(onExecute).toHaveBeenCalledTimes(1);
     expect(onExecute).toHaveBeenCalledWith(

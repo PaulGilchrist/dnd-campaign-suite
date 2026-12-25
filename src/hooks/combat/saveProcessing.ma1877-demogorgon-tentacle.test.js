@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // MA-1877: Demogorgon Tentacle — the save-FAIL-face max-HP-reduce consumer
 // (§388 code-gap fix, MA-1847 §511 fail-face grant seam precedent). The row
 // (monsters.json demogorgon actions[1]) now authors save_dc 23 +
@@ -225,29 +225,21 @@ describe('MA-1877 save-FAIL face: rider pays', () => {
         expect(applyDamageToTarget).not.toHaveBeenCalled();
     });
 
-    it('zero/no same-action hit: honest "No change" record, never a fabricated reduction', async () => {
+    it.each([
         // fixpass#500 pin flipped null → 0: the producer
         // (saveRiderAttackDamageSnapshot) stamps an HONEST 0 on a miss /
-        // unpressed attack / identity mismatch — a nullish stamp is not a
-        // shape the producer ever emits at this seam.
-        await resolveSave(tentacleContext({ saveRiderAttackDamage: 0 }), { d20: 4, bonus: 0 });
-
-        expect(registerTargetEffect).not.toHaveBeenCalled();
-        expect(bandit.maxHp).toBe(999);
-        const zero = hpMaxReduceLogs().find(e => /No change/i.test(e.description || ''));
-        expect(zero).toBeTruthy();
-        expect(zero.description).toMatch(/reduced by 0/i);
-    });
-
-    it('fixpass#500 dual-read removal: a poisoned campaign.lastAttack.finalDamage at read time NEVER feeds the rider — the stamped snapshot is the sole source', async () => {
+        // unpressed attack / identity mismatch — case 1 is that shape.
+        { label: 'honest 0 stamp (miss/unpressed)', stamp: 0, poison: null },
         // The nullish stamp is unreachable from the producer (it stamps a
         // NUMBER on every row that reaches this seam) — it is the ONLY input
         // on which the removed `?? lastAttack.finalDamage` dual-read would
-        // have fired, so this pin arms it against a poisoned read and demands
-        // the honest zero. Re-introduce the fallback and this test goes red
+        // have fired, so case 2 arms it against a poisoned read and demands
+        // the honest zero. Re-introduce the fallback and case 2 goes red
         // (a fabricated 50-reduction instead of "No change").
-        lastAttackReadPoison.value = { finalDamage: 50 };
-        await resolveSave(tentacleContext({ saveRiderAttackDamage: null }), { d20: 4, bonus: 0 });
+        { label: 'poisoned lastAttack read + nullish stamp (dual-read removal)', stamp: null, poison: { finalDamage: 50 } },
+    ])('$label: honest "No change" record, never a fabricated reduction', async ({ stamp, poison }) => {
+        lastAttackReadPoison.value = poison;
+        await resolveSave(tentacleContext({ saveRiderAttackDamage: stamp }), { d20: 4, bonus: 0 });
 
         expect(registerTargetEffect).not.toHaveBeenCalled();
         expect(bandit.maxHp).toBe(999);

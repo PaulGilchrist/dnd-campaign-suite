@@ -1,47 +1,49 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
  * HurlThroughHellModal — base lane: the info screen's four ternary arms (each a
  * DISTINCT branch: hasUse, needsPactSlot, then the recharge/non-recharge sub-arms),
- * each with its exact note bytes and every other arm's note provably absent; the
- * overlay/Cancel/Done close contract as zero-action witnesses (close fires exactly
- * once, writers never touched); and the confirm→result transition (round-latch +
- * uses stamps with the 4-arg write-side campaign pins, trigger-row promptId link,
- * info affordances gone then result affordance appears).
+ * each with its exact note bytes and every other arm's note provably absent — the
+ * suite's ONLY pin of the exact arm-note bytes (-branches pins note presence only)
+ * — plus the backdrop's no-close contract and the two confirm-chain guards no
+ * sibling reaches: the same-tick double-press ref latch (which also carries the
+ * live-round witness: the latch stamps getCurrentCombatRound's return at confirm
+ * time, discriminating a hardcoded-round refactor) and the refused-press re-arm
+ * (the fail-closed roll gate stays BEFORE the stamp — a null roll commits nothing
+ * and the next press fires the chain exactly once, #510-#512).
  *
  * Sibling ownership (do not duplicate here):
- * - .saveResults.test.jsx (3 cases) — save-resolution side effects: ledger subsets,
- *   damage routing, popup detail, the EXACT addExpiration payload (both arms).
- *   Never re-pinned here.
- * - .resultScreen.test.jsx (2 arms) — result-screen exact copy + Done-on-result
- *   click contract. This lane pins only that the Done AFFORDANCE appears after the
- *   save resolves (structure swap), never its copy or click payload.
- * - -branches.test.jsx (18 blocks / 28 cases) — byte-exact ledgers, needsPactSlot
- *   conjunct falsifiers (:21 — this lane only ever confirms with hasUse=true; the
- *   pact-slot consumption ledger is theirs), null-interim stage, promptId guard,
- *   listener lifecycle, roll-vs-prop fallbacks. Its header's two saveResults
- *   recommendations were superseded by that lane's own 2026-11-27 pass (cited here
- *   for the record only; branches' file cannot be edited from this lane).
+ * - -branches.test.jsx — byte-exact ledgers + ordered 4-arg write censuses (incl.
+ *   the trigger row's promptId), pact-spend arithmetic, the refusal censuses with
+ *   their byte-exact console.error messages (null roll :745, corrupt slot cell
+ *   :488), promptId guard, listener lifecycle, null interim stage, and
+ *   confirm-resolves-to-nothing (flag 10, :823).
+ * - .resultScreen.test.jsx — result copy + Done-on-result click; its Done-count
+ *   assertion indirectly pins "confirm never closes" (a confirm-time onClose would
+ *   make the Done click the SECOND call).
+ * - .saveResults.test.jsx — save-resolution side effects (ledgers, damage routing,
+ *   popup detail, the EXACT addExpiration payload).
  * - .save-dismissed.test.jsx — dismissed-arm copy + dismiss hygiene.
- * The exact arm-note bytes are pinned ONLY here.
  *
- * Split compliance (#1958 handoff): info-arm legs and the confirm test close via
- * Cancel/Done/never — no Done-on-result click here. The save-result dispatch is
- * window.dispatchEvent: the component registers its own window listeners at
- * :233-234, not through the mocked createSaveListener (resultScreen/save-dismissed/
- * saveResults dispatch the same way). It resolves with success:true so no damage or
- * incapacitation face is entered — those rows belong to saveResults/branches.
- * No Date.now freeze needed: no outlet pinned here stamps (the stamped outlets
- * :47/:70/:88/:102/:129/:200 are -branches' — verified by that lane).
- * Zero timers: every chain is microtask-only (mocked services return resolved
- * promises), so bounded act(async) flushes replace the old polling waitFor.
- * Mock-key audit (vs the component's imports): all 7 mocked modules are imported by
- * HurlThroughHellModal.jsx and every exported key is consumed (savePrompt
- * {createSaveListener, logSaveDismissed}, logService {addEntry}, useRuntimeState
- * {getRuntimeValue, setRuntimeValue}, applyDamage {applyDamageToTarget}, combatData
- * {getCombatSummary, getCurrentCombatRound}, diceRoller {rollExpression},
- * expirations {addExpiration}) — no phantoms; useOverlayEntranceFocus imports
- * unmocked (pure DOM focus hook, jsdom-safe). beforeEach clearAllMocks + re-baseline
- * of the single getCurrentCombatRound override.
+ * Trim 2026-12-24 (8 cases → 7): the end-to-end confirm→save-resolve→Done test was
+ * REMOVED as redundant — every leg is sibling-owned (branches :517 write census +
+ * :823 synchronous CTA removal; resultScreen's Done affordance after resolution).
+ * Its two unique witnesses folded into the double-press test: the round-7 live-round
+ * latch stamp (≠ baseline 5) and onClose-not-called while the save waits. The
+ * refused-press test dropped the console.error byte-exact pin (branches :753 owns
+ * it; the spy stays for output hygiene) and the interim addEntry census (the final
+ * ×1 discriminates the same latch-placement mutant).
+ *
+ * Method: no Date.now freeze (no stamped outlet pinned here — -branches owns those);
+ * zero timers — mocked services resolve on microtasks, so bounded act(async) flushes
+ * replace polling waitFor. The component registers its own window listeners for
+ * save-result/save-dismissed (:418-419), not through the mocked createSaveListener —
+ * base no longer dispatches save events at all (resolution is the siblings'). Module
+ * mocks sever the service dependency graph; not every mocked key is exercised on
+ * base's paths (applyDamageToTarget and addExpiration are never called here — no
+ * failed save exists in this lane), and writeTargetEffectsBucket is intentionally
+ * unmocked (never reached for the same reason). useOverlayEntranceFocus imports
+ * unmocked (pure DOM focus hook, jsdom-safe). beforeEach clearAllMocks +
+ * re-baseline of getCurrentCombatRound (a mockReturnValue override would persist).
  */
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -118,8 +120,8 @@ function makeProps(overrides = {}) {
   };
 }
 
-// The confirm test overrides the live round; re-baseline the default every test so
-// call censuses and the not-called witnesses start clean (clearAllMocks keeps the
+// The double-press test overrides the live round; re-baseline the default every test
+// so call censuses and the not-called witnesses start clean (clearAllMocks keeps the
 // factory implementations but a mockReturnValue override would persist).
 beforeEach(() => {
   vi.clearAllMocks();
@@ -209,52 +211,6 @@ describe('HurlThroughHellModal', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
-  // ── Confirm: the structure swap from info screen to result screen ──
-
-  it('confirm unmounts the info screen, stamps the round latch and uses (4-arg writes), logs the trigger row, then swaps in the result affordance when the save resolves', async () => {
-    combatData.getCurrentCombatRound.mockReturnValue(7); // distinct from baseline 5 — the latch must read the live round
-    const props = makeProps({ currentUses: 1, maxUses: 3 });
-    render(<HurlThroughHellModal {...props} />);
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Hurl Through Hell/ }));
-    });
-
-    // Info screen is gone synchronously — the CTA cannot double-fire (-branches flag 10).
-    expect(screen.queryByText(/disappears and hurtles through a nightmare landscape/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Hurl Through Hell/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-
-    // 4-arg write-side campaign pins (#1878).
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellTurnUsed', { round: 7, activeCreature: 'Throg' }, 'test-campaign');
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellUses', 2, 'test-campaign');
-    // Trigger row links the minted prompt to the log.
-    expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-      type: 'ability_use',
-      characterName: 'Throg',
-      abilityName: 'Hurl Through Hell',
-      targetName: 'Goblin1',
-      promptId: 'test-prompt-id-123',
-    }));
-
-    // The modal does NOT close on confirm — it stays open until the player dismisses.
-    expect(props.onClose).not.toHaveBeenCalled();
-
-    // Resolve the save (success arm: pure structure witness, no damage/condition face —
-    // those ledgers are saveResults'/branches'). setResult renders synchronously.
-    await act(async () => {
-      window.dispatchEvent(new CustomEvent('save-result', {
-        detail: { promptId: 'test-prompt-id-123', roll: 3, total: 10, success: true },
-      }));
-    });
-
-    // Structure swap complete: the result affordance (Done) exists; the info
-    // affordances stay gone; nothing has closed (Done-on-result is resultScreen's).
-    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-    expect(props.onClose).not.toHaveBeenCalled();
-  });
-
   // ── Same-tick double-press (fixpass#551 B4-FAMILY SELF-APPLY FLEET;
   // ShieldBash #481 / #511 / #519 / #521 idiom, REF-ONLY #548 WildCompanion
   // shape): the CLA-175 round-keyed stamp + setStep('result') make the VALUE
@@ -268,7 +224,12 @@ describe('HurlThroughHellModal', () => {
   // face survives to pin: setStep('result') batches the info face away BEFORE
   // the first await, so the modal renders null through the whole save wait —
   // the null render IS the post-flush contract (nothing left to re-click).
-  it('same-tick double-press fires the chain exactly once — one save listener, one trigger row, null interim render', async () => {
+  it('same-tick double-press fires the chain exactly once — one save listener, one trigger row, null interim render, modal never closed', async () => {
+    // Live round 7 (≠ baseline 5): the latch must stamp the round getCurrentCombatRound
+    // returns at confirm time — a hardcoded-round refactor fails here. (The removed
+    // end-to-end confirm test's round-7 witness, folded in by the 2026-12-24 trim;
+    // the record shape + 4-arg arity stay pinned byte-exact by -branches :440/:528.)
+    combatData.getCurrentCombatRound.mockReturnValue(7);
     const props = makeProps({ currentUses: 1, maxUses: 3 });
     const { container } = render(<HurlThroughHellModal {...props} />);
 
@@ -281,10 +242,10 @@ describe('HurlThroughHellModal', () => {
       btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
-    // ONE chain: turnUsed + uses stamps (baseline round 5), one save listener,
+    // ONE chain: turnUsed + uses stamps (live round 7), one save listener,
     // one trigger row.
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellTurnUsed', { round: 5, activeCreature: 'Throg' }, 'test-campaign');
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellTurnUsed', { round: 7, activeCreature: 'Throg' }, 'test-campaign');
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellUses', 2, 'test-campaign');
     expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
     expect(logService.addEntry).toHaveBeenCalledTimes(1);
@@ -296,15 +257,23 @@ describe('HurlThroughHellModal', () => {
     }));
 
     // No committed face survives: the modal renders null while the save waits
-    // (step='result' + result===null) — the ref is the whole defense.
+    // (step='result' + result===null) — the ref is the whole defense. And the
+    // chain never CLOSES the modal: the player still owes a Done press on the
+    // result screen (resultScreen pins the Done count — a confirm-time onClose
+    // would make that count 2).
     expect(container.querySelector('.sp-modal')).toBeNull();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(props.onClose).not.toHaveBeenCalled();
   });
 
   // Latch-placement leg (#510-#512): the fail-closed roll gate stays BEFORE
   // the stamp — a refused activation (null roll) commits nothing and keeps the
-  // info face re-armable; the next press fires the chain exactly once.
+  // info face re-armable; the next press fires the chain exactly once. The
+  // refusal census + byte-exact console.error are -branches.test.jsx:745-764's;
+  // what ONLY this test discriminates is the RE-ARM: move the stamp before the
+  // roll gate and the second press is swallowed (final census 0, not 2/1).
   it('a refused press (unresolvable damage expression) does not consume the latch — the info face stays re-armable', async () => {
+    // Spy for output hygiene only — the refusal message itself is branch-owned.
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     diceRoller.rollExpression.mockReturnValueOnce(null);
     const props = makeProps({ currentUses: 1, maxUses: 3 });
@@ -313,13 +282,8 @@ describe('HurlThroughHellModal', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Hurl Through Hell/ }));
     });
-    expect(consoleSpy).toHaveBeenCalledWith(
-      '[hurlThroughHell] rollExpression could not resolve the damage expression — activation refused:',
-      '4d10'
-    );
+    // Refusal = nothing committed; the CTA stays live.
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    // Info face intact — nothing committed, the CTA stays live.
     expect(screen.getByRole('button', { name: /Hurl Through Hell/ })).toBeInTheDocument();
 
     // The next press fires the chain exactly once (default roll resumes).

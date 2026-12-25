@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // §9.4 — confirmed world proposals: narrative → log, quest_draft → CRUD lane.
 // Pure dispatcher over a stable KIND_APPLY table with service boundaries mocked;
 // deterministic contract, no churn expected when the app changes.
@@ -51,7 +51,11 @@ describe('applyWorldProposal', () => {
     // React key warning, and collided on edit with every other id-less row.
     // Pin a usable id, NOT the generator mechanism (utils.safeUuid has a
     // guid() fallback — spying on crypto.randomUUID would pin the wrong impl).
-    it('quest_draft rides the normal quests CRUD lane, id + provenance stamped', async () => {
+    // Receipt copy (backlog YB 2026-11-13): the quest lands LIVE (status
+    // active, no draft flag) directly in the ledger, so the detail that feeds
+    // the Applied notice and the audit row must state that plainly — never
+    // "(AI-drafted)" wording that implies a draft pending approval.
+    it('quest_draft rides the quests CRUD lane: id + provenance stamped, receipt says added directly to the ledger', async () => {
         loadQuests.mockResolvedValue([{ id: 'q1', name: 'Existing' }]);
         const r = await applyWorldProposal({
             campaignName: CN,
@@ -63,27 +67,12 @@ describe('applyWorldProposal', () => {
         expect(list.find(q => q.id === 'q1')).toBeTruthy(); // existing rows preserved
         const draft = list.find(q => q.name === 'The Sunken Vault');
         expect(draft).toMatchObject({ status: 'active', description: 'Recover the relic.', rewards: '200gp', notes: 'AI-drafted — confirmed by the referee' });
-        expect(typeof draft.id).toBe('string');
+        expect(typeof draft.id).toBe('string'); // usable id, mechanism not pinned
         expect(draft.id.length).toBeGreaterThan(0);
-    });
-
-    // Receipt copy (backlog YB 2026-11-13): the quest lands LIVE (status
-    // active, no draft flag) directly in the ledger, so the detail that feeds
-    // the Applied notice and the audit row must state that plainly — never
-    // "(AI-drafted)" wording that implies a draft pending approval.
-    it('quest_draft receipt says added directly to the ledger, never "draft"', async () => {
-        const r = await applyWorldProposal({
-            campaignName: CN,
-            proposal: { kind: 'quest_draft', name: 'Tide-Born Whisper', description: 'Follow the humming tide.' },
-        });
-        expect(r.applied).toBe(true);
-        expect(r.detail).toBe("quest 'Tide-Born Whisper' added directly to the ledger");
+        expect(r.detail).toBe("quest 'The Sunken Vault' added directly to the ledger");
         expect(r.detail).not.toMatch(/draft/i);
-        expect(addEntry).toHaveBeenCalledWith(CN, expect.objectContaining({
-            type: 'ai_world_applied',
-            characterName: 'AI world keeper',
-            description: expect.stringContaining('added directly to the ledger'),
-        }));
+        const auditRow = addEntry.mock.calls.find(([, e]) => e.type === 'ai_world_applied')[1];
+        expect(auditRow.description).toContain('added directly to the ledger');
     });
 
     // Backlog 2026-11-22 (UI) — the refusal never throws at the console; the

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import WizardStepSubrace from './WizardStepSubrace.jsx';
@@ -7,7 +7,7 @@ import races2024 from '../../../public/data/2024/races.json';
 import { LEGACY_SPELLCASTING_ABILITIES } from '../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
 
 // Disk anchors — verbatim public/data/races.json and public/data/2024/races.json
-// (re-verified 2026-11-28; trait-key census re-verified 2026-12-21 for F-993-D).
+// (disk facts re-verified 2026-12-24; trait-key census per F-993-D).
 // The prod feed is useWizardData.js: 5e → races.json, 2024 → 2024/races.json,
 // passed straight through as racesData.
 // Disk facts: 5e Half-Elf/Half-Orc/Human/Tiefling and 2024 Aasimar/Halfling/
@@ -19,11 +19,11 @@ import { LEGACY_SPELLCASTING_ABILITIES } from '../../services/automation/handler
 // ruleset prop (steps-config.js step 4 threads it) with ONE canonical read per
 // edition, never a dual-read. 5e subraces never carry a `traits` array; 2024
 // subraces never carry `racial_traits`.
-// Disk facts: no subrace description or trait description contains '<' anywhere
-// on either disk (re-verified 2026-11-28), and every disk subrace has a
-// non-empty description except 2024 Hill Dwarf/Mountain Dwarf — so the
-// HTML-sanitize branch is untestable via the prod feed (not tested) while the
-// missing-description branch pins on Hill Dwarf.
+// Disk facts: the HTML-sanitize branch IS reachable via the prod feed — 5e
+// Rock Gnome's Tinker trait description carries <br/><ul><li> markup (every
+// other disk row is '<'-free) and is pinned by its own test below; and every
+// disk subrace has a non-empty description except 2024 Hill Dwarf/Mountain
+// Dwarf, so the missing-description branch pins on Hill Dwarf.
 const DRAGONBORN_5E = races5e.find(r => r.name === 'Dragonborn');
 const ELF_5E = races5e.find(r => r.name === 'Elf');
 const RED_5E = DRAGONBORN_5E.subraces.find(s => s.name === 'Red Dragonborn');
@@ -151,6 +151,21 @@ describe('WizardStepSubrace', () => {
     }
   });
 
+  // The HTML-sanitize branch of TraitDescription — every it.each row above is
+  // '<'-free plain text; 5e Rock Gnome's Tinker description is the one disk
+  // row carrying <br/><ul><li> markup. The HTML path must render it as real
+  // elements: a plain-text regression would leak literal "<br/>" into text.
+  it('renders the HTML-bearing Tinker trait sanitized — markup becomes elements, no literal tags in text', () => {
+    renderStep({ formData: { race: { name: 'Gnome', subrace: { name: 'Rock Gnome' } } } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show Details' }));
+    const tinker = traitItems().find(i => i.querySelector('.trait-name').textContent === 'Tinker');
+    expect(tinker).toBeDefined();
+    const text = tinker.querySelector('.trait-description').textContent;
+    expect(text).toContain("artisan's tools");
+    expect(text).toContain('Clockwork Toy'); // list-item text survived
+    expect(text).not.toContain('<'); // <br/><ul> did not leak as literal markup
+  });
+
   it('changing race repopulates options from the new race and drops the stale detail card', () => {
     const props = makeProps({ formData: selectDragonRed });
     const { rerender } = render(<WizardStepSubrace {...props} />);
@@ -201,21 +216,16 @@ describe('WizardStepSubrace', () => {
       expect(onInputChange).toHaveBeenCalledWith('fiendishLegacyAbility', 'Charisma');
     });
 
-    it('renders no radio group before the legacy is chosen', () => {
-      renderStep({ formData: tiefling2024('', undefined), racesData: races2024, ruleset: '2024' });
-      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
-    });
-
-    it('never renders on a non-legacy race (2024 Goliath) nor on the 5e lane (5e Tiefling carries no subraces)', () => {
-      const { unmount } = render(<WizardStepSubrace {...makeProps({
-        formData: { race: { name: 'Goliath', subrace: { name: 'Cloud Giant' } } },
-        racesData: races2024,
-        ruleset: '2024',
-      })} />);
-      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
-      unmount();
-
-      renderStep({ formData: { race: { name: 'Tiefling' } }, racesData: races5e, ruleset: '5e' });
+    it.each([
+      // No legacy chosen yet — the detail-card gate (selectedSubrace) holds.
+      ['before the legacy is chosen', { formData: tiefling2024('', undefined), racesData: races2024, ruleset: '2024' }],
+      // Non-legacy race with a subrace chosen — the fiendish_legacy trait gate holds.
+      ['on a non-legacy race (2024 Goliath)', { formData: { race: { name: 'Goliath', subrace: { name: 'Cloud Giant' } } }, racesData: races2024, ruleset: '2024' }],
+      // 5e lane — the 5e Tiefling row carries no subraces, so the choice can
+      // never render there (the 2014 book fixes Charisma with no choice).
+      ['on the 5e lane (5e Tiefling carries no subraces)', { formData: { race: { name: 'Tiefling' } }, racesData: races5e, ruleset: '5e' }],
+    ])('renders no radio group %s', (_label, props) => {
+      renderStep(props);
       expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     });
 

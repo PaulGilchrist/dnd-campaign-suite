@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MassHealModal from './MassHealModal.jsx';
@@ -123,12 +123,28 @@ describe('MassHealModal', () => {
     expect(screen.getByText(`Allocated: ${expected} / 10`)).toBeInTheDocument();
   });
 
+  it('minus button decrements the allocation and floors at 0', async () => {
+    render(<MassHealModal {...makeProps({ pool: 20 })} />);
+    await selectTarget(0);
+    await setAllocation(0, 2);
+
+    const minus = document.querySelector('button i.fa-minus').closest('button');
+    await act(async () => fireEvent.click(minus));
+    expect(numberInputs()[0].value).toBe('1');
+
+    // Two more clicks from 1: floors at 0, never negative; header follows.
+    await act(async () => fireEvent.click(minus));
+    await act(async () => fireEvent.click(minus));
+    expect(numberInputs()[0].value).toBe('0');
+    expect(screen.getByText(/Allocated: 0 \/ 20/)).toBeInTheDocument();
+  });
+
   // DELETED "totals allocations across targets and warns about unallocated HP":
   // fully redundant with the pre-deselect phase of the deselection test below,
   // which holds two selected allocations (10+5) and asserts the same exact
   // multi-target sum ("Allocated: 15 / 20") plus the "15 HP unallocated" hint.
 
-  it('burst caps at missing HP, at the remaining pool, and defaults to the whole pool without HP info', async () => {
+  it('burst caps at missing HP and dumps the whole pool when no HP info exists', async () => {
     mockGetRuntimeValue.mockImplementation((name, key) =>
       name === 'Ally1' && key === 'currentHitPoints' ? 10 :
       name === 'Ally1' && key === 'hitPoints' ? 30 : null);

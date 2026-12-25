@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-02
+// @maintained-by-ai 2026-12-25
 // Canonical lane for bonusActionChoiceHandler (Cunning Action via bonus_action_choice,
 // PLUS the live apply-side for Fast Hands: fastHandsHandler.handle opens the shared
 // bonusActionChoice modal whose Apply calls applyBonusActionChoice — applyFastHands has
@@ -8,6 +8,11 @@
 // ZERO campaign-log rows — the sole ability_use row is owned by BonusActionChoiceModal,
 // pinned by BonusActionChoiceModal.one-row-per-use.test.jsx).
 // Data-in/data-out over mocked seams; no timers, no DOM churn.
+// Trim 2026-12-25: the two missing-automation "throws TypeError" pins were removed —
+// they pinned exact V8 error strings for an unguarded crash (no validate-first guard
+// in handle/applyBonusActionChoice); reported as source defects, not behavior.
+// Redundant parameterized rows (empty-options array, null/undefined chosenOption,
+// empty options list in the unknown-option table) collapsed to their distinct branches.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -141,16 +146,12 @@ describe('bonusActionChoiceHandler.handle — options flow', () => {
         });
     });
 
-    it.each([
-        { label: 'undefined', options: undefined, expectedAutomation: { type: 'bonus_action_choice' } },
-        { label: 'empty array', options: [], expectedAutomation: undefined },
-    ])('returns info popup when options are $label', async ({ options, expectedAutomation }) => {
+    it('returns info popup when options are missing', async () => {
         const ps = makePlayerStats();
         const action = {
             name: 'Cunning Action',
             automation: {
                 type: 'bonus_action_choice',
-                options,
             },
         };
 
@@ -160,10 +161,10 @@ describe('bonusActionChoiceHandler.handle — options flow', () => {
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.name).toBe('Cunning Action');
         expect(result.payload.description).toBe('Cunning Action has no options available.');
-        if (expectedAutomation) {
-            expect(result.payload.automation).toEqual(expectedAutomation);
-        }
+        expect(result.payload.automation).toEqual({ type: 'bonus_action_choice' });
     });
+    // The empty-array options input hits the same length===0 branch; the
+    // undefined input additionally exercises the `auto.options || []` fallback.
 });
 
 // ── handle: once-per-turn flow ─────────────────────────────────
@@ -208,20 +209,6 @@ describe('bonusActionChoiceHandler.handle — once-per-turn', () => {
     //   by the options-flow modal test (makeAction has no oncePerTurn key).
 });
 
-// ── handle: missing automation ─────────────────────────────────
-
-describe('bonusActionChoiceHandler.handle — missing automation', () => {
-
-    it('throws when action.automation is undefined', async () => {
-        const ps = makePlayerStats();
-        const action = { name: 'Cunning Action' };
-
-        await expect(handle(action, ps, campaignName)).rejects.toThrow(
-            "Cannot read properties of undefined (reading 'options')",
-        );
-    });
-});
-
 // ── applyBonusActionChoice: known options ──────────────────────
 
 describe('applyBonusActionChoice — known options', () => {
@@ -237,16 +224,36 @@ describe('applyBonusActionChoice — known options', () => {
         const ps = makePlayerStats();
         const result = await applyBonusActionChoice(action, ps, campaignName, option);
 
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.name).toBe(action.name);
         expect(result.payload.description).toBe(expected);
+        // The popup echoes the action's automation object verbatim (same reference,
+        // extra fields included) — supersedes the former standalone payload test.
+        expect(result.payload.automation).toBe(action.automation);
     });
 
-    it('2024 Hide popup reports success with roll breakdown when the stealth check beats DC 15', async () => {
+    it('2024 Hide success: dispatches the stealth-check lane, reports the roll breakdown vs DC 15, and stamps Invisible + reveal marker', async () => {
         const ps = makePlayerStats({ rules: '2024', abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
+        const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
         useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'lastAttack' ? { total: 25, d20: 14 } : null));
 
         const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
 
+        // The Stealth roll itself is produced by the internal-skill-check consumer's
+        // own lane — this handler only dispatches the event.
+        expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'internal-skill-check' }));
         expect(result.payload.description).toBe('Hide selected: Hide successful! Dexterity (Stealth) check 25 (d20: 14 + 11) vs DC 15 — you gain the Invisible condition until you attack, take damage, or are detected.');
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+            ps.name, 'activeConditions', ['invisible'], campaignName,
+        );
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+            ps.name, 'activeBuffs', [{ name: 'Hide', effect: 'advantage_on_stealth' }], campaignName,
+        );
+        // One-row-per-use: the handler lane writes no ability_use row (the 2024
+        // Hide leg is not in the zero-log table below, so it is pinned here).
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        dispatchSpy.mockRestore();
     });
 
     // S302: the 2014 contest leg — the Stealth total beats the observer's
@@ -302,7 +309,6 @@ describe('applyBonusActionChoice — known options', () => {
     // IS still written and the success outcome is KEPT.
     it('2014 Hide over a pre-existing Invisible condition writes the hidden te but WITHHOLDS the reveal marker (S310)', async () => {
         const ps = makePlayerStats({ abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
-        const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
         useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
             if (key === 'lastAttack') return { total: 25, d20: 14 };
             if (key === 'activeConditions') return ['invisible'];
@@ -323,9 +329,6 @@ describe('applyBonusActionChoice — known options', () => {
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
             ps.name, 'activeBuffs', expect.anything(), campaignName,
         );
-        // One-row-per-use: the handler lane writes no ability_use row.
-        expect(logService.addEntry).not.toHaveBeenCalled();
-        dispatchSpy.mockRestore();
     });
 
     // S302: the no-observer face — a board with no hostile creature records no
@@ -343,33 +346,19 @@ describe('applyBonusActionChoice — known options', () => {
         expect(result.payload.description).toBe('Hide selected: Hide: no hostile creatures can observe TestRogue — there is nothing to hide from.');
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
-
-    it('returns popup with automation payload for known options', async () => {
-        const ps = makePlayerStats();
-        const action = makeAction({ oncePerTurn: true, customField: 'test' });
-        const result = await applyBonusActionChoice(action, ps, campaignName, 'Dash');
-
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.name).toBe('Cunning Action');
-        expect(result.payload.automation).toEqual({
-            type: 'bonus_action_choice',
-            options: action.automation.options,
-            oncePerTurn: true,
-            customField: 'test',
-        });
-    });
 });
 
 // ── applyBonusActionChoice: unknown option ─────────────────────
 
 describe('applyBonusActionChoice — unknown option', () => {
 
+    // Two distinct faces of the same `!option` branch: a name that matches no
+    // option, and a missing options list (the `auto.options?.find` optional-
+    // chaining leg). Empty-list / null / undefined chosenOption inputs were
+    // trimmed — they add no branch the retained rows don't already cover.
     it.each([
         { action: makeAction(), option: 'Foo', expected: 'Unknown option: Foo' },
-        { action: makeAction({ options: [] }), option: 'Dash', expected: 'Unknown option: Dash' },
         { action: makeAction({ options: undefined }), option: 'Dash', expected: 'Unknown option: Dash' },
-        { action: makeAction(), option: null, expected: 'Unknown option: null' },
-        { action: makeAction(), option: undefined, expected: 'Unknown option: undefined' },
     ])('returns popup with unknown option message for $option', async ({ action, option, expected }) => {
         const ps = makePlayerStats();
         const result = await applyBonusActionChoice(action, ps, campaignName, option);
@@ -398,32 +387,21 @@ describe('applyBonusActionChoice — unknown option', () => {
 
 describe('applyBonusActionChoice — once-per-turn tracking', () => {
 
-    it('tracks once-per-turn usage with Cunning Action key when set', async () => {
+    // The latch KEY choice is the handler's own behavior (action.name === 'Fast
+    // Hands' ternary); latch internals are owned by oncePerTurn.test.js.
+    it.each([
+        { label: 'Cunning Action', action: makeAction({ oncePerTurn: true }), option: 'Dash', key: '_CunningAction_usedRound', round: 3 },
+        { label: 'Fast Hands', action: makeFastHandsAction({ oncePerTurn: true }), option: 'Sleight of Hand', key: '_FastHands_usedRound', round: 5 },
+    ])('tracks once-per-turn usage with the $key latch for $label', async ({ action, option, key, round }) => {
         const ps = makePlayerStats();
-        const action = makeAction({ oncePerTurn: true });
-        damageUtils.getCombatContext.mockResolvedValue({ round: 3, activeCreatureName: 'TestRogue' });
+        damageUtils.getCombatContext.mockResolvedValue({ round, activeCreatureName: 'TestRogue' });
 
-        await applyBonusActionChoice(action, ps, campaignName, 'Dash');
+        await applyBonusActionChoice(action, ps, campaignName, option);
 
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
             ps.name,
-            '_CunningAction_usedRound',
-            { round: 3, activeCreature: 'TestRogue' },
-            campaignName,
-        );
-    });
-
-    it('tracks once-per-turn usage with Fast Hands key when action name is Fast Hands', async () => {
-        const ps = makePlayerStats();
-        const action = makeFastHandsAction({ oncePerTurn: true });
-        damageUtils.getCombatContext.mockResolvedValue({ round: 5, activeCreatureName: 'TestRogue' });
-
-        await applyBonusActionChoice(action, ps, campaignName, 'Sleight of Hand');
-
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-            ps.name,
-            '_FastHands_usedRound',
-            { round: 5, activeCreature: 'TestRogue' },
+            key,
+            { round, activeCreature: 'TestRogue' },
             campaignName,
         );
     });
@@ -467,8 +445,6 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
             rounds: undefined,
             expireOnCreatureName: ps.name,
         });
-        // One-row-per-use: the handler lane writes no ability_use row.
-        expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
     it('Dash replaces a prior Cunning Action speed_boost instead of stacking', async () => {
@@ -517,31 +493,6 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
             rounds: undefined,
             expireOnCreatureName: ps.name,
         });
-        // One-row-per-use: the handler lane writes no ability_use row.
-        expect(logService.addEntry).not.toHaveBeenCalled();
-    });
-
-    it('2024 Hide dispatches the stealth check lane and stamps Invisible + stealth buff on success', async () => {
-        const ps = makePlayerStats({ rules: '2024', abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
-        const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
-        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
-            if (key === 'lastAttack') return { total: 25, d20: 14 };
-            return null;
-        });
-
-        await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
-
-        expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'internal-skill-check' }));
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-            ps.name, 'activeConditions', ['invisible'], campaignName,
-        );
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-            ps.name, 'activeBuffs', [{ name: 'Hide', effect: 'advantage_on_stealth' }], campaignName,
-        );
-        // One-row-per-use: the handler lane writes no ability_use row (the Stealth
-        // roll itself is audited by the internal-skill-check consumer's own lane).
-        expect(logService.addEntry).not.toHaveBeenCalled();
-        dispatchSpy.mockRestore();
     });
 
     // S306: the chooser's 2024 leg — a pre-existing Blessing of the Trickster
@@ -552,7 +503,6 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
     it('2024 Hide stamps the reveal marker alongside a pre-existing Blessing of the Trickster buff (S306 — merge, not drop)', async () => {
         const ps = makePlayerStats({ rules: '2024', abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
         const blessing = { name: 'Blessing of the Trickster', effect: 'advantage_on_stealth', duration: 'long_rest' };
-        const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
         useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
             if (key === 'lastAttack') return { total: 25, d20: 14 };
             if (key === 'activeBuffs') return [blessing];
@@ -564,7 +514,6 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
             ps.name, 'activeBuffs', [blessing, { name: 'Hide', effect: 'advantage_on_stealth' }], campaignName,
         );
-        dispatchSpy.mockRestore();
     });
 
     // S309: the chooser's 2024 leg over a PRE-EXISTING spell Invisibility — the
@@ -575,7 +524,6 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
     // terminators end the HIDE's condition, never an independent spell's.
     it('2024 Hide over a pre-existing Invisible condition stamps NEITHER the condition nor the reveal marker (S309)', async () => {
         const ps = makePlayerStats({ rules: '2024', abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
-        const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
         useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
             if (key === 'lastAttack') return { total: 25, d20: 14 };
             if (key === 'activeConditions') return ['invisible'];
@@ -591,28 +539,29 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
             ps.name, 'activeBuffs', expect.anything(), campaignName,
         );
-        // One-row-per-use: the handler lane writes no ability_use row.
-        expect(logService.addEntry).not.toHaveBeenCalled();
-        dispatchSpy.mockRestore();
     });
 
-    it('Hide stamps nothing and logs failure when the stealth check fails', async () => {
-        const ps = makePlayerStats();
+    // Both failure faces stamp NOTHING — the 2014 leg fails the Passive-Perception
+    // contest (10 < Goblin 1's PP 12), the 2024 leg fails the book-true DC 15.
+    it.each([
+        { label: '2014', rules: undefined, expected: 'Hide selected: Hide failed! Dexterity (Stealth) check 10 (d20: 2 + 0) vs Passive Wisdom (Perception) — no observer beaten; you remain visible.' },
+        { label: '2024', rules: '2024', expected: 'Hide selected: Hide failed! Dexterity (Stealth) check 10 (d20: 2 + 0) vs DC 15 — you remain visible.' },
+    ])('stamps nothing and reports the $label failure face when the stealth check fails', async ({ rules, expected }) => {
+        const ps = makePlayerStats(rules ? { rules } : {});
         useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
             if (key === 'lastAttack') return { total: 10, d20: 2 };
             return null;
         });
 
-        await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
+        const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
 
+        expect(result.payload.description).toBe(expected);
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
             ps.name, 'activeConditions', expect.anything(), campaignName,
         );
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
             ps.name, 'activeBuffs', expect.anything(), campaignName,
         );
-        // One-row-per-use: the handler lane writes no ability_use row.
-        expect(logService.addEntry).not.toHaveBeenCalled();
     });
 });
 
@@ -637,23 +586,6 @@ describe('applyBonusActionChoice — writes ZERO campaign-log rows', () => {
             expect(logService.addEntry).not.toHaveBeenCalled();
         },
     );
-});
-
-// ── applyBonusActionChoice: missing automation ─────────────────
-
-describe('applyBonusActionChoice — missing automation', () => {
-
-    it('throws when automation is null or undefined', async () => {
-        const ps = makePlayerStats();
-
-        await expect(applyBonusActionChoice({ name: 'Cunning Action', automation: null }, ps, campaignName, 'Dash')).rejects.toThrow(
-            "Cannot read properties of null (reading 'options')",
-        );
-
-        await expect(applyBonusActionChoice({ name: 'Cunning Action' }, ps, campaignName, 'Dash')).rejects.toThrow(
-            "Cannot read properties of undefined (reading 'options')",
-        );
-    });
 });
 
 // ── registry routing ─────────────────────────────────────────────

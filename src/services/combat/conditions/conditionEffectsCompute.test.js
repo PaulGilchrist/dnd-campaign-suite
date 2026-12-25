@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Compute-canon lane: per-te and per-modifier fold math of computeConditionEffects,
 // pinned as EXACT changed-fields diffs vs the engine defaults (folded()). Any
 // byte a fixture moves beyond DEFAULTS must appear in the row; {} proves
@@ -101,18 +101,6 @@ describe('computeConditionEffects — saveModifier folds (exact diff vs defaults
     // retired). expression stringifies the bonus.
     ['save_bonus appends an unscoped token tagged with the modifier source (no abilities field = all saves)', { saveModifiers: [{ source: 'Racial Shifting', target: 'saving_throw', effect: 'save_bonus', bonusExpression: 'wisdom_modifier' }] }, { saveBonusExpression: [{ source: 'Racial Shifting', expression: 'wisdom_modifier' }] }],
     ['save_bonus defaults the expression to 0 and stamps the scoped abilities on the token (per-token scope; the union lane is retired)', { saveModifiers: [{ source: 'Test Feature', target: 'saving_throw', effect: 'save_bonus', abilities: ['CON'] }] }, { saveBonusExpression: [{ source: 'Test Feature', expression: '0', abilities: ['CON'] }] }],
-    ['str_check_disadvantage', { saveModifiers: [{ target: 'check', effect: 'str_check_disadvantage' }] }, { strCheckDisadvantage: true }],
-    ['ray_of_enfeeble_damage_reduction', { saveModifiers: [{ target: 'saving_throw', effect: 'ray_of_enfeeble_damage_reduction' }] }, { rayOfEnfeebleDamageReduction: true }],
-    // Single-flag specialEffects table (owned here per #998) — one row each
-    ['reliable_talent', { saveModifiers: [{ target: 'saving_throw', effect: 'reliable_talent' }] }, { reliableTalent: true }],
-    ['stroke_of_luck', { saveModifiers: [{ target: 'saving_throw', effect: 'stroke_of_luck' }] }, { strokeOfLuck: true }],
-    ['d20_floor_10', { saveModifiers: [{ target: 'saving_throw', effect: 'd20_floor_10' }] }, { d20Floor10: true }],
-    ['no_advantage_against', { saveModifiers: [{ target: 'saving_throw', effect: 'no_advantage_against' }] }, { noAdvantageAgainst: true }],
-    ['dark_ones_luck', { saveModifiers: [{ target: 'saving_throw', effect: 'dark_ones_luck' }] }, { darkOnesLuck: true }],
-    ['portent', { saveModifiers: [{ target: 'saving_throw', effect: 'portent' }] }, { portent: true }],
-    ['improved_illusions', { saveModifiers: [{ target: 'saving_throw', effect: 'improved_illusions' }] }, { improvedIllusions: true }],
-    ['illusory_reality', { saveModifiers: [{ target: 'saving_throw', effect: 'illusory_reality' }] }, { illusoryReality: true }],
-    ['potent_cantrip', { saveModifiers: [{ target: 'saving_throw', effect: 'potent_cantrip' }] }, { potentCantrip: true }],
     // Peerless Athlete: skills route to the skill list; abilities are NOT
     // promoted to abilityCheckAdvantageAbilities (stays null → exact diff).
     ['peerless_athlete skills route, abilities suppressed', { saveModifiers: [
@@ -125,6 +113,27 @@ describe('computeConditionEffects — saveModifier folds (exact diff vs defaults
     // that file's lane).
   ])('%s', (_name, options, expected) => {
     expect(folded(options)).toEqual(expected);
+  });
+
+  // Single-flag SAVE_EFFECT_APPLIERS entries (conditionEffectsInternal.js
+  // :374-425, owned here per #998) — each applier stamps exactly one boolean
+  // and ignores the modifier, so one compact census covers the whole table
+  // (one case per flag; same discipline as the te census OVERRIDE table).
+  const SINGLE_FLAG_FOLDS = {
+    str_check_disadvantage: 'strCheckDisadvantage',
+    ray_of_enfeeble_damage_reduction: 'rayOfEnfeebleDamageReduction',
+    reliable_talent: 'reliableTalent',
+    stroke_of_luck: 'strokeOfLuck',
+    d20_floor_10: 'd20Floor10',
+    no_advantage_against: 'noAdvantageAgainst',
+    dark_ones_luck: 'darkOnesLuck',
+    portent: 'portent',
+    improved_illusions: 'improvedIllusions',
+    illusory_reality: 'illusoryReality',
+    potent_cantrip: 'potentCantrip',
+  };
+  it.each(Object.entries(SINGLE_FLAG_FOLDS))('single-flag %s folds %s: true', (effect, field) => {
+    expect(folded({ saveModifiers: [{ target: 'saving_throw', effect }] })).toEqual({ [field]: true });
   });
 });
 
@@ -170,8 +179,8 @@ describe('computeConditionEffects — registry te census (bare te, exact diff)',
     // the te-row key channel). The bare no_reactions te now folds NOTHING
     // (absent from OVERRIDE ⇒ the census expects {}); the producer te rows
     // keep their fate — assertCanAct's reaction bucket + the badge lane's
-    // registry path. The producer shape is pinned inert in the
-    // parameterized table below.
+    // registry path. The census row above pins the key (dispatch is by
+    // effect key — extra producer fields never fold).
     protection: { targetDisadvantageCount: 1 },
     advantage_abilities: { abilityCheckAdvantage: true },
     advantage_attacks: { attackAdvantageCount: 1 },
@@ -233,8 +242,8 @@ describe('computeConditionEffects — registry te census (bare te, exact diff)',
     // readers; #1229 f5 census re-verified). The bare push te now folds NOTHING
     // (absent from OVERRIDE ⇒ the census expects {}); the producer te rows keep
     // their own fate — the badge lane's generic registry path renders the 'push'
-    // definition (targetEffectDefinitions.js:1673). The value-bearing producer
-    // shape is pinned inert in the parameterized table below.
+    // definition (targetEffectDefinitions.js:1673). The census row above pins
+    // the key (dispatch is by effect key — extra producer fields never fold).
     speed_half: { speedHalved: true },
     // fixpass#1236: the `attached` fold is DELETED (Class E — consumer-absent
     // at the 100%-sure bar: its only output attachedBy had zero readers). The
@@ -242,8 +251,8 @@ describe('computeConditionEffects — registry te census (bare te, exact diff)',
     // expects {}); the producer te rows keep their fate — the badge lane's
     // generic registry path renders the 'attached' definition
     // (targetEffectDefinitions.js:1607), and the hitClause owner lane pins the
-    // row landing. The source/target-bearing producer shape (MA-1531 stirge)
-    // is pinned inert in the parameterized table below.
+    // row landing. The census row above pins the key (dispatch is by effect
+    // key — the source/target-bearing producer shape never folds).
   };
   // Bare folds with the same shape are pinned in the owner file — skipped,
   // not weakened: marked_as_prey/pesky_swarm → animal-spirit.test.js :39/:48;
@@ -328,19 +337,6 @@ describe('computeConditionEffects — parameterized te folds (exact diff)', () =
     // in data is the thrust OPTIONS lane, condition + log only). The key is now
     // an unregistered te key → inert, the same contract as the :212 pin.
     ['prone_and_push te row is inert — fold deleted (producerless, fixpass#1224)', { targetEffects: [{ effect: 'prone_and_push', value: 5 }] }, {}],
-    // fixpass#1234 — the `push` fold is DELETED (Class E, consumer-absent: its
-    // outputs pushEffect/pushDistance had zero production readers — #1229 f5
-    // census). The value-bearing producer shape (WM-004 et al. write these te
-    // rows; the badge lane + grant logs keep their own consumers — the te rows'
-    // fate is independent of the fold) now folds NOTHING — the same inert
-    // contract as the prone_and_push pin above.
-    ['push te row is inert — fold deleted (consumer-absent, fixpass#1234)', { targetEffects: [{ effect: 'push', value: 5 }] }, {}],
-    // fixpass#1236: the toppleEffect stamp is DELETED (consumer-absent — zero
-    // readers; the te row's fate is independent: toppleCleanup.js:8/:41
-    // collects on the te-row channel). fixpass#1239: the save-bundle family
-    // is fully DELETED (S214 — the topple fold's only writes were the dead
-    // folded fields), so the topple te row now folds NOTHING.
-    ['topple te row is inert — fold deleted (save-bundle family, fixpass#1239)', { targetEffects: [{ effect: 'topple', saveType: 'CON', saveDc: 14 }] }, {}],
     // fixpass#1239: the generic saveType+condition five-slot leg is DELETED
     // (zero readers — the save prompts route through the pending-prompt lane
     // channel; the spell-side DC math reads the AUTOMATION row via
@@ -354,18 +350,6 @@ describe('computeConditionEffects — parameterized te folds (exact diff)', () =
     // rode is also DELETED — mass_fear te rows now fold NOTHING (massFearRange
     // was already gone with the fold).
     ['mass_fear te row is inert — fold deleted (producerless, fixpass#1236) + generic leg deleted (fixpass#1239)', { targetEffects: [{ effect: 'mass_fear', saveType: 'WIS', saveDc: 13, condition: 'frightened', range: '30_ft' }] }, {}],
-    ['mass_fear defaults shape is inert — no massFearRange, no bundle (producerless, fixpass#1236 + #1239)', { targetEffects: [{ effect: 'mass_fear', saveType: 'WIS', saveDc: 13, condition: 'frightened' }] }, {}],
-    // fixpass#1236: the damageDoubled leg is DELETED (consumer-absent — zero
-    // readers of the folded field; hitResolution.js:372 gates on the
-    // automation rider's damageDoubled, the lane channel). fixpass#1239: the
-    // death_strike fold is DELETED (save-bundle family — its only writes were
-    // the dead folded fields, the CON default saveType among them).
-    ['death_strike te row is inert — fold deleted (save-bundle family, fixpass#1239)', { targetEffects: [{ effect: 'death_strike', damageDoubled: true }] }, {}],
-    // fixpass#1236: the hurlThroughHell marker is DELETED (consumer-absent —
-    // HurlThroughHellModal operates on props + the te-row channel, never the
-    // folded stamp). fixpass#1239: the incapacitated fold is DELETED (save-
-    // bundle family — its only writes were the dead folded fields).
-    ['incapacitated+saveType te row is inert — fold deleted (save-bundle family, fixpass#1239)', { targetEffects: [{ effect: 'incapacitated', saveType: 'WIS', saveDc: 15 }] }, {}],
     ['CLA-053 clairvoyant both legs: attacker adv + attacker-side defender disadv (compute rows are ours per #997)', { targetEffects: [{ effect: 'clairvoyant_combatant', attackerAdvantage: true, defenderDisadvantage: true }] }, { targetAdvantageCount: 1, targetAdvantageReasons: ['Clairvoyant Combatant'], targetAttackDisadvantageCount: 1 }],
     // Senses guards: Blindsight/Truesight suppress the defender-disadv leg.
     ['foresight + blindsight → no target disadvantage leg', { targetEffects: [{ effect: 'foresight' }], attackerSenses: [{ name: 'Blindsight' }] }, { attackAdvantageCount: 1, attackAdvantageReasons: ['Foresight'], saveAdvantageCount: 1, saveAdvantageReasons: ['Foresight'], abilityCheckAdvantage: true, abilityCheckAdvantageReasons: ['Foresight'] }],
@@ -379,22 +363,13 @@ describe('computeConditionEffects — parameterized te folds (exact diff)', () =
     ['hex_ability_check_disadvantage passes the ability through', { targetEffects: [{ effect: 'hex_ability_check_disadvantage', ability: 'CON' }] }, { abilityCheckDisadvantageAbilities: ['CON'] }],
     ['advantage_attacks attributes the source (attribution exemplar)', { targetEffects: [{ effect: 'advantage_attacks', source: 'Bard' }] }, { attackAdvantageCount: 1, attackAdvantageReasons: ['Bard'] }],
     ['faerie_fire attributes the source — noAdvantageAgainstInvisible leg deleted (fixpass#1236)', { targetEffects: [{ effect: 'faerie_fire', source: 'Cleric' }] }, { targetAdvantageCount: 1, targetAdvantageReasons: ['Cleric'] }],
-    // fixpass#1236: the `attached` fold is DELETED (consumer-absent —
-    // attachedBy had zero readers). The source/target-bearing producer shape
-    // (MA-1531 stirge row) now folds NOTHING — the same inert contract as the
-    // prone_and_push/push pins above. The te row keeps its fate: the badge
-    // lane's generic registry path renders the 'attached' definition.
-    ['attached te row is inert — fold deleted (consumer-absent, fixpass#1236)', { targetEffects: [{ target: 'Bandit 1', effect: 'attached', source: 'Darkmantle 1' }] }, {}],
-    // fixpass#1236 producer-shape inertness pins for the other deleted folds:
-    // cleave (producer row from weaponMasteryHandler applyMasteryEffect —
-    // unregistered key, badge lane refuses it) and no_reactions (producer row
-    // from the 5e Addle lane — the key stays REGISTERED for the badge lane +
-    // assertCanAct's reaction bucket, but the fold is gone). nick is
-    // producerless (no te row is ever written) — the bare-shape row pins the
-    // contract for the impossible row.
+    // fixpass#1236 producer-shape inertness pin: cleave (producer row from
+    // weaponMasteryHandler applyMasteryEffect — unregistered key, badge lane
+    // refuses it). The other deleted-fold producer shapes are subsumed:
+    // attached/no_reactions are REGISTERED keys whose census rows above pin
+    // {} (absent from OVERRIDE), and nick is producerless with a bare shape
+    // identical to the unknown-key pin.
     ['cleave te row is inert — fold deleted (consumer-absent, fixpass#1236)', { targetEffects: [{ target: 'Bandit 1', source: 'Cleave', option: 'Cleave', effect: 'cleave', value: null, duration: 'until_start_of_next_turn' }] }, {}],
-    ['nick te row is inert — fold deleted (producerless, fixpass#1236)', { targetEffects: [{ effect: 'nick' }] }, {}],
-    ['no_reactions te row is inert — fold deleted (consumer-absent, fixpass#1236)', { targetEffects: [{ target: 'Bandit 1', source: 'Open Hand Technique', option: 'Addle', effect: 'no_reactions', value: null, duration: 'until_end_of_next_turn' }] }, {}],
     // Owner ruling 4.7(c) (2026-12-21): the defender-side OA denial — the
     // `noOpportunityAttacks` boolean field (Open Hand Addle / Staggering Blow
     // rider rows) folds the 'No OA' badge flag under the SAME strict

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import RecklessAttackModal from './RecklessAttackModal.jsx';
@@ -57,13 +57,20 @@ describe('full mode', () => {
         expect(screen.queryByText(/Use Brutal Strike/)).not.toBeInTheDocument();
     });
 
-    it('reveals effect options when Brutal Strike is toggled on and hides them when toggled off', () => {
-        render(<RecklessAttackModal {...makeProps({ hasBrutalStrike: true, brutalStrikeOptions })} />);
+    it('reveals effect options when Brutal Strike is toggled on, hides them off, and clears the selection', () => {
+        render(<RecklessAttackModal {...makeProps({ hasBrutalStrike: true, brutalStrikeOptions, maxEffects: 2 })} />);
         expect(optionInputs()).toHaveLength(0);
         fireEvent.click(brutalStrikeToggle());
-        expect(screen.getAllByRole('radio')).toHaveLength(brutalStrikeOptions.length);
+        expect(screen.getAllByRole('checkbox')).toHaveLength(1 + brutalStrikeOptions.length); // toggle + options
+        const options = optionInputs();
+        fireEvent.click(options[0]);
+        fireEvent.click(options[1]);
+        expect(selectedCountText()).toBe('2/2');
         fireEvent.click(brutalStrikeToggle());
-        expect(screen.queryAllByRole('radio')).toHaveLength(0);
+        expect(screen.queryAllByRole('checkbox')).toHaveLength(1); // picker hidden, toggle only
+        fireEvent.click(brutalStrikeToggle());
+        expect(selectedCountText()).toBe('0/2');
+        expect(optionInputs().every(i => !i.checked)).toBe(true);
     });
 
     it('lists known effects with their rules descriptions and unknown effects name-only', () => {
@@ -114,19 +121,6 @@ describe('full mode', () => {
         expect(options[2].checked).toBe(false);
         fireEvent.click(options[0]);
         expect(selectedCountText()).toBe('1/2');
-    });
-
-    it('clears effect selection when Brutal Strike is toggled off and back on', () => {
-        render(<RecklessAttackModal {...makeProps({ hasBrutalStrike: true, brutalStrikeOptions, maxEffects: 2 })} />);
-        fireEvent.click(brutalStrikeToggle());
-        const options = optionInputs();
-        fireEvent.click(options[0]);
-        fireEvent.click(options[1]);
-        expect(selectedCountText()).toBe('2/2');
-        fireEvent.click(brutalStrikeToggle());
-        fireEvent.click(brutalStrikeToggle());
-        expect(selectedCountText()).toBe('0/2');
-        expect(optionInputs().every(i => !i.checked)).toBe(true);
     });
 
     it('confirms with the attack and the current brutal strike choices', () => {
@@ -214,120 +208,90 @@ describe('brutalOnly mode', () => {
     });
 });
 
-// ── Committed latch during dispatch (fixpass#535 B6; ShieldBash #481 /
-// #511 / #519 / #521 / #524 / #528 idiom). BOTH footer legs dispatch to the
-// SYNC host (useCharActionsAttackHandlers handleRecklessAttackConfirm /
-// handleBrutalStrikeConfirm + Cancel siblings — toggleBuff + fire-and-forget
-// log + addExpiration + stageAttackRoll, NO await), so ONE latch guards BOTH
-// legs in BOTH modes (the #524 A8 multi-leg shape): a same-tick double-press
-// double-fires the dispatch — toggleBuff is a TRUE toggle, so the second
-// press REMOVES the just-added Reckless Attack buff, plus double log rows +
-// double expiration arm + double stageAttackRoll (brutalOnly: double sticky
-// arm + markOncePerTurn + log rows; either cancel leg: double staging).
-// Raw-dispatchEvent same-tick shape (#511/#521 mutant-discriminating): both
-// clicks land BEFORE React can re-render the committed state, so the ref
-// latch is the only guard in that window — WITHOUT it (or against a
-// disabled-attribute-only fix, which React has not flushed yet) the second
-// dispatch re-fires (times(2)). jsdom fires onClick on programmatically
-// disabled buttons, so the ref latch carries the real guard; the disabled
-// faces pin the user-facing contract. HELD verdict (#519 discipline): the
-// sync host cannot reject and EVERY host settle path unconditionally nulls
-// this modal's state — no observable settle where the modal stays as the
-// only UI, so there is no release leg (contrast #528's non-forwarded
-// DestructiveStride retry face / BastionOfLaw's catch-release) and the
-// committed face is the terminal truth.
+// ── Committed latch during dispatch (fixpass#535 B6; ShieldBash #481 family
+// idiom). BOTH footer legs dispatch to the SYNC host (toggleBuff is a TRUE
+// toggle + fire-and-forget log/expiration/staging, NO await), so ONE latch
+// guards BOTH legs in BOTH modes: a same-tick double-press double-fires the
+// dispatch (second press REMOVES the just-added buff / double-stages /
+// double-logs). Raw-dispatchEvent same-tick shape (#511/#521
+// mutant-discriminating): both clicks land BEFORE React can re-render the
+// committed state, so the ref latch is the only guard in that window — jsdom
+// fires onClick on programmatically disabled buttons, so the ref latch
+// carries the real guard; the disabled faces pin the user-facing contract.
+// HELD verdict (#519 discipline): the sync host cannot reject and EVERY host
+// settle path unconditionally nulls this modal's state — no observable
+// settle where the modal stays, so there is no release leg and the committed
+// face is the terminal truth.
 describe('Committed latch during dispatch', () => {
-    it('full mode: same-tick double-press on Attack Recklessly dispatches once, commits BOTH footer faces inert, and holds', () => {
-        const props = makeProps();
+    const latchCases = [
+        {
+            title: 'full mode: confirm leg',
+            overrides: {},
+            press: { name: /Attack Recklessly/ },
+            other: { name: 'Normal Attack' },
+            dispatch: (onConfirm, onCancel) => {
+                expect(onConfirm).toHaveBeenCalledTimes(1);
+                expect(onConfirm).toHaveBeenCalledWith(defaultAttack, { useBrutalStrike: false, effectChoices: [] });
+                expect(onCancel).not.toHaveBeenCalled();
+            },
+        },
+        {
+            title: 'full mode: cancel leg',
+            overrides: {},
+            press: { name: 'Normal Attack' },
+            other: { name: /Attack Recklessly/ },
+            dispatch: (onConfirm, onCancel) => {
+                expect(onCancel).toHaveBeenCalledTimes(1);
+                expect(onCancel).toHaveBeenCalledWith(defaultAttack);
+                expect(onConfirm).not.toHaveBeenCalled();
+            },
+        },
+        {
+            title: 'brutalOnly mode: confirm leg',
+            overrides: { mode: 'brutalOnly' },
+            press: { name: /Apply Brutal Strike/ },
+            other: { name: 'Skip' },
+            dispatch: (onConfirm, onCancel) => {
+                expect(onConfirm).toHaveBeenCalledTimes(1);
+                expect(onConfirm).toHaveBeenCalledWith({ useBrutalStrike: false, effectChoices: [] });
+                expect(onCancel).not.toHaveBeenCalled();
+            },
+        },
+        {
+            title: 'brutalOnly mode: cancel leg',
+            overrides: { mode: 'brutalOnly' },
+            press: { name: 'Skip' },
+            other: { name: /Apply Brutal Strike/ },
+            dispatch: (onConfirm, onCancel) => {
+                expect(onCancel).toHaveBeenCalledTimes(1);
+                expect(onCancel).toHaveBeenCalledWith({ useBrutalStrike: false, effectChoices: [] });
+                expect(onConfirm).not.toHaveBeenCalled();
+            },
+        },
+    ];
+
+    it.each(latchCases)('$title: same-tick double-press dispatches once, commits BOTH footer faces inert, and holds', ({ overrides, press, other, dispatch }) => {
+        const props = makeProps(overrides);
         render(<RecklessAttackModal {...props} />);
 
         act(() => {
-            const confirm = screen.getByRole('button', { name: /Attack Recklessly/ });
-            confirm.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-            confirm.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            const button = screen.getByRole('button', { name: press.name });
+            button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         });
-        expect(props.onConfirm).toHaveBeenCalledTimes(1);
-        expect(props.onConfirm).toHaveBeenCalledWith(defaultAttack, { useBrutalStrike: false, effectChoices: [] });
 
-        // Committed face: the shared window disables BOTH legs (Normal
-        // Attack included — one latch, both footer faces) plus the note.
-        expect(screen.getByRole('button', { name: /Attack Recklessly/ })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Normal Attack' })).toBeDisabled();
+        // Committed face: the shared window disables BOTH legs (one latch,
+        // both footer faces) plus the note.
+        expect(screen.getByRole('button', { name: press.name })).toBeDisabled();
+        expect(screen.getByRole('button', { name: other.name })).toBeDisabled();
         expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+        dispatch(props.onConfirm, props.onCancel);
 
         // User-face re-clicks during the committed window — jsdom fires
         // onClick on disabled buttons, so these legs bite the ref latch
         // itself: still no second dispatch on either leg.
-        fireEvent.click(screen.getByRole('button', { name: /Attack Recklessly/ }));
-        fireEvent.click(screen.getByRole('button', { name: 'Normal Attack' }));
-        expect(props.onConfirm).toHaveBeenCalledTimes(1);
-        expect(props.onCancel).not.toHaveBeenCalled();
-    });
-
-    it('full mode: same-tick double-press on Normal Attack cancels once, commits BOTH footer faces inert, and holds', () => {
-        const props = makeProps();
-        render(<RecklessAttackModal {...props} />);
-
-        act(() => {
-            const cancel = screen.getByRole('button', { name: 'Normal Attack' });
-            cancel.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-            cancel.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        });
-        expect(props.onCancel).toHaveBeenCalledTimes(1);
-        expect(props.onCancel).toHaveBeenCalledWith(defaultAttack);
-
-        // Cross-leg: the committed window disables the confirm face too.
-        expect(screen.getByRole('button', { name: /Attack Recklessly/ })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Normal Attack' })).toBeDisabled();
-        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole('button', { name: 'Normal Attack' }));
-        fireEvent.click(screen.getByRole('button', { name: /Attack Recklessly/ }));
-        expect(props.onCancel).toHaveBeenCalledTimes(1);
-        expect(props.onConfirm).not.toHaveBeenCalled();
-    });
-
-    it('brutalOnly mode: same-tick double-press on Apply Brutal Strike dispatches once, commits BOTH footer faces inert, and holds', () => {
-        const props = makeProps({ mode: 'brutalOnly' });
-        render(<RecklessAttackModal {...props} />);
-
-        act(() => {
-            const apply = screen.getByRole('button', { name: /Apply Brutal Strike/ });
-            apply.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-            apply.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        });
-        expect(props.onConfirm).toHaveBeenCalledTimes(1);
-        expect(props.onConfirm).toHaveBeenCalledWith({ useBrutalStrike: false, effectChoices: [] });
-
-        expect(screen.getByRole('button', { name: /Apply Brutal Strike/ })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
-        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole('button', { name: /Apply Brutal Strike/ }));
-        fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-        expect(props.onConfirm).toHaveBeenCalledTimes(1);
-        expect(props.onCancel).not.toHaveBeenCalled();
-    });
-
-    it('brutalOnly mode: same-tick double-press on Skip cancels once, commits BOTH footer faces inert, and holds', () => {
-        const props = makeProps({ mode: 'brutalOnly' });
-        render(<RecklessAttackModal {...props} />);
-
-        act(() => {
-            const skip = screen.getByRole('button', { name: 'Skip' });
-            skip.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-            skip.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        });
-        expect(props.onCancel).toHaveBeenCalledTimes(1);
-        expect(props.onCancel).toHaveBeenCalledWith({ useBrutalStrike: false, effectChoices: [] });
-
-        expect(screen.getByRole('button', { name: /Apply Brutal Strike/ })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
-        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-        fireEvent.click(screen.getByRole('button', { name: /Apply Brutal Strike/ }));
-        expect(props.onCancel).toHaveBeenCalledTimes(1);
-        expect(props.onConfirm).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: press.name }));
+        fireEvent.click(screen.getByRole('button', { name: other.name }));
+        dispatch(props.onConfirm, props.onCancel);
     });
 });

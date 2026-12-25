@@ -1,15 +1,20 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // Base Hide lane for handleHideAction (useCharActionsBaseActions): cannotAct gate,
 // L5-002 action-slot charge (fires only when the roll does — refusals never
-// charge), already-hidden refusal (case-insensitive), the success/failure channel with
-// byte-exact popup/log canon and Invisible + advantage_on_stealth stamping
-// (+ dedupe/preserve), checkContext channel resolution (dis/hex/advantage/peerless
-// precedence, Skulker gate), Stealth bonus arithmetic (exhaustion, Pass Without
-// Trace, Jack of All Trades, listed-bonus-minus-penalty matrix), and Skulker
-// fog-of-war copy on both legs.
-// Naturally Stealthy trait branches are owned by
-// useCharActionsHideAction.naturallyStealthy.test.js; Hide/Dodge button click
-// wiring is owned by CharActions.baseActionsHide.test.jsx — not restated here.
+// charge), already-hidden refusal (2024 Invisible condition, case-insensitive;
+// 2014 per-observer hidden te), the success/failure channel with byte-exact
+// popup/log canon, the Invisible + advantage_on_stealth stamping (2024 site,
+// incl. the S306 merge over a pre-existing Blessing of the Trickster), the
+// S310 already-invisible reveal-marker withholding, checkContext channel
+// resolution (dis/hex/advantage/peerless precedence, Skulker gate), Stealth
+// bonus arithmetic (exhaustion, Pass Without Trace, Jack of All Trades,
+// listed-bonus-minus-penalty matrix), and Skulker fog-of-war copy on both
+// legs. The pure hide-check math (withHideStealthMarker merge/dedupe faces,
+// observer set, strict-> contest, PP resolution) is unit-owned by
+// hideCheckService.test.js — not restated here. Naturally Stealthy trait
+// branches are owned by useCharActionsHideAction.naturallyStealthy.test.js;
+// Hide/Dodge button click wiring is owned by CharActions.baseActionsHide.test.jsx
+// — not restated here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useCharActionsBaseActions from './useCharActionsBaseActions.js';
 import { chargeSlot } from '../../services/combat/chargeEconomy.js';
@@ -100,13 +105,13 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
     // S302: the already-hidden refusal is ruleset-aware. The 2024 lane keys the
     // Invisible CONDITION it grants (case-insensitive); the 2014 lane keys the
     // per-observer hidden te state (S287's getHiddenState).
-    it.each([
-        { name: 'exact lowercase', condition: 'invisible' },
-        { name: 'uppercase (case-insensitive match)', condition: 'INVISIBLE' },
-    ])('2024: refuses with the already-hidden popup when the Invisible condition is $name — no charge, roll, write, or log', async ({ condition }) => {
+    // One row proves the case-insensitive comparison (the grant writes the
+    // canonical lowercase 'invisible'; an uppercase input kills an exact-match
+    // regression in both directions).
+    it('2024: refuses with the already-hidden popup when the Invisible condition is active (case-insensitive) — no charge, roll, write, or log', async () => {
         const srw = vi.fn().mockResolvedValue(undefined);
         const hooks = createHooks({
-            getRuntimeValue: grv({ conditions: [condition] }),
+            getRuntimeValue: grv({ conditions: ['INVISIBLE'] }),
             setRuntimeValue: srw,
             playerStats: { ...basePlayerStats, rules: '2024' },
         });
@@ -271,41 +276,12 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
         });
     });
 
-    // Fresh-append on empty buffs is pinned by the canonical success row above;
-    // these rows cover the remaining activeBuffs branches on a success roll.
-    it.each([
-        {
-            name: 'unrelated buffs are preserved and Hide is appended',
-            buffs: [{ name: 'Bless', effect: 'bless' }],
-            expected: [{ name: 'Bless', effect: 'bless' }, { name: 'Hide', effect: 'advantage_on_stealth' }],
-        },
-        {
-            name: 'an existing Hide reveal marker is not duplicated (name+effect identity)',
-            buffs: [{ name: 'Hide', effect: 'advantage_on_stealth' }],
-            expected: [{ name: 'Hide', effect: 'advantage_on_stealth' }],
-        },
-        {
-            // S306: the dedup is scoped to the marker itself — a DIFFERENT
-            // feature's advantage_on_stealth buff (Blessing of the Trickster)
-            // must NOT suppress the reveal marker (the hiddenRevealService
-            // gate keys name+effect; a dropped marker kills the 2024 PHB
-            // p.368 automatic terminators for a blessed hider).
-            name: 'a Blessing of the Trickster buff does not suppress the reveal marker (S306 — merge, not drop)',
-            buffs: [{ name: 'Blessing of the Trickster', effect: 'advantage_on_stealth', duration: 'long_rest' }],
-            expected: [
-                { name: 'Blessing of the Trickster', effect: 'advantage_on_stealth', duration: 'long_rest' },
-                { name: 'Hide', effect: 'advantage_on_stealth' },
-            ],
-        },
-    ])('writes activeBuffs exactly once with byte-exact contents when $name', async ({ buffs, expected }) => {
-        const srw = vi.fn().mockResolvedValue(undefined);
-        const { loadCombatSummary, getMonsterData } = contestBoard(12);
-        const hooks = createHooks({ getRuntimeValue: grv({ lastAttack: { total: 18, d20: 12 }, buffs }), setRuntimeValue: srw, loadCombatSummary, getMonsterData });
-        await useCharActionsBaseActions(hooks).handleHideAction();
-
-        const buffWrites = srw.mock.calls.filter(c => c[1] === 'activeBuffs');
-        expect(buffWrites).toEqual([['TestFighter', 'activeBuffs', expected, campaignName]]);
-    });
+    // The activeBuffs merge/dedupe/preserve faces of withHideStealthMarker
+    // (unrelated-buff preservation, marker idempotence, Blessing of the
+    // Trickster merge) are pure-function branches unit-owned by
+    // hideCheckService.test.js — not restated here. The hook WIRING is pinned
+    // by the canonical 2014 success row (fresh append on the 2014 site) and
+    // the S306 2024 row below (merge on the 2024 site).
 
     // S306: the 2024 leg — a 2024 hider who ALREADY carries Blessing of the
     // Trickster (2024 PHB Trickery Domain Cleric 3: "Advantage on Dexterity
@@ -410,15 +386,16 @@ describe('useCharActionsBaseActions — handleHideAction (base Hide lane)', () =
     // D20 Test, the roll is reduced by 2 times your Exhaustion level",
     // public/data/conditions.json; penalty produced at CharSheet.conditionEffects.js
     // `exhausted = 2 * exhaustionLevel`). computeStealthBonus is one linear
-    // expression — `(listed ?? 0) - exhaustionPenalty` — so rows are picked by
-    // distinguishable guard-mutation classes, not value permutations (the
-    // bonus-absent controls are already pinned by the canonical rows above):
-    // both-present subtraction, listed-intact zero-penalty control, and
-    // listed-ZERO-still-penalized (kills a truthiness-skip `if (stealthSkill?.bonus)`
-    // regression that would silently drop the penalty at listed 0).
+    // expression — `(listed ?? 0) - exhaustionPenalty` — so the two rows are the
+    // distinguishable guard-mutation classes, not value permutations:
+    // both-present subtraction (kills listed-ignored AND penalty-skipped
+    // regressions) and listed-ZERO-still-penalized (kills a truthiness-skip
+    // `if (stealthSkill?.bonus)` regression that would silently drop the
+    // penalty at listed 0). A zero-penalty control adds nothing — the
+    // both-present row already pins the listed channel, and the bonus-absent
+    // control is pinned by the canonical rows above.
     it.each([
         { name: 'listed bonus minus penalty (5 - 2)', listed: 5, exhaustionPenalty: 2, expected: 3 },
-        { name: 'listed bonus intact at zero penalty (5 - 0)', listed: 5, exhaustionPenalty: 0, expected: 5 },
         { name: 'listed ZERO bonus still pays the penalty (0 - 2)', listed: 0, exhaustionPenalty: 2, expected: -2 },
     ])(
         'listed Stealth bonus and exhaustion penalty combine: $name',

@@ -1,72 +1,24 @@
-// @maintained-by-ai 2026-11-27 — main lane for reactionBonusHandler.js: handleBendFate
-// gates + modal payload derivation (describeBendFateEvent), applyBendFateChoice →
-// applyD20Modifier internals (outcome shifts, condition add/remove writes, ordered
-// commit census set→roll→damage→spend→log, frozen-Date.now log rows, campaignName
-// threading), handleAcBonus (Finesse gate incl. REAL parseMagicItemName fix#201 legs,
-// toggleBuff/addExpiration/log census, heal-rollback branches) and the shared
-// mount-gate family handleLeapAside/handleVeer (exact read censuses incl. Veer's
-// deliberate mount-conditions NON-read). Test-trim audit 2026-11-27: orphan mocks
-// purged (targetResolver, rangeValidation — never imported by the handler), ALL
-// defaults re-installed after resetAllMocks in beforeEach, .mockReturnValueOnce
-// chains (one leaked a null into the next branch and mis-routed a case) replaced by
-// per-case harnesses, mid-test vi.clearAllMocks re-harnesses split into it.each
-// families, full-shape popup/log toEqual throughout, gate-ORDER zero-read pins,
-// rejecting-addEntry survivor leg added.
+// @maintained-by-ai 2026-12-24
+// reactionBonusHandler.js main lane: handleBendFate gates + modal payload derivation
+// (describeBendFateEvent), applyBendFateChoice → applyD20Modifier (outcome shifts,
+// condition add/remove writes, ordered commit census set→roll→damage→spend→log,
+// frozen-Date.now log rows, campaignName threading), handleAcBonus (Finesse gate incl.
+// REAL parseMagicItemName legs, isBuffActive pre-check BEFORE toggleBuff, heal-rollback
+// branches) and the shared mount-gate family handleLeapAside/handleVeer (exact read
+// censuses incl. Veer's deliberate mount-conditions NON-read).
+// Test-trim audit 2026-12-24: seven stacked fix-pass marker blocks collapsed into one;
+// pruned redundant twins (the undefined-nullish targetAc variant — ?? is identical for
+// null/undefined — the toContain null-targetAc twin of the exact-string pin, the
+// custom-name activation twins of the full-shape activation family); consolidated the
+// three uncommitted-refusal tests and the two heal-nothing twins into it.each families;
+// folded the standalone heal-args pin into the miss-reversal family (exact
+// cs/player/rawDamage/campaign census); strengthened the rejecting-addEntry face
+// (commit census — it previously also passed on the refusal face) and the save
+// success→failure face (full-shape copy + 'Added' log-verb leg).
 // Sibling lanes: inspiring movement lives in reactionBonusHandler.inspiringMovement.test.js
-// (canonical for handle() default-fallthrough/applyInspiringMovement/resolveInspiringMovementUses/
-// appendAgileStrikes); Unbreakable Majesty lives in reactionBonusHandler.unbreakableMajesty.test.js.
-// @maintained-by-ai 2026-12-14 — applyD20Modifier spend paired with commit: the old
-// null-combat-context pin (success popup describing an uncommitted shift, spend +
-// 'used' row still firing) flipped to the refusal face (popup-only per this lane's
-// pre-commit idiom, zero spend/writes/log rows); null-cs save + unrecognized-rollType
-// refusals added; committed faces (attack+cs, save+cs, check) gained spend +
-// byte-identical 'used'-row pins.
-// @maintained-by-ai 2026-12-14 — run2#1877 null-AC miss fix: the attack reversal lane
-// treated newHit===null (unknown target AC) as a miss, so a +BONUS rolled back a known
-// hit and declared "The attack now misses!". Reversals now require a DEFINITIVE flip
-// (newHit===false); the null face preserves the original hit outcome (store + copy)
-// with "could not be recomputed (AC unknown)" wording, and describeAttackShift renders
-// no HIT/MISS verdict when AC is unknown. The old quirk pin flipped to the honest face;
-// the "unknown AC + unknown hit flag" no-shift case now expects the not-recomputed copy.
-// @maintained-by-ai 2026-12-15 — fixpass⚠#39 follow-on (||-on-numeric-AC): the two
-// AC-resolution faces (shiftAttackOutcome + describeAttackShift) used || on a NUMERIC
-// AC — a legal targetAc: 0 fell through to effectiveAc, substituting a different AC
-// than the record authoritatively carries (same fabricated-value family as the
-// consumed null-AC twins). Both faces now resolve ?? per operand (a legal 0 wins;
-// nullish falls through ONLY when targetAc is genuinely absent, honoring the derived
-// effectiveAc fallback), and describeAttackShift's '—' placeholder renders ONLY for
-// a genuinely absent AC. AC-known faces byte-identical; the run2#1877 AC-unknown
-// tri-state faces untouched. Pins added: legal-0 no-fallthrough + nullish-fallback
-// honored (null + undefined variants).
-// @maintained-by-ai 2026-12-17 — fixpass⚠#436 (run2#1877 cosmetic): the Defensive
-// Duelist null-targetAc face rendered '(Roll 19 >= AC null)' AND claimed "The attack
-// still hits" against an unknown AC (reachable: save-lane lastAttack records carry NO
-// targetAc and findAttackRollAgainstTarget does not filter rollType). The final else
-// branch now tri-states on newAc: the computed-hit copy is byte-identical; the nullish
-// face renders the honest AC-unknown sentence with the '—' placeholder (describeAttackShift
-// / gloriousDefenseHandler idiom) and no verdict claim (attackOutcomeTail law). The
-// "AC null" quirk pin FLIPPED to the honest face + an exact-string (toBe) strongest-form
-// regression pin added; the known-AC "still hits" pin (:848) untouched.
-// @maintained-by-ai 2026-12-18 — fixpass#589 (triage head #7 — Defensive
-// Duelist toggle-first face skew): handleAcBonus called toggleBuff FIRST and
-// only then returned "is already active" on wasActive — the toggle had already
-// REMOVED the standing buff, so the copy claimed active while the state was
-// off. The handler now pre-checks isBuffActive (buffHandler.js:243 idiom)
-// BEFORE the toggle and returns the popup WITHOUT mutating state. The
-// already-active pin FLIPPED from the toggleBuff wasActive driver to the
-// pre-check lane with a zero-mutation toggleBuff census (mutant-discriminating:
-// revert to toggle-first → the census goes RED); the activation commit census
-// gained the isBuffActive leg ahead of toggleBuff.
-// @maintained-by-ai 2026-12-18 — fixpass#657 (the #655 FACE 1 portent twin —
-// #628/#637 undo-reader family): undoHitDamage read the RAW damage total
-// (`primaryDamage || rawDamage || 0`) instead of the applied value — over-heal
-// on resisted hits + a fabricated heal/claim on refused/immune hits. It now
-// reads `actualDamage ?? 0` (the producer canon: storeDamageLastAttack always
-// stamps it, handlePlainDamage.js:577-590). The hit→miss rollback pin FLIPPED
-// to the resistance face (raw 8 → applied 5, mutant-discriminating on the
-// heal-amount call pin); a refused/immune regression added (applied 0 → zero
-// heals, no "Undid" claim); the zero-recorded-damage pin stays as the
-// never-stamped contract guard.
+// (canonical for handle() default-fallthrough/applyInspiringMovement/
+// resolveInspiringMovementUses/appendAgileStrikes); Unbreakable Majesty lives in
+// reactionBonusHandler.unbreakableMajesty.test.js.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle, applyBendFateChoice } from './reactionBonusHandler.js';
@@ -485,6 +437,10 @@ describe('reactionBonusHandler main lane', () => {
 
             const result = await invokeChoice();
 
+            // The commit stands (the log is the LAST leg): exactly one lastAttack
+            // write — proves the committed face, not the popup-only refusal face
+            // (which is also a popup and would pass a type-only pin).
+            expect(setRuntimeValue.mock.calls.length).toBe(1);
             expect(result.type).toBe('popup');
             expect(errSpy).toHaveBeenCalledWith('[Bend Luck] Error:', err);
         });
@@ -514,27 +470,25 @@ describe('reactionBonusHandler main lane', () => {
         // a refused or immunity-floor hit stamps rawDamage > 0 with actualDamage 0
         // — the engine never applied the damage, so the Bend Fate undo must heal
         // NOTHING and claim nothing (the old ||-reader fabricated a heal of damage
-        // the target never lost). The never-stamped contract-guard face (no damage
-        // fields at all) already lives in the 'zero recorded damage' pin below —
-        // behavior-identical under both readers, it guards the `?? 0` honest-absent
-        // leg against a future raw-fallback regression (#619's convention).
-        it('refused/immune hit (raw > 0, applied 0) heals nothing — no fabricated undo claim', async () => {
-            const lastAttack = { ...baseLastAttack, targetAc: 16, hit: true, primaryDamage: 8, rawDamage: 8, actualDamage: 0 };
-            const cs = { lastAttack, creatures: [{ name: 'Goblin' }] };
+        // the target never lost; reverting it reddens the refused/immune case). The
+        // never-stamped contract face (no damage fields at all) rides in the same
+        // family: behavior-identical under the `?? 0` reader, it guards the
+        // honest-absent leg against a future raw-fallback regression (#619's
+        // convention).
+        it.each([
+            {
+                title: 'refused/immune hit (raw > 0, applied 0)',
+                lastAttack: { ...baseLastAttack, targetAc: 16, hit: true, primaryDamage: 8, rawDamage: 8, actualDamage: 0 },
+            },
+            {
+                title: 'never-stamped hit (no damage fields)',
+                lastAttack: { ...baseLastAttack, targetAc: 16, hit: true },
+            },
+        ])('hit→miss undo heals nothing — $title: no fabricated heal, no "Undid" claim', async (c) => {
+            const cs = { lastAttack: c.lastAttack, creatures: [{ name: 'Goblin' }] };
             getCombatContext.mockReturnValue(cs);
 
-            const result = await invokeChoice({ lastAttack, mode: 'penalty' });
-
-            expect(applyHealingToTarget.mock.calls).toEqual([]);
-            expect(result.payload.description).toContain('The attack now misses!');
-            expect(result.payload.description).not.toContain('Undid');
-        });
-
-        it('hit→miss with zero recorded damage still declares a miss without healing', async () => {
-            const lastAttack = { ...baseLastAttack, targetAc: 16, hit: true };
-            getCombatContext.mockReturnValue({ lastAttack });
-
-            const result = await invokeChoice({ lastAttack, mode: 'penalty' });
+            const result = await invokeChoice({ lastAttack: c.lastAttack, mode: 'penalty' });
 
             expect(applyHealingToTarget.mock.calls).toEqual([]);
             expect(result.payload.description).toContain('The attack now misses!');
@@ -626,8 +580,15 @@ describe('reactionBonusHandler main lane', () => {
                 ['Goblin', 'activeConditions', ['frightened', 'charmed'], CAMPAIGN],
                 ['Goblin', 'activeConditions', ['frightened'], CAMPAIGN],
             ]);
-            expect(result.payload.description).toContain('The save now fails!');
-            expect(result.payload.description).toContain('Conditions applied: charmed, frightened');
+            expect(result.payload.description).toBe(
+                'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>penalty</b>: <b>-3</b><br/><br/>WISDOM: d20(10) + 3-3 = <strong>10</strong> vs DC 13 → Failure → The save now fails!<br/><i>Conditions applied: charmed, frightened</i>');
+            // The 'Added' log-verb leg (the strip face pins 'Removed').
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'ability_use',
+                characterName: HERO_NAME,
+                abilityName: 'Bend Luck',
+                description: "TestHero used Bend Luck on Goblin. Dice: 3. Applied as penalty. Goblin's roll: d20(10) + 3 = 13 → 10. Outcome: The save now fails!. Added: charmed, frightened.",
+            }));
         });
 
         it('save flip with no authored saveConditions writes only the lastAttack update', async () => {
@@ -721,56 +682,43 @@ describe('reactionBonusHandler main lane', () => {
                 'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>bonus</b>: <b>+3</b><br/><br/>Stealth: d20(15) + 4+3 = <strong>22</strong> New total: 22.');
         });
 
-        it('null combat context attack: refusal — zero spend, zero writes, no log row', async () => {
-            const lastAttack = { ...baseLastAttack, targetAc: 20, hit: false };
-
-            const result = await invokeChoice({ lastAttack });
+        // The three uncommitted faces share one refusal idiom (popup-only, spend
+        // PAIRED with a commit) — consolidated into one family. The unrecognized
+        // rollType case is pinned WITH a live cs so the refusal is proven
+        // branch-driven (a rollType matching no commit branch), not context-driven.
+        it.each([
+            {
+                title: 'null combat context attack',
+                lastAttack: { ...baseLastAttack, targetAc: 20, hit: false },
+                setup: () => {},
+            },
+            {
+                title: 'null combat context save',
+                lastAttack: {
+                    d20: 8, bonus: 3, targetName: 'Goblin', rollType: 'save', attackerName: 'Goblin',
+                    saveType: 'wisdom', saveDc: 13, saveConditions: ['charmed'],
+                },
+                setup: () => {},
+            },
+            {
+                title: 'unrecognized roll type with live combat context',
+                lastAttack: {
+                    d20: 10, bonus: 2, targetName: 'Goblin', rollType: 'initiative', attackerName: 'Goblin',
+                },
+                setup: () => { getCombatContext.mockReturnValue({ lastAttack: { rollType: 'initiative' } }); },
+            },
+        ])('uncommitted refusal — $title: zero spend, zero writes, no log row', async (c) => {
+            c.setup();
+            const result = await invokeChoice({ lastAttack: c.lastAttack });
 
             expect(result).toEqual(infoPopupShape('Bend Luck',
                 'Bend Luck: This roll can no longer be modified.',
                 { type: 'reaction_bonus' }));
-            // Spend-without-effect is gone: the SP spend is PAIRED with a commit.
             expect(spendSorceryPoints.mock.calls).toEqual([]);
             expect(setRuntimeValue.mock.calls).toEqual([]);
             expect(applyDamageToTarget.mock.calls).toEqual([]);
             expect(applyHealingToTarget.mock.calls).toEqual([]);
             // No commit → no 'used' row (this lane's pre-commit refusal idiom is popup-only).
-            expect(addEntry.mock.calls).toEqual([]);
-        });
-
-        it('null combat context save: refusal — zero spend, zero writes, no log row', async () => {
-            const lastAttack = {
-                d20: 8, bonus: 3, targetName: 'Goblin', rollType: 'save', attackerName: 'Goblin',
-                saveType: 'wisdom', saveDc: 13, saveConditions: ['charmed'],
-            };
-
-            const result = await invokeChoice({ lastAttack });
-
-            expect(result).toEqual(infoPopupShape('Bend Luck',
-                'Bend Luck: This roll can no longer be modified.',
-                { type: 'reaction_bonus' }));
-            expect(spendSorceryPoints.mock.calls).toEqual([]);
-            expect(setRuntimeValue.mock.calls).toEqual([]);
-            expect(addEntry.mock.calls).toEqual([]);
-        });
-
-        it('unrecognized roll type: refusal — zero spend, zero writes, no log row', async () => {
-            // A rollType matching no commit branch (attack/save need cs, check needs
-            // check/skill) is the same uncommitted face as null combat context —
-            // pinned WITH a live cs so the refusal is proven branch-driven, not
-            // context-driven.
-            const lastAttack = {
-                d20: 10, bonus: 2, targetName: 'Goblin', rollType: 'initiative', attackerName: 'Goblin',
-            };
-            getCombatContext.mockReturnValue({ lastAttack });
-
-            const result = await invokeChoice({ lastAttack });
-
-            expect(result).toEqual(infoPopupShape('Bend Luck',
-                'Bend Luck: This roll can no longer be modified.',
-                { type: 'reaction_bonus' }));
-            expect(spendSorceryPoints.mock.calls).toEqual([]);
-            expect(setRuntimeValue.mock.calls).toEqual([]);
             expect(addEntry.mock.calls).toEqual([]);
         });
 
@@ -825,11 +773,10 @@ describe('reactionBonusHandler main lane', () => {
                 'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>penalty</b>: <b>-3</b><br/><br/>Attack: d20(12) + 5-3 = <strong>14</strong> vs AC 0 → HIT → The attack still hits.');
         });
 
-        it.each([
-            { label: 'null', targetAc: null },
-            { label: 'undefined', targetAc: undefined },
-        ])('nullish targetAc ($label) falls through to effectiveAc — derived fallback honored, not AC-unknown', async (c) => {
-            const lastAttack = { ...baseLastAttack, targetAc: c.targetAc, effectiveAc: 14, hit: true };
+        // ?? treats null and undefined identically — the null face pins the leg;
+        // the undefined twin was pruned as redundant in the 2026-12-24 audit.
+        it('nullish targetAc falls through to effectiveAc — derived fallback honored, not AC-unknown', async () => {
+            const lastAttack = { ...baseLastAttack, targetAc: null, effectiveAc: 14, hit: true };
             getCombatContext.mockReturnValue({ lastAttack });
 
             const result = await invokeChoice({ lastAttack, mode: 'bonus' });
@@ -975,48 +922,53 @@ describe('reactionBonusHandler main lane', () => {
             expect(addEntry.mock.calls).toEqual([]);
         });
 
+        // cs/healResult ride as case fields so the heal faces can pin the EXACT
+        // heal census — the combat context from getCombatContext rides through,
+        // the heal targets the PLAYER (not the attacker), the amount is rawDamage
+        // and campaignName threads. (The old standalone heal-args pin folded here
+        // in the 2026-12-24 audit; the fixpass#657 resistance-face fixture —
+        // raw 8 → applied 5 — stays mutant-discriminating on the heal-amount leg.)
         it.each([
             {
-                title: 'damage rolled back via healing',
+                title: 'damage rolled back via healing — exact heal args',
                 attackEvent: { ...mockAttackEvent, rawDamage: 8, targetAc: 17 },
-                setup: () => {
-                    getCombatContext.mockReturnValue({ creatures: [{ name: HERO_NAME }] });
-                    applyHealingToTarget.mockReturnValue({ actualHeal: 5, oldHp: 10, newHp: 15 });
-                },
+                cs: { creatures: [{ name: HERO_NAME }] },
+                healResult: { actualHeal: 5, oldHp: 10, newHp: 15 },
                 expectedDescription: 'Test Reaction activated — +3 AC until start of your next turn. The attack misses! (Roll 19 < AC 20) — 5 HP healed.',
                 expectContext: 1,
-                expectHeal: 1,
+                expectHealArgs: true,
             },
             {
                 title: 'zero raw damage skips the context fetch entirely',
                 attackEvent: { ...mockAttackEvent, rawDamage: 0, targetAc: 17 },
-                setup: () => {},
+                cs: null,
+                healResult: null,
                 expectedDescription: 'Test Reaction activated — +3 AC until start of your next turn. The attack misses! (Roll 19 < AC 20)',
                 expectContext: 0,
-                expectHeal: 0,
+                expectHealArgs: false,
             },
             {
                 title: 'null combat context misses without healing',
                 attackEvent: { ...mockAttackEvent, rawDamage: 8, targetAc: 17 },
-                setup: () => { getCombatContext.mockReturnValue(null); },
+                cs: null,
+                healResult: null,
                 expectedDescription: 'Test Reaction activated — +3 AC until start of your next turn. The attack misses! (Roll 19 < AC 20)',
                 expectContext: 1,
-                expectHeal: 0,
+                expectHealArgs: false,
             },
             {
                 title: 'null heal result misses without healing',
                 attackEvent: { ...mockAttackEvent, rawDamage: 8, targetAc: 17 },
-                setup: () => {
-                    getCombatContext.mockReturnValue({ creatures: [] });
-                    applyHealingToTarget.mockReturnValue(null);
-                },
+                cs: { creatures: [] },
+                healResult: null,
                 expectedDescription: 'Test Reaction activated — +3 AC until start of your next turn. The attack misses! (Roll 19 < AC 20)',
                 expectContext: 1,
-                expectHeal: 1,
+                expectHealArgs: true,
             },
         ])('handleAcBonus miss reversal — $title', async (c) => {
             findAttackRollAgainstTarget.mockResolvedValue({ attackEvent: c.attackEvent, attackerName: 'Goblin' });
-            c.setup();
+            getCombatContext.mockReturnValue(c.cs);
+            if (c.healResult) applyHealingToTarget.mockReturnValue(c.healResult);
 
             const result = await handle(
                 makeAction({ automation: { effect: 'ac_bonus' } }),
@@ -1026,48 +978,29 @@ describe('reactionBonusHandler main lane', () => {
 
             expect(result.payload.description).toBe(c.expectedDescription);
             expect(getCombatContext.mock.calls.length).toBe(c.expectContext);
-            expect(applyHealingToTarget.mock.calls.length).toBe(c.expectHeal);
+            if (c.expectHealArgs) {
+                expect(applyHealingToTarget.mock.calls).toEqual([[c.cs, HERO_NAME, c.attackEvent.rawDamage, CAMPAIGN]]);
+            } else {
+                expect(applyHealingToTarget.mock.calls).toEqual([]);
+            }
         });
 
-        it('heal rollback targets the player with campaignName threading', async () => {
-            findAttackRollAgainstTarget.mockResolvedValue({ attackEvent: { ...mockAttackEvent, targetAc: 17 }, attackerName: 'Goblin' });
-            const cs = { creatures: [] };
-            getCombatContext.mockReturnValue(cs);
-            applyHealingToTarget.mockReturnValue({ actualHeal: 8, oldHp: 2, newHp: 10 });
+        // The null-targetAc case that shared this family was pruned in the
+        // 2026-12-24 audit: its toContain pin was strictly weaker than the
+        // exact-string face directly below, and its toggleBuff acBonus: 3 pin is
+        // already carried by the activation commit census.
+        it('undefined proficiency defaults to +0 AC', async () => {
+            findAttackRollAgainstTarget.mockResolvedValue({ attackEvent: mockAttackEvent, attackerName: 'Goblin' });
 
-            await handle(
+            const result = await handle(
                 makeAction({ automation: { effect: 'ac_bonus' } }),
-                makePlayerStats({ equipped: ['Shortsword'], equipment: [finesseWeapon] }),
+                makePlayerStats({ proficiency: undefined, equipped: ['Shortsword'], equipment: [finesseWeapon] }),
                 CAMPAIGN, MAP
             );
 
-            expect(applyHealingToTarget.mock.calls).toEqual([[cs, HERO_NAME, 8, CAMPAIGN]]);
-        });
-
-        it.each([
-            {
-                title: 'undefined proficiency defaults to +0 AC',
-                stats: makePlayerStats({ proficiency: undefined, equipped: ['Shortsword'], equipment: [finesseWeapon] }),
-                expectIn: '+0 AC',
-                expectAcBonus: 0,
-            },
-            {
-                title: 'null targetAc renders the honest AC-unknown face (no "AC null", no hit verdict)',
-                stats: makePlayerStats({ equipped: ['Shortsword'], equipment: [finesseWeapon] }),
-                expectIn: 'The attack outcome could not be determined (AC unknown). (Roll 19 vs AC —)',
-                expectAcBonus: 3,
-                attackEvent: { ...mockAttackEvent, targetAc: null },
-            },
-        ])('handleAcBonus edge inputs — $title', async (c) => {
-            findAttackRollAgainstTarget.mockResolvedValue({
-                attackEvent: c.attackEvent || mockAttackEvent,
-                attackerName: 'Goblin',
-            });
-            const result = await handle(makeAction({ automation: { effect: 'ac_bonus' } }), c.stats, CAMPAIGN, MAP);
-
-            expect(result.payload.description).toContain(c.expectIn);
+            expect(result.payload.description).toContain('+0 AC');
             expect(toggleBuff).toHaveBeenCalledWith(HERO_NAME, 'Test Reaction',
-                expect.objectContaining({ effect: 'defensive_duelist', acBonus: c.expectAcBonus }), CAMPAIGN);
+                expect.objectContaining({ effect: 'defensive_duelist', acBonus: 0 }), CAMPAIGN);
         });
 
         it('null targetAc — exact-string face: no fabricated AC, no verdict claim', async () => {
@@ -1247,24 +1180,25 @@ describe('reactionBonusHandler main lane', () => {
             }]]);
         });
 
+        // The custom-name legs were pruned in the 2026-12-24 audit: name
+        // propagation is already pinned full-shape by the activation family
+        // (name 'Test Reaction' → popup + log abilityName). Only the
+        // `|| 'Leap Aside'` / `|| 'Veer'` fallback legs stay unique here.
         it.each([
-            { title: 'Leap Aside keeps a custom name', feature: LEAP, fallback: 'Leap Aside' },
-            { title: 'Veer keeps a custom name', feature: VEER, fallback: 'Veer' },
-            { title: 'Leap Aside falls back when unnamed', feature: LEAP, fallback: 'Leap Aside', unnamed: true },
-            { title: 'Veer falls back when unnamed', feature: VEER, fallback: 'Veer', unnamed: true },
-        ])('feature naming — $title', async (c) => {
+            { title: 'Leap Aside falls back when unnamed', feature: LEAP, fallback: 'Leap Aside' },
+            { title: 'Veer falls back when unnamed', feature: VEER, fallback: 'Veer' },
+        ])('feature naming falls back when unnamed — $title', async (c) => {
             getRuntimeValue.mockImplementation((scope, key) =>
                 key === 'mountName' ? 'Warhorse' : key === 'conditions' ? [] : null);
 
-            const result = await handle(mountAction(c.feature, c.unnamed ? null : 'Custom Name'), makePlayerStats(), CAMPAIGN, MAP);
+            const result = await handle(mountAction(c.feature, null), makePlayerStats(), CAMPAIGN, MAP);
 
-            const expectedName = c.unnamed ? c.fallback : 'Custom Name';
-            expect(result.payload.name).toBe(expectedName);
-            expect(result.payload.description).toContain(expectedName);
+            expect(result.payload.name).toBe(c.fallback);
+            expect(result.payload.description).toContain(c.fallback);
             expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
                 type: 'ability_use',
                 characterName: HERO_NAME,
-                abilityName: expectedName,
+                abilityName: c.fallback,
             }));
         });
     });

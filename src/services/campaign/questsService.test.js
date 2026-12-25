@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
  * questsService — client-side fetch contract for the campaign-quests family.
  *
@@ -6,14 +6,29 @@
  * factionsService precedent #1860, notesService precedent #1862): per-test
  * fetch-spied, fail-loud default (unmocked fetch throws — never live, per
  * campaign lockdown), full-shape RequestInit censuses via toEqual (no masked
- * objectContaining bodies), assertion-identical failure faces run as an
- * errorFaces() it.each table per function, every error path pins exactly ONE
- * console.error (non-silent doctrine), 409 conflicts route to console.warn as
- * a distinct no-error pair.
+ * objectContaining bodies), every error path pins exactly ONE console.error
+ * (non-silent doctrine), 409 conflicts route to console.warn as a distinct
+ * no-error pair.
  *
  * THIS file owns `/api/campaigns/:campaign/quests` (GET list, POST full-array
  * overwrite), `/api/campaigns/:campaign/quests/board` (GET, player-facing) and
- * `/api/campaigns/:campaign/quests/:id` (DELETE).
+ * `/api/campaigns/:campaign/quests/:id` (DELETE). It is the ONLY file pinning
+ * this wire contract — every consumer test vi.mock()s questsService; the
+ * component rigs that run the real service over a stubbed fetch (Quests.
+ * save-error-single-log, QuestBoard.test) pin their OWN lane (console census,
+ * endpoint usage), not the service contract.
+ *
+ * FAILURE FACES — one consolidated parameterized table ('failure faces'
+ * describe below), per function:
+ *  1. non-2xx WITH a server { error } body — the message surfaces verbatim;
+ *  2. network rejection — the original error propagates unchanged.
+ * The generic-fallback face (non-2xx WITHOUT an error field) is pinned ONCE,
+ * on saveQuests: the server contract (jsonEntityCrud + asyncHandler always
+ * send { error }) makes that branch unreachable in production on the other
+ * legs, and saveQuests' fallback face doubles as the pin that a non-409
+ * failure leaves err.conflict falsy — the editor banner's discriminator stays
+ * quiet. Every face lands exactly one console.error with the function's
+ * prefix and NEVER a console.warn (only the sanctioned 409 reaches warn).
  *
  * Response shapes pinned against the server, NOT canned JSON:
  * server/routes/quests.js delegates CRUD to server/utils/jsonEntityCrud.js
@@ -48,24 +63,15 @@
  *    AND writes) — non-localhost origins get 403 { error: 'Access denied:
  *    GM-only feature' } before any CRUD leg runs. Client-side this is just
  *    another { error } body surfaced verbatim by the serverMessage face.
- *  - 500 body  → { error: <message> } via server/utils/asyncHandler.js
- *    ('Failed to read quests' on the collection GET leg). The client's
- *    `error || 'Failed to …'` generics are defensive, client-only strings
- *    (server always sends { error }) — pinned as such.
- *  - Id encoding: the client encodeURIComponent()s raw ids; production
- *    callers pass raw crypto.randomUUID() ids (Quests.jsx deletes by
- *    raw quest.id), so the raw-id → single-encoded pin is the real contract
- *    (server decodeURIComponent round-trips it). Encoded faces are pinned
- *    once per leg-type: collection GET via loadQuests, collection POST via
- *    saveQuests, board GET via loadQuestBoard, item DELETE via deleteQuest.
+ *  - Id encoding: the client encodeURIComponent()s raw campaign names AND
+ *    quest ids (production callers pass raw crypto.randomUUID() ids;
+ *    Quests.jsx deletes by raw quest.id, server decodeURIComponent
+ *    round-trips), so every happy-path census below uses 'my campaign/1' /
+ *    'quest/1' and pins the single-encoded wire form per leg-type.
+ *  - The client's `error || 'Failed to …'` generics are defensive,
+ *    client-only strings (server always sends { error }) — pinned once, see
+ *    FAILURE FACES above.
  *
- * Consumers (liveness verified 2026-11-27, export-by-export): Quests.jsx
- * (GM quest panel) wires loadQuests/saveQuests/deleteQuest via
- * useEntityManagement; Sessions.jsx picker + AiWorldConsole.jsx consume
- * loadQuests; draftActions.js/seededCampaign.js use the CRUD trio for the
- * draft-approval and seeding lanes; applyWorldProposal.js appends onto
- * loadQuests then saveQuests; QuestBoard.jsx + FirstSessionChecklist.jsx
- * consume loadQuestBoard read-only.
  * SSE: routes/quests.js DOES pass jsonEntityCrud a `broadcast` option
  * (broadcastQuestsList → `quests-list-<campaign>` events) — that is a
  * consumer re-fetch concern pinned by Quests.sse-sync.test.jsx, not part of
@@ -78,38 +84,71 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { loadQuests, saveQuests, loadQuestBoard, deleteQuest } from './questsService.js';
 
 /**
- * Assertion-identical failure faces shared by every function:
- *  1. non-2xx WITH a server { error } body — the message surfaces verbatim;
- *  2. non-2xx WITHOUT an error field — the client's generic fallback string;
- *  3. network rejection — the original error propagates unchanged.
- * Each face must land exactly one console.error with the function's prefix.
+ * Failure-face rows for one service function (doctrine: FAILURE FACES above).
+ * `fallback` (the generic client message) is passed ONLY for saveQuests —
+ * its face additionally pins err.conflict falsy via `falsyConflict`.
  */
-const errorFaces = ({ generic, serverStatus = 500, serverMessage = 'Server-side failure' }) => [
-  {
-    title: 'non-2xx with a server { error } body surfaces the server message',
-    respond: () => ({
-      ok: false,
-      status: serverStatus,
-      statusText: 'Internal Server Error',
-      json: () => Promise.resolve({ error: serverMessage }),
-    }),
-    expected: serverMessage,
-  },
-  {
-    title: 'non-2xx body without an error field falls back to the generic client message',
-    respond: () => ({
-      ok: false,
-      status: 500,
-      statusText: 'Internal Server Error',
-      json: () => Promise.resolve({}),
-    }),
-    expected: generic,
-  },
-  {
-    title: 'network rejection propagates the original error',
-    respond: () => Promise.reject(new Error('ENOTFOUND')),
-    expected: 'ENOTFOUND',
-  },
+const failureFaces = ({ name, call, prefix, serverStatus = 500, serverMessage = 'Server-side failure', fallback }) => {
+  const faces = [
+    {
+      title: `${name} surfaces a non-2xx server { error } body verbatim`,
+      respond: () => ({
+        ok: false,
+        status: serverStatus,
+        statusText: 'Internal Server Error',
+        json: () => Promise.resolve({ error: serverMessage }),
+      }),
+      expected: serverMessage,
+    },
+    {
+      title: `${name} propagates a network rejection unchanged`,
+      respond: () => Promise.reject(new Error('ENOTFOUND')),
+      expected: 'ENOTFOUND',
+    },
+  ];
+  if (fallback) {
+    faces.push({
+      title: `${name} falls back to the generic client message on an error-less body, leaving err.conflict falsy`,
+      respond: () => ({
+        ok: false,
+        status: 500,
+        statusText: 'Internal Server Error',
+        json: () => Promise.resolve({}),
+      }),
+      expected: fallback,
+      falsyConflict: true,
+    });
+  }
+  return faces.map((face) => ({ ...face, call, prefix }));
+};
+
+const failureRows = [
+  ...failureFaces({
+    name: 'loadQuests',
+    call: () => loadQuests('test-campaign'),
+    prefix: 'Error loading quests:',
+    serverMessage: 'Failed to read quests', // asyncHandler on the collection GET leg
+  }),
+  ...failureFaces({
+    name: 'saveQuests',
+    call: () => saveQuests('test-campaign', [{ name: 'QA Dup' }]),
+    prefix: 'Error saving quests:',
+    serverStatus: 400,
+    serverMessage: 'A quest with that name already exists', // validateList → findDuplicateNameError
+    fallback: 'Failed to save quests',
+  }),
+  ...failureFaces({
+    name: 'loadQuestBoard',
+    call: () => loadQuestBoard('test-campaign'),
+    prefix: 'Error loading quest board:',
+  }),
+  ...failureFaces({
+    name: 'deleteQuest',
+    call: () => deleteQuest('test-campaign', 'quest-1'),
+    prefix: 'Error deleting quest:',
+    serverStatus: 404,
+    serverMessage: 'Quest not found',
+  }),
 ];
 
 describe('questsService', () => {
@@ -125,8 +164,8 @@ describe('questsService', () => {
       throw new Error(`unmocked fetch in questsService test: ${url}`);
     });
     consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    // Warn channel is assertable: a handled 409 conflict must land HERE
-    // (improve 2026-10-27-H) while genuine failures stay on console.error.
+    // Warn channel is assertable: a handled 409 conflict must land HERE while
+    // genuine failures stay on console.error.
     consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
@@ -171,17 +210,6 @@ describe('questsService', () => {
       expect(fetchSpy).toHaveBeenCalledWith('/api/campaigns/my%20campaign%2F1/quests');
       expect(consoleErrorSpy).not.toHaveBeenCalled();
     });
-
-    it.each(errorFaces({ generic: 'Failed to load quests', serverMessage: 'Failed to read quests' }))(
-      '$title',
-      async ({ respond, expected }) => {
-        fetchSpy.mockImplementation(() => respond());
-
-        await expect(loadQuests('test-campaign')).rejects.toThrow(expected);
-        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-        expect(consoleErrorSpy).toHaveBeenCalledWith('Error loading quests:', expect.any(Error));
-      }
-    );
   });
 
   describe('saveQuests', () => {
@@ -233,19 +261,6 @@ describe('questsService', () => {
       expect(consoleWarnSpy).toHaveBeenCalledTimes(1); // single warn per rejected save
       expect(consoleErrorSpy).not.toHaveBeenCalled();
     });
-
-    it.each(errorFaces({
-      generic: 'Failed to save quests',
-      serverStatus: 400,
-      serverMessage: 'A quest with that name already exists', // validateList → findDuplicateNameError
-    }))('$title', async ({ respond, expected }) => {
-      fetchSpy.mockImplementation(() => respond());
-
-      await expect(saveQuests('test-campaign', [{ name: 'QA Dup' }])).rejects.toThrow(expected);
-      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error saving quests:', expect.any(Error));
-      expect(consoleWarnSpy).not.toHaveBeenCalled(); // only sanctioned 409s reach warn
-    });
   });
 
   describe('loadQuestBoard', () => {
@@ -280,14 +295,6 @@ describe('questsService', () => {
       await expect(loadQuestBoard('test-campaign')).resolves.toEqual([]);
       expect(consoleErrorSpy).not.toHaveBeenCalled();
     });
-
-    it.each(errorFaces({ generic: 'Failed to load quest board' }))('$title', async ({ respond, expected }) => {
-      fetchSpy.mockImplementation(() => respond());
-
-      await expect(loadQuestBoard('test-campaign')).rejects.toThrow(expected);
-      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error loading quest board:', expect.any(Error));
-    });
   });
 
   describe('deleteQuest', () => {
@@ -308,16 +315,24 @@ describe('questsService', () => {
         { method: 'DELETE' }
       );
     });
+  });
 
-    it.each(errorFaces({ generic: 'Failed to delete quest', serverStatus: 404, serverMessage: 'Quest not found' }))(
-      '$title',
-      async ({ respond, expected }) => {
-        fetchSpy.mockImplementation(() => respond());
+  describe('failure faces (all functions)', () => {
+    it.each(failureRows)('$title', async ({ call, prefix, respond, expected, falsyConflict }) => {
+      fetchSpy.mockImplementation(() => respond());
 
-        await expect(deleteQuest('test-campaign', 'quest-1')).rejects.toThrow(expected);
-        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-        expect(consoleErrorSpy).toHaveBeenCalledWith('Error deleting quest:', expect.any(Error));
+      const thrown = await call().catch((e) => e);
+
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown.message).toBe(expected);
+      if (falsyConflict) {
+        // saveQuests only: a non-409 failure must NOT arm the editor banner's
+        // Reload-list discriminator (server sets conflict:true on 409 only)
+        expect(thrown.conflict).toBeFalsy();
       }
-    );
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(prefix, expect.any(Error));
+      expect(consoleWarnSpy).not.toHaveBeenCalled(); // only sanctioned 409s reach warn
+    });
   });
 });

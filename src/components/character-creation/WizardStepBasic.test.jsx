@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 /**
  * Unit lane for WizardStepBasic (name / level / alignment / portrait).
  *
@@ -154,6 +154,7 @@ describe('WizardStepBasic', () => {
     await screen.findByText('Chaotic Neutral');
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Chaotic Neutral' } });
 
+    expect(onInputChange).toHaveBeenCalledTimes(1);
     expect(onInputChange).toHaveBeenCalledWith('alignment', 'Chaotic Neutral');
   });
 
@@ -215,7 +216,9 @@ describe('WizardStepBasic', () => {
     await waitFor(() => {
       expect(consoleSpy).toHaveBeenCalledWith('Error loading alignments:', expect.any(Error));
     });
-    // No crash: the rest of the step stays interactive.
+    // No crash: the rest of the step stays interactive, and the alignment
+    // select degrades honestly to an empty option list (no fabricated options).
+    expect(optionLabels(screen.getByRole('combobox'))).toEqual([]);
     expect(screen.getByRole('textbox')).toHaveValue('Test Character');
     expect(screen.getByRole('spinbutton')).toHaveValue(5);
   });

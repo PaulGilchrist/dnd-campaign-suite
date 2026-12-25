@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // CLA-037: Bewitching Magic rides the StepsOfTheFeyTauntModal in its own mode —
 // unlimited free Misty Step confirm, never the 4-option chooser, never the
 // Steps_of_the_Fey free-cast counter, and every resolution logs.
@@ -36,6 +36,13 @@ vi.mock('../../../services/automation/handlers/buffs/tempHpService.js', () => ({
 vi.mock('../../../services/rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(() => Promise.resolve({ creatures: [] })),
     getTargetFromAttacker: vi.fn(() => null),
+}));
+
+// Deterministic degraded token-move (sibling dispatchLatch/tokenMove idiom): the
+// moved:true prose is owned by tokenMove.test.jsx — this lane only pins the
+// GM-positioned resolution path.
+vi.mock('../../../services/combat/teleportService.js', () => ({
+    applyTeleportTokenMove: vi.fn(() => Promise.resolve({ moved: false, reason: 'no-target-selected' })),
 }));
 
 import { createSaveListener } from '../../../services/automation/common/savePrompt.js';
@@ -84,7 +91,9 @@ describe('StepsOfTheFeyTauntModal — Bewitching Magic mode', () => {
             description: expect.stringContaining('cast Misty Step for free via Bewitching Magic — no spell slot consumed'),
             freeCastsUnlimited: true,
         }));
-        // Declining is a separate lane — accepting must not log a decline entry.
+        // Declining is a separate lane — accepting must not log a decline entry,
+        // and the resolution logs exactly ONE row.
+        expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry.mock.calls.filter(([, e]) => e && e.automationDetail === 'bewitching_magic_declined')).toHaveLength(0);
         // Never the Steps_of_the_Fey free-cast counter, and bewitching rolls no saves.
         expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -101,6 +110,7 @@ describe('StepsOfTheFeyTauntModal — Bewitching Magic mode', () => {
         render(<StepsOfTheFeyTauntModal {...baseProps} />);
         fireEvent.click(screen.getByRole('button', { name: /Decline/i }));
 
+        expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
             type: 'automation',
             characterName: 'HexWarlock',

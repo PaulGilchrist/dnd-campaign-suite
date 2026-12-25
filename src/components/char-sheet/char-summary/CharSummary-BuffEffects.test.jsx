@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 //
 // Coverage ownership (per family delegation): AC buff ATTRIBUTION BADGES —
 // the text, .aura-source marker, and tooltip of each buff-driven indicator in
@@ -161,15 +161,17 @@ describe('CharSummary - AC buff attribution badges', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Negative paths — nothing attributed when nothing should be.
+// Negative path — a buff WITHOUT an AC value must not fabricate attribution.
+// The clean no-buff baseline row is owned by CharSummary-FixtureContract
+// (exact `Armor Class: <fixture>` text — any fabricated badge breaks it), and
+// an unrelated effect has no buffEffectHandlers entry (charSummaryCalc.js) so
+// it can never set an AC ctx field. The loose-guard failure class a second
+// negative case would catch is already pinned here: a buff IS present, so a
+// guard firing on buff-presence instead of the value would render.
 // ---------------------------------------------------------------------------
 describe('CharSummary - AC buff badges absent', () => {
-    it.each([
-        { name: 'no buffs are active', buffs: [] },
-        { name: 'the Defensive Duelist buff carries no acBonus (guard must not fabricate +0)', buffs: [{ effect: 'defensive_duelist' }] },
-        { name: 'an unrelated buff is active', buffs: [{ effect: 'water_breathing' }] },
-    ])('renders no attribution badge in the AC row when $name', ({ buffs }) => {
-        renderSummary(buffs);
+    it('renders no attribution badge when the Defensive Duelist buff carries no acBonus (guard must not fabricate +0)', () => {
+        renderSummary([{ effect: 'defensive_duelist' }]);
         expect(armorClassRow().querySelectorAll('.aura-source')).toHaveLength(0);
         expect(armorClassRow()).not.toHaveTextContent(/\(.*from .*\)/i);
     });

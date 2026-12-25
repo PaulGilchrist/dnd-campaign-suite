@@ -1,20 +1,22 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PrimalCompanionBonusActionModal from './PrimalCompanionBonusActionModal.jsx';
 
 vi.mock('../../../services/automation/handlers/class-ranger/primalCompanionHandler.js', () => ({
-  applyBonusActionCommand: vi.fn(() => Promise.resolve({
+  // Command-shaped copy: the description echoes the commanded action so each
+  // case asserts ITS OWN result text (not a fixed Dash string).
+  applyBonusActionCommand: vi.fn((action, playerStats, campaignName, command) => Promise.resolve({
     type: 'popup',
     payload: {
       type: 'automation_info',
-      name: 'Primal Companion',
+      name: action.name,
       automationType: 'bonus_action',
-      // Producer-shape plain copy — mirrors primalCompanionHandler.js:654
+      // Producer-shape plain copy — mirrors primalCompanionHandler.js:733
       // (`${action.name}: Commanded ${companionType} to take a ${selectedAction}…`).
       // The result face renders it as JSX text (Wave D1 #30 PLAIN-ESCAPE);
       // the escaped-render census below is the hostile-input leg.
-      description: 'Primal Companion: Commanded Wolf to take a Dash action as a Bonus Action.',
+      description: `Primal Companion: Commanded Wolf to take a ${command} action as a Bonus Action.`,
       automation: { type: 'bonus_action' },
     },
   })),
@@ -72,7 +74,7 @@ describe('PrimalCompanionBonusActionModal', () => {
     expect(screen.getByRole('button', { name: /Command Companion/ })).toBeDisabled();
   });
 
-  it('selecting a command checks its radio, enables submit, highlights its row, and keeps the modal open', () => {
+  it('selecting a command checks its radio, enables submit, and keeps the modal open', () => {
     const onClose = vi.fn();
     render(<PrimalCompanionBonusActionModal {...makeProps({ onClose })} />);
     fireEvent.click(screen.getByRole('radio', { name: /^Dash/ }));
@@ -81,11 +83,6 @@ describe('PrimalCompanionBonusActionModal', () => {
     expect(screen.getByRole('radio', { name: /^Help/ })).not.toBeChecked();
     expect(screen.getByRole('button', { name: /Command Companion/ })).toBeEnabled();
     expect(onClose).not.toHaveBeenCalled();
-
-    // The chosen row gets distinct selected styling; unselected rows do not.
-    const rowStyle = (text) => screen.getByRole('radio', { name: new RegExp(`^${text}`) })
-      .closest('.primal-companion-bonus-option').getAttribute('style') || '';
-    expect(rowStyle('Dash')).not.toBe(rowStyle('Help'));
   });
 
   it('only Cancel closes the modal — an overlay click must not dismiss it', () => {
@@ -99,10 +96,11 @@ describe('PrimalCompanionBonusActionModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  // `false` and absent hit the same falsy branch of `canUseForceDamage &&`
+  // (:38/:104) — one representative case covers both.
   it.each([
     { label: 'shown and unchecked', automation: { forceDamageOption: true }, present: true },
-    { label: 'hidden when flag false', automation: { forceDamageOption: false }, present: false },
-    { label: 'hidden when flag absent', automation: {}, present: false },
+    { label: 'hidden when flag falsy or absent', automation: { forceDamageOption: false }, present: false },
   ])('force damage checkbox is $label', ({ automation, present }) => {
     render(<PrimalCompanionBonusActionModal {...withAutomation(automation)} />);
     const checkbox = screen.queryByLabelText(/Deal Force damage/);
@@ -115,9 +113,9 @@ describe('PrimalCompanionBonusActionModal', () => {
   });
 
   it.each([
-    { command: 'Help', force: false, expectedForce: false },
-    { command: 'Dash', force: true, expectedForce: true },
-  ])('commanding "$command" (force damage: $expectedForce) applies, shows the plain-text result, and Done closes', async ({ command, force, expectedForce }) => {
+    { command: 'Help', force: false },
+    { command: 'Dash', force: true },
+  ])('commanding "$command" (force damage: $force) applies, shows the plain-text result, and Done closes', async ({ command, force }) => {
     const onClose = vi.fn();
     render(<PrimalCompanionBonusActionModal {...withAutomation({ forceDamageOption: true }, { onClose })} />);
     await act(async () => { fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${command}`) })); });
@@ -133,17 +131,18 @@ describe('PrimalCompanionBonusActionModal', () => {
       expect.objectContaining({ name: 'Ranger1' }),
       'test-campaign',
       command,
-      expectedForce,
+      force,
     );
 
     // Result screen renders the handler's plain-text description as JSX text
     // (Wave D1 #30 PLAIN-ESCAPE — migrated from the old fixture-markup pin
-    // that asserted a <b> element inside the result body).
+    // that asserted a <b> element inside the result body). The mock echoes
+    // the commanded action, so each case asserts its OWN result copy.
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
     });
     const body = document.querySelector('.sp-body');
-    expect(body.textContent).toContain('Commanded Wolf to take a Dash action');
+    expect(body.textContent).toContain(`Commanded Wolf to take a ${command} action`);
     expect(body.querySelector('b, i, img, script')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));

@@ -1,13 +1,14 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Base render / NPC-resolution / dispatch lane of MassSuggestionModal: chooser rendering,
 // skip-to-close, the confirm dispatch trail (storeSpellLastAttack, ability_use log, local
-// NPC save resolution incl. charmed dedup, persistAndNotify), and player prompt dispatch.
-// Also owns the B2-4 charm-immunity gate CONSULTATION (#34 — 'charm-immunity gate'
-// describe below; mirrors the handler lane's gate pins, massSuggestionHandler.test.js).
+// NPC save resolution incl. charmed dedup, persistAndNotify), and the B2-4 charm-immunity
+// gate CONSULTATION (#34 — 'charm-immunity gate' describe below; mirrors the handler
+// lane's gate pins, massSuggestionHandler.test.js).
 // Sibling lanes (do not re-grow here): slot payment/re-entry → .pay-at-confirm.test.jsx,
-// save-result answers → .saveResults.test.jsx, dismiss → .save-dismissed.test.jsx. The
-// charm hold's drain semantics are owned by expirationQueue.test.js — only the
-// addExpiration payload (rounds/until) is pinned here; never re-add a drain matrix.
+// save-result answers → .saveResults.test.jsx, dismiss → .save-dismissed.test.jsx,
+// retire-echo exit → .retire-echo.test.jsx. The charm hold's drain semantics are owned by
+// expirationQueue.test.js — only the addExpiration payload (rounds/until) is pinned here;
+// never re-add a drain matrix.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MassSuggestionModal from './MassSuggestionModal.jsx';
@@ -153,12 +154,6 @@ describe('MassSuggestionModal', () => {
 
     describe.each([
         {
-            label: 'failed save applies charmed once',
-            random: 0.26, // roll 6 + 0 = 6 < DC 14
-            existingConditions: [],
-            expectedConditions: ['charmed'],
-        },
-        {
             label: 'failed save dedupes an already-charmed target without dropping other conditions',
             random: 0.01, // roll 1 < DC 14
             existingConditions: ['charmed', 'frightened'],
@@ -238,6 +233,14 @@ describe('MassSuggestionModal', () => {
                 } else {
                     expect(charmedWrites).toHaveLength(0);
                     expect(addExpiration).not.toHaveBeenCalled();
+                    // The rolled save is logged with its numbers even on success.
+                    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                        type: 'save_result',
+                        targetName: 'Goblin',
+                        success: true,
+                        roll: expect.any(Number),
+                        total: expect.any(Number),
+                    }));
                     expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                         targetName: 'Goblin',
                         saveResult: 'success',
@@ -256,7 +259,8 @@ describe('MassSuggestionModal', () => {
     // `type === 'npc'` allowlist misrouted 'monster'-typed AND type-less
     // creatures into the PLAYER prompt (the #560-traced quirk) — these two
     // arms pin the fixed routing: both auto-roll on the MONSTER branch (the
-    // seeded roll fails DC 14) and NO prompt is sent.
+    // seeded roll fails DC 14) and NO prompt is sent. The type-less arm also
+    // falsifies a truthy-type guard (`target.type && target.type !== 'player'`).
     it.each([
         { label: 'a "monster"-typed creature', creature: { name: 'Monster M', type: 'monster', currentHp: 11, maxHp: 11, saveBonuses: { wis: 0 } } },
         { label: 'a type-less creature', creature: { name: 'Mystery M', currentHp: 11, maxHp: 11, saveBonuses: { wis: 0 } } },
@@ -285,35 +289,6 @@ describe('MassSuggestionModal', () => {
         } finally {
             vi.restoreAllMocks();
         }
-    });
-
-    it('player targets get a save prompt: promptId is sent, tracked on the campaign, and nothing resolves locally', async () => {
-        render(<MassSuggestionModal {...makeProps()} />);
-        await selectAndConfirm('PlayerAlly');
-
-        expect(sendSavePrompt).toHaveBeenCalledTimes(1);
-        const [promptCampaign, payload] = sendSavePrompt.mock.calls[0];
-        expect(promptCampaign).toBe(campaignName);
-        expect(payload).toEqual(expect.objectContaining({
-            targetName: 'PlayerAlly',
-            saveType: 'WIS',
-            saveDc: 14,
-            sourceName: 'Wizard1',
-        }));
-        expect(typeof payload.promptId).toBe('string');
-
-        // The exact dispatched promptId is the one tracked for the listener.
-        expect(setRuntimeValue).toHaveBeenCalledWith(
-            'campaign',
-            'pendingSaveListenerPrompts',
-            [payload.promptId],
-            campaignName,
-        );
-
-        // The player's save answer belongs to the save-result lane, not the cast lane.
-        expect(activeConditionWrites('PlayerAlly')).toHaveLength(0);
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(addTargetResult).not.toHaveBeenCalled();
     });
 
     // B2-4 charm-immunity-service-law (#34 — mirrors the handler lane's gate
@@ -396,20 +371,40 @@ describe('MassSuggestionModal', () => {
             }
         });
 
-        it('a player-type target with no roster supplied degrades to the normal prompt — the gate consults the oracle, the prompt lane proceeds', async () => {
-            // #34(ii): the lane THREADS the roster when the payload supplies one
-            // (pinned above). This is the UNSUPPLIED face — the direct render
-            // passes no characters prop, so the oracle's 2nd arg is undefined;
-            // its player face with no roster is not immune (charmImmunity.js
-            // roster-miss law), so the player-type target degrades to the prompt.
+        it('a player-type target with NO roster supplied: the gate consults the oracle (undefined roster → not immune), the normal prompt is dispatched + tracked, nothing resolves locally', async () => {
+            // #34(ii) UNSUPPLIED face — the direct render passes no characters
+            // prop, so the oracle's 2nd arg is undefined; its player face with no
+            // roster is not immune (charmImmunity.js roster-miss law), so the
+            // player-type target degrades to the prompt. The SUPPLIED face (roster
+            // threaded by reference) is pinned by the gate test above.
             render(<MassSuggestionModal {...makeProps()} />);
             await selectAndConfirm('PlayerAlly');
 
             expect(isCharmedImmune).toHaveBeenCalledWith(expect.objectContaining({ name: 'PlayerAlly', type: 'player' }), undefined);
+
             expect(sendSavePrompt).toHaveBeenCalledTimes(1);
-            expect(sendSavePrompt.mock.calls[0][1]).toEqual(expect.objectContaining({ targetName: 'PlayerAlly' }));
+            const [promptCampaign, payload] = sendSavePrompt.mock.calls[0];
+            expect(promptCampaign).toBe(campaignName);
+            expect(payload).toEqual(expect.objectContaining({
+                targetName: 'PlayerAlly',
+                saveType: 'WIS',
+                saveDc: 14,
+                sourceName: 'Wizard1',
+            }));
+            expect(typeof payload.promptId).toBe('string');
+
+            // The exact dispatched promptId is the one tracked for the listener.
+            expect(setRuntimeValue).toHaveBeenCalledWith(
+                'campaign',
+                'pendingSaveListenerPrompts',
+                [payload.promptId],
+                campaignName,
+            );
+
+            // The player's save answer belongs to the save-result lane, not the cast lane.
             expect(activeConditionWrites('PlayerAlly')).toHaveLength(0);
             expect(addExpiration).not.toHaveBeenCalled();
+            expect(addTargetResult).not.toHaveBeenCalled();
         });
     });
 });

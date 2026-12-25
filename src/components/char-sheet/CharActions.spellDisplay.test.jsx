@@ -1,10 +1,17 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // CharActions spell-DISPLAY lane: the resolved damage/heal formula cells in the
-// action bar (heal-modifier threading, Potent Spellcasting cantrip boost and its
-// cantrip-only guard, utility-spell omission) plus feature-row DC/damage badges.
+// action bar (heal formula threading, Potent Spellcasting cantrip fold and its
+// cantrip-only guard, utility-spell omission) plus feature-row automation badges
+// (numeric DC, 'ability' DC via buildSaveDc, warping_implosion type operand,
+// healing-pool, damage, and the no-badge negative).
 // Deliberately NOT covered here (pinned by siblings):
 // - row columns, cell clickability, hit/damage-cell dispatch → CharActions.spellRendering.test.jsx
 // - metamagic/popup event-bus behaviour → CharActions.events.test.jsx
+// - the damage/heal partition predicate itself → CharActions.elderChampion.test.jsx
+//   (spellSectionUtils section-partitioning unit) and spellDamageUtils.test.js
+// - applyPotentSpellcasting's option gate + signed WIS fold →
+//   spellSectionUtils.potent-spellcasting.test.js (this file pins only the
+//   component-owned seams: calling the fold for cantrips, level-0 guard)
 // Mock hygiene (events-lane recipe, run2 #1853/#1855): the REAL useSyncedState.js
 // runs against the mocked useRuntimeState.js primitives (getStore/
 // setRuntimeValue/listeners) — the phantom `useSyncedState` export previously
@@ -19,6 +26,9 @@ import CharActions from './CharActions.jsx';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { useActionSpellMetamagic } from '../../hooks/combat/useActionSpellMetamagic.js';
 import { useSpellMetamagicFlow } from '../../hooks/combat/useSpellMetamagicFlow.js';
+// The vi.mock below replaces resolveHealExpression with a vi.fn echo — importing
+// it here hands the test the same mock instance to assert call arguments on.
+import { resolveHealExpression } from '../../services/rules/core/spellDamageUtils.js';
 
 // Default hook returns, re-seeded every beforeEach (clearAllMocks does not drop
 // mockReturnValue overrides, so per-test seams must not leak). Hoisted so the
@@ -248,16 +258,27 @@ beforeEach(() => {
 });
 
 describe('CharActions action spell bar', () => {
-  it('shows the resolved heal formula with the caster spellcasting modifier for healing action spells', async () => {
+  it('shows the resolved heal formula threaded with the caster spellcasting modifier and character level', async () => {
+    // Decoupled sources: spellAbilities.modifier 3 vs the Wisdom ability 2 — a
+    // formula reading either wrong source renders a different string and fails.
     await renderActions(statsWithSpells(
       [{ name: 'Healing Word', level: 1, heal_at_slot_level: true, casting_time: '1 action', prepared: 'Prepared' }],
-      { spellAbilities: { toHit: 5, saveDc: 13, modifier: 2 } },
+      { spellAbilities: { toHit: 5, saveDc: 13, modifier: 3 } },
     ));
 
     expect(screen.getByText('Healing Word')).toBeInTheDocument();
-    expect(screen.getByText('1d4+2')).toBeInTheDocument();
+    expect(screen.getByText('1d4+3')).toBeInTheDocument();
+    // The resolver is fed the CHARACTER level (5, not the spell's slot level 1)
+    // and the spellcasting modifier — cantrip heal ladders scale on player level
+    // (the resolver's own law, pinned by spellDamageUtils.test.js).
+    expect(resolveHealExpression).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Healing Word' }), 5, 3,
+    );
   });
 
+  // The partition predicate itself (no damage AND no heal → excluded) is pinned
+  // at unit level by elderChampion.test.jsx; this pins the component wiring —
+  // the action bar renders rows ONLY through getActionSpellNames.
   it('omits action spells that deal neither damage nor healing', async () => {
     await renderActions(statsWithSpells(
       [{ name: 'Minor Illusion', level: 0, casting_time: '1 action', prepared: 'Always' }],
@@ -267,23 +288,22 @@ describe('CharActions action spell bar', () => {
     expect(screen.queryByText('Minor Illusion')).not.toBeInTheDocument();
   });
 
-  // Potent Spellcasting at the display seam: boost applies to cantrips only, and
-  // only once a Spellcasting-Ability option is chosen. Cell clickability is
-  // pinned by spellRendering's row-column/dispatch tests, not restated here.
-  // Q13 signed fold (owner ruling 2026-12-19, #798 residual): applyPotentSpellcasting
-  // now renders the canonical spaced signed term ('1d6 + 2' — a negative WIS would
-  // fold '1d6 - 2'), byte-consistent with the rolled pipeline twin; the pre-Q13
-  // compact '1d6+2' display byte is retired.
+  // Potent Spellcasting at the display seam — the COMPONENT-owned contracts only:
+  // (1) the damage cell calls the fold for cantrips, threading playerStats/
+  // campaignName, and (2) the level-0 guard keeps leveled spell cells untouched.
+  // The option-selection gate and the signed WIS fold itself live in
+  // applyPotentSpellcasting and are pinned by spellSectionUtils.potent-
+  // spellcasting.test.js — not restated here. Cell clickability is pinned by
+  // spellRendering's row-column/dispatch tests, not restated here.
+  // Q13 signed fold (owner ruling 2026-12-19, #798 residual): the canonical
+  // spaced signed term '1d6 + 2' (a negative WIS would fold '1d6 - 2'),
+  // byte-consistent with the rolled pipeline twin; the pre-Q13 compact '1d6+2'
+  // display byte is retired.
   it.each([
     {
       label: 'adds the Wis bonus to cantrip damage when Spellcasting Ability is chosen',
       spell: { name: 'Burning Hands', level: 0, damage: '1d6', casting_time: '1 action', prepared: 'Prepared' },
       chosenOption: 'Spellcasting Ability', expectedText: '1d6 + 2', absentText: null,
-    },
-    {
-      label: 'leaves cantrip damage unmodified until an option is chosen',
-      spell: { name: 'Burning Hands', level: 0, damage: '1d6', casting_time: '1 action', prepared: 'Prepared' },
-      chosenOption: null, expectedText: '1d6', absentText: '1d6 + 2',
     },
     {
       label: 'never boosts leveled spell damage (cantrip-only guard)',
@@ -331,11 +351,27 @@ describe('CharActions automation feature-row badges', () => {
       expectedBadges: [/DC 15 CON/],
     },
     {
+      // The save-vocabulary type gate accepts TWO live canonical types
+      // (CharActions.jsx:93) — the warping_implosion operand (Aberrant Mind
+      // capstone) gets the same DC badge; dropping it from the gate would
+      // silently erase the badge for every implosion row.
+      label: 'shows the DC badge for the warping_implosion save vocabulary',
+      automation: { type: 'warping_implosion', saveDc: 17, saveType: 'STR' },
+      expectedBadges: [/DC 17 STR/],
+    },
+    {
+      label: 'shows the healing-pool badge, with no DC badge on a pool row',
+      automation: { type: 'healing_pool', pool: 10 },
+      expectedBadges: [/Pool: 10 HP/],
+      absentBadges: [/DC \d/],
+    },
+    {
       label: 'renders no badge for automations without a save DC or damage',
       automation: { type: 'combat_stance' },
       expectedBadges: [],
+      absentBadges: [/DC \d/],
     },
-  ])('$label', async ({ automation, expectedBadges, statsOverrides }) => {
+  ])('$label', async ({ automation, expectedBadges, absentBadges = [], statsOverrides }) => {
     const stats = createStats({
       actions: [{ name: 'Feature Action', description: 'Do the thing.', automation }],
       ...statsOverrides,
@@ -347,8 +383,8 @@ describe('CharActions automation feature-row badges', () => {
     for (const badge of expectedBadges) {
       expect(screen.getByText(badge)).toBeInTheDocument();
     }
-    if (expectedBadges.length === 0) {
-      expect(screen.queryByText(/DC \d/)).not.toBeInTheDocument();
+    for (const absent of absentBadges) {
+      expect(screen.queryByText(absent)).not.toBeInTheDocument();
     }
   });
 });

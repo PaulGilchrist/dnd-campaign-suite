@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import AreaEffectTargetModalBase from './AreaEffectTargetModalBase.jsx';
@@ -61,7 +61,7 @@ function renderWithButtons(buttons, props = {}) {
 }
 
 describe('AreaEffectTargetModalBase - Interactions', () => {
-  it('Apply click re-arms the busy flag and delegates to handleApplyOverride with live context', () => {
+  it('Apply delegates to handleApplyOverride with the live context and re-arms the busy flag, and is refused while another apply is busy', () => {
     isApplyBusy.mockReturnValue(false);
     const handleApplyOverride = vi.fn();
     renderWithButtons([
@@ -86,66 +86,52 @@ describe('AreaEffectTargetModalBase - Interactions', () => {
     }));
     // Mount released the busy flag; the click must re-arm it (last call is true).
     expect(setApplyBusyInstance).toHaveBeenLastCalledWith(true);
-  });
 
-  it('Apply click is ignored while another apply is busy and is a safe no-op without an override', () => {
+    // A second click while another apply is busy is refused outright: no
+    // re-delegation and no extra setApplyBusy (mount release + re-arm only).
     isApplyBusy.mockReturnValue(true);
-    renderWithButtons([{ label: 'Apply', onClick: (c) => c.handleApply() }]);
-    expect(setApplyBusyInstance).toHaveBeenCalledTimes(1); // mount release only
-
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    expect(setApplyBusyInstance).toHaveBeenCalledTimes(1); // guard: never marked busy
-
-    // Once free, applying with no override must complete without throwing.
-    isApplyBusy.mockReturnValue(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    expect(setApplyBusyInstance).toHaveBeenCalledTimes(2); // mount release + re-arm
-    expect(setApplyBusyInstance).toHaveBeenLastCalledWith(true);
+    expect(handleApplyOverride).toHaveBeenCalledTimes(1);
+    expect(setApplyBusyInstance).toHaveBeenCalledTimes(2);
   });
 
   // fixpass#538 — the base-lane twin of fixpass#527's picker-lane catch: the
   // override's rejection used to escape un-caught (the base discards the
   // returned promise), leaving the page-wide applyBusy flag armed forever —
   // its processing-keyed release effect can never fire once processing sticks
-  // — which blocked EVERY base-mounted consumer's apply until reload.
-  it('a rejected apply override releases the busy flag and processing, logs loud, and leaves the lane retryable (fixpass#538)', async () => {
+  // — which blocked EVERY base-mounted consumer's apply until reload. Both
+  // failure shapes must land in the same catch and release both latches.
+  it.each([
+    { scenario: 'rejects asynchronously after arming processing', armed: true },
+    { scenario: 'throws synchronously before arming processing', armed: false },
+  ])('a handleApplyOverride that $scenario releases the busy latch and processing, and logs loud (fixpass#538)', async ({ armed }) => {
     isApplyBusy.mockReturnValue(false);
-    const boom = new Error('pipeline boom');
+    const boom = new Error('apply boom');
     const handleApplyOverride = vi.fn((c) => {
-      c.setProcessing(true); // the real consumers arm processing before their await
-      return Promise.reject(boom);
+      if (armed) {
+        c.setProcessing(true); // the real consumers arm processing before their await
+        return Promise.reject(boom);
+      }
+      // Sync shape: throws BEFORE setProcessing(true), so the processing-keyed
+      // release effect can never fire — ONLY the catch's explicit latch release
+      // can free the flag (the strongest shape of the wedge).
+      throw boom;
     });
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const getCtx = renderWithButtons([{ label: 'Apply', onClick: (c) => c.handleApply() }], { handleApplyOverride });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      expect(() => fireEvent.click(screen.getByRole('button', { name: 'Apply' }))).not.toThrow();
     });
 
     expect(handleApplyOverride).toHaveBeenCalledTimes(1);
     // Latch released after the re-arm — the page-wide busy flag must not stay
-    // stuck after a reject (nothing was committed: consumers commit only after
-    // their await resolves).
+    // stuck after a failure (nothing was committed: consumers commit only
+    // after their await resolves, or never — the sync shape).
     expect(setApplyBusyInstance).toHaveBeenLastCalledWith(false);
     // Processing released: the consumer action faces stay hidden while it holds.
     expect(getCtx().processing).toBe(false);
     // The loud log is this lane's error surface (no consumer draws a UI face).
-    expect(errorSpy).toHaveBeenCalledWith('[AreaEffectTargetModalBase] apply rejected:', boom);
-    errorSpy.mockRestore();
-  });
-
-  it('a synchronously THROWN apply override releases the busy flag too — even before the consumer arms processing (fixpass#538)', () => {
-    isApplyBusy.mockReturnValue(false);
-    const boom = new Error('combatSummary vanished');
-    // Throws BEFORE setProcessing(true): the processing-keyed release effect
-    // can never fire (processing never toggles), so ONLY the catch's explicit
-    // latch release can free the flag — the strongest shape of the wedge.
-    const handleApplyOverride = vi.fn(() => { throw boom; });
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    renderWithButtons([{ label: 'Apply', onClick: (c) => c.handleApply() }], { handleApplyOverride });
-
-    expect(() => fireEvent.click(screen.getByRole('button', { name: 'Apply' }))).not.toThrow();
-    expect(setApplyBusyInstance).toHaveBeenLastCalledWith(false);
     expect(errorSpy).toHaveBeenCalledWith('[AreaEffectTargetModalBase] apply rejected:', boom);
     errorSpy.mockRestore();
   });

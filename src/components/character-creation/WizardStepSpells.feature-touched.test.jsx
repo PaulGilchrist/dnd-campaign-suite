@@ -1,16 +1,13 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 import { render, screen, fireEvent, waitFor, configure } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import WizardStepSpells from './WizardStepSpells.jsx';
 
-// ── Flake hardening (registered ⚠ bugs.md:710 FLAKE-watch #183 half; fix#187) ──
-// fix#171 pins landed on the ElementalAttunement siblings only (player-save :77, summary :59);
-// this lane carried no async-util budget pin. Same contention class: full-suite CPU starvation
-// delays React passive-effect flush chains (archived stall bytes 1020/1023/1624ms,
-// /tmp/batch183.log), so give every async util here the proven 3000ms patience (3x observed
-// worst stall, far below the 5000ms test timeout). The lane's own #183 failure was a
-// wrong-anchor race, NOT budget expiry — root cause + causal gate documented at the test below.
-// Assertions unchanged: a wrong or missing commit still fails byte-exact.
+// Flake hardening: full-suite CPU contention can starve the passive-effect chain that
+// resolves getSpellLimits (archived FLAKE-watch #183 / fix#187), so every async util gets
+// 3000ms patience — far below the 5000ms test timeout. The lane's #183 failure was a
+// wrong-anchor race, not budget expiry: gate on the resolved-count commit (see the
+// count-exclusion test below), never on the header that renders from zero limits.
 configure({ asyncUtilTimeout: 3000 });
 
 // Step-wiring lane only: modal internals belong to FeyTouchedModal/MagicInitiateModal lanes
@@ -77,6 +74,8 @@ const WARLOCK_SPELLS = [
   { name: 'True Seeing', index: 'true-seeing', level: 6, school: 'Divination', description: ['See everything as it truly is.'], classes: ['Cleric', 'Warlock'] },
   { name: 'Power Word Stun', index: 'power-word-stun', level: 7, school: 'Enchantment', description: ['Stun a creature.'], classes: ['Bard', 'Sorcerer', 'Warlock'] },
   { name: 'Demiplane', index: 'demiplane', level: 8, school: 'Conjuration', description: ['Create a demiplane.'], classes: ['Warlock'] },
+  // Same-level sibling for the replace-within-a-level rule
+  { name: 'Forcecage', index: 'forcecage', level: 7, school: 'Evocation', description: ['Imprison a creature.'], classes: ['Warlock'] },
   // Filter negatives: real warlock spells that must NOT appear (no qualifying slot, or wrong class)
   { name: 'Vampiric Touch', index: 'vampiric-touch', level: 3, school: 'Necromancy', description: ['Drain life.'], classes: ['Sorcerer', 'Warlock', 'Wizard'] },
   { name: 'Fireball', index: 'fireball', level: 3, school: 'Evocation', description: ['A ball of fire.'], classes: ['Wizard', 'Sorcerer'] },
@@ -174,6 +173,21 @@ describe('WizardStepSpells feat wiring', () => {
       fireEvent.click(screen.getByText('True Seeing'));
       expect(onArrayFieldChange).toHaveBeenNthCalledWith(2, 'class.arcanums', []);
     });
+
+    it('replaces a same-level arcanum when another spell of that level is chosen', () => {
+      const onArrayFieldChange = vi.fn();
+      const first = render(<WizardStepSpells {...warlockProps({ level: 17, arcanums: ['True Seeing'], onArrayFieldChange })} />);
+
+      // 7th-level slot is empty: adding Power Word Stun keeps the 6th-level pick
+      fireEvent.click(screen.getByText('Power Word Stun'));
+      expect(onArrayFieldChange).toHaveBeenNthCalledWith(1, 'class.arcanums', ['True Seeing', 'Power Word Stun']);
+      first.unmount();
+
+      // With the 7th-level pick recorded, Forcecage (also 7th) must replace it, not stack
+      render(<WizardStepSpells {...warlockProps({ level: 17, arcanums: ['True Seeing', 'Power Word Stun'], onArrayFieldChange })} />);
+      fireEvent.click(screen.getByText('Forcecage'));
+      expect(onArrayFieldChange).toHaveBeenCalledWith('class.arcanums', ['True Seeing', 'Forcecage']);
+    });
   });
 
   describe('Magic Initiate', () => {
@@ -250,16 +264,9 @@ describe('WizardStepSpells feat wiring', () => {
       },
     })} />);
 
-    // Causal gate (fix#187, #183 root cause): findByText('Spell Selection Summary') resolved on
-    // the FIRST commit — the header renders unconditionally from zero-initialised spellLimits
-    // (WizardStepSpells.jsx:181; header :330/:353; denominator `spellLimits.cantrip || 0`), so
-    // the interim paint is 'Cantrips:0/0'. The resolved limits land in a LATER commit from the
-    // awaited getSpellLimits passive-effect fetch (:203-204), which CPU contention starves.
-    // Archived bytes (/tmp/batch183.log:36, 16ms — inside budget, so patience on the old anchor
-    // alone cannot fix it): "AssertionError: expected 'Cantrips:0/0' to be 'Cantrips:0/2'" at
-    // old :244. Gate on the SUCCESS commit carrying the exact bytes — fix#152 waitFor-causal-gate
-    // idiom, house pattern from sibling WizardStepSpells.test.jsx:108-115; count strings unchanged,
-    // level-label ordinals corrected to 1st/2nd/3rd (WizardStepSpells.jsx copy fix).
+    // Causal gate (fix#187/#183): the summary header renders from zero-initialised
+    // spellLimits before the awaited getSpellLimits resolves, so an interim paint shows
+    // 'Cantrips:0/0'. Gate on the SUCCESS commit carrying the exact resolved counts.
     await waitFor(() => {
       expect(screen.getByText('Cantrips:').parentElement.textContent).toBe('Cantrips:0/2');
       expect(screen.getByText('1st level:').parentElement.textContent).toBe('1st level:0/2');

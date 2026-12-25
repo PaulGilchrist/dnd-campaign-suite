@@ -1,12 +1,14 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // CharBonusActions host wiring for the shared TargetSpellPopups mount gate
 // (targetSpellPopupsArmed = pendingLesserRestoration || pendingHex — CLA-066):
-// the Lesser Restoration armed mount, the host-owned two-step target→condition
-// state round-trip, and confirm/skip routing back to the useSpellMetamagicFlow
-// handlers. Shared popup internals (condition filtering/dedup, confirm payload
-// byte shapes, condition-step back-skip, no-conditions empty state) are owned
-// by char-spells/CharSpells.Popups.restoration.test.jsx; the idle "popup-free"
-// leg of this gate is owned by CharBonusActions.spellCasting.test.jsx.
+// the host-owned two-step target→condition state round-trip and confirm routing
+// for Lesser Restoration, plus a parameterized gate test pinning that EACH leg
+// (Lesser Restoration, Hex) arms only its own popup and routes target-stage
+// Skip to its own skip handler. Shared popup internals (condition filtering/
+// dedup, confirm payload byte shapes, condition-step back-skip, no-conditions
+// empty state) are owned by char-spells/CharSpells.Popups.restoration.test.jsx;
+// the idle "popup-free" leg of this gate is owned by
+// CharBonusActions.spellCasting.test.jsx.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharBonusActions from './CharBonusActions.jsx';
@@ -184,24 +186,43 @@ describe('CharBonusActions - Lesser Restoration pickers', () => {
     );
   });
 
-  it('routes Skip at the target stage to handleLesserRestorationSkip without confirming', () => {
-    mount({ pendingLesserRestoration: lesserRestorationPending });
-    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-    expect(flow.handleLesserRestorationSkip).toHaveBeenCalledTimes(1);
-    expect(flow.handleLesserRestorationConfirm).not.toHaveBeenCalled();
-  });
+  // CLA-066 gate, one parameterized pass per leg: each pending spell alone
+  // arms the shared mount with ONLY its own picker (the Hex-alone leg is the
+  // original CLA-066 regression — pendingHex used to leave the mount unarmed),
+  // and a target-stage Skip reaches that spell's skip handler, never its
+  // confirm.
+  it.each([
+    {
+      pending: { pendingLesserRestoration: lesserRestorationPending },
+      title: 'Lesser Restoration',
+      confirmLabel: 'Cast Lesser Restoration',
+      skip: 'handleLesserRestorationSkip',
+      confirm: 'handleLesserRestorationConfirm',
+      otherTitle: 'Hex',
+      otherConfirmLabel: 'Select Target',
+    },
+    {
+      pending: { pendingHex: { creatureTargets: ['Orc 1'] } },
+      title: 'Hex',
+      confirmLabel: 'Select Target',
+      skip: 'handleHexSkip',
+      confirm: 'handleHexConfirm',
+      otherTitle: 'Lesser Restoration',
+      otherConfirmLabel: 'Cast Lesser Restoration',
+    },
+  ])('$title alone arms the shared popup (CLA-066) and its target-stage Skip routes to $skip without confirming',
+    ({ pending, title, confirmLabel, skip, confirm, otherTitle, otherConfirmLabel }) => {
+      mount(pending);
 
-  it('arms the shared popup mount for a pendingHex cast alone and routes its skip (CLA-066)', () => {
-    mount({ pendingHex: { creatureTargets: ['Orc 1'] } });
+      expect(screen.getByText(title, { selector: '.sp-header' })).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: 'Select Orc 1' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: confirmLabel })).toBeInTheDocument();
+      // The other leg of the gate stays dark — one pending arms one picker.
+      expect(screen.queryByText(otherTitle, { selector: '.sp-header' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: otherConfirmLabel })).not.toBeInTheDocument();
 
-    expect(screen.getByText('Hex', { selector: '.sp-header' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Select Orc 1' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Select Target' })).toBeInTheDocument();
-    // Only the Hex leg of the gate armed — no Lesser Restoration popup leaked in.
-    expect(screen.queryByRole('button', { name: 'Cast Lesser Restoration' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-    expect(flow.handleHexSkip).toHaveBeenCalledTimes(1);
-    expect(flow.handleHexConfirm).not.toHaveBeenCalled();
-  });
+      fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+      expect(flow[skip]).toHaveBeenCalledTimes(1);
+      expect(flow[confirm]).not.toHaveBeenCalled();
+    });
 });

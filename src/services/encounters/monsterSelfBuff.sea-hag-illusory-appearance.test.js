@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-1449: Sea Hag "Illusory Appearance" — formerly a FAIL(a) MISROUTE row:
 // the caster's "spell save DC 13" (a CON caster stat) was transcribed into
 // row-level save_dc/save_type, arming a real "DC 13 Constitution" chip that
@@ -13,22 +13,25 @@
 // set is Claw / Death Glare / Illusory Appearance — NO Invisible Passage
 // (that is the green-hag lane) — and the isMonsterSelfBuffRow filter proves
 // exactly one row qualifies. RAW has NO uses limit → the MA-0020 gate stays
-// honestly null (truth-table owner monsterAbilityUses.test.js:122; the
+// honestly null (truth-table owner monsterAbilityUses.test.js, MA-0020 gate
+// ladder it.each "unlimited row (no authored uses) → null"; the
 // flow's zero-spend census proves it end-to-end); the already-active te
 // latch is the ONLY gate. No attack/cast enders — RAW the disguise lasts
 // the full duration (the bystander `invisible` survivor in the press flow
 // proves this lane never touches the invisibility keys).
 //
-// selfBuff family map: owner monsterSelfBuff.test.js (duergar row verbatim
-// :102-112, refusal-branch snapshot census :249-252, popupPhrase :244,
-// grant-copy exact toBe :236-243, ender consumer :355-392, enlarge leg
-// :317, copy-guards :138-149); ghost (ethereal at-will + Border Ethereal
-// prose); green-hag (invisible 1/Day); imp/quasit (invisible, at will);
-// sea-hag = THIS lane (disguised, at will, save-less). Chip arming →
-// MonsterAction.self-buff.test.jsx:59. Registry te shape → golden
-// targetEffectDefinitions.test.js:112 (#1012); its copy-guard table
-// (:224-239) does NOT cover `disguised`, so this lane's 'not a target
-// save' phrase pin stays here.
+// selfBuff family map: owner monsterSelfBuff.test.js (duergar disk-row
+// verbatim it.each, refusal-branch snapshot() zero-write census,
+// popupPhrase + grant-copy exact toBe in the triple press, ender consumer
+// "MA-0658 endSelfBuffOnTrigger ender consumer (sole owner)", enlarge leg
+// "MA-0658 enlarge ender inside the grant seam", registry copy guards);
+// ghost (ethereal at-will + Border Ethereal prose); green-hag (invisible
+// 1/Day); imp/quasit (invisible, at will); sea-hag = THIS lane (disguised,
+// at will, save-less). Chip arming → MonsterAction.self-buff.test.jsx
+// (Sea Hag Illusory Appearance At Will entry). Registry te shape → golden
+// targetEffectDefinitions.test.js roster census (#1012); its copy-guard
+// table does NOT cover `disguised`, so this lane's 'not a target save'
+// phrase pin stays here.
 //
 // Maintainer trim 2026-12-11 (family template, imp/quasit precedent):
 // - anti-bleed it.each (3) REMOVED — twin grant copies are pinned by exact
@@ -58,6 +61,19 @@
 //   the IDENTICAL stamp press-1's exact toEqual already pins).
 // old->new: disk[1 keyset decomposition]→disk[1 full-row verbatim];
 // flow[1 triple-press, censuses trimmed]; anti-bleed[3]→0 (owners cited).
+//
+// Maintainer audit 2026-12-25: both tests RE-VALIDATED against every cited
+// owner — NO tests added/removed/rewritten (the file is already at minimum:
+// 1 disk pin + 1 triple press, each unique). Findings: (1) the full-row
+// toEqual IGNORES undefined properties, so the explicit
+// uses/maxUses/usage toBeUndefined() checks are LOAD-BEARING (the only
+// at-will absence pin) — do not "consolidate" them into the toEqual;
+// (2) the longRest expiration pin, the disguised-branch grant/popup/
+// refusal copy, the multi-word illusory_appearance_refused slug and the
+// B4-5e cast-face stamp are pinned ONLY here (base triple press pins the
+// innate/zero-stamp side; the registry copy-guard table omits `disguised`);
+// (3) header line-number citations drifted with sibling edits — owners are
+// cited by anchor name from here on, never by line number.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isMonsterSelfBuffRow,
@@ -135,7 +151,8 @@ describe('MA-1449 Illusory Appearance disk row (by name) — save-less misroute 
     expect(selfBuffRounds(ILLUSORY_ROW)).toBe(14400);
     // RAW: no uses limit on this stat block → At Will (§57). The flow's
     // zero-spend census proves the MA-0020 gate stays honestly null
-    // end-to-end (truth-table owner monsterAbilityUses.test.js:122).
+    // end-to-end (truth-table owner monsterAbilityUses.test.js, gate
+    // ladder "unlimited row → null").
     expect(ILLUSORY_ROW.uses).toBeUndefined();
     expect(ILLUSORY_ROW.maxUses).toBeUndefined();
     expect(ILLUSORY_ROW.usage).toBeUndefined();
@@ -230,8 +247,9 @@ describe('MA-1449 honest triple press — save-less AT WILL zero-spend, real te 
 
     // The te drops at its 14400-round clock expiry (consumer bytes owned by
     // the expirationQueue lane; the invisible-only endSelfBuffOnTrigger
-    // consumer is owned by monsterSelfBuff.test.js:355-392 — and disguised
-    // is NOT one of their keys: RAW the disguise has no attack/cast enders).
+    // consumer is owned by monsterSelfBuff.test.js's ender-consumer block
+    // — and disguised is NOT one of their keys: RAW the disguise has no
+    // attack/cast enders).
     // Simulated here by clearing this lane's self te, honest to the next press.
     store[TE_KEY] = [
       { target: 'PC 1', effect: 'disguised', source: 'Archmage 1' },

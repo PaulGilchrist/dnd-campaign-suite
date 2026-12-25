@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Gate-picker host-audit guard (improvement backlog, 2026-11-30).
 //
 // WHY: bug-wind-walk-spells-tab-picker-never-renders — gateWindWalk wrote
@@ -32,9 +32,10 @@
 //      a comment-only mention cannot realistically satisfy both shapes).
 //   5. CharActions host (casting-lane SUBSET) — the supported set is read
 //      DYNAMICALLY from CharActionSpellPopups.jsx: every `actionPending<Pascal>`
-//      needs the complete chain (CharActions destructure + prop pass, flow
-//      exposure + runners, live producer). SPELLS_TAB_EXEMPT keys may skip
-//      layer 4 ONLY by proving this host renders them.
+//      needs the host wiring (CharActions destructure + prop pass) plus a live
+//      producer; flow exposure + runners are layer 3's job for every producer
+//      key. SPELLS_TAB_EXEMPT keys may skip layer 4 ONLY by proving this host
+//      renders them.
 
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { renderHook } from '@testing-library/react';
@@ -274,7 +275,13 @@ async function collectGateProductions() {
   const productions = new Map(); // gate spell name → recorded pending keys
   for (const spellName of getGateSpellNames()) {
     const recorded = [];
-    tryGateSpell(spellName, 'TestCampaign', (key) => recorded.push(key), {
+    // Owner ruling W17a (2026-12-18): the Promise face of an async gate MUST
+    // be awaited — a floating Promise is not "handled." Await it here so the
+    // probe models the production caller (gateMetamagic), and a rejecting
+    // gate fails the audit loudly instead of vanishing as an unhandled
+    // rejection. flushMicrotasks then drains nested chains (e.g. mageArmor's
+    // async helper).
+    await tryGateSpell(spellName, 'TestCampaign', (key) => recorded.push(key), {
       spell: probeSpell(spellName),
       playerStats: { name: 'TestSorcerer', class: { name: 'Sorcerer' }, level: 5 },
       characters: [],
@@ -468,14 +475,9 @@ describe('gate-picker host audit — every gate producer reaches a live renderer
       if (!charActionsSrc.includes(`actionPending${pascal}={actionPending${pascal}}`)) {
         failures.push(`${key}: CharActions.jsx never passes actionPending${pascal} to CharActionSpellPopups`);
       }
-      if (flowShape[token] === undefined) {
-        failures.push(`${key}: ${token} not returned by useSpellMetamagicFlow (CharActions destructure is undefined)`);
-      }
-      for (const handler of HANDLER_ALIASES[pascal] || [`handle${pascal}Confirm`, `handle${pascal}Skip`]) {
-        if (typeof flowShape[handler] !== 'function') {
-          failures.push(`${key}: ${handler} not a function on the flow return`);
-        }
-      }
+      // Flow-layer exposure for this key (pendingToken defined + confirm/skip
+      // runners) is asserted by the dedicated flow test above — every key
+      // reaching here has a producer, so re-checking it here would duplicate.
     }
 
     // The honoring half of SPELLS_TAB_EXEMPT: a key may skip Spells-tab

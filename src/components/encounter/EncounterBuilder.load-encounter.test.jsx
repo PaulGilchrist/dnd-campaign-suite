@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 /* Lane: loading a SAVED encounter into the builder — server GET boundary
  * (loadEncounterData) → state hydration: title/description/selected monsters
  * restored, bestiary-first ref resolution, effective-XP reconcile write-back,
@@ -258,34 +258,28 @@ describe('EncounterBuilder - handleLoadEncounter', () => {
     expect(screen.getByTestId('effective-xp')).toHaveTextContent('500');
   });
 
-  it.each([
-    ['is stale and must be rewritten', 2, 200],
-    ['is already accurate', 1, 50],
-  ])('recomputes effective XP on load when the stored value %s', async (_label, qty, storedXP) => {
+  // Stale-value write-back only: the matching-value "load is read-only" arm is
+  // owned by load-close.test.jsx and reset-encounter.test.jsx (real-modal rigs).
+  it('writes the corrected effective XP back when the stored value is stale', async () => {
     const updateEncounter = vi.fn();
     const loadEncounterData = vi.fn().mockResolvedValue({
-      selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty }],
+      selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }],
       description: '',
-      effectiveXP: storedXP,
+      effectiveXP: 200, // stale; recomputed is 2 × 50 = 100
     });
 
     await renderWithLoadEncounter(loadEncounterData, { updateEncounter });
     await setupLoadFlow();
 
-    const recomputedXP = 50 * qty;
     await waitFor(() => {
-      expect(screen.getByTestId('effective-xp')).toHaveTextContent(String(recomputedXP));
+      expect(screen.getByTestId('effective-xp')).toHaveTextContent('100');
     });
 
-    if (storedXP === recomputedXP) {
-      expect(updateEncounter).not.toHaveBeenCalled();
-    } else {
-      expect(updateEncounter).toHaveBeenCalledWith('test-encounter', {
-        selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty }],
-        description: '',
-        effectiveXP: recomputedXP,
-      });
-    }
+    expect(updateEncounter).toHaveBeenCalledWith('test-encounter', {
+      selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }],
+      description: '',
+      effectiveXP: 100,
+    });
   });
 
   it('replaces the current selection with nothing and skips write-back when the stored roster is empty', async () => {

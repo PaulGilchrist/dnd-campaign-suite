@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // useJourneyChoices (travel-route-choices plan): the campaign-meta feature
 // gate — default ON (an absent field answers true), a failed FIRST load keeps
 // the ON default (the feature never bricks the travel lane), a failed live
@@ -121,57 +121,48 @@ describe('useJourneyChoices — live convergence via the campaigns-list event', 
   // Same-campaign overlap (SESSION 21 addendum 9 ruling — the request-
   // generation counter): campaignRef discriminates campaign IDENTITY, but
   // two overlapping reads for the SAME campaign (back-to-back 'updated'
-  // events) share the name — the earlier-issued, slower response can still
-  // win by resolution order. The LATEST ISSUED read wins.
-  it('two overlapping same-campaign refreshes: the earlier-issued slower read never lands after the latest', async () => {
-    loadMeta.mockResolvedValueOnce({ journeyChoices: false });
-    const { result } = renderHook(() => useJourneyChoices('test-campaign'));
-    await waitFor(() => expect(result.current.journeyChoices).toBe(false));
-
-    // Back-to-back 'updated' events → two overlapping reads. The LATEST
-    // read resolves normally; the earlier-issued read is still in flight
-    // carrying the older value.
-    let resolveFirst;
-    loadMeta
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
-      .mockResolvedValueOnce({ journeyChoices: false });
-    act(() => { fireCampaignsList('test-campaign'); });
-    act(() => { fireCampaignsList('test-campaign'); });
-    await waitFor(() => expect(loadMeta).toHaveBeenCalledTimes(3));
-
-    // The earlier-issued read lands LAST with the older value: the
-    // generation guard discards it — the stale gate must never flip back.
-    await act(async () => { resolveFirst({ journeyChoices: true }); });
-    expect(result.current.journeyChoices).toBe(false);
-  });
-
-  it('an earlier-issued refresh that resolves FIRST is still superseded — the stale gate never paints', async () => {
-    // Mount keeps the default ON; both overlapping reads carry the newer
-    // OFF value.
+  // events) share the name — only the LATEST ISSUED read may paint the
+  // gate. Both resolution orders, in one sequence: stale resolves FIRST
+  // (must be refused while the latest is pending) and stale lands LAST
+  // (must never paint over the latest).
+  it('overlapping same-campaign refreshes: only the latest-issued read paints the gate (both resolution orders)', async () => {
     const { result } = renderHook(() => useJourneyChoices('test-campaign'));
     await waitFor(() => expect(result.current.journeyChoices).toBe(true));
 
+    // Pair 1 — stale resolves FIRST: two overlapping reads; the
+    // earlier-issued read resolves first with a different value and must
+    // be refused; the latest then lands and paints.
     let resolveFirst;
-    let resolveSecond;
+    let resolveLatest;
     loadMeta
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveLatest = resolve; }));
     act(() => { fireCampaignsList('test-campaign'); });
     act(() => { fireCampaignsList('test-campaign'); });
 
-    // The EARLIER-issued read resolves first: the generation guard must
-    // still refuse it (the latest read is already current) — the gate stays
-    // ON until the latest read lands.
-    await act(async () => {
-      resolveFirst({ journeyChoices: false });
-    });
+    await act(async () => { resolveFirst({ journeyChoices: false }); });
     expect(result.current.journeyChoices).toBe(true);
 
-    // The latest read then lands and applies.
-    await act(async () => {
-      resolveSecond({ journeyChoices: false });
-    });
+    await act(async () => { resolveLatest({ journeyChoices: false }); });
     expect(result.current.journeyChoices).toBe(false);
+
+    // Pair 2 — stale lands LAST: two more overlapping reads; the latest
+    // resolves first with the new value, then the earlier-issued read
+    // lands last with the older value — the stale gate must never flip
+    // it back.
+    let resolveOld;
+    let resolveNew;
+    loadMeta
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveNew = resolve; }));
+    act(() => { fireCampaignsList('test-campaign'); });
+    act(() => { fireCampaignsList('test-campaign'); });
+
+    await act(async () => { resolveNew({ journeyChoices: true }); });
+    expect(result.current.journeyChoices).toBe(true);
+
+    await act(async () => { resolveOld({ journeyChoices: false }); });
+    expect(result.current.journeyChoices).toBe(true);
   });
 });
 

@@ -1,4 +1,9 @@
-// @maintained-by-ai 2026-11-28 — trimmed 5→2 (ma0532/#2091 twin pattern): one
+// @maintained-by-ai 2026-12-25 — re-audit: 2-test minimum confirmed, both kept as-is
+// (data lock unique: Jallarsi homebrew shape pinned nowhere else app-wide, hierophant
+// row byte-fingerprint the only prose-DC↔save_dc tie — spellcasting.test.jsx:455 sweep
+// pins 4 other monsters; e2e unique: homebrew advisory cast, never-save leg, row DC
+// reaching the cast log, spend persistence). Prior marker pre-dated the 2026-12-18
+// comment-only change. Trim history: trimmed 5→2 (ma0532/#2091 twin pattern): one
 // disk-row data lock (extraction + gates + save_dc pair + strip-tags markup-only
 // proof + Jallarsi homebrew row shape, all pure-function) + one e2e (four chips
 // render → Jallarsi advisory cast at row DC 17 CHA + 1/Day spend, never a save

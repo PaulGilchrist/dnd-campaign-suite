@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // Cast-flow lane: cast preamble logging, per-target effect routing, heighten
 // disadvantage, Careful protection, and player save-prompt resolution.
 // Render/interaction faces live in CalmEmotionsModal.test.jsx; the
@@ -101,6 +101,11 @@ async function castAll() {
     await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: /Cast Calm Emotions \(\d+\)/ }));
     });
+}
+
+function rowFor(name) {
+    return [...document.querySelectorAll('.secondary-target-row')]
+        .find(row => row.textContent.includes(name));
 }
 
 async function setChoice(name, index) {
@@ -206,6 +211,25 @@ describe('CalmEmotionsModal - Cast Flow', () => {
         expect(persistAndNotify).toHaveBeenCalledWith(baseCombatSummary, campaignName);
     });
 
+    it('unchecked targets are excluded from the cast — no save row, no effect, no prompt', async () => {
+        // Constant low roll: included targets all fail; the unchecked Goblin must
+        // receive NOTHING even though it would otherwise fail its save.
+        vi.spyOn(Math, 'random').mockReturnValue(0.01);
+        render(<CalmEmotionsModal {...makeProps()} />);
+
+        await act(async () => {
+            fireEvent.click(rowFor('Goblin').querySelector('input[type="checkbox"]'));
+        });
+        await castAll();
+
+        await waitFor(() => {
+            expect(applyCalmEmotionsImmunity).toHaveBeenCalledWith(expect.objectContaining({ targetName: 'Orc' }));
+        });
+        expect(saveResultCalls('Goblin')).toHaveLength(0);
+        expect(applyCalmEmotionsImmunity).not.toHaveBeenCalledWith(expect.objectContaining({ targetName: 'Goblin' }));
+        expect(sendSavePrompt).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ targetName: 'Goblin' }));
+    });
+
     // B4-1 fleet sweep (fixpass#728 PLAYER-check canon, ruling 2026-12-20) —
     // C2 census miss: this file was OUTSIDE the ruling's seven-list and still
     // carried the `type === 'npc'` allowlist at the routing seam. ONLY an
@@ -249,9 +273,7 @@ describe('CalmEmotionsModal - Cast Flow', () => {
 
         await setChoice('Orc', 1);
         await act(async () => {
-            const orcRow = [...document.querySelectorAll('.secondary-target-row')]
-                .find(row => row.textContent.includes('Orc'));
-            fireEvent.click(orcRow.querySelector('input[name="heightenTarget"]'));
+            fireEvent.click(rowFor('Orc').querySelector('input[name="heightenTarget"]'));
         });
         await castAll();
 
@@ -311,7 +333,8 @@ describe('CalmEmotionsModal - Cast Flow', () => {
         await castAll();
 
         // Every unprotected player is prompted; nothing is applied before they answer.
-        expect(['PlayerOne', 'PlayerTwo', 'PlayerThree'].map(n => promptIdFor(n)).every(Boolean)).toBe(true);
+        // (promptIdFor fails the test if the prompt was never sent.)
+        ['PlayerOne', 'PlayerTwo', 'PlayerThree'].forEach(promptIdFor);
         expect(applyCalmEmotionsImmunity).not.toHaveBeenCalled();
         expect(applyCalmEmotionsIndifferent).not.toHaveBeenCalled();
 

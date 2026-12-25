@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // CLA-120 lane — attackRollDamageCalc.js buildRollBaseDamageStep (rollBaseDamage).
 // Rule (5e Evocation 10th level, Empowered Evocation): when you cast an evocation
 // spell that deals damage, you add your Intelligence modifier to that damage roll.
@@ -14,15 +14,12 @@
 //   directSpellDamageSteps-cla120-empowered-evocation.test.js  DELETED with the spell lane (fixpass#1149/S72 — the fold-exactly-once seam died with the file)
 //   attackPostProcessing-cla120-potent-cantrip.test.js         potent-cantrip miss-half fold seam (hooks/combat/)
 //
-// fix#350(b) owner-pin STATUS (RESOLVED — owner ruling 2026-12-18 arbitrating #1027,
-// fix#162/#350/#366 census): NEGATIVES APPLY. The `empEvocMod > 0` re-floor in the
-// rollBaseDamage append guard flipped to `!== 0` with the signed ' - N' render
-// (the deleted directSpellDamageSteps.js:31-36 twin idiom — file retired
-// fixpass#1149/S72). The negative-INT pin now lives in
-// the owner lane attackRollDamageSteps-damageRolling.test.js ('skips the
-// [Empowered Evocation] append at mod 0 and folds a negative mod as " - N"') —
-// this lane keeps its positive/dedupe pins only; the negative fold is NOT
-// duplicated here per the family split above.
+// fix#350(b) STATUS (RESOLVED — owner ruling 2026-12-18 arbitrating #1027,
+// fix#162/#350/#366 census): NEGATIVES APPLY — the append gate is `!== 0` with a
+// signed ' - N' render (the deleted directSpellDamageSteps.js twin idiom, file
+// retired fixpass#1149/S72). The negative-INT pin lives in
+// attackRollDamageSteps-damageRolling.test.js; this lane keeps its positive/dedupe
+// pins only — the negative fold is NOT duplicated here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Deterministic roller seam: exact bytes in, exact totals out (derived once, never a
@@ -30,7 +27,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const ROLL_TABLE = {
   '4d10+5': { total: 29, rolls: [6, 6, 6, 6, 5], modifier: 5 },
   '4d10': { total: 24, rolls: [6, 6, 6, 6], modifier: 0 },
-  '2d8+5': { total: 15, rolls: [5, 5, 5], modifier: 5 },
+  '2d8+5': { total: 15, rolls: [5, 5], modifier: 5 }, // 2 dice + modifier — rolls are dice only (sibling-lane convention)
 };
 
 vi.mock('../../dice/diceRoller.js', () => ({

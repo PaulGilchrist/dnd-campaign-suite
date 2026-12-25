@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Lane: combatLoggingService.js — service-side log entry PRODUCTION bytes only.
 // UI consumers (initiative handlers, CharConditions, LogEntryRendering #885, LogRoll #887)
 // own call-site args + rendering and mock this service; exact entry bytes live ONLY here.
@@ -23,6 +23,15 @@
 //     their entries removed from the consolidated rejection test
 //   - 7 exact-byte rows remain: logConditionEvent ×2, logConcentrationSave ×3
 //     (incl. the #1075 honest-label pin), logConditionSave ×2 (incl. CLA-209)
+//
+// 2026-12-25 trim pass:
+//   - B6-7 describe consolidated into the exact-byte it.each (12 -> 11 tests):
+//     'disadvantage takes LOWER' and 'normal takes FIRST' rows now assert the
+//     FULL entry (stronger than the old mode+total pair); 'explicit advantage
+//     takes HIGHER' REMOVED as redundant — CLA-209 already drives the same
+//     computeFinalRoll('advantage') path (only the resolvedMode derivation
+//     differs, and the length-derived branch is covered by CLA-209 + scalar)
+//   - corrupt-roll honesty test kept verbatim (no-fabricated-total guard)
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 const mockGuid = 'test-guid-1234';
@@ -170,6 +179,8 @@ describe('entry production', () => {
             // CLA-209: multi-dice array logs ALL dice, mode 'advantage', total = max.
             // Max in the MIDDLE ([8, 14, 10] -> 14) kills take-first, take-last AND
             // take-min implementations at once; any 2-dice order kills only two of three.
+            // Also covers the EXPLICIT-mode 'advantage' path: both derive resolvedMode
+            // differently but share computeFinalRoll('advantage') — one row is enough.
             title: 'logConditionSave (multi-dice advantage array, CLA-209)',
             invoke: () => logConditionSave({ campaignName, creatureName: 'Gortha', roll: [8, 14, 10], bonus: 3, bonusDetail: '+3 STR', conditionLabel: 'grappled', abilityLabel: 'Strength', dc: 13, success: true }),
             expected: {
@@ -189,45 +200,55 @@ describe('entry production', () => {
                 id: mockGuid,
             },
         },
+        {
+            // B6-7: the mode-blind defect — the old shape derived the mode from the
+            // array length and ALWAYS took Math.max, so a disadvantage stamp (two
+            // dice, the LOWER die governing) logged the HIGHER die. An explicitly
+            // declared mode now governs the selection (computeFinalRoll).
+            title: "logConditionSave (explicit 'disadvantage' takes the LOWER die, B6-7)",
+            invoke: () => logConditionSave({ campaignName, creatureName: 'Gortha', roll: [17, 5], bonus: 3, conditionLabel: 'poisoned', abilityLabel: 'Wisdom', dc: 14, success: false, mode: 'disadvantage' }),
+            expected: {
+                type: 'roll',
+                rollType: 'condition-save',
+                characterName: 'Gortha',
+                name: 'Wisdom',
+                rolls: [17, 5],
+                mode: 'disadvantage',
+                total: 5,
+                bonus: 3,
+                condition: 'poisoned',
+                dc: 14,
+                success: false,
+                timestamp: expect.any(Number),
+                id: mockGuid,
+            },
+        },
+        {
+            title: "logConditionSave (explicit 'normal' takes the FIRST die even with two stamped, B6-7)",
+            invoke: () => logConditionSave({ campaignName, creatureName: 'Gortha', roll: [17, 5], bonus: 3, conditionLabel: 'poisoned', abilityLabel: 'Wisdom', dc: 14, success: true, mode: 'normal' }),
+            expected: {
+                type: 'roll',
+                rollType: 'condition-save',
+                characterName: 'Gortha',
+                name: 'Wisdom',
+                rolls: [17, 5],
+                mode: 'normal',
+                total: 17,
+                bonus: 3,
+                condition: 'poisoned',
+                dc: 14,
+                success: true,
+                timestamp: expect.any(Number),
+                id: mockGuid,
+            },
+        },
     ])('$title posts one campaign-pinned entry with exact bytes', ({ invoke, expected }) => {
         invoke();
         expect(postedCall()).toEqual([campaignName, expected]);
     });
 });
 
-// B6-7: the mode-blind defect — the old shape derived the mode from the array
-// length and ALWAYS took Math.max, so a disadvantage stamp (two dice, the
-// LOWER die governing) logged the HIGHER die. An explicitly declared mode now
-// governs the selection (computeFinalRoll); the length-derived read survives
-// only as the two advantage-only callers' contract (neither stamps 2 dice
-// under disadvantage — see the service comment).
-describe('logConditionSave — B6-7 mode-aware die selection', () => {
-    it.each([
-        {
-            title: "an explicit 'disadvantage' takes the LOWER die (the length-blind Math.max logged the higher)",
-            invoke: () => logConditionSave({ campaignName, creatureName: 'Gortha', roll: [17, 5], bonus: 3, conditionLabel: 'poisoned', abilityLabel: 'Wisdom', dc: 14, success: false, mode: 'disadvantage' }),
-            expectedMode: 'disadvantage',
-            expectedTotal: 5,
-        },
-        {
-            title: "an explicit 'advantage' takes the HIGHER die",
-            invoke: () => logConditionSave({ campaignName, creatureName: 'Gortha', roll: [5, 17], bonus: 3, conditionLabel: 'grappled', abilityLabel: 'Strength', dc: 13, success: true, mode: 'advantage' }),
-            expectedMode: 'advantage',
-            expectedTotal: 17,
-        },
-        {
-            title: "an explicit 'normal' takes the FIRST die even with two stamped",
-            invoke: () => logConditionSave({ campaignName, creatureName: 'Gortha', roll: [17, 5], bonus: 3, conditionLabel: 'poisoned', abilityLabel: 'Wisdom', dc: 14, success: true, mode: 'normal' }),
-            expectedMode: 'normal',
-            expectedTotal: 17,
-        },
-    ])('$title', ({ invoke, expectedMode, expectedTotal }) => {
-        invoke();
-        const [, entry] = postedCall();
-        expect(entry.mode).toBe(expectedMode);
-        expect(entry.total).toBe(expectedTotal);
-    });
-
+describe('logConditionSave — corrupt roll honesty', () => {
     it('omits the total (never a fabricated 0) and logs loudly when the roll carries no honest d20', () => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {

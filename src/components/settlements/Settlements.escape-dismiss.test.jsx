@@ -1,18 +1,24 @@
-// @maintained-by-ai 2026-12-02
+// @maintained-by-ai 2026-12-25
 // Regression lock for QA backlog 2026-12-02 run Q: Escape in the Settlements
-// editor is a PURE ALIAS of the × lane (shared useModalDismiss two-listener
-// idiom). Faces pinned here:
-//   1. clean draft (untouched since open) — panel-targeted AND body-targeted
+// editor is a PURE ALIAS of the ×/Cancel onClose lane (shared useModalDismiss
+// two-listener idiom). Faces pinned here (component lane):
+//   1. clean draft — panel-targeted AND body-targeted (stranded-focus rescue)
 //      Escape close silently: no toll, zero writes, list untouched;
-//   2. dirty draft — Escape arms the SAME named discard toll × arms
-//      (identical copy), toll Cancel keeps editor/banner/draft byte-identical
-//      with zero writes, toll Discard closes and discards with zero writes;
-//   3. stacked exclusivity — with the discard toll / delete-confirm above the
-//      editor, one Escape answers ONLY that dialog (its existing contract) and
-//      the editor behind stays open. (The replace-confirm dialog tier was
-//      retired with the unreachable dirty-form toll, QA backlog run Q
-//      2026-12-02, so it no longer participates in stackedDialogOpen.)
-// Harness mirrors Settlements.reload-discard-confirm.test.jsx.
+//   2. dirty draft — Escape arms the SAME named discard toll; toll Cancel
+//      keeps editor + draft inert with zero writes;
+//   3. stacked exclusivity — with the discard toll or delete-confirm above
+//      the editor, Escape answers ONLY that dialog: a body-targeted press is
+//      skipped (the editor's rescue lane is gated by stackedDialogOpen), an
+//      in-dialog press closes only the dialog, and the editor + draft behind
+//      stay untouched.
+// NOT re-pinned here: the hook's lane split + rescue mechanics
+// (useModalDismiss.escape-body-focus.test.jsx); the toll's own Yes/Cancel
+// mechanics and the button-arm parity (Settlements.backdrop-dismiss.test.jsx
+// arms the same shared DiscardDraftDialog; Settlements.modalActions.test.jsx
+// pins the Cancel button close); DeleteConfirmModal's Escape tier
+// (Settlements.row-delete.test.jsx); the Saving… button lock
+// (Settlements.saveDelete.test.jsx). Harness mirrors
+// Settlements.reload-discard-confirm.test.jsx.
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Settlements from './Settlements';
@@ -104,52 +110,25 @@ describe('Settlements Escape dismiss (pure alias of the × lane)', () => {
     vi.restoreAllMocks();
   });
 
-  it('clean draft: panel-targeted Escape closes silently — no toll, zero writes', async () => {
+  it.each([
+    { face: 'panel-targeted (input focus)', press: pressEscapeInEditor },
+    { face: 'body-targeted (stranded focus)', press: pressEscapeOnBody },
+  ])('clean draft: $face Escape closes silently — no toll, zero writes', async ({ press }) => {
     renderSettlements();
     await screen.findByText('Ironhaven');
     await openNew();
 
-    pressEscapeInEditor();
+    press();
 
     await editorGone();
     expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
     expect(saveCallCount).toBe(0);
+    // No missed broadcast on the clean path: close never refetches the list.
     expect(loadCallCount).toBe(1);
     expect(screen.getByText('Ironhaven')).toBeInTheDocument();
   });
 
-  it('clean draft: body-targeted Escape (stranded focus) closes silently too', async () => {
-    renderSettlements();
-    await screen.findByText('Ironhaven');
-    await openNew();
-
-    pressEscapeOnBody();
-
-    await editorGone();
-    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
-    expect(saveCallCount).toBe(0);
-  });
-
-  it('dirty draft: Escape arms the SAME named toll × arms (identical copy)', async () => {
-    renderSettlements();
-    await screen.findByText('Ironhaven');
-    await openEdit();
-    dirtyDraft();
-
-    pressEscapeInEditor();
-    const tollViaEscape = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    const escapeCopy = within(tollViaEscape).getByText(/^Discard changes to/).textContent;
-    expect(escapeCopy).toBe(DISCARD_NAMED);
-
-    // Retire the toll via Cancel, then arm it through × — byte-identical ask.
-    fireEvent.click(within(tollViaEscape).getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    const tollViaX = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    expect(within(tollViaX).getByText(/^Discard changes to/).textContent).toBe(escapeCopy);
-    expect(saveCallCount).toBe(0);
-  });
-
-  it('dirty draft: toll Cancel keeps editor + draft inert, zero writes', async () => {
+  it('dirty draft: Escape arms the named toll; toll Cancel keeps editor + draft inert, zero writes', async () => {
     renderSettlements();
     await screen.findByText('Ironhaven');
     await openEdit();
@@ -167,44 +146,7 @@ describe('Settlements Escape dismiss (pure alias of the × lane)', () => {
     expect(loadCallCount).toBe(1);
   });
 
-  it('dirty draft: toll Discard closes and discards — zero writes to the list', async () => {
-    renderSettlements();
-    await screen.findByText('Ironhaven');
-    await openEdit();
-    dirtyDraft();
-
-    pressEscapeInEditor();
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
-
-    await editorGone();
-    expect(saveCallCount).toBe(0);
-    expect(loadCallCount).toBe(1);
-    expect(screen.getByText('Ironhaven')).toBeInTheDocument();
-  });
-
-  it('stacked discard toll: Escape inside the dialog answers ONLY the toll (KEEP)', async () => {
-    renderSettlements();
-    await screen.findByText('Ironhaven');
-    await openEdit();
-    dirtyDraft();
-
-    pressEscapeInEditor();
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-
-    fireEvent.keyDown(toll, { key: 'Escape' });
-
-    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
-    // No double-close, no re-arm from the editor lane: the dirty editor and
-    // its draft survive untouched behind the retired toll.
-    await act(async () => {});
-    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Edit Settlement' })).toBeInTheDocument();
-    expect(notesField()).toHaveValue('my unsaved draft');
-    expect(saveCallCount).toBe(0);
-  });
-
-  it('stacked discard toll: body-targeted Escape never double-answers or skips it', async () => {
+  it('stacked discard toll: Escape answers ONLY the toll — body press skipped, dialog press closes only it', async () => {
     renderSettlements();
     await screen.findByText('Ironhaven');
     await openEdit();
@@ -213,12 +155,20 @@ describe('Settlements Escape dismiss (pure alias of the × lane)', () => {
     pressEscapeInEditor();
     await screen.findByRole('dialog', { name: 'Discard Changes?' });
 
+    // Body-targeted press while a dialog tier is stacked: the editor's gated
+    // rescue lane stays inert — the toll is neither skipped nor duplicated,
+    // and the editor behind never receives the press.
     pressEscapeOnBody();
-
-    // The gated editor lane stays inert while ANY dialog tier is stacked: the
-    // toll is neither skipped nor duplicated, and the editor behind never
-    // receives the press.
     expect(screen.getByRole('dialog', { name: 'Discard Changes?' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Edit Settlement' })).toBeInTheDocument();
+    expect(notesField()).toHaveValue('my unsaved draft');
+
+    // In-dialog press answers ONLY the toll: no double-close, no re-arm from
+    // the editor lane — the dirty editor and its draft survive untouched.
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Discard Changes?' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
+    await act(async () => {});
+    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Edit Settlement' })).toBeInTheDocument();
     expect(notesField()).toHaveValue('my unsaved draft');
     expect(saveCallCount).toBe(0);

@@ -1,15 +1,22 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Base CRUD / modal / search lane for Factions: header + mount-load, loading
 // and empty states, list influence-badge presence conditional (tier-color canon
 // is owned by InfluenceBadge.test.jsx — only the row-level render gate lives
 // here), modal open/close lifecycle with the dirty-draft toll (the X-close
 // face of the same handleRequestClose handler is pinned by
-// Factions.sse-sync.test.jsx), save-disabled-by-name guard (the disabled byte
-// IS the guard — clicking a disabled button is a no-op, so we assert the byte,
-// never a post-guard click), create/edit save payload bytes, rename-collision
-// block (id-exclusion face), server-error surfacing, delete confirm/cancel/
-// pending/error from the form footer (row-chip delete is owned by
-// Factions.row-delete.test.jsx), and search.
+// Factions.sse-sync.test.jsx; Escape/backdrop faces by
+// Factions.escape-backdrop-dismiss.test.jsx), save-disabled-by-name guard (the
+// disabled byte IS the guard — clicking a disabled button is a no-op, so we
+// assert the byte, never a post-guard click), create/edit save payload bytes
+// (the edit leg also drives the influence slider so the range→formData→payload
+// lane is covered), rename-collision block (id-exclusion face), delete
+// confirm/cancel/pending/success from the form footer (row-chip delete is
+// owned by Factions.row-delete.test.jsx), and search.
+// Server-error surfacing lives in Factions.conflict-reload.test.jsx (non-
+// conflict verbatim banner) + Factions.save-transport-error.test.jsx (transport
+// plain-English swap); the delete-failure banner + one-line console census live
+// in Factions.delete-error-single-log.test.jsx (REAL hook + service) — do not
+// duplicate those faces here.
 // The live duplicate-name arc (error WHILE typing a NEW faction, case-insensitive
 // dup, self-exempt retype, clear-on-name-change) is owned by
 // Factions.duplicate-name.test.jsx — do not duplicate it here.
@@ -176,10 +183,16 @@ describe('Factions', () => {
       render(<Factions {...defaultProps} />);
       fireEvent.click(editButton('The Iron Consortium'));
       fireEvent.change(screen.getByTestId('faction-field-faction-description'), { target: { value: 'updated' } });
+      // The influence slider is the modal's only control no other rig drives:
+      // move it so the range → formData.influence → save-payload lane is
+      // covered (the create leg pins the untouched seed influence instead).
+      fireEvent.change(screen.getByLabelText('Influence Level'), { target: { value: '8' } });
+      expect(screen.getByText('8')).toBeInTheDocument();
       fireEvent.click(saveButton());
       await waitFor(() => expect(factionsState.saveFactionsList).toHaveBeenCalledTimes(1));
       expect(factionsState.saveFactionsList).toHaveBeenCalledWith([
-        { id: 'f1', name: 'The Iron Consortium', description: 'updated', goals: '', influence: 5, notes: '' },
+        { id: 'f1', name: 'The Iron Consortium', description: 'updated', goals: '', influence: 8, notes: '' },
+        // f2 untouched: its influence survives, proving in-place replacement.
         { id: 'f2', name: 'Other Faction', description: '', goals: '', influence: 5, notes: '' },
       ]);
       expect(screen.queryByRole('heading', { name: 'Edit Faction' })).not.toBeInTheDocument();
@@ -199,27 +212,6 @@ describe('Factions', () => {
       expect(screen.getByText(DUPLICATE_ERROR)).toBeInTheDocument();
       expect(saveButton()).toBeDisabled();
       expect(factionsState.saveFactionsList).not.toHaveBeenCalled();
-    });
-
-    it('surfaces the server rejection message exactly once, keeps the modal open, and stays console-silent', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const refusal = 'Server rejected the faction save';
-      factionsState.saveFactionsList = vi.fn().mockRejectedValue(new Error(refusal));
-      render(<Factions {...defaultProps} />);
-      fireEvent.click(screen.getByRole('button', { name: /New Faction/ }));
-      fireEvent.change(nameInput(), { target: { value: 'Some Faction' } });
-      fireEvent.click(saveButton());
-      await waitFor(() => expect(screen.getByText(refusal)).toBeInTheDocument());
-      expect(screen.queryByText(DUPLICATE_ERROR)).not.toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: 'New Faction' })).toBeInTheDocument();
-      // The component's save catch is console-silent (one-line-per-failure
-      // canon, improve 2026-12-05 — save leg converged 2026-12-14, fixpass#95
-      // follow-on): factionsService owns the one line in production and this
-      // rig mocks the funnel, so the chain is silent end-to-end here. The
-      // exactly-one-service-line census lives in
-      // Factions.save-error-single-log.test.jsx.
-      expect(consoleSpy).not.toHaveBeenCalled();
-      consoleSpy.mockRestore();
     });
   });
 
@@ -258,36 +250,10 @@ describe('Factions', () => {
       expect(factionsState.deleteFactionAction).toHaveBeenCalledTimes(1);
       nativeConfirm.mockRestore();
     });
-
-    it('stays in the modal when the delete fails and shows the verbatim banner — component console-SILENT (the service owns the one line)', async () => {
-      // FLIPPED 2026-12-14 (planner delete-lane console-convergence family,
-      // fixpass#75 follow-on): the old pin cemented the component's duplicate
-      // "Failed to delete faction:" console.error — the defect itself.
-      // Post-fix the component catch is console-silent; factionsService owns
-      // the ONE line, pinned end-to-end over the REAL hook + service in
-      // Factions.delete-error-single-log.test.jsx. The hook is mocked in this
-      // rig, so a failed delete here must emit ZERO console lines.
-      // FLIPPED 2026-12-14 (owner ruling — silent-delete-banner family): the
-      // catch now raises the banner; the mocked hook rejects with a plain
-      // (non-transport) Error, so its message renders VERBATIM — the
-      // server-error face (the transport face's plain-English swap is pinned
-      // in the census rig).
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      factionsState.factions = [faction({ id: 'f1', name: 'ToDelete' })];
-      factionsState.deleteFactionAction = vi.fn().mockRejectedValue(new Error('Delete failed'));
-      render(<Factions {...defaultProps} />);
-      fireEvent.click(editButton('ToDelete'));
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-      fireEvent.click(dialogConfirm());
-      // The rejection settles when the .finally leg re-arms Delete.
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled());
-      const banner = screen.getByText('Delete failed');
-      expect(banner.closest('.factions-form-error')).not.toBeNull();
-      expect(consoleSpy).not.toHaveBeenCalled();
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: 'Edit Faction' })).toBeInTheDocument();
-      consoleSpy.mockRestore();
-    });
+    // The delete-FAILURE face (verbatim/plain-English banner, editor stays
+    // open, Delete re-armed, one-line console census) is owned end-to-end over
+    // the REAL hook + service by Factions.delete-error-single-log.test.jsx —
+    // a mocked-hook duplicate here would only re-pin tautologies.
   });
 
   describe('search', () => {

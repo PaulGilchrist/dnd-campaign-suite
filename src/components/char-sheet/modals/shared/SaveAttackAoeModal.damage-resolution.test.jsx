@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // SaveAttackAoeModal damage-resolution lanes (picker route).
 // Family roles kept distinct from siblings:
 //   - creature-selection.test.jsx  → picker rendering / metamagic
@@ -259,6 +259,11 @@ describe('SaveAttackAoeModal - Damage resolution', () => {
     expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Player Two', 6, ['Fire'], expect.anything());
     expect(rollbackRow('Player One')).toMatchObject({ saveResult: 'failure', appliedDamage: 12 });
     expect(rollbackRow('Player Two')).toMatchObject({ saveResult: 'success', appliedDamage: 6 });
+
+    // Ledger honesty per target: the save-damage row carries the PAID damage
+    // (fail 12, half 6) — not the raw roll.
+    expect(saveDamageLogs('Player One')[0]).toMatchObject({ formula: '8d6', finalDamage: 12, saveResult: 'failure' });
+    expect(saveDamageLogs('Player Two')[0]).toMatchObject({ formula: '8d6', finalDamage: 6, saveResult: 'success' });
 
     await waitFor(() => expect(screen.getByText(/Fireball — Results/)).toBeInTheDocument());
     expect(screen.getByText('Player One').closest('.abjure-result').textContent).toContain('Failed — takes 12 Fire damage');

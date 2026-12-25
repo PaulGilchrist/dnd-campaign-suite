@@ -1,11 +1,17 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Deterministic contract tests for the Encouraging Song buff handler: pure async
 // logic with all side-effecting dependencies (runtime store, log, combat context)
 // mocked. Stable behaviour — no churn expected as the app evolves.
-// NOTE (W13=A fleet pattern, fixed): the exhaustion refusal popups now log exactly
+// NOTE (W13=A fleet pattern, fixed): the exhaustion refusal popups log exactly
 // one `<feature-slug>_refused` campaign row (logFeatureRefusal, reason
 // no_uses_remaining) alongside the popup — the census below pins the row fields;
 // game-state writes stay zero on refusal, and the non-refusal legs still log nothing.
+// 2026-12-24 trim: the NaN-GATE gate is pinned ONCE across both legs (the
+// celestialRevelationHandler fence-S precedent) on two faces — 'abc' (the fleet's
+// canonical NaN-coercion face) and Infinity (the face an isNaN-based guard would
+// wrongly pass); the object/NaN-literal faces rode the identical Number()→NaN
+// path and were dropped. Added the log-outage tolerance pin (fleet idiom) and
+// single-row log censuses on the commit/skip legs.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -201,19 +207,23 @@ describe('encouragingSongHandler', () => {
   // ── NaN-GATE corrupt stored bucket (fixpass#842 FENCE B lanes 2-3) ──
 
   // Both legs share readEncouragingSongUses (ONE canonical guard shape per
-  // file): a corrupt stored bucket coerces to NaN, `NaN <= 0` is FALSE —
-  // pre-fix the zero gate PASSED and the confirm spend wrote NaN−1 (counter
-  // back to "full" = infinite uses). TWO-operand guard (default leg = the
-  // automation-data fallback auto.usesMax ?? 0, not provably finite — the
-  // celestialRevelationHandler fence-S precedent): a PRESENT non-finite
+  // file), so the gate is pinned ONCE across both legs — the
+  // celestialRevelationHandler fence-S precedent. A corrupt stored bucket
+  // coerces through Number(), `NaN <= 0` is FALSE — pre-fix the zero gate
+  // PASSED and the confirm spend wrote NaN−1 (counter back to "full" =
+  // infinite uses). TWO-operand guard (default leg = the automation-data
+  // fallback auto.usesMax ?? 0, not provably finite): a PRESENT non-finite
   // bucket is refused — defect-naming popup, ZERO writes, NO refusal row
-  // (developer guard). The handle leg's guard is scoped to the tracked-uses
-  // gate's domain (maxUses > 0) — the unlimited face is inert and unchanged.
-  // Finiteness, not typeof. The unset baseline leg is pinned at the bottom.
+  // (developer guard — a corrupt store is NOT an exhaustion face).
+  // Finiteness, not typeof/isNaN. The handle leg's guard is scoped to the
+  // tracked-uses gate's domain (maxUses > 0) — the unlimited face is inert.
+  // The unset baseline leg is pinned below. Two faces survive the 2026-12-24
+  // trim: 'abc' is the fleet's canonical NaN-coercion face; Infinity is the
+  // face an isNaN-based guard would WRONGLY pass (isNaN(Infinity) === false
+  // → Infinity−1 = infinite uses). An object and a literal NaN ride the
+  // IDENTICAL Number()→NaN path as 'abc' — zero extra branch coverage.
   const CORRUPT_FACES = [
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ];
 
@@ -227,43 +237,28 @@ describe('encouragingSongHandler', () => {
     },
   });
 
-  it.each(CORRUPT_FACES)('handle: NaN-GATE corrupt bucket (%s) refuses before the modal with zero writes and no refusal row', async (_label, stored) => {
+  it.each(CORRUPT_FACES)('corrupt bucket (%s): BOTH legs refuse before any spend — defect popup, loud console.error, zero writes, no refusal row', async (_label, stored) => {
     runtimeState.getRuntimeValue.mockReturnValue(stored);
     const action = makeAction();
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const result = await handle(action, makePlayerStats(), campaignName);
+      const fromHandle = await handle(action, makePlayerStats(), campaignName);
+      const fromConfirm = await confirmEncouragingSong(action, makePlayerStats(), campaignName, ['Ally1']);
 
-      expect(result).toEqual(corruptRefusalPopup(action));
+      for (const result of [fromHandle, fromConfirm]) {
+        expect(result).toEqual(corruptRefusalPopup(action));
+      }
+      // One loud console.error per leg, naming the defect and the bucket.
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(2);
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         '[encouragingSongHandler] Refusing Encouraging Song uses gate — stored encouragingSongUses is not a finite number:',
         'Bard',
         stored,
       );
+      // Fail-closed whole-commit refusal on both legs: no uses spend, no
+      // hasInspiration latches, combat never consulted, no log row.
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(combatData.getCombatContext).not.toHaveBeenCalled();
-      expect(logService.addEntry).not.toHaveBeenCalled();
-    } finally {
-      consoleErrorSpy.mockRestore();
-    }
-  });
-
-  it.each(CORRUPT_FACES)('confirm: NaN-GATE corrupt bucket (%s) refuses the whole grant with zero writes and no log row', async (_label, stored) => {
-    runtimeState.getRuntimeValue.mockReturnValue(stored);
-    const action = makeAction();
-    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const result = await confirmEncouragingSong(action, makePlayerStats(), campaignName, ['Ally1']);
-
-      expect(result).toEqual(corruptRefusalPopup(action));
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        '[encouragingSongHandler] Refusing Encouraging Song uses gate — stored encouragingSongUses is not a finite number:',
-        'Bard',
-        stored,
-      );
-      // Fail-closed whole-commit refusal: no uses spend AND no hasInspiration
-      // latches, no log row.
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(logService.addEntry).not.toHaveBeenCalled();
     } finally {
       consoleErrorSpy.mockRestore();
@@ -307,6 +302,7 @@ describe('encouragingSongHandler', () => {
           automation: action.automation,
         },
       });
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
       expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
         type: 'ability_use',
         characterName: 'Bard',
@@ -357,6 +353,29 @@ describe('encouragingSongHandler', () => {
       expect(result.payload.description).toBe(
         'Encouraging Song: Granted Heroic Inspiration to 0 allies (no targets selected).');
     });
+
+    it('a rejected log row never breaks the commit — the spend, the grants, and the popup still complete', async () => {
+      // Fleet idiom (log-outage tolerance): the confirm leg's addEntry().catch
+      // swallows a log failure so a dead log service cannot roll back a spent
+      // use or an un-granted inspiration — the failure lands in console.error.
+      runtimeState.getRuntimeValue.mockReturnValue(1);
+      logService.addEntry.mockRejectedValue(new Error('log down'));
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await confirmEncouragingSong(makeAction(), makePlayerStats(), campaignName, ['Ally1']);
+
+        expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+          ['Bard', 'encouragingSongUses', 0, campaignName],
+          ['Ally1', 'hasInspiration', true, campaignName],
+        ]);
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe(
+          'Encouraging Song: Granted Heroic Inspiration to 1 ally (Ally1).');
+        expect(consoleErrorSpy).toHaveBeenCalledWith('[encouragingSongHandler] Error:', expect.any(Error));
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
   });
 
   // ── skipEncouragingSong ────────────────────────────────────
@@ -367,6 +386,7 @@ describe('encouragingSongHandler', () => {
 
       const result = await skipEncouragingSong(action, makePlayerStats(), campaignName);
 
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
       expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
         type: 'ability_use',
         characterName: 'Bard',

@@ -1,10 +1,17 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Multi-stage state-machine lane — unique seams only:
 //  * True Polymorph path-storage: path-select persists the chosen path on the open
 //    pending machine. The persist is the field the creature picker's guard reads
-//    (CreatureTargetPopups.jsx: flowTruePolymorph?.path) and NO sibling lane can see
-//    it — the target-confirm payload leg defaults to 'creature_to_creature' when the
-//    persist is missing, so complex-handlers.spells passes with or without it.
+//    (CreatureTargetPopups.jsx:119-120 flowTruePolymorph?.path) and NO sibling lane
+//    can see it — the target-confirm payload leg defaults to 'creature_to_creature'
+//    when the persist is missing (useComplexSpellHandlers.js:187), so
+//    complex-handlers.spells passes with or without it. Parameterized over BOTH
+//    persist-resolving chooser paths (TruePolymorphPathModal.jsx emits three;
+//    object_into_creature RESOLVES at path-select, its clear pinned by
+//    complex-handlers.spells.test.js): 'creature_to_object' is the load-bearing
+//    one — a dropped persist there silently re-modes the terminal cast, and no
+//    hook-level sibling pins it (truePolymorph-unpaid.test.js pins only the
+//    mocked cfSetPending call, at the useComplexSpellHandlers unit level).
 // Deliberately NOT here (owned elsewhere): picker popup payload authority + TP slot
 // payment legs (confirm-payloads, complex-handlers.spells), TP skip mid-machine
 // (special-paths.animal-polymorph), no-pending guards (handler-guards), the
@@ -238,22 +245,26 @@ describe('useSpellMetamagicFlow — multi-stage path storage (True Polymorph)', 
     vi.clearAllMocks();
   });
 
-  it('path-select persists the chosen path on the still-open pending machine', async () => {
-    const { result } = renderFlow();
+  // The chooser emits three paths; the two that RESOLVE elsewhere are excluded —
+  // this is the persist seam only. A dropped persist (or a closed machine) would
+  // strand the caster after path-select: the picker guards and the terminal
+  // target-confirm both key off this exact field.
+  it.each(['creature_to_creature', 'creature_to_object'])(
+    'path-select persists "%s" on the still-open pending machine',
+    async (path) => {
+      const { result } = renderFlow();
 
-    await act(async () => {
-      await result.current.gateMetamagic(makeSpell({ name: 'True Polymorph', level: 9 }));
+      await act(async () => {
+        await result.current.gateMetamagic(makeSpell({ name: 'True Polymorph', level: 9 }));
+      });
+      expect(result.current.pendingTruePolymorph).not.toBeNull();
+
+      await act(async () => {
+        await result.current.handleTruePolymorphPathSelect(path);
+      });
+
+      // Machine stays open, remembering the path for the terminal target-confirm:
+      expect(result.current.pendingTruePolymorph).not.toBeNull();
+      expect(result.current.pendingTruePolymorph.path).toBe(path);
     });
-    expect(result.current.pendingTruePolymorph).not.toBeNull();
-
-    await act(async () => {
-      await result.current.handleTruePolymorphPathSelect('creature_to_creature');
-    });
-
-    // Machine stays open, remembering the path for the terminal target-confirm:
-    // the creature picker's guard keys off this exact field, so a dropped
-    // persist would strand the caster after path-select.
-    expect(result.current.pendingTruePolymorph).not.toBeNull();
-    expect(result.current.pendingTruePolymorph.path).toBe('creature_to_creature');
-  });
 });

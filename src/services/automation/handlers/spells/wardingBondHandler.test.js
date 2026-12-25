@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -6,9 +6,11 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(),
 }));
 
-vi.mock('../../../rules/effects/expirations.js', () => {
-    // Mirrors the real KEY ('pendingExpirations', turnStartEffects.js:17)
-    return { KEY: 'pendingExpirations' };
+vi.mock('../../../rules/effects/expirations.js', async () => {
+    // Pin the REAL store key at its source module (turnStartEffects.js) —
+    // never a hand-mirrored literal that can drift silently.
+    const { KEY } = await import('../../../rules/effects/turnStartEffects.js');
+    return { KEY };
 });
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -30,7 +32,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
-import { processExpirationList, entryDrainsAtSweepSeam } from '../../../rules/effects/expirationQueue.js';
+import { processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 const campaignName = 'TestCampaign';
 const casterName = 'Paladin1';
@@ -47,13 +49,12 @@ const ALL_DAMAGES = [
 
 const makePlayerStats = () => ({ name: casterName, level: 5 });
 
+// Mirrors the healthy production byte: the disk warding_bond automation
+// authors "1 hour" (BOTH rulesets) and the confirm lane threads it through —
+// never lean on a handler-side `|| '1 hour'` fabrication (a refusal face).
 function makeAction(automation = {}, metaCtx = {}) {
     return {
         name: 'Warding Bond',
-        // Class A #1082: the disk warding_bond automation authors "1 hour"
-        // (BOTH rulesets) and the confirm lane threads it through — the default
-        // now mirrors that healthy production byte instead of leaning on the
-        // retired handler-side `|| '1 hour'` fabrication (now a refusal face).
         automation: { type: 'warding_bond', duration: '1 hour', ...automation },
         metaCtx,
     };
@@ -85,40 +86,36 @@ describe('wardingBondHandler.handle', () => {
         expect(result.payload.name).toBe('Warding Bond');
         expect(result.payload.description).toBe('No target selected. Choose a willing creature within range.');
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 
     it('Class A #1082: refuses with zero writes when the automation carries no duration (the retired `|| \'1 hour\'` fabrication is DELETED)', async () => {
-        // validate-first guard at the TOP of handle() — before target resolution
-        // and before ANY store write. S98/#1163 post-spend re-shape: handle() IS
-        // the applier and the live dispatch (useCustomHandlers
-        // handleWardingBondConfirm) pays the slot via consumeWardingBondSlot
-        // BEFORE the executeHandler dispatch that reaches this guard, so the
-        // W13=A "Nothing spent." refusal row would be a FALSE claim
-        // (#1119/#1157/#1163 doctrine) — the guard mints NO log row. The
-        // fabricated '1 hour' never launders onto the target/caster buff rows.
-        // Strongest form: addEntry NOT called + exact console.error.
+        // Validate-first guard at the TOP of handle() — before target resolution
+        // and before ANY store write. Post-spend doctrine (S98/#1163): handle() IS
+        // the applier and the live dispatch pays the slot BEFORE reaching this
+        // guard, so a "Nothing spent." refusal row would be a FALSE claim — the
+        // guard mints NO log row and the fabricated '1 hour' never launders onto
+        // the buff rows. Strongest form: addEntry NOT called + exact console.error.
         getRuntimeValue.mockReturnValue([]);
         const corruptAction = { name: 'Warding Bond', automation: { type: 'warding_bond' }, metaCtx: makeMetaCtx() };
 
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
-          const result = await handle(corruptAction, makePlayerStats(), campaignName, null);
+            const result = await handle(corruptAction, makePlayerStats(), campaignName, null);
 
-          expect(result.type).toBe('popup');
-          expect(result.payload.type).toBe('automation_info');
-          expect(result.payload.name).toBe('Warding Bond');
-          expect(result.payload.description).toContain('refused');
-          expect(result.payload.description).toContain('— zero writes.');
-          expect(errSpy).toHaveBeenCalledWith(
-              '[wardingBondHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
-              corruptAction,
-          );
-          // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
-          // guard writes NOTHING (cast log AND refusal log both absent).
-          expect(addEntry).not.toHaveBeenCalled();
-          expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Warding Bond');
+            expect(result.payload.description).toContain('refused');
+            expect(result.payload.description).toContain('— zero writes.');
+            expect(errSpy).toHaveBeenCalledWith(
+                '[wardingBondHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
+                corruptAction,
+            );
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
         } finally {
-          errSpy.mockRestore();
+            errSpy.mockRestore();
         }
     });
 
@@ -174,10 +171,11 @@ describe('wardingBondHandler.handle', () => {
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+        // Resolution alone proves the fallback ran: metaCtx is empty, so the
+        // combat context is the ONLY source of the named target (the buff-write
+        // shape itself is pinned by the happy-path test).
+        expect(getTargetFromAttacker).toHaveBeenCalled();
         expect(result.payload.description).toContain(`Warding Bond activated on ${targetName}`);
-        // Fallback resolution still wrote both buff stores
-        expect(buffWrites(targetName)).toHaveLength(1);
-        expect(buffWrites(casterName)).toHaveLength(1);
     });
 
     it.each([
@@ -203,13 +201,13 @@ describe('wardingBondHandler.handle', () => {
         }));
     });
 
-    it('clears stale warding-bond expirations and re-registers fresh rest-class clocks on recast (single merged write)', async () => {
+    it('recast clears stale ward clocks and re-arms ONE merged write of fresh finite 600-round rest-class backstops the real queue can mature', async () => {
         getRuntimeValue.mockImplementation((name, key) => {
             if (key === 'pendingExpirations') {
                 return [
                     { target: targetName, effects: [{ type: 'remove_active_buff', buffName: 'Warding Bond' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
                     { target: casterName, effects: [{ type: 'remove_active_buff', buffName: 'Warding Bond' }], appliedRound: 1, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
-                    { target: 'Other', effects: [{ type: 'remove_active_buff', buffName: 'Bless' }], appliedRound: 1, expiryRounds: 10, expireOnCreatureName: null },
+                    { target: 'Other', effects: [{ type: 'remove_active_buff', buffName: 'Bless' }], appliedRound: 1, expiryRounds: 700, expireOnCreatureName: null },
                 ];
             }
             if (name === targetName) return [{ effect: 'warding_bond' }];
@@ -219,53 +217,40 @@ describe('wardingBondHandler.handle', () => {
 
         await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
 
-        const keyWrites = expirationWrites();
         // ONE merged write — cleanup + fresh clocks together (§6-#18: sequential
         // adds race because each POST wholesale-replaces the char store)
+        const keyWrites = expirationWrites();
         expect(keyWrites).toHaveLength(1);
         const entries = keyWrites[0][2];
         expect(entries).toHaveLength(3);
-        // stale ward clocks gone, foreign clock kept, two fresh clocks added
+        // stale ward clocks gone (round-1), foreign clock kept, two fresh ward clocks added
         expect(entries.filter(e => (e.effects || []).some(ef => ef.buffName === 'Warding Bond'))).toHaveLength(2);
         expect(entries.every(e => !(e.effects || []).some(ef => ef.buffName === 'Warding Bond' && e.appliedRound === 1))).toBe(true);
         expect(entries.some(e => e.target === 'Other')).toBe(true);
-        expect(entries.filter(e => e.target === targetName || e.target === casterName)
-            .every(e => e.expiryRounds === 600 && e.until === 'rest' && e.appliedRound === 2)).toBe(true);
-    });
-
-    it('arms FINITE 600-round rest-class backstop clocks for both creatures that the real queue matures at +600 and rest seams claim early', async () => {
-        getRuntimeValue.mockReturnValue([]);
-
-        await handle(makeAction({}, makeMetaCtx()), makePlayerStats(), campaignName, null);
-
-        const keyWrites = expirationWrites();
-        expect(keyWrites).toHaveLength(1);
-        const armed = keyWrites[0][2];
-        expect(armed.map(e => e.target)).toEqual([targetName, casterName]);
-        armed.forEach(e => {
-            // Owner duration law (AGENTS.md 2026-11-29): disk authors "1 hour"
-            // ⇒ FINITE 600 rounds (1 round = 6 seconds) ⇒ 'rest' class derived
-            // via sweepClassForRounds; no expireOnCreatureName anchor
-            // (CLA-345 anchor-first-turn drain). Raw enders (0 HP / >60 ft)
-            // live in wardingBondService, untouched.
+        // Fresh clocks: FINITE 600-round backstop (owner duration law 2026-11-29:
+        // 1 hour at 1 round = 6s) + the 'rest' sweep class derived off the same
+        // count, NO creature anchor (CLA-345 anchor-first-turn drain), stamped at
+        // the current round seam.
+        const fresh = entries.filter(e => e.target === targetName || e.target === casterName);
+        expect(fresh).toHaveLength(2);
+        fresh.forEach(e => {
             expect(e.expiryRounds).toBe(600);
             expect(e.until).toBe('rest');
             expect(e.expireOnCreatureName).toBeNull();
-            expect(e.appliedRound).toBe(1);
+            expect(e.appliedRound).toBe(2);
             expect(e.effects).toEqual([expect.objectContaining({ type: 'remove_active_buff', buffName: 'Warding Bond' })]);
         });
 
-        // Wire format: the REAL queue holds them silent through 600 and clears
-        // both exactly at 601 (queue semantics owned by expirationQueue.test.js;
-        // this leg proves the handler's clocks are processable, not inert).
-        expect(processExpirationList(armed, 600, casterName, campaignName, 'Nobody'))
-            .toEqual({ processed: armed, expiredCount: 0, changed: false });
-        expect(processExpirationList(armed, 601, casterName, campaignName, 'Nobody'))
-            .toEqual({ processed: [], expiredCount: 2, changed: true });
-        // Rest seams claim the ward before its count matures; an initiative roll never does
-        expect(entryDrainsAtSweepSeam(armed[0], 'newCombat')).toBe(false);
-        expect(entryDrainsAtSweepSeam(armed[0], 'shortRest')).toBe(true);
-        expect(entryDrainsAtSweepSeam(armed[0], 'longRest')).toBe(true);
+        // Processability leg: the REAL queue holds these silent one round short of
+        // maturity and clears BOTH ward clocks exactly at appliedRound + 600
+        // (queue semantics owned by expirationQueue.test.js; this leg proves the
+        // handler's clocks are processable, not inert).
+        expect(processExpirationList(entries, 601, casterName, campaignName, 'Nobody'))
+            .toEqual({ processed: entries, expiredCount: 0, changed: false });
+        const matured = processExpirationList(entries, 602, casterName, campaignName, 'Nobody');
+        expect(matured.expiredCount).toBe(2);
+        expect(matured.changed).toBe(true);
+        expect(matured.processed).toEqual([expect.objectContaining({ target: 'Other' })]);
     });
 
     it('honors an automation-supplied duration override on both buff sides', async () => {

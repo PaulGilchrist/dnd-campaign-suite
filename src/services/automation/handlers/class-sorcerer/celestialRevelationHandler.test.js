@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Celestial Revelation dispatcher contract: shared level/uses gates, option
 // storage, buff arming + per-option flags, expiration clock, and exact popup
 // copy. Deterministic — all collaborators mocked, no timers, no DOM.
@@ -158,24 +158,33 @@ describe('celestialRevelationHandler', () => {
         });
 
         // Runtime storage can hand back the string '0' — the Number() coercion
-        // in the gate must still see it as depleted.
-        it.each([[0], ['0']])('refuses with the Long Rest popup when uses are depleted (stored value %j)', async (storedUses) => {
+        // in the gate must still see it as depleted. Pinned ONCE across BOTH
+        // entry points (shared gate), like the level and NaN gates: handle()
+        // never decrements, and confirm's consumeUses leg must skip the
+        // decrement on refusal.
+        it.each([[0], ['0']])('refuses with the Long Rest popup when uses are depleted on BOTH entry points (stored value %j)', async (storedUses) => {
             const action = makeAction({ automation: { uses: 1, usesMax: 1 } });
             runtimeState.getRuntimeValue.mockReturnValue(storedUses);
 
-            const result = await handle(action, makePlayerStats(), campaignName, null);
+            const fromHandle = await handle(action, makePlayerStats(), campaignName, null);
+            const fromConfirm = await confirmCelestialRevelation(makePlayerStats(), 'Heavenly Wings', campaignName);
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe('Celestial Revelation');
-            expect(result.payload.description).toBe(
-                'Celestial Revelation has been used and cannot be used again until a Long Rest.'
-            );
+            for (const result of [fromHandle, fromConfirm]) {
+                expect(result.type).toBe('popup');
+                expect(result.payload.type).toBe('automation_info');
+                expect(result.payload.name).toBe('Celestial Revelation');
+                expect(result.payload.description).toBe(
+                    'Celestial Revelation has been used and cannot be used again until a Long Rest.'
+                );
+            }
             expect(expirations.addExpiration).not.toHaveBeenCalled();
             expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+            // No decrement and no option write on either leg — the confirm
+            // leg refuses BEFORE its consumeUses decrement.
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            // W13=A (unlogged-refusal fix 2026-12-15): exactly one refusal row.
-            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            // W13=A (unlogged-refusal fix 2026-12-15): exactly one refusal
+            // row per entry point, same shape on both legs.
+            expect(logService.addEntry).toHaveBeenCalledTimes(2);
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 type: 'automation',
                 automationType: 'celestial_revelation_refused',
@@ -234,33 +243,6 @@ describe('celestialRevelationHandler', () => {
                 'Heavenly Wings',
                 campaignName
             );
-        });
-
-        it('skips decrement and side effects when uses are depleted', async () => {
-            runtimeState.getRuntimeValue.mockReturnValue(0);
-
-            const result = await confirmCelestialRevelation(makePlayerStats(), 'Heavenly Wings', campaignName);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe('Celestial Revelation');
-            expect(result.payload.description).toBe(
-                'Celestial Revelation has been used and cannot be used again until a Long Rest.'
-            );
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(expirations.addExpiration).not.toHaveBeenCalled();
-            expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
-            // W13=A (unlogged-refusal fix 2026-12-15): the confirm-leg refusal
-            // runs the same shared gate — one row, same shape as handle()'s.
-            expect(logService.addEntry).toHaveBeenCalledTimes(1);
-            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'automation',
-                automationType: 'celestial_revelation_refused',
-                reason: 'no_uses_remaining',
-                characterName: playerName,
-                abilityName: 'Celestial Revelation',
-                description: 'Celestial Revelation refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
-            }));
         });
 
         // Known options map to their named buff effects; an unknown option falls

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Deterministic behavioural contract for tirelessHandler: all boundaries
 // (runtime store, dice, log) are mocked; pins are exact strings/values.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -93,10 +93,10 @@ describe('tirelessHandler', () => {
     // the gate PASSED and the decrement wrote NaN into the runtime store.
     // Validate-first: loud console.error, the exhaustion popup, ZERO writes, no
     // refusal-log row (a corrupt store is NOT a W13 row). Finite faces untouched.
+    // Two faces cover both guard branches: Number() coercion to NaN ('abc';
+    // objects/NaN literals take the same path) and a finite-typed but infinite number.
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when tirelessUses is %s', async (_label, corrupt) => {
         usesStore = { tirelessUses: corrupt };

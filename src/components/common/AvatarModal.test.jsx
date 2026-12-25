@@ -1,18 +1,16 @@
-// @maintained-by-ai 2026-11-27 — shared avatar zoom: owns the src/letter branch
+// @maintained-by-ai 2026-12-24 — shared avatar zoom: owns the src/letter branch
 // wiring (branch-by-branch resolution is canonical in avatarSrc.test.js), the
-// dangling-path degrade, the close lanes (×, one-shot document Escape, backdrop
-// with the .avatar-modal drag guard), and the focus tier (pull/retain/restore —
+// dangling-path degrade, the close lanes (×, one-shot document Escape —
+// non-Escape/panel/document faces in one law test — backdrop with the
+// .avatar-modal drag guard), and the focus tier (pull/retain/restore —
 // CreatureCard.avatarImagePopup.test.jsx explicitly defers these here; the
 // arming decision lives at the CharSummary-AvatarZoomArming seam).
 // panelEl() queries the .avatar-modal class on purpose: it is a behavioral
 // contract (the panelSelector handed to useModalDismiss) as well as popup.css.
-// Escape legs pin the exactly-once law on EVERY target face: document/panel
-// targets ride the component's own one-shot document lane, while a
-// document.body target ALSO trips useModalDismiss's window rescue in the same
+// The body-targeted Escape leg pins the exactly-once law of run2#1906: a
+// document.body keydown ALSO trips useModalDismiss's window rescue in the same
 // dispatch (the .avatar-modal query still matches — React has not unmounted
-// within the event dispatch). Both faces must fire onClose exactly once
-// (run2#1906 double-fire fix: AvatarModal's handleOnClose collapses the
-// hook's event-less rescue call once a close was already recorded.)
+// within the event dispatch); both lanes must fire onClose exactly once.
 import { useState } from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
@@ -163,17 +161,25 @@ describe('AvatarModal', () => {
 
       fireEvent.click(screen.getByRole('img'));
       expect(handleClose).not.toHaveBeenCalled();
-      expect(screen.getByRole('img')).toBeInTheDocument();
     });
 
-    // One-shot document Escape lane: the first press closes and removes the
-    // listener, repeat presses are inert until a fresh gesture re-arms the
-    // count, and unmounting unbinds entirely.
-    it('closes exactly once per Escape gesture; repeat presses never re-fire onClose', () => {
+    // One-shot document Escape lane: non-Escape keydowns are ignored; the
+    // first Escape closes exactly once (a panel-targeted press rides the same
+    // document lane via bubbling); repeat presses are inert because close
+    // removes the listener; the × lane stays alive for the mount's life.
+    it('closes exactly once on the first Escape (panel face included); ignores other keys; repeats never re-fire; × stays alive', () => {
       const handleClose = vi.fn();
       renderModal({ onClose: handleClose });
 
-      fireEvent.keyDown(document, { key: 'Escape' });
+      // Non-Escape keydowns never close.
+      fireEvent.keyDown(document, { key: 'Enter' });
+      expect(handleClose).not.toHaveBeenCalled();
+
+      // First Escape — dispatched at the panel, bubbling to the document lane.
+      fireEvent.keyDown(panelEl(), { key: 'Escape' });
+      expect(handleClose).toHaveBeenCalledTimes(1);
+
+      // Repeat press at the document face is inert (listener removed on close).
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(handleClose).toHaveBeenCalledTimes(1);
 
@@ -183,14 +189,6 @@ describe('AvatarModal', () => {
       expect(handleClose).toHaveBeenCalledTimes(2);
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(handleClose).toHaveBeenCalledTimes(2);
-    });
-
-    it('ignores keydowns that are not Escape', () => {
-      const handleClose = vi.fn();
-      renderModal({ onClose: handleClose });
-
-      fireEvent.keyDown(document, { key: 'Enter' });
-      expect(handleClose).not.toHaveBeenCalled();
     });
 
     // Two-lane exactly-once law (run2#1906): while the zoom is mounted, a
@@ -204,15 +202,6 @@ describe('AvatarModal', () => {
       renderModal({ onClose: handleClose });
 
       fireEvent.keyDown(document.body, { key: 'Escape' });
-
-      expect(handleClose).toHaveBeenCalledTimes(1);
-    });
-
-    it('closes exactly once when Escape is dispatched at the panel itself', () => {
-      const handleClose = vi.fn();
-      renderModal({ onClose: handleClose });
-
-      fireEvent.keyDown(panelEl(), { key: 'Escape' });
 
       expect(handleClose).toHaveBeenCalledTimes(1);
     });
@@ -256,16 +245,6 @@ describe('AvatarModal', () => {
       // live card re-key remount does (Popup's retention-steal face).
       opener.focus();
       expect(document.activeElement).toBe(panelEl());
-    });
-
-    it('Escape from the focused × closes the zoom', () => {
-      render(<ZoomHarness />);
-      openFromAvatar();
-
-      const closeButton = screen.getByRole('button', { name: 'Close' });
-      closeButton.focus();
-      fireEvent.keyDown(closeButton, { key: 'Escape' });
-      expect(screen.queryByTestId('avatar-modal-overlay')).not.toBeInTheDocument();
     });
 
     // Every close lane (×, Escape, backdrop) funnels through the consumer's

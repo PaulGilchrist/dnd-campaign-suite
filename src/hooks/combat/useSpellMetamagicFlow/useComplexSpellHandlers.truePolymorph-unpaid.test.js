@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-03: 2026-12-03
+// @maintained-by-ai 2026-12-25
 // SP-005 unpaid-commit gate on the True Polymorph path-select seam
 // (bug-complexspell-sibling-confirms-missing-unpaid-slot-gate, 2026-12-03):
 // the object_into_creature leg paid via prepareSpellCast and DISCARDED the
@@ -112,6 +112,7 @@ function renderTP(spell = makeSpell()) {
     spellAbilities: { spell_slots_level_9: 1 },
   }
   const setPopupHtml = vi.fn()
+  const cfSetPending = vi.fn()
   const { result } = renderHook(() =>
     useComplexSpellHandlers({
       createConfirmHandler: () => vi.fn(),
@@ -119,12 +120,12 @@ function renderTP(spell = makeSpell()) {
       campaignName: CAMPAIGN,
       cfClearPending,
       getPending,
-      cfSetPending: vi.fn(),
+      cfSetPending,
       setPopupHtml,
       onExecute: vi.fn(),
     })
   )
-  return { result, pending, cfClearPending, setPopupHtml }
+  return { result, pending, cfClearPending, cfSetPending, setPopupHtml }
 }
 
 const slotWrites = () => setRuntimeValue.mock.calls.filter(c => String(c[1]).startsWith('spell_slots_'))
@@ -210,8 +211,8 @@ describe('TP path-select object_into_creature — SP-005 refuse-on-unpaid gate (
     ]])
   })
 
-  it('non-object paths never pay at path-select (chooser stays unpaid until target confirm)', async () => {
-    const { result, cfClearPending } = renderTP()
+  it('non-object paths never pay at path-select — persist the path only, no slot, no apply, no stamp', async () => {
+    const { result, cfClearPending, cfSetPending } = renderTP()
 
     let refusal
     await act(async () => {
@@ -219,6 +220,10 @@ describe('TP path-select object_into_creature — SP-005 refuse-on-unpaid gate (
     })
 
     expect(refusal).toBeUndefined()
+    // The path IS persisted for the terminal target-confirm (the positive face
+    // of this leg); the negative faces are what matters here — nothing pays,
+    // applies, clears, or stamps before the chooser's own confirm seam.
+    expect(cfSetPending).toHaveBeenCalledWith('truePolymorph', expect.objectContaining({ path: 'creature_to_creature' }))
     expect(slotWrites()).toHaveLength(0)
     expect(addEntry).not.toHaveBeenCalled()
     expect(cfClearPending).not.toHaveBeenCalled()

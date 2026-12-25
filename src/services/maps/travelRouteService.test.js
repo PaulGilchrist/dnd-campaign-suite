@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // travel-route-choices plan §1–§4 — the pure corridor generator's contract:
 // determinism (seed = hash(start, end, board)), the three corridor kinds
 // (Direct fewest-hexes land-only, Wary hazard-averse, Alternative penalised
@@ -104,13 +104,19 @@ describe('overlapRatio', () => {
 });
 
 describe('generateRouteCandidates — corridors (plan §1)', () => {
-    it('offers a candidate on a flat board with a valid start→end corridor', () => {
+    it('offers a candidate on a flat board with a valid start→end corridor carrying the event-bias payload', () => {
         const candidates = generateRouteCandidates(baseArgs(flatBoard()));
         expect(candidates.length).toBeGreaterThanOrEqual(1);
         for (const c of candidates) {
             expect(c.hexes[0]).toEqual(START);
             expect(c.hexes[c.hexes.length - 1]).toEqual(END);
             expect(['direct', 'wary', 'alternative']).toContain(c.id);
+            // The archetype payload the randomEventService lanes read.
+            expect(typeof c.archetype.id).toBe('string');
+            expect(typeof c.archetype.label).toBe('string');
+            expect(typeof c.archetype.description).toBe('string');
+            expect(typeof c.archetype.eventChanceBias).toBe('number');
+            expect(typeof c.archetype.eventWeights).toBe('object');
         }
         // First kept corridor is always Direct (the dedupe anchor).
         expect(candidates[0].id).toBe('direct');
@@ -175,16 +181,18 @@ describe('generateRouteCandidates — corridors (plan §1)', () => {
         expect(generateRouteCandidates(baseArgs(board))).toEqual([]);
     });
 
-    it('the Alternative corridor is a genuinely different land corridor when one survives dedupe', () => {
+    it('every later candidate stays under the >70% dedupe line vs each earlier kept route', () => {
         const board = { ...flatBoard(), terrain: paint({}, [5, 6], [2, 3, 4, 5, 6], 'mountains') };
         const candidates = generateRouteCandidates(baseArgs(board));
-        const direct = candidates.find(c => c.id === 'direct');
-        const alt = candidates.find(c => c.id === 'alternative');
-        if (alt) {
-            const directKeys = new Set(direct.hexes.map(h => `${h.col},${h.row}`));
-            // Surviving candidates never share >70% of their own hexes.
-            const shared = alt.hexes.filter(h => directKeys.has(`${h.col},${h.row}`)).length;
-            expect(shared / alt.hexes.length).toBeLessThanOrEqual(0.7);
+        expect(candidates.length).toBeGreaterThanOrEqual(2);
+        // The dedupe rule is asymmetric: candidate j is rejected when it
+        // shares >70% of ITS OWN hexes with an earlier kept route — this
+        // asserts the rule holds for every surviving pair, whichever kinds
+        // dedupe leaves on this board.
+        for (let j = 1; j < candidates.length; j += 1) {
+            for (let i = 0; i < j; i += 1) {
+                expect(overlapRatio(candidates[j].hexes, candidates[i].hexes)).toBeLessThanOrEqual(0.7);
+            }
         }
     });
 
@@ -257,17 +265,6 @@ describe('generateRouteCandidates — identity + content (plan §2)', () => {
         expect(wary.danger).toBeGreaterThanOrEqual(1);
     });
 
-    it('carries the event-bias payload the randomEventService lanes read', () => {
-        const candidates = generateRouteCandidates(baseArgs(flatBoard()));
-        for (const c of candidates) {
-            expect(typeof c.archetype.id).toBe('string');
-            expect(typeof c.archetype.label).toBe('string');
-            expect(typeof c.archetype.description).toBe('string');
-            expect(typeof c.archetype.eventChanceBias).toBe('number');
-            expect(typeof c.archetype.eventWeights).toBe('object');
-        }
-    });
-
     it('estimates hours at the party\'s pace over the entered hexes (canonical getHexTravelTime math)', () => {
         // 10-hex straight plains corridor = 9 entered hexes × 1.5h (normal
         // pace, plains move cost 0.75) = 13.5h.
@@ -333,15 +330,26 @@ describe('generateRouteCandidates — knowledge hooks (plan §2)', () => {
         expect(direct.knowledge.map(h => h.id)).toEqual(['k-ruins-history']);
     });
 
-    it('carries effectHint only when the pool row authors one', () => {
+    it('carries effectHint/effect only when the pool row authors them (both directions)', () => {
         const board = { ...flatBoard(), terrain: paint({}, [5, 6], [2, 3, 4, 5, 6], 'mountains') };
         const candidates = generateRouteCandidates(baseArgs(board));
         const direct = candidates.find(c => c.id === 'direct');
+        // Fixture rows author neither field — both stay absent (never an
+        // empty string, never undefined-in-JSON).
         for (const hook of direct.knowledge) {
-            // Fixture rows author no effectHint — the field stays absent
-            // (never an empty string, never undefined-in-JSON).
             expect(hook.effectHint).toBeUndefined();
+            expect(hook.effect).toBeUndefined();
         }
+        // A pool row that authors them passes both through untouched.
+        const hinted = [
+            { ...KNOWLEDGE[0], effectHint: 'Roll with advantage.', effect: 'firstChallengeSuccess' },
+        ];
+        const authored = generateRouteCandidates(baseArgs({ ...board, knowledgePool: hinted }));
+        const authoredDirect = authored.find(c => c.id === 'direct');
+        const hook = authoredDirect.knowledge.find(h => h.id === 'k-mtn-history');
+        expect(hook).toBeDefined();
+        expect(hook.effectHint).toBe('Roll with advantage.');
+        expect(hook.effect).toBe('firstChallengeSuccess');
     });
 
     it('offers no hooks when nothing in the pool matches the route (honest emptiness)', () => {

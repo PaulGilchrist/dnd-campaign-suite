@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // Refreshing Step lane: confirmation copy + Cancel round-trip (chooser restored,
 // inert until confirmed) and the accept dispatch with Math.random pinned — exact
 // setTempHp payload (d10 bounds), exact decrement write with freeCastCountKey
@@ -105,7 +105,9 @@ describe('StepsOfTheFeyTauntModal - Refreshing Step', () => {
         clickRefreshingOption();
 
         // Confirm view open (the click above already proved the chooser card).
-        expect(screen.getByText(/gain 1d10 Temporary Hit Points/i)).toBeInTheDocument();
+        // Exact detail copy (the chooser card description pinned in render.test.jsx
+        // is a different string — "Gain ..." vs "You gain ...").
+        expect(screen.getByText('You gain 1d10 Temporary Hit Points.')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // LANE — Dark One's Blessing damage-trigger CONSUMER seam: applyDamage.js reaches
 // checkDarkOnesBlessing (darkOnesBlessingService.js) after HP lands. This lane owns
 // the kill-trigger gating, the THP grant tuples, and the log bytes. The rider NEVER
@@ -15,7 +15,8 @@
 //                                 numerically identical, so the slot was unobservable)
 //   grantDarkOnesBlessing         amount = Math.max(1, CHA mod + warlock level);
 //                                 retain write Math.max(existingTempHp, amount);
-//                                 ability_use log, description pinned byte-exact
+//                                 temp_hp + ability_use log rows (ruling 4.5
+//                                 composite split), description pinned byte-exact
 //   checkDarkOnesBlessing         guard wasAlive && isNowUnconscious && finalDamage > 0
 //                                 + attackerName==null no-killer no-op + KILLER-ONLY
 //                                 gate (attackerName === warlock name) + 2024-ONLY
@@ -43,8 +44,9 @@
 // no observable leg can kill it alone; the immune leg is kept as its zero-damage byte
 // pin, not an operand falsifier (#1188 verdict: KEEP, not delete).
 // Rider-active-vs-inactive legs are byte-distinct (#1022): active legs census exact
-// writes + exact log bytes (campaign argument included); inactive legs census ZERO
-// tempHp writes AND ZERO blessing logs while damage bytes still land on the target.
+// writes + exact log bytes (campaign argument included) for BOTH row classes;
+// inactive legs census ZERO tempHp writes AND ZERO blessing rows of either class
+// (ability_use + temp_hp sibling) while damage bytes still land on the target.
 // Consume-vs-retain (#1183): the feature has no resource per the rules (unlimited
 // kills) — T3 pins KILLER-ONLY repeat grants (each kill credits its OWN killer;
 // the non-killer warlock gets NOTHING); no consumed stamp exists to decoy.
@@ -126,20 +128,22 @@ function makeCreature(name, hp, extra = {}) {
 }
 
 // Fixture shape matches the producer census (automationInfoBuilder/temp.js): the
-// service reads subclass name, specialActions[].automation truthiness, the Charisma
-// bonus, and computed.level — NOT class_levels (#1188 deleted the dead find;
-// omitClassLevels pins the legacy-save shape). bonusActions is the OPTIONAL 5e-shape
-// carrier (fix#221); default stays undefined = legacy shape. Row-level `rules`
-// mirrors the real roster rows (character JSON top-level field, App.jsx:963 spread;
-// '5e' default = rulesFactory.js:27 idiom) — the killer/proximity gate discriminates
+// service reads the patron name from class.subclass (5e shape) OR class.major
+// (2024 shape — 2024 sheets store majors under class.major, AGENTS.md gotcha),
+// specialActions[].automation truthiness, the Charisma bonus, and computed.level —
+// NOT class_levels (#1188 deleted the dead find; the slot-3-vs-level-5 leg pins
+// the value source). bonusActions is the OPTIONAL 5e-shape carrier (fix#221);
+// default stays undefined (absent is tolerated). Row-level `rules` mirrors the
+// real roster rows (character JSON top-level field, App.jsx:963 spread; '5e'
+// default = rulesFactory.js:27 idiom) — the killer/proximity gate discriminates
 // on it per character.
-function makeFiendWarlock(name, chaBonus, level, { patron = 'Fiend Patron', classLevels, specialActions, bonusActions, omitClassLevels = false, rules = '5e' } = {}) {
+function makeFiendWarlock(name, chaBonus, level, { patron = 'Fiend Patron', major = false, classLevels, specialActions, bonusActions, rules = '5e' } = {}) {
   return {
     name,
     rules,
     computedStats: {
       level,
-      class: { name: 'Warlock', subclass: { name: patron }, ...(omitClassLevels ? {} : { class_levels: classLevels ?? [{ level }] }) },
+      class: { name: 'Warlock', ...(major ? { major: { name: patron } } : { subclass: { name: patron } }), class_levels: classLevels ?? [{ level }] },
       abilities: [{ name: 'Charisma', bonus: chaBonus }],
       specialActions: specialActions ?? [{ name: BLESSING, automation: { type: 'dark_ones_blessing' } }],
       ...(bonusActions !== undefined ? { bonusActions } : {}),
@@ -170,6 +174,14 @@ function blessingLogs() {
   return addEntry.mock.calls
     .filter((c) => c[1]?.abilityName === BLESSING)
     .map((c) => [c[0], c[1]]);
+}
+
+// Zero-census check across BOTH blessing row classes (the ability_use row AND the
+// temp_hp sibling row, ruling 4.5 composite split) — an INACTIVE leg must leak
+// neither. blessingLogs() (ability_use-only) stays the exact-bytes pin for the
+// ACTIVE legs, where the temp_hp sibling is pinned positively by shape instead.
+function blessingRows() {
+  return addEntry.mock.calls.filter((c) => c[1]?.abilityName === BLESSING || c[1]?.sourceName === BLESSING);
 }
 
 function logEntry(charName, amount, victimName) {
@@ -219,12 +231,6 @@ describe('Dark One\'s Blessing — rider ACTIVE: KILLER face (grant + log census
       expectedWrite: ['FiendWarlock', 8, CAMPAIGN], logAmount: 8,
     },
     {
-      title: 'legacy save without class_levels -> grants 8 (the pre-#1188 chain THREW mid-kill after HP landed; behavior delta pinned)',
-      warlock: () => makeFiendWarlock('LegacyWarlock', 3, 5, { omitClassLevels: true }),
-      overrides: {}, allyList: [],
-      expectedWrite: ['LegacyWarlock', 8, CAMPAIGN], logAmount: 8,
-    },
-    {
       title: 'unrelated name on ally list -> still grants (ally guard matches the victim only)',
       warlock: () => makeFiendWarlock('FiendWarlock', 3, 5),
       overrides: {}, allyList: ['FriendlyGiant'],
@@ -251,6 +257,12 @@ describe('Dark One\'s Blessing — rider ACTIVE: KILLER face (grant + log census
       }),
       overrides: {}, allyList: [],
       expectedWrite: ['Fi5eWarlock', 8, CAMPAIGN], logAmount: 8,
+    },
+    {
+      title: 'major carrier (2024 shape): patron "Fiend Patron" on class.major with NO subclass -> grants 3+5=8 (the dual-carrier patron read; 2024 sheets store majors under class.major)',
+      warlock: () => makeFiendWarlock('FiendMajorWarlock', 3, 5, { major: true }),
+      overrides: {}, allyList: [],
+      expectedWrite: ['FiendMajorWarlock', 8, CAMPAIGN], logAmount: 8,
     },
   ])('$title', async ({ warlock, overrides, allyList, expectedWrite, logAmount }) => {
     getAllyList.mockReturnValue(allyList);
@@ -294,7 +306,7 @@ describe('Dark One\'s Blessing — guard falsifiers (rider INACTIVE, byte-distin
       raw: 10, types: ['Slashing'], allyList: [], expectedHp: 0,
     },
     {
-      title: 'non-blessing decoy row on specialActions, no bonusActions -> no grant (primary-carrier name-path miss + feature-not-found)',
+      title: 'non-blessing decoy row on specialActions, no bonusActions -> no grant (specialActions name filter actually filters + absent bonusActions tolerated, NOT thrown)',
       target: () => makeCreature('Goblin', 5),
       warlock: () => makeFiendWarlock('NoBlessingWarlock', 3, 5, {
         specialActions: [{ name: "Dark One's Own Luck", automation: { type: 'dark_ones_luck', diceExpression: '1d10' } }],
@@ -352,26 +364,30 @@ describe('Dark One\'s Blessing — guard falsifiers (rider INACTIVE, byte-distin
     const result = await applyTo(victim, raw, types, [warlockChar, { name: victim.name, computedStats: { resistances: [], immunities: [] } }], warlockChar.name);
 
     expect(tempHpWrites()).toEqual([]);
-    expect(blessingLogs()).toEqual([]);
+    expect(blessingRows()).toEqual([]);
     expect(victim.currentHp).toBe(expectedHp); // damage bytes intact, rider absent
     expect(result.newHp).toBe(expectedHp);
   });
 
-  it('#1188 label pin: non-array specialActions rejects with the specialActions-bytes message (the old characterAdvancement lie must never return), write-free', async () => {
+  // Carrier-shape loud gates: the throws live INSIDE grantDarkOnesBlessing, so the
+  // killer gate must admit for the refusal to be reachable. #1188 label pin (the old
+  // characterAdvancement lie must never return) + fix#221 symmetric bonusActions gate.
+  it.each([
+    {
+      title: 'non-array specialActions rejects with the specialActions-bytes message, write-free (#1188 label pin)',
+      warlock: () => makeFiendWarlock('FiendWarlock', 3, 5, { specialActions: 'not-an-array' }),
+      message: 'specialActions must be an array',
+    },
+    {
+      title: 'blessing absent from specialActions and bonusActions non-array rejects with the bonusActions-bytes message, write-free (fix#221 symmetric loud gate)',
+      warlock: () => makeFiendWarlock('Fi5eWarlock', 3, 5, { patron: 'Fiend', specialActions: [], bonusActions: 'not-an-array' }),
+      message: 'bonusActions must be an array',
+    },
+  ])('$title', async ({ warlock, message }) => {
     getAllyList.mockReturnValue([]);
     stubStore();
-    const warlock = makeFiendWarlock('FiendWarlock', 3, 5, { specialActions: 'not-an-array' });
-    // Killer face: the throw lives INSIDE grantDarkOnesBlessing — the killer gate
-    // must admit for the loud refusal to be reachable.
-    await expect(applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock], 'FiendWarlock')).rejects.toThrow('specialActions must be an array');
-    expect(tempHpWrites()).toEqual([]); // refusal is loud AND write-free
-  });
-
-  it('fix#221 carrier-shape pin: blessing absent from specialActions and bonusActions non-array rejects with the bonusActions-bytes message (symmetric loud gate), write-free', async () => {
-    getAllyList.mockReturnValue([]);
-    stubStore();
-    const warlock = makeFiendWarlock('Fi5eWarlock', 3, 5, { patron: 'Fiend', specialActions: [], bonusActions: 'not-an-array' });
-    await expect(applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock], 'Fi5eWarlock')).rejects.toThrow('bonusActions must be an array');
+    const warlockChar = warlock();
+    await expect(applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlockChar], warlockChar.name)).rejects.toThrow(message);
     expect(tempHpWrites()).toEqual([]); // refusal is loud AND write-free
   });
 });
@@ -437,7 +453,7 @@ describe('Dark One\'s Blessing — killer-only gate + 2024 proximity clause (per
     await applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock, victimDummy], 'FighterAlly');
 
     expect(tempHpWrites()).toEqual([]); // the non-killer warlock gets NOTHING
-    expect(blessingLogs()).toEqual([]);
+    expect(blessingRows()).toEqual([]);
     expect(isWithinRange).not.toHaveBeenCalled(); // the killer-only face never measures distance
   });
 
@@ -475,7 +491,7 @@ describe('Dark One\'s Blessing — killer-only gate + 2024 proximity clause (per
 
     expect(isWithinRange).toHaveBeenCalledWith('FiendWarlock', 'Goblin', 10);
     expect(tempHpWrites()).toEqual([]);
-    expect(blessingLogs()).toEqual([]);
+    expect(blessingRows()).toEqual([]);
   });
 
   it('2024 proximity face respects the ally guard: victim on the warlock\'s ally list -> no grant even in proximity (2024 disk: "an enemy")', async () => {
@@ -487,7 +503,7 @@ describe('Dark One\'s Blessing — killer-only gate + 2024 proximity clause (per
 
     expect(isWithinRange).toHaveBeenCalledWith('FiendWarlock', 'Goblin', 10); // distance gate ran...
     expect(tempHpWrites()).toEqual([]); // ...but the ally guard (hostility) still blocks the grant
-    expect(blessingLogs()).toEqual([]);
+    expect(blessingRows()).toEqual([]);
   });
 
   it('mixed ruleset party: someone else kills in proximity -> ONLY the 2024 warlock grants (per-row rules discrimination; the 5e row never reaches the distance seam)', async () => {
@@ -513,6 +529,6 @@ describe('Dark One\'s Blessing — killer-only gate + 2024 proximity clause (per
 
     expect(isWithinRange).not.toHaveBeenCalled();
     expect(tempHpWrites()).toEqual([]);
-    expect(blessingLogs()).toEqual([]);
+    expect(blessingRows()).toEqual([]);
   });
 });

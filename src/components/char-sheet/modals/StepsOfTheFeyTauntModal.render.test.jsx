@@ -1,38 +1,29 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // Base-render lane for StepsOfTheFeyTauntModal: chooser header title/featureName
-// fallback, prompt copy, four step-card labels/descriptions, and mode-driven skip
-// button labels — all rendered with uses available. Zero-uses gating is owned by
-// noUses.test.jsx; skip/confirm seams by integration.test.jsx and the per-step
-// lane files; the bewitchingMagic mode by bewitching.test.jsx.
+// fallback, prompt copy, four step-card labels/descriptions, the chooser exit
+// button label, and the clickable/disabled + zero-inline-style recipe — rendered
+// with the production payload shape (mode 'stepsOfTheFey' per
+// stepsOfTheFeyHandler.js:90-104). Zero-uses GATING (inert clicks, refusal copy)
+// is owned by noUses.test.jsx — this file pins only the styling swap; skip/confirm
+// seams by integration.test.jsx and the per-step lane files; the bewitchingMagic
+// mode by bewitching.test.jsx. The S273 ruleset split (2014 book-true face vs
+// 2024 four-step chooser) is pinned below. Note: the chooser exit-label ternary's
+// `title === 'Bewitching Magic'` disjunct (source :721) is UNREACHABLE — the only
+// producer of that title (bewitchingMagicHandler.js:78-89) sets mode
+// 'bewitchingMagic', which renders the bewitching face and never the chooser;
+// reported 2026-12-24, deliberately not pinned here.
 import { render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import StepsOfTheFeyTauntModal from './StepsOfTheFeyTauntModal.jsx';
 
-const promptState = vi.hoisted(() => ({ n: 0 }));
-
-// Honest savePrompt mock matching the REAL contract (savePrompt.js:105-145):
-// createSaveListener(campaignName, config) => { promptId, promise } — the old
-// stub flattened `...opts` into the return (fields the real service never
-// returns) under a shared prompt-<targetName> id that latent-collides across
-// listeners (fix#1426/#1431 family). Ids here are name-agnostic and unique
-// per mint (mirrors utils.guid()); the promise routes event.detail BY its own
-// promptId on a one-shot 'save-result' listener (savePrompt.js:121-131).
-// This base-render lane never dispatches saves; the stub only isolates import.
+// This lane never dispatches saves or writes; the stub only isolates the module
+// import. The honest createSaveListener contract (createSaveListener(campaignName,
+// config) => { promptId, promise }, savePrompt.js:105-145) is pinned in the
+// per-step lane files (e.g. integration.test.jsx).
 vi.mock('../../../services/automation/common/savePrompt.js', () => ({
-  // save-dismissed sweep (2026-11-05): components under test may now import the shared dismissal log helper.
-  logSaveDismissed: vi.fn(() => Promise.resolve()),
-  createSaveListener: vi.fn((_campaignName, _config) => {
-    const promptId = `save-guid-${++promptState.n}`;
-    const promise = new Promise((resolve) => {
-      const handleSaveResult = (event) => {
-        if (event.detail.promptId !== promptId) return;
-        window.removeEventListener('save-result', handleSaveResult);
-        resolve(event.detail);
-      };
-      window.addEventListener('save-result', handleSaveResult);
-    });
-    return { promptId, promise };
-  }),
+    // save-dismissed sweep (2026-11-05): components under test may import the shared dismissal log helper.
+    logSaveDismissed: vi.fn(() => Promise.resolve()),
+    createSaveListener: vi.fn(() => ({ promptId: 'spurious', promise: Promise.resolve({}) })),
 }));
 
 vi.mock('../../../services/ui/logService.js', () => ({
@@ -57,9 +48,12 @@ vi.mock('../../../services/rules/combat/damageUtils.js', () => ({
     getTargetFromAttacker: vi.fn(() => null),
 }));
 
+// Production payload shape per stepsOfTheFeyHandler.js:90-104 (mode
+// 'stepsOfTheFey'). The title is intentionally synthetic here — the real
+// producer sends none — so the header/prompt title-vs-featureName fallback
+// branches stay distinguishable (first test below pins both).
 const baseProps = {
-    mode: 'normal',
-    // Title differs from featureName so the fallback branch is distinguishable.
+    mode: 'stepsOfTheFey',
     title: 'Fey Shenanigans',
     targets: [
         { name: 'Goblin1', currentHp: 5, maxHp: 7 },
@@ -115,18 +109,10 @@ describe('StepsOfTheFeyTauntModal - base chooser render', () => {
         }
     });
 
-    it.each([
-        { mode: 'normal', title: 'Fey Shenanigans', expected: 'Skip', other: 'Misty Step only (free cast)', playerStats: { name: 'FeyTrickster' } },
-        // S273: the step-chooser + free-cast exit are the 2024 Steps-of-the-Fey
-        // economy — this label case pins the 2024 mistyEscape leg (rules '2024');
-        // the 2014 mistyEscape leg renders the book-true invisibility+teleport
-        // face instead (pinned in the S273 group below).
-        { mode: 'mistyEscape', title: 'Fey Shenanigans', expected: 'Misty Step only (free cast)', other: 'Skip', playerStats: { name: 'FeyTrickster', rules: '2024' } },
-        { mode: 'normal', title: 'Bewitching Magic', expected: 'Misty Step only (free cast)', other: 'Skip', playerStats: { name: 'FeyTrickster' } },
-    ])('labels the exit button "$expected" for mode $mode with title "$title"', ({ mode, title, expected, other, playerStats }) => {
-        render(<StepsOfTheFeyTauntModal {...makeProps({ mode, title, playerStats })} />);
-        expect(screen.getByRole('button', { name: expected })).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: other })).toBeNull();
+    it('labels the chooser exit button "Skip" — the free-cast label never leaks into the Steps-of-the-Fey chooser', () => {
+        render(<StepsOfTheFeyTauntModal {...makeProps()} />);
+        expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Misty Step only (free cast)' })).toBeNull();
     });
 
     it('marks cards clickable with uses available and disabled at zero uses, with zero inline styles in the chooser', () => {
@@ -134,8 +120,9 @@ describe('StepsOfTheFeyTauntModal - base chooser render', () => {
         // (the old inline styles migrated to StepsOfTheFeyTauntModal.css); the
         // hasUses dimming state rides the .disabled modifier class, never a
         // style attribute. Scoped to the chooser body on purpose — the
-        // disappearing/refreshing confirm views (:538/:558) still carry inline
-        // styles and belong to their own step lanes.
+        // disappearing/refreshing confirm views still carry inline styles and
+        // belong to their own step lanes. The zero-uses NOTE copy is owned by
+        // noUses.test.jsx (exact-text pin); this test pins the styling swap only.
         const { rerender } = render(<StepsOfTheFeyTauntModal {...makeProps()} />);
 
         let cards = screen.getAllByTestId(/step-option-/);
@@ -148,15 +135,14 @@ describe('StepsOfTheFeyTauntModal - base chooser render', () => {
         expect(document.querySelector('.fey-taunt-no-uses')).toBeNull();
         expect(document.querySelectorAll('.sp-body [style]')).toHaveLength(0);
 
-        // Zero-uses state: cards gain .disabled, lose .clickable, note appears
-        // — still zero inline styles.
+        // Zero-uses state: cards gain .disabled, lose .clickable — still zero
+        // inline styles.
         rerender(<StepsOfTheFeyTauntModal {...makeProps({ newCount: 0 })} />);
         cards = screen.getAllByTestId(/step-option-/);
         for (const card of cards) {
             expect(card).toHaveClass('disabled');
             expect(card).not.toHaveClass('clickable');
         }
-        expect(document.querySelector('.fey-taunt-no-uses')).toBeTruthy();
         expect(document.querySelectorAll('.sp-body [style]')).toHaveLength(0);
     });
 });
@@ -205,10 +191,15 @@ describe('StepsOfTheFeyTauntModal - 2014 Misty Escape book-true face (S273)', ()
     });
 
     it('keeps the four-step chooser for the 2024 leg (rules "2024") — no book-true face', () => {
+        // S273: the step-chooser + free-cast exit are the 2024 Steps-of-the-Fey
+        // economy — this is the exit-label case for the 2024 mistyEscape leg
+        // (rules '2024'); the 2014 mistyEscape leg renders the book-true
+        // invisibility+teleport face instead (the test above).
         render(<StepsOfTheFeyTauntModal {...makeProps({ ...mistyEscapeProps, playerStats: { name: 'FeyTrickster', rules: '2024' } })} />);
 
         expect(screen.getAllByTestId(/step-option-/)).toHaveLength(4);
         expect(screen.getByRole('button', { name: 'Misty Step only (free cast)' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull();
         expect(screen.queryByTestId('misty-escape-5e-btn')).toBeNull();
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Crown of Madness cast lane — canonical home for crownOfMadnessHandler.handle.
 // Live path (grep-verified 2026-10-16): spellCastService triggerSpells.js:255 'crown of madness'
 // → crownOfMadnessService.triggerCrownOfMadness → executeHandler → automation/index.js:549
@@ -176,6 +176,10 @@ describe('crownOfMadnessHandler.handle', () => {
         saveDc: DC,
         attackScope: 'single',
       });
+      // The rollback ledger fires BEFORE resolveTarget (pinned): a resolveTarget
+      // failure must not lose the last-attack record.
+      expect(storeSpellLastAttack.mock.invocationCallOrder[0])
+        .toBeLessThan(resolveTarget.mock.invocationCallOrder[0]);
       expect(result).toEqual({
         type: 'popup',
         payload: {
@@ -265,25 +269,17 @@ describe('crownOfMadnessHandler.handle', () => {
       expect(windowEvents.filter(e => e.type === 'save-result').map(e => e.detail)).toEqual([]);
     });
 
-    it('advantage is forwarded; missing creature forwards undefined; player targets never delegate', async () => {
-      const goblin = setupNpcMocks();
-
-      await handle(makeAction({ advantage: true }), makePlayerStats(), campaignName, null);
-
-      expect(rollNpcSave).toHaveBeenCalledWith(goblin, DC, true, false);
-
+    // NPC advantage forwarding is pinned in crownOfMadnessHandler.restore-balance.test.js
+    // (consume-miss case), and player-targets-never-delegate is pinned THERE too —
+    // only the absent-creature edge is owned here.
+    it('forwards undefined creature when the target is absent from the combat summary creature list', async () => {
+      setupNpcMocks();
       resolveTarget.mockResolvedValue({ target: { name: 'Goblin', type: 'npc' }, cs: { creatures: [] } });
       rollNpcSave.mockReturnValue({ roll: 10, total: 10, bonus: 0, success: false, rawRolls: [10, 10] });
 
-      await handle(makeAction({ advantage: true }), makePlayerStats(), campaignName, null);
-
-      expect(rollNpcSave).toHaveBeenLastCalledWith(undefined, DC, true, false);
-
-      setupBaseMocks();
-
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(rollNpcSave).toHaveBeenCalledTimes(2);
+      expect(rollNpcSave).toHaveBeenCalledWith(undefined, DC, false, false);
     });
   });
 
@@ -379,22 +375,25 @@ describe('crownOfMadnessHandler.handle', () => {
 
     it('charmed dedups case-insensitively preserving other conditions; null/non-array storage replaced by a lone charmed', async () => {
       setupBaseMocks({ success: false });
+      // Key-aware filter: applyCrownCharm interleaves an activeConditionMeta write
+      // after each activeConditions write (the crownRepeatSave marker stamp), so
+      // call-INDEX assertions would be brittle — filter by key instead.
+      const conditionWrites = () => setRuntimeValue.mock.calls
+        .filter(c => c[1] === 'activeConditions')
+        .map(c => c[2]);
 
       getRuntimeValue.mockReturnValue(['frightened', 'Charmed']);
       await handle(makeAction(), makePlayerStats(), campaignName, null);
       expect(getRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', campaignName);
-      expect(setRuntimeValue).toHaveBeenNthCalledWith(1, 'Goblin', 'activeConditions', ['frightened', 'charmed'], campaignName);
+      expect(conditionWrites()).toEqual([['frightened', 'charmed']]);
 
       getRuntimeValue.mockReturnValue(null);
       await handle(makeAction(), makePlayerStats(), campaignName, null);
-      // S247 FACE 3: applyCrownCharm now interleaves an activeConditionMeta write
-      // after each activeConditions write (the crownRepeatSave marker stamp), so
-      // the activeConditions writes land on odd call indices (1, 3, 5).
-      expect(setRuntimeValue).toHaveBeenNthCalledWith(3, 'Goblin', 'activeConditions', ['charmed'], campaignName);
+      expect(conditionWrites()).toEqual([['frightened', 'charmed'], ['charmed']]);
 
       getRuntimeValue.mockReturnValue('not-an-array');
       await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(setRuntimeValue).toHaveBeenNthCalledWith(5, 'Goblin', 'activeConditions', ['charmed'], campaignName);
+      expect(conditionWrites()).toEqual([['frightened', 'charmed'], ['charmed'], ['charmed']]);
     });
 
     it('S247 FACE 3: stamps the SELF-CONTAINED crownRepeatSave marker on the charmed meta when the charm lands — dc/ability/source/featureName ride ON the marker, a foreign condition meta survives the spread', async () => {
@@ -420,13 +419,8 @@ describe('crownOfMadnessHandler.handle', () => {
       }, campaignName);
     });
 
-    it('S247 FACE 3: a save SUCCESS never stamps the marker (recordCrownSaveSuccess writes no condition/meta — the charm never landed)', async () => {
-      setupBaseMocks({ success: true });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
+    // (A save SUCCESS never stamps the marker — already pinned by the
+    // 'successful save' test's `expect(setRuntimeValue).not.toHaveBeenCalled()`.)
 
     it('persists expiration latch + concentration + combatSummary write-back and event', async () => {
       setupBaseMocks({ success: false });

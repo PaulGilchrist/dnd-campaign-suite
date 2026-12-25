@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import StealthAttackModal from './StealthAttackModal.jsx';
@@ -50,21 +50,18 @@ describe('StealthAttackModal', () => {
         );
     });
 
-    it('renders confirmation prompt with action name, cost, available dice, and Activate/Cancel actions', () => {
-        render(<StealthAttackModal {...makeProps()} />);
-
-        expect(screen.getByText('Stealth Attack')).toBeInTheDocument();
-        expect(screen.getByText(/Activate Stealth Attack\?/)).toBeInTheDocument();
-        expect(screen.getByText('1d6')).toBeInTheDocument();
-        expect(screen.getByText(/5d6 available/)).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /Activate Stealth Attack/ })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    });
-
-    it('Activate forwards action, stats, campaign and costD6 to the handler, then replaces the confirmation with the returned description and Done', async () => {
+    it('renders the confirmation with cost, available dice and both actions, and Activate forwards action/stats/campaign/costD6 then swaps to the result view', async () => {
         const props = makeProps({ costD6: 2, availableDice: 4 });
 
         render(<StealthAttackModal {...props} />);
+
+        expect(screen.getByText('Stealth Attack')).toBeInTheDocument();
+        expect(screen.getByText(/Activate Stealth Attack\?/)).toBeInTheDocument();
+        expect(screen.getByText('2d6')).toBeInTheDocument();
+        expect(screen.getByText(/4d6 available/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Activate Stealth Attack/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
         fireEvent.click(screen.getByRole('button', { name: /Activate Stealth Attack/ }));
 
         expect(applyStealthAttack).toHaveBeenCalledWith(props.action, props.playerStats, mockCampaignName, 2);
@@ -77,17 +74,12 @@ describe('StealthAttackModal', () => {
         expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     });
 
-    // ── Latch / committed-face legs (fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY
-    // FLEET — ShieldBash #481 / #510 / #511 / #519 / #521 / #524 / #528 / #551
-    // idiom) ──
-    // Raw-dispatchEvent same-tick shape (#511/#521 mutant-discriminating): jsdom
-    // fires onClick on programmatically disabled buttons, so the ref latch is
-    // the only guard in the window; WITHOUT it the second dispatch re-fires
-    // applyStealthAttack (times(2): double stealthAttackCost write + double
-    // ability_use row). The latch HOLDS (#519 release assessment): the chain
-    // cannot reject and both arms (success / not-enough-dice) are terminal
-    // result faces — no retry face exists.
     it('same-tick double-press on Activate applies once, commits both footer faces inert, and swaps to the result view', async () => {
+        // Latch idiom (ShieldBash fixpass#SUB-BATCH-C B4-FAMILY fleet): jsdom
+        // fires onClick on programmatically disabled buttons, so the ref latch
+        // is the only guard in the same-tick window; without it the second
+        // dispatch re-fires applyStealthAttack (double cost write + double
+        // ability_use row).
         let resolveApply;
         applyStealthAttack.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));
         render(<StealthAttackModal {...makeProps()} />);
@@ -99,8 +91,7 @@ describe('StealthAttackModal', () => {
         });
         expect(applyStealthAttack).toHaveBeenCalledTimes(1);
 
-        // Committed face: both footer faces inert for the whole pending window
-        // plus the family committed-note.
+        // Committed face: both footer faces inert for the whole pending window.
         expect(screen.getByRole('button', { name: /Activate Stealth Attack/ })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
         expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
@@ -110,7 +101,7 @@ describe('StealthAttackModal', () => {
         expect(applyStealthAttack).toHaveBeenCalledTimes(1);
 
         // The wait ends on the apply result: the result view replaces the
-        // confirmation — one dispatch for the whole cycle, latch still held.
+        // confirmation — one dispatch for the whole cycle.
         await act(async () => {
             resolveApply({
                 type: 'popup',
@@ -126,7 +117,7 @@ describe('StealthAttackModal', () => {
         expect(applyStealthAttack).toHaveBeenCalledTimes(1);
     });
 
-    it('ignores backdrop clicks in both states and closes exactly once via Cancel (pre-apply) and Done (applied)', async () => {
+    it('ignores backdrop clicks in both states, and Done closes exactly once after apply', async () => {
         const onClose = vi.fn();
         const { container } = render(<StealthAttackModal {...makeProps({ onClose })} />);
 
@@ -148,9 +139,10 @@ describe('StealthAttackModal', () => {
     });
 
     it('keeps the available-dice label on d6 faces even when fake sneak_attack_dice_value keys are present', () => {
-        // Regression pin (census 2026-10-23): sneak dice faces are RAW-d6 in both
-        // rulesets and no disk source authors a dice-value key; the component must
-        // never re-introduce a fantasy-key read to change the label.
+        // Regression pin (census 2026-10-23): sneak dice faces are RAW-d6 in
+        // both rulesets and no disk source authors a dice-value key; the
+        // component must never re-introduce a fantasy-key read to change the
+        // label (the dice count comes only from the availableDice prop).
         render(<StealthAttackModal {...makeProps({
             playerStats: {
                 name: 'TestRogue',
@@ -166,16 +158,11 @@ describe('StealthAttackModal', () => {
         expect(screen.queryByText(/3d8 available/)).not.toBeInTheDocument();
     });
 
-    // ── Escaped-render regression (Wave D2 #40, injection-audit PLAIN-ESCAPE):
-    // the result face renders result.payload.description as JSX text — a
-    // markup-laden description (action name + numeric dice cost, rules-data
-    // face via stealthAttackHandler.js:69) must render LITERALLY, never as
-    // injected elements. The old dangerouslySetInnerHTML sink parsed
-    // description markup as raw HTML. Both legs are mutant-discriminating
-    // against a sink regression: under the old sink getByText(full literal
-    // copy) fails (text split across injected elements) AND the element
-    // census bites independently.
     it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
+        // Regression pin (Wave D2 #40 PLAIN-ESCAPE): the result face renders
+        // result.payload.description as JSX text; a markup-laden description
+        // must render LITERALLY, never as injected elements (the old
+        // dangerouslySetInnerHTML sink parsed it as raw HTML).
         const hostile = 'Stealth Attack active. Next attack will cost <strong>1d6</strong> Sneak Attack dice <em>and preserve Invisible</em> <img src=x>.';
         applyStealthAttack.mockResolvedValueOnce({
             type: 'popup',
@@ -192,11 +179,10 @@ describe('StealthAttackModal', () => {
         await waitFor(() => {
             expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
         });
-        // Literal render: the RAW markup string is one text node's content.
+        // Literal render: the RAW markup string is one text node's content
+        // (fails under an HTML sink — text would split across injected elements).
         expect(screen.getByText(hostile)).toBeInTheDocument();
-        // Escaped bytes present, and NO element was injected into the body.
-        const body = container.querySelector('.sp-body');
-        expect(body.innerHTML).toContain('&lt;');
-        expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
+        // And no element was injected into the body.
+        expect(container.querySelector('.sp-body b, .sp-body i, .sp-body em, .sp-body strong, .sp-body img, .sp-body script')).toBeNull();
     });
 });

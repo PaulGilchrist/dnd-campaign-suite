@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Canonical home for the useSyncedState HOOK contract — the preferred read/write
 // hook of the server-first architecture (AGENTS.md). Covers the hook's own
 // behaviour: defaultValue resolution vs store.has() (incl. stored undefined),
@@ -159,7 +159,8 @@ describe('useSyncedState', () => {
       // Contract (improve 2026-11-20, MusicPlayer evict order): campaign-key
       // writes hand back setRuntimeValue's POST promise so a second write to
       // the same key can await the first. Character-bucket lanes return
-      // undefined (documented in useSyncedState.js).
+      // undefined (documented in useSyncedState.js; the undefined half is
+      // pinned in the server-persistence test below).
       seedTrackedResources('campaign', { music: { mood: 'calm' } });
       const { result } = renderHook(() =>
         useSyncedState('campaign', 'music', null, 'test-campaign'),
@@ -195,27 +196,17 @@ describe('useSyncedState', () => {
   });
 
   describe('external updates', () => {
-    it('updates when the value changes via setRuntimeValue from another source', async () => {
-      seedTrackedResources('test-char', { hp: 15 });
-      const { result } = renderHook(() =>
-        useSyncedState('test-char', 'hp', 20, 'test-campaign'),
-      );
-      expect(result.current[0]).toBe(15);
-
-      await act(async () => {
-        setRuntimeValue('test-char', 'hp', 30, 'test-campaign');
-      });
-
-      expect(result.current[0]).toBe(30);
-    });
-
+    // The store listener is the hook's external-update lane: any write from
+    // another source (SSE echo, another hook, an eviction) notifies and the
+    // hook re-renders with the new store value.
+    //
     // B7-B #44: a FUNCTION defaultValue is a lazy initializer (the useState
     // contract). The listener path's miss-leg must hand back the RESOLVED
     // value too — the admin-clear edge (deleteRuntimeKey → store.delete +
     // notify) used to leak the raw factory into state, flipping the hook's
     // value shape from T to function. Pre-fix discriminator: the delete leg
     // asserted the factory reference itself.
-    it('resolves a function defaultValue through the listener miss leg — admin-clear hands back the resolved value, never the factory', async () => {
+    it('external store writes re-render through the listener; an admin-clear miss leg resolves the function defaultValue, never the factory', async () => {
       const factory = vi.fn(() => 99);
       seedTrackedResources('test-char', { hp: 15 });
       const { result } = renderHook(() =>
@@ -226,17 +217,23 @@ describe('useSyncedState', () => {
       expect(result.current[0]).toBe(15);
       expect(factory).not.toHaveBeenCalled();
 
-      // The admin-clear lane: delete + notify, exactly as the eviction lanes
-      // drive it. The fetch DELETE is silenced with an honest OK response.
+      // Hit leg: a changed write from another source lands in the hook.
+      await act(async () => {
+        setRuntimeValue('test-char', 'hp', 30, 'test-campaign');
+      });
+      expect(result.current[0]).toBe(30);
+
+      // Miss leg: the admin-clear lane — delete + notify, exactly as the
+      // eviction lanes drive it. The fetch DELETE is silenced with an honest
+      // OK response.
       vi.mocked(global.fetch).mockResolvedValue({ ok: true, status: 200 });
       await act(async () => {
         deleteRuntimeKey('test-char', 'hp', 'test-campaign');
       });
 
-      // The RESOLVED default — not the raw function.
+      // The RESOLVED default — not the raw function — resolved at most once
+      // across the whole mount (memo, not per-tick).
       expect(result.current[0]).toBe(99);
-      expect(typeof result.current[0]).not.toBe('function');
-      // Resolved at most once across the whole mount (memo, not per-tick).
       expect(factory).toHaveBeenCalledTimes(1);
     });
 
@@ -299,8 +296,9 @@ describe('useSyncedState', () => {
         useSyncedState('test-char', 'hp', 20, 'test-campaign'),
       );
 
+      let posted;
       act(() => {
-        result.current[1](25);
+        posted = result.current[1](25);
       });
 
       // Two-tab field-merge lane (bug-two-tab-char-bucket-post-reverts-acked-field-edit):
@@ -316,6 +314,11 @@ describe('useSyncedState', () => {
       );
       const body = JSON.parse(global.fetch.mock.calls.at(-1)[1].body);
       expect(body).toEqual({ value: { hp: 25 } });
+
+      // Return-contract other half: a character-bucket write hands back
+      // undefined (only campaign-key writes return the server promise —
+      // pinned above in 'returns the server write promise…').
+      expect(posted).toBeUndefined();
     });
   });
 });

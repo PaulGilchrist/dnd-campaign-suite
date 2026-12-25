@@ -1,16 +1,20 @@
-// @maintained-by-ai 2026-11-28
-// Dreadful Step lane only: subview copy + confirm gating, exact save-dispatch
-// payloads (incl. saveDc/featureName pass-through), the skip resolution (exact
-// result bytes + the exact CLA-037 log row), and the save-resolution damage seam
-// — owned solely here (no sibling dispatches
-// save-result or touches applyDamageToTarget). Choice-step copy lives in
-// render.test.jsx, overlay/close seams and the free-cast skip in
+// @maintained-by-ai 2026-12-24
+// Dreadful Step lane only: confirm-view copy + confirm gating wiring (nothing
+// dispatches before Confirm), and the save-resolution damage seam — exact
+// save-dispatch payloads (incl. saveDc/featureName pass-through), damage on
+// failures only, summary copy backed by the real counter write — owned solely
+// here (no sibling positively asserts applyDamageToTarget).
+// Trim (2026-12-24): the dreadful chooser-skip test was REMOVED as redundant —
+// handleSkip is already pinned stronger elsewhere: integration.test.jsx owns
+// the skip resolution (exact result bytes + exact CLA-037 log row, null-key
+// no-write face and the keyed 3→2/5→4 decrement faces, via the taunting
+// branch) and dispatchLatch.test.jsx pins the modeLabel true branch
+// ('Dreadful Step: No targets selected.' from the dreadful picker — the
+// choice-derived-label fix). The dread skip added no unique behavior here.
+// Choice-step copy lives in render.test.jsx, overlay/close seams in
 // integration.test.jsx, no-uses blocking in noUses.test.jsx, unmount drain in
 // saveListenerCleanup.test.jsx, dismiss routing in save-dismissed.test.jsx,
 // moved-clause prose in tokenMove.test.jsx.
-// handleSkip derives its modeLabel from the user's choice (fix: was derived
-// from the modal's mode, mislabeling this lane "Taunting Step" in normal
-// mode); the skip resolution is pinned here to exact bytes + exact log row.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import StepsOfTheFeyTauntModal from './StepsOfTheFeyTauntModal.jsx';
@@ -125,51 +129,6 @@ describe('StepsOfTheFeyTauntModal - Dreadful Step', () => {
         checkTarget('Goblin1');
         expect(screen.getByRole('button', { name: 'Dreadful (1)' })).toBeEnabled();
         expect(createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('skip resolves the free cast — exact CLA-037 log row — to the no-targets result, no saves, no counter write (null key — the handler owns that spend)', async () => {
-        render(<StepsOfTheFeyTauntModal {...makeProps({ newCount: 3 })} />);
-        openDreadfulSelection();
-        fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-        });
-        const body = screen.getByText('Done').closest('.sp-modal').querySelector('.sp-body');
-        // Fix pin: modeLabel derives from the skipped CHOICE ('dreadful'),
-        // not the modal's mode — exact bytes of the full result description.
-        // S274 + #258 honesty: baseProps carries NO freeCastCountKey (the
-        // 2014 mistyEscape-leg shape — the handler owns that spend, #1308),
-        // so decrementCount lands no write and the result renders NO count
-        // text (pre-S274 this lane hardcoded the pre-spend "(3 remaining)"
-        // claim over a zero write).
-        // Wave B (#11, injection-wave-triage §3): the sp-body sink is now
-        // sanitizeHtml-wrapped; <br>/<b> are allowlisted (sanitize.js:19), so
-        // this innerHTML toBe pin SURVIVES byte-identically (comment-only
-        // migration — the assertion shape is unchanged).
-        expect(body.textContent).toBe(
-            'Steps of the Fey: Cast Misty Step without expending a spell slot.Dreadful Step: No targets selected.'
-        );
-        expect(body.innerHTML).toBe(
-            'Steps of the Fey: Cast Misty Step without expending a spell slot.<br><br><b>Dreadful Step:</b> No targets selected.'
-        );
-        // CLA-037 (every resolution logs — the chooser-skip resolution IS a
-        // resolution): handleSkip emits the handleFreeCastSkip idiom row.
-        // This lane's seam degrades (no armed target ⇒ "(GM-positioned)"
-        // prose), so the free-cast log is the only row.
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            type: 'ability_use',
-            characterName: 'FeyTrickster',
-            abilityName: 'Steps of the Fey',
-            description: 'FeyTrickster cast Misty Step for free via Steps of the Fey — no spell slot consumed — teleporting up to 30 feet to an unoccupied space they can see (GM-positioned).',
-        }));
-        // Null-key canon: no save dispatched and no counter write — the modal
-        // never fabricates a pool write for the keyless (2014) leg; the
-        // KEYED decrement face of this lane is pinned in integration.test.jsx
-        // (S274) and the confirm lane's write in the pin below.
-        expect(createSaveListener).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
     it('confirming dispatches exact WIS save prompts per target, waits indefinitely, then damages only failures and summarizes with a decremented count', async () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 /**
  * Lane: map loader — owns (campaign, map) exact-once mount load + loadInProgressRef
  * gating, loaded-document adoption/defaults, the dirty-gate write census (zero-delta
@@ -14,10 +14,12 @@
  *   useMapLoader.token-eviction.test.js — players-reconcile eviction, toast,
  *     reconciled-array autosave, empty-characters skip;
  *   useMapLoader.read-only.test.js      — isLocalhost write gate;
+ *   useMapLoader.save-failure-retry.test.js — rejected-save retry ladder, 4xx
+ *     fail-fast, baseline-moves-only-on-success;
  *   useMapLoader.pagehide-flush.test.js — pagehide keepalive lane.
  *
  * Open source-bug pin (reported only, never fixed here):
- *   useMapLoader.js:124 loadedMapNameRef guard keyed on mapName only —
+ *   useMapLoader.js:293 loadedMapNameRef guard keyed on mapName only —
  *   campaignName/characters changes never reload → stale map (#799) ... pinned below.
  *
  * FIXED here (backlog 2026-10-26): the #800 mount re-save — a zero-edit open
@@ -32,6 +34,14 @@
  * cross-file duplicates: reconcile-survivors(9)→token-eviction test 1;
  * rejected-load(11)→rejected-load test 1; no-reconcile empty/absent
  * characters(10)part1→token-eviction test 5.
+ *
+ * 2026-12-25 trim (10→10, one cross-file duplicate assertion dropped): test 1's
+ * create-save payload census removed — the falsy-resolve create lane's exact
+ * empty payload + exactly-once save is pinned more strongly by
+ * useMapLoader.rejected-load.test.js test 3, so re-asserting it here was a
+ * cross-file duplicate. Test 1 keeps its unique loadInProgressRef lifecycle +
+ * exact-once mount-load coverage. No other test removed: each of the remaining
+ * nine pins a distinct behavioral seam not covered by any sibling.
  */
 import { useState } from 'react';
 import { renderHook, act } from '@testing-library/react';
@@ -96,7 +106,7 @@ describe('useMapLoader', () => {
       return { ...prev, walls };
     }));
 
-  it('loads (campaign, map) exactly once on mount, gating loadInProgressRef, and direct-creates the empty document when none exists', async () => {
+  it('loads (campaign, map) exactly once on mount with loadInProgressRef gating, seeding an empty document when none exists', async () => {
     let resolveLoad;
     loadMapDataSpy.mockImplementation(() => new Promise((r) => { resolveLoad = r; }));
 
@@ -111,14 +121,6 @@ describe('useMapLoader', () => {
     expect(loadMapDataSpy).toHaveBeenCalledTimes(1);
     expect(result.current.loadInProgressRef.current).toBe(false);
     expect(result.current.mapData).toEqual({ players: [], walls: new Set() });
-    // Create-target census only — the exact empty payload is pinned by
-    // useMapLoader.rejected-load.test.js (falsy-resolve create lane).
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-    expect(saveMapDataSpy).toHaveBeenCalledWith(
-      CAMPAIGN,
-      MAP,
-      expect.objectContaining({ players: [], walls: [] }),
-    );
   });
 
   it('adopts an existing map exactly (walls→Set, placedItems, gridSize, revealed) and defaults a sparse document — writing NOTHING on a zero-edit open', async () => {
@@ -269,7 +271,7 @@ describe('useMapLoader', () => {
     expect(saveMapDataSpy.mock.calls[1][2].walls).toEqual(['1,1']);
   });
 
-  it('ignores campaignName and characters changes while mapName is unchanged — FIXME(#799, useMapLoader.js:124): guard never resets, map stays stale', async () => {
+  it('ignores campaignName and characters changes while mapName is unchanged — FIXME(#799, useMapLoader.js:293): guard never resets, map stays stale', async () => {
     loadMapDataSpy.mockResolvedValue({ players: [{ name: 'Thorin' }], walls: ['1,1'], placedItems: [], gridSize: 40 });
 
     const { result, rerender } = renderLoader();

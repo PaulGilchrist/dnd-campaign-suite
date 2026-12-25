@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Deterministic contract pins for the Wild Shape activate/cleanup orchestrator.
 // External services are mocked; the pure targetEffectsBucket and archdruid
 // helpers run for real. No timers, dice, DOM, or wall-clock logic.
@@ -99,7 +99,7 @@ describe('wildShapeCreatureBuilder', () => {
     });
 
     describe('activateWildShape', () => {
-        it('marks the druid player creature, drops stale beast cards, and persists the activation', async () => {
+        it('marks the druid player creature, drops stale beast cards, replaces the stale wild_shape row, decrements uses, and persists the activation', async () => {
             const cs = {
                 creatures: [
                     { name: 'Giant Spider', type: 'npc', wildShapeSource: 'Maribelle' },
@@ -107,6 +107,19 @@ describe('wildShapeCreatureBuilder', () => {
                 ],
             };
             getCombatContext.mockResolvedValue(cs);
+            // A hydrated runtime store hands back the SAME array reference each
+            // read, and may already hold a stale wild_shape row for this druid.
+            // The write must keep other rows, replace the stale one, and be a NEW
+            // array — an in-place push makes the valuesEqual a===b dirty-check
+            // skip the POST (CLA-391, playbook 44d).
+            const storedEffects = [
+                { target: 'Other', source: 'Other', effect: 'other_effect' },
+                { target: 'Maribelle', source: 'Maribelle', effect: 'wild_shape', beastName: 'Rat' },
+            ];
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === 'campaign' && key === 'targetEffects') return storedEffects;
+                return undefined;
+            });
 
             const result = await activateWildShape('Maribelle', giantSpider, druidStats, campaignName);
 
@@ -122,9 +135,16 @@ describe('wildShapeCreatureBuilder', () => {
             expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
             expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'activeConditions', [], campaignName);
-            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
+            const teWrite = setRuntimeValue.mock.calls.find(c => c[0] === 'campaign' && c[1] === 'targetEffects');
+            expect(teWrite).toBeDefined();
+            expect(teWrite[2]).not.toBe(storedEffects);
+            expect(teWrite[2]).toEqual([
+                { target: 'Other', source: 'Other', effect: 'other_effect' },
                 { target: 'Maribelle', source: 'Maribelle', effect: 'wild_shape', beastName: 'Giant Spider' },
-            ], campaignName);
+            ]);
+            // finite lv20-below druid: stored bucket absent → defaults to the
+            // class wild_shape max (2) and decrements to 1
+            expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'wildShapeUses', 1, campaignName);
             expect(setTempHp).toHaveBeenCalledWith('Maribelle', 2, campaignName);
             // Ruling 4.5 conversion (2026-12-21): the form's temp-HP grant rides
             // the dedicated temp_hp row class (W-LOGFAMILY digest #7) — sibling
@@ -198,41 +218,6 @@ describe('wildShapeCreatureBuilder', () => {
             await activateWildShape('Maribelle', wolf, stats, campaignName);
 
             expect(cs.creatures[0].lunarFormAction).toEqual(expectedAction);
-        });
-
-        it('replaces this druid\'s stale wild_shape row, keeps other rows, and writes a fresh array reference (CLA-391)', async () => {
-            // A hydrated runtime store hands back the SAME array reference each
-            // read. An in-place push would make the valuesEqual a===b dirty-check
-            // skip the POST (playbook 44d), so the write must be a new array.
-            const storedEffects = [
-                { target: 'Other', source: 'Other', effect: 'other_effect' },
-                { target: 'Maribelle', source: 'Maribelle', effect: 'wild_shape', beastName: 'Rat' },
-            ];
-            getCombatContext.mockResolvedValue({ creatures: [{ name: 'Maribelle', type: 'player' }] });
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (name === 'campaign' && key === 'targetEffects') return storedEffects;
-                return undefined;
-            });
-
-            await activateWildShape('Maribelle', giantSpider, druidStats, campaignName);
-
-            const teWrite = setRuntimeValue.mock.calls.find(c => c[0] === 'campaign' && c[1] === 'targetEffects');
-            expect(teWrite).toBeDefined();
-            const written = teWrite[2];
-            expect(written).not.toBe(storedEffects);
-            expect(written).toEqual([
-                { target: 'Other', source: 'Other', effect: 'other_effect' },
-                { target: 'Maribelle', source: 'Maribelle', effect: 'wild_shape', beastName: 'Giant Spider' },
-            ]);
-        });
-
-        it('decrements wildShapeUses for finite (lv<20) druids', async () => {
-            const cs = { creatures: [{ name: 'Maribelle', type: 'player' }] };
-            getCombatContext.mockResolvedValue(cs);
-
-            await activateWildShape('Maribelle', giantSpider, druidStats, campaignName);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'wildShapeUses', 1, campaignName);
         });
 
         it('refuses the Wild Shape spend on a corrupt wildShapeUses bucket — no NaN−1 write, loud console.error, no activation log (FENCE M lane 9)', async () => {

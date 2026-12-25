@@ -1,13 +1,16 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Sole owner of shadowyDodgeHandler.handle() runtime composition (Gloom Stalker reaction
-// dodge/teleport when hit): lastAttack lookup + Q14 rollType attack-record gate,
-// reaction-economy gates (self-attack, range
-// flow through the real rangeToFeet, attack-instance latch _ShadowyDodge_appliedAttack,
-// round latch _ShadowyDodge_usedRound — CLA-310), sequential latch-stamp commit censuses,
-// exact seed pins through the canonical rollD20 lane (fix#169 recipe), full-string
-// popup/log composition, rollback trigger + negation-suffix logic, and zero-spend write
-// censuses on every refusal path. FROZEN Date.now keeps the log timestamp pin exact.
-// Turn-based only — latches advance at initiative seams, never on a clock.
+// dodge/teleport when hit): lastAttack lookup + Q14 rollType attack-record gate
+// (fail-closed on a missing rollType), reaction-economy gates (self-attack; range flows
+// through the real rangeToFeet — the parser table itself is owned by
+// rangeValidation.test.js; attack-instance latch _ShadowyDodge_appliedAttack persists
+// across rounds; round latch _ShadowyDodge_usedRound via the canonical markOncePerTurn
+// writer — CLA-310), sequential latch-stamp commit censuses, the canonical rollD20 lane
+// (fix#169 recipe), full-string popup/log composition, rollback trigger +
+// negation-suffix logic, name/attacker defaults, error propagation (findLastAttack
+// rethrows, addEntry failure is logged), and zero-spend write censuses on every
+// refusal path. FROZEN Date.now keeps the log timestamp pin exact. Turn-based only —
+// latches advance at initiative seams, never on a clock.
 // Lanes owned elsewhere: shadowy_dodge type registration
 // (automationCollector.types.test.js), infoPopup shape internals (infoPopup.test.js),
 // targetEffect registry internals (targetEffectDefinitions.test.js).
@@ -164,14 +167,7 @@ describe('shadowyDodgeHandler', () => {
             'No recent attack roll against you found. Shadowy Dodge can only be used shortly after an attack roll.',
         ],
         [
-            'last attack is a non-attack record (Q14 rollType gate: a save against you)',
-            () => damageRollback.findLastAttack.mockResolvedValue(makeAttack({ attackEvent: { rollType: 'save' } })),
-            makeAction().automation,
-            null,
-            'No recent attack roll against you found. Shadowy Dodge can only be used shortly after an attack roll.',
-        ],
-        [
-            'last attack carries no rollType (Q14 gate fail-closed)',
+            'last attack is a non-attack record with no rollType (Q14 gate fail-closed; a save/check record hits the same branch)',
             () => damageRollback.findLastAttack.mockResolvedValue(makeAttack({ attackEvent: { rollType: undefined } })),
             makeAction().automation,
             null,
@@ -183,16 +179,6 @@ describe('shadowyDodgeHandler', () => {
             makeAction().automation,
             null,
             'Shadowy Dodge: you cannot attack yourself — the triggering attack must come from another creature.',
-        ],
-        [
-            'the attacker is beyond 30 feet on an active map',
-            () => {
-                damageRollback.findLastAttack.mockResolvedValue(makeAttack());
-                isWithinRange.mockResolvedValue(false);
-            },
-            makeAction().automation,
-            30,
-            'Goblin is not within 30 feet of you. Shadowy Dodge requires the attacker to be in range.',
         ],
         [
             'range flows from automation.range',
@@ -215,20 +201,7 @@ describe('shadowyDodgeHandler', () => {
             'Goblin is not within 30 feet of you. Shadowy Dodge requires the attacker to be in range.',
         ],
         [
-            'the same attack instance was already dodged (attack-instance latch)',
-            () => {
-                damageRollback.findLastAttack.mockResolvedValue(
-                    makeAttack({ attackEvent: { timestamp: 7000, d20: 15, bonus: 7, targetAc: 14, hit: true, effectiveAc: 14 } }),
-                );
-                getRuntimeValue.mockImplementation((_name, key) =>
-                    key === APPLIED_ATTACK_KEY ? '7000' : undefined);
-            },
-            makeAction().automation,
-            30, // in-gate refusals clear self + range checks first
-            'Reaction already used — you have already dodged this attack roll with Shadowy Dodge. Your Reaction is spent until your next turn.',
-        ],
-        [
-            'the same stale attack instance stays refused in a later round (instance check precedes round check)',
+            'the same stale attack instance stays refused in a later round (the instance latch is not round-scoped)',
             () => {
                 damageRollback.findLastAttack.mockResolvedValue(
                     makeAttack({ attackEvent: { timestamp: 7000, d20: 15, bonus: 7, targetAc: 14, hit: true, effectiveAc: 14 } }),
@@ -365,9 +338,10 @@ describe('shadowyDodgeHandler', () => {
             return undefined;
         });
 
-        const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+        await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
 
-        expect(result.payload.description).toContain('Disadvantage (second d20: 11): d20(11) + 7 = 18 vs AC 14 → <b>HIT</b>');
+        // Re-arm proof: the stale round-1 latches did not refuse, and both are
+        // re-stamped (instance identity '9000' + round 2) via the canonical writer.
         expect(setRuntimeValue.mock.calls).toEqual([
             [PLAYER, APPLIED_ATTACK_KEY, '9000', CAMPAIGN],
             [PLAYER, USED_ROUND_KEY, { round: 2, activeCreature: PLAYER }, CAMPAIGN],
@@ -380,9 +354,10 @@ describe('shadowyDodgeHandler', () => {
             makeAttack({ attackEvent: { timestamp: undefined, d20: 15, bonus: 7, targetAc: 14, hit: true, effectiveAc: 14 } }),
         );
 
-        const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+        await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
 
-        expect(result.payload.description).toContain('Disadvantage (second d20: 11): d20(11) + 7 = 18 vs AC 14 → <b>HIT</b>');
+        // No timestamp on the record → the identity falls back to the roll
+        // signature + attacker instead of a bare/empty string.
         expect(setRuntimeValue.mock.calls).toEqual([
             [PLAYER, APPLIED_ATTACK_KEY, 'd20:15+7:Goblin', CAMPAIGN],
             [PLAYER, USED_ROUND_KEY, { round: 1, activeCreature: PLAYER }, CAMPAIGN],
@@ -414,18 +389,21 @@ describe('shadowyDodgeHandler', () => {
             .rejects.toThrow('database error');
     });
 
-    it('survives an addEntry rejection: popup still returned, error surfaced to console', async () => {
+    it('survives an addEntry rejection: popup still returned, the exact error logged to console', async () => {
         const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+        const logError = new Error('log write failed');
         diceRoller.rollD20.mockReturnValue(11);
         damageRollback.findLastAttack.mockResolvedValue(makeAttack());
-        logService.addEntry.mockRejectedValue(new Error('log write failed'));
+        logService.addEntry.mockRejectedValue(logError);
 
-        const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+        try {
+            const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
 
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('Teleported 30 feet');
-        expect(consoleSpy).toHaveBeenCalledWith('[shadowyDodge] Error:', expect.any(Error));
-
-        consoleSpy.mockRestore();
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('Teleported 30 feet');
+            expect(consoleSpy).toHaveBeenCalledWith('[shadowyDodge] Error:', logError);
+        } finally {
+            consoleSpy.mockRestore();
+        }
     });
 });

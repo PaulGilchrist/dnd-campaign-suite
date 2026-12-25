@@ -1,11 +1,12 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // SearingVengeanceModal is a thin props adapter over shared/CreatureSelectionModal.jsx
-// (selection toggling, empty/disabled gating, confirm ordering, and overlay behavior are covered
-// by shared/CreatureSelectionModal.test.jsx — do not re-add those here). This file pins only what
-// is unique to this seam: the hardcoded Searing Vengeance copy (30 ft, 2d8 + CHA Radiant, Blinded —
-// matching the automation metadata in public/data/2024/classes.json "Searing Vengeance"), the
-// `creatureTargets || []` guard, and that the creatureTargets/onConfirm/onSkip props wire into the
-// REAL shared modal (this lane real-mounts with no vi.mock). The CharReactions.* siblings all
+// (selection toggling, empty/disabled gating, inert-confirm, skip routing, and overlay behavior are
+// covered by shared/CreatureSelectionModal.test.jsx — do not re-add those here). This file pins only
+// what is unique to this seam: the hardcoded Searing Vengeance copy props (title, 30 ft description,
+// 2d8 + CHA Radiant / Blinded note, "Unleash Vengeance" label, fa-fire icon — matching the
+// automation metadata in public/data/2024/classes.json "Searing Vengeance"), the
+// `creatureTargets || []` guard, and that the creatureTargets/onConfirm/onSkip props thread through
+// to the REAL shared modal (this lane real-mounts with no vi.mock). The CharReactions.* siblings all
 // vi.mock this modal, so nothing here is duplicated elsewhere.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -35,7 +36,7 @@ describe('SearingVengeanceModal', () => {
     props = makeProps();
   });
 
-  it('renders the full Searing Vengeance configuration', () => {
+  it('renders the Searing Vengeance copy props and threads targets into checkbox rows', () => {
     const { container } = render(<SearingVengeanceModal {...props} />);
 
     expect(screen.getByText('Searing Vengeance')).toBeInTheDocument();
@@ -51,16 +52,10 @@ describe('SearingVengeanceModal', () => {
       expect(checkbox(name)).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /Unleash Vengeance/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
   });
 
-  it('emits exactly the selected target names on confirm and stays inert while empty', () => {
+  it('threads the selection through onConfirm as exact target names', () => {
     render(<SearingVengeanceModal {...props} />);
-
-    const confirm = screen.getByRole('button', { name: 'Unleash Vengeance (0)' });
-    expect(confirm).toBeDisabled();
-    fireEvent.click(confirm);
-    expect(props.onConfirm).not.toHaveBeenCalled();
 
     fireEvent.click(checkbox('Enemy1'));
     fireEvent.click(checkbox('Enemy3'));

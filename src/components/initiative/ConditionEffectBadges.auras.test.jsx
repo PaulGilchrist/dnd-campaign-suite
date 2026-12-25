@@ -1,4 +1,20 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
+// LANE: ConditionEffectBadges — the aura/protection te family face sweep +
+// the localhost remove gate (target-effect-removal.test.jsx cites this file
+// as the gate's owner), the #820 mixed-fixture eager-capture pin with the
+// Forcecage inert face, the Warding Bond buff-lane face, and the Aura of
+// Purity tooltip's live-store threading (S109/#1180).
+//
+// Lane ownership (do not re-pin here):
+// - Protection from Poison's click-inert face, its dc-PRESENT falsifier and
+//   the edition-aware copy: dc-absent.test.jsx (#1025). This file's former
+//   mixed-fixture PFP row is retired there — a re-added dc-gated offer is
+//   caught by dc-absent's dc-13 fixture.
+// - Array-target findDirect resolution (target[0]) + × removal payloads:
+//   target-effect-removal.test.jsx (forcecage row) and effect-removal.
+// - Scalar wrong-target exclusion for spec badges: control-spells.test.jsx.
+// - Aura of Purity's WRITE side (manual-add lane): createEffectAdderHandlers
+//   .test.jsx — this file pins the DISPLAY only.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';
@@ -6,12 +22,15 @@ import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { computeConditionEffects } from '../../services/combat/conditions/conditionEffects.js';
 import { getEffectDefinition } from '../../services/combat/conditions/targetEffectDefinitions.js';
 
+// The component's import graph touches exactly three runtime-store functions
+// (#828 trimmed-mock pattern, as control-spells/dc-absent): get/setRuntimeValue
+// (the component + the services it imports) and deleteRuntimeKey
+// (targetEffectsBucket's empty-bucket branch — never reached here, but mocked
+// so an added × click cannot crash on a missing export).
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
-    getStore: vi.fn(() => new Map()),
-    useSyncedState: vi.fn(() => [null, vi.fn()]),
-    listeners: new Map(),
-    getRuntimeValue: vi.fn((_name, _key, _campaign) => null),
+    getRuntimeValue: vi.fn(() => null),
     setRuntimeValue: vi.fn(),
+    deleteRuntimeKey: vi.fn(),
 }));
 
 // Isolate the aura-spec lane: badge presence here is driven purely by the
@@ -88,65 +107,30 @@ describe('ConditionEffectBadges - Aura & Protection Badges', () => {
         expect(screen.queryByTitle('Remove effect')).not.toBeInTheDocument();
     });
 
-    it('resolves array-form targets for the protection badges only when they include this creature', () => {
-        const { rerender } = renderBadges({
-            targetEffects: [
-                { target: ['Bob'], effect: 'protection_from_evil_and_good', source: 'Cleric' },
-                { target: ['Bob'], effect: 'protection_from_poison', source: 'Cleric' },
-            ],
-        });
-        expect(screen.queryByTestId('creature-badge')).not.toBeInTheDocument();
-
-        rerender(badgesElement({
-            targetEffects: [
-                { target: [CREATURE_NAME], effect: 'protection_from_evil_and_good', source: 'Cleric' },
-                { target: [CREATURE_NAME], effect: 'protection_from_poison', source: 'Cleric' },
-            ],
-        }));
-        expect(screen.getAllByTestId('creature-badge')).toHaveLength(2);
-        expect(screen.getByText(getEffectDefinition('protection_from_evil_and_good').label)).toBeInTheDocument();
-        expect(screen.getByText(getEffectDefinition('protection_from_poison').label)).toBeInTheDocument();
-    });
-
-    // W17=A regression pin (owner ruling 2026-11-30): the former forcecage
-    // reroll-CHA-save seam is retired — Forcecage grants no repeat save, so
-    // its badge is click-inert (span face) while its × removal stays live.
-    //
-    // fixpass #1025 (adjudication cluster #19, book-first 2026-12-21):
-    // Protection from Poison JOINS that inert shape — the spell imposes NO
-    // saving throw in either edition (PHB'14 p.270 / PHB'24 p.310; D&D
-    // Beyond "Attack/Save: None" ×2), so its former poisoned-CON-reroll
-    // affordance is retired; the badge is click-inert while its × removal
-    // stays live. The fixture keeps poison's FOREIGN dc 13 to falsify a
-    // regression: a re-added dc-gated offer would dispatch 13. The #820
-    // eager-capture contract keeps its live face in this fixture — the
-    // Confused badge's closure captures its OWN te's dc (16) at build time,
-    // never a later spec's (confusion sits AFTER poison in BADGE_SPECS).
-    it('pins the Confused badge click payload to its own te, while the Protection from Poison and Forcecaged badges offer no click', () => {
+    // W17=A (owner ruling 2026-11-30): Forcecage grants NO repeat save, so
+    // its badge is click-inert (span face); its × removal stays live and is
+    // pinned in target-effect-removal.test.jsx. The mixed fixture is also the
+    // #820 eager-capture pin: Forcecage sits AFTER confusion in BADGE_SPECS,
+    // so at click time ctx.te points at the Forcecage row — a lazily-read dc
+    // would dispatch 19; the Confused closure must carry its OWN row's 16.
+    // (This fixture's former Protection from Poison row is retired — the
+    // inert face + dc-13 falsifier are owned by dc-absent.test.jsx, #1025.)
+    it('pins the Confused badge click payload to its own te row while the Forcecaged badge stays click-inert', () => {
         const onRollConditionSave = vi.fn();
         renderBadges({
             targetEffects: [
-                { target: [CREATURE_NAME], effect: 'protection_from_poison', source: 'Cleric', dc: 13 },
                 { target: CREATURE_NAME, effect: 'confusion', source: 'Wizard', dc: 16 },
-                { target: [CREATURE_NAME], effect: 'forcecage', source: 'Wizard', dc: 19 },
+                { target: CREATURE_NAME, effect: 'forcecage', source: 'Wizard', dc: 19 },
             ],
             onRollConditionSave,
         });
-
-        // #1025: the PFP badge is inert to clicks — span face, zero dispatch
-        // (the retired CON-reroll offer stays dead even with foreign dc 13
-        // present on the row).
-        const pfpBadge = screen.getByText(getEffectDefinition('protection_from_poison').label, { selector: 'span.creature-badge' });
-        expect(screen.queryByText(getEffectDefinition('protection_from_poison').label, { selector: 'button.creature-badge' })).not.toBeInTheDocument();
-        fireEvent.click(pfpBadge);
-        expect(onRollConditionSave).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByText('Confused'));
         expect(onRollConditionSave).toHaveBeenCalledTimes(1);
         expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'confused', label: 'Confused', dc: 16, ability: 'wis' });
 
-        // The Forcecaged badge is inert to clicks — it renders as the span
-        // face; its × removal lane is pinned in target-effect-removal.test.jsx.
+        // The Forcecaged badge offers no click — span face, zero dispatch.
+        expect(screen.queryByText('Forcecaged', { selector: 'button.creature-badge' })).not.toBeInTheDocument();
         fireEvent.click(screen.getByText('Forcecaged', { selector: 'span.creature-badge' }));
         expect(onRollConditionSave).toHaveBeenCalledTimes(1);
     });
@@ -169,9 +153,9 @@ describe('ConditionEffectBadges - Aura & Protection Badges', () => {
 // resistanceTypes and the per-target auraOfPuritySaveAdvantageConditions key —
 // instead of the retired static book list. The #905 divergence design stands:
 // the display shows what each source actually wrote. These pins prove the
-// display reads the stores in every reachable state (cast-lane bytes /
-// manual-add resistance-only leg / cleared-stores base-only / variant joins
-// follow-the-data).
+// display reads the stores in every reachable state (both-legs threaded face
+// with the handler join idiom / manual-add resistance-only leg / cleared-stores
+// base-only).
 describe('ConditionEffectBadges - Aura of Purity tooltip threads the live stores (S109/#1180)', () => {
     const AURA_TE = { target: CREATURE_NAME, effect: 'aura_of_purity', source: 'Cleric' };
 
@@ -189,14 +173,19 @@ describe('ConditionEffectBadges - Aura of Purity tooltip threads the live stores
         vi.clearAllMocks();
     });
 
-    it('cast lane: interpolates the buff resistanceTypes + the conditions key VERBATIM (the production 2024 row faces, lowercase — S19)', () => {
+    // Both legs + the handler join idiom in ONE exact-string pin: the
+    // resistance leg joins multi-types with ' and ', the conditions leg joins
+    // with ', ', and values thread VERBATIM (S19 — the disk rows author
+    // lowercase; no re-capitalization). The single-value leg face is pinned
+    // by the manual-add test below.
+    it('threads both live stores VERBATIM with the handler join idiom — multi-type resistance " and ", conditions ", " (S19 lowercase, no re-capitalization)', () => {
         renderWithStores({
-            buffs: [{ name: 'Aura of Purity', effect: 'aura_of_purity', resistanceTypes: ['poison'], sourceCharacter: 'Cleric' }],
+            buffs: [{ name: 'Aura of Purity', effect: 'aura_of_purity', resistanceTypes: ['poison', 'psychic'], sourceCharacter: 'Cleric' }],
             saveConditions: ['blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'poisoned', 'stunned'],
         });
 
         const badge = screen.getByText('Aura of Purity');
-        expect(badge.getAttribute('title')).toBe('Aura of Purity from Cleric: Resistance to poison damage, Advantage on saves vs blinded, charmed, deafened, frightened, paralyzed, poisoned, stunned conditions');
+        expect(badge.getAttribute('title')).toBe('Aura of Purity from Cleric: Resistance to poison and psychic damage, Advantage on saves vs blinded, charmed, deafened, frightened, paralyzed, poisoned, stunned conditions');
     });
 
     it('manual-add (#905 divergence): the resistance leg only — the manual lane NEVER writes the conditions key, so the badge claims NO save advantage', () => {
@@ -219,15 +208,5 @@ describe('ConditionEffectBadges - Aura of Purity tooltip threads the live stores
         expect(badge.getAttribute('title')).toBe('Aura of Purity from Cleric');
         expect(badge.getAttribute('title')).not.toMatch(/Resistance/);
         expect(badge.getAttribute('title')).not.toMatch(/Advantage/);
-    });
-
-    it('variant faces: the copy follows the data — multi-type/multi-condition joins, values verbatim (no re-capitalization)', () => {
-        renderWithStores({
-            buffs: [{ name: 'Aura of Purity', effect: 'aura_of_purity', resistanceTypes: ['poison', 'psychic'], sourceCharacter: 'Cleric' }],
-            saveConditions: ['charmed', 'frightened'],
-        });
-
-        const badge = screen.getByText('Aura of Purity');
-        expect(badge.getAttribute('title')).toBe('Aura of Purity from Cleric: Resistance to poison and psychic damage, Advantage on saves vs charmed, frightened conditions');
     });
 });

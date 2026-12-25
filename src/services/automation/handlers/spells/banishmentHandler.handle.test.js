@@ -1,36 +1,44 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
- * banishment QUINTET lane #1872 — handle() core loop (banishmentHandler.js L203-297):
- *  - no-creatures popup short-circuit L207-217 (null and empty-creatures combat contexts);
- *  - no-target popup leg of resolveBanishmentTargets L154-168 (resolveTarget null/nameless
+ * banishment QUINTET lane #1872 — handle() core loop (banishmentHandler.js L261-387):
+ *  - no-creatures popup short-circuit L266-275 (null and empty-creatures combat contexts);
+ *  - no-target popup leg of resolveBanishmentTargets L166-180 (resolveTarget null/nameless
  *        result — the resolveTarget SUCCESS leg and the metaCtx/targetName precedence chain
  *        are owned exactly by banishmentHandler.edge-cases.test.js);
- *  - single-target loop legs L274-282: save-success (exact save_result + addTargetResult
+ *  - single-target loop legs L362-372: save-success (exact save_result + addTargetResult
  *        payloads, no banish-branch writes) and save-failure (exact save_result/condition
  *        logs, loop-order of the three runtime writes);
  *  - multi-target loop via metaCtx.banishmentTargets: per-target prompt/log/roll counts,
  *        exact rollSaveForCreature creature-object pins, per-target log full-string pins,
  *        and loop-order of addExpiration/setRuntimeValue targets;
- *  - resilience: a rejected addEntry (ability_use) must not break the loop (caught at L270).
+ *  - upcast threading (fixpass#1260 CLA-312): the PAID slot level stamp through
+ *        resolvePaidSpellLevel L257-259 — both `upcastLevel ?? level` derivation legs;
+ *  - resilience: a rejected addEntry (ability_use) must not break the loop (caught at L360).
  *
  * NOT re-pinned here (owned exactly by banishmentHandler.edge-cases.test.js per the seam
  * map in its header): createSaveListener options, storeSpellLastAttack payload, NPC/player
  * auto-roll dispatch gate contents, banishFailingTarget condition/meta/targetEffects write
- * contents L66-103, exact-ordered addExpiration effects payload L115-119,
- * PERMANENT_BANISHMENT_TYPES table, summary ternary full strings L285-287, and the proven-dead
+ * contents L78-153, exact-ordered addExpiration effects payload L127-131,
+ * PERMANENT_BANISHMENT_TYPES table, summary ternary full strings L375-377, and the proven-dead
  * rollD20 fallback (never re-tested). This lane asserts loop SHAPE (counts, target order,
  * branch selection) and its own save_result/addTargetResult compositions only.
  *
- * Mock-set audit (2026-12-11): the stale savePromptService/sendSaveResult mock was REMOVED —
- * the handler no longer imports it, so its 'not called' pins were vacuous (and the
- * dispatchSaveResult vocabulary went with it — nothing in the handler graph dispatches a
- * save-result event). The mock set now covers every handler import EXCEPT two deliberately
- * real modules: zoneDurationClock.js's clauseDurationClock (pure owner-duration-law parser —
- * 'Concentration, up to 1 minute' must flow through the real 1 min → 10 rounds math, exactly
- * as the edge-cases lane pins) and targetEffectsBucket.js's writeTargetEffectsBucket (thin
- * bucket writer riding the mocked setRuntimeValue below; its empty-bucket evict lane is
- * unreachable from banishment, which always appends ≥1 row — deleteRuntimeKey is mocked
- * anyway so the module's import binding exists).
+ * Mock-set audit (2026-12-25): the stale savePromptService/sendSaveResult mock was REMOVED
+ * in the 2026-12-11 audit (the handler no longer imports it — nothing in the graph
+ * dispatches a save-result event). This pass REMOVED the vestigial diceRoller mock: the
+ * proven-dead rollD20 fallback left the handler long ago and NO module in the import
+ * graph reaches diceRoller.js (verified at source 2026-12-25). The mock set now covers
+ * every handler import EXCEPT three deliberately real modules: zoneDurationClock.js's
+ * clauseDurationClock (pure owner-duration-law parser — 'Concentration, up to 1 minute'
+ * must flow through the real 1 min → 10 rounds math, exactly as the edge-cases lane
+ * pins); targetEffectsBucket.js's writeTargetEffectsBucket (thin bucket writer riding the
+ * mocked setRuntimeValue below; its empty-bucket evict lane is unreachable from
+ * banishment, which always appends ≥1 row — deleteRuntimeKey is mocked anyway so the
+ * module's import binding exists); and restoreBalanceState.js's consumeArmedRestoreBalance
+ * (joined the graph with the #959 lane after the 2026-12-11 audit) — DORMANT here: no
+ * action in this file carries advantage/metamagicHeighten, so maybeCancelSaveForcedMode
+ * early-returns before the consult. The consume faces are owned exactly by
+ * banishmentHandler.restore-balance.test.js, which mocks the module.
  *
  * Turn-based: 'Concentration, up to 1 minute' is a latch string cleared at concentration/
  * initiative seams, never a clock; no timers in this file.
@@ -70,10 +78,6 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
 
 vi.mock('../../../rules/combat/applyDamage.js', () => ({
   rollSaveForCreature: vi.fn(),
-}));
-
-vi.mock('../../../dice/diceRoller.js', () => ({
-  rollD20: vi.fn(() => 10),
 }));
 
 vi.mock('../../../combat/concentration/concentrationService.js', () => ({
@@ -163,7 +167,7 @@ describe('banishmentHandler.handle', () => {
     buildSaveDc.mockReturnValue(DC);
   });
 
-  describe('no-creatures popup short-circuit (L234-243)', () => {
+  describe('no-creatures popup short-circuit (L266-275)', () => {
     it.each([
       ['null combat context', null],
       ['empty creatures array', { creatures: [] }],
@@ -191,7 +195,7 @@ describe('banishmentHandler.handle', () => {
     });
   });
 
-  describe('no-target popup (resolveTarget null leg L171-183)', () => {
+  describe('no-target popup (resolveTarget null leg L166-180)', () => {
     it.each([
       ['undefined result', undefined],
       ['result without a target name', { target: {} }],
@@ -426,28 +430,21 @@ describe('banishmentHandler.handle', () => {
   // banishmentService.js:23 carries `spell` through untouched (level = the disk
   // base, upcastLevel = the paid slot IFF upcast — SpellDetailPopup :592/:602).
   // The runner metaOf is BARE (:558) — the paid level rides ONLY the spell face
-  // (#1253 trace §4).
+  // (#1253 trace §4). Both `upcastLevel ?? level` derivation legs in one lane:
+  // a `spell.level` read would stamp the base on the upcast row and redden; an
+  // unthreaded cfg stamps nothing and reddens both.
   describe('upcast threading (fixpass#1260, CLA-312 face)', () => {
-    it('upcast cast stamps the PAID slot level, not the base', async () => {
+    it.each([
+      ['upcast cast stamps the PAID slot level (upcastLevel leg)', { name: 'Banishment', level: 4, upcastLevel: 5 }, 5],
+      ['base cast (no upcastLevel) stamps the base level — the `?? level` leg', { name: 'Banishment', level: 4 }, 4],
+    ])('%s', async (_label, spell, expectedPaidLevel) => {
       createSaveListener.mockReturnValue(successfulListener('prompt-up'));
 
-      const action = makeBanishmentAction({ automation: { targetName: 'Goblin' }, spell: { name: 'Banishment', level: 4, upcastLevel: 5 } });
-      await handle(action, makePlayerStats(), campaignName, null);
-
-      // Paid 5 vs the fixture spell face's base 4 — a `spell.level` read would
-      // stamp 4 and redden; an unthreaded cfg stamps nothing.
-      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
-        expect.objectContaining({ spellName: 'Banishment', overchannelSpellLevel: 5 }));
-    });
-
-    it('base cast (no upcastLevel) stamps the base level — the derivation `?? level` leg', async () => {
-      createSaveListener.mockReturnValue(successfulListener('prompt-base'));
-
-      const action = makeBanishmentAction({ automation: { targetName: 'Goblin' }, spell: { name: 'Banishment', level: 4 } });
+      const action = makeBanishmentAction({ automation: { targetName: 'Goblin' }, spell });
       await handle(action, makePlayerStats(), campaignName, null);
 
       expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
-        expect.objectContaining({ spellName: 'Banishment', overchannelSpellLevel: 4 }));
+        expect.objectContaining({ spellName: 'Banishment', overchannelSpellLevel: expectedPaidLevel }));
     });
   });
 

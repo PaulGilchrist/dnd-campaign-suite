@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — CLA-211 Leading Evasion: trigger gate, stamp/skip/Apply flow, share survive-and-consume
+// @maintained-by-ai 2026-12-24 — CLA-211 Leading Evasion: trigger gate, stamp/skip/Apply flow, share survive-and-consume
 // CLA-211 — Leading Evasion chooser TRIGGER + MODAL side of the contract:
 //   1. Trigger gate (hasShareableEvasionFor): a chooser session opens only
 //      for a half-damage (dcSuccess 'half') save when a shareable holder
@@ -284,6 +284,10 @@ describe('SavePromptModal — CLA-211 Leading Evasion chooser', () => {
       targetName: 'HexWarlock',
       evasionActive: true,
     }));
+    // Per-session re-selection stamps AGAIN — evasionActive rides local state,
+    // so only the stamp call proves the second session was not a silent no-op.
+    expect(stampLeadingEvasionSelections).toHaveBeenCalledTimes(2);
+    expect(stampLeadingEvasionSelections).toHaveBeenLastCalledWith('test-campaign', [['p-hex', ['HexWarlock']]]);
     // Both stamps consumed after their respective dispatches.
     expect(clearLeadingEvasionSelection).toHaveBeenCalledWith('test-campaign', 'p-pal');
     expect(clearLeadingEvasionSelection).toHaveBeenCalledWith('test-campaign', 'p-hex');

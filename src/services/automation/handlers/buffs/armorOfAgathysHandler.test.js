@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // LANE GZ (GX4=C owner ruling 2026-11-30) — Armor of Agathys handler pins.
 // 2024-only disk row (5e has no Agathys row — census): '1 hour',
 // concentration FALSE, Range Self, temp HP = Cold rider = damage_at_slot_level.
 // Pins: cast recipe (temp HP via canonical setTempHp, exact buff stamp,
 // raw-arg {600,'rest'} clock, log), upcast scaling, the MA-1215 data-hole
-// refusal, and the applyDamage seam legs — melee-hit Cold rider, the
+// refusal, the unparseable-duration grant-without-clock leg, and the
+// applyDamage seam legs — melee-hit Cold rider, the
 // non-qualifying-attack gate matrix (miss / ranged / foreign identity /
 // no attack), and the "ends early if you have no Temporary Hit Points"
 // early ender (raw-order leg + unconditional no-hit leg).
@@ -205,6 +206,30 @@ describe('armorOfAgathysHandler (lane GZ)', () => {
       // popup copy now carries NO spend claim.
       expect(logPoster.addEntry).not.toHaveBeenCalled();
       expect(result.payload.description).toBe("Armor of Agathys refused: the spell row's duration could not be resolved — zero writes.");
+      errSpy.mockRestore();
+    });
+
+    // Present-but-unparseable duration: the grant is HONORED (temp HP + buff
+    // still land) but NO ladder clock is armed — loud console, and the
+    // rest sweeps / early temp-HP ender remain the enders (handler :139-141).
+    it('unparseable duration still grants temp HP but arms NO clock (loud console, rest sweeps remain)', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = { name: 'Armor of Agathys', spell: { name: 'Armor of Agathys', range: 'Self', duration: 'whenever the GM says so', level: 1, damage: DISK_DAMAGE } };
+      runtimeByStore({
+        [`${PLAYER_NAME}.tempHp`]: 0,
+        [`${PLAYER_NAME}.activeBuffs`]: [],
+      });
+
+      const result = await handle(action, { name: PLAYER_NAME }, CAMPAIGN_NAME, null);
+
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Unparseable authored duration "whenever the GM says so"'),
+      );
+      expect(tempHpWriteCalls()).toEqual([[PLAYER_NAME, 'tempHp', 5, CAMPAIGN_NAME]]);
+      expect(buffWriteCalls()).toHaveLength(1);
+      expect(buffWriteCalls()[0][2][0].coldDamage).toBe(5);
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain('5 temporary hit points');
       errSpy.mockRestore();
     });
   });

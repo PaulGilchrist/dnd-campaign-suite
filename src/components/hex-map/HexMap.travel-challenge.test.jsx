@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // HexMap × the travel challenge wiring (travel-events-expansion plan): the
 // shared modal mounts from travel-activeChallenge on every origin; its Roll /
 // Resolve presses dispatch through useTravelChallengeControls to the lanes
@@ -237,7 +237,8 @@ describe('HexMap × travel challenge wiring', () => {
 
         fireEvent.click(screen.getByTestId('travel-challenge-roll-0'));
         expect(screen.getByText('Thorn has already tried this approach.')).toBeInTheDocument();
-        expect(travelRows(addEntry).filter((r) => r.action === 'challenge_roll')).toHaveLength(0);
+        // A refused roll mints NO row of any kind (not merely no roll row).
+        expect(travelRows(addEntry)).toHaveLength(0);
     });
 
     it('the GM resolve press applies the outcome + mints the challenge_resolved row', () => {
@@ -251,8 +252,11 @@ describe('HexMap × travel challenge wiring', () => {
         expect(resolveChallenge).toHaveBeenCalledWith('success');
         const rows = travelRows(addEntry).filter((r) => r.action === 'challenge_resolved');
         expect(rows).toHaveLength(1);
-        expect(rows[0]).toMatchObject({ challengeId: 'plains-puzzle-wagon', outcome: 'success' });
-        expect(rows[0].message).toContain('Challenge resolved');
+        expect(rows[0]).toMatchObject({
+            challengeId: 'plains-puzzle-wagon', challengeKind: 'puzzle',
+            title: 'The Broken Wagon', outcome: 'success',
+        });
+        expect(rows[0].message).toContain('The Broken Wagon');
     });
 
     it('a visitor sees NO adjudicate row (rolls only)', () => {

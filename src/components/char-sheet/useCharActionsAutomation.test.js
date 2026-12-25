@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useCharActionsAutomation from './useCharActionsAutomation.js';
 
@@ -25,7 +25,18 @@ import useCharActionsAutomation from './useCharActionsAutomation.js';
 //   omitted onBuffsChange dep) → .test.early-returns.js. (#330 whole-file-delete flag
 //   CLOSED 2026-10-23: its FP-lane dups were deleted in the 2026-10-18 trim and are
 //   verified stronger here (this file is the FP-lane owner); the three surviving arms are
-//   grep-confirmed unique — cannotAct stays owned here at its test below.)
+//   grep-confirmed unique — cannotAct stays owned here at its test below, per
+//   CharActions.automationHandler.test.jsx's header which delegates cannotAct gate
+//   internals + featureChoice modals to this seam and owns only the click wiring.)
+// Cut 2026-12-24 (improve-and-trim pass):
+//   EA/FR chooser HEALTHY menu-threading arms → .test.condition-modals.js owns them
+//   stronger (exact-match state pins incl. injected playerStats/campaignName; the
+//   here-only arms used objectContaining over the same branch). This file keeps ONLY
+//   the corrupt-payload arms — their loud console.error pin is unique here.
+//   'threads campaignName as third argument' robustness arm: production
+//   getRuntimeValue(characterKey, propertyName) takes TWO params (CharActions.jsx:4
+//   injects it verbatim) — the hook's third arg is ignored everywhere, so the pin
+//   guarded a no-op with zero behavioral consequence. Deleted as low value.
 
 vi.mock('../../services/automation/handlers/class-cleric-paladin/divineInterventionHandler.js', () => ({
     onSpellSelected: vi.fn(),
@@ -209,35 +220,14 @@ describe('useCharActionsAutomation', () => {
     });
 
     // Class A #1168 (S68 — the chooser-menu fabrication tail, dispatch-lane
-    // shape): the CharActions-tree modalMap entries for the damage_type_choice
-    // choosers no longer fabricate a menu from `payload?.damageTypes || [menu]` —
-    // a corrupt payload threads honest absence (null) loud; a healthy payload
-    // threads the producer's validated list byte-identically. Census: every
-    // feeding row authors damageTypes in both editions → corrupt-only.
-    describe('chooser-menu dispatch tails (Class A #1168 / S68)', () => {
-        const EA_MENU = ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison'];
-        const FR_MENU = ['Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning', 'Necrotic', 'Piercing', 'Poison', 'Psychic', 'Radiant', 'Slashing', 'Thunder'];
-
-        it.each([
-            { modalName: 'elementalAffinity', stateKey: 'elementalAffinityModal', featureName: 'Elemental Affinity', menu: EA_MENU },
-            { modalName: 'fiendishResilience', stateKey: 'fiendishResilienceModal', featureName: 'Fiendish Resilience', menu: FR_MENU },
-        ])('$modalName: a healthy payload damageTypes threads byte-identically (disk-authored control)', async ({ modalName, stateKey, featureName, menu }) => {
-            const deps = createDeps({
-                executeHandler: vi.fn().mockResolvedValue({
-                    type: 'modal',
-                    modalName,
-                    payload: { action: { name: featureName }, damageTypes: menu, existingType: 'Fire' },
-                }),
-            });
-            const { handleAutomationAction } = getHandlers(deps);
-
-            await handleAutomationAction({ name: featureName, automation: { type: 'damage_type_choice' } });
-
-            expect(deps.setModalState).toHaveBeenCalledWith({
-                [stateKey]: expect.objectContaining({ damageTypes: menu, existingType: 'Fire' }),
-            });
-        });
-
+    // shape): the corrupt-payload arm lives here for its UNIQUE loud
+    // console.error pin — a corrupt payload must thread honest absence (null)
+    // and log loudly, never fabricate a menu. (The healthy menu-threading
+    // arms are owned, stronger, by .test.condition-modals.js — exact-match
+    // state pins incl. injected playerStats/campaignName; the weaker
+    // objectContaining duplicates here were cut 2026-12-24. Census: every
+    // feeding row authors damageTypes in both editions → corrupt-only.)
+    describe('chooser-menu corrupt dispatch (Class A #1168 / S68 — loud-absence pin)', () => {
         it.each([
             { modalName: 'elementalAffinity', stateKey: 'elementalAffinityModal', featureName: 'Elemental Affinity' },
             { modalName: 'fiendishResilience', stateKey: 'fiendishResilienceModal', featureName: 'Fiendish Resilience' },
@@ -552,7 +542,7 @@ describe('useCharActionsAutomation', () => {
     });
 
     describe('robustness', () => {
-        it('swallows addEntry rejections without failing the action', async () => {
+        it('completes the action despite a rejecting addEntry (logEntries leg swallows)', async () => {
             const executeHandler = vi.fn().mockResolvedValue({
                 type: 'popup',
                 payload: '<p>Done</p>',
@@ -562,28 +552,20 @@ describe('useCharActionsAutomation', () => {
             const deps = createDeps({ executeHandler, addEntry });
             const { handleAutomationAction } = getHandlers(deps);
 
+            // The finalize leg's .catch is the pin: without it the rejected
+            // addEntry promise would surface as an unhandled rejection.
             await expect(handleAutomationAction({ name: 'Test Feature', automation: {} })).resolves.toBeUndefined();
             expect(addEntry).toHaveBeenCalled();
+            // The dispatch leg completed before finalize — the action ran to
+            // the end, not aborted at the log failure.
+            expect(deps.setPopupHtml).toHaveBeenCalledWith('<p>Done</p>');
         });
 
         // falsy executeHandler guard cut 2026-11-28 — owned by the
         // reached-guard superset in .test.result-types.js.
-
-        it('threads campaignName as third argument when reading activeBuffs', async () => {
-            const grv = vi.fn((charKey, key, cn) => {
-                if (charKey === 'TestFighter' && key === 'activeBuffs' && cn === 'test-campaign') return [];
-                if (key === 'focusPoints') return 3;
-                if (key === 'lastActionSpellCast') return null;
-                return undefined;
-            });
-            const deps = createDeps({ getRuntimeValue: grv });
-            const { handleAutomationAction } = getHandlers(deps);
-
-            await handleAutomationAction({ name: 'Test Feature', automation: {} });
-
-            expect(grv).toHaveBeenCalledWith('TestFighter', 'activeBuffs', 'test-campaign');
-            expect(deps.executeHandler).toHaveBeenCalled();
-        });
+        // 'threads campaignName as third argument' arm cut 2026-12-24 — the
+        // production getRuntimeValue takes two params; the third arg is a
+        // no-op pin (see header note).
     });
 
     describe('handleDivineInterventionCast deps seam (flows owned by .test.divine-intervention.js)', () => {

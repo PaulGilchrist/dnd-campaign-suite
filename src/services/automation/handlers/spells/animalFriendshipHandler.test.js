@@ -1,18 +1,20 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // animalFriendshipHandler lane (#1858). DISTINCT spell from animalShapes (#1859-#1861) —
 // charm/friend here, polymorph family there; no shared coverage. The picker/gate side
 // (resolveBeasts, beast-only listing) lives in hooks/combat/spellGates.animalFriendship.test.js
 // and the trigger service in rules/features/animalFriendshipService.test.js — this file
 // pins the HANDLER's delegation contract and lanes only:
-//   handle — config guards (no targets / no automation), storeSpellLastAttack aoe pin,
-//     NPC auto-roll (positional args → sendSaveResult + save_result log), player listener
-//     lane (never auto-rolled), failed-save writes (charmed state incl. the dedupe filter,
-//     addTargetResult, SP-002 expiration producer — 24h disk duration ⇒ finite 14,400
-//     rounds + until:'longRest' per the owner duration law 2026-11-29 — condition +
-//     save_result logs), campaign-key dead-write resurrection guard, slot-level target
-//     cap, all-saved no-side-effect path, death-gate belt (dead_target refusal).
+//   handle — config guards (no targets / no automation), slotless no-fallback refusal,
+//     aoe tracking stamp carrying the PAID slot level (fixpass#1256 upcast falsifier),
+//     NPC auto-roll success path (positional args → auto-resolve lane, no charm side
+//     effects, honest success record + save_result log), player listener lane (never
+//     auto-rolled), failed-save writes (charmed state incl. the dedupe filter,
+//     zero-damage addTargetResult + condition/save_result log rows, SP-002 expiration
+//     producer — 24h disk duration ⇒ finite 14,400 rounds + until:'longRest' per the
+//     owner duration law 2026-11-29), campaign-key dead-write resurrection guard,
+//     slot-level target cap, death-gate belt (dead_target refusal).
 //   resilience — addEntry rejections (once-queue at real call sites) never block state
-//     writes, later logs, or the popup.
+//     writes, later logs, or the popup (and are caught loudly).
 //   policy regression — the produced charm stamp drains through the REAL expirationQueue
 //     at a LONG rest ONLY (queue seams/ladder are covered verbatim in
 //     rules/effects/expirationQueue.test.js; this chain is the one test tying the
@@ -193,29 +195,12 @@ describe('animalFriendshipHandler', () => {
       }
     });
 
-    it('stores spell last attack with aoe scope', async () => {
-      setupBaseMocks({ success: true });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(storeSpellLastAttack).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          casterName: 'TestCaster',
-          spellName: 'Animal Friendship',
-          saveType: 'WIS',
-          saveDc: 15,
-          attackScope: 'aoe',
-        }),
-      );
-    });
-
-    // fixpass#1256 (S225 staged plan batch 1 — the #1253 payment seam): the
-    // economy charges the upcast slot while the gated confirm runner forwards
-    // the CLA-086 carrier (SP-002) — the stamp must record the PAID level so
-    // the Counterspell resolver resolves the slot, not the base. MUTANT:
-    // revert the handler's overchannelSpellLevel cfg line → RED here.
-    it('fixpass#1256 upcast falsifier: an upcast cast stamps the PAID slot level, not the base', async () => {
+    // Tracking-stamp contract (fixpass#1256 — the #1253 payment seam): the
+    // aoe stamp carries the caster/spell/save identity AND the PAID slot level
+    // (not the spell face's base level), so the Counterspell resolver resolves
+    // the slot the economy charged. MUTANT: revert the handler's
+    // overchannelSpellLevel cfg line → RED here.
+    it('stamps the aoe tracking record with the PAID slot level, not the base', async () => {
       setupBaseMocks({ success: true });
 
       // Paid lv2 (the selector offered it + the economy charged the 2nd-level
@@ -236,33 +221,48 @@ describe('animalFriendshipHandler', () => {
       expect(storeSpellLastAttack).toHaveBeenCalledWith(
         campaignName,
         expect.objectContaining({
+          casterName: 'TestCaster',
           spellName: 'Animal Friendship',
+          saveType: 'WIS',
+          saveDc: 15,
+          attackScope: 'aoe',
           overchannelSpellLevel: 2,
         }),
       );
     });
 
-    it('NPC lane: auto-rolls the save through the prompt-free auto-resolve lane, logs save_result', async () => {
-      autoRollWolfSucceeds();
+    it('NPC save success: prompt-free auto-roll lane, no charm side effects, honest success record', async () => {
+      autoRollWolfSucceeds({ roll: 20, total: 22, bonus: 2, success: true, rawRolls: [20] });
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+      // Lane selection: the handler rolls the save itself and never arms a
+      // prompt (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-after-
+      // auto-resolve regression). (B7-A #25: the dead metaCtx.metamagicHeighten
+      // disadvantage threading was deleted, so no disadvantage key rides.)
       expect(rollSaveForCreature).toHaveBeenCalledWith({ name: 'Wolf', type: 'npc', saveBonuses: { WIS: 2 } }, 'WIS', 15, false, false);
-      // Regression (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
-      // after-auto-resolve): a save this handler rolls itself never arms a
-      // prompt — no arrival key, no books, no result booking. (B7-A #25:
-      // the dead metaCtx.metamagicHeighten disadvantage threading was
-      // deleted, so the config carries no disadvantage key.)
       expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
         targetName: 'Wolf',
         saveType: 'WIS',
         saveDc: 15,
         dcSuccess: 'none',
         condition: 'charmed',
-      }, { roll: 15, total: 17, bonus: 2, success: true, rawRolls: [15] });
+      }, { roll: 20, total: 22, bonus: 2, success: true, rawRolls: [20] });
       expect(createSaveListener).not.toHaveBeenCalled();
       expect(sendSaveResult).not.toHaveBeenCalled();
-      expect(result.type).toBe('popup');
+      // Success branch: zero charm side effects.
+      expect(addExpiration).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalledWith('Wolf', 'activeConditions', expect.anything(), campaignName);
+      // Honest record + log. (roll/total stamp 0: the promise lane resolves the
+      // adjudication only — the roll data never rides it.)
+      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Wolf',
+        saveResult: 'success',
+        roll: 0,
+        total: 0,
+        conditions: [],
+        appliedDamage: 0,
+      });
       expect(addEntry).toHaveBeenCalledWith(
         campaignName,
         expect.objectContaining({
@@ -272,6 +272,8 @@ describe('animalFriendshipHandler', () => {
           success: true,
         }),
       );
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('saved');
     });
 
     it('player lane: resolves via save listener, never auto-rolls', async () => {
@@ -304,7 +306,7 @@ describe('animalFriendshipHandler', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith('Wolf', 'activeConditions', expected, campaignName);
     });
 
-    it('failed save: records addTargetResult delegation with zero damage', async () => {
+    it('failed save: records zero-damage addTargetResult, condition + failed save_result log rows', async () => {
       await castFailedSave();
 
       expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
@@ -315,31 +317,6 @@ describe('animalFriendshipHandler', () => {
         conditions: ['charmed'],
         appliedDamage: 0,
       });
-    });
-
-    it('failed save: adds the SP-002 expiration on the finite 14,400-round DAY-SCALE clock (24h at 1 round = 6 sec + until:longRest)', async () => {
-      await castFailedSave();
-
-      // Owner duration law (AGENTS.md, 2026-11-29): disk '24 hours' ⇒ FINITE
-      // 14,400 rounds (24h × 60 min × 10 rounds/hr) + the DAY-SCALE sweep
-      // marker until:'longRest' (expirationQueue.js SWEEP_CLASS_SEAMS) —
-      // cleared ONLY by a long rest, count maturity, or a manual GM action;
-      // NEVER by a new initiative roll or a short rest. The fix#24-era
-      // rounds:Infinity sentinel is RETIRED; counts mature only at round
-      // seams, never wall-clock.
-      expect(addExpiration).toHaveBeenCalledWith({
-        attackerName: 'TestCaster',
-        targetName: 'Wolf',
-        effects: expect.arrayContaining([expect.objectContaining({ type: 'charmed', condition: 'charmed' })]),
-        campaignName,
-        rounds: 14400,
-        until: 'longRest',
-      });
-    });
-
-    it('failed save: logs the condition application and the failed save_result', async () => {
-      await castFailedSave();
-
       expect(addEntry).toHaveBeenCalledWith(
         campaignName,
         expect.objectContaining({
@@ -360,6 +337,26 @@ describe('animalFriendshipHandler', () => {
           success: false,
         }),
       );
+    });
+
+    it('failed save: adds the SP-002 expiration on the finite 14,400-round DAY-SCALE clock (24h at 1 round = 6 sec + until:longRest)', async () => {
+      await castFailedSave();
+
+      // Owner duration law (AGENTS.md, 2026-11-29): disk '24 hours' ⇒ FINITE
+      // 14,400 rounds (24h × 60 min × 10 rounds/hr) + the DAY-SCALE sweep
+      // marker until:'longRest' (expirationQueue.js SWEEP_CLASS_SEAMS) —
+      // cleared ONLY by a long rest, count maturity, or a manual GM action;
+      // NEVER by a new initiative roll or a short rest. The fix#24-era
+      // rounds:Infinity sentinel is RETIRED; counts mature only at round
+      // seams, never wall-clock.
+      expect(addExpiration).toHaveBeenCalledWith({
+        attackerName: 'TestCaster',
+        targetName: 'Wolf',
+        effects: expect.arrayContaining([expect.objectContaining({ type: 'charmed', condition: 'charmed' })]),
+        campaignName,
+        rounds: 14400,
+        until: 'longRest',
+      });
     });
 
     it('failed save: writes NO campaign-level Animal-Friendship tracking key (dead-write resurrection guard)', async () => {
@@ -410,24 +407,6 @@ describe('animalFriendshipHandler', () => {
       const excluded = ['Wolf', 'Hawk', 'Snake'].filter(n => !affected.includes(n));
       expect(addEntry.mock.calls.some(c => excluded.includes(c[1]?.targetName) || excluded.includes(c[1]?.characterName))).toBe(false);
       expect(result.payload.description).toContain(`affects ${count} creature`);
-    });
-
-    it('all saves succeed: no charmed state, records success addResult', async () => {
-      autoRollWolfSucceeds({ roll: 20, total: 22, bonus: 2, success: true, rawRolls: [20] });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.description).toContain('saved');
-      expect(addExpiration).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('Wolf', 'activeConditions', expect.anything(), campaignName);
-      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Wolf',
-        saveResult: 'success',
-        roll: 0,
-        total: 0,
-        conditions: [],
-        appliedDamage: 0,
-      });
     });
 
     // Regression: bug-animal-friendship-charms-defeated-corpse — the handler had
@@ -512,6 +491,8 @@ describe('animalFriendshipHandler', () => {
         campaignName,
         expect.objectContaining({ type: 'save_result', success: false }),
       );
+      // The rejections are caught LOUDLY (no-fallback law), never swallowed.
+      expect(spy).toHaveBeenCalled();
       spy.mockRestore();
     });
   });

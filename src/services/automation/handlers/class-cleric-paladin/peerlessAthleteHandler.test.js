@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Peerless Athlete self-buff activation contract: already-active guard, Channel Divinity
 // charge spending (stored charges win; class-level max sourcing with fallbacks), the
 // W13=A refusal row, activeBuffs append, duration passthrough/default, expiration, and
@@ -107,10 +107,11 @@ describe('peerlessAthleteHandler', () => {
     // Validate-first: loud console.error, the exhaustion popup, ZERO writes, no
     // refusal-log row (a corrupt store is NOT a W13=A exhaustion row). Finite
     // faces untouched.
+    // Two distinct corrupt faces of Number.isFinite: NaN (via a non-numeric
+    // coercion) and Infinity (non-finite but numeric). Other corrupt shapes
+    // ({}, literal NaN) coerce through the SAME NaN face as 'abc' — no extra cases.
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when channelDivinityCharges is %s', async (_label, corrupt) => {
         mockRuntime({ charges: corrupt });

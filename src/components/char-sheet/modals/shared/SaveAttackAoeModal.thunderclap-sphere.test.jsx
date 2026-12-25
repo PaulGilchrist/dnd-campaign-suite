@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // MA-0084: Adult Bronze Dragon Thunderclap picker — 20-ft Radius, DC 17
 // CON, 3d6 Thunder, dc_success NONE. Copy never carries the half-damage
 // boilerplate (success = no damage), and the picker stays inert until the
@@ -162,7 +162,7 @@ describe('MA-0084 Thunderclap picker — save math + Deafened duration honesty',
   });
 
   it('byte-exact guard: no authored duration keeps the MA-0063 1-minute repeat-save copy', async () => {
-    spyRandom([0.01, 0.01, 0.9, 0.9]); // Thug 1 fails, Brute 2 saves (per-target grant)
+    spyRandom([0.01, 0.01, 0.9, 0.9]); // Thug 1 fails, Brute 2 saves
     renderClap({ saveConditions: ['blinded'], conditionDurationNote: undefined });
     await waitFor(() => expect(seenTargets.current).toHaveLength(2));
     fireEvent.click(document.querySelector('.sp-roll-btn'));
@@ -171,11 +171,11 @@ describe('MA-0084 Thunderclap picker — save math + Deafened duration honesty',
       expect(e).toBeTruthy();
       return e;
     });
+    // The ONLY unique claim here: the fallback duration text is byte-exact
+    // MA-0063 family canon. The grant mechanism (store merge) and the
+    // honest saved-target zero are proven by the mixed-saves test above.
     expect(condLog.description).toBe(
       "Thug 1 failed the Constitution save (DC 17) in Adult Bronze Dragon 1's Thunderclap — Blinded 1 minute; repeats the save at the end of each of its turns (success ends it on itself). NPC turn-end auto-repeat and 1-minute expiry GM-enforced."
     );
-    expect(runtime.store['Thug 1.activeConditions']).toEqual(['blinded']);
-    expect(conditionLogsFor('Brute 2')).toHaveLength(0);
-    expect(runtime.store['Brute 2.activeConditions']).toBeUndefined();
   });
 });

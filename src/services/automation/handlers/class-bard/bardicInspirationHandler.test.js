@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Deterministic: every external dependency (runtime store, combat context, dice
 // expression, expirations, log, executeHandler dispatch) is mocked, so this
 // suite pins the bardicInspirationHandler contract — handle() use-gate refusals,
@@ -116,7 +116,13 @@ describe('bardicInspirationHandler.handle', () => {
   });
 
   describe('uses exhaustion', () => {
-    it.each([0, -1])('refuses with info popup and logs a refused entry when uses are %d', async (uses) => {
+    // The NaN case is the unparseable-pool face: resolveNumericPool yields 0,
+    // so a corrupt stored value cannot bypass the gate (no fail-open).
+    it.each([
+      ['0', 0],
+      ['-1', -1],
+      ["an unparseable non-numeric value", 'not-a-number'],
+    ])('refuses with info popup and logs a refused entry when uses are %s', async (_label, uses) => {
       useRuntimeState.getRuntimeValue.mockReturnValue(uses);
 
       const result = await handle(action, playerStats, campaignName);
@@ -137,15 +143,6 @@ describe('bardicInspirationHandler.handle', () => {
         automationType: 'bardic_inspiration_refused',
       }));
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('refuses when pool is an unparseable non-numeric value (NaN cannot bypass the gate)', async () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue('not-a-number');
-
-      const result = await handle(action, playerStats, campaignName);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.automationType).toBe('bardic_inspiration_refused');
     });
 
     it('skips uses check when uses_expression is absent', async () => {
@@ -514,7 +511,7 @@ describe('bardicInspirationHandler.applyBardicInspiration', () => {
       playerStats.automation.passives = [
         { type: 'passive_rule', effect: 'agile_strike' },
       ];
-      executeHandlerModule.executeHandler.mockResolvedValue(null);
+      // executeHandler already defaults to null in beforeEach — the fall-through.
 
       const result = await apply();
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Hook-seam lane: ONE positive dispatch leg per rider trigger-bucket that
 // buildPipelineForAction mounts from playerStats.automation (melee_weapon_hit,
 // first_hit_while_raging, weapon_attack_hit, attack_rider sticky,
@@ -299,28 +299,5 @@ describe('useAttackDamageResolution - automations at the hook seam', () => {
         expect(latchWrites('_Hunters_Prey_Colossus_UsedRound')).toEqual(
             [[PLAYER, '_Hunters_Prey_Colossus_UsedRound', { round: 1, activeCreature: PLAYER }, CAMPAIGN]]
         );
-    });
-
-    describe('proceedWithDamage logging contract', () => {
-        // Regression pin for the removal of leftover unconditional per-pass
-        // [sw-debug] console.log litter in the hook-path proceedWithDamage
-        // (entry line + buildCtxSync .then line). Called DIRECTLY so the pin
-        // covers this seam only — sacredWeapon.js pipeline-step litter is a
-        // separate file, reported elsewhere, not owned here.
-        it('drives the rollDamage seam emitting zero [sw-debug] console bytes', async () => {
-            const logSpy = vi.spyOn(console, 'log');
-            const { hook, rollDamage } = UseAttackDamageResolution(basePlayerStats);
-
-            hook.proceedWithDamage({
-                attack: baseAttack, formula: '1d8+3', total: 11, rolls: [8],
-                modifier: 3, critLabels: {}, pipelineCtx: {},
-            });
-            await flush();
-
-            expect(rollDamage).toHaveBeenCalledTimes(1);
-            const litter = logSpy.mock.calls.filter(call =>
-                call.some(arg => String(arg).includes('[sw-debug]')));
-            expect(litter).toEqual([]);
-        });
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — DEFAULT-ROUTE detail lane over
+// @maintained-by-ai 2026-12-24 — DEFAULT-ROUTE detail lane over
 // reactionDebuffHandler.js (handle → DEFAULT_EFFECT_ROUTE → handleBardicRoll →
 // handleAttackRollDebuff; automation/index.js `reaction_debuff` → handle,
 // auto.effect '' → default route). This file owns, in three $-titled families:
@@ -19,11 +19,13 @@
 //     reason token). gateBardicReaction refuses BEFORE dispatch, so the
 //     one-call findLastAttack census also proves handleDamageDebuff's own
 //     :94 no-targetName guard is unreachable;
-//   - the no-recent-roll/mismatch exits (exact full string, both trigger
-//     shapes; W13=A now logs one cutting_words_refused no_recent_roll row
-//     each) — the no-recent-roll gate short-circuits before
-//     gateBardicReaction, so the read census pins ZERO latch/marker reads
-//     (gate-ORDER pin).
+//   - the no-recent-roll exit via attacker-name mismatch (exact full string;
+//     W13=A logs one cutting_words_refused no_recent_roll row) — the
+//     no-recent-roll gate short-circuits before gateBardicReaction, so the
+//     read census pins ZERO latch/marker reads (gate-ORDER pin). The
+//     null-event trigger (`!attackEvent`) is behaviorally identical at this
+//     gate — same popup, same row, same census — and is subsumed by this
+//     mismatch leg, so it is not restated here.
 //   G2 PASS it.each (owner ruling 2026-12-15 session 10 / run2#3408
 //   coverage gap): the immunity-0 damage face — the shared isDamageLane gate
 //   (:671, untouched) passes a damageTypes-stamped totalDamage-0 event →
@@ -347,13 +349,6 @@ describe('reactionDebuffHandler — default path: attack-roll content + gate ref
         { d20: 15, bonus: 5, targetAc: 14, hit: true },
         { attackerName: 'Orc', totalDamage: 10, damageTypes: ['Piercing'] }
       ),
-      description: NO_RECENT_ROLL,
-      expectedReads: [BUDGET_READ],
-      logRows: NO_RECENT_ROLL_ROWS,
-    },
-    {
-      title: 'no last attack event at all: same exit, same exact string, one refusal row',
-      result: EMPTY_RESULT,
       description: NO_RECENT_ROLL,
       expectedReads: [BUDGET_READ],
       logRows: NO_RECENT_ROLL_ROWS,

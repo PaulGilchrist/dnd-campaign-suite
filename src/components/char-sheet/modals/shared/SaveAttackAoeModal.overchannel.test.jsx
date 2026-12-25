@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // CLA-244 consumer lane: with overchannel context present, SaveAttackAoeModal rolls the
 // tagged damage formula through the REAL maximizer (diceRoller stays live) and delegates
 // backlash ONCE PER CAST (jsx:1730, after the target loop), verbatim, to
@@ -52,11 +52,18 @@ vi.mock('../../../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
 
+// One PLAYER-typed creature rides the summary so the delegation's roster handoff
+// (the PLAYER-typed slice, NPC victims excluded) is observable — not vacuously [].
+const { ALLY_FIGHTER } = vi.hoisted(() => ({
+  ALLY_FIGHTER: { name: 'Ally Fighter', type: 'player', currentHp: 30, maxHp: 30, saveBonuses: { dex: 2 }, resistances: [], immunities: [] },
+}));
+
 vi.mock('../../../../services/encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(() => ({
     creatures: [
       { name: 'Zombie 1', type: 'npc', currentHp: 22, maxHp: 22, saveBonuses: { dex: -5 }, resistances: [], immunities: [] },
       { name: 'Zombie 2', type: 'npc', currentHp: 22, maxHp: 22, saveBonuses: { dex: -5 }, resistances: [], immunities: [] },
+      ALLY_FIGHTER,
     ],
   })),
   setCombatSummaryCache: vi.fn(),
@@ -185,8 +192,9 @@ describe('SaveAttackAoeModal — CLA-244 overchannel consumer', () => {
     const probe = { text: 'overchannel backlash probe' };
     logFn(probe);
     expect(addEntry).toHaveBeenCalledWith('test-campaign', probe);
-    // Party roster rides along as a real array (handler feeds it to its applyDamage options).
-    expect(Array.isArray(characters)).toBe(true);
+    // Party roster rides along as the PLAYER-typed slice of the combat summary
+    // (NPC victims excluded) — the handler feeds it to its applyDamage options.
+    expect(characters).toEqual([ALLY_FIGHTER]);
   });
 
   it('inactive control: dice roll NORMALLY (not maximized) and zero backlash delegation', async () => {

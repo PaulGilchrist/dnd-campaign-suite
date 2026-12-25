@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // MA-1354 regression: Psychic Gray Ooze Mind Corrosion (At Will) gated reaction.
 // Gate: RAW campaign lastAttack with the monster as save-fail target on a
 // spell-origin effect (isSpellOriginLastAttack MA-0013 seam) + identifiable
@@ -14,7 +14,12 @@
 // counter-hide (fresh AND after spends) at owner
 // services/encounters/monsterAbilityUses.at-will-sentinel.test.js:36-38 —
 // this file's data test pins the ooze row's uses:999 shape, so the sentinel
-// branch composition is covered without a twin leg here.
+// branch composition is covered without a twin leg here. 2026-12-24 trim:
+// corrupt-round rows 3→1 (single !Number.isFinite predicate — 'abc'/undefined
+// both Number()→NaN, no extra branch; same discipline as the gated-reaction.
+// test.js corrupt-round trim) and the rollType-'save' gate leg dropped (the
+// isSpellOriginLastAttack OR clauses are owned by gated-reaction.test.js:203;
+// the row hit the same saveType+saveDc clause as spellSaveFailure).
 import { describe, it, expect, vi } from 'vitest';
 import {
   getGatedMonsterReaction,
@@ -117,9 +122,12 @@ describe('MA-1354 mindCorrosionGate', () => {
     expect(gate(spellSaveFailure({ attackName: 'Toll the Dead' }), { round: 6, usedRound: 5, storedUses: { mind_corrosion: 999 } }).reason).toBe('uses');
   });
 
-  it('spell-origin byte-shape fold (attack+save fields, rollType save, AoE targetResults) + fresh allow reports triggerer', () => {
+  it('fresh allow reports triggerer + used/limit; AoE targetResults fold admits a failing target row, refuses a succeeding one', () => {
     expect(gate(spellSaveFailure(), { round: 2, usedRound: 1 })).toMatchObject({ ok: true, used: 0, limit: 999, triggererName: PC });
-    expect(gate({ attackerName: PC, targetName: MONSTER, rollType: 'save', saveType: 'DEX', saveDc: 12, saveResult: 'failure' }).ok).toBe(true);
+    // The spell-origin OR clauses themselves are owned by
+    // MonsterCardHelpers.gated-reaction.test.js:203 (one admit row per clause) —
+    // only the mind-corrosion-specific targetResults fold (the saveFailed leg of
+    // mindCorrosionIdentityRefusal) is unique here.
     const aoe = { attackerName: PC, targetName: MONSTER, rollType: 'spell-save', saveType: 'DEX', saveDc: 12, attackScope: 'aoe', targetResults: [{ targetName: MONSTER, saveResult: 'failure', roll: 3, total: -12, appliedDamage: 7 }] };
     expect(gate(aoe).ok).toBe(true);
     expect(gate({ ...aoe, targetResults: [{ targetName: MONSTER, saveResult: 'success', roll: 15, total: 0, appliedDamage: 3 }] }).reason).toBe('save');
@@ -130,18 +138,17 @@ describe('MA-1354 mindCorrosionGate', () => {
   // tail laundered NaN → 0: `round > 0` FALSE → the round-latch gate SKIPPED
   // (fail-open) and the raw corrupt round rode the latch (permanent fail-open).
   // Census: the sole producer (dispatcher `Number(cs?.round ?? 1)`) never hands
-  // a non-finite round on a healthy face — corrupt-only. Direct RAW calls: the
-  // file gate helper's `overrides.round ?? 1` default LAUNDERS undefined → 1
-  // (the #1170 fixture-launder shape) — so ALL THREE corrupt shapes ride the
-  // raw call (S49 discipline). Mutant: restore `|| 0` → the corrupt rows
-  // proceed (ok:true) → every assertion reddens.
-  it.each([
-    ['NaN', NaN],
-    ['non-numeric string', 'abc'],
-    ['undefined', undefined],
-  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+  // a non-finite round on a healthy face — corrupt-only. Direct RAW call (the
+  // file gate helper's `overrides.round ?? 1` default LAUNDERS undefined → 1,
+  // the #1170 fixture-launder shape). 2026-12-24 trim: ONE non-finite row —
+  // the guard is a single `!Number.isFinite(Number(currentRound))` predicate,
+  // so 'abc'/undefined (Number() → NaN) add no branch; same discipline as the
+  // gated-reaction.test.js corrupt-round trim. Mutant: restore `|| 0` → NaN
+  // launders to 0, the corrupt row proceeds (ok:true) → reddens.
+  it('corrupt currentRound (NaN) — round_corrupt refusal + loud console.error, zero writes', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
+      const currentRound = NaN;
       const g = mindCorrosionGate({ lastAttack: spellSaveFailure(), monsterName: MONSTER, currentRound, storedUses: {}, usedRound: 0, action: MC_ACTION });
       expect(g.ok).toBe(false);
       expect(g.reason).toBe('round_corrupt');

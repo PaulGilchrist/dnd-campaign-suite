@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 sweep: same-branch rows trimmed (null/undefined mapData, empty-vs-missing enemiesDisadvantageSaves, parse-vs-fallback distance, sync restatement of shared type gate); real isDistanceInRange via importOriginal (mirror-reimpl purged); canonical findMapToken merge order + non-array enemies leg pinned.
+// @maintained-by-ai 2026-12-24 sweep: two redundant rows pruned — the "{ players: [] }" no-grid row in the grid lane (same resolveCoronaPlayers fallback branch as the undefined-mapData prod face) and the gridless-lane damageType-case-normalization row (shared coronaDamageTypeMatches gate already pinned exhaustively in the grid lane; gridless wiring pinned by its Fire-positive + Cold-negative rows). All other rows verified as distinct-branch coverage; mocks minimal, range edge math delegated to rangeCheck.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -81,13 +81,13 @@ describe('getCoronaSaveDisadvantage — grid lane', () => {
     return grid(...players);
   }
 
-  it.each([
-    ['undefined mapData', undefined],
-    ['players list empty', { players: [] }],
-  ])('returns false with no grid (%s) and no combat summary to pool bearers from', async (_label, mapData) => {
+  // Prod callers never pass mapData (header note), so the undefined-grid face
+  // is the prod shape; { players: [] } hits the identical resolveCoronaPlayers
+  // fallback branch, so one row pins it.
+  it('returns false with no grid (undefined mapData) and no combat summary to pool bearers from', async () => {
     seed({ buffs: { Paladin: [corona()] }, inRange: true });
 
-    expect(await getCoronaSaveDisadvantage({ targetName: 'Target', campaignName: CAMPAIGN, mapData, damageType: 'Fire' }))
+    expect(await getCoronaSaveDisadvantage({ targetName: 'Target', campaignName: CAMPAIGN, damageType: 'Fire' }))
       .toEqual({ disadvantage: false });
     expect(getCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
     expect(isWithinRange).not.toHaveBeenCalled();
@@ -147,7 +147,9 @@ describe('getCoronaSaveDisadvantage — gridless lenient lane', () => {
 
   it.each([
     ['Fire save on a marked enemy', {}, { disadvantage: true, source: 'War_Cleric' }],
-    ['damageType case normalized ("radiant")', { damageType: 'radiant' }, { disadvantage: true, source: 'War_Cleric' }],
+    // Case-normalization of the shared type gate is pinned exhaustively in the
+    // grid lane; this lane's wiring is pinned by the positive (Fire) and
+    // negative (Cold) rows below.
     ['non-Fire/Radiant damage type', { damageType: 'Cold' }, { disadvantage: false }],
     ['target absent from coronaOfLightEnemies', { enemies: ['Other'] }, { disadvantage: false }],
     ['no combat summary and no context', { summary: null }, { disadvantage: false }],

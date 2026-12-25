@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 //
 // LANE: animalShapesService.js mutation lane (#1860 — second of animalShapes trio,
 // handler lane closed, spellData closes next). This lane owns the service's storage
@@ -43,6 +43,17 @@
 //   • break-path leg trimmed of stat-restore + sibling-arm isolation
 //     assertions (pinned in the revert describe and
 //     clearExpirationEffects_additional_types.test.js).
+// - 2026-12-25 pass (29 → 26 tests):
+//   • null-map + empty-map no_targets guards → ONE parameterized it.each.
+//   • "5e face arms exactly once" ABSORBED into the full-write-contract test
+//     (same apply→confirm path; the caster now rides the combat state and the
+//     one-persist + arm assertions join the write contract).
+//   • "5e multi-target ONE-per-CAST" ABSORBED into the apply-side aggregation
+//     test (same two-target cast, + one-arm assertion).
+//   • getAnimalShapesCaster found/null pair → one test with both faces.
+//   • 2024-face byte-identical test dropped its expirations/targetEffects
+//     re-pins (already exact-pinned by the apply-side pendingExpirations and
+//     confirm-side targetEffects-merge tests); face-equality + zero-arm kept.
 //
 // CONC LANE (added 2026-11-29, owner ruling Q10→OPTION A): the dual-ruleset
 // concentration arming/revert and the break-path through the REAL
@@ -133,6 +144,9 @@ function makeCreature(overrides = {}) {
   return { name: targetName, type: 'player', maxHp: 10, ac: 14, speed: { walk: 30 }, currentHp: 8, ...overrides };
 }
 
+const makeCaster = (concentration = null) => ({ name: casterName, type: 'player', concentration });
+const casterStats5e = { name: casterName, rules: '5e', proficiency: 3, spellAbilities: { saveDc: 15 } };
+
 // Router over the service's runtime reads — replaces positional mock chains.
 function mockState({ creatures = [makeCreature()], targetEffects = [], pendingExpirations = [], tempHp = 0, animalShapesTempHp = 0 } = {}) {
   const cs = { creatures };
@@ -175,8 +189,11 @@ beforeEach(() => {
 
 describe('animalShapesService', () => {
   describe('applyAnimalShapes', () => {
-    it('should return error when no targetBeastMap, writing nothing', async () => {
-      const result = await applyAnimalShapes({ targetBeastMap: null, casterName, spell, campaignName });
+    it.each([
+      ['null targetBeastMap', null],
+      ['empty targetBeastMap', {}],
+    ])('should return {ok:false, reason:"no_targets"} for %s before any combat read, nothing written', async (_label, targetBeastMap) => {
+      const result = await applyAnimalShapes({ targetBeastMap, casterName, spell, campaignName });
       expect(result).toEqual({ ok: false, reason: 'no_targets' });
       expect(getCombatContext).not.toHaveBeenCalled();
       expect(setRuntimeObject).not.toHaveBeenCalled();
@@ -185,10 +202,11 @@ describe('animalShapesService', () => {
       expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('should transform a target with the chosen beast (full write contract)', async () => {
+    it('should transform a target with the chosen beast (full write contract — the 5e face also arms concentration in the SAME persist)', async () => {
       const creature = makeCreature();
-      mockState({ creatures: [creature] });
-      const result = await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, campaignName });
+      const caster = makeCaster();
+      const cs = mockState({ creatures: [caster, creature] });
+      const result = await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: casterStats5e, campaignName });
 
       expect(result.ok).toBe(true);
       expect(result.results).toEqual([{ ok: true }]);
@@ -204,8 +222,14 @@ describe('animalShapesService', () => {
       expect(setRuntimeObject).toHaveBeenCalledWith(targetName, { tempHp: 13, animalShapesTempHp: 13 }, campaignName);
       expect(setRuntimeValue).not.toHaveBeenCalledWith(targetName, 'tempHp', expect.anything(), campaignName);
       expect(setRuntimeValue).not.toHaveBeenCalledWith(targetName, 'animalShapesTempHp', expect.anything(), campaignName);
-      expect(storage.set).toHaveBeenCalledWith('combatSummary', { creatures: [creature] }, campaignName);
-      expect(setCombatSummaryCache).toHaveBeenCalledWith({ creatures: [creature] }, campaignName);
+      // 5e face: concentration arms exactly once through the canonical helper,
+      // riding the SAME single combatSummary persist as the transform.
+      expect(addConcentration).toHaveBeenCalledTimes(1);
+      expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Animal Shapes', 15);
+      expect(caster.concentration).toMatchObject({ spell: 'Animal Shapes', dc: 15, target: null });
+      expect(storage.set).toHaveBeenCalledTimes(1);
+      expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
+      expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
       expect(addEntry).toHaveBeenCalledWith(campaignName, {
         type: 'save_result',
         characterName: casterName,
@@ -257,25 +281,17 @@ describe('animalShapesService', () => {
       expect(creature.beastName).toBe('Wolf');
     });
 
-    it('B3-3: empty targetBeastMap → {ok:false, reason:"no_targets"} before any combat read, nothing written', async () => {
-      const result = await applyAnimalShapes({ targetBeastMap: {}, casterName, spell, campaignName });
-      expect(result).toEqual({ ok: false, reason: 'no_targets' });
-      expect(getCombatContext).not.toHaveBeenCalled();
-      expect(setRuntimeObject).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(storage.set).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('should transform every target in the map (apply-side aggregation)', async () => {
+    it('should transform every target in the map (apply-side aggregation; 5e concentration is ONE-per-CAST across the whole cast)', async () => {
       const c1 = makeCreature();
       const c2 = makeCreature({ name: 'Rogue2', maxHp: 12, ac: 13 });
+      const caster = makeCaster();
       const bat = { ...beast, index: 'bat', name: 'Bat', hit_points: 1, armor_class: 12 };
-      mockState({ creatures: [c1, c2] });
+      mockState({ creatures: [c1, c2, caster] });
       const result = await applyAnimalShapes({
         targetBeastMap: { [targetName]: beast, 'Rogue2': bat },
         casterName,
         spell,
+        playerStats: casterStats5e,
         campaignName,
       });
       expect(result).toEqual({ ok: true, results: [{ ok: true }, { ok: true }] });
@@ -285,6 +301,9 @@ describe('animalShapesService', () => {
       expect(c2.maxHp).toBe(1);
       expect(c2.ac).toBe(12);
       expect(setRuntimeObject).toHaveBeenCalledWith('Rogue2', { tempHp: 1, animalShapesTempHp: 1 }, campaignName);
+      // ONE concentration covers ALL targets (RAW): two transforms, exactly one arm.
+      expect(addConcentration).toHaveBeenCalledTimes(1);
+      expect(caster.concentration).toMatchObject({ spell: 'Animal Shapes' });
     });
 
     it('writes pendingExpirations exactly: drops stale same-target animal_shapes, preserves others, appends exact owner-law finite clock (24h ⇒ 14400 + until:longRest day-scale class, never the retired Infinity sentinel)', async () => {
@@ -559,15 +578,13 @@ describe('animalShapesService', () => {
   });
 
   describe('getAnimalShapesCaster', () => {
-    it('should return the source of the animal_shapes effect, normalising array targets', () => {
+    it('should return the source of the animal_shapes effect (normalising array targets), and null when none targets the creature', () => {
       getRuntimeValue.mockReturnValue([
         { effect: 'polymorph', target: targetName, source: 'OtherCaster' },
         { effect: 'animal_shapes', target: [targetName], source: casterName },
       ]);
       expect(getAnimalShapesCaster(targetName, campaignName)).toBe(casterName);
-    });
 
-    it('should return null when no animal_shapes effect targets creature', () => {
       getRuntimeValue.mockReturnValue([
         { effect: 'polymorph', target: targetName, source: 'OtherCaster' },
         { effect: 'animal_shapes', target: 'Other', source: casterName },
@@ -590,8 +607,8 @@ describe('animalShapesService', () => {
   // generic prepareSpellCast lane is inert there too — its row says
   // concentration:false), clock + anchor + long-rest sweep are its enders.
   describe('dual-ruleset concentration (owner ruling 2026-11-29 Q10→OPTION A)', () => {
-    const caster = () => ({ name: casterName, type: 'player', concentration: null });
-    const stats5e = { name: casterName, rules: '5e', proficiency: 3, spellAbilities: { saveDc: 15 } };
+    const caster = makeCaster;
+    const stats5e = casterStats5e;
     const stats2024 = { name: casterName, rules: '2024', proficiency: 3, spellAbilities: { saveDc: 16 } };
     const transformedCreature = (overrides = {}) => makeCreature({
       animalShapesSource: casterName,
@@ -603,20 +620,7 @@ describe('animalShapesService', () => {
       ...overrides,
     });
 
-    it('5e face — arms exactly once through the canonical helper (cs, caster, "Animal Shapes", saveDc) riding the SAME single combatSummary persist as the transform', async () => {
-      const c = caster();
-      const cs = mockState({ creatures: [c, makeCreature()] });
-      const result = await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: stats5e, campaignName });
-
-      expect(result.ok).toBe(true);
-      expect(addConcentration).toHaveBeenCalledTimes(1);
-      expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Animal Shapes', 15);
-      expect(c.concentration).toMatchObject({ spell: 'Animal Shapes', dc: 15, target: null });
-      expect(storage.set).toHaveBeenCalledTimes(1);
-      expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
-    });
-
-    it('DC idiom fallbacks: 8 + proficiency when the caster has no saveDc, default-proficiency floor 8 + 2 (saveDc-first is pinned in the 5e-face test above; SP-103 shapechange twin)', async () => {
+    it('DC idiom fallbacks: 8 + proficiency when the caster has no saveDc, default-proficiency floor 8 + 2 (saveDc-first is pinned in the full-write-contract test above; SP-103 shapechange twin)', async () => {
       mockState({ creatures: [caster(), makeCreature()] });
       await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: { rules: '5e', proficiency: 4 }, campaignName });
       expect(addConcentration).toHaveBeenLastCalledWith(expect.anything(), casterName, 'Animal Shapes', 12);
@@ -624,15 +628,6 @@ describe('animalShapesService', () => {
       mockState({ creatures: [caster(), makeCreature()] });
       await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: { rules: '5e' }, campaignName });
       expect(addConcentration).toHaveBeenLastCalledWith(expect.anything(), casterName, 'Animal Shapes', 10);
-    });
-
-    it('5e multi-target cast — concentration is ONE-per-CAST (RAW): two transforms, exactly one arm', async () => {
-      const c = caster();
-      const bat = { ...beast, index: 'bat', name: 'Bat', hit_points: 1, armor_class: 12 };
-      mockState({ creatures: [c, makeCreature(), makeCreature({ name: 'Rogue2', maxHp: 12, ac: 13 })] });
-      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast, 'Rogue2': bat }, casterName, spell, playerStats: stats5e, campaignName });
-      expect(addConcentration).toHaveBeenCalledTimes(1);
-      expect(c.concentration).toMatchObject({ spell: 'Animal Shapes' });
     });
 
     it('never clobbers a held concentration — replace (break + purge) is the prepareSpellCast seam; a foreign stamp stays reference-identical', async () => {
@@ -677,14 +672,10 @@ describe('animalShapesService', () => {
       expect(c24.concentration).toBeNull();
       // The ONLY face difference is the concentration stamp — everything the
       // spell stores is shared: finite 14400 + until:'longRest' + anchor clock
-      // (owner duration law), te '24hours', THP grant, one persist.
+      // (owner duration law), te '24hours', THP grant, one persist. The exact
+      // array contents are pinned by the apply-side pendingExpirations test and
+      // the confirm-side targetEffects-merge test — not re-pinned here.
       expect(face2024).toEqual(face5e);
-      expect(face5e.expirations).toEqual([
-        { target: targetName, effects: [{ type: 'animal_shapes' }], appliedRound: 1, expiryRounds: 14400, expireOnCreatureName: targetName, until: 'longRest' },
-      ]);
-      expect(face5e.targetEffects).toEqual([
-        { target: targetName, source: casterName, effect: 'animal_shapes', duration: '24hours', beastName: 'Wolf' },
-      ]);
     });
 
     it('BREAK PATH (5e): the armed entry rides the SHARED clearExpirationEffects arm (the verbatim clearPendingExpirations call) — the REAL dispatcher reverts the REAL creature through revertAnimalShapes, te bucket evicted on empty, clock + THP purged, concentration slot untouched', async () => {

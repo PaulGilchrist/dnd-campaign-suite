@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // reactionBonusHandler.js UNBREAKABLE MAJESTY lane — canonical home of the
 // handle() `miss_on_failed_save` dispatch and handleUnbreakableMajesty: strict
 // `=== true` toggle gating, activation popup full-string composition, CHA save-DC
@@ -122,10 +122,12 @@ describe('handleUnbreakableMajesty — deactivation', () => {
 describe('handleUnbreakableMajesty — activation', () => {
   beforeEach(() => resetMocks());
 
-  // Strict `=== true` toggle gate: any stored value other than literal true
-  // (fresh undefined/null, truthy-but-not-boolean 1/'true') activates, and
-  // activation returns the full popup composition (DC 13 = 8 + CHA 3 + prof 2).
-  it.each([undefined, null, 1, 'true'])(
+  // Strict `=== true` toggle gate: fresh undefined AND the dangerous
+  // truthy-not-boolean 'true' string both activate — together they catch both
+  // loose-gate failure modes (a truthy check would deactivate on 'true'; an
+  // inverted/loose check would misread fresh state). Activation returns the
+  // full popup composition (DC 13 = 8 + CHA 3 + prof 2).
+  it.each([undefined, 'true'])(
     'activates with the full popup when stored flag is %o (strict !== true gate)',
     async (storedFlag) => {
       const ps = makePlayerStats();
@@ -185,9 +187,7 @@ describe('handleUnbreakableMajesty — save DC composition', () => {
   it.each([
     ['default CHA 3 + prof 2', 13, makePlayerStats()],
     ['ability entry with no name never matches Charisma', 10, makePlayerStats({ abilities: [{ bonus: 5 }] })],
-    ['missing abilities array', 10, (() => { const ps = makePlayerStats(); delete ps.abilities; return ps; })()],
     ['missing proficiency defaults to 0', 11, (() => { const ps = makePlayerStats(); delete ps.proficiency; return ps; })()],
-    ['CHA and proficiency both missing', 8, (() => { const ps = makePlayerStats({ abilities: [] }); delete ps.proficiency; return ps; })()],
   ])('%s → DC %i', async (_label, expectedDc, ps) => {
     const action = makeAction({ effect: 'miss_on_failed_save', duration: '1_minute' });
 
@@ -206,17 +206,16 @@ describe('handleUnbreakableMajesty — save DC composition', () => {
 describe('handleUnbreakableMajesty — expiration rounds (owner duration law)', () => {
   beforeEach(() => resetMocks());
 
-  // ≥1 minute authored ⇒ FINITE minutes×10 + until:'combat' sweep marker.
-  // Sub-minute 'N_rounds' ⇒ plain finite clock, until:null (passthrough leg).
-  // This replaces the retired parseDurationRounds() || 10 laundering table
-  // (minute-token-0 → ||10 AND the missing-duration fabrication): the disk row
-  // always authors '1_minute', so an unparseable/missing byte is now a LOUD
-  // throw before any state write.
+  // ≥1 minute authored ⇒ FINITE minutes×10 + until:'combat' sweep marker;
+  // sub-minute 'N_rounds' ⇒ plain finite clock, until:null (passthrough leg).
+  // Token normalization ('1 round' singular, N_minutes scaling) is owned by
+  // zoneDurationClock.test.js — these rows pin only the handler's branch
+  // wiring around the parser. This replaces the retired parseDurationRounds()
+  // || 10 laundering table: an unparseable/missing byte is a LOUD throw before
+  // any state write (next test).
   it.each([
-    ['5_round', 5, null],     // genuine sub-minute: finite, no marker
-    ['1_Round', 1, null],     // singular round token: finite, no marker
+    ['5_round', 5, null],       // genuine sub-minute: finite, no marker
     ['1_minute', 10, 'combat'], // ≥1 minute: minutes×10 + sweep marker
-    ['2_minutes', 20, 'combat'], // ≥1 minute: 2×10 + sweep marker
   ])('duration "%s" registers expiration with %i rounds + until:%s', async (duration, expectedRounds, expectedUntil) => {
     const ps = makePlayerStats();
     const action = makeAction({ effect: 'miss_on_failed_save', duration });

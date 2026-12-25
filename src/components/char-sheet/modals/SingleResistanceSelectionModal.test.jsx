@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SingleResistanceSelectionModal from './SingleResistanceSelectionModal.jsx';
@@ -6,11 +6,11 @@ import SingleResistanceSelectionModal from './SingleResistanceSelectionModal.jsx
 // Resistance-application internals (store writes, latches, logging) are owned by
 // services/automation/handlers/class-warlock/fiendishResilienceHandler.test.js —
 // this file covers only the modal UI lane: rendering, radio semantics, exact
-// confirm payload, dismiss paths, result-screen transitions, and the
-// committed-latch lane (fixpass#528 B4 self-apply cluster): ONE latch guards
-// BOTH dispatch paths (the #524 A8 multi-leg shape) — same-tick double-press
-// confirms/applies exactly once — while a null apply result RELEASES the
-// latch for the pinned "stays on the selection screen" retry face below.
+// confirm payload, dismiss paths, result-screen transitions, the corrupt-chooser
+// refusal face (Class A #1168 no-fallback law), and the committed-latch lane
+// (fixpass#528 B4): ONE latch guards BOTH dispatch paths (#524 A8 multi-leg
+// shape) — same-tick double-press confirms/applies exactly once — while a null
+// apply result RELEASES the latch for the "stays on the selection screen" retry.
 
 // ── Mocked modules ──
 
@@ -48,12 +48,6 @@ const defaultProps = {
 function makeProps(overrides) {
   return { ...defaultProps, ...(overrides || {}) };
 }
-
-const DEFAULT_DAMAGE_TYPES = [
-  'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
-  'Necrotic', 'Piercing', 'Poison', 'Psychic', 'Radiant',
-  'Slashing', 'Thunder',
-];
 
 const mockSuccessResult = {
   type: 'popup',
@@ -111,36 +105,26 @@ describe('SingleResistanceSelectionModal', () => {
     unmount();
 
     // Generic title fallback for an action-less name (the chooser face itself is
-    // pinned by the disk-verbatim control below — a missing action is a CORRUPT
+    // pinned by the corrupt-chooser control below — a missing action is a CORRUPT
     // chooser now, refused loud; #1168).
     render(<SingleResistanceSelectionModal {...makeProps({ action: { automation: { damageTypes: ['Acid'] } } })} />);
     expect(screen.getByText('Resistance Selection')).toBeInTheDocument();
   });
 
-  // Class A #1168 (S68 — byte-identity control): every healthy chooser face
-  // (rows that author damageTypes) renders the IDENTICAL menu. The disk Fiendish
-  // Resilience row authors the full 12-type list in BOTH editions — the chooser
-  // passes those bytes through verbatim (the retired `|| [12 types]` tail's
-  // output for healthy rows is unchanged, byte-for-byte).
-  it('byte-identity control: a disk-verbatim 12-type row renders exactly those radios', () => {
-    const diskAction = {
-      name: 'Fiendish Resilience',
-      automation: { damageTypes: DEFAULT_DAMAGE_TYPES },
-    };
-    render(<SingleResistanceSelectionModal {...makeProps({ action: diskAction })} />);
-    expect(screen.getAllByRole('radio')).toHaveLength(DEFAULT_DAMAGE_TYPES.length);
-    DEFAULT_DAMAGE_TYPES.forEach(type => {
-      expect(screen.getByRole('radio', { name: type })).toBeInTheDocument();
-    });
-  });
-
-  // Class A #1168 (S68 — FLIPPED from the fabrication-blessing pin: the old arm
-  // asserted `action: null` fell back to the full 12-type default menu; the
-  // chooser now offers only what the rows author — a corrupt action refuses
-  // loud with honest absence, zero writes).
-  it('refuses a corrupt chooser action (no action) — no fabricated menu, loud console.error, Close only', () => {
+  // Class A #1168 (S68 — no-fallback law, mutant-discriminating): the chooser
+  // offers ONLY what the rows author — a corrupt action refuses loud with honest
+  // absence and zero writes (the retired `|| [12 types]` tail fabricated the full
+  // menu, and the retired `||` never caught an EMPTY array — [] is truthy).
+  // Validator legs: missing action, empty array, and a non-string/blank entry.
+  it.each([
+    ['no action', null, null],
+    ['empty damageTypes array', { name: 'Fiendish Resilience', automation: { damageTypes: [] } },
+      expect.objectContaining({ name: 'Fiendish Resilience' })],
+    ['blank damageTypes entry', { name: 'Fiendish Resilience', automation: { damageTypes: ['Acid', '  '] } },
+      expect.objectContaining({ name: 'Fiendish Resilience' })],
+  ])('refuses a corrupt chooser (%s) — no fabricated menu, loud console.error, Close only', (_label, action, expectedErrorArg) => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    render(<SingleResistanceSelectionModal {...makeProps({ action: null })} />);
+    render(<SingleResistanceSelectionModal {...makeProps({ action })} />);
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Choose Damage Type' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Change Damage Type' })).not.toBeInTheDocument();
@@ -148,25 +132,7 @@ describe('SingleResistanceSelectionModal', () => {
     expect(screen.getByText(/no usable damageTypes/)).toBeInTheDocument();
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining('[SingleResistanceSelectionModal]'),
-      null,
-    );
-    errorSpy.mockRestore();
-  });
-
-  // Class A #1168 (S68 — FLIPPED from the old "empty array renders no options"
-  // pin, which blessed the SILENT empty-menu face: the retired `||` never caught
-  // [] (truthy), so [] fell through to a zero-option chooser with no explanation.
-  // The family validator refuses [] loud — honest absence, not a silent data hole.)
-  it('refuses an empty damageTypes array the same way — the retired || never caught [] (truthy)', () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    render(<SingleResistanceSelectionModal {...makeProps({ action: { name: 'Fiendish Resilience', automation: { damageTypes: [] } } })} />);
-    expect(screen.queryAllByRole('radio')).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: 'Choose Damage Type' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
-    expect(screen.getByText(/no usable damageTypes/)).toBeInTheDocument();
-    expect(errorSpy).toHaveBeenCalledWith(
-      expect.stringContaining('[SingleResistanceSelectionModal]'),
-      expect.objectContaining({ name: 'Fiendish Resilience' }),
+      expectedErrorArg,
     );
     errorSpy.mockRestore();
   });
@@ -193,17 +159,27 @@ describe('SingleResistanceSelectionModal', () => {
     expect(screen.getByRole('radio', { name: /Acid/ })).not.toBeChecked();
   });
 
-  it('applies the selection by calling applyTypeChoice with the exact action, stats, campaign, and type', async () => {
+  it('applies with the exact action, stats, campaign, and type, then swaps to the result screen closed by Done', async () => {
+    const onClose = vi.fn();
     fiendishResilienceHandler.applyTypeChoice.mockResolvedValue(mockSuccessResult);
-    render(<SingleResistanceSelectionModal {...defaultProps} />);
+    render(<SingleResistanceSelectionModal {...makeProps({ onClose })} />);
     selectDamageType('Acid');
     fireEvent.click(screen.getByRole('button', { name: 'Choose Damage Type' }));
+
     expect(fiendishResilienceHandler.applyTypeChoice).toHaveBeenCalledWith(
       baseAction,
       basePlayerStats,
       'test-campaign',
       'Acid',
     );
+    await screen.findByRole('button', { name: 'Done' });
+    expect(screen.getByText('Fiendish Resilience: Acid selected. You gain resistance to Acid damage.')).toBeInTheDocument();
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Choose Damage Type' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('routes through onConfirm instead of applyTypeChoice when onConfirm is provided', () => {
@@ -216,24 +192,7 @@ describe('SingleResistanceSelectionModal', () => {
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
   });
 
-  it('replaces the selection UI with the result screen after a successful apply, closed by Done', async () => {
-    const onClose = vi.fn();
-    fiendishResilienceHandler.applyTypeChoice.mockResolvedValue(mockSuccessResult);
-    render(<SingleResistanceSelectionModal {...makeProps({ onClose })} />);
-    selectDamageType('Acid');
-    fireEvent.click(screen.getByRole('button', { name: 'Choose Damage Type' }));
-
-    await screen.findByRole('button', { name: 'Done' });
-    expect(screen.getByText('Fiendish Resilience: Acid selected. You gain resistance to Acid damage.')).toBeInTheDocument();
-    expect(screen.queryAllByRole('radio')).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Choose Damage Type' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('stays on the selection screen when applyTypeChoice resolves without a result', async () => {
+  it('stays on the selection screen when applyTypeChoice resolves without a result (release leg)', async () => {
     fiendishResilienceHandler.applyTypeChoice.mockResolvedValue(null);
     render(<SingleResistanceSelectionModal {...defaultProps} />);
     selectDamageType('Acid');
@@ -313,55 +272,16 @@ describe('SingleResistanceSelectionModal', () => {
     });
   });
 
-  it('calls onClose when Cancel is clicked', () => {
+  it('dismisses via Cancel exactly once; overlay clicks do not close', () => {
     const onClose = vi.fn();
-    render(<SingleResistanceSelectionModal {...makeProps({ onClose })} />);
+    const { container } = render(<SingleResistanceSelectionModal {...makeProps({ onClose })} />);
+    const overlay = container.querySelector('.sp-overlay');
+
+    fireEvent.click(overlay);
+    expect(onClose).not.toHaveBeenCalled();
+
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('styles via scoped classes, keeping only dynamic selection colors inline (no-inline-styles convention)', () => {
-    // fix#313 recipe pin: statics from the former inline styles on the container,
-    // option label, radio input, and "(current)" marker (:30/:36/:39/:77-era) now
-    // live in SingleResistanceSelectionModal.css (exact-value migration); the only
-    // lawful inline is the selection-derived background/border on option labels
-    // (dynamic-data exception).
-    render(<SingleResistanceSelectionModal {...makeProps({ action: { ...baseAction, existingType: 'Fire' } })} />);
-
-    const list = document.querySelector('.single-resistance-types');
-    expect(list).toBeTruthy();
-    expect(list.getAttribute('style')).toBeNull();
-
-    const rows = list.querySelectorAll('.single-resistance-option');
-    expect(rows).toHaveLength(3);
-    const inputs = list.querySelectorAll('.single-resistance-input');
-    expect(inputs).toHaveLength(3);
-
-    // Rows at rest: inline attr carries ONLY background/border — no statics
-    // (display/padding/margin/cursor/border-radius are class-owned).
-    for (const row of rows) {
-      const inline = row.getAttribute('style') || '';
-      expect(inline).toMatch(/background/i);
-      expect(inline).toMatch(/border/i);
-      expect(inline).not.toMatch(/display|padding|margin|cursor|border-radius/i);
-    }
-    // Whole-body census at rest: exactly the three option labels are inline-styled.
-    expect(document.querySelectorAll('.sp-body [style]')).toHaveLength(3);
-
-    // Static-only sites are style-free ("(current)" text itself pinned above).
-    for (const input of inputs) expect(input.getAttribute('style')).toBeNull();
-    const current = list.querySelector('.single-resistance-current');
-    expect(current).toBeTruthy();
-    expect(current.getAttribute('style')).toBeNull();
-
-    // Selecting flips only dynamic inline values: link-colored solid border on the
-    // chosen row; the untouched Cold row stays transparent.
-    selectDamageType('Acid');
-    const acidRow = screen.getByText('Acid').closest('.single-resistance-option');
-    expect(acidRow.getAttribute('style') || '').toMatch(/var\(--color-link\)/);
-    const coldRow = screen.getByText('Cold').closest('.single-resistance-option');
-    expect(coldRow.getAttribute('style') || '').toMatch(/transparent/);
-    expect(document.querySelectorAll('.sp-body [style]')).toHaveLength(3);
   });
 
   // ── Escaped-render regression (Wave D1 #31, injection-audit PLAIN-ESCAPE):

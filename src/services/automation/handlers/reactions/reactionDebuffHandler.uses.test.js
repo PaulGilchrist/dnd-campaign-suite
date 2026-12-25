@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — uses/budget-accounting lane over reactionDebuffHandler.js
+// @maintained-by-ai 2026-12-24 — uses/budget-accounting lane over reactionDebuffHandler.js
 // (default/bardic route: resolveUsesBudget → currentUsesFor → buildBardicStampPatch
 // spend keys; automation/index.js:338 `reaction_debuff` → handle →
 // DEFAULT_EFFECT_ROUTE; live from classes.json Cutting Words, feats.json,
@@ -7,10 +7,10 @@
 // THIS lane owns:
 //  - the uses_expression → usesMax channels: numeric pass-through vs
 //    evaluateAutoExpression(string, playerStats) (the arg pin and the numeric
-//    no-eval pin are CANONICAL in .earlyExits.test.js:271-275 — not restated);
-//  - the currentUsesFor `?? max` fallback legs: stored undefined AND stored
-//    null current both revert to the budget max (0 never does — that refuses
-//    at the front door, earlyExits);
+//    no-eval pin are CANONICAL in .earlyExits.test.js — not restated);
+//  - the currentUsesFor `?? max` fallback leg: stored undefined current
+//    reverts to the budget max (a stored null takes the SAME ?? branch — one
+//    pin; 0 never does — that refuses at the front door, earlyExits);
 //  - effectiveUsesKey selection: 'bardicInspirationUses' when no
 //    uses_expression but tracked bardic max > 0, else the feature-derived
 //    '<feature>Uses' key. The exact-array bake toEqual below doubles as the
@@ -22,10 +22,12 @@
 //    stamps exactly 0;
 //  - zero-budget contract: no uses_expression and no tracked max ⇒ the route
 //    stamps latch + marker only, NO uses key at all (free reaction);
-//  - W1(a) minimum-1 floor (B3-2, the #690 fail-open face): a CHA≤10 bard
-//    seeds the tracked bardic row {0,0}/{−1,−1} (raw CHA modifier, no floor)
-//    — the floored 1-use budget makes the exhaustion check + spend fire where
-//    the former raw max ≤ 0 skipped BOTH (unlimited Cutting Words);
+//  - W1(a) minimum-1 floor, READ side (B3-2, the #690 fail-open face): a
+//    LEGACY stored bardic row with max ≤ 0 ({0,0} boundary pin — one Math.max
+//    branch for every x ≤ 0) — the floored 1-use budget makes the exhaustion
+//    check + spend fire where the former raw max ≤ 0 skipped BOTH (unlimited
+//    Cutting Words); the seed side floors too (pinned in trackedResources /
+//    bardicInspirationState tests, not restated here);
 //  - SINGLE-channel spend on this route: handleBardicRoll bakes latch +
 //    marker + uses into one stampPatch via setRuntimeObject and returns
 //    { preSpent: true }, so handle()'s post-route spendUse NEVER runs here.
@@ -254,12 +256,6 @@ describe('reactionDebuffHandler — uses/budget accounting (default route)', () 
         expectedUses: 1,
       },
       {
-        title: 'stored null current falls back to the max, not to zero (3→2)',
-        usesExpression: 3,
-        storedUses: null,
-        expectedUses: 2,
-      },
-      {
         title: 'the last use spends exactly to zero and the route still resolves',
         usesExpression: 2,
         storedUses: 1,
@@ -312,28 +308,29 @@ describe('reactionDebuffHandler — uses/budget accounting (default route)', () 
     });
   });
 
-  // B3-2 (#690 fail-open face — the W1(a) minimum-1 floor): the tracked
-  // bardic row seeds max = the RAW CHA modifier (trackedResources.js
-  // `charisma?.bonus || 0`, no floor) — a CHA≤10 bard seeds {0,0} ({-1,-1}
-  // below 10) and the former raw max made effectiveUsesMax ≤ 0 → BOTH the
-  // exhaustion check and the spend skipped (unlimited Cutting Words — the
-  // #690 shape verbatim). The floor (owner ruling SESSION 20; classes.json
-  // Bardic Inspiration "a minimum of once") makes the budget 1, so the
-  // check + spend fire. The row-ABSENT free face above stays unchanged
-  // (non-bard holders of uses-less reaction_debuff features carry no uses).
-  describe('W1(a) minimum-1 floor — CHA≤10 bard (B3-2)', () => {
-    const floorStats = (chaBonus) => makePlayerStats({
-      abilities: [{ name: 'Charisma', bonus: chaBonus }],
-      _trackedResources: { bardicInspirationUses: { current: chaBonus, max: chaBonus } },
+  // B3-2 (#690 fail-open face — the W1(a) minimum-1 floor, READ side): the
+  // seed side now floors (trackedResources.js addChannelAndInspiration
+  // `Math.max(charisma?.bonus || 0, 1)` — pinned in trackedResources.test.js
+  // + bardicInspirationState.test.js), but stored runtime buckets win every
+  // read and the seed never rewrites them, so a LEGACY stored row with max ≤ 0
+  // still reaches resolveUsesBudget. {0,0} is the boundary pin — Math.max(1, x)
+  // is ONE branch for every x ≤ 0 ({-1,-1} adds no path). Pre-floor, the raw
+  // max made effectiveUsesMax ≤ 0 → BOTH the exhaustion check and the spend
+  // skipped (unlimited Cutting Words — the #690 shape verbatim). The floor
+  // (owner ruling SESSION 20; classes.json Bardic Inspiration "a minimum of
+  // once") makes the budget 1, so the check + spend fire. The row-ABSENT free
+  // face above stays unchanged (non-bard holders of uses-less
+  // reaction_debuff features carry no uses).
+  describe('W1(a) minimum-1 floor — legacy {0,0} bardic row (B3-2)', () => {
+    const legacyRowStats = makePlayerStats({
+      abilities: [{ name: 'Charisma', bonus: 0 }],
+      _trackedResources: { bardicInspirationUses: { current: 0, max: 0 } },
     });
 
-    it.each([
-      ['CHA 10 (bonus 0) seeds {0,0}', 0],
-      ['CHA 8 (bonus -1) seeds {-1,-1}', -1],
-    ])('%s: the floored 1-use budget spends unset current 1→0 on bardicInspirationUses (the check is no longer skipped)', async (_label, chaBonus) => {
+    it('the floored 1-use budget spends unset current 1→0 on bardicInspirationUses (the check is no longer skipped)', async () => {
       const action = setupDefaultPath();
 
-      const result = await handle(action, floorStats(chaBonus), campaignName, mapName);
+      const result = await handle(action, legacyRowStats, campaignName, mapName);
 
       expect(result.type).toBe('popup');
       expectStampCensus({ bardicInspirationUses: 0 });
@@ -342,7 +339,7 @@ describe('reactionDebuffHandler — uses/budget accounting (default route)', () 
     it('a floored bard at stored 0 refuses exhausted — the check now fires (behavioral: the copy canon stays in .cuttingWords/.earlyExits): popup, zero commits, one no_uses_remaining row, combat fetch unreferenced', async () => {
       const action = setupDefaultPath({ storedUses: 0 });
 
-      const result = await handle(action, floorStats(0), campaignName, mapName);
+      const result = await handle(action, legacyRowStats, campaignName, mapName);
 
       expect(result.type).toBe('popup');
       expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);

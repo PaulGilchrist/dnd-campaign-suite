@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * LANE (family seam map in 2024-immunities.test.js header): addTraits/getTraits
  * only — species trait categorization through the REAL categories2024 binding,
@@ -17,7 +17,7 @@
  *  - lineage resolver channel precedence (race.lineage / runtime / subrace
  *    order, CLA-118) → 2024-senses.test.js. The ladder below keeps only the
  *    channels that FEED sub_traits injection through getTraits' own inline
- *    chain (2024.js:176-178), asserted at name level; description/details of
+ *    lineage chain, asserted at name level; description/details of
  *    the injected row are pinned by the exact-match and merge tests.
  *
  * DISK ANCHOR: public/data/2024/races.json (verified 2026-10-16). Disk routing
@@ -28,16 +28,16 @@
  * Darkvision/Trance land in specialActions.
  *
  * #1916-FLAG (report-not-fix): "sub_traits" appears in ZERO files under
- * public/ (re-verified 2026-12-11) — every sub_traits fixture here is labeled
+ * public/ (re-verified 2026-12-25) — every sub_traits fixture here is labeled
  * synthetic sheet/GM-supplied shape. getRace's selectedLineage branch was
- * deleted as dead code under #2036; the getTraits sub_traits extraction here
- * (2024.js:181-192) is a SEPARATE branch, still live-adjacent via the runtime
+ * deleted as dead code under #2036; the getTraits sub_traits extraction branch
+ * is a SEPARATE branch, still live-adjacent via the runtime
  * lineage channels below, and owned by this lane. Related latent hazard:
- * 2024.js:179 reads playerStats.race.traits WITHOUT ?. after a runtime-only
- * lineage resolves — a truthy runtime selection with no race would throw;
- * reported, not pinned here.
+ * getTraits' lineage guard reads playerStats.race.traits WITHOUT ?. after a
+ * runtime-only lineage resolves — a truthy runtime selection with no race
+ * would throw; reported, not pinned here.
  *
- * RUNTIME SEAM: getTraits lineage channel (2024.js:176-178) = race.lineage ||
+ * RUNTIME SEAM: getTraits lineage channel = race.lineage ||
  * runtime '_gnomishLineageSelection' || resolveElfishLineage (which is
  * race.lineage || race.subrace.name || runtime '_elfishLineageSelection').
  * So in THIS lane gnomish runtime outranks elven subrace — an asymmetry
@@ -124,15 +124,17 @@ describe('raceRules 2024 - addTraits', () => {
 });
 
 describe('raceRules 2024 - getTraits', () => {
-  it('returns the exact empty envelope for missing/empty sources ({}, raceless, traitsless, lineage-without-traits)', () => {
-    for (const input of [{}, { race: {} }, { race: { traits: [] } }, { race: { lineage: 'High Elf' } }]) {
+  it('returns the exact empty envelope for missing/empty sources ({}, traitsless, lineage-without-traits)', () => {
+    // ({ race: {} } is deliberately absent — same execution path as {} under
+    // optional chaining; the three inputs below hit distinct guards)
+    for (const input of [{}, { race: { traits: [] } }, { race: { lineage: 'High Elf' } }]) {
       expect(raceRules.getTraits(input)).toEqual(emptyEnvelope);
     }
   });
 
   it.each([
     ['race.lineage wins even when runtime disagrees', { lineage: 'High Elf' }, { _gnomishLineageSelection: 'Wood Elf' }, 'High Elf'],
-    ['runtime _gnomishLineageSelection (2024.js:177) injects with no sheet lineage', {}, { _gnomishLineageSelection: 'Wood Elf' }, 'Wood Elf'],
+    ['runtime _gnomishLineageSelection injects with no sheet lineage', {}, { _gnomishLineageSelection: 'Wood Elf' }, 'Wood Elf'],
     ['elven subrace.name resolves via resolveElfishLineage', { subrace: { name: 'High Elf' } }, {}, 'High Elf'],
     ['gnomish runtime outranks elven subrace (this lane\'s asymmetry)', { subrace: { name: 'High Elf' } }, { _gnomishLineageSelection: 'Wood Elf' }, 'Wood Elf']
   ])('lineage channel precedence — %s (synthetic sub_traits, #1916)', (_label, raceFields, runtimeMap, expectedLineage) => {
@@ -213,10 +215,11 @@ describe('raceRules 2024 - getTraits', () => {
         }
       }
     });
-    expect(result.actions).toEqual([]);
+    // the three non-empty buckets are the full claim: one trait routes to
+    // exactly one bucket (routing precedence is pinned in
+    // featureCategorizationUtils.test.js), so empty-bucket guards add nothing
     expect(result.bonusActions.map((t) => t.name)).toEqual(['Large Form']);
     expect(result.reactions.map((t) => t.name)).toEqual(["Stone's Endurance"]);
     expect(result.specialActions.map((t) => t.name)).toEqual(['Powerful Build']);
-    expect(result.characterAdvancement).toEqual([]);
   });
 });

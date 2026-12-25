@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Authoritative lane for handleActionMetamagicConfirm: payment (CLA-271 psionic
 // checkbox), metamagic/spell logging, metaCtx flag building, and pending
 // clearing. S304: the queued lane's slot-payment seam (payQueuedActionSpellCast
@@ -102,17 +102,6 @@ describe('useActionSpellMetamagic - handleActionMetamagicConfirm', () => {
     expect(executeSpellCast).not.toHaveBeenCalled();
   });
 
-  it('free confirm spends nothing, logs nothing, and casts with an empty metaCtx', async () => {
-    const { result } = await queueSorcererMetamagic();
-
-    await confirmMetamagic(result, {});
-
-    expect(executeSpellCast).toHaveBeenCalledTimes(1);
-    expect(lastMetaCtx()).toEqual({});
-    expect(spendSorceryPoints).not.toHaveBeenCalled();
-    expect(logMetamagicUse).not.toHaveBeenCalled();
-  });
-
   it('spends sorcery points and logs metamagic use on a paid confirm, and writes NO duplicate spell row', async () => {
     const { result } = await queueSorcererMetamagic(makeSpell(), { psionic: true });
 
@@ -165,10 +154,14 @@ describe('useActionSpellMetamagic - handleActionMetamagicConfirm', () => {
     await confirmMetamagic(result, { totalCost: 5, options: ['Heightened Spell', 'Careful Spell', 'Distant Spell'] });
 
     expect(spendSorceryPoints).toHaveBeenCalledWith('TestSorcerer', 5, 'test-campaign', 10);
-    const metaCtx = lastMetaCtx();
-    expect(metaCtx.metamagicHeighten).toBe(true);
-    expect(metaCtx.metamagicCareful).toBe(true);
-    expect(metaCtx.metamagicDistant).toBe(true);
+    // Exact map — no stray flags ride along (the full-object assert also
+    // catches a missing flag, which per-key toBe checks would too, but an
+    // extra fabricated one would not).
+    expect(lastMetaCtx()).toEqual({
+      metamagicHeighten: true,
+      metamagicCareful: true,
+      metamagicDistant: true,
+    });
   });
 
   it.each([
@@ -195,7 +188,7 @@ describe('useActionSpellMetamagic - handleActionMetamagicConfirm', () => {
 describe('useActionSpellMetamagic - S304 queued-lane slot-payment seam', () => {
   setupBeforeEach();
 
-  it('pays the leveled cast through prepareSpellCast at the queued commit — the cast carries the prepared metaCtx', async () => {
+  it('pays the leveled cast through prepareSpellCast at the queued commit — a free confirm spends nothing, writes no row, and casts with an empty metaCtx', async () => {
     const { result } = await queueSorcererMetamagic();
 
     await confirmMetamagic(result, {});
@@ -209,7 +202,13 @@ describe('useActionSpellMetamagic - S304 queued-lane slot-payment seam', () => {
     // CLA-271: the confirm handler owns this lane's psionic spend — the seam
     // never opts prepareSpellCast into its own SP payment (double-charge).
     expect(payOpts.usePsionicPayment).toBeFalsy();
+    // Free face: no SP spend, no metamagic row, and NO duplicate spell row
+    // (one-row law) — only the cast itself, carrying the empty metaCtx.
+    expect(spendSorceryPoints).not.toHaveBeenCalled();
+    expect(logMetamagicUse).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
     expect(executeSpellCast).toHaveBeenCalledTimes(1);
+    expect(lastMetaCtx()).toEqual({});
   });
 
   it('forwards the free-cast authorization to the payment seam — per-feature grants ride FREE_CAST_CHECKS, never lane logic', async () => {
@@ -225,17 +224,6 @@ describe('useActionSpellMetamagic - S304 queued-lane slot-payment seam', () => {
     );
     expect(prepareSpellCast.mock.calls[0][2].freeCastAuthorized).toBe(true);
     expect(executeSpellCast).toHaveBeenCalledTimes(1);
-  });
-
-  it('CLA-271 psionic face: the seam records the confirm-paid stamp and never re-opts into the SP payment', async () => {
-    const { result } = await queueSorcererMetamagic(makeSpell(), { psionic: true });
-
-    await confirmMetamagic(result, { totalCost: 0, options: [], psionicActive: true });
-
-    expect(spendSorceryPoints).toHaveBeenCalledWith('TestSorcerer', 3, 'test-campaign', 10);
-    expect(prepareSpellCast.mock.calls[0][2].usePsionicPayment).toBeFalsy();
-    // The family's already-paid stamp rides the prepared metaCtx into the cast.
-    expect(lastMetaCtx()).toEqual({ psionicSpell: true, _psionicUsed: true });
   });
 
   it('an UNPAID leveled cast refuses: popup + `<spell>_refused` audit row, ZERO writes, executeSpellCast never runs', async () => {

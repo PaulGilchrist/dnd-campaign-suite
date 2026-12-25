@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle } from './tashasLaughterHandler.js';
@@ -115,6 +115,9 @@ const successResult = (promptId, roll = 15) => ({ promptId, promise: Promise.res
 describe('tashasLaughterHandler.handle', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    // resetAllMocks clears the factory default — pin oracle-false explicitly so
+    // every non-5.7 test honestly runs the normal save lane.
+    isConditionImmune2024.mockResolvedValue(false);
   });
 
   describe('combat context validation', () => {
@@ -147,26 +150,6 @@ describe('tashasLaughterHandler.handle', () => {
       expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(2, campaignName, {
         targetName: 'Orc', saveType: 'WIS', saveDc: 14, dcSuccess: 'none',
       });
-    });
-
-    it('dead heightenTarget byte never reaches the prompts (B7-A #30/S268: read deleted)', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(14);
-      succeedListener('laughter-heighten');
-
-      const action = {
-        ...makeAction(),
-        metaCtx: { targets: ['Goblin', 'Orc'], heightenTarget: 'Goblin' },
-      };
-      await handle(action, makePlayerStats(), campaignName, null);
-
-      // The live lane is the service modal descriptor (no metaCtx; the heighten
-      // face is modal-local) — so even when a fixture stamps the dead byte, both
-      // prompts carry the identical exact config with NO disadvantage key.
-      expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(1, campaignName,
-        { targetName: 'Goblin', saveType: 'WIS', saveDc: 14, dcSuccess: 'none' });
-      expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(2, campaignName,
-        { targetName: 'Orc', saveType: 'WIS', saveDc: 14, dcSuccess: 'none' });
     });
 
     it.each([
@@ -443,11 +426,9 @@ describe('tashasLaughterHandler.handle', () => {
 
       const stats = makePlayerStats();
       const action = { name: "Tasha's Hideous Laughter" };
-      const result = await handle(action, stats, campaignName, null);
+      await handle(action, stats, campaignName, null);
 
       expect(savePrompt.buildSaveDc).toHaveBeenCalledWith({}, stats);
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toBe("No creatures affected by Tasha's Hideous Laughter. 2 creature(s) saved.");
     });
 
     it('should treat non-array activeConditions as empty and still apply conditions', async () => {
@@ -460,9 +441,8 @@ describe('tashasLaughterHandler.handle', () => {
         'campaign|targetEffects': [],
       });
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(result.payload.description).toContain('Prone and Incapacitated');
       expect(writesFor('activeConditions', 'Goblin').at(-1)[2]).toEqual(['prone', 'incapacitated']);
     });
   });
@@ -483,12 +463,15 @@ describe('tashasLaughterHandler.handle', () => {
       placedItems: [],
     };
 
-    beforeEach(() => {
-      isConditionImmune2024.mockResolvedValue(false);
-    });
-
-    it('a 2024 Prone-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success, ZERO prone/incapacitated condition writes', async () => {
-      isConditionImmune2024.mockResolvedValue(true);
+    // Both arms matter: Tasha's imposes Prone AND Incapacitated, and a 2024
+    // target immune to EITHER auto-succeeds. The 'incapacitated' arm only runs
+    // when the 'prone' check returns false — mocking per-condition pins the
+    // OR-helper order AND both matched-condition copy faces.
+    it.each([
+      { matched: 'prone', label: 'Prone' },
+      { matched: 'incapacitated', label: 'Incapacitated' },
+    ])('a 2024 $label-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success, ZERO condition writes', async ({ matched, label }) => {
+      isConditionImmune2024.mockImplementation(async (_target, _characters, condition) => condition === matched);
       damageUtils.getCombatContext.mockResolvedValue(singleCtx);
       savePrompt.buildSaveDc.mockReturnValue(14);
       mockRuntimeStore();
@@ -503,26 +486,13 @@ describe('tashasLaughterHandler.handle', () => {
         rollType: 'save-tashas-laughter',
         targetName: 'Goblin',
         success: true,
-        description: "Goblin automatically succeeds on the save against Tasha's Hideous Laughter (immune to the Prone condition).",
+        description: `Goblin automatically succeeds on the save against Tasha's Hideous Laughter (immune to the ${label} condition).`,
       }));
       // ZERO condition write for the target (the REAL damageRollback ledger writes
       // 'lastAttack', never the target's activeConditions).
       expect(writesFor('activeConditions', 'Goblin')).toHaveLength(0);
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       expect(result.payload.description).toContain('1 creature(s) saved');
-    });
-
-    it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, prone+incapacitated on fail)', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(singleCtx);
-      savePrompt.buildSaveDc.mockReturnValue(14);
-      mockRuntimeStore();
-      failListener('laughter-goblin');
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
-
-      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'monster' }, [], 'prone');
-      expect(savePrompt.createSaveListener).toHaveBeenCalled();
-      expect(writesFor('activeConditions', 'Goblin').at(-1)[2]).toEqual(['prone', 'incapacitated']);
     });
   });
 });

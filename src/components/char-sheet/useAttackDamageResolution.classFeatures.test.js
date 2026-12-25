@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 /**
  * Hook-seam lane: which class features actually DISPATCH through the real
  * buildPipelineForAction() wiring of resolveAttackDamage (real steps, mocked
@@ -6,14 +6,19 @@
  * are NOT re-pinned here — only that the feature fires end-to-end at the
  * seam and never strands the primary weapon damage:
  *   - assassinate.test.js owns the CLA-016 gates + bonus/log bytes (the
- *     zero-sneak-dice gate is skipped here as pure duplication).
+ *     zero-sneak-dice gate is skipped here as pure duplication); the seam
+ *     keeps the bonus-formula join, the latch store face, and the second-
+ *     attack leg (latch blocks the bonus, sneak dice still flow).
  *   - superiorHuntersPrey(.test|.integration).test.js owns the modal copy
- *     bytes, the exact log, and onSkip; the seam keeps candidate routing,
- *     the awaited-spread regression bytes, and the primary-hit landing.
+ *     bytes, the exact log/popup bytes, the awaited-spread regression (the
+ *     integration file's async applyDamageToTarget mock is its guard), and
+ *     onSkip; the seam keeps candidate routing, the primary-hit landing,
+ *     and the end-to-end selection resolution.
  *   - eldritchStrikes.test.js owns the verbatim te payload, log bytes, and
  *     same-round refusal (CLA-109); the seam keeps dispatch + latch shape.
  *   - stalkersFlurry.test.js owns each resolved-option lane payload; the
- *     seam keeps one resolved lane plus the pause-before-damage wiring.
+ *     seam keeps the resolved lane + real once-per-turn latch faces, plus
+ *     the pause-before-damage wiring (deferred to by stalkersFlurryResume).
  * stealthAttackCost.js and rendMind.js have NO step test, so they are
  * covered more fully here.
  */
@@ -241,12 +246,7 @@ describe('useAttackDamageResolution - class features', () => {
                 modifier: 5,
                 context: expect.objectContaining({ targetName: 'Goblin' }),
             });
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'ability_use',
-                abilityName: 'Assassinate',
-                targetName: 'Goblin',
-                description: 'Assassinate: +7 [Sneak Attack] extra damage to Goblin (first-round sneak attack hit)',
-            }));
+            // log bytes are byte-owned by assassinate.test.js — not re-pinned here
             expect(store['_assassinate_usedRound']).toEqual({ round: 1, activeCreature: 'TestRogue' });
 
             // second attack in the same round: latch blocks the bonus,
@@ -368,7 +368,10 @@ describe('useAttackDamageResolution - class features', () => {
                 if (key === '_RendMind_Used') return latched ? true : null;
                 return null;
             });
-            mockBuildCtxSync.mockResolvedValue({ targetName });
+            // sneakAttackDice 9 keeps the rider ELIGIBLE (rendMind condition:
+            // effectiveSneakDice > 0 + Psychic Blade + target present) so only
+            // the asserted gate face — the latch or the missing target — blocks.
+            mockBuildCtxSync.mockResolvedValue({ targetName, sneakAttackDice: 9 });
 
             const { resolveAttackDamage } = UseAttackDamageResolution({ playerStats: makeRendMindStats() });
             await resolveAttackDamage(psychicBlade);
@@ -399,8 +402,10 @@ describe('useAttackDamageResolution - class features', () => {
         const openModal = () => mockSetModalState.mock.calls.map((c) => c[0]?.secondaryTargetModal).find(Boolean);
 
         // One full seam flow. Modal copy (title/confirmLabel/featureDescription),
-        // exact log bytes, and the onSkip branch are byte-owned by
-        // superiorHuntersPrey.test.js / .integration.test.js — not re-pinned here.
+        // exact log/popup bytes, the awaited-spread regression (the integration
+        // file's async applyDamageToTarget mock is its guard), and the onSkip
+        // branch are byte-owned by superiorHuntersPrey.test.js /
+        // .integration.test.js — not re-pinned here.
         it('opens the chooser for the unmarked target, then selection applies awaited 1d6 spread, stamps the latch, and the primary hit already landed', async () => {
             getCombatContext.mockResolvedValue(hunterMarkContext());
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
@@ -431,35 +436,13 @@ describe('useAttackDamageResolution - class features', () => {
             expect(rollExpression).toHaveBeenCalledWith('1d6');
             expect(applyDamageToTarget).toHaveBeenCalledWith(
                 { some: 'data' }, 'Orc', 4, ['Force'],
-                { campaignName: 'test-campaign', characters: [], ignoreResistance: false, attackerName: 'TestRogue' },
+                expect.objectContaining({ campaignName: 'test-campaign', attackerName: 'TestRogue' }),
             );
-            // Regression pin: the chain must AWAIT the async applyDamageToTarget
-            // — before the fix the ledger/popup streamed finalDamage: undefined.
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                rollType: 'damage',
-                name: "Superior Hunter's Prey",
-                formula: '1d6 [Superior Hunters Prey]',
-                total: 4,
-                damageType: 'Force',
-                targetName: 'Orc',
-                finalDamage: 10,
-            }));
             // exactly one latch write, value = current round (offer alone burns nothing)
             expect(callsForKey('_Superior_Hunters_Prey_UsedRound')).toEqual([
                 ['TestRogue', '_Superior_Hunters_Prey_UsedRound', { round: 1, activeCreature: 'TestRogue' }, 'test-campaign'],
             ]);
             expect(mockSetModalState).toHaveBeenCalledWith({ secondaryTargetModal: null });
-            // exact resolved popup bytes from the faithful async applyDamage mock
-            const spreadPopup = mockSetPopupHtml.mock.calls
-                .map(([updater]) => (typeof updater === 'function' ? updater({ keep: 1 }) : updater))
-                .find((out) => out && 'spreadTargetName' in out);
-            expect(spreadPopup).toEqual({
-                keep: 1,
-                spreadTargetName: 'Orc',
-                spreadFinalDamage: 10,
-                spreadTargetCurrentHp: 50,
-                spreadTargetMaxHp: 30,
-            });
         });
     });
 
@@ -542,42 +525,14 @@ describe('useAttackDamageResolution - class features', () => {
         });
 
         // Per-lane payloads (Mass Fear resolve payload, pendingSuddenStrikeTarget
-        // bytes) are byte-owned by stalkersFlurry.test.js. One resolved lane at
-        // the seam proves option routing dispatches its write, stamps the latch,
-        // and never strands the primary weapon damage.
-        it('resolved option dispatches its write, stamps once-per-turn, and lands primary damage', async () => {
-            getRuntimeValue.mockImplementation((_name, key) => {
-                if (key === 'resumeRef') return {};
-                if (key === "_Stalker's_Flurry_option") return 'Sudden Strike';
-                return null;
-            });
-
-            const { resolveAttackDamage } = UseAttackDamageResolution({ playerStats: makeStalkersFlurryStats() });
-            await resolveAttackDamage(makeAttack());
-            await tick();
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestRogue', "_Stalker's_Flurry_usedRound", { round: 1, activeCreature: 'TestRogue' }, 'test-campaign');
-            expect(setRuntimeValue.mock.calls.filter((c) => c[1] === 'pendingSuddenStrike' && c[2] === true)).toHaveLength(1);
-            // the other lane stays closed: no Fear condition write
-            expect(callsForKey('activeConditions')).toHaveLength(0);
-            // resolved choice never strands the primary weapon damage
-            expect(mockRollDamage).toHaveBeenCalledWith({
-                name: 'Rapier',
-                formula: '1d8+5 [piercing]',
-                total: 10,
-                rolls: [5],
-                modifier: 5,
-                context: expect.any(Object),
-            });
-        });
-
-        // fixpass#42: the lane's latch migrated from a bare-number write to the
-        // canonical markOncePerTurn object stamp. This seam runs the REAL
-        // checkOncePerTurnWithSkip, so the object faces are pinned here:
-        // same-round used-stamp blocks (hit still lands), the skip-flag stamp
-        // blocks with its own copy, and a stale-round stamp re-arms and
-        // re-stamps at the new round.
-        it('object-stamp latch faces: same-round used blocks, skip flag blocks, stale round re-arms and re-stamps', async () => {
+        // bytes) are byte-owned by stalkersFlurry.test.js. This seam runs the
+        // REAL checkOncePerTurnWithSkip — fixpass#42 migrated the lane's latch
+        // from bare-number writes to the canonical markOncePerTurn object
+        // stamp, so the object faces are pinned here: same-round used-stamp
+        // blocks (hit still lands), the skip-flag stamp blocks with its own
+        // copy, and a stale-round stamp re-arms — the resolved lane then
+        // dispatches its write and lands the primary damage unstranded.
+        it('latch faces: same-round used blocks, skip flag blocks, stale round re-arms — resolved option dispatches its write and lands primary damage', async () => {
             const usedMock = (_name, key) => {
                 if (key === 'resumeRef') return {};
                 if (key === "_Stalker's_Flurry_option") return 'Sudden Strike';
@@ -588,7 +543,7 @@ describe('useAttackDamageResolution - class features', () => {
 
             const { resolveAttackDamage } = UseAttackDamageResolution({ playerStats: makeStalkersFlurryStats() });
             // housekeeping clears pendingSuddenStrike on every run — count only
-            // the ARM (true) writes, same filter as the resolved-lane pin above.
+            // the ARM (true) writes.
             const armedTrue = () => setRuntimeValue.mock.calls.filter((c) => c[1] === 'pendingSuddenStrike' && c[2] === true);
 
             // Phase 1 — same-round used-stamp: the gate refuses the rider, the
@@ -628,6 +583,18 @@ describe('useAttackDamageResolution - class features', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith('TestRogue', "_Stalker's_Flurry_usedRound", { round: 2, activeCreature: 'TestRogue' }, 'test-campaign');
             expect(armedTrue()).toHaveLength(1);
             expect(mockRollDamage).toHaveBeenCalledTimes(3);
+            // resolved-lane dispatch facts: the other option lane stays closed
+            // (no Mass Fear condition write), and the resolved choice never
+            // strands the primary weapon damage.
+            expect(callsForKey('activeConditions')).toHaveLength(0);
+            expect(mockRollDamage).toHaveBeenNthCalledWith(3, {
+                name: 'Rapier',
+                formula: '1d8+5 [piercing]',
+                total: 10,
+                rolls: [5],
+                modifier: 5,
+                context: expect.any(Object),
+            });
         });
 
         it('opens the attackRider chooser and pauses BEFORE damage when no option is saved', async () => {

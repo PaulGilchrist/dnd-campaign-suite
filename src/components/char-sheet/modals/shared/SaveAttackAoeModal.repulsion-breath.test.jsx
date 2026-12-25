@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // MA-0079: Adult Bronze Dragon Repulsion Breath picker adjudication — damageless
 // STR DC 19 cone. This lane owns the CONDITION + push combination path: failed
 // saves grant Prone via the MA-0063 canonical applySaveFailConditions path
@@ -17,14 +17,16 @@
 // copy (titleOverride vs action.name confirmLabel, fa-smog icon, the
 // damageless prone note) is asserted below. The real MA-0063 note is exactly
 // 'On a failed save, target is Prone.' (buildPickerCopy damageless branch,
-// SaveAttackAoeModal.jsx:1404-1410) — it does NOT name the 60-ft push clause;
+// SaveAttackAoeModal.jsx:1665-1671) — it does NOT name the 60-ft push clause;
 // push copy lives ONLY on the grant-side condition log (applySaveFailConditions
-// pushNote, :769-770), pinned below. SaveBonuses are NOT asserted: raw rolls
+// pushNote, :924-925), pinned below. SaveBonuses are NOT asserted: raw rolls
 // pin every outcome here, so the mock creatures stay bonus-free (family
-// recipe). Mounts the REAL picker (fix#245: the invented mock was deleted —
-// SaveAttackAoeModal never passes campaignName/attackerName, so the picker's
-// overlay effect early-returns at CreatureSelectionModal.jsx:131; no
-// map/network mock needed).
+// recipe). Mounts the REAL picker: SaveAttackAoeModal threads
+// campaignName/attackerName/rangeFt for overlay auto-select, but every lookup
+// resolves empty here (no 'overlay-' target in the mocked combatSummary, no
+// active map in the mocked runtime store), so the overlay effect stays
+// byte-inert — no map/network mock needed (same reasoning as
+// SaveAttackAoeModal.creature-selection.test.jsx).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -164,21 +166,22 @@ describe('MA-0079 Repulsion Breath picker — damageless prone + push adjudicati
     await renderPicker();
 
     // MA-0079-specific copy on the REAL DOM. Header: titleOverride beats
-    // action.name (aoePickerTitle, SaveAttackAoeModal.jsx:1298) + the MA-0063
-    // fa-smog icon (damageless condition branch, :1407).
+    // action.name (aoePickerTitle, SaveAttackAoeModal.jsx:1549) + the MA-0063
+    // fa-smog icon (damageless condition branch, :1668).
     const header = document.querySelector('.sp-header');
     expect(header.textContent).toContain('30-ft Cone (GM positions tokens; selection advisory)');
     expect(header.textContent).not.toContain('Repulsion Breath');
     expect(header.querySelector('i.fa-smog')).toBeInTheDocument();
     // Description head sentence with the <strong> byte surviving the
-    // sanitizeHtml-wrapped sink (CreatureSelectionModal.jsx:575, Wave B #14 —
+    // sanitizeHtml-wrapped sink (CreatureSelectionModal.jsx:653, Wave B #14 —
     // <strong> is allowlisted at sanitize.js:19, so this innerHTML pin
-    // SURVIVES byte-identically; the pre-wave cite was :179).
+    // SURVIVES byte-identically).
     const descP = [...document.querySelectorAll('.sp-body p')].find(p => p.textContent.includes('Select creatures'));
+    expect(descP).toBeTruthy();
     expect(descP.innerHTML).toBe('Select creatures in the area of effect. Each must make a <strong>Strength</strong> saving throw (DC 19).');
-    // Note (.sp-note, CreatureSelectionModal.jsx:577 — Wave B #43 co-wrap;
-    // pre-wave cite was :181): prone-on-fail prose,
-    // never half-damage, never a phantom damage phrase, never push copy.
+    // Note (.sp-note, CreatureSelectionModal.jsx:655 — Wave B #43 co-wrap):
+    // prone-on-fail prose, never half-damage, never a phantom damage phrase,
+    // never push copy.
     const note = document.querySelector('.sp-note');
     expect(note.textContent).toBe('On a failed save, target is Prone.');
     expect(note.textContent).not.toMatch(/half/i);
@@ -186,7 +189,7 @@ describe('MA-0079 Repulsion Breath picker — damageless prone + push adjudicati
     expect(note.textContent).not.toMatch(/push/i);
 
     // confirmLabel is the host-threaded action.name (SaveAttackAoeModal.jsx:
-    // 2202) even though the header shows titleOverride — a unique interaction
+    // 2805) even though the header shows titleOverride — a unique interaction
     // no sibling pins: header ≠ label. Live count drives the 3-wide
     // adjudication (generic (0)-disabled mechanics live in the
     // creature-selection lane).
@@ -200,7 +203,7 @@ describe('MA-0079 Repulsion Breath picker — damageless prone + push adjudicati
     expect(runtime.store['Thug 1.activeConditionMeta'].prone).toEqual({ dc: 19, ability: 'str', source: 'Adult Bronze Dragon 1' });
     await waitFor(() => expect(pushTes()).toHaveLength(1));
     const push = pushTes()[0];
-    expect(push).toMatchObject({ target: 'Thug 1', value: 60, duration: 'instant', source: 'Adult Bronze Dragon 1' });
+    expect(push).toMatchObject({ target: 'Thug 1', value: 60, duration: 'instant', source: 'Adult Bronze Dragon 1', actionName: 'Repulsion Breath' });
     const conditionLogs = loggedEntries().filter(e => e.type === 'condition');
     expect(conditionLogs).toHaveLength(1);
     expect(conditionLogs[0].characterName).toBe('Thug 1');

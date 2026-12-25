@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // ─── Lane: POIContextMenu — the Bind… row (map-campaign-weave §1) ──────────
 // Owned here: the GM-only door to the story-binding editor (testid
 // poi-bind-control — the discoverability contract), its activation payload +
@@ -59,13 +59,15 @@ describe('POIContextMenu — Bind… row (GM only)', () => {
         expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it('the row is keyboard-activatable like every menu option (Enter)', () => {
+    it('the row is keyboard-activatable like every menu option (Enter fires the same payload + close as the click)', () => {
         const onBind = vi.fn();
-        renderMenu({ isLocalhost: true, onBind });
+        const onClose = vi.fn();
+        renderMenu({ isLocalhost: true, onBind, onClose });
 
         fireEvent.keyDown(screen.getByTestId('poi-bind-control'), { key: 'Enter' });
         expect(onBind).toHaveBeenCalledWith('poi-1');
         expect(onBind).toHaveBeenCalledTimes(1);
+        expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     it('a visitor menu never offers it (isLocalhost false, or no onBind handler)', () => {

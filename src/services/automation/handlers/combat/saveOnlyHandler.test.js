@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — save_only lane sweep: full-array commit/refusal censuses, dedup negative legs, promptId-gate zero-spend, stray-listener drain + re-fire double-spend detector.
+// @maintained-by-ai 2026-12-24 — trim pass: parameterized queue-construction census, consolidated custom-success and no-authored-effects faces, creature-aware dedup mocks (wrong-creature reads now fail), dropped readTargets internal-shape census (getRuntimeValue takes NO campaignName arg — the old header's pinned defect was stale).
 // saveOnlyHandler (dispatched as automation type `save_only` from
 // src/services/automation/index.js — distinct from saveAttackHandler).
 // Lane map: popup/prompt construction, refusal-gate censuses (no_target /
@@ -6,14 +6,9 @@
 // (success/fail) with exact ordered setRuntimeValue/addEntry/addExpiration
 // censuses. The save-dismissed detach family lives in
 // saveOnlyHandler.dismiss.test.js — do not cross-remove.
-// Known source defect pinned around (NOT laundered): saveOnlyHandler.js:96
-// and :188 call getRuntimeValue WITHOUT campaignName. Read-target assertions
-// here compare only the first two args so a future fix does not break them.
-// FIXED 2026-12-14 (run2#1851): the addExpiration payloads + save_result copy
-// now route through the RESOLVED effects (auto.effects || getDefaultEffects)
-// instead of hardcoded Stunning-Strike bytes. Both faces are pinned below:
-// the default (Stunning-Strike) face byte-identical (exact censuses), the
-// custom (Color-Spray-shaped) face carrying the authored effects + copy.
+// Both effect faces are pinned (run2#1851 fix): the default (Stunning-Strike)
+// face byte-identical on writes/log/clock, and the custom (authored
+// auto.effects) face carrying the authored effects + copy.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -88,8 +83,8 @@ function makeAction(automation = {}) {
 function setupMocks() {
   savePrompt.buildSaveDc.mockReturnValue(14);
   savePrompt.createSaveListener.mockImplementation((_campaignName, _config) => {
-    // Real contract (savePrompt.js:105-145): returns { promptId, promise } —
-    // a one-shot 'save-result' listener routed BY its own promptId that
+    // Real contract (savePrompt.js): returns { promptId, promise } — a
+    // one-shot 'save-result' listener routed BY its own promptId that
     // self-resolves and detaches. Ids stay unique-per-mint so nothing leaks.
     const promptId = `save-guid-${++promptCounter}`;
     const promise = new Promise((resolve) => {
@@ -124,12 +119,6 @@ const spendCount = () =>
   runtimeState.setRuntimeValue.mock.calls.length +
   logService.addEntry.mock.calls.length +
   expirations.addExpiration.mock.calls.length;
-
-// Which runtime lanes the handler READ, as [creature, key] pairs — arg-count
-// agnostic so the campaignName-dropped-read defect (:96/:188) can be fixed
-// without touching these pins.
-const readTargets = () =>
-  runtimeState.getRuntimeValue.mock.calls.map((c) => [c[0], c[1]]);
 
 // ── Shared harness (single beforeEach/afterEach for the whole file) ──
 
@@ -171,18 +160,25 @@ afterEach(() => {
 // ── Popup + prompt construction ────────────────────────────────
 
 describe('saveOnlyHandler.handle - popup and prompt construction', () => {
-  it('full-shape popup, DC build, and save-listener config for an explicit saveType', async () => {
+  // One queue-contract census per saveType facet: resolve the armed target,
+  // build the DC, configure the listener, return the popup, log the
+  // ability_use spend row — with the saveType forwarded verbatim when given
+  // and defaulted to CON when omitted (the default appears in the popup
+  // copy, the listener config, AND the spend row).
+  it.each([
+    { label: 'an explicit saveType (WIS)', automation: { type: 'save_only', saveType: 'WIS' }, effective: 'WIS' },
+    { label: 'an omitted saveType (defaults to CON)', automation: { type: 'save_only' }, effective: 'CON' },
+  ])('full queue census for $label', async ({ automation, effective }) => {
     const ps = makePlayerStats();
-    const action = makeAction({ saveType: 'WIS' });
+    const action = { name: 'Stunning Strike', automation };
 
     const result = await handle(action, ps, campaignName, mapName);
 
     expect(targetResolver.resolveTarget).toHaveBeenCalledWith(campaignName, 'TestHero');
-    expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(action.automation, ps);
-    // Exact distinct config across branches: explicit saveType is forwarded verbatim.
+    expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(automation, ps);
     expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
       targetName: 'Goblin',
-      saveType: 'WIS',
+      saveType: effective,
       saveDc: 14,
     });
     expect(result).toEqual({
@@ -191,32 +187,16 @@ describe('saveOnlyHandler.handle - popup and prompt construction', () => {
         type: 'automation_info',
         name: 'Stunning Strike',
         targetName: 'Goblin',
-        description: 'Target Goblin must make a WIS saving throw (DC 14).',
-        automation: { type: 'save_only', saveType: 'WIS' },
+        description: `Target Goblin must make a ${effective} saving throw (DC 14).`,
+        automation,
       },
-    });
-  });
-
-  it('omitted saveType defaults to CON across popup, listener config, and ability_use row', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction({});
-
-    const result = await handle(action, ps, campaignName, mapName);
-
-    expect(result.payload.description).toBe(
-      'Target Goblin must make a CON saving throw (DC 14).'
-    );
-    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Goblin',
-      saveType: 'CON',
-      saveDc: 14,
     });
     // The queued prompt's spend row: full-array census, exact object.
     expect(logService.addEntry.mock.calls).toEqual([[campaignName, {
       type: 'ability_use',
       characterName: 'TestHero',
       abilityName: 'Stunning Strike',
-      description: 'Stunning Strike triggered — target Goblin must make CON save (DC 14)',
+      description: `Stunning Strike triggered — target Goblin must make ${effective} save (DC 14)`,
       promptId: latestPromptId(),
     }]]);
   });
@@ -280,18 +260,17 @@ describe('saveOnlyHandler.handle - refusal gates', () => {
 // ── Save-result success commits ────────────────────────────────
 
 describe('saveOnlyHandler.handle - save result success', () => {
-  it('success: exact ordered commit census (canonical keys, read targets, log rows, expiration)', async () => {
+  it('success: exact ordered commit census (canonical keys, log rows, expiration)', async () => {
     // CLA-342: the success branch must write the canonical keys consumed by
     // CharSheet.conditionEffects ('stunned_speedHalved'), never timestamped
     // dead keys — the exact-array census below subsumes the old
-    // /_\\d{13}$/ regex pin.
+    // /_\\d{13}$/ regex pin. DEFAULT-FACE BYTE-IDENTITY PIN (run2#1851): the
+    // addExpiration payload rides the RESOLVED (aligned) default effects —
+    // same bytes the pre-fix hardcoded leg produced. Do not "update" these
+    // bytes without re-proving the default path's live expiration behavior.
     await handle(makeAction({ saveType: 'WIS' }), makePlayerStats(), campaignName, mapName);
     dispatchSaveResult(true);
 
-    expect(readTargets()).toEqual([
-      ['Goblin', 'activeConditions'],
-      ['TestHero', '_advantageOn_Goblin'],
-    ]);
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       ['Goblin', 'stunned_speedHalved', true, campaignName],
       ['TestHero', '_advantageOn_Goblin', ['Goblin'], campaignName],
@@ -315,11 +294,6 @@ describe('saveOnlyHandler.handle - save result success', () => {
         description: 'Goblin succeeded on WIS save. Speed halved until start of next turn.',
       }],
     ]);
-    // DEFAULT-FACE BYTE-IDENTITY PIN (run2#1851 fix): the pre-fix success
-    // leg hardcoded exactly this payload; post-fix it rides the RESOLVED
-    // (aligned) default effects — same bytes, same handleStunned/handleAdvantageOnTarget
-    // expiration dispatch. Do not "update" these bytes without re-proving
-    // the default path's live expiration behavior.
     expect(expirations.addExpiration.mock.calls).toEqual([[{
       attackerName: 'TestHero',
       targetName: 'Goblin',
@@ -328,7 +302,6 @@ describe('saveOnlyHandler.handle - save result success', () => {
         { type: 'advantage_on_target' },
       ],
       campaignName,
-      rounds: undefined,
       expireOnCreatureName: 'Goblin',
     }]]);
   });
@@ -348,12 +321,15 @@ describe('saveOnlyHandler.handle - save result success', () => {
     expect(logService.addEntry.mock.calls).toHaveLength(rowsBefore);
   });
 
-  it('success dedup: already-listed advantage target gets no second write', async () => {
-    // Negative leg of the applySuccessEffects includes() guard
-    // (saveOnlyHandler.js:189) — the positive leg is pinned by the census
-    // above (stored list starts empty/undefined).
-    runtimeState.getRuntimeValue.mockImplementation((_name, key) =>
-      key === '_advantageOn_Goblin' ? ['Goblin'] : undefined);
+  it('success dedup: advantage already listed for THIS attacker gets no second write', async () => {
+    // Negative leg of applySuccessEffects' includes() guard — the positive
+    // leg is pinned by the census above (stored list starts empty/undefined).
+    // The mock is CREATURE-AWARE: a read from the wrong creature would miss
+    // the stored list and fire a duplicate advantage write, failing the
+    // exact-array census below.
+    runtimeState.getRuntimeValue.mockImplementation(
+      (name, key) => (name === 'TestHero' && key === '_advantageOn_Goblin') ? ['Goblin'] : undefined
+    );
 
     await handle(makeAction({ saveType: 'CON' }), makePlayerStats(), campaignName, mapName);
     dispatchSaveResult(true);
@@ -362,44 +338,18 @@ describe('saveOnlyHandler.handle - save result success', () => {
       ['Goblin', 'stunned_speedHalved', true, campaignName],
     ]);
   });
-
-  it('non-Stunning-Strike action without effects has an empty default success lane: no writes, empty expiration lane, copy drops the effect clause', async () => {
-    // getDefaultEffects() negative leg: success: [] means a passed save
-    // spends nothing on the runtime lane. The expiration payload now rides
-    // the RESOLVED lane (empty — no Stunning-Strike semantics leak) and the
-    // copy names no effect (pre-fix hardcoded 'Speed halved until start of
-    // next turn' regardless of the resolved lane).
-    const action = { name: 'Color Spray', automation: { type: 'save_only', saveType: 'CON' } };
-
-    await handle(action, makePlayerStats(), campaignName, mapName);
-    dispatchSaveResult(true);
-
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(logService.addEntry.mock.calls.at(-1)[1]).toMatchObject({
-      type: 'save_result',
-      targetName: 'Goblin',
-      success: true,
-      description: 'Goblin succeeded on CON save.',
-    });
-    expect(expirations.addExpiration).toHaveBeenCalledWith({
-      attackerName: 'TestHero',
-      targetName: 'Goblin',
-      effects: [],
-      campaignName,
-      rounds: undefined,
-      expireOnCreatureName: 'Goblin',
-    });
-  });
 });
 
 // ── Save-result fail commits ───────────────────────────────────
 
 describe('saveOnlyHandler.handle - save result fail', () => {
-  it('fail: exact ordered commit census (condition append, read targets, log rows, expiration)', async () => {
+  it('fail: exact ordered commit census (condition append, log rows, expiration)', async () => {
+    // DEFAULT-FACE BYTE-IDENTITY PIN (run2#1851): the addExpiration payload
+    // rides the RESOLVED default fail effects (effects.fail IS the same
+    // bytes the pre-fix hardcoded leg produced).
     await handle(makeAction({ saveType: 'WIS' }), makePlayerStats(), campaignName, mapName);
     dispatchSaveResult(false);
 
-    expect(readTargets()).toEqual([['Goblin', 'activeConditions']]);
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       ['Goblin', 'activeConditions', ['stunned'], campaignName],
     ]);
@@ -422,25 +372,23 @@ describe('saveOnlyHandler.handle - save result fail', () => {
         description: 'Goblin failed WIS save. Stunned until start of next turn.',
       }],
     ]);
-    // DEFAULT-FACE BYTE-IDENTITY PIN (run2#1851 fix): the pre-fix fail leg
-    // hardcoded exactly this payload; post-fix it rides the RESOLVED default
-    // fail effects (effects.fail IS the same bytes).
     expect(expirations.addExpiration).toHaveBeenCalledWith({
       attackerName: 'TestHero',
       targetName: 'Goblin',
       effects: [{ type: 'stunned', condition: 'stunned' }],
       campaignName,
-      rounds: undefined,
       expireOnCreatureName: 'Goblin',
     });
   });
 
   it('fail dedup: existing case-variant condition is replaced, not duplicated', async () => {
-    // Covers both legs of the filter-then-append at
-    // saveOnlyHandler.js:120-121: 'Stunned' is evicted (case-insensitive)
-    // and 'stunned' re-appended at the end; 'prone' untouched.
-    runtimeState.getRuntimeValue.mockImplementation((_name, key) =>
-      key === 'activeConditions' ? ['prone', 'Stunned'] : undefined);
+    // Filter-then-append: 'Stunned' is evicted (case-insensitive) and
+    // 'stunned' re-appended at the end; 'prone' untouched. The mock is
+    // CREATURE-AWARE: conditions read from the wrong creature would start
+    // the append from [] and fail the census below.
+    runtimeState.getRuntimeValue.mockImplementation(
+      (name, key) => (name === 'Goblin' && key === 'activeConditions') ? ['prone', 'Stunned'] : undefined
+    );
 
     await handle(makeAction({ saveType: 'CON' }), makePlayerStats(), campaignName, mapName);
     dispatchSaveResult(false);
@@ -480,20 +428,19 @@ describe('saveOnlyHandler.handle - save result fail', () => {
       targetName: 'Goblin',
       effects: [{ type: 'blinded', condition: 'blinded' }],
       campaignName,
-      rounds: undefined,
       expireOnCreatureName: 'Goblin',
     });
   });
 });
 
-// ── Custom success effects ─────────────────────────────────────
+// ── Custom + default-resolved effect faces ─────────────────────
 
-describe('saveOnlyHandler.handle - custom success effects', () => {
-  it('custom success condition becomes the stunned_<condition> runtime key and no other write fires', async () => {
-    // applySuccessEffects ternary alternate branch (saveOnlyHandler.js:182):
-    // condition !== 'speed_halved' → `stunned_custom_slow`. The custom
-    // success lane has no advantage_on_target entry, so the exact-array
-    // census below proves that is the ONLY write.
+describe('saveOnlyHandler.handle - custom and default-resolved effect faces', () => {
+  it('custom success condition becomes the stunned_<condition> runtime key, rides the clock, and the copy names it — no other write fires', async () => {
+    // applySuccessEffects' non-speed_halved branch: `stunned_custom_slow`.
+    // The exact-array write census proves the absent advantage_on_target
+    // entry is the ONLY write; the clock + copy ride the RESOLVED custom
+    // success lane (pre-fix: hardcoded Stunning-Strike bytes, run2#1851).
     const action = makeAction({
       saveType: 'CON',
       effects: {
@@ -508,29 +455,11 @@ describe('saveOnlyHandler.handle - custom success effects', () => {
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       ['Goblin', 'stunned_custom_slow', true, campaignName],
     ]);
-  });
-
-  it('custom success lane flows to the expiration payload and the copy names it', async () => {
-    // run2#1851 custom face: the success-leg addExpiration payload carries
-    // the RESOLVED custom success effects (pre-fix: hardcoded Stunning-Strike
-    // bytes) and the save_result copy names the authored condition.
-    const action = makeAction({
-      saveType: 'CON',
-      effects: {
-        success: [{ type: 'speed_halved', condition: 'custom_slow' }],
-        fail: [{ type: 'charmed', condition: 'charmed' }],
-      },
-    });
-
-    await handle(action, makePlayerStats(), campaignName, mapName);
-    dispatchSaveResult(true);
-
     expect(expirations.addExpiration).toHaveBeenCalledWith({
       attackerName: 'TestHero',
       targetName: 'Goblin',
       effects: [{ type: 'speed_halved', condition: 'custom_slow' }],
       campaignName,
-      rounds: undefined,
       expireOnCreatureName: 'Goblin',
     });
     expect(logService.addEntry.mock.calls.at(-1)[1]).toMatchObject({
@@ -541,55 +470,55 @@ describe('saveOnlyHandler.handle - custom success effects', () => {
     });
   });
 
-  it('fail-only custom effects (Dominate Monster charmed shape): success arms an empty clock, fail carries the custom effect', async () => {
-    // The real data shape (spells.json): effects: { fail: [...] } only.
-    const makeDominateAction = () => ({
-      name: 'Dominate Monster',
-      automation: {
-        type: 'save_only',
-        saveType: 'WIS',
-        effects: { fail: [{ type: 'charmed', condition: 'charmed' }] },
-      },
-    });
+  it('no authored effects (Color Spray shape): success spends nothing with an empty clock and bare copy; fail applies the synthesized stunned lane', async () => {
+    // getDefaultEffects() face for a non-Stunning-Strike action with no
+    // authored effects — the real shape behind the Entangle/Grease family.
+    // Success leg: the empty resolved success lane spends nothing on the
+    // runtime lane, the clock carries NOTHING (pre-fix: hardcoded
+    // Stunning-Strike bytes), and the copy names no effect (pre-fix:
+    // hardcoded 'Speed halved').
+    const action = { name: 'Color Spray', automation: { type: 'save_only', saveType: 'CON' } };
 
-    // Success leg: no authored success lane → the clock carries NOTHING
-    // (pre-fix: hardcoded Stunning-Strike bytes) and the copy names no
-    // effect (pre-fix: hardcoded 'Speed halved').
-    await handle(makeDominateAction(), makePlayerStats(), campaignName, mapName);
+    await handle(action, makePlayerStats(), campaignName, mapName);
     dispatchSaveResult(true);
 
-    expect(expirations.addExpiration.mock.calls.at(-1)[0]).toEqual({
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(expirations.addExpiration).toHaveBeenCalledWith({
       attackerName: 'TestHero',
       targetName: 'Goblin',
       effects: [],
       campaignName,
-      rounds: undefined,
       expireOnCreatureName: 'Goblin',
     });
     expect(logService.addEntry.mock.calls.at(-1)[1]).toMatchObject({
       type: 'save_result',
+      targetName: 'Goblin',
       success: true,
-      description: 'Goblin succeeded on WIS save.',
+      description: 'Goblin succeeded on CON save.',
     });
 
     // Fail leg: a FRESH handle() (the save-result listener is one-shot and
-    // detached on the first dispatch) → the authored charmed effect rides
-    // the clock + the copy names it.
-    await handle(makeDominateAction(), makePlayerStats(), campaignName, mapName);
+    // detached on the first dispatch) → the synthesized default fail lane
+    // applies 'stunned' (the || 'stunned' condition fallback) with the
+    // matching clock + copy.
+    await handle(action, makePlayerStats(), campaignName, mapName);
     dispatchSaveResult(false);
 
+    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+      ['Goblin', 'activeConditions', ['stunned'], campaignName],
+    ]);
     expect(expirations.addExpiration.mock.calls.at(-1)[0]).toEqual({
       attackerName: 'TestHero',
       targetName: 'Goblin',
-      effects: [{ type: 'charmed', condition: 'charmed' }],
+      effects: [{ type: 'stunned', condition: 'stunned' }],
       campaignName,
-      rounds: undefined,
       expireOnCreatureName: 'Goblin',
     });
     expect(logService.addEntry.mock.calls.at(-1)[1]).toMatchObject({
       type: 'save_result',
+      targetName: 'Goblin',
       success: false,
-      description: 'Goblin failed WIS save. Charmed until start of next turn.',
+      description: 'Goblin failed CON save. Stunned until start of next turn.',
     });
   });
 });

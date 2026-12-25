@@ -1,21 +1,21 @@
-// @maintained-by-ai 2026-12-05
-// Transport-failure banner contract for the Factions manager (improve
-// 2026-12-05 run AR; console criterion flipped twice 2026-12-14 — planner
-// delete-lane console-convergence family (fixpass#75), then this save-leg
-// convergence (fixpass#95 follow-on)): when the whole-array save POST fails at the
-// transport level (aborted/failed fetch rejects with TypeError "Failed to
-// fetch"), the modal's error strip shows the shared plain-English copy —
-// NEVER the raw transport string. The hook is wired logError:false and the
-// component's save catch is console-silent (one-line-per-failure canon,
-// improve 2026-12-05): in production factionsService owns the ONE save-leg
-// line — mocked in this rig, so the component+funnel chain here is silent
-// end-to-end; the exactly-one-service-line census lives in
-// Factions.save-error-single-log.test.jsx (REAL hook + REAL service over a
-// stubbed fetch). This file rides the REAL useEntityManagement hook (like
-// Factions.conflict-reload.test.jsx), so the plainSaveError swap is
-// exercised end-to-end, not mocked away.
+// @maintained-by-ai 2026-12-25
+// Transport-failure RECOVERY POSTURE for the Factions manager (trimmed
+// 2026-12-25 improve pass): when the whole-array save POST fails at the
+// transport level (fetch rejects with TypeError "Failed to fetch"), the
+// editor stays open and the typed DRAFT SURVIVES verbatim — a transient
+// network failure must never eat the user's edit. This was the file's only
+// weak-but-unique face (it merely checked the draft field EXISTED); it now
+// types a draft and pins its VALUE, matching the family convention in
+// Settlements.save-transport-error.test.jsx. Everything else this file used
+// to assert is pinned elsewhere and was removed as redundant: the banner
+// face (plain-English SAVE_FAILED_COPY strip, raw transport string out of
+// the DOM, no Reload-list action, editor open + Save re-armed) and the
+// one-line-per-failure console census live end-to-end over the REAL hook +
+// REAL service in Factions.save-error-single-log.test.jsx; the non-conflict
+// verbatim pass-through in Factions.conflict-reload.test.jsx; the
+// plainSaveError swap itself in services/ui/saveErrorCopy.test.js.
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import Factions from './Factions';
 import { SAVE_FAILED_COPY } from '../../services/ui/saveErrorCopy.js';
 
@@ -23,14 +23,16 @@ vi.mock('../../services/ui/sseClient.js', () => ({
   subscribeToSSE: () => () => {},
 }));
 
-let saveError = null;
-const factionsFixture = [{ id: 'f1', name: 'The Iron Consortium', influence: 3 }];
+const factionsFixture = [
+  { id: 'f1', name: 'The Iron Consortium', description: '', influence: 3 },
+];
 
+// This rig only exercises the failure leg: the save always rejects with the
+// exact TypeError shape the browser fetch throws on an aborted/failed POST.
 vi.mock('../../services/campaign/factionsService.js', () => ({
   loadFactions: vi.fn(async () => ({ factions: factionsFixture })),
   saveFactions: vi.fn(async () => {
-    if (saveError) throw saveError;
-    return { success: true };
+    throw new TypeError('Failed to fetch');
   }),
   deleteFaction: vi.fn(async () => ({ success: true })),
 }));
@@ -45,47 +47,25 @@ vi.mock('../common/PreviewToggle.jsx', () => ({
   ),
 }));
 
-describe('Factions transport-failure banner — plain-English copy', () => {
-  beforeEach(() => {
-    saveError = new TypeError('Failed to fetch');
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('an aborted/failed save shows the plain copy, keeps the raw string out of the DOM, and the component+funnel lanes stay console-silent', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+describe('Factions transport-failure posture — the typed draft survives a rejected save', () => {
+  it('a transport-failed save shows the plain banner, keeps the editor open, and preserves the typed draft verbatim', async () => {
     render(<Factions campaignName="test-campaign" />);
 
     await screen.findByText('The Iron Consortium');
     fireEvent.click(
       screen.getByRole('button', { name: 'Edit faction: The Iron Consortium' })
     );
+    fireEvent.change(screen.getByTestId('faction-field-faction-description'), {
+      target: { value: 'draft that must survive' },
+    });
     fireEvent.click(screen.getByRole('button', { name: /^save/i }));
 
-    // Criterion 1: plain-English strip, no raw transport string anywhere.
-    const banner = await screen.findByText(SAVE_FAILED_COPY);
-    expect(banner).toHaveTextContent('Save failed — nothing was saved. Try again.');
-    expect(screen.queryByText(/Failed to fetch/)).not.toBeInTheDocument();
-    // The editor stays open with its draft (same recovery posture as any
-    // rejected save), and a copy-only banner carries no Reload-list action.
+    // The plain-English banner is the sync point proving the rejection was
+    // handled (the copy/raw-string contract itself is the census's).
+    await screen.findByText(SAVE_FAILED_COPY);
+    // The failure posture holds: editor still open, typed draft intact.
     expect(
       screen.getByTestId('faction-field-faction-description')
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
-
-    // Criterion 2 (FLIPPED AGAIN 2026-12-14 — save-leg convergence,
-    // fixpass#95 follow-on, one-line-per-failure canon improve 2026-12-05):
-    // the component's save catch is console-silent too — its former
-    // "Failed to save faction:" line duplicated the service's "Error saving
-    // Factions:" — and the funnel stays silenced via logError:false. With
-    // the service mocked here the whole component+funnel chain is silent
-    // end-to-end; in production factionsService owns the ONE save-leg line,
-    // pinned by the exactly-one-service-line census in
-    // Factions.save-error-single-log.test.jsx (REAL hook + REAL service).
-    expect(errorSpy).not.toHaveBeenCalled();
-    const allRed = errorSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
-    expect(allRed).not.toMatch(/Failed to save faction:/);
-    expect(allRed).not.toMatch(/Failed to save factions:/);
+    ).toHaveValue('draft that must survive');
   });
 });

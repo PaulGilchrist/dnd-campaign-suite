@@ -1,15 +1,26 @@
-// @maintained-by-ai 2026-12-08
+// @maintained-by-ai 2026-12-25
 // Regression (bug-forced-march-budget-dedupe-zero-penalty): forcedMarch() must
 // penalize THE DAY's stored travel-dailyBudget one ×5/6 floor step per press —
 // never re-bake from the CURRENT weather's base. The old recompute
 // floor(getDailyHexBudget(pace) × budgetMod(now-weather) × (5/6)^hours) could
 // COLLIDE with the stored byte (witnessed live: storm-baked day budget 3 + a
 // budgetMod-1.0 trip weather → floor(4×1.0×5/6)=3 == stored 3); the same-value
-// write dedupes in setRuntimeValue, ZERO POST fired, the enforced budget stayed
+// write dedupes in useSyncedState, ZERO POST fired, the enforced budget stayed
 // 3, and the panel advertised "Daily budget reduced to 83%" while 14 party
 // members paid +1 exhaustionLevel for nothing. This suite uses the REAL
 // budget-penalty formula (identity mocks cannot see the collision) and a
 // storm-baked budget of 3 under a Cloudy (budgetMod 1.0) trip weather.
+//
+// Lane map (trimmed 2026-12-25): this file owns the FM day-budget PRESS law —
+// each press steps the DAY's budget (collision + stacking in one sequential
+// test) and the refusal-at-0 guard. Removed as duplicates of stronger pins:
+// - lazy-default resolve (FM off an unbaked day reads a numeric budget):
+//   useTravelManagement.test.js "adds exhaustion through the runtime store,
+//   re-pays the budget, and tells the stored-budget story" — same lazy-getter
+//   path with the real formula, stronger outcome (exact message + exhaustion
+//   store writes + 6→5).
+// - camp clears the FM debt / pace-press keeps it: forced-march-budget sibling.
+// - FM clears the mount-flagged day: day-exhausted-init AC4.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
@@ -33,9 +44,10 @@ vi.mock('../../services/campaign/travelService.js', () => ({
   }),
 }));
 
+// shouldTriggerEvent is consumed by useTravelChallengeLanes (the hook's
+// lanes sub-hook); generateRandomEvent was retired from the module graph.
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
@@ -101,18 +113,6 @@ describe('useTravelManagement forced-march day-budget penalty (dedupe-collision 
     characters: [{ name: 'Hero' }],
     campaignName: 'test-campaign-fm-day-budget',
   };
-  // The witnessed collision state: the day's arm baked the budget under
-  // Storm (floor(4 × 0.75) = 3) and the budget key pre-exists all day, while
-  // THIS trip rides budgetMod-1.0 weather.
-  const stormBakedDay = (over = {}) => ({
-    travelMode: 'traveling',
-    travelPace: 'normal',
-    forcedMarchHours: 0,
-    dailyBudget: 3,
-    accruedCost: 3,
-    dayExhausted: true,
-    ...over,
-  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -121,42 +121,43 @@ describe('useTravelManagement forced-march day-budget penalty (dedupe-collision 
     getRuntimeValue.mockReturnValue(null);
   });
 
-  it('FM on a storm-baked day under budgetMod-1.0 weather lands floor(3×5/6)=2 — a value DISTINCT from the stored 3, so the write cannot dedupe', () => {
+  it('each press steps THE DAY\'s stored budget one 5/6 floor (3→2→1) — never re-basing from the current weather', () => {
+    // The witnessed collision state: the day's arm baked the budget under
+    // Storm (floor(4 × 0.75) = 3) and the budget key pre-exists all day, while
+    // THIS trip rides budgetMod-1.0 weather.
     const { result } = renderHook(() => useTravelManagement({
       ...baseArgs,
-      initialTravelState: stormBakedDay(),
+      initialTravelState: {
+        travelMode: 'traveling',
+        travelPace: 'normal',
+        forcedMarchHours: 0,
+        dailyBudget: 3,
+        accruedCost: 3,
+        dayExhausted: true,
+      },
     }));
     expect(result.current.dailyBudget).toBe(3);
 
-    let returned;
-    act(() => { returned = result.current.forcedMarch(); });
+    let first;
+    act(() => { first = result.current.forcedMarch(); });
 
-    expect(returned).toBe(true);
+    expect(first).toBe(true);
     expect(result.current.forcedMarchHours).toBe(1);
-    // The exact live-witnessed failure: old code wrote
-    // floor(4 × 1.0 × 5/6) = 3 — same as the stored byte → zero POST,
-    // un-penalized 3. The fix penalizes the DAY's budget: floor(3 × 5/6) = 2.
+    // The exact live-witnessed failure: the old current-weather recompute
+    // wrote floor(4 × 1.0 × 5/6) = 3 — same as the stored byte, so the
+    // identity-guarded write deduped, zero POST fired, and the enforced
+    // budget stayed 3. Penalizing the DAY's budget lands floor(3 × 5/6) = 2 —
+    // a value DISTINCT from the stored byte, so the write cannot dedupe.
     expect(result.current.dailyBudget).toBe(2);
-    // FM's budget write carries a value DISTINCT from the byte the day rides
-    // (3) — so the real (deduping) setRuntimeValue lane must POST, never
-    // silently swallow the penalty. (Mount-time resume adopts the stored 3
-    // first; the FM press is the last write.)
-    const budgetWrites = setRuntimeValue.mock.calls.filter(
-      ([key, prop]) => key === 'campaign' && prop === 'travel-dailyBudget');
-    expect(budgetWrites.at(-1)[2]).toBe(2);
-    expect(new Set(budgetWrites.map(([, , v]) => v))).toEqual(new Set([3, 2]));
     expect(result.current.lastMessage).toContain('Daily budget reduced from 3 to 2 hexes');
-  });
 
-  it('second FM stacks off the day budget again (2 → floor(2×5/6)=1), never re-bases from the current weather (old law re-derived floor(4×(5/6)²)=2 and collided)', () => {
-    const { result } = renderHook(() => useTravelManagement({
-      ...baseArgs,
-      campaignName: 'test-campaign-fm-day-budget-2',
-      initialTravelState: stormBakedDay({ forcedMarchHours: 1, dailyBudget: 2, accruedCost: 2 }),
-    }));
+    let second;
+    act(() => { second = result.current.forcedMarch(); });
 
-    act(() => { result.current.forcedMarch(); });
-
+    // Stacking law: the second press steps off the DAY's penalized budget
+    // (floor(2 × 5/6) = 1) — the old re-derivation floor(4 × (5/6)²) = 2
+    // would leave the budget un-shrunk; the singular copy matches the byte.
+    expect(second).toBe(true);
     expect(result.current.forcedMarchHours).toBe(2);
     expect(result.current.dailyBudget).toBe(1);
     expect(result.current.lastMessage).toContain('Daily budget reduced from 2 to 1 hex.');
@@ -166,7 +167,14 @@ describe('useTravelManagement forced-march day-budget penalty (dedupe-collision 
     const { result } = renderHook(() => useTravelManagement({
       ...baseArgs,
       campaignName: 'test-campaign-fm-day-budget-0',
-      initialTravelState: stormBakedDay({ forcedMarchHours: 3, dailyBudget: 0, accruedCost: 0 }),
+      initialTravelState: {
+        travelMode: 'traveling',
+        travelPace: 'normal',
+        forcedMarchHours: 3,
+        dailyBudget: 0,
+        accruedCost: 0,
+        dayExhausted: true,
+      },
     }));
 
     let returned;
@@ -177,23 +185,5 @@ describe('useTravelManagement forced-march day-budget penalty (dedupe-collision 
     expect(result.current.dailyBudget).toBe(0);
     expect(setRuntimeValue.mock.calls.filter(([, prop]) => prop === 'exhaustionLevel')).toHaveLength(0);
     expect(result.current.lastMessage).toBe('Cannot forced march — the day\'s travel budget is already spent to zero.');
-  });
-
-  it('FM with no baked budget yet (lazy default) penalizes the resolved base, not the getter function', () => {
-    // No initialTravelState.dailyBudget → resolveInitialTravelState parks the
-    // lazy getter on the INIT object; the synced value is numeric at mount
-    // (React's useState unwraps the function default) and the adoption effect
-    // resolves the init copy — so the FM arithmetic reads a number (B7-A #47
-    // trace removed the former function-defense here).
-    const { result } = renderHook(() => useTravelManagement({
-      ...baseArgs,
-      campaignName: 'test-campaign-fm-day-budget-lazy',
-      initialTravelState: { travelMode: 'traveling', accruedCost: 4, dayExhausted: true },
-    }));
-
-    act(() => { result.current.forcedMarch(); });
-
-    expect(result.current.dailyBudget).toBe(3); // floor(4 × 5/6)
-    expect(Number.isInteger(result.current.dailyBudget)).toBe(true);
   });
 });

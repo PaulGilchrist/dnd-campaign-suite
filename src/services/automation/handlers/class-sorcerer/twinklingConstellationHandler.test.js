@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // twinklingConstellationHandler: CLA-368 chooser lane (distinct from
 // starryFormHandler's assume-form modal and starryFormArrowHandler's attack_roll seam).
-// Deterministic seam: handle() → level gate → Starry Form prerequisite gate (buff stamp OR
-// campaign target-effect) → turn-owner gate → once-per-turn press latch → chooser modal;
+// Deterministic seam: handle() → level gate → Starry Form prerequisite gate (own
+// buff stamp OR own campaign target-effect — a foreign caster's starry_form te does
+// NOT count) → turn-owner gate → once-per-turn press latch → chooser modal;
 // applyConstellationOption() → validation, buff replacement (exact array pin), te mirror
 // (skipSync), one merged combat-scoped sentinel expiration clock, exactly one ability_use log.
 // SF3: this lane pins ONLY its own revert-then-arm WIRING (cancel before arm); the
@@ -142,8 +143,14 @@ describe('twinklingConstellationHandler', () => {
 
     // CLA-368: pressing with no active Starry Form must never open the
     // chooser (previously it bootstrapped the constellation benefit for free).
-    it('refuses with zero state when Starry Form is not active', async () => {
-      runtimeWith({ buffs: null, targetEffects: [] });
+    // The prerequisite is the player's OWN form: a FOREIGN caster's
+    // starry_form target-effect must not satisfy the gate (a broken
+    // source/target-blind check would let a party member switch for free).
+    it('refuses with zero state when no own Starry Form is active (foreign te does not count)', async () => {
+      runtimeWith({
+        buffs: null,
+        targetEffects: [{ effect: 'starry_form', source: 'OtherSorcerer', target: 'OtherSorcerer' }],
+      });
 
       const result = await handle(makeAction(), makePlayerStats({ level: 20 }), campaignName);
 
@@ -183,8 +190,6 @@ describe('twinklingConstellationHandler', () => {
 
     it('refuses when it is another creature\'s turn', async () => {
       runtimeWith({ buffs: [starryBuff()], activeCreature: 'Goblin 1' });
-      getCombatSummary.mockReturnValue({ round: 3, activeCreatureName: 'Goblin 1' });
-      getActiveCreatureName.mockReturnValue('Goblin 1');
 
       const action = makeAction();
       const result = await handle(action, makePlayerStats({ level: 20 }), campaignName);
@@ -197,7 +202,6 @@ describe('twinklingConstellationHandler', () => {
 
     it('refuses a second press in the same round (turn latch)', async () => {
       runtimeWith({ buffs: [starryBuff()], activeCreature: playerName, latch: { round: 3, activeCreature: playerName } });
-      getCombatSummary.mockReturnValue({ round: 3, activeCreatureName: playerName });
       getCurrentCombatRound.mockReturnValue(3);
 
       const action = makeAction();
@@ -216,7 +220,6 @@ describe('twinklingConstellationHandler', () => {
       { label: 're-arms on a later round (stale latch < round)', latch: { round: 3, activeCreature: 'TestSorcerer' } },
     ])('stamps the press latch at the current round: $label', async ({ latch }) => {
       runtimeWith({ buffs: [starryBuff()], activeCreature: playerName, latch });
-      getCombatSummary.mockReturnValue({ round: 4, activeCreatureName: playerName });
       getCurrentCombatRound.mockReturnValue(4);
 
       const result = await handle(makeAction(), makePlayerStats({ level: 20 }), campaignName);
@@ -244,7 +247,6 @@ describe('twinklingConstellationHandler', () => {
     ])('refuses a corrupt press latch — $label', async ({ latch }) => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       runtimeWith({ buffs: [starryBuff()], activeCreature: playerName, latch });
-      getCombatSummary.mockReturnValue({ round: 4, activeCreatureName: playerName });
       getCurrentCombatRound.mockReturnValue(4);
 
       const action = makeAction();
@@ -297,6 +299,11 @@ describe('twinklingConstellationHandler', () => {
     it('gives Dragon the concentration benefit only below level 10, plus fly speed at level 10+ (full-string + buff stamp)', async () => {
       const low = await applyConstellationOption(makeAction(), makePlayerStats({ level: 9 }), campaignName, 'Dragon');
       expect(low.payload.description).toBe('Dragon constellation chosen (Twinkling Constellations). Concentration Benefit: Treat d20 rolls of 9 or lower on Concentration checks/saves as 10.');
+      // Below 10 the buff entry keeps the base starry_form effect — the fly
+      // stamp is a level-10-ONLY rider (pin the negative, not just the positive).
+      const lowBuffs = setRuntimeValue.mock.calls.find(call => call[1] === 'activeBuffs')[2];
+      expect(lowBuffs[0]).toMatchObject({ name: 'Starry Form', constellation: 'Dragon', effect: 'starry_form' });
+      expect(lowBuffs[0]).not.toHaveProperty('flySpeed');
 
       const high = await applyConstellationOption(makeAction(), makePlayerStats({ level: 10 }), campaignName, 'Dragon');
       expect(high.payload.description).toBe('Dragon constellation chosen (Twinkling Constellations). Concentration Benefit: Treat d20 rolls of 9 or lower on Concentration checks/saves as 10. Fly Speed 20 feet (hover).');

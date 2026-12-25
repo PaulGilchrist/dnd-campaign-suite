@@ -1,47 +1,58 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
- * HurlThroughHellModal — result-screen lane (jsx :290-320).
+ * HurlThroughHellModal — result-screen lane (jsx :474-504).
  *
  * Ownership map (siblings — do not duplicate here):
  * - .test.jsx (base) — info-screen ternary arms, Cancel/Done close, confirm transition,
  *   round-latch + uses stamps.
  * - .saveResults.test.jsx — save-resolution side effects (store writes, ledger fields,
  *   popup detail, addExpiration payload).
- * - -branches.test.jsx (18 blocks / 28 cases) — branch/fallback matrix, byte-exact
- *   ledgers, promptId guard, listener lifecycle, null interim stage.
- * - .save-dismissed.test.jsx — the dismissed-arm copy (:295) and Done, pinned stronger
- *   there (findByText + zero-harm ledger); never re-pinned here.
- * This lane owns ONLY the user-facing fail/success result copy (:297/:299) plus the
- * Done-button contract — the copy closer + Done-click trimmed out of -branches.test.jsx's
+ * - -branches.test.jsx — branch/fallback matrix, byte-exact ledgers, promptId guard,
+ *   listener lifecycle, null interim stage. (Sibling headers cite lane case-counts that
+ *   go stale on every trim — this file cites lanes by CONTENT, never counts.)
+ * - .save-dismissed.test.jsx — the dismissed-arm copy (:480) and its Done, pinned
+ *   stronger there (findByText + zero-harm ledger); never re-pinned here. The
+ *   dismissed arm's escape regression (#1957) also lives there.
+ * This lane owns ONLY the user-facing fail/success result copy (:482/:484) plus the
+ * Done-button contract — the copy closer + Done-click were trimmed out of -branches'
  * save-arm ledger it.each (rec). It ALSO owns the fail/success arms' escaped-render
- * regression (#1957): the result body is JSX text (:313), so markup-laden
- * targetName/saveType render literally — never injected elements. The dismissed
- * arm's escape regression rides its own lane (.save-dismissed.test.jsx).
+ * regression (#1957): the result body is JSX text (:497), so markup-laden
+ * targetName/saveType render literally — never injected elements.
  *
+ * Trim pass 2026-12-24 (4 cases → 3): the escape it.each's second leg ('succeeded
+ * save', targetName '<img src=x>') hit the SAME :497 JSX-text render as the fail
+ * leg — escape behavior is arm-independent (the description string is built once at
+ * :477-485 and rendered once), and the retained fail leg marks up BOTH interpolation
+ * slots (targetName + saveType) vs the dropped leg's one. The success arm's copy
+ * stays pinned by the copy it.each above.
  * Trim pass 2026-11-27 (3 cases → 2): the old third arm 'failed save (fiend target)'
- * hit the SAME :297 branch as arm 1 with only the target name differing (the result
- * screen never consults combatSummary — no fiend variant exists here, and the fiend
- * routing is saveResults/branches' ledger face, off-limits per the #1956 handoff).
- * Its interpolation duty now rides arm 1: fail arm uses targetName 'Orc Warrior' +
- * saveType 'DEX' so a hardcoded-name/-saveType refactor of :297 is mutant-discriminating;
- * the success arm keeps fixture defaults. Both arms cross-pin the opposite branch's
- * byte (notCopy), falsifying a :296/:298 branch swap in either direction.
+ * hit the SAME fail branch with only the target name differing (the result screen
+ * never consults combatSummary — no fiend variant exists here; fiend routing is
+ * saveResults/branches' ledger face, off-limits per the #1956 handoff). Its
+ * interpolation duty now rides the fail leg: targetName 'Orc Warrior' + saveType
+ * 'DEX' so a hardcoded-name/-saveType refactor of the :482 template is
+ * mutant-discriminating; the success leg keeps fixture defaults. Both legs
+ * cross-pin the opposite branch's byte (notCopy), falsifying a branch swap in
+ * either direction.
  *
  * Split compliance (#1956 handoff): confirms with hasUse=true only (pact ledger is
  * -branches' exclusive); pins no addEntry rows, popup details or Done payloads — the
  * component calls onClose() with no arguments, so there is no payload to project.
  * window.dispatchEvent is the correct dispatch face here: the component registers its
- * own window listeners at :233-234 (not via the mocked factory); -save-dismissed
+ * own window listeners at :418-419 (not via the mocked factory); -save-dismissed
  * dispatches the same way.
  * No Date.now freeze: neither pinned outlet (copy, Done click) stamps — the stamping
- * outlets (:47/:70/:88/:102/:129/:200) are verified and owned by -branches. Microtask
+ * outlets (the Date.now log rows) are verified and owned by -branches. Microtask
  * flushes only (no bare setTimeout, no sleeps — #1956 method); fresh onClose per test.
- * Mock-key audit: all 7 vi.mock modules are imported by the component and every exported
- * key is consumed (savePrompt {createSaveListener, logSaveDismissed}, logService
- * {addEntry}, useRuntimeState {getRuntimeValue, setRuntimeValue}, applyDamage
- * {applyDamageToTarget}, combatData {getCombatSummary, getCurrentCombatRound},
- * diceRoller {rollExpression}, expirations {addExpiration}) — no phantoms; only
- * useOverlayEntranceFocus imports unmocked (pure DOM focus hook, jsdom-safe).
+ * Mock-key audit: all 7 vi.mock modules are imported by the component and every
+ * exported key is consumed (savePrompt {createSaveListener, logSaveDismissed},
+ * logService {addEntry}, useRuntimeState {getRuntimeValue, setRuntimeValue},
+ * applyDamage {applyDamageToTarget}, combatData {getCombatSummary,
+ * getCurrentCombatRound}, diceRoller {rollExpression}, expirations {addExpiration}) —
+ * no phantoms. Two component imports ride unmocked: useOverlayEntranceFocus (pure DOM
+ * focus hook, jsdom-safe) and targetEffectsBucket (its writeTargetEffectsBucket legs
+ * through the MOCKED useRuntimeState; the deleteRuntimeKey leg is unreachable on the
+ * fail arm's append-to-empty-bucket path — same mock shape as -branches).
  */
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
@@ -127,7 +138,7 @@ describe('HurlThroughHellModal — result screen', () => {
   it.each([
     {
       // Fail arm interpolates targetName + saveType away from the fixture defaults so
-      // the :297 template is pinned, not a hardcoded byte (retired fiend-target arm's
+      // the :482 template is pinned, not a hardcoded byte (retired fiend-target arm's
       // duty folded in — same branch, single leg).
       arm: 'failed save',
       props: { targetName: 'Orc Warrior', saveType: 'DEX' },
@@ -157,34 +168,23 @@ describe('HurlThroughHellModal — result screen', () => {
   });
 
   // ── Escaped-render regression (#1957): the result face renders `description`
-  // as JSX text — a markup-laden targetName/saveType (GM-authored-data face)
+  // as JSX text (:497) — a markup-laden targetName/saveType (GM-authored-data face)
   // must render LITERALLY, never as injected elements. The old
-  // dangerouslySetInnerHTML sink (:309) parsed targetName markup as raw HTML;
-  // the info screen's JSX escape pattern (:246-252) is the in-file anchor.
-  // Both legs are mutant-discriminating against a sink regression: under the
-  // old sink getByText(full literal copy) fails (text split across injected
-  // elements) AND the element census bites independently.
-  it.each([
-    {
-      arm: 'failed save',
-      props: { targetName: '<b>Bolgor</b>', saveType: '<i>WIS</i>' },
-      detail: { roll: 8, total: 10, success: false },
-      copy: "<b>Bolgor</b> failed <i>WIS</i> save — hurled through the lower planes.",
-    },
-    {
-      arm: 'succeeded save',
-      props: { targetName: '<img src=x>', saveType: 'WIS' },
-      detail: { roll: 15, total: 17, success: true },
-      copy: '<img src=x> succeeded on WIS save — resists the effect and is not hurled through the lower planes.',
-    },
-  ])('result copy escapes markup in the $arm arm — literal text, zero element injection', async ({ props: overrides, detail, copy }) => {
-    const props = makeProps(overrides);
-    const { container } = await resolveSave(props, detail);
+  // dangerouslySetInnerHTML sink parsed targetName markup as raw HTML; the info
+  // screen's JSX-text pattern is the in-file anchor. Mutant-discriminating against
+  // a sink regression: under the old sink getByText(full literal copy) fails (text
+  // split across injected elements) AND the element census bites independently.
+  // One leg only (2026-12-24 trim): escape behavior is arm-independent — same :497
+  // render — and this fail leg marks up BOTH interpolation slots. The dismissed
+  // arm's escape rides .save-dismissed.test.jsx.
+  it('result copy escapes markup in the failed-save arm — literal text, zero element injection', async () => {
+    const props = makeProps({ targetName: '<b>Bolgor</b>', saveType: '<i>WIS</i>' });
+    const { container } = await resolveSave(props, { roll: 8, total: 10, success: false });
 
     const body = container.querySelector('.sp-body');
     expect(body).not.toBeNull();
     // Literal render: the RAW markup string is one text node's content.
-    expect(screen.getByText(copy)).toBeInTheDocument();
+    expect(screen.getByText('<b>Bolgor</b> failed <i>WIS</i> save — hurled through the lower planes.')).toBeInTheDocument();
     // Escaped bytes present, and NO element was injected into the body.
     expect(body.innerHTML).toContain('&lt;');
     expect(body.querySelector('b, i, img, script')).toBeNull();

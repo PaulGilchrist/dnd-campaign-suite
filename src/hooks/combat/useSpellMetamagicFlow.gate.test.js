@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // gateMetamagic registry BREADTH seam: every spell in the gateRegistry table must
 // flip its pending<Key> with the right shape/targets when routed through the hook.
 // Table rows share one execution path, so each table is asserted as ONE aggregated
@@ -353,7 +353,12 @@ describe('useSpellMetamagicFlow — shapechange chooser teardown (B3-4)', () => 
   // never tore down. The flow now exposes handleShapechangeSkip as the single
   // teardown seam; this pins the clear itself at the store (the host-side
   // wiring — both terminal seams routing through it — is pinned by
-  // CharSpells.Popups.creatureSelection.test.jsx).
+  // CharSpells.Popups.creatureSelection.test.jsx). The unarmed no-op face of
+  // this bare cfClearPending handler is NOT re-pinned here: it is the same
+  // shared mechanism handler-guards.test.js sweeps for the MagicMissile /
+  // AnimalShapes / TruePolymorph bare-cfClearPending skips (zero side effects
+  // with nothing armed), and an unarmed-shapechange assertion would be
+  // null-by-default — it passes even if the handler did nothing at all.
   it('handleShapechangeSkip clears the armed pendingShapechange', async () => {
     const { result } = renderHook(() =>
       useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute: vi.fn() })
@@ -367,16 +372,6 @@ describe('useSpellMetamagicFlow — shapechange chooser teardown (B3-4)', () => 
       result.current.handleShapechangeSkip();
     });
 
-    expect(result.current.pendingShapechange).toBeNull();
-  });
-
-  it('handleShapechangeSkip is a guarded no-op when nothing is armed', () => {
-    const { result } = renderHook(() =>
-      useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute: vi.fn() })
-    );
-    act(() => {
-      result.current.handleShapechangeSkip();
-    });
     expect(result.current.pendingShapechange).toBeNull();
   });
 });
@@ -431,31 +426,19 @@ describe('useSpellMetamagicFlow — damage-type payloads', () => {
 // pending, one W13=A refusal row. The 5e lane reads no menu (B1-3 — no
 // chooser; the #56 disk-token pin keeps its row trigger-free).
 describe('useSpellMetamagicFlow — Resistance ruleset-aware gate (B1-3 + S116 disk-menu wiring)', () => {
-  // Mirrors public/data/2024/spells.json resistance — the disk-authored
-  // book-true 11-type menu (PHB'24 p.312, #1176 S59[b]).
-  const DISK_DAMAGE_TYPES = [
-    'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
-    'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder',
-  ];
-
-  it('2024 caster: chooser pending reads the DISK row menu — all 11 types + damage_reduction mode', () => {
-    const pending = gate(
-      { name: 'Resistance', level: 0, automation: { damageTypes: DISK_DAMAGE_TYPES } },
-      'pendingResistance',
-      { rules: '2024' },
-    );
-    expect(pending?.effectMode).toBe('damage_reduction');
-    expect(pending?.damageTypes).toEqual(DISK_DAMAGE_TYPES);
-  });
-
-  it('S116: the pending menu IS the disk row array itself — the gate reads the row, never a constant', () => {
-    // A row whose authored menu differs from the retired :832 constant proves
-    // the wiring reads the row (the old constant would have pinned all 11).
+  // B1-3 + S116 in ONE pin: the 2024 chooser arms effectMode 'damage_reduction'
+  // AND the pending menu IS the row's own array — a menu that differs from the
+  // retired spellGates.js:832 hardcoded 11-type constant (the disk row authors
+  // the book-true 11 types, PHB'24 p.312; that content is data-owned, and the
+  // 11-type pass-through is pinned by confirm-payloads.test.js). A custom
+  // short menu discriminates the constant mutant AND proves exact pass-through.
+  it('2024 caster: chooser arms damage_reduction carrying the ROW menu — the row is the author, never a constant', () => {
     const pending = gate(
       { name: 'Resistance', level: 0, automation: { damageTypes: ['Fire', 'Cold'] } },
       'pendingResistance',
       { rules: '2024' },
     );
+    expect(pending?.effectMode).toBe('damage_reduction');
     expect(pending?.damageTypes).toEqual(['Fire', 'Cold']);
   });
 
@@ -468,14 +451,13 @@ describe('useSpellMetamagicFlow — Resistance ruleset-aware gate (B1-3 + S116 d
     }));
   });
 
+  // The rules-ABSENT caster is the app-wide default (rules-helpers.js:8
+  // getRulesType — the #695/B5-7 precedent the `|| '5e'` tail encodes); an
+  // explicit rules:'5e' caster is the SAME branch (`|| '5e'` resolves
+  // identically) and its twin test added no confidence — removed in the
+  // 2026-12-25 trim.
   it('5e caster (rules ABSENT — the app-wide default): no chooser, save_bonus mode', () => {
     const pending = gate({ name: 'Resistance', level: 0 }, 'pendingResistance');
-    expect(pending?.effectMode).toBe('save_bonus');
-    expect(pending).not.toHaveProperty('damageTypes');
-  });
-
-  it('explicit 5e caster: same save_bonus face', () => {
-    const pending = gate({ name: 'Resistance', level: 0 }, 'pendingResistance', { rules: '5e' });
     expect(pending?.effectMode).toBe('save_bonus');
     expect(pending).not.toHaveProperty('damageTypes');
   });
@@ -511,19 +493,13 @@ describe('useSpellMetamagicFlow — Aura of Life party gate (SP-008)', () => {
     expect(pending).not.toHaveProperty('maxTargets');
   });
 
-  it('falls back leniently to player combatants when allies are unconfigured', () => {
-    getCombatSummary.mockImplementation(() => ({
-      creatures: [
-        { name: 'TestSorcerer', type: 'player' },
-        { name: 'AasimarTest', type: 'player' },
-        { name: 'Goblin A', type: 'monster' },
-      ],
-    }));
-    getRuntimeValue.mockReturnValue(null);
-    const pending = gate({ name: 'Aura of Life', level: 4 }, 'pendingAuraOfLife');
-
-    expect(pending.creatureTargets).toEqual(['TestSorcerer', 'AasimarTest']);
-  });
+  // The unconfigured-allies lenient fallback (player-combatant filter +
+  // caster unshift) is NOT re-pinned at the gate: it is one resolver branch
+  // owned by auraOfLifeHandler.test.js ("falls back to player combatants when
+  // no allies are configured"), and the gate's call-site argument threading is
+  // proven by the allies test above (one call site, no conditional — a broken
+  // cs.creatures pass fails the allies face too). Removed in the 2026-12-25
+  // trim as a cross-lane duplicate.
 
   // Owner ruling 2026-12-18 (W17a — async-gate refusal drop, run2#2387): the
   // async Aura of Life gate's no-party face is now honest. The old un-awaited

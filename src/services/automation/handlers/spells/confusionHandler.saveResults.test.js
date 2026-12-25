@@ -1,12 +1,13 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * confusion TRIO seam map — two modules, three lanes:
  *  - THIS LANE (#1889, saveResults) — confusionHandler.js save-result outcome side:
  *        the two per-target outcome helpers reached from handle()'s target loop —
  *        recordConfusionSaveSuccess and applyConfusionFailure.
  *        Owns: save_result log + addTargetResult shape on SUCCESS (incl. the ?? 0
- *        roll/total fallback, the success no-write guard, and the addEntry .catch
- *        resilience), and on FAILURE: the incapacitated+speed_zero condition
+ *        roll/total fallback, the per-target dispatch of both output surfaces,
+ *        the success no-write guard, and the addEntry .catch resilience), and on
+ *        FAILURE: the incapacitated+speed_zero condition
  *        write (owner ruling 4.3 re-model — a confused creature is NOT
  *        charmed; case-insensitive dedupe, survivor order/casing, append-at-end, exact
  *        4-arg call), the own-composition 'condition applied' log string, the
@@ -25,13 +26,15 @@
  *        no-creatures popup, concentration registration + storage/event,
  *        storeSpellLastAttack, target selection (metaCtx / caster-exclusion /
  *        name-resolution), createSaveListener prompt params (WIS, dcSuccess 'none',
- *        dead heightenTarget byte inert — B7-A #30/S268), ability_use log CONTENT, and popup summary
- *        strings. Both lanes mock the same seams; ownership split by assertion
- *        target, not file — see overlap flags below.
+ *        no condition param, dead heightenTarget byte inert — B7-A #30/S268),
+ *        ability_use log CONTENT, popup summary strings, and the Ruling 5.7
+ *        2024 condition-immunity auto-success face. Both lanes mock the same
+ *        seams; ownership split by assertion target, not file — see overlap
+ *        flags below.
  *  - #1891 confusionTurnStartHandler.test.js — DIFFERENT module
  *        (confusionTurnStartHandler.js): the turn-start 1d10 behavior table,
  *        end-of-turn save prompt assembly, and effect removal. THE CAST-INITIATED
- *        HANDOFF FROM THIS LANE: the te my failure path writes
+ *        HANDOFF FROM THIS LANE: the te row this lane's failure path writes
  *        ({target, effect:'confusion', source, dc, conditions, duration:
  *        'concentration'}) is the input handleConfusionTurnStart reads (te.dc)
  *        and the same te createRollConditionSaveHandler.handleConfusionSuccess
@@ -45,10 +48,14 @@
  *        log entry counts change, re-sync #1890's 'posts an ability_use entry for
  *        each target' (toHaveBeenCalledTimes(4)).
  *  - #1890 owns createSaveListener option pins and popup summary strings. This
- *        lane never re-pins prompt options or summary prose.
- *  - #1891: applyEndOfTurnConfusionSave and removeConfusionEffect appear to have
- *        NO production callers outside their own module. Audit liveness before
- *        trimming — deletion needs evidence.
+ *        lane never re-pins prompt options or summary prose, and owns the
+ *        'computes the save DC once per cast, not per target' seam (delegated
+ *        to #1889 by #1890's header).
+ *  - 4.3 'not charmed' negative face: enforced by the EXACT pins on every
+ *        failure-path write surface (the activeConditions 4-arg call, the te
+ *        row, the condition log entry, the expiration tuple, the rollback
+ *        record) plus the surviving foreign 'Charmed' in the conditions pin;
+ *        #1890 pins the prompt-option face (no condition param).
  *
  * 2026-12-11 pass (source drifted since 2026-10-16: te writes moved to
  * writeTargetEffectsBucket; the expiration duration moved to clauseDurationClock):
@@ -69,6 +76,25 @@
  *        (real, unmocked) imports it; the evict branch is unreachable in this lane
  *        (the failure path always keeps ≥1 row), but the mock must cover the
  *        module's real imports.
+ *
+ * 2026-12-25 pass (trim pass — same seams, fewer tests):
+ *  - Merged the two success-lane multi-target tests into the single two-target
+ *        'records every saving target with the exact save_result entry and
+ *        rollback record': one cast now proves BOTH the exact entry/record shape
+ *        AND per-target dispatch (order + one call per target), which the old
+ *        single-target shape pin could not.
+ *  - Dropped the standalone '4.3 negative face … no charmed claim' scan: every
+ *        failure-path write surface is already pinned EXACTLY (the activeConditions
+ *        4-arg call, the te row, the condition log entry, the expiration tuple,
+ *        the rollback record), and the surviving-conditions pin asserts a foreign
+ *        'Charmed' is left untouched. The JSON.stringify scan was a weaker
+ *        restatement of those pins — it could only fire on a surface none of them
+ *        covers, and none exists.
+ *  - CLEARED the #1891 liveness question the old header left open:
+ *        applyEndOfTurnConfusionSave and removeConfusionEffect no longer exist
+ *        anywhere in src/ (grep: zero hits outside this file's header). The
+ *        turn-start lane is a single export, handleConfusionTurnStart, so there
+ *        is nothing left to audit or trim there.
  *
  * Turn-based: te.duration 'concentration' is a latch string cleared at the
  * concentration-break / expiration / reroll-save seams, never wall-clock; the 1d10
@@ -208,20 +234,25 @@ describe('confusionHandler - save results', () => {
   });
 
   describe('on successful save', () => {
-    it('records the success with the exact save_result log entry and rollback record', async () => {
+    it('records every saving target with the exact save_result entry and rollback record', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
+      // Two targets in ONE cast: the exact entry shape AND the per-target
+      // dispatch of both output surfaces (a helper moved out of the target
+      // loop would fire once, not per target).
+      const ctx = makeCombatContext([{ name: 'Goblin' }, { name: 'Orc' }]);
       getCombatContext.mockResolvedValue(ctx);
       buildSaveDc.mockReturnValue(20);
       createSaveListener.mockReturnValue(successSaveListener());
 
       await handle(action, ps, campaignName, null);
 
+      // One save_result log entry per saving target, in cast order; the first
+      // is pinned field-for-field.
       const saveResultEntries = addEntry.mock.calls.filter(
         call => call[1].type === 'save_result',
       );
-      expect(saveResultEntries.length).toBe(1);
+      expect(saveResultEntries.map(c => c[1].targetName)).toEqual(['Goblin', 'Orc']);
       expect(saveResultEntries[0][1]).toEqual({
         type: 'save_result',
         characterName: casterName,
@@ -232,6 +263,9 @@ describe('confusionHandler - save results', () => {
         success: true,
         description: 'Goblin succeeded on WIS save against Confusion.',
       });
+      // One rollback record per target, in cast order; the first is pinned
+      // field-for-field.
+      expect(addTargetResult.mock.calls.map(c => c[1].targetName)).toEqual(['Goblin', 'Orc']);
       expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
         saveResult: 'success',
@@ -240,26 +274,6 @@ describe('confusionHandler - save results', () => {
         conditions: [],
         appliedDamage: 0,
       });
-    });
-
-    it('posts a save_result entry for each target that saves', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
-      const ctx = makeCombatContext([
-        { name: 'Goblin' },
-        { name: 'Orc' },
-      ]);
-      getCombatContext.mockResolvedValue(ctx);
-      buildSaveDc.mockReturnValue(20);
-      createSaveListener.mockReturnValue(successSaveListener());
-
-      await handle(action, ps, campaignName, null);
-
-      const saveResultEntries = addEntry.mock.calls.filter(
-        call => call[1].type === 'save_result',
-      );
-      expect(saveResultEntries.length).toBe(2);
-      expect(saveResultEntries.map(c => c[1].targetName)).toEqual(['Goblin', 'Orc']);
     });
 
     it('falls back to roll/total 0 in the rollback record when the save result omits them', async () => {
@@ -343,28 +357,6 @@ describe('confusionHandler - save results', () => {
         ['Charmed', 'frightened', 'Blinded', 'incapacitated', 'speed_zero'],
         campaignName,
       );
-    });
-
-    it('4.3 negative face: a confused creature is NOT charmed — no condition-bearing write carries a charmed claim', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
-      buildSaveDc.mockReturnValue(10);
-      mockRuntime();
-      createSaveListener.mockReturnValue(failSaveListener());
-
-      await handle(action, ps, campaignName, null);
-
-      // The lie family, killed at the root: scan EVERY condition-bearing write
-      // (activeConditions, the addTargetResult rollback record, the te row) —
-      // no 'charmed' string in ANY field of ANY failure-path write.
-      const writes = [
-        ...setRuntimeValue.mock.calls.map(c => c[2]),
-        addTargetResult.mock.calls.map(c => c[1]),
-      ];
-      expect(writes.length).toBeGreaterThan(0);
-      expect(JSON.stringify(writes)).not.toMatch(/charmed/i);
     });
 
     it.each([

@@ -1,20 +1,21 @@
-// @maintained-by-ai 2026-11-27 base lane: close zero-action witnesses, phantom/mirror purge, same-branch trim
+// @maintained-by-ai 2026-12-24 base lane: trim pass — pool-line removal (sibling-pinned), input-lane consolidation, full close witness on overlay
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HealingPoolModal from './HealingPoolModal.jsx';
 
 // ── Ownership ──
 // BASE lane: the generic open/close contract only — the loading → loaded
-// transition (deferred combat context), static chrome (pool line, feature
-// heading incl. custom name, heal-target heading across the HP-resolution
-// lanes), heal-amount input defaults/attributes and display capping at
-// render, target-picker gate (opens only for >1 creatureTargets) and its
+// transition (deferred combat context), static chrome (feature heading incl.
+// custom name, heal-target heading across the HP-resolution lanes), the
+// heal-amount input contract (default / max / in-pool / negative), the
+// target-picker gate (opens only for >1 creatureTargets) and its
 // selection→dispatch threading into the main modal, and the generic
 // Done/Escape/overlay close plumbing. Per the healing-lane handoff, the
 // close tests carry full zero-action witnesses (no store write, no pool
 // update, no log row, store deep-unchanged) — the healing lane purged its
 // close-inertness test on the basis that base owns close plumbing.
-// Deferred to owners (re-verified against current sibling tests, 2026-11-27):
+// Owned by sibling lanes (re-verified against current sibling tests,
+// 2026-12-24 — do NOT re-pin here):
 // - HealingPoolModal.healing.test.jsx — applyHeal payloads/deduction/gate
 //   matrix, healing_pool payload shape, live engine result consumption.
 // - HealingPoolModal.amount-capacity.test.jsx — full-HP refusals and the
@@ -24,43 +25,30 @@ import HealingPoolModal from './HealingPoolModal.jsx';
 // - HealingPoolModal.bloodied.test.jsx — bloodied badge/threshold gate/
 //   restriction note.
 // - HealingPoolModal.dice.test.jsx — dice-pool lane (Roll a dX, accumulation,
-//   close-heal, Escape-applies-pending).
+//   close-heal, Escape-applies-pending); also pins `Pool: 3 / 4 d12`.
 // - HealingPoolModal.channel-divinity.test.jsx — CD charge spend and
 //   ability_use logging.
-// - HealingPoolModal.pool-clamp-hints.test.jsx — typed-over-pool and
-//   exhausted-pool inline notes.
+// - HealingPoolModal.pool-clamp-hints.test.jsx — typed-over-pool display
+//   clamp (`toHaveValue(60)` + max attr + inline hint + commit math),
+//   exhausted-pool note, and the `Pool: 0 / 65 HP` line.
 // - HealingPoolModal.full-hp-cue.test.jsx — the armed picker vacancy cue
 //   (Q13/#686 HoH precedent: informs, never gates) + the canonical
 //   reanchorTargetsToLiveBoard producer fold.
 // - HealingPoolModal.{live-hp,live-conditions}-echo.test.jsx — the display
 //   echo subscriptions (useRuntimeValue calls are never pinned here).
 // - HealingPoolModal.dialog-semantics.test.jsx — role/aria dialog contract.
-// - SecondaryTargetModal.test.jsx / .inverted-hp.test.jsx — picker
-//   list-internals (HP percent chips, aria-label composition, Skip chrome);
-//   this file pins only the title/note strings HealingPoolModal itself
-//   builds and the targets threading at the seam.
-// (This pass: phantom mock keys getTargetFromAttacker — disk export but
-// imported by nothing in the loaded graph — addStorageChangeListener (only
-// useTrackedResource.js imports it, and that hook is fully mocked) and the
-// 4-of-15 CONDITIONS mirror mock retired, matching the healing/dice/curing/
-// CD/bloodied lanes; conditionUtils is a pure data module so the REAL
-// catalog now backs any label resolution beside this lane's renders. The
-// stale inline-style note was purged — HealingPoolModal.jsx has no inline
-// styles (grep style= finds nothing). Same-branch trim: pool-line it.each
-// 3→1 arms (all exercise the one safePool/safeMax interpolation; the
-// exhausted-pool note is pool-clamp-hints'), heading it.each 4→3 (missing
-// key vs empty-string currentHitPoints take the same fallback branch — the
-// empty-string arm is kept, strictly stronger), feature-name it.each 2→1
-// (the default name is witnessed by every other test's heading),
-// picker-gate it.each 3→1 (1-target/empty/undefined all collapse the same
-// `length > 1` false branch). Fixed: the overlay-never-closes test asserted
-// a locally-built onClose that was never passed into the component — a
-// vacuous witness; it now wires the real prop. renderModal/load waits moved
-// to the findByRole mount-flush pattern (no no-op waitFor).
-// Family-known items cross-referenced, NOT re-pinned: duplicated
-// noHealCapacity prop (HealingPoolModal.jsx:823/:829, harmless) and the
-// once-per-mount CD latch-before-charge quirk (:417-425, owned by the
-// channel-divinity + dice lanes).)
+// - SecondaryTargetModal.test.jsx — picker list-internals (HP percent chips,
+//   aria-label composition, Skip chrome); this file pins only the title/note
+//   strings HealingPoolModal itself builds and the targets threading at the
+//   seam.
+// (This pass: the pool-line test was REMOVED as redundant — the
+// `Pool: X / Y HP` interpolation is pinned by pool-clamp-hints'
+// `Pool: 0 / 65 HP` textContent match (the <b> nests inside the matched
+// paragraph) and the dice lane's `Pool: 3 / 4 d12`. The heal-input
+// default/max test and the 3-arm display it.each were CONSOLIDATED into one
+// input-contract test; the over-pool display arm was dropped as redundant
+// against pool-clamp-hints' stronger clamp pin. The overlay-never-closes
+// test now carries the full expectCloseInert witness.)
 
 // ── Mocked modules ──
 // Keys mirror ONLY what the loaded render graph imports: HealingPoolModal.jsx
@@ -163,10 +151,6 @@ const healInput = () => screen.getByRole('spinbutton');
 const featureHeading = (name) => screen.getByRole('heading', { level: 3, name });
 const healHeading = (name) => screen.getByRole('heading', { level: 4, name });
 
-// The pool <p> nests a <b>, so match the whole paragraph by textContent.
-const poolLine = (text) =>
-  screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === text);
-
 async function selectTarget(name) {
   fireEvent.click(await screen.findByRole('radio', { name: new RegExp(`^Select ${name}`) }));
   fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
@@ -238,13 +222,6 @@ describe('HealingPoolModal - base open/close contract', () => {
     expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
-  // ── Pool display string ──
-
-  it('displays the pool line from the tracked-resource store', async () => {
-    await renderModal({}, { current: 15, max: 20 });
-    expect(poolLine('Pool: 15 / 20 HP')).toBeInTheDocument();
-  });
-
   // ── Target heading resolution display strings ──
 
   it.each([
@@ -276,24 +253,21 @@ describe('HealingPoolModal - base open/close contract', () => {
     expect(healHeading(heading)).toBeInTheDocument();
   });
 
-  // ── Heal input display ──
+  // ── Heal input contract ──
+  // The over-pool display clamp (typed > pool shows the pool) is owned by
+  // pool-clamp-hints (`toHaveValue(60)` + max attr + inline hint + commit
+  // math) — not re-pinned here. What stays: the initial contract (default 1,
+  // max = safePool not safeMax), in-pool retention and the negative clamp.
 
-  it('renders the heal amount input with default 1 and max pinned to the pool', async () => {
+  it('renders the heal amount input with default 1, max pinned to the pool, keeps in-pool amounts, and clamps negatives to 0', async () => {
     await renderModal({}, { current: 7, max: 20 });
     const input = healInput();
     expect(input.value).toBe('1');
     expect(input.getAttribute('max')).toBe('7');
-  });
-
-  it.each([
-    { lane: 'accepts an amount within the pool', pool: 15, typed: '5', display: '5' },
-    { lane: 'caps display at the pool when over it', pool: 3, typed: '10', display: '3' },
-    { lane: 'clamps a negative amount to 0', pool: 15, typed: '-4', display: '0' },
-  ])('$lane', async ({ pool, typed, display }) => {
-    await renderModal({}, { current: pool, max: 20 });
-    const input = healInput();
-    fireEvent.change(input, { target: { value: typed } });
-    expect(input.value).toBe(display);
+    fireEvent.change(input, { target: { value: '5' } });
+    expect(input.value).toBe('5');
+    fireEvent.change(input, { target: { value: '-4' } });
+    expect(input.value).toBe('0');
   });
 
   // ── Feature name ──
@@ -385,8 +359,7 @@ describe('HealingPoolModal - base open/close contract', () => {
     await renderModal({ onClose }, { current: 15, max: 20 });
     fireEvent.click(document.querySelector('.short-rest-overlay'));
     expect(onClose).not.toHaveBeenCalled();
-    expect(doneBtn()).toBeInTheDocument();
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
+    expect(doneBtn()).toBeInTheDocument(); // the modal is still open
+    expectCloseInert();
   });
 });

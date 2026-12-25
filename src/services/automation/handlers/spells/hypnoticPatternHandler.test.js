@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * hypnoticPatternHandler.test.js — cast-resolution lane (FIRST of the hypnoticPattern pair).
  *
@@ -29,6 +29,13 @@
  * handle() never reads playerStats.abilities; buildSaveDc() consumes abilities via
  * getAbilityModifier()'s canonical ARRAY shape (.find by name), which matches the
  * fixture below. Pin kept honest accordingly.
+ *
+ * 2026-12-25 trim: the dead heightenTarget regression pin was removed (the handler
+ * never reads metaCtx — the exact prompt-contract test is the live pin); the
+ * non-immune FALSIFIER folded into the prompt-contract test (oracle consultation
+ * asserted there); the no-combat-summary concentration guard folded into the
+ * concentration test; the all-saved popup sub-case dropped (else-branch covered by
+ * the caster-only test, success lane by the mixed case).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -81,7 +88,7 @@ vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
   isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
 }));
 
-vi.spyOn(window, 'dispatchEvent').mockImplementation(() => {});
+const dispatchEventSpy = vi.spyOn(window, 'dispatchEvent').mockImplementation(() => {});
 
 import { handle } from './hypnoticPatternHandler.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
@@ -155,6 +162,10 @@ describe('hypnoticPatternHandler.handle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getCombatSummary.mockReturnValue(null);
+    // The rejection test (kept near the end) overrides addEntry with a rejecting
+    // implementation and clearAllMocks does NOT restore the resolve default —
+    // reset it here so later describes never inherit the rejection face.
+    addEntry.mockImplementation(() => Promise.resolve());
   });
 
   describe('combat context validation', () => {
@@ -182,7 +193,7 @@ describe('hypnoticPatternHandler.handle', () => {
   });
 
   describe('target processing', () => {
-    it('skips the caster and issues the exact WIS save-prompt contract to each other creature', async () => {
+    it('consults the immunity oracle, skips the caster, and issues the exact WIS save-prompt contract to each other creature', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       buildSaveDc.mockReturnValue(15);
       createSaveListener.mockReturnValue({
@@ -190,11 +201,15 @@ describe('hypnoticPatternHandler.handle', () => {
         promise: Promise.resolve({ success: false }),
       });
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
 
       expect(getCombatContext).toHaveBeenCalledWith(campaignName);
+      // Ruling 5.7 gate is consulted per target with 'charmed' FIRST (the OR helper's
+      // first probe) — the false default keeps the normal save lane below.
+      expect(isConditionImmune2024).toHaveBeenCalledWith(
+        { name: 'Goblin', type: 'monster', currentHp: 5, maxHp: 7 }, [], 'charmed',
+      );
       expect(createSaveListener).toHaveBeenCalledTimes(2);
-      // B7-A #30/S268: the dead heightenTarget read is gone — no disadvantage key.
       expect(createSaveListener).toHaveBeenNthCalledWith(1, campaignName, {
         targetName: 'Goblin', saveType: 'WIS', saveDc: 15,
         dcSuccess: 'none', condition: 'charmed',
@@ -215,35 +230,6 @@ describe('hypnoticPatternHandler.handle', () => {
       });
     });
 
-    it('dead heightenTarget byte never reaches the prompts (B7-A #30/S268: read deleted)', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      buildSaveDc.mockReturnValue(15);
-      const actionWithHeighten = {
-        name: 'Hypnotic Pattern',
-        automation: { type: 'hypnotic_pattern', saveType: 'WIS', saveDc: 15 },
-        metaCtx: { heightenTarget: 'Goblin' },
-      };
-      createSaveListener.mockReturnValue({
-        promptId: 'hypno-disadv',
-        promise: Promise.resolve({ success: false }),
-      });
-
-      await handle(actionWithHeighten, makePlayerStats(), campaignName, null);
-
-      // The live lane is the modalSpells intercept (no metaCtx on the modal
-      // descriptor; the heighten face is modal-local) — so even when a fixture
-      // stamps the dead byte, both prompts carry the identical exact config
-      // with NO disadvantage key.
-      expect(createSaveListener).toHaveBeenNthCalledWith(1, campaignName, {
-        targetName: 'Goblin', saveType: 'WIS', saveDc: 15,
-        dcSuccess: 'none', condition: 'charmed',
-      });
-      expect(createSaveListener).toHaveBeenNthCalledWith(2, campaignName, {
-        targetName: 'Orc', saveType: 'WIS', saveDc: 15,
-        dcSuccess: 'none', condition: 'charmed',
-      });
-    });
-
     it('issues no prompts and reports zero saved when every creature is the caster', async () => {
       getCombatContext.mockResolvedValue({
         creatures: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
@@ -256,7 +242,7 @@ describe('hypnoticPatternHandler.handle', () => {
       expect(result.payload.description).toBe('No creatures affected by Hypnotic Pattern. 0 creature(s) saved.');
     });
 
-    it('composes full popup summaries for single, all-saved, and mixed outcomes', async () => {
+    it('composes full popup summaries for single-fail and mixed outcomes, logging the success lane save_result', async () => {
       // Single target, fails save
       getCombatContext.mockResolvedValue({
         creatures: [
@@ -278,17 +264,8 @@ describe('hypnoticPatternHandler.handle', () => {
         'Hypnotic Pattern affects 1 creature(s). Goblin is Charmed, Incapacitated, and has Speed 0. 0 creature(s) saved. Affected creatures are Charmed, Incapacitated, and have Speed 0. The spell ends for an affected creature if it takes damage or someone uses an action to shake it free.',
       );
 
-      // All save successfully
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      buildSaveDc.mockReturnValue(20);
-      createSaveListener.mockReturnValue({
-        promptId: 'hypno-all-success',
-        promise: Promise.resolve({ success: true }),
-      });
-      result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(result.payload.description).toBe('No creatures affected by Hypnotic Pattern. 2 creature(s) saved.');
-
       // Mixed: Goblin (1st) fails, Orc (2nd) saves
+      getCombatContext.mockResolvedValue(baseCombatContext);
       buildSaveDc.mockReturnValue(14);
       let callCount = 0;
       createSaveListener.mockImplementation(() => {
@@ -363,7 +340,7 @@ describe('hypnoticPatternHandler.handle', () => {
   });
 
   describe('concentration registration', () => {
-    it('registers concentration on the combat summary — proficiency-computed DC, spellAbilities.saveDc override wins — persists it, and broadcasts the update', async () => {
+    it('registers on the combat summary (proficiency-computed DC, spellAbilities.saveDc override wins), persists, broadcasts — and skips everything when no summary exists', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       const summary = { creatures: [{ name: 'TestCaster', gridX: 5, gridY: 10 }] };
       getCombatSummary.mockReturnValue(summary);
@@ -378,30 +355,23 @@ describe('hypnoticPatternHandler.handle', () => {
       await handle(makeAction(), makePlayerStats(), campaignName, null);
       expect(addConcentration).toHaveBeenCalledWith(summary, 'TestCaster', 'Hypnotic Pattern', 12);
       expect(storage.set).toHaveBeenCalledWith('combatSummary', summary, campaignName);
-      expect(window.dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({
+      expect(dispatchEventSpy).toHaveBeenCalledWith(expect.objectContaining({
         type: 'combat-summary-updated',
       }));
 
       // spellAbilities.saveDc present — used verbatim instead of the computed DC
       await handle(makeAction(), makePlayerStats({ spellAbilities: { saveDc: 17 } }), campaignName, null);
       expect(addConcentration).toHaveBeenCalledWith(summary, 'TestCaster', 'Hypnotic Pattern', 17);
-    });
 
-    it('does not register concentration when there is no combat summary', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
+      // No combat summary — the whole registration lane is skipped
       getCombatSummary.mockReturnValue(null);
-      buildSaveDc.mockReturnValue(15);
-      useFakeRuntimeStore();
-      createSaveListener.mockReturnValue({
-        promptId: 'hypno-no-conc',
-        promise: Promise.resolve({ success: true }),
-      });
-
+      addConcentration.mockClear();
+      storage.set.mockClear();
+      dispatchEventSpy.mockClear();
       await handle(makeAction(), makePlayerStats(), campaignName, null);
-
       expect(addConcentration).not.toHaveBeenCalled();
       expect(storage.set).not.toHaveBeenCalled();
-      expect(window.dispatchEvent).not.toHaveBeenCalled();
+      expect(dispatchEventSpy).not.toHaveBeenCalled();
     });
   });
 
@@ -451,8 +421,8 @@ describe('hypnoticPatternHandler.handle', () => {
     });
   });
 
-  // Kept last: addEntry rejects for the remainder of this file's run (mockClear in
-  // beforeEach does not restore the default resolve implementation).
+  // Kept last: addEntry rejects for the remainder of this test's run (the top-level
+  // beforeEach resets the resolve default before every other test).
   describe('save result logging with addEntry rejection', () => {
     it('completes the cast when the log service rejects — every lane still lands, no unhandled rejections', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
@@ -513,18 +483,6 @@ describe('hypnoticPatternHandler.handle', () => {
       expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'activeConditions', expect.anything(), campaignName);
       expect(addExpiration).not.toHaveBeenCalled();
       expect(result.payload.description).toContain('1 creature(s) saved');
-    });
-
-    it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed+incapacitated+speed_zero on fail)', async () => {
-      getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin', type: 'monster' }, { name: 'TestCaster' }], players: [], placedItems: [] });
-      buildSaveDc.mockReturnValue(15);
-      createSaveListener.mockReturnValue({ promptId: 'hypno-config', promise: Promise.resolve({ success: false }) });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
-
-      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'monster' }, [], 'charmed');
-      expect(createSaveListener).toHaveBeenCalled();
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed', 'incapacitated', 'speed_zero'], campaignName);
     });
   });
 });

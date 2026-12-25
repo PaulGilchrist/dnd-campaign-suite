@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-25
 // Single console line per failed NPC SAVE or DELETE (improve 2026-12-05 run
 // AV, mirrors the notes/quests lanes 7e7e872ac/e27e96aaa; the delete leg
 // converged 2026-12-14, planner delete-lane console-convergence family): the
@@ -11,7 +11,10 @@
 // console census for BOTH lanes lives here. The per-row PUT lane calls the
 // service directly, bypassing the saveItems funnel; the DELETE leg rides the
 // funnel, silenced via logError:false. Row/modal mocks mirror
-// NPCs.stale-list-recovery.test.jsx.
+// NPCs.stale-list-recovery.test.jsx. Failure-face overlaps (modal stays open)
+// live in NPCs.test.jsx; the 409 banner/Reload-list ladder lives in
+// NPCs.reload-discard-confirm.test.jsx — this rig pins the CONSOLE channels
+// and the plain-English copy swap end-to-end, nothing else.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import NPCs from './NPCs.jsx';
@@ -135,11 +138,10 @@ describe('NPCs save-failure console census (one line per failure, lane-honest)',
 
     // Exactly ONE red line, lane-honest NPC wording — the old pair
     // (service "Error saving NPC:" + component "Failed to save NPC:")
-    // collapses to the service site.
+    // collapses to the service site. The exact-count + exact-copy pair
+    // leaves no room for any second line (component duplicate included).
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(errorSpy).toHaveBeenCalledWith('Error saving NPC:', expect.any(TypeError));
-    const allRed = errorSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
-    expect(allRed).not.toMatch(/Failed to save NPC:/);
     expect(warnSpy).not.toHaveBeenCalled();
 
     // Honest failure face: modal stays open, draft preserved, Save re-armed.
@@ -148,7 +150,7 @@ describe('NPCs save-failure console census (one line per failure, lane-honest)',
     expect(screen.getByText('Save')).toBeEnabled();
   });
 
-  it('a 409 conflict logs EXACTLY ONE console.warn and ZERO console.error — banner + Reload list unchanged', async () => {
+  it('a 409 conflict logs EXACTLY ONE console.warn and ZERO console.error — conflict banner copy passes through the swap untouched', async () => {
     stubFetch(() =>
       Promise.resolve({
         ok: false,
@@ -163,11 +165,13 @@ describe('NPCs save-failure console census (one line per failure, lane-honest)',
 
     await openEditorAndSave();
 
-    // In-modal conflict banner verbatim + one-click recovery button.
-    const banner = await screen.findByText(/was modified in another tab or session/);
-    expect(banner.closest('.npcs-form-error')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Reload list' })).toBeInTheDocument();
+    // The conflict message renders VERBATIM — end-to-end proof that
+    // plainSaveError passes a flagged conflict through untouched instead of
+    // swapping in the plain-English save copy. (The banner's Reload-list
+    // ladder is pinned in NPCs.reload-discard-confirm.test.jsx.)
+    await screen.findByText(CONFLICT_MESSAGE);
 
+    // Handled 409 = warn channel only; the red ERROR channel stays silent.
     expect(errorSpy).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy).toHaveBeenCalledWith(
@@ -232,13 +236,11 @@ describe('NPCs delete-failure console census (one line per failure, lane-honest)
 
     // Exactly ONE red line, lane-honest NPC wording — the service site
     // ('Error deleting NPC:') is the canon survivor (save lane, improve
-    // 2026-12-05 run AV); the funnel ("Failed to delete npcs:") and the
-    // component's former "Failed to delete NPC:" duplicate stay silent.
+    // 2026-12-05 run AV). The exact-count + exact-copy pair is the
+    // tripwire: a re-added funnel ("Failed to delete npcs:") or component
+    // ("Failed to delete NPC:") line would make the count 2 and fail here.
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(errorSpy).toHaveBeenCalledWith('Error deleting NPC:', expect.any(TypeError));
-    const allRed = errorSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
-    expect(allRed).not.toMatch(/Failed to delete NPC:/);
-    expect(allRed).not.toMatch(/Failed to delete npcs:/);
     expect(warnSpy).not.toHaveBeenCalled();
   });
 });

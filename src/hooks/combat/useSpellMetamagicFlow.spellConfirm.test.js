@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 //
 // CONFIRM-LANE AUTHORITY — the confirm twin of .skip.test.js. Owns the
 // gate → pending → CONFIRM contract for the lanes with no chooser spec table:
@@ -506,32 +506,38 @@ describe('useSpellMetamagicFlow — psionic sorcery gate→confirm integration',
 });
 
 // ── Lane guards: metamagic + multi-target no-pending (not in handler-guards) ──
+// House pattern (handler-guards per-lane sweep / .skip.test.js 2026-12-13
+// consolidation): the four guards are shared factory no-pending early-returns —
+// ONE sweep misfiring every handler in sequence, asserted after EACH misfire
+// for failure locality, adds confidence where four separate `it`s add only count.
 
 describe('useSpellMetamagicFlow — metamagic/multi-target guards (no pending ⇒ no-op)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  const guardRows = [
-    { handler: 'handleConfirm', arg: { totalCost: 1, options: ['Empowered Spell'] }, pending: 'pendingMetamagic' },
-    { handler: 'handleSkip', arg: undefined, pending: 'pendingMetamagic' },
-    { handler: 'handleMultiTargetConfirm', arg: {}, pending: 'pendingMultiTarget' },
-    { handler: 'handleMultiTargetSkip', arg: undefined, pending: 'pendingMultiTarget' },
-  ];
+  it('every no-pending misfire spends nothing, logs nothing, executes nothing, leaves pendings closed', async () => {
+    const { result, onExecute } = renderFlow();
 
-  for (const row of guardRows) {
-    it(`${row.handler} without pending spends nothing, logs nothing, executes nothing`, async () => {
-      const { result, onExecute } = renderFlow();
+    const misfires = [
+      () => result.current.handleConfirm({ totalCost: 1, options: ['Empowered Spell'] }),
+      () => result.current.handleSkip(),
+      () => result.current.handleMultiTargetConfirm({}),
+      () => result.current.handleMultiTargetSkip(),
+    ];
 
+    for (const misfire of misfires) {
       await act(async () => {
-        await result.current[row.handler](row.arg);
+        await misfire();
       });
 
       expect(spendSorceryPoints).not.toHaveBeenCalled();
       expect(prepareSpellCast).not.toHaveBeenCalled();
       expect(addEntry).not.toHaveBeenCalled();
       expect(onExecute).not.toHaveBeenCalled();
-      expect(result.current[row.pending]).toBeNull();
-    });
-  }
+    }
+
+    expect(result.current.pendingMetamagic).toBeNull();
+    expect(result.current.pendingMultiTarget).toBeNull();
+  });
 });

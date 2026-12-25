@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // MA-0063 Sand Cloud picker — the damageless save+zone COMPOSITE seam. This
 // lane owns the asymmetric adjudication other lanes cannot pin together: one
 // mixed confirm where the Blinded condition lands ONLY on failed Constitution
@@ -7,9 +7,11 @@
 // source=caster, dc) mirrors over EVERY covered creature including the save
 // success — with ZERO damage on both legs (null formula, dc_success none).
 // The tracking pin here is the third combination: saveDc 15 + damage null
-// (lair-zone pins 15/'3d6', lair-darkness pins null/null). Owned elsewhere:
-// zone-arm tracking/log copy (SaveAttackAoeModal.lair-zone), save-less pure
-// arm (#215 lair-darkness), flat-grant log-copy + meta shapes
+// (lair-zone pins 15/'3d6', lair-darkness pins null/null), and the zone te
+// pins the FULL shape (dc rides; NO fabricated saveType/recurringDie keys on
+// a damageless non-repeat row — the #217 contract on this combo). Owned
+// elsewhere: zone-arm tracking/log copy (SaveAttackAoeModal.lair-zone),
+// save-less pure arm (#215 lair-darkness), flat-grant log-copy + meta shapes
 // (thunderclap-sphere / kraken-toxic-ink), zoneTe data-pins
 // (MonsterCardModal.lair-sand-cloud*). Skip/cancel stays with the
 // creature-selection lane.
@@ -133,9 +135,23 @@ describe('MA-0063 Sand Cloud picker — damageless save + zone composite', () =>
     // --- Zone leg: outcome-independent mirror onto BOTH, exactly two tes. ---
     await waitFor(() => expect(runtime.store['campaign.targetEffects']).toBeTruthy());
     expect(runtime.store['campaign.targetEffects']).toHaveLength(2);
+    // FULL te shape per covered creature: dc 15 rides (a save row — the
+    // darkness lane pins dc null), repeatTurnEnd false, and NO fabricated
+    // saveType/recurringDie/recurringType/repeatSave/noun keys (damageless
+    // non-repeat zone — the #217 no-fabrication contract on this combo).
     const cloudTes = runtime.store['campaign.targetEffects'].filter(t => t.effect === 'lair_sand_cloud');
     expect(cloudTes.map(t => t.target).sort()).toEqual(['Thug 1', 'Thug 2']);
-    expect(cloudTes.every(t => t.source === 'Adult Blue Dragon 1' && t.dc === 15)).toBe(true);
+    for (const target of ['Thug 1', 'Thug 2']) {
+      expect(cloudTes.find(t => t.target === target)).toEqual({
+        effect: 'lair_sand_cloud',
+        source: 'Adult Blue Dragon 1',
+        target,
+        duration: 'until_end_of_zone',
+        dc: 15,
+        radiusFt: 20,
+        repeatTurnEnd: false,
+      });
+    }
     // The zone survives the successful save that dodged the condition.
     expect(runtime.store['Thug 2.activeConditions']).toBeUndefined();
 
@@ -146,15 +162,22 @@ describe('MA-0063 Sand Cloud picker — damageless save + zone composite', () =>
     expect(tracking.saveDc).toBe(15);
     expect(tracking.damage).toBeNull();
 
-    // --- Logs: exactly ONE condition log naming the failer; one arm log. ---
+    // --- Logs: EXACTLY three total — the selection row + one condition log
+    // naming the failer + one arm log. A damageless lane writes NO save-damage
+    // roll row, so a 4th entry would be a leak. ---
+    expect(addEntry).toHaveBeenCalledTimes(3);
     const condLogs = addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'condition');
     expect(condLogs.length).toBe(1);
     expect(condLogs[0].description).toMatch(/Thug 1 failed the Constitution save \(DC 15\) in Adult Blue Dragon 1's Sand Cloud — Blinded 1 minute/);
     expect(condLogs[0].description).toMatch(/NPC turn-end auto-repeat and 1-minute expiry GM-enforced/);
+    // Arm log rides the DC-bearing saveNote branch (the darkness lane pins
+    // the complementary 'no save' branch) + the covered-names list.
     const zoneLog = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use' && (e.description || '').includes('lair_sand_cloud zone armed'));
-    expect(zoneLog).toBeTruthy();
+    expect(zoneLog.description).toMatch(/lair_sand_cloud zone armed \(radius 20 ft, Constitution save DC 15\) over Thug 1, Thug 2/);
 
-    // --- Honest zero-damage pin across both legs. ---
+    // --- Honest zero-damage pin across both legs: the damageless design
+    // calls rollExpression ONLY with a null formula — any formula roll would
+    // be a damage leak. ---
     expect(rollExpression.mock.calls.every(([f]) => !f)).toBe(true);
     expect(rollExpressionMaximized).not.toHaveBeenCalled();
     expect(applyDamageToTarget).not.toHaveBeenCalled();

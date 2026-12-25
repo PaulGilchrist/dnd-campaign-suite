@@ -1,64 +1,55 @@
-// @maintained-by-ai 2026-11-28
-// natural20 + celestial lane: owns attackRollDamageSteps.js steps[12]/[13] (buildNatural20-
-// BonusesStep / buildCelestialRevelationStep, attackRollBonuses.js:442/:496).
+// @maintained-by-ai 2026-12-24
+// Lane: attackRollDamageSteps.js steps[12]/[13] — buildNatural20BonusesStep /
+// buildCelestialRevelationStep (attackRollBonuses.js:665/:746).
 //
-// PRESERVED cites (#1029: automationBonuses cut its n20 condition block because THIS file is
-// the strict condition-superset owner — both truth arms of `isNatural20 || d20Roll >= 20`
-// plus missing-actions + all false-side arms, incl d20=19/9/undefined). Do not trim these.
-// Re-verified 2026-11-28: automationBonuses.test.js keeps zero condition legs (its :525
-// block cites this lane as CANON) — ownership claim still true, trio kept intact.
+// OWNERSHIP MAP — siblings cite these legs; keep them honest:
+// • natural20 CONDITION superset: both truth arms of `isNatural20 || d20Roll >= 20`
+//   + missing-actions + all false-side arms (d20 19/9/undefined), as one
+//   truth-table it.each. automationBonuses.test.js keeps zero condition legs and
+//   cites this lane as CANON.
+// • natural20 HANDLER arms: decoy type+trigger filter; dice-app with explicit and
+//   same_as_attack types (#1348 distinguishability, full-acc rolls pin); flat
+//   ability legs (+named, unknown→0); unresolvable-type loud refusals (missing /
+//   typeless same_as_attack — the retired `|| 'Slashing'` fabrication face); the
+//   DISK-row drift pin (2024 feats.json boon-of-irresistible-offense, imported
+//   bytes never retyped, incl. the oncePerTurn-ABSENT data pin — per-attack RAW:
+//   a latch here would refuse a Boon-holder's second nat20 attack, Extra Attack);
+//   and the real-pipeline once-per-attack pin through a modal pause/resume
+//   (fix#350(a) refutation). Loud refusal arms the lenient stubs cannot pose
+//   (missing expression, unknown token, numeric-string coercion) live in
+//   attackRollBonuses-silentZero-census.test.js; the Math.max(STR,DEX) STR<DEX
+//   ordering leg lives in attackRollDamageSteps-automationBonuses.test.js.
+// • celestial GUARD suite: every guard leg sets targetName so it REACHES its
+//   branch — targetless, riders-filter (buffs never read), registry gate
+//   (shared-name falsifier), rider-mismatch, spent-latch skip, corrupt-latch
+//   fail-closed. The automationBonuses sibling cedes this whole suite here. The
+//   weapon-hit sibling keeps the full 5-face corrupt-latch census at its own
+//   gate; the 'abc'/number faces are subsumed here (identical Number() outputs
+//   at the same !Number.isFinite guard).
+// • celestial dice-app + stamp CANON: NdM dice-rider bytes are owned here
+//   (cla048 runs a constants-only roller that throws on NdM). The Inner Radiance
+//   append + _Inner_Radiance_usedRound stamp leg is the sole falsifier of that
+//   registry name (Wings/Shroud stamps are cla048-owned, stronger there); the
+//   '0' → finite-0 reject arm (bonusValue <= 0) is automationBonuses-owned —
+//   this lane's 'not_a_dice' leg fails on the typeof arm.
 //
-// 2026-11-28 (#2208 follow-through): the Necrotic Shroud dice-app leg was REMOVED as
-// redundant — cla048 t2 (:202) already pins Shroud-buff active, find-by-name pairing across
-// a Wings decoy, 'Necrotic'→[necrotic] lowercasing AND the exact `_Necrotic_Shroud_usedRound`
-// stamp with strict-fake containment; the Wings dice leg here owns the roll/merge branch.
-// The Inner Radiance leg gained the exact per-name stamp pin (the automationBonuses fold
-// cites :570 as stamp-owner — the pin makes that claim honest; round stays the default 1).
-// n20 success legs shed no stamps: `not.toHaveBeenCalled` falsifiers now sit on EVERY leg
-// that appends (source natural20 handler has zero runtime writes, :455-492).
-//
-// Applied recs:
-//   #1029/#1022 applied (SUPERSEDED by #1035 FIX): same_as_attack / force / missing
-//     legs were byte-identical ONLY because the step never read extraDamageType
-//     (dead-metadata finding logged as #1035). Now consumed: force-X appends the
-//     authored type, same_as_attack appends ctx.attack.damageType, missing is a
-//     zero-extra gate with console.error. Fold replaced by one pin per shape.
-//   #1029 fold-CANON cited: app/stamp exact legs here are CANON for dice riders (cla048 uses
-//     REAL roller, constants-only resolve-first — NdM bytes are owned here, per cla048's own
-//     lane-split header :9-13). automationBonuses' Inner Radiance app+stamp folded here:
-//     its stamp is oncePerTurn:true — inert vs disk truth, so its app bytes are NOT canonical.
-//   #1023 applied: two toBeGreaterThan range legs and the duplicate '3' stamp leg
-//     removed/absorbed into exact full-acc pins + exact stamp bytes (#973/#829);
-//     oncePerTurn latch-inert kept as the ONLY falsifier of the stamp-guard (:519).
-//   #1032 class dead-mock purge: rollExpressionDoubled/Maximized, attack-rider option,
-//     bardic-state, resourceCheck, rangeValidation, savePrompt, mastery, automationService,
-//     applyDamage mocks deleted — this lane provably never reaches them (cla048 runs the
-//     real graph with a subset and passes; bare ctx needs no hit/distance/rider flags).
-//   #1007 afterEach(vi.restoreAllMocks) added; #1026 stub made faithful (constants are
-//     UNROLLABLE in the real roller -> null, flat `Number.isFinite(Number(expr))` branch
-//     :480 now honestly exercised; old stub fabricating total:6 for '5' removed); #1021
-//     campaign-keyed stamp bytes pinned on every write; #815 mid-value math hand-derived once
-//     in the stub (d8→5, d6→4, d4→3, d12→7); #842 multi-rider loop falsifier added.
-//
-// old->new map: cond t1-t7 -> c1-c6 (#6≡#5 false-side low-value fold);
-// n20 handler t1 -> exact bytes; t2+t5+t6+t7 -> dice fold (byte-identical per #1022);
-// t3 -> strengthened exact acc; t4 -> + zero-stamp pin.
-// celestial t1/t3 -> fold (both feed the same riders.length/rider-filter guards :504-517);
-// t5+t12 -> exact dice-app fold (CANON, cited); t6+t10+t8 -> one stamp-leg per rider name
-// (2026-11-28: Shroud leg dropped to cla048 t2, see above — Wings/Radiance names stay);
-// t7 -> dropped (rider-mismatch duplicate of automationBonuses, weaker there too);
-// t9 -> renamed (roll-null = zero-guard); t11 -> + never-stamps pin.
+// Dice stub is faithful to the real roller: NdM → each die floor(M/2)+1;
+// constants are UNROLLABLE (real roller returns null) so flat/parseConstant
+// paths are honestly exercised. Neither step writes runtime state except the
+// celestial oncePerTurn stamp — every other append/refusal leg pins
+// setRuntimeValue NOT called (the natural20 disk row carries no oncePerTurn).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 
-// #1035 census source: imported, NEVER retyped (drift-throw in the disk-row pin).
+// Disk census source: imported, NEVER retyped (drift-throw in the disk-row pin).
 const feats2024 = JSON.parse(readFileSync('public/data/2024/feats.json', 'utf8'));
 const diskN20Automation = feats2024
   .find(f => f.index === 'boon-of-irresistible-offense')
   .benefits.find(b => b.name === 'Overwhelming Strike').automation;
 
-// Faithful diceRoller stub (#1026/#815): NdM → each die floor(M/2)+1; constants are
-// UNROLLABLE (real roller returns null) so flat-value paths are honestly exercised.
+// Faithful diceRoller stub: NdM → each die floor(M/2)+1 (d8→5, d6→4, d4→3, d12→7);
+// constants are UNROLLABLE (real roller returns null) so flat-value paths are
+// honestly exercised.
 vi.mock('../../dice/diceRoller.js', () => ({
   rollExpression: vi.fn((formula) => {
     const base = String(formula ?? '').replace(/\s*\[.*?\]\s*/g, '').trim();
@@ -155,49 +146,28 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
   afterEach(() => { vi.restoreAllMocks(); });
 
   // ──────────────────────────────────────────────────────────────
-  // natural20Bonuses (index 13) — PRESERVED condition superset (#1029)
+  // natural20Bonuses (index 12) — condition superset + handler arms
   // ──────────────────────────────────────────────────────────────
 
   describe('natural20Bonuses step', () => {
     describe('condition', () => {
       const cond = (o) => steps[12].condition(makeCtx(o));
+      const withActions = { automation: { actions: [] } };
 
-      it('true when ctx.isNatural20', () => expect(cond({
-        isNatural20: true,
-        playerStats: { automation: { actions: [] } },
-      })).toBe(true));
-
-      it('true when isNatural20 is false but d20Roll is 20 (fallback threshold)', () => expect(cond({
-        isNatural20: false,
-        d20Roll: 20,
-        playerStats: { automation: { actions: [] } },
-      })).toBe(true));
-
-      it('false when isNatural20 is false and no d20Roll was rolled', () => expect(cond({
-        isNatural20: false,
-        playerStats: { automation: { actions: [] } },
-      })).toBe(false));
-
-      it('false when d20Roll is 19 (below threshold)', () => expect(cond({
-        isNatural20: false,
-        d20Roll: 19,
-        playerStats: { automation: { actions: [] } },
-      })).toBe(false));
-
-      it('false when d20Roll is 9 (below threshold)', () => expect(cond({
-        isNatural20: false,
-        d20Roll: 9,
-        playerStats: { automation: { actions: [] } },
-      })).toBe(false));
-
-      it('false when automation.actions is missing', () => expect(cond({
-        isNatural20: true,
-        playerStats: { automation: {} },
-      })).toBe(false));
+      it.each([
+        ['true when ctx.isNatural20', { isNatural20: true, playerStats: withActions }, true],
+        ['true when isNatural20 is false but d20Roll is 20 (fallback threshold)', { isNatural20: false, d20Roll: 20, playerStats: withActions }, true],
+        ['false when isNatural20 is false and no d20Roll was rolled', { isNatural20: false, playerStats: withActions }, false],
+        ['false when d20Roll is 19 (one below threshold)', { isNatural20: false, d20Roll: 19, playerStats: withActions }, false],
+        ['false when d20Roll is 9 (far below threshold)', { isNatural20: false, d20Roll: 9, playerStats: withActions }, false],
+        ['false when automation.actions is missing', { isNatural20: true, playerStats: { automation: {} } }, false],
+      ])('condition truth table: %s', (_label, overrides, expected) => {
+        expect(cond(overrides)).toBe(expected);
+      });
     });
 
     describe('handler', () => {
-      it('returns ctx data unchanged when no row matches type+trigger filter (decoys; exact bytes)', async () => {
+      it('returns ctx data unchanged when no row matches the type+trigger filter (decoys; exact bytes)', async () => {
         const r = await steps[12].handler(makeCtx({
           isNatural20: true,
           playerStats: { automation: { actions: [
@@ -213,12 +183,7 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
         expect(setRuntimeValue).not.toHaveBeenCalled();
       });
 
-      // #1035 FIXED: extraDamageType is consumed — force-X appends the authored
-      // type lowercased (pre-fix dead byte here was '+ 1d6 [Overwhelming Strike]',
-      // extraDamageType 'force' discarded). #1029's byte-identical three-shape fold
-      // is VOID post-fix: same_as_attack / explicit / missing now diverge (pinned
-      // below, mutually distinguishable #1348).
-      it('dice bonus with extraDamageType=force rolls and appends + 1d6 [force] (exact acc)', async () => {
+      it('dice rider with extraDamageType=force rolls and appends + 1d6 [force] (exact acc)', async () => {
         const r = await steps[12].handler(makeCtx({
           isNatural20: true,
           playerStats: {
@@ -243,7 +208,7 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
         expect(setRuntimeValue).not.toHaveBeenCalled();
       });
 
-      it('increased_ability_score flat + 5 appends authored type [thunder] (#1035: type consumed; flat branch :480-485)', async () => {
+      it('increased_ability_score with abilityIncreased appends the flat bonus + 5 [thunder] (flat branch)', async () => {
         const r = await steps[12].handler(makeCtx({
           isNatural20: true,
           attack: { damageType: 'Slashing' },
@@ -266,13 +231,12 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
           total: 11,
           rolls: [8, 3],
         }));
-        // Flat branch (:480-485): constants are unrollable → total gains expr itself (+5).
-        // Pre-fix flip (#1035): label was the dead '[Overwhelming Strike]' name byte.
+        // Flat branch: constants are unrollable → total gains the resolved value (+5).
         expect(r.data).toEqual({ formula: '1d8+3 + 5 [thunder]', total: 16, rolls: [8, 3] });
         expect(setRuntimeValue).not.toHaveBeenCalled();
       });
 
-      it('increased_ability_score with unknown ability appends + 0 [cold] and total unchanged', async () => {
+      it('increased_ability_score naming an ability the sheet lacks appends + 0 [cold] and total unchanged', async () => {
         const r = await steps[12].handler(makeCtx({
           isNatural20: true,
           playerStats: {
@@ -298,75 +262,45 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
         expect(setRuntimeValue).not.toHaveBeenCalled();
       });
 
-      // #1035 same_as_attack arm: resolves to the attack's own damage type
-      // (byte-style mirrors frenzyDamageLabel). Class A flip (#1098
-      // attack-lane family): the typeless-attack leg now declines LOUD with
-      // zero extra — the retired `|| 'Slashing'` fallback fabricated a label
-      // for the corrupt face, and this test was its SOLE falsifier.
-      it('extraDamageType=same_as_attack resolves the attack type; a typeless attack row declines loud with zero extra', async () => {
-        const act = {
-          name: 'Mirror Strike',
-          type: 'damage_bonus',
-          trigger: 'natural_20_attack_roll',
-          extraDamageExpression: '2d8',
-          extraDamageType: 'same_as_attack',
-        };
-        const base = {
-          isNatural20: true,
-          playerStats: { automation: { actions: [act] } },
-          formula: '1d8+3',
-          total: 11,
-          rolls: [8, 3],
-        };
-        const r = await steps[12].handler(makeCtx({ ...base, attack: { damageType: 'Piercing' } }));
-        expect(r.data).toEqual({ formula: '1d8+3 + 2d8 [piercing]', total: 21, rolls: [8, 3, 5, 5] });
-        expect(rollExpression).toHaveBeenCalledWith('2d8');
-        // Corrupt-face refusal pin: makeCtx default attack:{} (typeless) —
-        // loud console.error naming the row, ZERO extra (ctx bytes intact).
+      // Unresolvable extraDamageType = the append gate: every authored
+      // natural_20_attack_roll row on disk carries a consumable type; without
+      // one the rider contributes ZERO extra (loud, ctx byte-intact). The
+      // retired `|| 'Slashing'` tail fabricated a label for the corrupt
+      // same_as_attack face (Class A #1098 attack-lane family) — these two
+      // faces are its falsifiers. Positive same_as_attack resolution is pinned
+      // at the #1348 leg below.
+      it.each([
+        ['missing extraDamageType (unauthored metadata)', { name: 'Broken Strike', type: 'damage_bonus', trigger: 'natural_20_attack_roll', extraDamageExpression: 'increased_ability_score', abilityIncreased: 'Strength' }],
+        ['same_as_attack on a typeless attack row', { name: 'Mirror Strike', type: 'damage_bonus', trigger: 'natural_20_attack_roll', extraDamageExpression: '2d8', extraDamageType: 'same_as_attack' }],
+      ])('unresolvable extraDamageType (%s) refuses loud with zero extra — bytes intact, no roll, no stamp', async (_label, action) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const r2 = await steps[12].handler(makeCtx(base)); // makeCtx default attack:{}
-        expect(r2.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(errSpy).toHaveBeenCalledTimes(1);
-        expect(String(errSpy.mock.calls[0][0])).toContain('Mirror Strike');
-      });
-
-      // #1035 missing arm: no extraDamageType = unauthored row — ZERO extra,
-      // ctx bytes byte-intact, loud console.error. Pre-fix this appended
-      // ' + 5 [Overwhelming Strike]' on metadata whose type was discarded.
-      it('missing extraDamageType appends ZERO extra and logs console.error (ctx byte-intact)', async () => {
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const r = await steps[12].handler(makeCtx({
-          isNatural20: true,
-          playerStats: {
-            abilities: [{ name: 'Strength', bonus: 5 }],
-            automation: {
-              actions: [
-                {
-                  name: 'Broken Strike',
-                  type: 'damage_bonus',
-                  trigger: 'natural_20_attack_roll',
-                  extraDamageExpression: 'increased_ability_score',
-                  abilityIncreased: 'Strength',
-                },
-              ],
+        try {
+          const r = await steps[12].handler(makeCtx({
+            isNatural20: true,
+            playerStats: {
+              abilities: [{ name: 'Strength', bonus: 5 }],
+              automation: { actions: [action] },
             },
-          },
-          formula: '1d8+3',
-          total: 11,
-          rolls: [8, 3],
-        }));
-        expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(errSpy).toHaveBeenCalledTimes(1);
-        expect(String(errSpy.mock.calls[0][0])).toContain('Broken Strike');
+            formula: '1d8+3',
+            total: 11,
+            rolls: [8, 3],
+          }));
+          expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
+          expect(rollExpression).not.toHaveBeenCalled();
+          expect(setRuntimeValue).not.toHaveBeenCalled();
+          expect(errSpy).toHaveBeenCalledTimes(1);
+          expect(String(errSpy.mock.calls[0][0])).toContain(action.name);
+        } finally {
+          errSpy.mockRestore();
+        }
       });
 
-      // #1348 distinguishability: two riders sharing one dice byte, differing ONLY
-      // in extraDamageType, land mutually-exclusive type bytes (pre-fix both were
-      // identical — every label was the action name, the defect fingerprint).
-      it('#1348: same 1d4 dice, force vs same_as_attack land distinct type bytes', async () => {
+      // #1348 distinguishability: two riders sharing one dice byte, differing
+      // ONLY in extraDamageType, land mutually-exclusive type bytes (pre-fix
+      // both were identical — every label was the action name, the defect
+      // fingerprint). Also the multi-row loop falsifier: both riders append in
+      // order, each with its own resolved label.
+      it('#1348: same 1d4 dice, force vs same_as_attack land distinct type bytes (exact acc)', async () => {
         const act = (name, extraDamageType) => ({
           name, type: 'damage_bonus', trigger: 'natural_20_attack_roll',
           extraDamageExpression: '1d4', extraDamageType,
@@ -381,20 +315,26 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
           total: 11,
           rolls: [8, 3],
         }));
-        expect(r.data.formula).toBe('1d8+3 + 1d4 [force] + 1d4 [piercing]');
-        expect(r.data.total).toBe(17); // 11 + 3 + 3 (d4→3 stub)
+        expect(r.data).toEqual({ formula: '1d8+3 + 1d4 [force] + 1d4 [piercing]', total: 17, rolls: [8, 3, 3, 3] });
         expect(r.data.formula).not.toMatch(/Force Rider|Mirror Rider/);
         expect(setRuntimeValue).not.toHaveBeenCalled();
       });
 
-      // #1035 real-disk-row pin (imported bytes, #1365 law): the ONLY natural_20
-      // row in the corpus — 2024 feats.json Boon Of Irresistible Offense. These
-      // three asserts are the drift-throw; if disk bytes change, this pin fails
-      // BEFORE any expected-formula byte is trusted.
-      it('DISK row boon-of-irresistible-offense: same_as_attack + increased_ability_score appends + 4 [slashing] (exact acc)', async () => {
+      // Real-disk-row pin: the ONLY natural_20 row in the corpus — 2024
+      // feats.json Boon Of Irresistible Offense. The three field asserts are
+      // the drift-throw; if disk bytes change, this pin fails BEFORE any
+      // expected-formula byte is trusted. oncePerTurn is ABSENT on disk (RAW:
+      // "When you roll a 20 on the d20 for an attack roll…") — the sibling
+      // celestial latch is data-driven (`if (rider.oncePerTurn && …)`), so an
+      // unconditional latch here would be the defect: it would refuse the
+      // lawful second bonus on a Boon-holder's second nat20 attack (Extra
+      // Attack). The handler is write-free, so two attacks in one round each
+      // lawfully append (pinned by the zero-write assert on every fresh call).
+      it('DISK row boon-of-irresistible-offense: same_as_attack + increased_ability_score appends + 4 [slashing]; row carries NO oncePerTurn', async () => {
         expect(diskN20Automation.trigger).toBe('natural_20_attack_roll');
         expect(diskN20Automation.extraDamageType).toBe('same_as_attack');
         expect(diskN20Automation.extraDamageExpression).toBe('increased_ability_score');
+        expect(diskN20Automation.oncePerTurn).toBeUndefined();
         const r = await steps[12].handler(makeCtx({
           isNatural20: true,
           attack: { damageType: 'Slashing' },
@@ -407,22 +347,19 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
           rolls: [8, 3],
         }));
         // increased_ability_score (no abilityIncreased) → max(STR 4, DEX 3) = 4 flat;
-        // same_as_attack → the attack's [slashing]. Pre-fix capture (#1035, this same
-        // imported row): '1d8+3 + 4 [Overwhelming Strike]' — type byte discarded.
+        // same_as_attack → the attack's [slashing].
         expect(r.data).toEqual({ formula: '1d8+3 + 4 [slashing]', total: 15, rolls: [8, 3] });
         expect(setRuntimeValue).not.toHaveBeenCalled();
       });
 
-      // fix#350(a) double-fire arm (#1035 queue, REFUTED-VERIFIED): the ledger row
-      // claimed "stacks every nat20, no consumption stamp" vs the celestial sibling's
-      // oncePerTurn latch. Pipeline-shape evidence refutes the defect: the runner is a
-      // linear event chain (actionPipeline.js:23-68) — each run() visits
-      // 'weapon_hit:applied' → natural20Bonuses exactly once, no step in
-      // attackRollDamageSteps.js ever sets a nextEvent re-entry edge (grep: zero), and
-      // resume() (:73-79) continues from the PAUSED step's emit, so a modal pause at
-      // weaponHitBonuses re-enters AFTER, not over, this step. Proven live below with
-      // the real createPipeline + real sibling steps.
-      it('fix#350(a): natural20 handler fires EXACTLY once per attack pipeline, even through an upstream modal pause/resume (same-attack double-stack structurally impossible)', async () => {
+      // fix#350(a) refutation pin: the ledger row claimed the n20 lane "stacks
+      // every nat20, no consumption stamp" vs the celestial sibling's
+      // oncePerTurn latch. The runner is a linear event chain — each run()
+      // visits 'weapon_hit:applied' → natural20Bonuses exactly once, no step
+      // sets a re-entry edge, and resume() continues from the PAUSED step's
+      // emit. Proven live with the real createPipeline + real sibling steps:
+      // a modal pause upstream must not double-fire this step on resume.
+      it('fix#350(a): natural20 handler fires EXACTLY once per attack pipeline, even through an upstream modal pause/resume', async () => {
         getCurrentCombatRound.mockReturnValue(1);
         getRuntimeValue.mockReturnValue(null);
         const n20 = steps[12];
@@ -464,47 +401,13 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
         expect(String(ctx.formula).match(/\+ 4 \[slashing\]/g)).toHaveLength(1); // appended exactly once
         expect(resumeRef.current).toBeNull();
       });
-
-      // fix#350(a) RAW half: the disk rider text is per-attack-roll — "When you roll a
-      // 20 on the d20 for an attack roll, you can deal extra damage..." (2024 feats.json
-      // boon-of-irresistible-offense, Overwhelming Strike) — and the disk row carries NO
-      // oncePerTurn flag (pinned below), while every celestial attack_rider rider on disk
-      // DOES, which is exactly why the sibling latch is written data-driven
-      // (`if (rider.oncePerTurn && ...)` :519 / `if (rider.oncePerTurn) stamp` :537):
-      // mirrored to natural20 the latch would be INERT, and an UNconditional latch would
-      // REFUSE the lawful second bonus on a Boon-holder's second nat20 attack (Extra
-      // Attack) — the latch would be the defect. Two runs = two attacks = two bonuses.
-      it('fix#350(a): disk row has no oncePerTurn; two attacks one turn each lawfully append once (per-attack RAW, no latch owed)', async () => {
-        expect(diskN20Automation.oncePerTurn).toBeUndefined(); // sibling latch key absent on disk
-        const mk = () => makeCtx({
-          isNatural20: true,
-          attack: { damageType: 'Slashing' },
-          playerStats: {
-            name: 'TestChar',
-            abilities: [{ name: 'Strength', bonus: 4 }, { name: 'Dexterity', bonus: 3 }],
-            automation: { actions: [{ name: 'Overwhelming Strike', ...diskN20Automation }] },
-          },
-          formula: '1d8+3',
-          total: 11,
-          rolls: [8, 3],
-        });
-        const attack1 = await steps[12].handler(mk());
-        const attack2 = await steps[12].handler(mk()); // separate attack roll, same round (round stays 1)
-        expect(attack1.data.formula).toBe('1d8+3 + 4 [slashing]');
-        expect(attack2.data.formula).toBe('1d8+3 + 4 [slashing]'); // both attacks ride — RAW
-        expect(setRuntimeValue).not.toHaveBeenCalled(); // no consumption stamp exists or is owed
-      });
     });
   });
 
   // ──────────────────────────────────────────────────────────────
-  // celestialRevelation (index 13) — dice-rider app/stamp CANON (cla048 cite: NdM
-  // bytes are sibling-owned; cla048 owns flat proficiency-token resolve + buff→rider
-  // pairing incl. the Necrotic Shroud name, zero dice-app here; automationBonuses
-  // #2208 fold keeps ONLY the bonusValue<=0 arm — this lane's 'not_a_dice' leg fails
-  // on typeof, the other's on <=0). Guard suite is honest here: every guard leg sets
-  // targetName so it REACHES its branch (:503). Zero-guard and latch-inert (:519)
-  // kept per #1029.
+  // celestialRevelation (index 13) — guard suite + dice-app/stamp
+  // CANON (see header ownership map). Guard legs are honest here:
+  // every one sets targetName so it REACHES its named branch.
   // ──────────────────────────────────────────────────────────────
 
   describe('celestialRevelation step', () => {
@@ -514,8 +417,13 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
       damageExpression: '1d8',
       damageType: 'radiant',
       name: 'Heavenly Wings',
-      oncePerTurn: true, // disk truth per cla048 data lock :196-200
+      oncePerTurn: true, // disk truth per cla048 data lock
       ...extra,
+    });
+
+    it('condition: true when passives exist, false when missing — the handler reads passives unguarded, so the condition is the crash gate', () => {
+      expect(steps[13].condition(makeCtx({ playerStats: { automation: { passives: [] } } }))).toBe(true);
+      expect(steps[13].condition(makeCtx({ playerStats: { automation: {} } }))).toBe(false);
     });
 
     it('returns empty data when no targetName is set (no roll, no stamp)', async () => {
@@ -526,9 +434,7 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    // Each guard leg below sets targetName + buffs so it REACHES its named branch —
-    // automationBonuses' sibling guard legs omit targetName and all short-circuit here.
-    it('returns empty data when passives carry no hit-triggered attack_rider with an expression', async () => {
+    it('returns empty data when passives carry no hit-triggered attack_rider with an expression (buffs never read)', async () => {
       getActiveBuffs.mockReturnValue([{ name: 'Heavenly Wings' }]);
       const r = await steps[13].handler(celCtx([
         { type: 'passive_rule', effect: 'some-effect' },
@@ -538,14 +444,20 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
       expect(getActiveBuffs).not.toHaveBeenCalled();
     });
 
-    it('returns empty data when no active buff matches the celestial registry', async () => {
+    // Registry-gate falsifier: the buff name matches a PASSIVE RIDER's name but
+    // is NOT in the celestial registry. A non-matching buff alone would pass
+    // even with the gate dropped (the rider-mismatch guard would catch the
+    // pair anyway) — the shared name makes the registry gate itself observable:
+    // drop it and this rider pairs, applies + 1d8 [radiant], and stamps.
+    it('registry gate: a buff outside the registry never triggers a rider — even one whose name matches a passive rider', async () => {
       getActiveBuffs.mockReturnValue([{ name: 'Bless' }]);
-      const r = await steps[13].handler(celCtx([rider()], { targetName: 'Goblin' }));
+      const r = await steps[13].handler(celCtx([rider({ name: 'Bless' })], { targetName: 'Goblin' }));
       expect(r.data).toEqual({});
+      expect(rollExpression).not.toHaveBeenCalled();
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('rider-mismatch: wings buff active but passives carry only Necrotic Shroud → empty data', async () => {
+    it('rider-mismatch: wings buff active but passives carry only Necrotic Shroud → empty data (no borrowed rider)', async () => {
       getActiveBuffs.mockReturnValue([{ name: 'Heavenly Wings' }]);
       const r = await steps[13].handler(celCtx(
         [rider({ name: 'Necrotic Shroud', damageType: 'necrotic' })],
@@ -565,20 +477,17 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    // fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX WAVE BATCH D: the
-    // corrupt-latch NaN gate on the DYNAMIC celestial _<rider>_usedRound key.
-    // Non-record faces and corrupt-.round records are BOTH corrupt under the
-    // canonical { round, activeCreature } shape — the guard must fail closed
-    // (the spent skip face: rider skipped, zero writes) instead of answering
-    // "not spent" and re-applying Heavenly Wings/Inner Radiance/Necrotic Shroud
-    // in the same round. Pre-fix the '1d8' rider APPLIES on every corrupt face
-    // (the 'Heavenly Wings rolls 1d8 and stamps' arm below pins those exact
-    // bytes). The corrupt face is never repaired or overwritten; the unset
-    // baseline is already CANON at that same stamp arm.
+    // Corrupt-latch NaN gate on the celestial _<rider>_usedRound key: non-
+    // record faces and corrupt-.round records BOTH resolve non-finite under
+    // readLatchRound, and the guard must FAIL CLOSED (spent skip, zero writes,
+    // one loud console.error) instead of answering "not spent" and re-applying
+    // the rider in the same round. Three faces cover the guard's mutation
+    // space: a non-record face (no .round → NaN), a NaN round (catches a
+    // typeof-based guard), an Infinity round (catches a Number.isNaN swap —
+    // the only face where isFinite and isNaN diverge). The weapon-hit sibling
+    // keeps the full 5-face census at its own gate.
     it.each([
       ['a non-record string', 'Heavenly Wings'],
-      ['a raw number', 4],
-      ['a record with a non-numeric round', { round: 'abc' }],
       ['a record with a NaN round', { round: NaN }],
       ['a record with an Infinity round', { round: Infinity }],
     ])('round-latch NaN gate: corrupt _Heavenly_Wings_usedRound (%s) fails closed — no roll, no stamp, one loud console.error', async (_label, face) => {
@@ -599,42 +508,42 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
       }
     });
 
-    // Covers BOTH reject arms of the :529 guard: roller null AND unparseable token
-    // (the `bonusValue <= 0` arm is owned by automationBonuses' '0' leg).
-    it('unresolvable expression (roller null, parseConstant null) → empty data, no fabricated bonus', async () => {
+    // Covers the typeof reject arm of the bonusValue guard (roller null AND
+    // parseConstant null). The resolved-but-finite `bonusValue <= 0` arm is
+    // owned by automationBonuses' '0' leg — this face never reaches it.
+    it('unresolvable expression (roller null, parseConstant null) refuses loud with no fabricated bonus', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       getActiveBuffs.mockReturnValue([{ name: 'Heavenly Wings' }]);
-      const r = await steps[13].handler(celCtx(
-        [rider({ damageExpression: 'not_a_dice' })],
-        { targetName: 'Goblin' },
-      ));
-      expect(r.data).toEqual({});
-      expect(setRuntimeValue).not.toHaveBeenCalled();
+      try {
+        const r = await steps[13].handler(celCtx(
+          [rider({ damageExpression: 'not_a_dice' })],
+          { targetName: 'Goblin' },
+        ));
+        expect(r.data).toEqual({});
+        expect(rollExpression).toHaveBeenCalledWith('not_a_dice');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy).toHaveBeenCalledWith('[celestialRevelation] Unresolvable rider damage expression "not_a_dice"');
+      } finally {
+        errSpy.mockRestore();
+      }
     });
 
-    it('Heavenly Wings rolls 1d8 and stamps at round 3; second rider skipped when buff inactive (exact acc)', async () => {
-      getActiveBuffs.mockReturnValue([{ name: 'Heavenly Wings' }]);
-      getCurrentCombatRound.mockReturnValue(3);
-      const r = await steps[13].handler(celCtx([
-        rider(),
-        rider({ name: 'Inner Radiance', damageExpression: '1d6' }),
-      ], { targetName: 'Goblin', formula: '1d8+3', total: 11, rolls: [8, 3] }));
-      expect(r.data).toEqual({ formula: '1d8+3 + 1d8 [radiant]', total: 16, rolls: [8, 3, 5] });
-      expect(rollExpression).toHaveBeenCalledTimes(1);
-      expect(rollExpression).toHaveBeenCalledWith('1d8');
-      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Heavenly_Wings_usedRound', { round: 3, activeCreature: 'TestChar' }, 'test-campaign');
-    });
-
-    it('Inner Radiance rolls 1d6 [radiant] and stamps _Inner_Radiance_usedRound (exact acc)', async () => {
+    // Dice-app CANON: NdM bytes are owned here (cla048's constants-only roller
+    // throws on NdM). Sole falsifier of the 'Inner Radiance' registry name and
+    // its per-name latch key. The Heavenly Wings rider is a decoy FIRST in
+    // passives with its buff INACTIVE: selection drifting to riders[0] or to
+    // the wrong buff name applies/rolls/stamps 1d8 instead — caught by the
+    // exact-bytes + call-count pins below.
+    it('Inner Radiance dice rider appends 1d6 [radiant] and stamps _Inner_Radiance_usedRound; the Wings decoy rider is skipped (exact acc)', async () => {
       getActiveBuffs.mockReturnValue([{ name: 'Inner Radiance' }]);
-      const r = await steps[13].handler(celCtx(
-        [rider({ name: 'Inner Radiance', damageExpression: '1d6' })],
-        { targetName: 'Goblin', formula: '1d8', total: 5, rolls: [5] },
-      ));
+      const r = await steps[13].handler(celCtx([
+        rider(), // Heavenly Wings decoy — buff inactive, must not roll or stamp
+        rider({ name: 'Inner Radiance', damageExpression: '1d6' }),
+      ], { targetName: 'Goblin', formula: '1d8', total: 5, rolls: [5] }));
       expect(r.data).toEqual({ formula: '1d8 + 1d6 [radiant]', total: 9, rolls: [5, 4] });
-      // SOLE falsifier of 'Inner Radiance' membership in the :510 registry name list
-      // (cla048 exercises Wings + Shroud actives only) — and the per-name latch key,
-      // the stamp bytes the automationBonuses #2208 fold cites this leg for.
+      expect(rollExpression).toHaveBeenCalledTimes(1);
+      expect(rollExpression).toHaveBeenCalledWith('1d6');
       expect(setRuntimeValue).toHaveBeenCalledTimes(1);
       expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Inner_Radiance_usedRound', { round: 1, activeCreature: 'TestChar' }, 'test-campaign');
     });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // MA-0875: Gnoll Demoniac "Hunger of Yeenoghu" Cube picker THP grant lane.
 // Unique seam: SaveAttackAoeModal armed by the tempHpGrant prop (threaded by
 // MonsterCardModal.ma0875-cube-shape) must grant the ATTACKER 10 THP via the
@@ -147,8 +147,8 @@ describe('MA-0875 Hunger of Yeenoghu picker THP grant', () => {
     const grants = grantLogs();
     expect(grants).toHaveLength(1);
     // #7 family conversion: canonical temp_hp stamps — targetName (the grant
-    // receiver) + sourceName (the granting action).
-    expect(grants[0]).toMatchObject({ type: 'temp_hp', targetName: GNOLL, sourceName: 'Hunger of Yeenoghu' });
+    // receiver) + sourceName (the granting action) + amount (the granted value).
+    expect(grants[0]).toMatchObject({ type: 'temp_hp', targetName: GNOLL, sourceName: 'Hunger of Yeenoghu', amount: 10 });
     expect(grants[0].description).toMatch(/gains 10 temporary hit points \(now 10 THP, replace-if-larger\)/);
 
     expect(damageFor('Bandit 1').saveResult).toBe('failure');
@@ -171,18 +171,9 @@ describe('MA-0875 Hunger of Yeenoghu picker THP grant', () => {
     expect(runtime.store['Bandit 2.tempHp']).toBeUndefined();
   });
 
-  it('successful NPC Dex saves: ZERO THP grant, zero grant log, half damage still lands (flow ran)', async () => {
-    csFixture.dexBonus = 19;
-    spyRandom([0.01, 0.01, 0.01, 0.01]);
-    await pick({ tempHp: 10 });
-    await waitFor(() => expect(damageFor('Bandit 2')).toBeTruthy());
-
-    expect(runtime.store[`${GNOLL}.tempHp`]).toBeUndefined();
-    expect(grantLogs()).toHaveLength(0);
-    const dmg = damageFor('Bandit 1');
-    expect(dmg.saveResult).toBe('success');
-    expect(dmg.finalDamage).toBe(13);
-  });
+  // All-success zero-grant cell REMOVED (strictly dominated): the mixed-outcome
+  // cell's Bandit 2 leg already pins success → no grant (exactly ONE grant log
+  // total) and success → half damage. The success-face negative lives there.
 
   it('null tempHpGrant (every other picker row) is inert on a FAILED save: no THP, no grant log — but the save and damage still resolve', async () => {
     spyRandom([0.01, 0.01, 0.01, 0.01]);

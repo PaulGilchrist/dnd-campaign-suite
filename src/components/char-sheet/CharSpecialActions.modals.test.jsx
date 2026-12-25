@@ -1,31 +1,36 @@
-// @maintained-by-ai 2026-11-27
-// Seam map (#76 family) — this file owns the OPEN-ROUTING seam and is the
-// strongest version of those tests (see the modalOnClose.quartet headers):
-//   click a Special Actions row → the clicked action flows through
-//   executeHandler BY IDENTITY with campaign context → exactly one mounted
-//   modal, the one its modalName dispatches to (MODAL_DISPATCH + Savant
-//   fuzzy match + CHOICE_MODAL_EVENTS window-event bridge).
-//   Payload threading is pinned only where a mock echo DISCRIMINATES (echo
-//   text differs from the modal's own fallback): teleport ('Blink Steps' vs
-//   'Teleport'), Savant (school-derived testId), boon of energy (title
-//   'Boon of Energy' vs 'Energy Resistances' fallback). Name-equal echoes
-//   would be masked rows, so they are not asserted.
-//   Grid-lane result.logEntries flush (CharSpecialActions.jsx:823-825,
-//   #1913 rec — zero component coverage elsewhere): the absent leg rides
-//   every census case (addEntry untouched); the present leg + flush-before-
-//   dispatch ordering is the dedicated test below. modalsInline only pins
-//   confirm-path addEntry writes, not this branch.
+// @maintained-by-ai 2026-12-24
+// Seam map — this file owns the OPEN-ROUTING seam of the Special Actions grid:
+//   click a row → the clicked action flows through executeHandler BY IDENTITY
+//   with campaign context → exactly one mounted modal, the one its modalName
+//   dispatches to (MODAL_DISPATCH exact-match entries; the 'Savant' fuzzy
+//   branch lives in modalOnClose.arcane; the CHOICE_MODAL_EVENTS window-event
+//   bridge is the dedicated test below).
+// Census scope: ONLY rows whose open-routing is not already pinned by a sibling
+// close/confirm suite that clicks the row and mounts the modal (those suites
+// subsume the open leg): signatureSpells → signatureSpellsPopup; spellMastery +
+// EvocationSavant (fuzzy branch + school payload threading) → modalOnClose.arcane;
+// weaponKindMastery + weaponMasteryChoice → modalOnClose.weapons; quiveringPalm /
+// stepsOfTheFeyTaunt / hurlThroughHell / clairvoyantCombatant →
+// modalOnClose.combat; elementalAffinity / wildMagicSurge → modalOnClose.elemental;
+// elementalEpitome → elementalEffects; fiendishResilience → modalsInline.
+// Do NOT re-add those rows here — the sibling suites are the strongest versions.
+// Payload threading is pinned only where a mock echo DISCRIMINATES (echo text
+// differs from the modal's own fallback): teleport ('Blink Steps' vs 'Teleport'),
+// boon of energy (title 'Boon of Energy' vs the 'Energy Resistances' fallback).
+// Name-equal echoes would be masked rows, so they are not asserted.
+// Grid-lane result.logEntries flush (handleAutomationClick's logEntries branch,
+// zero component coverage elsewhere): the absent leg rides every census case
+// (addEntry untouched); the present leg — campaign tagging + entry identity —
+// is the dedicated test below. modalsInline only pins confirm-path addEntry
+// writes, not this branch.
 // Not duplicated here:
 //   Close/dismiss + inertness  → CharSpecialActions.modalOnClose.{arcane,combat,elemental,weapons}.test.jsx
 //   Popup / null / undefined result handling → CharSpecialActions.modalsInline.test.jsx
 //   Popup fallback name → CharSpecialActions.automationClickHandlers.test.jsx
-//   Signature Spells confirm path → CharSpecialActions.signatureSpellsPopup.test.jsx
 //   Inline-modal hosts (portent, celestial, lineage, performance targets) →
-//   CharSpecialActions.modalsInline.test.jsx; twinkling → twinklingConstellations.test.jsx.
+//   CharSpecialActions.modalsInline.test.jsx; twinkling →
+//   twinklingConstellations.test.jsx; use-magic-device → useMagicDevice.test.jsx.
 // Mocks come from the shared CharSpecialActions.modalMocks.jsx family module.
-// It was extended with 'fiendish_legacy' (present in production
-// INTERACTIVE_HANDLER_TYPES) so that row renders clickable and its open
-// routing stays testable.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import './CharSpecialActions.modalMocks.jsx';
@@ -65,50 +70,6 @@ const modalRoutingTests = [
     echo: 'Blink Steps',
   },
   {
-    name: 'SignatureSpellsModal',
-    modalName: 'signatureSpells',
-    actionName: 'Signature Spells',
-    automation: { type: 'signature_spells' },
-    payload: { action: { name: 'Signature Spells' }, playerStats: basePlayerStats, campaignName: 'test', level3Options: ['Fireball', 'Haste'] },
-    testId: 'signature-spells-modal',
-  },
-  {
-    name: 'SpellMasteryModal',
-    modalName: 'spellMastery',
-    actionName: 'Spell Mastery',
-    automation: { type: 'spell_mastery' },
-    payload: { action: { name: 'Spell Mastery' }, playerStats: basePlayerStats, campaignName: 'test', levelOptions: ['Mage Armor', 'Shield'] },
-    testId: 'spell-mastery-modal',
-  },
-  {
-    // Fuzzy-match branch of dispatchModalResult: 'EvocationSavant' is NOT a
-    // MODAL_DISPATCH key — only modalName.includes('Savant') routes it, and
-    // the mock's testId derives from payload.school, so this case pins both
-    // the fuzzy branch and payload threading in one observable.
-    name: 'SavantModal',
-    modalName: 'EvocationSavant',
-    actionName: 'Evocation Savant',
-    automation: { type: 'passive_rule', effect: 'evocation_savant' },
-    payload: { action: { name: 'Evocation Savant' }, playerStats: basePlayerStats, campaignName: 'test', school: 'Evocation', spellOptions: ['Shocking Burst', 'Flaming Burst'] },
-    testId: 'evocation-savant-modal',
-  },
-  {
-    name: 'WeaponKindMasteryModal',
-    modalName: 'weaponKindMastery',
-    actionName: 'Weapon Kind Mastery',
-    automation: { type: 'weapon_kind_mastery' },
-    payload: { action: { name: 'Weapon Kind Mastery' } },
-    testId: 'weapon-kind-mastery-modal',
-  },
-  {
-    name: 'WeaponMasteryChoiceModal',
-    modalName: 'weaponMasteryChoice',
-    actionName: 'Weapon Mastery',
-    automation: { type: 'weapon_mastery_choice' },
-    payload: { action: { name: 'Weapon Mastery' } },
-    testId: 'weapon-mastery-choice-modal',
-  },
-  {
     name: 'ResourcePoolModal',
     modalName: 'resourcePool',
     actionName: 'Resource Pool',
@@ -133,68 +94,15 @@ const modalRoutingTests = [
     testId: 'circle-of-the-land-modal',
   },
   {
-    name: 'ElementalAffinityModal',
-    modalName: 'elementalAffinity',
-    actionName: 'Elemental Affinity',
-    automation: { type: 'elemental_affinity' },
-    payload: { action: { name: 'Elemental Affinity' } },
-    testId: 'elemental-affinity-modal',
-  },
-  {
-    name: 'WildMagicSurgeModal',
-    modalName: 'wildMagicSurge',
-    actionName: 'Wild Magic Surge',
-    automation: { type: 'wild_magic_surge' },
-    payload: {},
-    testId: 'wild-magic-surge-modal',
-  },
-  {
-    name: 'ElementalEpitomeModal',
-    modalName: 'elementalEpitome',
-    actionName: 'Elemental Epitome',
-    automation: { type: 'elemental_epitome' },
-    payload: { action: { name: 'Elemental Epitome' } },
-    testId: 'elemental-epitome-modal',
-  },
-  {
-    name: 'QuiveringPalmModal',
-    modalName: 'quiveringPalm',
-    actionName: 'Quivering Palm',
-    automation: { type: 'quivering_palm' },
-    payload: {},
-    testId: 'quivering-palm-modal',
-  },
-  {
-    name: 'StepsOfTheFeyTauntModal',
-    modalName: 'stepsOfTheFeyTaunt',
-    actionName: 'Steps of the Fey Taunt',
-    automation: { type: 'steps_of_the_fey_taunt' },
-    payload: {},
-    testId: 'steps-of-the-fey-taunt-modal',
-  },
-  {
-    name: 'HurlThroughHellModal',
-    modalName: 'hurlThroughHell',
-    actionName: 'Hurl Through Hell',
-    automation: { type: 'hurl_through_hell' },
-    payload: {},
-    testId: 'hurl-through-hell-modal',
-  },
-  {
-    name: 'ClairvoyantCombatantModal',
-    modalName: 'clairvoyantCombatant',
-    actionName: 'Clairvoyant Combatant',
-    automation: { type: 'clairvoyant_combatant' },
-    payload: {},
-    testId: 'clairvoyant-combatant-modal',
-  },
-  {
-    name: 'FiendishResilienceModal',
-    modalName: 'fiendishResilience',
-    actionName: 'Fiendish Resilience',
-    automation: { type: 'fiendish_resilience' },
-    payload: { action: { name: 'Fiendish Resilience' }, playerStats: basePlayerStats, campaignName: 'test' },
-    testId: 'single-resistance-modal',
+    name: 'MultiResistanceSelectionModal',
+    modalName: 'boonOfEnergyResistance',
+    actionName: 'Boon of Energy',
+    automation: { type: 'boon_of_energy_resistance' },
+    payload: { action: { name: 'Boon of Energy' }, damageTypes: ['Fire', 'Cold', 'Lightning'], existingTypes: [], maxSelections: 2, playerStats: basePlayerStats, campaignName: 'test' },
+    testId: 'multi-resistance-modal',
+    // Discriminating echo: the host block derives the title from payload.action
+    // with an 'Energy Resistances' fallback (CharSpecialActionsModals.jsx).
+    echo: 'Boon of Energy',
   },
   {
     name: 'FiendishLegacyModal',
@@ -203,17 +111,6 @@ const modalRoutingTests = [
     automation: { type: 'fiendish_legacy' },
     payload: { action: { name: 'Fiendish Legacy' }, playerStats: basePlayerStats, campaignName: 'test' },
     testId: 'fiendish-legacy-modal',
-  },
-  {
-    name: 'MultiResistanceSelectionModal',
-    modalName: 'boonOfEnergyResistance',
-    actionName: 'Boon of Energy',
-    automation: { type: 'boon_of_energy_resistance' },
-    payload: { action: { name: 'Boon of Energy' }, damageTypes: ['Fire', 'Cold', 'Lightning'], existingTypes: [], maxSelections: 2, playerStats: basePlayerStats, campaignName: 'test' },
-    testId: 'multi-resistance-modal',
-    // Discriminating echo: the host block derives title from payload.action
-    // with fallback 'Energy Resistances'.
-    echo: 'Boon of Energy',
   },
 ];
 
@@ -270,11 +167,11 @@ describe('CharSpecialActions - modal open routing', () => {
     },
   );
 
-  // MN-002 + #1913 rec: the grid lane flushes result.logEntries through the
-  // log service BEFORE dispatching the result (CharSpecialActions.jsx:823-825).
-  // Entry objects pass through untouched (identity), each tagged with the
-  // campaign; the modal leg still mounts. Fixture entry shape mirrors real
-  // handler returns (thirdEyeHandler.js:27).
+  // MN-002: the grid lane flushes result.logEntries through the log service
+  // (before the modal dispatch in handleAutomationClick). Entry objects pass
+  // through untouched (identity), each tagged with the campaign; the modal leg
+  // still mounts. Fixture entry shape mirrors real handler returns
+  // (thirdEyeHandler.js).
   it('flushes a modal result logEntries through addEntry with the campaign, then still mounts the modal', async () => {
     const dieEntry = { type: 'automation', creatureName: 'TestCharacter', name: 'Blink Steps', description: 'Rolled 17 for Blink Steps.' };
     const spendEntry = { type: 'automation', creatureName: 'TestCharacter', name: 'Blink Steps', description: 'Blink Steps charge spent.' };

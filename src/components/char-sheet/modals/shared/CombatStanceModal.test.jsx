@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CombatStanceModal from './CombatStanceModal.jsx';
@@ -64,23 +64,14 @@ describe('CombatStanceModal', () => {
     expect(screen.queryByText(/—/)).not.toBeInTheDocument();
   });
 
-  it('uses elemental wording and activate label for non-Rage actions', () => {
-    render(<CombatStanceModal {...makeProps({
-      action: { name: 'ElementalStride', automation: { type: 'stance', options: [{ name: 'Cold' }] } },
-    })} />);
-
-    expect(screen.getByText(/Choose an elemental movement type/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Activate ElementalStride/ })).toBeInTheDocument();
-    expect(screen.getByText(/Ice Walk: Walk across icy\/water surfaces without checks; ignore ice\/snow difficult terrain/)).toBeInTheDocument();
-  });
-
-  it('computes dynamic effect text from option overrides and defaults', () => {
+  it('uses elemental wording and an Activate label for non-Rage actions, with effect text from static entries, option overrides, and defaults', () => {
     render(<CombatStanceModal {...makeProps({
       action: {
         name: 'ElementalStride',
         automation: {
           type: 'stance',
           options: [
+            { name: 'Cold' },
             { name: 'Fire', speedBonus: 15 },
             { name: 'Fire' },
             { name: 'Thunder', teleportDistance: '60 ft' },
@@ -91,6 +82,13 @@ describe('CombatStanceModal', () => {
       },
     })} />);
 
+    expect(screen.getByText(/Choose an elemental movement type/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Activate ElementalStride/ })).toBeInTheDocument();
+    expect(radios()).toHaveLength(6);
+
+    // Static entry.
+    expect(screen.getByText(/Ice Walk: Walk across icy\/water surfaces without checks; ignore ice\/snow difficult terrain/)).toBeInTheDocument();
+    // Option override vs. rules default.
     expect(screen.getByText(/Speed Boost: \+15 feet to Speed/)).toBeInTheDocument();
     expect(screen.getByText(/Speed Boost: \+10 feet to Speed/)).toBeInTheDocument();
     expect(screen.getByText(/Teleport up to 60 ft to an unoccupied space you can see/)).toBeInTheDocument();
@@ -126,9 +124,8 @@ describe('CombatStanceModal', () => {
 
   it('submits the selection, replaces the picker with the plain-text result screen, and Done closes', async () => {
     const onClose = vi.fn();
-    // Real producer copy: combatStanceHandler.describeChosenOption (:476-487)
-    // emits `${option.name} chosen. ${effects} (${rage} Rage use(s) remaining)`
-    // — plain text, no markup (Wave D2 #39).
+    // Producer copy from combatStanceHandler.describeChosenOption — plain text,
+    // no markup: `${option.name} chosen. ${effects} (${rage} Rage use(s) remaining)`.
     combatStanceHandler.applyStanceOption.mockResolvedValue({
       type: 'popup',
       payload: { type: 'automation_info', name: 'Rage', description: 'Bear chosen. Resistance to Acid, Bludgeoning, Cold, Fire, Lightning, Piercing, Poison, Slashing, Thunder (0 Rage use(s) remaining)' },
@@ -148,29 +145,24 @@ describe('CombatStanceModal', () => {
       'Bear'
     );
 
-    // Result screen: selection UI and Cancel are gone, description is rendered
-    // as JSX text (Wave D2 #39 PLAIN-ESCAPE — migrated from the old fixture-markup
-    // pin that mocked `<strong>Bear</strong>` and asserted the injected element).
+    // Result screen: selection UI and Cancel are gone; the description renders
+    // as JSX text (the markup-injection guard lives in the hostile-input test
+    // below, where the element census is mutant-discriminating).
     expect(screen.queryByText(/Choose a primal aspect/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Activate Rage/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-    const body = document.querySelector('.sp-body');
-    expect(body.textContent).toContain('Bear chosen. Resistance to Acid');
-    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
+    expect(document.querySelector('.sp-body').textContent).toContain('Bear chosen. Resistance to Acid');
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  // ── Escaped-render regression (Wave D2 #39, injection-audit PLAIN-ESCAPE):
-  // the result face renders result.payload.description as JSX text — a
-  // markup-laden description (option name + effect text, rules-data face via
-  // combatStanceHandler.js buildStanceDescription :148-162 / describeChosenOption
-  // :476-487) must render LITERALLY, never as injected elements. The old
-  // dangerouslySetInnerHTML sink parsed description markup as raw HTML. Both
-  // legs are mutant-discriminating against a sink regression: under the old
-  // sink getByText(full literal copy) fails (text split across injected
-  // elements) AND the element census bites independently.
+  // Escaped-render regression (Wave D2 #39 PLAIN-ESCAPE): the result face
+  // renders result.payload.description as JSX text — a markup-laden description
+  // must render LITERALLY, never as injected elements. The old
+  // dangerouslySetInnerHTML sink parsed description markup as raw HTML; under
+  // that regression getByText(full literal copy) fails AND the element census
+  // bites independently.
   it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
     const hostile = '<strong>Bear</strong> chosen. Resistance to <em>Acid</em> <img src=x> (0 Rage use(s) remaining)';
     combatStanceHandler.applyStanceOption.mockResolvedValue({
@@ -193,56 +185,38 @@ describe('CombatStanceModal', () => {
     expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
   });
 
-  // Two contracts under the committed latch (fixpass#SUB-BATCH-C B4-FAMILY
-  // SELF-APPLY FLEET — the fleet's CATCH-RELEASE member, FiendishLegacyModal
-  // shape): a REJECT releases the latch (the try/catch → setError face IS the
-  // retry face — #510-#512 law), so the user retries from the same modal; a
-  // description-less RESOLVE holds (terminal truth — the catch leg is the only
-  // release path), leaving the chooser COMMITTED-INERT.
-  it('a rejection releases the latch for retry, while a no-description resolve leaves the selection view committed-inert', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    combatStanceHandler.applyStanceOption.mockRejectedValue(new Error('Failed to apply stance'));
+  // Committed latch (ShieldBash #481 family idiom): handleApply awaits
+  // applyStanceOption INLINE, so a dispatched state drives both footer faces'
+  // disabled + the committed note. A RESOLVED dispatch HOLDS the latch (the
+  // result view swaps in on settle); a description-less resolve must not render
+  // a blank success screen — the chooser stays committed-inert.
+  it('a description-less resolve leaves the chooser committed-inert instead of a blank success screen', async () => {
+    combatStanceHandler.applyStanceOption.mockResolvedValue(null);
 
     render(<CombatStanceModal {...makeProps()} />);
     fireEvent.click(radios()[0]);
     fireEvent.click(screen.getByRole('button', { name: /Activate Rage/ }));
 
     await waitFor(() => {
-      expect(screen.getByText('Failed to apply Rage: Failed to apply stance')).toBeInTheDocument();
-    });
-    // No success screen; the user can retry from the same modal.
-    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Activate Rage/ })).toBeEnabled();
-
-    // A handler result without a description must not render a blank success
-    // screen — and under the held latch the chooser is committed-inert.
-    combatStanceHandler.applyStanceOption.mockResolvedValue(null);
-    fireEvent.click(screen.getByRole('button', { name: /Activate Rage/ }));
-
-    await waitFor(() => {
-      expect(combatStanceHandler.applyStanceOption).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('button', { name: /Activate Rage/ })).toBeDisabled();
     });
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    // Committed-inert contract: the resolved settle holds the latch — both
-    // footer faces disabled + the family committed-note.
-    expect(screen.getByRole('button', { name: /Activate Rage/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-    consoleError.mockRestore();
   });
 
-  // ── Latch / committed-face legs (fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY
-  // FLEET — ShieldBash #481 / #510 / #511 / #519 / #521 / #524 / #528 / #551
-  // idiom) ──
-  // Raw-dispatchEvent same-tick shape (#511/#521 mutant-discriminating): jsdom
-  // fires onClick on programmatically disabled buttons, so the ref latch is the
-  // only guard in the window; WITHOUT it the second dispatch re-fires
-  // applyStanceOption (times(2): double resource spend + double activeBuffs
-  // write + double log rows).
-  it('same-tick double-press on Activate Rage applies once, commits both footer faces inert, and swaps to the result view', async () => {
-    let resolveStamp;
-    combatStanceHandler.applyStanceOption.mockReturnValueOnce(new Promise(r => { resolveStamp = r; }));
+  // Latch lifecycle (ShieldBash #481/#510/#511 family): the ref latch is the
+  // only guard during the inline-await window (jsdom fires click events on
+  // programmatically disabled buttons), so a same-tick double-press WITHOUT it
+  // re-fires applyStanceOption (double resource spend + double activeBuffs
+  // write + double log rows). A REJECT releases the latch — the error face IS
+  // the retry face (#510-#512 law) — and the retained selection retries to
+  // success instead of wedging behind a committed dead-end.
+  it('same-tick double-press applies once; a rejection during the pending window releases the latch and the retained selection retries to success', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let rejectStamp;
+    combatStanceHandler.applyStanceOption.mockReturnValueOnce(new Promise((_r, rej) => { rejectStamp = rej; }));
+
     render(<CombatStanceModal {...makeProps()} />);
     fireEvent.click(radios()[0]);
 
@@ -251,10 +225,10 @@ describe('CombatStanceModal', () => {
       btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
+    // Latch: one dispatch for the double-press.
     expect(combatStanceHandler.applyStanceOption).toHaveBeenCalledTimes(1);
 
-    // Committed face: both footer faces inert for the whole pending window
-    // plus the family committed-note.
+    // Committed face for the whole pending window.
     expect(screen.getByRole('button', { name: /Activate Rage/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
@@ -263,44 +237,8 @@ describe('CombatStanceModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Activate Rage/ }));
     expect(combatStanceHandler.applyStanceOption).toHaveBeenCalledTimes(1);
 
-    // The wait ends on the activation result: the result view replaces the
-    // chooser — one dispatch for the whole cycle, latch still held.
-    await act(async () => {
-      resolveStamp({
-        type: 'popup',
-        payload: { type: 'automation_info', name: 'Rage', description: 'Bear chosen. (0 Rage use(s) remaining)' },
-      });
-    });
-    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
-    expect(combatStanceHandler.applyStanceOption).toHaveBeenCalledTimes(1);
-  });
-
-  // Catch-release window pin (the #510-#512 law made concrete — the batch's one
-  // mandated release): a REJECTED dispatch releases the latch mid-window — the
-  // committed face lifts, the error face is the retry face, and the retained
-  // selection retries instead of wedging behind a committed dead-end.
-  // Mutant-discriminating against a hold-leg regression: a held latch would
-  // leave both footer faces inert with the note after the reject flush.
-  it('a rejection during the pending window RELEASES the latch — the error face is the retry face, never a wedge', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    let rejectStamp;
-    combatStanceHandler.applyStanceOption.mockReturnValueOnce(new Promise((_r, rej) => { rejectStamp = rej; }));
-    render(<CombatStanceModal {...makeProps()} />);
-    fireEvent.click(radios()[0]);
-
-    act(() => {
-      const btn = screen.getByRole('button', { name: /Activate Rage/ });
-      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    // The double-press stands down on the latch DURING the pending window…
-    expect(combatStanceHandler.applyStanceOption).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: /Activate Rage/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-
-    // …the reject flushes: catch-release lifts the latch, the error paragraph
-    // is the retry face, the committed note is gone.
+    // The reject flushes: catch-release lifts the latch, the error paragraph is
+    // the retry face, the committed note is gone, the selection is retained.
     await act(async () => {
       rejectStamp(new Error('Failed to apply stance'));
     });
@@ -311,8 +249,8 @@ describe('CombatStanceModal', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     expect(radios()[0]).toBeChecked();
 
-    // The released face is live: a retry reaches the seam again and swaps to
-    // the result view.
+    // The released face is live: a retry reaches the seam and swaps to the
+    // result view.
     combatStanceHandler.applyStanceOption.mockResolvedValueOnce({
       type: 'popup',
       payload: { type: 'automation_info', name: 'Rage', description: 'Bear chosen. (0 Rage use(s) remaining)' },

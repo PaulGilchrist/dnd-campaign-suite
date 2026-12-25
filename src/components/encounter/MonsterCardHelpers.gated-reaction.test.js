@@ -1,28 +1,24 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // Gated monster reaction COMPUTATION owner (MA-0006 feather_fall archetype, MA-0013
 // counterspell, MA-0341 parry gate + MA-0681 elemental_absorption): trigger identity,
 // actor, round latch (initiative seam, never a wall-clock timer), uses arithmetic,
 // spend/refusal logs. Chip press + card rendering are component lane
 // MonsterAction.gated-reaction.test.jsx — computation only here. This file is the
 // shared-seam owner the sibling counterspell lanes (ma0300/ma0305/ma0314/ma1120) and
-// usage.test.js delegate to: uses arithmetic + plain-row null-negative (MA-0006
-// registry block), limit-999 admit (MA-0341 parryGate block), CLA-322 check
-// arithmetic (MA-0013 pure-check block), auto/check press ladder + zero-spend
-// refusals (MA-0013 resolve block), and the usage-less-row fabricated-1/Day seam
-// (end-of-file block). Standing rec #417/#500: ONE getGatedMonsterReaction(plainRow)
-// →null leg file-wide; parry DATA twins folded into one it.each locking each
-// monster's authored acBonus end-to-end. 2026-11-28 sweep: data locks upgraded to
-// disk-faithful verbatim full-row toEqual; isSpellOriginLastAttack table completed
-// with one mutation-distinguishable row per OR clause (spell-attack, spell-save,
-// saveType+saveDc pair + lone-saveType negative); parry identity table splits the
-// resolved-clause OR into its two stamps (damageApplied / actualDamage) and drops
-// the attackType-spell row (clause now pinned in the isSpellOrigin owner table —
-// the damageSchool row keeps the parry spell-guard itself pinned here); MA-0006 gate
-// table adds the nested attackEvent.trigger admit (lastAttackTrigger fallback);
-// absorption lane purges the dead tempHp getRuntimeValue branch (mock-bisect: the
-// resolver never reads tempHp through the store) and pins the full
-// replace-if-larger delegation (name, amount, campaign) with the service-returned
-// standing buffer surfaced in result + spend log.
+// usage.test.js delegate to (uses arithmetic + plain-row null-negative, limit-999
+// admit, CLA-322 check arithmetic, auto/check press ladder, zero-spend refusals,
+// usage-less-row seam). Standing shape: ONE getGatedMonsterReaction(plainRow)→null
+// leg file-wide; corrupt-face guards (round / spell level / acBonus / tempHp) pin
+// the Class A no-fallback contract — validate-first, loud console.error, honest
+// refusal, zero writes — with ONE row per distinct guard clause (the guard is a
+// single predicate; extra corrupt values add no branch). 2026-12-24 trim:
+// same-predicate value enumerations reduced to one row per clause (corrupt spell
+// level 8→3 rows: NaN / numeric-string / negative — one mutant falsifier each;
+// corrupt round 4 gates × 3 values → one loop over the 4 gate functions × NaN,
+// the 'abc' producer path stays covered by the resolver-lane test; corrupt
+// acBonus/tempHp 3→2 rows: missing / zero — 'non-numeric' duplicated the
+// non-finite clause). The 10 Parry DATA twins STAY as one it.each: each row is
+// a unique monsters.json data lock, not a redundant execution path.
 import { describe, it, expect, vi } from 'vitest';
 import {
   getGatedMonsterReaction,
@@ -244,17 +240,15 @@ describe('MA-0013 Counterspell registry + pure check', () => {
   // corrupt level to 0 = cantrip = AUTO-counter (the #1174 round-latch shape on
   // the level face). Direct RAW calls with explicit corrupt values — no helper
   // default launders the face before the guard (the S49/#1166[a]
-  // fixture-launder discipline #1174 recorded). Mutant: restore `|| 0` → every
-  // corrupt row auto-counters ({auto:true,countered:true}) → reddens here.
+  // fixture-launder discipline #1174 recorded). The guard is ONE predicate
+  // (`!Number.isInteger(level) || level < 0`), so one row per distinct branch:
+  // NaN (the canonical laundered shape — `|| 0` mutant reddens here), '3'
+  // (Number()-coercion mutant discriminator: a coercing guard would admit it),
+  // -1 (the negative clause). Mutant: restore `|| 0` → auto-counters → reddens.
   it.each([
-    ['undefined (missing)', undefined],
-    ['null', null],
     ['NaN', NaN],
-    ['non-numeric string', 'Fireball'],
     ['numeric string', '3'],
-    ['non-integer', 2.5],
     ['negative', -1],
-    ['Infinity', Infinity],
   ])('resolveCounterspellCheck — corrupt spell level (%s) refuses level_corrupt, never rolls, loud console.error', (_label, spellLevel) => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -764,88 +758,62 @@ describe('MA-0013 usage-less-row seam — fabricated 1/Day cap (relocated from m
 
 // fixpass#1174 S107 — the corrupt-round data hole refuses LOUD at every gate
 // of the #1170 S106 round-latch family (the four gates this file owns:
-// MA-0013 counterspell, MA-0341 parry, MA-0681 elemental absorption, MA-0006
-// record-only; the eight sibling gates are pinned in their own co-located
+// MA-0006 feather fall, MA-0013 counterspell, MA-0341 parry, MA-0681 elemental
+// absorption; the eight sibling gates are pinned in their own co-located
 // files). Census: the SOLE producer (readGatedReactionContext `Number(cs?.round
 // ?? 1)`) never hands a non-finite round on a healthy face — a non-numeric
 // cs.round is a runtime-store hole (JSON disk cannot persist NaN). The retired
 // `|| 0` tail laundered NaN → 0: `round > 0` FALSE → the round-latch gate
 // SKIPPED (fail-open: the press PROCEEDED) and the raw corrupt round rode the
 // latch (permanent fail-open). Direct RAW calls with explicit corrupt values —
-// no helper default launders the face before the guard sees it (the S49/
-// #1166[a] fixture-launder discipline #1170 recorded). Mutant: restore `|| 0`
-// → the corrupt rows proceed (ok:true) → every assertion reddens.
+// no helper default launders the face before the guard sees it. Each gate's
+// guard is the SINGLE `!Number.isFinite(Number(round))` clause, so ONE corrupt
+// value (NaN — the canonical laundered shape) per gate code site; the resolver
+// lane below carries the 'abc' producer path end-to-end. Mutant: restore
+// `|| 0` → the corrupt rows proceed (ok:true) → every assertion reddens.
 describe('S107 corrupt-round gates (this file: counterspell / parry / elemental absorption / record-only)', () => {
-  const corruptRounds = [
-    ['NaN', NaN],
-    ['non-numeric string', 'abc'],
-    ['undefined', undefined],
-  ];
-
-  it.each(corruptRounds)('counterspellGate — corrupt currentRound (%s) refuses round_corrupt + loud console.error', (_label, currentRound) => {
+  it('all four owned gates refuse a corrupt currentRound (round_corrupt) + loud console.error', () => {
+    const ffDef = getGatedMonsterReaction(FEATHER_FALL_ACTION);
+    const gates = [
+      {
+        label: 'MA-0006 feather fall',
+        monsterName: MONSTER,
+        run: currentRound => monsterReactionGate({ def: ffDef, action: FEATHER_FALL_ACTION, monsterName: MONSTER, lastAttack: fallingAttack(), currentRound, storedUses: {}, usedRound: 0 }),
+        message: 'Feather Fall: the combat round is unreadable — nothing rolled, nothing spent.',
+        error: '[MA-0006] Feather Fall — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+      },
+      {
+        label: 'MA-0013 counterspell',
+        monsterName: CULTIST,
+        run: currentRound => counterspellGate({ lastAttack: pcSpellAttack(), attackerIsPC: true, monsterName: CULTIST, currentRound, storedUses: {}, usedRound: 0, action: COUNTERSPELL_ACTION }),
+        message: 'Counterspell: the combat round is unreadable — nothing rolled, nothing spent.',
+        error: '[MA-0013] Counterspell — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+      },
+      {
+        label: 'MA-0341 parry',
+        monsterName: CAPTAIN,
+        run: currentRound => parryGate({ lastAttack: meleeHitOnCaptain(), monsterName: CAPTAIN, currentRound, storedUses: {}, usedRound: 0, action: PARRY_ACTION }),
+        message: 'Parry: the combat round is unreadable — nothing rolled, nothing spent.',
+        error: '[MA-0341] Parry — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+      },
+      {
+        label: 'MA-0681 elemental absorption',
+        monsterName: CULTIST_681,
+        run: currentRound => elementalAbsorptionGate({ lastAttack: pendingFireHitOnCultist(), monsterName: CULTIST_681, currentRound, storedUses: {}, usedRound: 0, action: ABSORPTION_ACTION }),
+        message: 'Elemental Absorption: the combat round is unreadable — nothing rolled, nothing spent.',
+        error: '[MA-0681] Elemental Absorption — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
+      },
+    ];
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const g = counterspellGate({ lastAttack: pcSpellAttack(), attackerIsPC: true, monsterName: CULTIST, currentRound, storedUses: {}, usedRound: 0, action: COUNTERSPELL_ACTION });
-      expect(g.ok).toBe(false);
-      expect(g.reason).toBe('round_corrupt');
-      expect(g.message).toBe('Counterspell: the combat round is unreadable — nothing rolled, nothing spent.');
-      expect(errSpy).toHaveBeenCalledTimes(1);
-      expect(errSpy).toHaveBeenCalledWith(
-        '[MA-0013] Counterspell — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
-        { monsterName: CULTIST, currentRound },
-      );
-    } finally {
-      errSpy.mockRestore();
-    }
-  });
-
-  it.each(corruptRounds)('parryGate — corrupt currentRound (%s) refuses round_corrupt + loud console.error', (_label, currentRound) => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const g = parryGate({ lastAttack: meleeHitOnCaptain(), monsterName: CAPTAIN, currentRound, storedUses: {}, usedRound: 0, action: PARRY_ACTION });
-      expect(g.ok).toBe(false);
-      expect(g.reason).toBe('round_corrupt');
-      expect(g.message).toBe('Parry: the combat round is unreadable — nothing rolled, nothing spent.');
-      expect(errSpy).toHaveBeenCalledTimes(1);
-      expect(errSpy).toHaveBeenCalledWith(
-        '[MA-0341] Parry — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
-        { monsterName: CAPTAIN, currentRound },
-      );
-    } finally {
-      errSpy.mockRestore();
-    }
-  });
-
-  it.each(corruptRounds)('elementalAbsorptionGate — corrupt currentRound (%s) refuses round_corrupt + loud console.error', (_label, currentRound) => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const g = elementalAbsorptionGate({ lastAttack: pendingFireHitOnCultist(), monsterName: CULTIST_681, currentRound, storedUses: {}, usedRound: 0, action: ABSORPTION_ACTION });
-      expect(g.ok).toBe(false);
-      expect(g.reason).toBe('round_corrupt');
-      expect(g.message).toBe('Elemental Absorption: the combat round is unreadable — nothing rolled, nothing spent.');
-      expect(errSpy).toHaveBeenCalledTimes(1);
-      expect(errSpy).toHaveBeenCalledWith(
-        '[MA-0681] Elemental Absorption — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
-        { monsterName: CULTIST_681, currentRound },
-      );
-    } finally {
-      errSpy.mockRestore();
-    }
-  });
-
-  it.each(corruptRounds)('monsterReactionGate — corrupt currentRound (%s) refuses round_corrupt + loud console.error', (_label, currentRound) => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const def = getGatedMonsterReaction(FEATHER_FALL_ACTION);
-      const g = monsterReactionGate({ def, action: FEATHER_FALL_ACTION, monsterName: MONSTER, lastAttack: fallingAttack(), currentRound, storedUses: {}, usedRound: 0 });
-      expect(g.ok).toBe(false);
-      expect(g.reason).toBe('round_corrupt');
-      expect(g.message).toBe('Feather Fall: the combat round is unreadable — nothing rolled, nothing spent.');
-      expect(errSpy).toHaveBeenCalledTimes(1);
-      expect(errSpy).toHaveBeenCalledWith(
-        '[MA-0006] Feather Fall — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
-        { monsterName: MONSTER, currentRound },
-      );
+      for (const { label, monsterName, run, message, error } of gates) {
+        const g = run(NaN);
+        expect(g.ok, label).toBe(false);
+        expect(g.reason, label).toBe('round_corrupt');
+        expect(g.message, label).toBe(message);
+        expect(errSpy, label).toHaveBeenCalledWith(error, { monsterName, currentRound: NaN });
+      }
+      expect(errSpy).toHaveBeenCalledTimes(gates.length);
     } finally {
       errSpy.mockRestore();
     }
@@ -888,9 +856,10 @@ describe('S107 corrupt-round gates (this file: counterspell / parry / elemental 
 // the corrupt rows PROCEED (ok:true, buff/THP grant stamped) → every
 // assertion reddens.
 describe('S114 corrupt-row tails (this file: parry acBonus / elemental absorption tempHp)', () => {
+  // Two rows per gate = the guard's two clauses (non-finite, zero); a
+  // non-numeric string duplicates the non-finite clause and is dropped.
   const corruptRows = [
     ['missing', {}],
-    ['non-numeric', { acBonus: 'abc' }],
     ['zero', { acBonus: 0 }],
   ];
 
@@ -934,7 +903,6 @@ describe('S114 corrupt-row tails (this file: parry acBonus / elemental absorptio
   // a row missing damageTypes refuses earlier at 'type').
   const corruptEaRows = [
     ['missing', {}],
-    ['non-numeric', { tempHp: 'abc' }],
     ['zero', { tempHp: 0 }],
   ];
 

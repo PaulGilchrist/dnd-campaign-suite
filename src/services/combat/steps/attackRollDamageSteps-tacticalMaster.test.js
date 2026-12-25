@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Lane: tacticalMaster step ASSEMBLED via buildAttackRollDamageSteps() (mastery tail, steps[21];
 // source buildTacticalMasterStep in attackRollPostDamage.js).
 // Mechanics named from source symbols (buildTacticalMasterStep handler, collectTacticalMasteries,
@@ -25,8 +25,10 @@
 // applyMasteryEffect (weaponMasteryHandler internals), not this step.
 // Old->new: condition x3 -> t1 (table); miss-guard + null-mastery-guard -> t2 (zero-write pins);
 // auto-apply Push/Sap + skip Graze/Topple/Nick + already-applied skip + Slow-latch-except -> t3
-// (two labeled runs, exact call arrays); replace-modal -> t4 (exact full payload); choice-mode
-// featureName threading -> t5 (exact full payload, replace-empty fallback + distinct byte sources).
+// (two labeled runs, exact call arrays); rejected applyMasteryEffect swallowed -> t4 (remaining
+// masteries still apply, lane still terminates, error logged); replace-modal -> t5 (exact full
+// payload); choice-mode featureName threading -> t6 (exact full payload, replace-empty fallback +
+// distinct byte sources).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -254,6 +256,25 @@ describe('tacticalMaster step (assembled)', () => {
       ['campaign', '_Sap_appliedTarget', 'Orc', 'test-campaign'],
     ]);
     expect(ctxB.setModalState).not.toHaveBeenCalled();
+  });
+
+  it('rejected applyMasteryEffect is swallowed — remaining masteries still apply, lane still terminates, error logged', async () => {
+    const ctx = makeCtx({ attack: { name: 'Greataxe' }, setModalState: vi.fn() });
+    stubRuntime(HIT_ON_ORC);
+    collectWeaponMastery.mockReturnValue({ baseMastery: 'Sap', extraMasteries: ['Push'] });
+    applyMasteryEffect.mockRejectedValueOnce(new Error('boom'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // Without applyAutoMasteries' .catch (attackRollPostDamage.js:1033) this await would reject.
+    const result = await tacticalStep(steps).handler(ctx);
+
+    expect(result).toEqual({ data: {} });
+    expect(applyMasteryEffect.mock.calls).toEqual([
+      ['Sap', ctx.playerStats, 'test-campaign', 'Orc'],
+      ['Push', ctx.playerStats, 'test-campaign', 'Orc'],
+    ]);
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 
   it('replace-options modal: exact pending bytes, same bytes to setModalState, auto lane runs first', async () => {

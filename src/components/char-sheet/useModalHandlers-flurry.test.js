@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Routing seam for the Flurry of Blows modals in useModalHandlers:
 // confirm → exact applyFlurryOfBlows payload → popup / openHandFromFlurry handoff,
 // plus the Flurry of Healing and Harm secondary-target branch (CLA-144: target
@@ -125,6 +125,29 @@ describe('useModalHandlers - flurry of blows', () => {
             expect(deps.setPopupHtml).not.toHaveBeenCalled();
         });
 
+        // The Hand-of-Harm branch: the hook awaits the save prompts the flurry
+        // produced BEFORE surfacing the popup — the save outcomes land first.
+        it('waits for handOfHarmSavePromises to settle before surfacing the popup', async () => {
+            let settleSaves;
+            const savesPending = new Promise((resolve) => { settleSaves = resolve; });
+            applyFlurryOfBlows.mockResolvedValue({
+                type: 'popup', payload: 'Harm flurry!', handOfHarmSavePromises: [savesPending],
+            });
+            const deps = createDeps({ flurryOfBlowsModal: FLURRY_MODAL });
+            const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
+            const confirm = handleFlurryOfBlowsConfirm({ distribution: 'target1' });
+
+            // Drain microtasks so the chain parks on the save await
+            // (applyFlurryOfBlows is already resolved; the saves are not).
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(deps.setPopupHtml).not.toHaveBeenCalled();
+
+            settleSaves({});
+            await confirm;
+            expect(deps.setPopupHtml).toHaveBeenCalledWith('Harm flurry!');
+        });
+
         it('refuses to act when the flurry modal key is absent (other modals stay untouched)', async () => {
             const deps = createDeps({ flurryOfBlowsModal: null, divineFuryChoice: { pending: true } });
             const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
@@ -181,7 +204,7 @@ describe('useModalHandlers - flurry of blows', () => {
             expect(deps.setPopupHtml).toHaveBeenCalledWith('Healing flurry!');
         });
 
-        it('CLA-144: onSkip commits the flurry without healingTarget (skip is a commit lane, not a dismiss)', async () => {
+        it('CLA-144: onSkip commits the flurry without healingTarget (skip is a commit lane, not a dismiss) — and a fresh picker skips again (per-lane claim, never wedged)', async () => {
             getCombatSummary.mockReturnValue({
                 creatures: [
                     { name: 'TestMonk', currentHp: 10, maxHp: 20 },
@@ -195,9 +218,9 @@ describe('useModalHandlers - flurry of blows', () => {
             const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
             await handleFlurryOfBlowsConfirm({ distribution: 'target1' });
 
-            const secondary = deps.setModalState.mock.calls[1][0].secondaryTargetModal;
+            const picker = deps.setModalState.mock.calls[1][0].secondaryTargetModal;
             // onSkip is fire-and-forget; the await flushes its already-resolved mock chain.
-            await secondary.onSkip();
+            await picker.onSkip();
 
             expect(deps.setModalState).toHaveBeenLastCalledWith({ secondaryTargetModal: null });
             expect(applyFlurryOfBlows).toHaveBeenCalledTimes(1);
@@ -211,6 +234,20 @@ describe('useModalHandlers - flurry of blows', () => {
                 requestElementalChoice: expect.any(Function),
             });
             expect(deps.setPopupHtml).toHaveBeenCalledWith('Harm flurry!');
+
+            // The claim is per-lane (fixpass#570): a fresh flurry confirm builds a
+            // FRESH picker config closure, so a second, deliberate — skip commits
+            // again. A cross-lane or never-released claim would stand this second
+            // skip down: the dispatch count would stay at 1.
+            const deps2 = createDeps({
+                flurryOfBlowsModal: { ...FLURRY_MODAL, playerStats: HEALING_HARM_MONK },
+            });
+            const { handleFlurryOfBlowsConfirm: confirm2 } = useModalHandlers(deps2);
+            await confirm2({ distribution: 'target1' });
+            const picker2 = deps2.setModalState.mock.calls[1][0].secondaryTargetModal;
+            await picker2.onSkip();
+
+            expect(applyFlurryOfBlows).toHaveBeenCalledTimes(2);
         });
 
         // fixpass#567 skip-lane scan (LATCH-GAP FAMILY): the HoH picker's Skip
@@ -255,38 +292,6 @@ describe('useModalHandlers - flurry of blows', () => {
             expect(applyFlurryOfBlows).toHaveBeenCalledTimes(1);
             expect(deps.setModalState).toHaveBeenCalledTimes(3);
             expect(deps.setModalState).toHaveBeenLastCalledWith({ secondaryTargetModal: null });
-        });
-
-        it('CLA-144: the claim is per-lane — a second HoH picker skips again (no wedge)', async () => {
-            // A fresh flurry confirm builds a FRESH picker config closure (free
-            // by construction — the scan's #570 rationale). A cross-lane or
-            // never-released claim would stand this second — second, deliberate
-            // — skip down: the dispatch count would stay at 1.
-            applyFlurryOfBlows.mockResolvedValue({ type: 'popup', payload: 'Harm flurry!' });
-            getCombatSummary.mockReturnValue({
-                creatures: [
-                    { name: 'TestMonk', currentHp: 10, maxHp: 20 },
-                    { name: 'Goblin', currentHp: 7, maxHp: 9 },
-                ],
-            });
-            const deps1 = createDeps({
-                flurryOfBlowsModal: { ...FLURRY_MODAL, playerStats: HEALING_HARM_MONK },
-            });
-            const { handleFlurryOfBlowsConfirm: confirm1 } = useModalHandlers(deps1);
-            await confirm1({ distribution: 'target1' });
-            const picker1 = deps1.setModalState.mock.calls[1][0].secondaryTargetModal;
-            await picker1.onSkip();
-            expect(applyFlurryOfBlows).toHaveBeenCalledTimes(1);
-
-            const deps2 = createDeps({
-                flurryOfBlowsModal: { ...FLURRY_MODAL, playerStats: HEALING_HARM_MONK },
-            });
-            const { handleFlurryOfBlowsConfirm: confirm2 } = useModalHandlers(deps2);
-            await confirm2({ distribution: 'target1' });
-            const picker2 = deps2.setModalState.mock.calls[1][0].secondaryTargetModal;
-            await picker2.onSkip();
-
-            expect(applyFlurryOfBlows).toHaveBeenCalledTimes(2);
         });
 
         it('CLA-144: with Healing and Harm but no heal targets, executes the flurry directly without healingTarget', async () => {
@@ -355,7 +360,10 @@ describe('useModalHandlers - flurry elemental strikes chooser (S288)', () => {
         vi.clearAllMocks();
     });
 
-    it('the choice face resolves the paused strike with { chosenType } and unmounts the chooser first', async () => {
+    it.each([
+        { name: 'choice face', answer: (h) => h.handleFlurryElementalStrikesChoice('Fire'), expected: { chosenType: 'Fire' } },
+        { name: 'Skip face (the decline)', answer: (h) => h.handleFlurryElementalStrikesSkip(), expected: { skipped: true } },
+    ])('the $name resolves the paused strike with its answer shape and unmounts the chooser first', async ({ answer, expected }) => {
         const readCaptured = captureChooserDispatch();
         const deps = createDeps({ flurryOfBlowsModal: FLURRY_MODAL });
         const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
@@ -371,26 +379,9 @@ describe('useModalHandlers - flurry elemental strikes chooser (S288)', () => {
 
         // The answering generation (sees the request in modalState) commits it.
         const answerDeps = createDeps({ flurryElementalChoice: request });
-        const { handleFlurryElementalStrikesChoice } = useModalHandlers(answerDeps);
-        handleFlurryElementalStrikesChoice('Fire');
+        answer(useModalHandlers(answerDeps));
 
-        await expect(promise).resolves.toEqual({ chosenType: 'Fire' });
-        expect(answerDeps.setModalState).toHaveBeenCalledWith({ flurryElementalChoice: null });
-    });
-
-    it('the Skip face resolves the paused strike with { skipped: true } (the decline)', async () => {
-        const readCaptured = captureChooserDispatch();
-        const deps = createDeps({ flurryOfBlowsModal: FLURRY_MODAL });
-        const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
-        await handleFlurryOfBlowsConfirm({ distribution: 'target1' });
-
-        const request = makeRequest();
-        const promise = readCaptured()(request);
-        const answerDeps = createDeps({ flurryElementalChoice: request });
-        const { handleFlurryElementalStrikesSkip } = useModalHandlers(answerDeps);
-        handleFlurryElementalStrikesSkip();
-
-        await expect(promise).resolves.toEqual({ skipped: true });
+        await expect(promise).resolves.toEqual(expected);
         expect(answerDeps.setModalState).toHaveBeenCalledWith({ flurryElementalChoice: null });
     });
 
@@ -441,12 +432,17 @@ describe('useModalHandlers - open hand from flurry', () => {
     });
 
     describe('handleOpenHandFromFlurryConfirm', () => {
-        it('applies the technique to the current target with its exact payload and advances the queue', async () => {
+        it('applies the technique to the current target with the exact payload — including the characters roster from the confirm argument — and advances the queue', async () => {
             applyOpenHandTechnique.mockResolvedValue({ type: 'popup', payload: 'Open Hand pushed!' });
+            // fixpass#1073 — ruling #34(i): the characters roster rides the confirm
+            // argument (the CharActionModals host has `characters`; this hook has no
+            // such prop) and forwards into applyOpenHandTechnique's Topple→Prone
+            // immunity gate.
+            const roster = [{ name: 'Goblin', rules: '2024', immunities: ['Prone'] }];
             const state = queue();
             const deps = createDeps({ openHandFromFlurry: state });
             const { handleOpenHandFromFlurryConfirm } = useModalHandlers(deps);
-            await handleOpenHandFromFlurryConfirm({ optionName: 'Push' });
+            await handleOpenHandFromFlurryConfirm({ optionName: 'Push', characters: roster });
 
             expect(applyOpenHandTechnique).toHaveBeenCalledWith({
                 action: OH_ACTION,
@@ -455,31 +451,13 @@ describe('useModalHandlers - open hand from flurry', () => {
                 targetName: 'Goblin',
                 selectedOptionName: 'Push',
                 saveDc: 15,
+                characters: roster,
             });
             expect(deps.setModalState).toHaveBeenCalledTimes(1);
             expect(deps.setModalState).toHaveBeenCalledWith({
                 openHandFromFlurry: { ...state, currentIndex: 1 },
             });
             expect(deps.setPopupHtml).not.toHaveBeenCalled();
-        });
-
-        // fixpass#1073 — ruling #34(i): the characters roster rides the confirm
-        // argument (the CharActionModals host has `characters`; this hook has no
-        // such prop) and forwards into applyOpenHandTechnique's Topple→Prone
-        // immunity gate.
-        it('threads the characters roster from the confirm argument into applyOpenHandTechnique', async () => {
-            applyOpenHandTechnique.mockResolvedValue({ type: 'popup', payload: 'Open Hand pushed!' });
-            const roster = [{ name: 'Goblin', rules: '2024', immunities: ['Prone'] }];
-            const deps = createDeps({ openHandFromFlurry: queue({ targets: [queue().targets[0]] }) });
-            const { handleOpenHandFromFlurryConfirm } = useModalHandlers(deps);
-            await handleOpenHandFromFlurryConfirm({ optionName: 'Topple', characters: roster });
-
-            expect(applyOpenHandTechnique).toHaveBeenCalledWith(expect.objectContaining({
-                targetName: 'Goblin',
-                selectedOptionName: 'Topple',
-                saveDc: 15,
-                characters: roster,
-            }));
         });
 
         // Real callee returns null (unknown option) or type:'popup' — only those two shapes.

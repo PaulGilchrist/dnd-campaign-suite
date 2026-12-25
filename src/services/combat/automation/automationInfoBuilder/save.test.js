@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // ── save.test.js — automationInfoBuilder save slice (18 save handlers) ──
 // Pins BUILDER OUTPUT BYTES only (saveType/saveDc/envelope keys) for
 // saveHandlers in ./save.js: census guard + exact BARE default envelopes,

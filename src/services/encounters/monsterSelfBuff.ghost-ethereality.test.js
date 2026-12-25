@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-0780: Ghost "Ethereality" — rides the MA-0655/0658 monster_self_buff
 // seam: automation:{type:"monster_self_buff", effect:"ethereal", rounds:4800}
 // (8 hours, §37 hours×600 rounds-clock — seam-enforced, never wall-clock).
@@ -7,23 +7,29 @@
 // targetEffects store is the only gate.
 //
 // LANE OWNERSHIP: this file owns (1) the ghost card disk pin — exact full
-// keyset, At Will, one self-buff row per card; (2) the ghost-legit prose
-// branch of the shared ethereal grant note (#1145): subject "ghost" +
-// "Border Ethereal" boundary + visibility clause derived from THIS row's own
-// description — the only lane whose disk text trips the border branch; and
-// (3) the `ethereality_refused` slug (§278, action-name-derived). Seam
-// mechanics are NOT re-driven here — te stamp bytes, merged rounds:4800
-// clock (until:'rest'), zero-write census, PC decoy, popup copy are pinned
-// byte-identically on the SAME effect key by the succubus/incubus twin
-// (monsterSelfBuff.succubus-incubus-etherealness.test.js). te `ethereal`
-// registry bytes → golden owner targetEffectDefinitions.test.js:111. Chip
-// arming → MonsterAction.self-buff.test.jsx:58. Ender consumer →
+// keyset, At Will, MA-0020 gate honestly null ON THE REAL ROW (the gate
+// truth-table owner uses synthetic rows), one self-buff row per card;
+// (2) the ghost-legit prose branch of the shared ethereal grant note
+// (#1145): subject "ghost" + "Border Ethereal" boundary + visibility clause
+// derived from THIS row's own description — the only lane whose disk text
+// trips the border branch; and (3) the `ethereality_refused` slug (§278,
+// action-name-derived) + the ghost's cast-face record (the base census at
+// monsterSelfBuff.test.js delegates ghost/Ethereality's exact record to
+// this lane). Seam mechanics are NOT re-driven here — te stamp bytes,
+// merged rounds:4800 clock (until:'rest'), zero-write census, PC decoy,
+// popup copy are pinned byte-identically on the SAME effect key by the
+// succubus/incubus twin
+// (monsterSelfBuff.succubus-incubus-etherealness.test.js); grant/refusal row
+// stamps (type/characterName/abilityName) → imp/twin/base pins on the shared
+// builder; the row predicate + rounds read →
+// press 1's return contract. te `ethereal` registry bytes → golden owner
+// targetEffectDefinitions.test.js:111. Chip arming →
+// MonsterAction.self-buff.test.jsx:58. Ender consumer →
 // monsterSelfBuff.test.js.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   isMonsterSelfBuffRow,
   resolveMonsterSelfBuffRow,
-  selfBuffRounds,
 } from './monsterSelfBuff.js';
 import { monsterAbilitySaveUsesGate } from './monsterAbilityUses.js';
 import monstersData from '../../../public/data/monsters.json';
@@ -80,8 +86,10 @@ describe('MA-0780 Ghost Ethereality disk row (by name) — At Will, honestly ung
       spellcasting_ability: 'Charisma',
       automation: { type: 'monster_self_buff', effect: 'ethereal', rounds: 4800 },
     });
-    expect(isMonsterSelfBuffRow(ETHEREALITY_ROW)).toBe(true);
-    expect(selfBuffRounds(ETHEREALITY_ROW)).toBe(4800);
+    // Gate-null ON THE REAL ROW (§57): uses/maxUses absent above → the MA-0020
+    // gate honestly refuses to manage this row. (The predicate + rounds read
+    // are NOT re-asserted here: the verbatim pin + the exactly-once filter
+    // below own the predicate, and press 1's rounds:4800 return owns the read.)
     expect(monsterAbilitySaveUsesGate(ETHEREALITY_ROW, {})).toBeNull();
     // Discriminator exactly-once PER CARD (#1086 precedent): the automation
     // rides Ethereality only — the rest of the ghost card stays inert.
@@ -106,8 +114,11 @@ describe('MA-0780 honest double press — ghost-legit prose + ethereality_refuse
     // Ghost-legit verbatim (#1145): the shared ethereal branch derives its
     // prose from this row's own description — this lane is the SOLE owner of
     // the border branch (subject "ghost", "Border Ethereal", visibility
-    // clause) and of the `ethereality_refused` latch promise it quotes.
-    expect(logs[0]).toMatchObject({ type: 'automation', automationType: 'ethereal_granted', characterName: 'Ghost 1', abilityName: 'Ethereality' });
+    // clause) and of the `ethereality_refused` latch promise it quotes. (The
+    // row-class stamps type/characterName/abilityName are NOT re-asserted:
+    // automationType → the census below; the name fields → this description's
+    // prefix, built from the same builder params; type:'automation' → imp/
+    // twin/base pins on the shared buildSelfBuffGrantLog.)
     expect(logs[0].description).toBe("Ghost 1 Ethereality: te `ethereal` armed on itself for 4800 rounds (8 hours) — the ghost enters the Border Ethereal — visible on the Material Plane while on the Border Ethereal and vice versa; plane interaction (can't affect or be affected by anything on the other plane) is GM-enforced. At Will, no uses limit; a re-cast while ethereal refuses zero-cost via the `ethereality_refused` / already_ethereal latch.");
     // B4-5e: the ghost's Ethereality is a CAST face ("The ghost casts the
     // <strong>Ethereality</strong> spell"), so the proceeding press stamps

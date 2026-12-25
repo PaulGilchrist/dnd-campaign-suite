@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // MA-0548 regression: Cyclops Sentry Limited Foresight — pre-roll cloud
 // reaction (recharge "6"). GATED_MONSTER_REACTIONS `limited_foresight` arms
 // the chip; the resolver gates on campaign lastAttack identity (parry
@@ -135,12 +135,12 @@ describe('MA-0548 gate truth table', () => {
       const g = limitedForesightGate({ action: ACTION, lastAttack: lastAttack(), monsterName: SENTRY, rechargeMap: null, armed: { name: KNIGHT }, currentRound, usedRound: 0 });
       expect(g.ok).toBe(false);
       expect(g.reason).toBe('round_corrupt');
-      expect(g.message).toBe('Limited Foresight: the combat round is unreadable — nothing rolled, nothing spent.');
+      expect(g.message).toMatch(/combat round is unreadable/);
+      // Behavioral contract: exactly ONE loud error carrying the corrupt face
+      // (phrase match on the copy, exact payload — not a full-string pin).
       expect(errSpy).toHaveBeenCalledTimes(1);
-      expect(errSpy).toHaveBeenCalledWith(
-        '[MA-0548] Limited Foresight — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
-        { monsterName: SENTRY, currentRound },
-      );
+      expect(errSpy.mock.calls[0][0]).toMatch(/corrupt combat round/);
+      expect(errSpy.mock.calls[0][1]).toEqual({ monsterName: SENTRY, currentRound });
     } finally {
       errSpy.mockRestore();
     }

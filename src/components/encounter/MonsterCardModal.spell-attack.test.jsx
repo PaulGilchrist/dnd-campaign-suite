@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // MA-0033 + MA-0245 dragon spell-attack lanes.
 // MA-0033: Adult Black Dragon Spellcasting — Melf's Acid Arrow (level 3
 // version) is a RANGED SPELL ATTACK (+9), not a save spell. The per-spell

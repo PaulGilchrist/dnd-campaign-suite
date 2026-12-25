@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // CLA-321: SaveAttackAoeModal must enforce the Soulstitch Spells stamp on the live sheet AoE path.
 // Three lanes: (1) NPC auto-resolve at confirm (protected zeroed, unprotected normal, stamp consumed
 // once, popup row); (2) PC auto-resolve at confirm (no prompt); (3) stamp applied mid-prompt is
@@ -67,7 +67,7 @@ vi.mock('../../../../hooks/combat/handlers/handleOverchannelSelfDamage.js', () =
 }));
 
 vi.mock('../../../../hooks/combat/loggedDiceRollUtils.js', () => ({
-    getGuardianProtectionAcBonus: vi.fn(() => 0),
+  getGuardianProtectionAcBonus: vi.fn(() => 0),
   hasSoulstitchProtection: vi.fn(),
   clearSoulstitchStamp: vi.fn(),
 }));

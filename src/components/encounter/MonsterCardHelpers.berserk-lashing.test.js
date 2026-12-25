@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // MA-0516 helper lane: Berserk Lashing attack-reaction truth-table owner —
 // attackReactionIdentityRefusal, attackReactionGate, attackReactionSlamRow,
 // attackReactionFoldCheck (fix#39 strict-presence bonus guard), attackReactionFireCheck,
@@ -21,6 +21,13 @@
 // this file's own unit tables below. Fold/fire-check tables shed rows whose observable
 // output (reason 'fold') is indistinguishable from a row already pinned there or in
 // their owning table (attackReactionSlamRow null path, fold-guard branch ordering).
+// 2026-12-24 trim: the corrupt-round table's three coercion faces (NaN/'abc'/undefined)
+// collapsed to ONE representative row — all three hit the identical Number.isFinite
+// branch and the identical catcher; the fold table's attack_bonus ABSENT-key row shed
+// (the `?? ''` makes it byte-identical to the null row — no mutant fails it alone);
+// the fire-check fold row now arms a WRONG bystander so it actually pins fold-before-
+// target refusal precedence (the old row's armed target matched, so the ordering it
+// claimed to pin was unpinned).
 import { describe, it, expect, vi } from 'vitest';
 import {
   getGatedMonsterReaction,
@@ -148,13 +155,12 @@ describe('MA-0516 attackReactionGate — round latch + At Will uses', () => {
   // ?? 1)`) never hands a non-finite round on a healthy face — corrupt-only.
   // NOTE the table's round-0 row above stays a CONTROL: finite 0 rides through
   // the guard byte-identically (the tail was IDENTITY for 0). Direct RAW calls.
-  // Mutant: restore `|| 0` → the corrupt rows proceed (ok:true) → every
-  // assertion reddens.
-  it.each([
-    ['NaN', NaN],
-    ['non-numeric string', 'abc'],
-    ['undefined', undefined],
-  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+  // Mutant: restore `|| 0` → the corrupt row proceeds (ok:true) → every
+  // assertion reddens. ONE representative row: NaN, 'abc' and undefined all
+  // coerce to NaN through the identical Number.isFinite guard — one branch,
+  // one catcher; three coercion faces were noise.
+  it('corrupt currentRound (undefined — the NaN family: NaN/\'abc\' coerce identically) — round_corrupt refusal + loud console.error', () => {
+    const currentRound = undefined;
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const gate = attackReactionGate({ lastAttack: lastAttack(), monsterName: SPIRIT, currentRound, storedUses: {}, usedRound: 0, action: LASH_ACTION });
@@ -182,7 +188,6 @@ describe('MA-0516 attackReactionSlamRow + attackReactionFoldCheck — folded sum
     ['folded caster row folds exact (+11 / 1d8+4+5 Bludgeoning)', { name: 'Slam', attack_bonus: 11, damage_dice_primary: '1d8+4+5', damage_type_primary: 'Bludgeoning' }, { attackBonus: 11, formula: '1d8+4+5', damageType: 'Bludgeoning' }],
     ['missing damage_type defaults Bludgeoning', { name: 'Slam', attack_bonus: 11, damage_dice_primary: '1d8+4+5', damage_type_primary: null }, { attackBonus: 11, formula: '1d8+4+5', damageType: 'Bludgeoning' }],
     ['no Slam row — never a false +0 auto-hit (MA-0286)', null, 'fold'],
-    ['unfolded missing attack_bonus (EB-direct join, key ABSENT)', { name: 'Slam', damage_dice_primary: '1d8+4+5' }, 'fold'],
     ['fix#39 hinge flipped — attack_bonus:null strict-presence guard folds-refuses (was Number(null)=0 +0 auto-hit TRIPWIRE, violates the MA-0286 never-bake-a-false-+0 promise)', { name: 'Slam', attack_bonus: null, damage_dice_primary: '1d8+4+5' }, 'fold'],
     ["attack_bonus:'' empty string — distinct arm from null AND from authored 0, folds-refuses (Number('')=0 would be finite)", { name: 'Slam', attack_bonus: '', damage_dice_primary: '1d8+4+5' }, 'fold'],
     ["attack_bonus:'junk' non-numeric — unfolded, folds-refuses", { name: 'Slam', attack_bonus: 'junk', damage_dice_primary: '1d8+4+5' }, 'fold'],
@@ -202,7 +207,7 @@ describe('MA-0516 attackReactionFireCheck — RAW slams THAT creature', () => {
     ['armed target is the triggering attacker — folds spec', { armed: { name: BANDIT } }, null],
     ['armed bystander refuses (RAW targets the attacker)', { armed: { name: 'Knight' } }, 'target'],
     ['no armed target refuses', { armed: null }, 'target'],
-    ['unfolded combatant row refuses before target check (SlamRow null path owned by the table above)', { combatant: { actions: [{ name: 'Slam', attack_bonus: null, damage_dice_primary: '1d8+4+spell level' }] } }, 'fold'],
+    ['unfolded combatant AND wrong armed → fold refusal wins (fold precedes target — the summon-path problem is the real blocker, the GM must not be told to arm the attacker)', { combatant: { actions: [{ name: 'Slam', attack_bonus: null, damage_dice_primary: '1d8+4+spell level' }] }, armed: { name: 'Knight' } }, 'fold'],
   ])('%s', (_label, over, expected) => {
     const spec = attackReactionFireCheck({ action: LASH_ACTION, combatant: foldedCombatant(), armed: { name: BANDIT }, attackerName: BANDIT, monsterName: SPIRIT, ...over });
     if (expected) expect(spec.reason).toBe(expected);

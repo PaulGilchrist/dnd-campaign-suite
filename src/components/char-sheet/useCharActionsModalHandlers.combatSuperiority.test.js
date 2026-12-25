@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28: 2026-12-20
+// @maintained-by-ai 2026-12-24
 // Routing-seam lane: combat-superiority maneuver-choice modal confirms in useCharActionsModalHandlers.
 // Pins arg-gate refusals (both falsy clauses, all four handlers), byte-exact dispatch payloads +
 // arity to the combatSuperiorityHandler execute* services, popup surfacing on result.payload only,
@@ -320,10 +320,12 @@ describe('useCharActionsModalHandlers - combat superiority confirm-time exhausti
       // W10(a) extension (owner ruling 2026-12-20 B4-4): the sweeping picker's
       // confirm leg is now a spend gate too — the drain refusal face is
       // identical, and the pendingSweepingAttack stash is NOT consumed (the
-      // service is never called; the next open overwrites it).
+      // service is never called; the next open overwrites it). No dieValue:
+      // this lane reads only maneuverName + expendedDie (the MANEUVERS
+      // sweeping row matches).
       refusalSlug: 'sweeping_attack_refused',
       data: () => ({
-        playerStats: fighterWithDice(), campaignName: CAMPAIGN, dieValue: 12,
+        playerStats: fighterWithDice(), campaignName: CAMPAIGN,
         maneuverName: 'Sweeping Attack', expendedDie: true,
       }),
     },

@@ -1,16 +1,21 @@
-// @maintained-by-ai 2026-12-10
-// Psionic handler UNIT seam (CLA-271): useMetamagicHandler.handleConfirm payment
-// arithmetic only — metamagic-options SP spent once, the Psionic Sorcery payment
-// forwarded to prepareSpellCast (which owns slot skip), option/label application
-// (Psionic Sorcery appended), and logged spCost totals. Gate→confirm wiring and
-// gate psionicCost stamping live in useSpellMetamagicFlow.spellConfirm.test.js;
-// popup payload breadth in confirm-payloads.test.js.
-// The stamped-but-declined fold (a gate-stamped psionicCost > 0 ignored when
-// psionicActive is off — useMetamagicHandler.js:78) is pinned END-TO-END in
-// spellConfirm.test.js, the stronger version (real gate stamping + full chain);
-// the non-psionic rows here carry psionicCost 0, so it is NOT duplicated here.
-// Pinned against public/data/2024: Quickened Spell costs 2 SP (classes.json);
-// Detect Thoughts is level 2 on the Aberrant Mind psionic list ⇒ psionicCost 2.
+// @maintained-by-ai 2026-12-25
+// Psionic handler UNIT seam (CLA-271): useMetamagicHandler.handleConfirm
+// payment arithmetic only — metamagic-options SP spent once, the Psionic
+// Sorcery payment forwarded to prepareSpellCast (which owns the slot skip),
+// option/label application (Psionic Sorcery appended), and logged spCost
+// totals. The three rows ARE the psionic matrix. The non-psionic baselines
+// (pay once at options cost, exact flag mapping, zero-cost boundary) and the
+// stamped-but-declined fold (a gate-stamped psionicCost > 0 ignored when
+// psionicActive is off — useMetamagicHandler.js:103) are pinned END-TO-END in
+// useSpellMetamagicFlow.spellConfirm.test.js, the stronger version (real gate
+// stamping + full chain) — NOT duplicated here. The spell-detail checkbox UI
+// lives in SpellDetailPopup.psionicPayment.test.jsx; this file owns the
+// handler-side forwarding of its usePsionicPayment opt-in (row 3). Popup
+// payload breadth: confirm-payloads.test.js.
+// Pinned against public/data/2024 + rules source: Quickened Spell costs 2 SP
+// (metamagicRules.js METAMAGIC_OPTIONS); Detect Thoughts is level 2 on the
+// Aberrant Sorcery psionic list (2024 classes.json majors) ⇒ psionicCost 2
+// (RAW: Psionic Sorcery SP cost = spell level).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useMetamagicHandler } from './useMetamagicHandler.js';
 import { spendSorceryPoints, logMetamagicUse } from '../useMetamagic.js';
@@ -68,7 +73,8 @@ function useHandler(pending) {
   return { handleConfirm, onExecute, cfClearPending };
 }
 
-// Each row: popup selection + pending state → expected payment split.
+// Each row: popup selection + pending state → expected payment split. Every
+// row pays psionically (popup psionicActive OR the spell-detail opt-in).
 // `spend` = SP spent by the handler (null = never called; psionic SP is
 // paid inside prepareSpellCast, so it never appears here);
 // `metamagic`/`spCost` = the single canonical log entry payload.
@@ -77,36 +83,22 @@ const CASES = [
     name: 'metamagic + psionic: options cost spent once, psionic cost folded into logs',
     pending: {},
     options: ['Quickened Spell'], totalCost: 2, psionicActive: true,
-    spend: 2, psionic: true,
+    spend: 2,
     metamagic: ['Quickened Spell', 'Psionic Sorcery'], spCost: 4,
   },
   {
     name: 'psionic-only cast: nothing spent here, prepareSpellCast gets usePsionicPayment (slot skipped)',
     pending: {},
     options: [], totalCost: 0, psionicActive: true,
-    spend: null, psionic: true,
+    spend: null,
     metamagic: ['Psionic Sorcery'], spCost: 2,
   },
   {
     name: 'spell-detail opt-in (spell.usePsionicPayment) forwards even with popup checkbox off',
     pending: { spell: { name: SPELL, level: 2, usePsionicPayment: true } },
     options: [], totalCost: 0, psionicActive: false,
-    spend: null, psionic: true,
+    spend: null,
     metamagic: ['Psionic Sorcery'], spCost: 2,
-  },
-  {
-    name: 'normal cast: metamagic spent at options cost, no psionic flags anywhere',
-    pending: { isPsionic: false, psionicCost: 0 },
-    options: ['Quickened Spell'], totalCost: 2, psionicActive: false,
-    spend: 2, psionic: false,
-    metamagic: ['Quickened Spell'], spCost: 2,
-  },
-  {
-    name: 'non-psionic cast with no options: no spend, no log cost, slot path unchanged',
-    pending: { isPsionic: false, psionicCost: 0 },
-    options: [], totalCost: 0, psionicActive: false,
-    spend: null, psionic: false,
-    metamagic: [], spCost: 0,
   },
 ];
 
@@ -115,7 +107,7 @@ describe('useMetamagicHandler — CLA-271 Psionic Sorcery payment (unit seam)', 
     vi.clearAllMocks();
   });
 
-  it.each(CASES)('$name', async ({ pending, options, totalCost, psionicActive, spend, psionic, metamagic, spCost }) => {
+  it.each(CASES)('$name', async ({ pending, options, totalCost, psionicActive, spend, metamagic, spCost }) => {
     const { handleConfirm, onExecute, cfClearPending } = useHandler(makePending(pending));
 
     await handleConfirm({ options: [...options], totalCost, psionicActive, twinTarget: null });
@@ -130,11 +122,14 @@ describe('useMetamagicHandler — CLA-271 Psionic Sorcery payment (unit seam)', 
       expect(spendSorceryPoints).toHaveBeenCalledWith(CASTER, spend, CAMPAIGN, 6);
     }
 
+    // The payment flag is forwarded to prepareSpellCast (which owns the slot
+    // skip) and the psionicSpell flag lands on the metaCtx — EXACTLY, nothing
+    // else leaks in.
     expect(prepareSpellCast).toHaveBeenCalledTimes(1);
     expect(prepareSpellCast).toHaveBeenCalledWith(
       expect.objectContaining({ name: SPELL }),
-      psionic ? { psionicSpell: true } : {},
-      expect.objectContaining({ usePsionicPayment: psionic }),
+      { psionicSpell: true },
+      expect.objectContaining({ usePsionicPayment: true }),
     );
 
     // One-row law (improve attack-spell-double-cast-row, 2026-12-03): the
@@ -143,12 +138,15 @@ describe('useMetamagicHandler — CLA-271 Psionic Sorcery payment (unit seam)', 
     // logGenericSpellCast. addEntry here would ONLY ever be a duplicate.
     expect(addEntry).not.toHaveBeenCalled();
 
-    if (spCost > 0) {
-      expect(logMetamagicUse).toHaveBeenCalledWith(CAMPAIGN, CASTER, SPELL, metamagic, spCost);
-    } else {
-      expect(logMetamagicUse).not.toHaveBeenCalled();
-    }
+    // The Psionic Sorcery label is appended to the chosen options and the
+    // logged spCost folds the gate's psionicCost into the options cost.
+    expect(logMetamagicUse).toHaveBeenCalledWith(CAMPAIGN, CASTER, SPELL, metamagic, spCost);
 
+    // The commit hand-off carries the psionic flag through to execution.
     expect(onExecute).toHaveBeenCalledTimes(1);
+    expect(onExecute).toHaveBeenCalledWith(
+      expect.objectContaining({ name: SPELL }),
+      { psionicSpell: true },
+    );
   });
 });

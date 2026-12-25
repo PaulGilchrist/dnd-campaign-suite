@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Guard ownership for the useSpellMetamagicFlow exposed surface: every
 // confirm/skip/two-stage handler must be a side-effect-free no-op when
 // invoked WITHOUT pending state (misfire protection). A misfired handler must
 // not dispatch (onExecute/executeHandler), pay (prepareSpellCast), log
-// (addEntry), refund (setRuntimeValue / incrementFreeCastResource), or apply
-// an effect — and its pending/stage key must stay closed.
+// (addEntry), refund (setRuntimeValue / incrementFreeCastResource), open a
+// popup (setPopupHtml), or apply an effect — and its pending/stage key must
+// stay closed.
 // Each lane sweeps EVERY guarded handler in ONE test: the guards are shared
 // factory code (useConfirmableFlow's createConfirmHandler/createSkipHandler
 // and the per-family getPending checks), so one no-pending regression fails
@@ -179,26 +180,6 @@ vi.mock('../../services/rules/spells/spellPreparationService.js', () => ({
   incrementFreeCastResource: vi.fn(),
 }));
 
-global.fetch = vi.fn((url) => {
-  if (url && url.includes('combat-summary')) {
-    return Promise.resolve({
-      ok: true,
-      json: () => Promise.resolve({ creatures: [] }),
-    });
-  }
-  return Promise.resolve({
-    ok: true,
-    status: 200,
-    json: () => Promise.resolve({}),
-    text: () => Promise.resolve(''),
-  });
-});
-
-Object.defineProperty(window, 'dispatchEvent', {
-  value: vi.fn(),
-  writable: true,
-});
-
 const CAMPAIGN = 'TestCampaign';
 
 function makePlayerStats(overrides = {}) {
@@ -212,6 +193,7 @@ function makePlayerStats(overrides = {}) {
 
 function renderFlow() {
   const onExecute = vi.fn();
+  const setPopupHtml = vi.fn();
   const { result } = renderHook(() =>
     useSpellMetamagicFlow({
       playerStats: makePlayerStats(),
@@ -219,10 +201,10 @@ function renderFlow() {
       onExecute,
       setSecondaryTargetModal: null,
       characters: [],
-      setPopupHtml: vi.fn(),
+      setPopupHtml,
     })
   );
-  return { result, onExecute };
+  return { result, onExecute, setPopupHtml };
 }
 
 // CamelCase spec keys → handle${key}Confirm / handle${key}Skip / pending${key}.
@@ -256,8 +238,10 @@ const COMPLEX_CONFIRM_ROWS = [
   { handler: 'handleTruePolymorphTargetConfirm', arg: CONFIRM_ARG },
   { handler: 'handleTruePolymorphPathSelect', arg: 'creature_to_creature' },
 ];
-// These skips carry no pending check of their own — they delegate to
-// cfClearPending, whose identity check makes a no-pending clear a no-op.
+// Skip faces: handleAnimalShapesSkip is a createSkipHandler (own pending
+// check); the MM/TP skips are bare cfClearPending, whose identity check makes
+// a no-pending clear a no-op. Same zero-side-effect contract as the confirms,
+// so both row sets sweep in ONE test.
 const COMPLEX_SKIP_ROWS = [
   { handler: 'handleMagicMissileSkip' },
   { handler: 'handleAnimalShapesSkip' },
@@ -292,11 +276,11 @@ const STAGE1_ROWS = [
 
 // One fresh hook render, every row invoked with nothing armed, then the
 // unified zero-side-effect contract: no dispatch, no payment, no log, no
-// refund, no declared applyFn call, and every nullKey (pending/stage) stays
-// null. Fail-fast keeps diagnosis simple — a shared-guard regression fails
+// refund, no declared applyFn call, no popup, and every nullKey (pending/stage)
+// stays null. Fail-fast keeps diagnosis simple — a shared-guard regression fails
 // every row identically; a missing handler fails the exposure check by name.
 async function sweepMisfire(rows, nullKeys = []) {
-  const { result, onExecute } = renderFlow();
+  const { result, onExecute, setPopupHtml } = renderFlow();
 
   await act(async () => {
     for (const row of rows) {
@@ -312,6 +296,7 @@ async function sweepMisfire(rows, nullKeys = []) {
   expect(addEntry).not.toHaveBeenCalled();
   expect(setRuntimeValue).not.toHaveBeenCalled();
   expect(incrementFreeCastResource).not.toHaveBeenCalled();
+  expect(setPopupHtml).not.toHaveBeenCalled();
   for (const row of rows) {
     if (row.applyFn) expect(row.applyFn, `${row.handler} must not apply its effect`).not.toHaveBeenCalled();
   }
@@ -339,12 +324,11 @@ describe('useSpellMetamagicFlow — misfire guards (no pending ⇒ no-op)', () =
     );
   });
 
-  it('complex-lane confirm handlers do nothing', async () => {
-    await sweepMisfire(COMPLEX_CONFIRM_ROWS, ['pendingMagicMissile', 'pendingAnimalShapes', 'pendingTruePolymorph']);
-  });
-
-  it('complex-lane skip handlers refund nothing and log nothing', async () => {
-    await sweepMisfire(COMPLEX_SKIP_ROWS, ['pendingMagicMissile', 'pendingAnimalShapes', 'pendingTruePolymorph']);
+  it('complex-lane confirm and skip handlers are no-ops without pending', async () => {
+    await sweepMisfire(
+      [...COMPLEX_CONFIRM_ROWS, ...COMPLEX_SKIP_ROWS],
+      ['pendingMagicMissile', 'pendingAnimalShapes', 'pendingTruePolymorph']
+    );
   });
 
   it('two-stage stage-2 confirm/skip misfires apply nothing and leave stages closed', async () => {

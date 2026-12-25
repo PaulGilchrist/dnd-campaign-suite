@@ -1,11 +1,11 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // getPreSelectedSpells — spells auto-granted by class/subclass, race/subrace, and feats.
 // Fixtures are anchored to the real disk data (public/data/[2024/]classes|races|feats.json)
 // and outputs are pinned exactly, so fabricated rules can never sneak back in.
 // Production caller is useWizardSpells; its own test mocks this module, so the
 // extraction behavior is covered only here.
 // One row per distinct code path or disk-fact pin; duplicate-path rows are
-// intentionally absent (see 2026-12-11 trim).
+// intentionally absent (see 2026-12-11 and 2026-12-25 trims).
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { getPreSelectedSpells } from './getPreSelectedSpells.js';
 
@@ -43,8 +43,7 @@ describe('getPreSelectedSpells', () => {
   // (Burning Hands, Faerie Fire), cleric 3 (Flaming Sphere, Scorching Ray),
   // cleric 5 (Daylight, Fireball). Wizard subclasses have NO spells arrays on disk.
   describe.each([
-    { label: 'defaults to level 1 when level is missing', formData: { rules: '5e', class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire'] },
-    { label: 'level 0 falls back to level 1', formData: { rules: '5e', level: 0, class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire'] },
+    { label: 'defaults to level 1 when level is missing (level 0 hits the same || 1 fallback)', formData: { rules: '5e', class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire'] },
     { label: 'level 2 stays at the cleric-1 tier', formData: { rules: '5e', level: 2, class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire'] },
     { label: 'string level "3" parses and hits the cleric-3 tier boundary', formData: { rules: '5e', level: '3', class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire', 'Flaming Sphere', 'Scorching Ray'] },
     { label: 'resolves class and subclass by lowercase index', formData: { rules: '5e', level: 3, class: { name: 'cleric', subclass: { name: 'light' } } }, expected: ['Burning Hands', 'Faerie Fire', 'Flaming Sphere', 'Scorching Ray'] },
@@ -78,18 +77,14 @@ describe('getPreSelectedSpells', () => {
       formData: { rules: '5e', level: 1, race: { name: 'Tiefling' } },
       expected: ['Thaumaturgy'],
     },
-    // S57 (fixpass #1175): the race-level structured mirror — the wizard now
-    // pre-checks the book-granted ladder at char 3/5 (the prose never matched
-    // the "you can cast the X spell" copy; the races.json:1126-1140 `spells`
-    // face is the carrier, min_character_level-gated). The level-1 pin above
-    // stays green: the gate holds one level below the boundary.
+    // S57 (fixpass #1175): the race-level structured mirror — the races.json
+    // :1126-1140 `spells` face is the carrier (the prose never matched the
+    // "you can cast the X spell" copy), min_character_level 3/5-gated. The
+    // level-1 row pins the ungated rung + prose dedupe; the 3/5 rows pin the
+    // gate opening. (The level-2 boundary pin lives in the validation lane —
+    // spellCalc.tieflingInfernalLegacy.test.js levels 1-2.)
     {
-      label: '5e Tiefling level 2: still only Thaumaturgy (the min_character_level 3 gate holds one level below the boundary)',
-      formData: { rules: '5e', level: 2, race: { name: 'Tiefling' } },
-      expected: ['Thaumaturgy'],
-    },
-    {
-      label: '5e Tiefling level 3: the Hellish Rebuke ladder rung enters (spells bucket precedes cantrips in the merge order)',
+      label: '5e Tiefling level 3: the min_character_level 3 gate opens — Hellish Rebuke enters (spells bucket precedes cantrips in the merge order)',
       formData: { rules: '5e', level: 3, race: { name: 'Tiefling' } },
       expected: ['Hellish Rebuke', 'Thaumaturgy'],
     },
@@ -109,12 +104,7 @@ describe('getPreSelectedSpells', () => {
       expected: ['Dancing Lights'],
     },
     {
-      label: '5e Elf+Dark Elf at level 2: still no Faerie Fire (the min_character_level 3 gate holds one level below the boundary)',
-      formData: { rules: '5e', level: 2, race: { name: 'Elf', subrace: { name: 'Dark Elf' } } },
-      expected: ['Dancing Lights'],
-    },
-    {
-      label: '5e Elf+Dark Elf at level 3: the Faerie Fire ladder grant enters (spells bucket precedes cantrips in the merge order)',
+      label: '5e Elf+Dark Elf at level 3: the min_character_level 3 gate opens — Faerie Fire enters (spells bucket precedes cantrips in the merge order; the level-2 boundary pin lives in spellCalc.test.js #1032)',
       formData: { rules: '5e', level: 3, race: { name: 'Elf', subrace: { name: 'Dark Elf' } } },
       expected: ['Faerie Fire', 'Dancing Lights'],
     },
@@ -149,13 +139,8 @@ describe('getPreSelectedSpells', () => {
       expected: ['Thaumaturgy'],
     },
     {
-      label: '2024 Gnome: prepared grant "always have the Speak with Animals spell prepared" captures the spell, and "Mending and Prestidigitation cantrips" splits into both disk-cased cantrips (both subrace descriptions are scanned regardless of selection — separate selection quirk, reported)',
+      label: '2024 Gnome: prepared grant "always have the Speak with Animals spell prepared" captures the spell, and "Mending and Prestidigitation cantrips" splits into both disk-cased cantrips (both subrace descriptions are scanned regardless of selection — separate selection quirk, reported; subrace SELECTION is a no-op in this lane, so one row pins the whole lane)',
       formData: { rules: '2024', level: 1, race: { name: 'Gnome' } },
-      expected: ['Speak with Animals', 'Minor Illusion', 'Mending', 'Prestidigitation'],
-    },
-    {
-      label: '2024 Forest Gnome subrace selection pre-selects the prepared grant Speak with Animals (subrace-lane regression pin; the scan-both-subraces quirk adds Rock Gnome\'s cantrips too)',
-      formData: { rules: '2024', level: 1, race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } },
       expected: ['Speak with Animals', 'Minor Illusion', 'Mending', 'Prestidigitation'],
     },
     {
@@ -218,10 +203,12 @@ describe('getPreSelectedSpells', () => {
 
   // 2024 Barbarian Path of the Wild Heart majors spell tiers on disk:
   // Speak with Animals (lvl 1), Beast Sense (lvl 2), Commune with Nature (lvl 10).
+  // (The lv9/lv10 boundary pin lives in the validation lane —
+  // spellCalc2024-advanced.test.js "joins exactly at lv10, not lv9"; level 9 here
+  // would exercise the same branch combination as level 2.)
   describe.each([
     { level: 1, expected: ['Speak with Animals'] },
     { level: 2, expected: ['Speak with Animals', 'Beast Sense'] },
-    { level: 9, expected: ['Speak with Animals', 'Beast Sense'] },
     { level: 10, expected: ['Speak with Animals', 'Beast Sense', 'Commune with Nature'] },
   ])('2024 Path of the Wild Heart majors at level %s', ({ level, expected }) => {
     it('gates major spells by their disk level, exactly', async () => {

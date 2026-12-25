@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // CLA-355: Telekinetic Thrust once-per-rest uses gate + seed registration.
 // Owns the telekineticThrustUses lane in BOTH handlers: the psionicStrike
 // chain (resolveThrustChain) and the manual thrust row
 // (telekineticThrustHandler.handle). The seed itself (presence/absence) is
-// delegated HERE by trackedResources.test.js:21.
+// delegated HERE by trackedResources.test.js's lane-ownership header.
 // Owned elsewhere, cited not re-probed:
 //   - CLA-273 round latches (psionicStrikeUsedThisTurn +
 //     telekineticThrustUsedRound firing/re-arm): psionicStrikeHandler.test.js.
@@ -14,9 +14,12 @@
 // What this file pins that nothing else does: the 0-uses refusal (popup +
 // logged refusal, zero writes) in both lanes, null = re-armed firing in both
 // lanes, fix#337S latch honesty (a refused strike writes NOTHING to any
-// telekinetic* key — not even the once-per-turn stamp), and the no-target
+// telekinetic* key — not even the once-per-turn stamp), the no-target
 // (a logged W13=A refusal since part iv-c) / options-free bypasses on the
-// manual row.
+// manual row, and the corrupt-counter refusals in both lanes — parameterized
+// over the two divergent corruption faces (corrupt STORED bucket vs absent
+// stored + corrupt tracked thrustMax, SESSION 29 wave-77 digest #25) because
+// the single-operand guard must fire REGARDLESS of stored presence.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handle as handleStrike } from './psionicStrikeHandler.js';
 import { handle as handleThrust } from './telekineticThrustHandler.js';
@@ -119,7 +122,7 @@ const THRUST_REACTION = {
 const THRUST_ACTION = { name: 'Telekinetic Thrust', automation: THRUST_REACTION };
 
 // The refusal log entry the SHARED description string feeds into both lanes
-// (psionicStrikeHandler.js:75-82 / telekineticThrustHandler.js:22-29).
+// (psionicStrikeHandler.js:141-148 / telekineticThrustHandler.js:50-57).
 function refusalLogEntry(characterName) {
     return {
         type: 'automation',
@@ -248,7 +251,7 @@ describe('CLA-355 psionic strike thrust chain gate', () => {
         expect(result.payload.description).not.toContain('Telekinetic');
         // Ordered commit census: NOTHING telekinetic* is written — no spend,
         // no phantom refill, and fix#337S latch honesty: a refused strike
-        // must NOT burn the once-per-turn stamp (psionicStrikeHandler.js:85-90).
+        // must NOT burn the once-per-turn stamp (psionicStrikeHandler.js:193-201).
         expect(setRuntimeValue.mock.calls).toEqual([
             ['PsiTester', 'psionicEnergy', 11, 'test-campaign'],
             ['PsiTester', 'psionicStrikeUsedThisTurn', { round: 2, activeCreature: 'PsiTester' }, 'test-campaign'],
@@ -260,15 +263,29 @@ describe('CLA-355 psionic strike thrust chain gate', () => {
         expect(addEntry).toHaveBeenCalledTimes(3);
     });
 
-    it('corrupt stored telekineticThrustUses refuses the chain: loud console.error, zero telekinetic* writes, strike still resolves (NaN-GATE FENCE S lane 3)', async () => {
+    // NaN-GATE FENCE S lane 3 (fixpass#842) + the SESSION 29 wave-77
+    // absent-stored DIVERGENT face (digest #25), parameterized: the two
+    // corruption faces diverge only in HOW the NaN arises — a corrupt STORED
+    // bucket coerces through Number(), while an ABSENT stored bucket flows the
+    // corrupt _trackedResources thrustMax ('abc' survives the `?? 1` leg) into
+    // thrustUses RAW → Number('abc') = NaN → `NaN <= 0` FALSE → the zero gate
+    // would PASS → the chain spend would write NaN−1 (counter back to "full" =
+    // infinite uses). The single-operand guard validates the resolved counter
+    // REGARDLESS of stored presence, so BOTH faces must: loud console.error,
+    // NOTHING written to any telekinetic* key (no spend, no fix#337S latch
+    // stamp — a corrupt bucket must not burn the round latch), NO refusal row
+    // (developer guard — a corrupt pool is NOT an exhaustion face), and the
+    // strike itself still resolves (the chain gate is downstream of the strike
+    // commit; the strike's finite psionicEnergy leg commits normally).
+    it.each([
+        { label: 'corrupt stored bucket', runtime: { psionicEnergy: 12, telekineticThrustUses: 'abc' }, statsOverride: undefined },
+        { label: 'absent stored bucket + corrupt tracked thrustMax', runtime: { psionicEnergy: 12 }, statsOverride: { _trackedResources: { psionicEnergy: { max: 12 }, telekineticThrustUses: { current: 1, max: 'abc' } } } },
+    ])('chain refuses a corrupt thrust counter — $label: loud console.error, zero telekinetic* writes, strike still resolves', async ({ runtime, statsOverride }) => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-        stampRuntime({ psionicEnergy: 12, telekineticThrustUses: 'abc' });
+        stampRuntime(runtime);
 
-        const result = await handleStrike(STRIKE_ACTION, makeStats(), 'test-campaign');
+        const result = await handleStrike(STRIKE_ACTION, makeStats(statsOverride), 'test-campaign');
 
-        // The strike itself resolves (finite psionicEnergy leg); the chain is
-        // skipped with NOTHING written to any telekinetic* key — no spend, no
-        // fix#337S latch stamp (a corrupt bucket must not burn the round latch).
         expect(result.payload.description).toContain('Dealt <strong>8</strong> Force damage to Gibbering Mouther 1');
         expect(result.payload.description).not.toContain('Telekinetic');
         expect(setRuntimeValue.mock.calls).toEqual([
@@ -279,42 +296,6 @@ describe('CLA-355 psionic strike thrust chain gate', () => {
         // Developer guard: no telekinetic_thrust_refused row; the 2 remaining
         // entries are the strike's ability_use + damage roll (the 0-uses face
         // logs 3 — refusal + those same 2).
-        expect(addEntry).toHaveBeenCalledTimes(2);
-        expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            automationType: 'telekinetic_thrust_refused',
-        }));
-        expect(consoleError).toHaveBeenCalledTimes(1);
-    });
-
-    // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
-    // the lane-3 pin above corrupts the STORED bucket. Here the stored bucket
-    // is ABSENT — the corrupt _trackedResources thrustMax ('abc' survives the
-    // `?? 1` leg) flows into thrustUses RAW → Number('abc') = NaN → `NaN <= 0`
-    // FALSE → the zero gate would PASS → the chain spend would write NaN−1.
-    // The single-operand guard validates the resolved counter REGARDLESS of
-    // stored presence.
-    it('corrupt tracked thrustMax + ABSENT stored telekineticThrustUses refuses the chain: loud console.error, zero telekinetic* writes, strike still resolves (wave-77 absent-stored ruling, digest #25)', async () => {
-        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-        stampRuntime({ psionicEnergy: 12 }); // telekineticThrustUses ABSENT (null)
-
-        const result = await handleStrike(
-            STRIKE_ACTION,
-            makeStats({ _trackedResources: { psionicEnergy: { max: 12 }, telekineticThrustUses: { current: 1, max: 'abc' } } }),
-            'test-campaign',
-        );
-
-        // The strike itself resolves (finite psionicEnergy leg); the chain is
-        // skipped with NOTHING written to any telekinetic* key — no spend, no
-        // latch stamp (a corrupt bucket must not burn the round latch).
-        expect(result.payload.description).toContain('Dealt <strong>8</strong> Force damage to Gibbering Mouther 1');
-        expect(result.payload.description).not.toContain('Telekinetic');
-        expect(setRuntimeValue.mock.calls).toEqual([
-            ['PsiTester', 'psionicEnergy', 11, 'test-campaign'],
-            ['PsiTester', 'psionicStrikeUsedThisTurn', { round: 1, activeCreature: 'PsiTester' }, 'test-campaign'],
-        ]);
-        expect(createSaveListener).not.toHaveBeenCalled();
-        // Developer guard: no telekinetic_thrust_refused row; the 2 remaining
-        // entries are the strike's ability_use + damage roll.
         expect(addEntry).toHaveBeenCalledTimes(2);
         expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({
             automationType: 'telekinetic_thrust_refused',
@@ -405,11 +386,24 @@ describe('CLA-355 manual thrust row gate', () => {
         expect(createSaveListener).not.toHaveBeenCalled();
     });
 
-    it('corrupt stored telekineticThrustUses refuses the manual row: full-shape popup, zero writes, no refusal row (NaN-GATE FENCE S lane 6)', async () => {
+    // NaN-GATE FENCE S lane 6 (fixpass#842) + the SESSION 29 wave-77
+    // absent-stored DIVERGENT face (digest #25), parameterized — same divergent
+    // NaN origin as the chain lane (corrupt STORED bucket vs ABSENT stored +
+    // corrupt tracked thrustMax flowing RAW through the `?? 1` leg), same
+    // single-operand-guard requirement: it must fire REGARDLESS of stored
+    // presence, or the zero gate passes on NaN and the spend writes NaN−1
+    // (counter back to "full" = infinite uses). BOTH faces must: full-shape
+    // defect popup, ZERO writes, NO telekinetic_thrust_refused row (developer
+    // guard — a corrupt pool is NOT an exhaustion face; the 0-uses face logs
+    // one), loud console.error.
+    it.each([
+        { label: 'corrupt stored bucket', runtime: { telekineticThrustUses: 'abc' }, statsOverride: undefined },
+        { label: 'absent stored bucket + corrupt tracked thrustMax', runtime: {}, statsOverride: { _trackedResources: { psionicEnergy: { max: 12 }, telekineticThrustUses: { current: 1, max: 'abc' } } } },
+    ])('manual row refuses a corrupt thrust counter — $label: full-shape popup, zero writes, no refusal row', async ({ runtime, statsOverride }) => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-        stampRuntime({ telekineticThrustUses: 'abc' });
+        stampRuntime(runtime);
 
-        const result = await handleThrust(THRUST_ACTION, makeStats(), 'test-campaign');
+        const result = await handleThrust(THRUST_ACTION, makeStats(statsOverride), 'test-campaign');
 
         expect(result).toEqual({
             type: 'popup',
@@ -423,42 +417,8 @@ describe('CLA-355 manual thrust row gate', () => {
         });
         expect(setRuntimeValue.mock.calls).toEqual([]);
         expect(createSaveListener).not.toHaveBeenCalled();
-        // Developer guard: a corrupt store is NOT an exhaustion face — no
+        // Developer guard: a corrupt pool is NOT an exhaustion face — no
         // telekinetic_thrust_refused row at all (the 0-uses face logs one).
-        expect(addEntry.mock.calls).toEqual([]);
-        expect(consoleError).toHaveBeenCalledTimes(1);
-    });
-
-    // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
-    // the lane-6 pin above corrupts the STORED bucket. Here the stored bucket
-    // is ABSENT — the corrupt _trackedResources thrustMax ('abc' survives the
-    // `?? 1` leg) flows into thrustUses RAW → Number('abc') = NaN → `NaN <= 0`
-    // FALSE → the zero gate would PASS → the spend would write NaN−1. The
-    // single-operand guard validates the resolved counter REGARDLESS of stored
-    // presence.
-    it('corrupt tracked thrustMax + ABSENT stored telekineticThrustUses refuses the manual row: full-shape popup, zero writes, no refusal row (wave-77 absent-stored ruling, digest #25)', async () => {
-        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-        stampRuntime({}); // telekineticThrustUses ABSENT (null)
-
-        const result = await handleThrust(
-            THRUST_ACTION,
-            makeStats({ _trackedResources: { psionicEnergy: { max: 12 }, telekineticThrustUses: { current: 1, max: 'abc' } } }),
-            'test-campaign',
-        );
-
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Telekinetic Thrust',
-                automationType: 'telekinetic_thrust',
-                description: 'Telekinetic Thrust could not be used — its stored telekineticThrustUses counter is invalid. Nothing was spent.',
-                automation: THRUST_REACTION,
-            },
-        });
-        expect(setRuntimeValue.mock.calls).toEqual([]);
-        expect(createSaveListener).not.toHaveBeenCalled();
-        // Developer guard: a corrupt pool is NOT an exhaustion face — no row.
         expect(addEntry.mock.calls).toEqual([]);
         expect(consoleError).toHaveBeenCalledTimes(1);
     });

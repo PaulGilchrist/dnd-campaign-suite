@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // Sole lane for massHealHandler.js (Mass Heal, level-9 hit-point pool distribution):
 // handle() opener (gate ORDER, ally-list fallback/fan-out target-set eligibility,
 // range filtering, maxTargets/slot config, local resolveTotalHealPool family) and
@@ -20,6 +20,9 @@
 // healer-max leak face is the malformed-row fallback at :119 (row without maxHp).
 // Determinism: bare vi.fn factories with ALL defaults re-seeded in beforeEach after
 // resetAllMocks, FROZEN Date.now, no *Once chains, no mid-test re-harnesses.
+// Maintenance pass 2026-12-24: 5e/2024 type-gate tests consolidated into one
+// it.each (same execution face); redundant "'max'" pool-refusal row dropped
+// (same parseInt-NaN branch as 'abc'). All refusal zero-census faces retained.
 // production: automation/index.js `mass_heal` dispatch + useCharActionsModalHandlers.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle, confirmMassHeal } from './massHealHandler.js';
@@ -239,30 +242,20 @@ describe('massHealHandler', () => {
             ],
         };
 
-        it('5e caster: undead/construct allies are EXCLUDED from the opener pool — the type gate precedes the range probe', async () => {
+        it.each([
+            ['5e caster: undead/construct allies are EXCLUDED from the opener pool — the type gate precedes the range probe', '5e', ['Fighter', 'Barbarian']],
+            ['2024 caster: undead/construct allies are RAW-legal opener candidates — no type gate', '2024', ['Fighter', 'Zombie', 'Iron Golem', 'Barbarian']],
+        ])('type gate: %s', async (_title, rules, expectedTargets) => {
             getCombatContext.mockResolvedValue(undeadBoard);
             getAllyList.mockReturnValue(['Fighter', 'Zombie', 'Iron Golem', 'Barbarian']);
 
-            const result = await handle(baseAction, { ...casterStats, rules: '5e' }, campaignName, null);
+            const result = await handle(baseAction, { ...casterStats, rules }, campaignName, null);
 
             expect(result.type).toBe('modal');
-            expect(result.payload.creatureTargets).toEqual(['Fighter', 'Barbarian']);
-            // excluded rows are never range-consulted (factory selection law)
-            expect(isWithinRange.mock.calls).toEqual([
-                ['Cleric', 'Fighter', 60],
-                ['Cleric', 'Barbarian', 60],
-            ]);
-        });
-
-        it('2024 caster: undead/construct allies are RAW-legal opener candidates — no type gate', async () => {
-            getCombatContext.mockResolvedValue(undeadBoard);
-            getAllyList.mockReturnValue(['Fighter', 'Zombie', 'Iron Golem', 'Barbarian']);
-
-            const result = await handle(baseAction, { ...casterStats, rules: '2024' }, campaignName, null);
-
-            expect(result.type).toBe('modal');
-            expect(result.payload.creatureTargets).toEqual(['Fighter', 'Zombie', 'Iron Golem', 'Barbarian']);
-            expect(isWithinRange.mock.calls).toHaveLength(4);
+            expect(result.payload.creatureTargets).toEqual(expectedTargets);
+            // Excluded rows are never range-consulted (factory selection law):
+            // the probe list is exactly the surviving candidate names at 60 ft.
+            expect(isWithinRange.mock.calls).toEqual(expectedTargets.map(name => ['Cleric', name, 60]));
         });
 
         it.each([
@@ -307,10 +300,10 @@ describe('massHealHandler', () => {
         // default). They now refuse the cast — null result + one loud
         // console.error, validate-first (B3-1 console-only family shape): no
         // combat context read, no bonus resolve, no ally/range read, zero
-        // writes, zero log rows.
+        // writes, zero log rows. Rows: missing-map branch and the parseInt-NaN
+        // branch ('max' folds into the same NaN face as 'abc' — one row).
         it.each([
             ['missing heal_at_slot_level map', { spell: { level: 9, heal_at_slot_level: undefined } }],
-            ["'max' expression", { spell: { level: 9, heal_at_slot_level: { 9: 'max' } } }],
             ['unparsable expression', { spell: { level: 9, heal_at_slot_level: { 9: 'abc' } } }],
         ])('pool: %s refuses the cast — loud console.error, zero reads/writes', async (_title, overrides) => {
             const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

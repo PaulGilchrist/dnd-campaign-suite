@@ -1,6 +1,12 @@
-// @maintained-by-ai 2026-12-11 — deterministic unit coverage of resistanceHandler.js: popup payloads,
-// guard lane, and the full applyResistance write contract (target effect, runtime keys, backstop
-// expiration, concentration, log). Exact payloads over contains-matchers; guards assert no side effects.
+// @maintained-by-ai 2026-12-25 — deterministic unit coverage of resistanceHandler.js:
+// popup payloads, guard lanes (loud refusal, zero writes), and the full write contracts
+// (target effect, runtime keys, concentration, backstop expiration, log) for BOTH
+// ruleset lanes — 2024 damage reduction (applyResistance) and 2014/5e save bonus
+// (applyResistanceSaveBonus + the consumeResistanceSaveBonus once-then-ends lifecycle).
+// Exact payloads over contains-matchers; guards assert no side effects. Seam wiring is
+// pinned in saveProcessing.resistance-save.test.js / useLoggedDiceRollSaves.test.js /
+// SavePromptModal.resistance.test.jsx (which delegates the unit contract here) — not
+// re-pinned in this file.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ─────────────────────────────────────────
@@ -104,8 +110,8 @@ describe('resistanceHandler', () => {
     vi.clearAllMocks();
   });
 
-  describe('applyResistance', () => {
-    it('returns null without side effects when targetName or chosenDamageType is missing', async () => {
+  describe('applyResistance (2024 damage-reduction lane)', () => {
+    it('returns null with zero side effects when targetName or chosenDamageType is missing', async () => {
       const action = makeAction();
 
       for (const [targetName, chosenDamageType] of [
@@ -126,12 +132,14 @@ describe('resistanceHandler', () => {
       }
     });
 
-    it('returns automation_info popup describing the applied resistance', async () => {
+    it('returns the automation_info popup AND writes the full apply contract', async () => {
       const action = makeAction();
-      combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Goblin']));
+      const summary = makeCombatSummary(['Cleric', 'Goblin']);
+      combatData.getCombatSummary.mockReturnValue(summary);
 
-      const result = await applyResistance(action, { name: 'Cleric' }, CAMPAIGN_NAME, 'Goblin', 'fire');
+      const result = await applyResistance(action, { name: 'Cleric' }, CAMPAIGN_NAME, 'Goblin', 'fIrE');
 
+      // Popup — the chosen type is normalized into the user-facing copy.
       expect(result).toEqual({
         type: 'popup',
         payload: {
@@ -142,14 +150,6 @@ describe('resistanceHandler', () => {
           automation: action.automation,
         },
       });
-    });
-
-    it('writes the full apply contract: effect registry, runtime keys, concentration, backstop expiration, log', async () => {
-      const action = makeAction();
-      const summary = makeCombatSummary(['Cleric', 'Goblin']);
-      combatData.getCombatSummary.mockReturnValue(summary);
-
-      await applyResistance(action, { name: 'Cleric' }, CAMPAIGN_NAME, 'Goblin', 'fIrE');
 
       // Target effect + runtime store: chosen type (casing normalized) and used-flag reset.
       expect(targetEffectDefinitions.registerTargetEffect).toHaveBeenCalledWith(
@@ -206,8 +206,9 @@ describe('resistanceHandler', () => {
     });
   });
 
-  describe('getResistanceDamageType', () => {
-    it('returns the stored damage type', () => {
+  describe('runtime key accessors', () => {
+    it('read/write the canonical keys; the used-flag gate is strict-true', () => {
+      // Chosen-type read: canonical key, no write side effect.
       useRuntimeState.getRuntimeValue.mockReturnValue('Fire');
 
       expect(getResistanceDamageType('Goblin', CAMPAIGN_NAME)).toBe('Fire');
@@ -217,17 +218,25 @@ describe('resistanceHandler', () => {
         CAMPAIGN_NAME
       );
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-  });
 
-  describe('isResistanceUsedThisTurn', () => {
-    it('is true only for a stored boolean true', () => {
+      // Used-flag write: canonical key through the runtime store.
+      setResistanceUsedThisTurn('Goblin', true, CAMPAIGN_NAME);
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Goblin',
+        'resistanceUsedThisTurn',
+        true,
+        CAMPAIGN_NAME
+      );
+
+      // Used-flag read: strict === true — a stringified flag must not pass,
+      // and reading never writes.
+      useRuntimeState.setRuntimeValue.mockClear();
       for (const [stored, expected] of [
         [true, true],
         [false, false],
         [null, false],
         [undefined, false],
-        ['true', false], // strict === true: a stringified flag must not pass
+        ['true', false],
       ]) {
         useRuntimeState.getRuntimeValue.mockReturnValue(stored);
 
@@ -239,19 +248,6 @@ describe('resistanceHandler', () => {
         CAMPAIGN_NAME
       );
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('setResistanceUsedThisTurn', () => {
-    it('writes the flag through the runtime store', () => {
-      setResistanceUsedThisTurn('Goblin', true, CAMPAIGN_NAME);
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'resistanceUsedThisTurn',
-        true,
-        CAMPAIGN_NAME
-      );
     });
   });
 
@@ -341,22 +337,18 @@ describe('resistanceHandler', () => {
   });
 
   describe('consumeResistanceSaveBonus (once-then-ends lifecycle)', () => {
-    it('is byte-inert zero when no te row is armed', () => {
+    it('is byte-inert zero when unarmed — no target name, or no armed te row', () => {
+      // No target name: short-circuits before reading the store.
+      expect(consumeResistanceSaveBonus(null, CAMPAIGN_NAME, { saveType: 'DEX' })).toEqual({ bonus: 0, applied: false });
+      expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalled();
+
+      // Target present but no armed row: rolls nothing, writes nothing, logs nothing.
       useRuntimeState.getRuntimeValue.mockReturnValue([]);
 
-      const result = consumeResistanceSaveBonus('Goblin', CAMPAIGN_NAME, { saveType: 'DEX' });
-
-      expect(result).toEqual({ bonus: 0, applied: false });
+      expect(consumeResistanceSaveBonus('Goblin', CAMPAIGN_NAME, { saveType: 'DEX' })).toEqual({ bonus: 0, applied: false });
       expect(diceRoller.rollExpression).not.toHaveBeenCalled();
       expect(targetEffectsBucket.writeTargetEffectsBucket).not.toHaveBeenCalled();
       expect(logService.addEntry).not.toHaveBeenCalled();
-    });
-
-    it('is byte-inert zero without a target name', () => {
-      const result = consumeResistanceSaveBonus(null, CAMPAIGN_NAME, { saveType: 'DEX' });
-
-      expect(result).toEqual({ bonus: 0, applied: false });
-      expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalled();
     });
 
     it('rolls the d4, strips the armed te, ends the caster Resistance concentration, and logs', () => {

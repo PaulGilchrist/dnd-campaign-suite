@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // MA-1058: Kraken Toxic Ink emanation picker (CON DC 23, 15-ft Emanation,
 // DAMAGELESS). Pre-fix the row had NO numeric save_dc and NO range → the save
 // chip never armed and the gated "Expend Legendary" chip spent the use then hit
@@ -144,7 +144,15 @@ describe('MA-1058 Kraken Toxic Ink emanation picker', () => {
     const { getByText } = renderToxicInk();
     await waitFor(() => expect(seenTargets.current.map(t => t.name)).toEqual(['Bandit 1', 'Bandit 2']));
     fireEvent.click(getByText('Confirm'));
-    await waitFor(() => expect(addEntry).toHaveBeenCalled());
+    // Completeness gate: the picker-lane summary results face commits ONLY
+    // after EVERY target resolves (setSummary runs past the awaited per-target
+    // loop), so TWO .abjure-result rows prove the fail leg AND the inert
+    // success leg have both fully adjudicated. This row offers no per-target
+    // log/clock to await (damageless · chooserless · §157-inert success), so
+    // the presence AND absence pins below ride this settle signal — the old
+    // `waitFor(addEntry)` latched the pre-resolution ability_use log and left
+    // the SUCCESS-leg absences racy.
+    await waitFor(() => expect(document.querySelectorAll('.abjure-results-list .abjure-result')).toHaveLength(2));
 
     // FAIL leg: both conditions land with dc/ability/source meta + one named condition log.
     expect(runtime.store['Bandit 1.activeConditions']).toEqual(['blinded', 'poisoned']);

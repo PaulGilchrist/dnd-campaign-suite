@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // MA-1016 modal seam: handleSpellCast forks the innate utility row
 // (Ice Mephit "Fog Cloud", real monsters.json bytes: spellcasting_ability
 // + numeric uses:1/maxUses:1 MA-0633 shape, usage "1/Day" on the FIELD —
@@ -6,23 +6,21 @@
 // passthrough) to resolveUtilitySpellCastRow BEFORE the invisibility ender
 // and BEFORE the block-save fork — routing the save seam here would spend
 // then resolve "DC Unknown" (§218/§860; spell_save_dc never reaches the
-// save DC). Fork/economy identity: press 1 spends the 1/Day via
-// spendMonsterAbilityUse (monsterSpellUses {'Fog Cloud':1}, no
-// monsterRecharge key — that economy is MA-1014 ice wall's) + advisory cast
-// "(Charisma)" with the BY-name fog §70 byte (#387 — service
-// monsterUtilitySpellCast.ma1016 pins the same advisory at service level;
-// this lane pins the chip→modal wiring through the real row). Press 2
-// refuses via the SERVICE numeric gate through the modal runtime store:
-// mc-prerequisite-refusal popup + fog_cloud_refused log, zero extra records
-// (§57) — distinct emitter from spellcasting.test.jsx's buildMonsterSpell-
-// RefusalEntry "already cast today" lane. The press-2 + GM-cleared-uses
-// re-arm share one lifecycle test: service fog test has no recovered-row
-// test (§70 rest-rearm stays GM-enforced), and the re-armed press must NOT
-// emit a second refusal. Generic advisory record: service owner
-// monsterUtilitySpellCast.js; usage parse: monsterAbilityUses.test.js; chip
-// spent state: MonsterAction.ma1016-fog-cloud-chip.test.jsx (mocked
-// useRuntimeValue does not re-render, §179). Dead-mock purge per #677
-// utility-lane map — diceRoller/sanitize/mapsService/abilityLookup/
+// save DC). This lane pins the chip→modal WIRING through the real row:
+// spend identity (press 1 spends the 1/Day via spendMonsterAbilityUse,
+// monsterSpellUses {'Fog Cloud':1}, no monsterRecharge key — that economy
+// is MA-1014 ice wall's), the B4-5 lastSpellCast stamp, the advisory cast
+// resolved with the real spell ("(Charisma)" parenthetical, no fabricated
+// save DC), and the live-store uses gate (press 2 refuses via the SERVICE
+// numeric gate through the modal runtime store: mc-prerequisite-refusal
+// popup + fog_cloud_refused log, zero extra records — §57). Advisory COPY
+// is NOT re-pinned here: monsterUtilitySpellCast.ma1016 (service) holds the
+// verbatim advisory/refusal strings. The press-2 + GM-cleared-uses re-arm
+// share one lifecycle test: the service fog test has no recovered-row test
+// (§70 rest-rearm stays GM-enforced), and the re-armed press must NOT emit
+// a second refusal. Usage parse: monsterAbilityUses.test.js; chip spent
+// state: MonsterAction.ma1016-fog-cloud-chip.test.jsx. Dead-mock purge per
+// #677 utility-lane map — diceRoller/sanitize/mapsService/abilityLookup/
 // conditionEffects/damageUtils/rangeValidation empirically inert on this
 // path.
 import { readFileSync } from 'node:fs';
@@ -96,6 +94,10 @@ function refusals() {
   return addEntry.mock.calls.map(c => c[1]).filter(e => e.automationType === 'fog_cloud_refused');
 }
 
+function writes(key) {
+  return runtime.setRuntimeValue.mock.calls.filter(c => c[1] === key);
+}
+
 async function pressChip() {
   await act(async () => { fireEvent.click(chip()); });
 }
@@ -115,29 +117,35 @@ describe('MA-1016 modal: Fog Cloud chip → 1/Day-gated advisory cast', () => {
     Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
   });
 
-  it('first press spends the 1/Day use + logs the RAW advisory cast + B4-5 cast-event stamp, no save/attack/recharge route', async () => {
+  it('first press routes the chip through the utility fork: spends the 1/Day, logs spend-then-advisory, stamps B4-5 lastSpellCast — no save/attack/recharge route', async () => {
     renderMephit();
     await waitFor(() => expect(chip()).toBeTruthy());
     await pressChip();
     await waitFor(() => expect(abilityUses('Fog Cloud').length).toBe(2));
+
+    // Spend identity: the 1/Day landed under monsterSpellUses; no recharge
+    // key is touched (that economy is MA-1014 ice wall's).
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ 'Fog Cloud': 1 });
     expect(runtime.store[`${MONSTER_NAME}.monsterRecharge`] ?? null).toBeNull();
+
+    // Ordered spend-then-advisory; the modal resolved the REAL spell — the
+    // "(Charisma)" parenthetical proves the spellcasting_ability lookup and
+    // no "spell save DC" is fabricated (§218/§860 anti-"DC Unknown").
+    expect(abilityUses('Fog Cloud')[0].description).toMatch(/1 use spent, 0 left today/);
+    const cast = abilityUses('Fog Cloud')[1];
+    expect(cast.description).toContain('Fog Cloud');
+    expect(cast.description).toContain('(Charisma)');
+    expect(cast.description).not.toMatch(/spell save DC/);
+
     // B4-5: the utility cast stamps the campaign cast-event record (#789
     // shape — the gate's second leg; monster utility casts were invisible to
     // it pre-fix). Cold board cache → round 1.
     expect(runtime.store['campaign.lastSpellCast']).toEqual({
       casterName: MONSTER_NAME, spellName: 'Fog Cloud', round: 1, timestamp: expect.any(Number),
     });
-    const spend = abilityUses('Fog Cloud')[0];
-    expect(spend.description).toMatch(/uses Fog Cloud — 1 use spent, 0 left today/);
-    const cast = abilityUses('Fog Cloud')[1];
-    expect(cast.description).toMatch(/^Ice Mephit 1 casts Fog Cloud via Spellcasting \(Charisma\)\./);
-    expect(cast.description).not.toMatch(/spell save DC/);
-    // §-class banned from the rendered advisory (#656 de-frame — the fog
-    // obscurement absence is VERIFIED TRUE at current bytes); the operational
-    // "GM places ... GM-enforced" clause stays pinned.
-    expect(cast.description).not.toContain('§');
-    expect(cast.description).toContain('GM places the fog cloud and adjudicates obscurement and duration');
+
+    // The save/attack fork never ran — routing this row there would spend
+    // the use and then resolve "DC Unknown".
     expect(_rollSavingThrow).not.toHaveBeenCalled();
     expect(_rollAttack).not.toHaveBeenCalled();
   });
@@ -151,19 +159,21 @@ describe('MA-1016 modal: Fog Cloud chip → 1/Day-gated advisory cast', () => {
     // Exhausted: the service numeric gate reads the modal runtime store.
     await pressChip();
     await waitFor(() => expect(refusals().length).toBe(1));
-    expect(abilityUses('Fog Cloud').length).toBe(2);
+    expect(abilityUses('Fog Cloud').length).toBe(2); // no second spend/cast record
     expect(_setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('mc-prerequisite-refusal'));
-    expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ 'Fog Cloud': 1 });
+    // Zero-extra-records (§57): the refusal press wrote no spend and stamped
+    // nothing (the proceeding-face principle — only proceeding presses stamp).
+    expect(writes('monsterSpellUses')).toHaveLength(1);
+    expect(writes('lastSpellCast')).toHaveLength(1);
 
     // Restored uses (long rest, GM-cleared): the gate reads the store live
-    // per press, so the row casts again with a fresh spend.
+    // per press, so the row casts again with a fresh spend and NO second refusal.
     runtime.store[`${MONSTER_NAME}.monsterSpellUses`] = {};
     await pressChip();
     await waitFor(() => expect(abilityUses('Fog Cloud').length).toBe(4));
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ 'Fog Cloud': 1 });
     expect(refusals().length).toBe(1);
-    // B4-5: two proceeding presses stamp twice; the exhausted refusal stamps
-    // nothing (the proceeding-face principle).
-    expect(runtime.setRuntimeValue.mock.calls.filter(c => c[1] === 'lastSpellCast')).toHaveLength(2);
+    // B4-5: two proceeding presses stamp twice.
+    expect(writes('lastSpellCast')).toHaveLength(2);
   });
 });

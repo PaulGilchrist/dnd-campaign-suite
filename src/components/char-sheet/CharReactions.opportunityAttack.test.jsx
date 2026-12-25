@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 Plain sheet-OA press: exact roll-options toEqual, weapon-picker hitBonus carry, exact refusal popup/log copy (incl. array-te + maneuveringGrant zero-log branch + cross-granter roll), hoisted popup spy; mirror/dead mocks purged (baseCombatActions/formatUtils/modals), importOriginal spellSectionUtils. fixpass#1024 (cluster #24): holder-side OA-denial refusal pins — holderOaDenialReason mirror of the trigger defenderBlockedReason both-carrier predicate (#987 faces mirrored onto the sheet free-press).
+// @maintained-by-ai 2026-12-24 Trim pass: consolidated the standalone mover-side Disengage (#33 split) test into the strict-predicate-negative it.each (identical assertions — one block, three faces); dropped the redundant empty-carrier happy-path face (same execution path as the first it.each's unprotected-target face); fixed the inverted weapon-picker face label (melee Action outranks ranged/non-Action, not vice versa). Unchanged: exact roll-options toEqual, free-press typeless refusal pin, protected/maneuvering/#1024 holder-denial refusal copy pins, Speedy free-press minimal pin (Speedy sibling covers marker lane + consult guards only).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
@@ -252,7 +252,7 @@ describe('CharReactions - Opportunity Attack click lane', () => {
         ['only a ranged attack exists', [
             { name: 'Ranged Bolt', type: 'Action', range: 120, hitBonus: 7, damageType: 'Piercing' },
         ], ['Ranged Bolt', 7, 'Piercing']],
-        ['a melee row of another type and a ranged row outrank the melee Action', [
+        ['prefers the melee Action row over a ranged Action and a non-Action melee row', [
             { name: 'Ranged Bolt', type: 'Action', range: 120, hitBonus: 7, damageType: 'Piercing' },
             { name: 'Longsword', type: 'Action', range: 5, hitBonus: 6, damageType: 'Slashing' },
             { name: 'Reaction Jab', type: 'Reaction', range: 5, hitBonus: 9, damageType: 'Bludgeoning' },
@@ -434,32 +434,14 @@ describe('CharReactions - Opportunity Attack click lane', () => {
         expect(rollAttack).not.toHaveBeenCalled();
     });
 
-    // W-COND-OA #33 split on the free-press face: the mover-side
-    // `no_opportunity_attacks` self-row (Disengage family — "your movement
-    // doesn't provoke") NEVER denies the holder's own OA (mirrors the trigger
-    // lane's #33 pin). The press rolls.
-    it('a mover-side no_opportunity_attacks (Disengage family) row on the holder does not refuse the free press (#33 split)', async () => {
-        getCombatContext.mockResolvedValue({});
-        getTargetFromAttacker.mockReturnValue({ name: 'Enemy1' });
-        getRuntimeValue.mockImplementation((charKey, key) =>
-            charKey === 'campaign' && key === 'targetEffects'
-                ? [{ target: PLAYER, effect: 'no_opportunity_attacks', source: 'Disengage', duration: 'until_start_of_next_turn' }]
-                : null);
-
-        render(<CharReactions {...createProps()} />);
-        fireEvent.click(screen.getByText('Opportunity Attack:'));
-
-        await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
-        expect(rollAttack).toHaveBeenCalledWith('Longsword', 6, oaOptions('Longsword', 'Slashing'));
-        expect(mockSetPopupHtml).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
     // Strict-predicate negatives (mirror the trigger lane's faces): the denial
-    // must be ON THE HOLDER — a carrier on another creature, or a
-    // noOpportunityAttacks:false row, never refuses. Together with the
-    // unprotected-target it.each above this pins the unprotected-holder
-    // free-press face. [label, rows]
+    // must be a DENIAL carrier ON THE HOLDER — a carrier on another creature, a
+    // noOpportunityAttacks:false row, or a mover-side `no_opportunity_attacks`
+    // row never refuses. The mover-side face is the W-COND-OA #33 split:
+    // "your movement doesn't provoke" (Disengage family) NEVER denies the
+    // holder's own OA (mirrors the trigger lane's #33 pin). The empty-carrier
+    // happy path is already pinned by the first it.each's unprotected-target
+    // face. [label, rows]
     it.each([
         ['an OA-denial carrier sits on ANOTHER creature', [
             { target: 'Somebody Else', effect: 'cannot_make_opportunity_attacks', reason: 'Not them.' },
@@ -468,7 +450,9 @@ describe('CharReactions - Opportunity Attack click lane', () => {
         ['the holder carries a noOpportunityAttacks:false rider row (strict-predicate negative)', [
             { target: PLAYER, effect: 'addled', noOpportunityAttacks: false },
         ]],
-        ['the holder carries no OA-denial carriers at all', []],
+        ['the holder carries a mover-side no_opportunity_attacks (Disengage family) row (#33 split)', [
+            { target: PLAYER, effect: 'no_opportunity_attacks', source: 'Disengage', duration: 'until_start_of_next_turn' },
+        ]],
     ])('rolls the free press — %s', async (_label, rows) => {
         getCombatContext.mockResolvedValue({});
         getTargetFromAttacker.mockReturnValue({ name: 'Enemy1' });

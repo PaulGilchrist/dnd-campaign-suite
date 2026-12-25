@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // L5-005 §9.2 — AI referee console (component lane only): visibility gating,
 // suggest confirm gate, autopilot auto-apply scope, §10.4 proposal override,
 // config save/refuse notices, and campaign-scoped requests.
@@ -205,29 +205,29 @@ describe('AiRefereeSection — Turn AI off wipes the key (delete-after-ack)', ()
         expect(calls[0].method).toBe('POST');
     });
 
-    it('failed DELETE surfaces through the same honest notice lane without eating the POST echo', async () => {
+    it('DELETE failure honesty: a non-404 refusal surfaces the notice; 404 (key already gone — wildcard honesty 2026-10-30) is the desired end state, never a false notice', async () => {
         synced.aiConfig = CONFIGURED;
-        const fetchMock = stubFetch({ remove: { ok: false } });
-        render(<AiRefereeSection campaignName={CN} characters={characters} />);
+
+        // non-404 failure: POST acked, DELETE refused — the refusal surfaces
+        // through the same honest notice lane without eating the POST echo
+        const failMock = stubFetch({ remove: { ok: false } });
+        const first = render(<AiRefereeSection campaignName={CN} characters={characters} />);
         armOff();
         fireEvent.click(offButton());
-
-        await waitFor(() => expect(aiConfigCalls(fetchMock)).toHaveLength(2));
+        await waitFor(() => expect(aiConfigCalls(failMock)).toHaveLength(2));
         await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Server refused:'));
-        expect(aiConfigCalls(fetchMock)[0].method).toBe('POST');
-        expect(aiConfigCalls(fetchMock)[1].method).toBe('DELETE');
-    });
+        expect(aiConfigCalls(failMock).map(c => c.method)).toEqual(['POST', 'DELETE']);
+        first.unmount();
 
-    it('404 DELETE (key already gone — wildcard honesty 2026-10-30) is the desired end state, never a false notice', async () => {
-        synced.aiConfig = CONFIGURED;
-        const fetchMock = stubFetch({ remove: { ok: false, status: 404 } });
+        // 404: the key is already gone — the exact end state this lane wants
+        // (e.g. another tab cleared it between the null-POST ack and here)
+        const goneMock = stubFetch({ remove: { ok: false, status: 404 } });
         render(<AiRefereeSection campaignName={CN} characters={characters} />);
         await waitFor(() => expect(screen.getByText(/· suggest/)).toBeInTheDocument()); // settle status fetch
         armOff();
         fireEvent.click(offButton());
-
-        await waitFor(() => expect(aiConfigCalls(fetchMock)).toHaveLength(2));
-        expect(aiConfigCalls(fetchMock)[1].method).toBe('DELETE');
+        await waitFor(() => expect(aiConfigCalls(goneMock)).toHaveLength(2));
+        expect(aiConfigCalls(goneMock)[1].method).toBe('DELETE');
         expect(screen.queryByRole('alert')).toBeNull(); // key gone = success, stay quiet
     });
 });
@@ -327,28 +327,21 @@ describe('AiRefereeSection — autopilot scope', () => {
         expect(composer()).toHaveValue(''); // the auto-applied thought is consumed too
     });
 
-    it('nothing but dice auto-applies: automation rulings wait for the referee, needs_human stays dismiss-only', async () => {
+    // isAtomicRuling excludes automation AND needs_human identically
+    // (applyRuling.js:127-129), so the automation half below pins the
+    // non-atomic gate for both; the needs_human dismiss-only CARD face is
+    // pinned by the suggest-mode test above — not re-tested per mode here.
+    it('nothing but dice auto-applies: automation rulings wait for the referee even in autopilot', async () => {
         synced.aiConfig = { ...CONFIGURED, mode: 'autopilot' };
-        // automation ruling: the card waits for a human approval
+        // automation ruling: the card waits for a human approval — the applier
+        // can only refuse (applyRuling.js APPLIERS.automation)
         stubFetch({ referee: { ok: true, ruling: { type: 'automation', actionName: 'Breath Weapon', explanation: 'fire' } } });
-        const first = render(<AiRefereeSection campaignName={CN} characters={characters} />);
+        render(<AiRefereeSection campaignName={CN} characters={characters} />);
         askAbout('the dragon breathes');
         await waitFor(() => expect(screen.getByText(/AI proposes: automation/)).toBeInTheDocument());
         expect(confirmButton()).toBeInTheDocument(); // referee may still approve
         expect(screen.queryByText(/Applied:/)).toBeNull();
         expect(rollExpression).not.toHaveBeenCalled();
-        expect(auditEntries()).toHaveLength(0);
-        first.unmount();
-
-        // needs_human: surfaced verbatim, dismiss-only, never auto-applied — even in autopilot
-        stubFetch({ referee: { ok: false, code: 'AI_NEEDS_HUMAN', ruling: { type: 'needs_human', text: 'AI referee unavailable — the referee adjudicates.' } } });
-        render(<AiRefereeSection campaignName={CN} characters={characters} />);
-        askAbout('the druid tries something odd');
-        await waitFor(() => expect(screen.getByText(/AI proposes: needs_human/)).toBeInTheDocument());
-        expect(screen.getByText(/the referee adjudicates/)).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /Confirm & Apply/ })).toBeNull(); // dismiss-only, even in autopilot
-        expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
-        expect(screen.queryByText(/Applied:/)).toBeNull();
         expect(auditEntries()).toHaveLength(0);
     });
 });
@@ -474,20 +467,27 @@ describe('AiRefereeSection — Model dropdown', () => {
     });
 
     it('non-local URLs are never probed (D3 mirror)', async () => {
-        stubFetch();
-        render(<AiRefereeSection campaignName={CN} characters={characters} />);
-        fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'suggest' } });
-        fireEvent.change(screen.getByLabelText(/Endpoint/), { target: { value: 'https://api.openai.com/v1' } });
-        await new Promise((r) => setTimeout(r, 600)); // past the debounce window, real timers
-        expect(fetchAiModels).not.toHaveBeenCalled();
-        expect(modelField().tagName).toBe('INPUT');
+        vi.useFakeTimers();
+        try {
+            stubFetch();
+            render(<AiRefereeSection campaignName={CN} characters={characters} />);
+            fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'suggest' } });
+            fireEvent.change(screen.getByLabelText(/Endpoint/), { target: { value: 'https://api.openai.com/v1' } });
+            await act(async () => { vi.advanceTimersByTime(500); }); // past the debounce window
+            expect(fetchAiModels).not.toHaveBeenCalled();
+            expect(modelField().tagName).toBe('INPUT');
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
 
 // ai-config-ui-clobbers-api-overrides — the row owns only the keys it sends;
 // merge-over-replace in saveConfig preserves everything else, and the new
 // decoding/temperature controls map tri-state ⇄ key absent/true/false and
-// blank ⇄ key absent.
+// blank ⇄ key absent. (The tri-state test's blanked saves start from a config
+// WITHOUT those keys, so the removal-of-a-STORED-key leg lives in its own
+// test below — the two legs are not interchangeable.)
 describe('AiRefereeSection — override preservation + decoding/temperature controls', () => {
     const OVERRIDDEN = { ...CONFIGURED, jsonSchema: true, temperature: 0.7, futureKey: 'keep-me' };
     const aiConfigPosts = (fetchMock) => fetchMock.mock.calls

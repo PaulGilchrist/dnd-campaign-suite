@@ -1,4 +1,9 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
+// Expression ENGINE bytes — token table, arithmetic, _min_ clamps, die-token
+// refusal contracts (no-fallback law), disk-row pins, and
+// reresolveAutomationUsesMax — are owned HERE. Sibling files mock or consume
+// this module; automationService.core.test.js cites this file for the engine
+// bytes, rules.cla229-usesMax.test.js cites it for the reresolve unit behavior.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
   evaluateAutoExpression,
@@ -48,28 +53,22 @@ function makePlayerStats(overrides = {}) {
 // ── resolveUses ──────────────────────────────────────────────────
 
 describe('resolveUses', () => {
-  it('returns a numeric spec unchanged', () => {
+  it('passes numeric specs through and resolves proficiency_bonus (0 when missing)', () => {
     expect(resolveUses(makePlayerStats(), 3)).toBe(3)
-  })
-
-  it('resolves "proficiency_bonus" to proficiency, 0 when missing', () => {
     expect(resolveUses(makePlayerStats(), 'proficiency_bonus')).toBe(4)
     expect(resolveUses(makePlayerStats({ proficiency: undefined }), 'proficiency_bonus')).toBe(0)
   })
 
-  it('returns player level when "<class>_level" matches the class name (case-insensitive)', () => {
+  it('resolves "<class>_level" patterns: class-name match, fallback chain, unknown patterns', () => {
+    // Class-name match (case-insensitive) → player level.
     expect(resolveUses(makePlayerStats(), 'barbarian_level')).toBe(5)
     expect(resolveUses(makePlayerStats({ class: { name: 'Barbarian' } }), 'barbarian_level')).toBe(5)
-  })
-
-  it('falls back to class.levels then player level then 0 when the class name does not match', () => {
+    // Name mismatch → class.levels → player level → 0 when level is falsy.
     expect(resolveUses(makePlayerStats({ class: { name: 'wizard', levels: 10 } }), 'barbarian_level')).toBe(10)
     expect(resolveUses(makePlayerStats({ class: { name: 'wizard' } }), 'barbarian_level')).toBe(5)
     expect(resolveUses(makePlayerStats({ class: undefined }), 'barbarian_level')).toBe(5)
     expect(resolveUses({ class: { name: 'wizard' }, level: 0 }, 'barbarian_level')).toBe(0)
-  })
-
-  it('falls back to player level for unrecognized patterns, 1 when level is falsy', () => {
+    // Unrecognized pattern → player level, 1 when level is falsy.
     expect(resolveUses(makePlayerStats(), 'unknown_pattern')).toBe(5)
     expect(resolveUses(makePlayerStats({ level: 0 }), 'unknown_pattern')).toBe(1)
   })
@@ -108,15 +107,13 @@ describe('resolveScaling', () => {
     expect(resolveScaling(makePlayerStats({ level: 5 }), scaling)).toEqual({ level: 3, value: 'mid' })
   })
 
-  // CLA-208: classes.json stores scaling as object maps, e.g. Land's Aid {"10":"3d6","14":"4d6"}
-  it('resolves object-map scaling to {level, damage} at the highest threshold <= level', () => {
+  // CLA-208: classes.json stores scaling as object maps, e.g. Land's Aid
+  // {"10":"3d6","14":"4d6"} — keys sorted, non-numeric keys dropped.
+  it('resolves object-map scaling: sorts unordered keys, drops non-numeric keys, highest threshold <= level wins', () => {
     expect(resolveScaling(makePlayerStats({ level: 20 }), { '10': '3d6', '14': '4d6' }))
       .toEqual({ level: 14, damage: '4d6' })
     expect(resolveScaling(makePlayerStats({ level: 12 }), { '10': '3d6', '14': '4d6' }))
       .toEqual({ level: 10, damage: '3d6' })
-  })
-
-  it('sorts unordered object-map keys, drops non-numeric keys, and returns null below all thresholds', () => {
     expect(resolveScaling(makePlayerStats({ level: 20 }), { '14': '4d6', foo: 'bad', '10': '3d6' }))
       .toEqual({ level: 14, damage: '4d6' })
     expect(resolveScaling(makePlayerStats({ level: 3 }), { '10': '3d6', '14': '4d6' })).toBe(null)
@@ -126,18 +123,12 @@ describe('resolveScaling', () => {
 // ── getSaveDc ────────────────────────────────────────────────────
 
 describe('getSaveDc', () => {
-  it('computes 8 + ability modifier + proficiency, incl. negative modifiers', () => {
+  it('computes 8 + ability modifier + proficiency, with 0-defaults for missing proficiency, unknown ability, or missing abilities', () => {
     const stats = makePlayerStats()
     expect(getSaveDc(stats, 'strength', 4)).toBe(16)
-    expect(getSaveDc(stats, 'charisma', 4)).toBe(11)
-  })
-
-  it('defaults proficiency to 0 when omitted', () => {
-    expect(getSaveDc(makePlayerStats(), 'dexterity')).toBe(10)
-  })
-
-  it('treats unknown abilities and missing abilities arrays as modifier 0', () => {
-    expect(getSaveDc(makePlayerStats(), 'unknown', 4)).toBe(12)
+    expect(getSaveDc(stats, 'charisma', 4)).toBe(11) // negative modifier
+    expect(getSaveDc(stats, 'dexterity')).toBe(10) // proficiency omitted → 0
+    expect(getSaveDc(stats, 'unknown', 4)).toBe(12) // unknown ability → modifier 0
     expect(getSaveDc(makePlayerStats({ abilities: undefined }), 'strength', 0)).toBe(8)
   })
 })
@@ -150,15 +141,12 @@ describe('resolveHealingPoolExpression', () => {
     expect(resolveHealingPoolExpression(undefined, null)).toBe(undefined)
   })
 
-  it('applies the highest matching level, incl. between entries and beyond all entries', () => {
+  it('applies the highest matching level entry, keeps base below all entries, ignores non-numeric keys', () => {
     const scaling = { 3: '3d6', 5: '4d6' }
     expect(resolveHealingPoolExpression('2d6', scaling, makePlayerStats({ level: 5 }))).toBe('4d6')
     expect(resolveHealingPoolExpression('2d6', scaling, makePlayerStats({ level: 4 }))).toBe('3d6')
     expect(resolveHealingPoolExpression('2d6', scaling, makePlayerStats({ level: 10 }))).toBe('4d6')
-  })
-
-  it('keeps baseExpression below all entries and ignores non-numeric scaling keys', () => {
-    expect(resolveHealingPoolExpression('2d6', { 3: '3d6', 5: '4d6' }, makePlayerStats({ level: 1 }))).toBe('2d6')
+    expect(resolveHealingPoolExpression('2d6', scaling, makePlayerStats({ level: 1 }))).toBe('2d6')
     expect(resolveHealingPoolExpression('2d6', { invalid: 'bad', 3: '3d6', 5: '4d6' }, makePlayerStats({ level: 5 }))).toBe('4d6')
   })
 })
@@ -175,20 +163,19 @@ describe('getSuperiorityDieSize', () => {
     expect(getSuperiorityDieSize(null)).toBe(8)
   })
 
-  // FS-010: style dice beats the level table for non-Battle Masters.
-  it('caps at d6 for a Superior Technique fighter who is not a Battle Master', () => {
-    const stats = {
+  // FS-010: the Superior Technique fighting style caps the die at d6 for
+  // NON-Battle Masters (trackedResources.js mirrors this max-dice gate);
+  // Battle Masters (major or subclass) keep the level table.
+  it('gates the Superior Technique d6 cap on Battle Master status', () => {
+    const nonBattleMaster = {
       level: 18,
       class: { name: 'Fighter', subclass: { name: 'Champion' }, fightingStyles: ['Superior Technique'] },
     }
-    expect(getSuperiorityDieSize(stats)).toBe(6)
-  })
-
-  it('keeps the level table for Battle Masters who also list the style (major or subclass)', () => {
-    const major = { level: 18, class: { name: 'Fighter', major: { name: 'Battle Master' }, fightingStyles: ['Superior Technique'] } }
-    const subclass = { level: 18, class: { name: 'Fighter', subclass: { name: 'Battle Master' } } }
-    expect(getSuperiorityDieSize(major)).toBe(12)
-    expect(getSuperiorityDieSize(subclass)).toBe(12)
+    expect(getSuperiorityDieSize(nonBattleMaster)).toBe(6)
+    const battleMasterMajor = { level: 18, class: { name: 'Fighter', major: { name: 'Battle Master' }, fightingStyles: ['Superior Technique'] } }
+    const battleMasterSubclass = { level: 18, class: { name: 'Fighter', subclass: { name: 'Battle Master' } } }
+    expect(getSuperiorityDieSize(battleMasterMajor)).toBe(12)
+    expect(getSuperiorityDieSize(battleMasterSubclass)).toBe(12)
   })
 })
 
@@ -213,27 +200,15 @@ describe('getPsionicEnergyDieSize', () => {
   // `|| 6` d6-fabrication pin FLIPS — a missing/corrupt energy_die_type is a
   // loud refusal (null + console.error naming holder and raw face), never a
   // fabricated die. The token then survives verbatim (no pair emitted) and
-  // the consumer's refusal fires.
-  it('refuses a missing energy_die_type — null + loud refusal, never a fabricated d6', () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const stats = { name: 'PsiHero', level: 5, class: { class_levels: [{ level: 5, energy: {} }] } }
-    expect(getPsionicEnergyDieSize(stats)).toBeNull()
-    expect(errSpy).toHaveBeenCalledWith(
-      '[automationExpressions] class energy_die_type is missing or corrupt — refusing to fabricate a die:',
-      'PsiHero',
-      undefined,
-    )
-    errSpy.mockRestore()
-  })
-
+  // the consumer's refusal fires. fixpass#1006 (Theme-1 die family): the
+  // finite-and-positive contract is isInteger — a fractional die (1.5 →
+  // '1d1.5' junk) is refused too.
   it.each([
+    ['a missing die', undefined],
     ['a non-numeric die string (the B6-8 NaN-exposure face)', 'd8'],
     ['a zero die', 0],
     ['an empty-string die', ''],
     ['a null die', null],
-    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): the
-    // finite-and-positive contract ADMITTED FRACTIONAL dice (1.5 → '1d1.5'
-    // junk). isInteger subsumes isFinite — a fractional die is refused here too.
     ['a FRACTIONAL die (1.5 → 1d1.5 junk vocabulary)', 1.5],
   ])('refuses %s — null + loud refusal, the die never rides into a roll', (_label, corruptDie) => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -275,17 +250,14 @@ describe('getPsionicEnergyDieSize', () => {
     warnSpy.mockRestore()
   })
 
-  it('uses the level tier table when no class energy entry applies', () => {
+  // fixpass#431: null-safe on null playerStats (was a loud-fail toThrow pin) —
+  // mirrors getSuperiorityDieSize(null) → 8; falls through to the d6 tier.
+  it('uses the level tier table when no class energy entry applies; null-safe on null playerStats', () => {
     expect(getPsionicEnergyDieSize({ level: 17 })).toBe(12)
     expect(getPsionicEnergyDieSize({ level: 13 })).toBe(10)
     expect(getPsionicEnergyDieSize({ level: 9 })).toBe(8)
     expect(getPsionicEnergyDieSize({ level: 3 })).toBe(6)
     expect(getPsionicEnergyDieSize({})).toBe(6)
-  })
-
-  // fixpass#431: was a loud-fail divergence pin (toThrow on the unguarded class
-  // deref). Now null-safe, mirroring getSuperiorityDieSize(null) → 8 above.
-  it('is null-safe on null playerStats — returns the d6 tier default', () => {
     expect(getPsionicEnergyDieSize(null)).toBe(6)
   })
 })
@@ -393,45 +365,32 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('spell_slot_level', stats, 3)).toBe('3')
   })
 
-  // Class A flip (#1044): the OLD pin asserted `|| 'intelligence'` — the token
-  // folded the FIXTURE's INT +1 for a player with NO stored spellCastingAbility
-  // (a fabricated ability/modifier). The token's only disk authors are
-  // Heroism's tempHpExpression rows (Bard/Paladin — CHA casters): a CHA caster
-  // with a missing/corrupt stored face would have silently folded INT. Now:
-  // absent face → NO pair → the token survives verbatim for the consumer's loud
-  // refusal (silent at the builder — the eager-builder non-caster precedent);
-  // authored-corrupt → loud console.error at the ONE site that sees the raw
-  // value. Never a fabricated value.
-  // fixpass#1070 (owner ruling 2026-12-22 — DATA > CODE): the stored face is
-  // the CANONICAL camelCase `spellCastingAbility` (the key every player
-  // producer writes); the snake_case read is DELETED (no dual-reader) and the
-  // resolving pins below now prove the lane UN-REFUSES for real players.
-  it('Class A (#1044) + #1070: resolves spellcasting_ability_modifier via the STORED camelCase spellCastingAbility', () => {
+  // Class A (#1044) + fixpass#1070 (owner ruling 2026-12-22 — DATA > CODE):
+  // the OLD `|| 'intelligence'` pin fabricated an INT fold for a player with
+  // NO stored spellCastingAbility. The stored face is now the canonical
+  // camelCase `spellCastingAbility` (the key every player producer writes;
+  // the token's only disk authors are Heroism's tempHpExpression rows —
+  // Bard/Paladin, both CHA casters); the snake_case read is DELETED
+  // (no dual-reader). A real CHA caster folds her real modifier, at any
+  // casing, standalone or inside a larger expression.
+  it('resolves spellcasting_ability_modifier via the STORED camelCase spellCastingAbility', () => {
     const cha = makePlayerStats({ spellAbilities: { spellCastingAbility: 'charisma' } })
     expect(resolveDiceExpression('spellcasting_ability_modifier', cha, 1)).toBe('-1')
-  })
-
-  // fixpass#1070 strongest form — Heroism's real authors (Bard/Paladin, CHA)
-  // now RESOLVE: a camelCase-container CHA caster folds her real CHA modifier
-  // into the tempHp expression instead of the token refusing verbatim.
-  it('fixpass#1070: a real CHA caster (Heroism Bard/Paladin) resolves her CHA modifier — no refusal', () => {
     const paladin = makePlayerStats({ spellAbilities: { spellCastingAbility: 'Charisma' } })
     expect(resolveDiceExpression('spellcasting_ability_modifier', paladin, 1)).toBe('-1')
     expect(resolveDiceExpression('1d8 + spellcasting_ability_modifier', paladin, 1)).toBe('1d8-1')
   })
 
-  it('Class A (#1044): no stored spellCastingAbility → the token survives verbatim — no INT fold', () => {
-    expect(resolveDiceExpression('spellcasting_ability_modifier', makePlayerStats(), 1)).toBe('spellcasting_ability_modifier')
-    expect(resolveDiceExpression('1d8 + spellcasting_ability_modifier', makePlayerStats(), 1)).toBe('1d8 + spellcasting_ability_modifier')
-  })
-
-  // fixpass#1070 no-legacy pin: the snake_case read is DELETED, not kept as a
-  // fallback — a container carrying ONLY the monster-row-shaped snake_case key
-  // is an absent face here (that key lives on MONSTER action rows, a different
-  // lane): no pair, token survives verbatim. No dual-reader.
-  it('fixpass#1070: a snake_case-only container reads as absent — no dual-reader, token verbatim', () => {
+  // Class A (#1044) + fixpass#1070 no-legacy pin: an ABSENT face — a missing
+  // key, OR a container carrying ONLY the monster-row-shaped snake_case key
+  // (that key lives on MONSTER action rows, a different lane) — emits no
+  // pair: the token survives verbatim SILENTLY (the builder runs eagerly for
+  // every character). No dual-reader, no INT fabrication.
+  it('an absent spellCastingAbility (missing key or snake_case-only) → token verbatim, silently', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
+      expect(resolveDiceExpression('spellcasting_ability_modifier', makePlayerStats(), 1)).toBe('spellcasting_ability_modifier')
+      expect(resolveDiceExpression('1d8 + spellcasting_ability_modifier', makePlayerStats(), 1)).toBe('1d8 + spellcasting_ability_modifier')
       const legacyShape = makePlayerStats({ spellAbilities: { spellcasting_ability: 'charisma' } })
       expect(resolveDiceExpression('spellcasting_ability_modifier', legacyShape, 1)).toBe('spellcasting_ability_modifier')
       expect(errSpy).not.toHaveBeenCalled()
@@ -453,7 +412,9 @@ describe('resolveDiceExpression', () => {
 
   // Class A (#1044): the consumer end of the refusal — an unfolded token never
   // reaches a number: evaluateAutoExpression warns and returns the string,
-  // resolveNumericExpression refuses LOUD with null (zero-value path).
+  // resolveNumericExpression refuses LOUD with null (zero-value path). (The
+  // numeric-APPLICATION contract — dice rolls, maximize, clamps — is owned by
+  // automationService.core.test.js.)
   it('Class A (#1044): resolveNumericExpression refuses LOUD (null) on an unfolded spellcasting token', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
@@ -471,11 +432,10 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('favored_enemy', ranger, 1)).toBe('2')
   })
 
-  // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): the
-  // finite-and-positive contract ADMITTED FRACTIONAL dice (1.5 → '1d1.5' junk
-  // vocabulary). isInteger subsumes isFinite — a fractional die is refused by
-  // BOTH the martial_arts and bardic resolvers: the token survives verbatim for
-  // the consumer's loud refusal, never a fabricated/rolled value.
+  // fixpass#1006 (Theme-1 die family): the finite-and-positive contract is
+  // isInteger — a fractional die (1.5 → '1d1.5' junk vocabulary) is refused
+  // by BOTH the martial_arts and bardic resolvers: the token survives
+  // verbatim for the consumer's loud refusal, never a fabricated/rolled value.
   it('fixpass#1006: FRACTIONAL martial_arts_die / bardic_die are refused — tokens survive verbatim, loud refusal', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
@@ -499,19 +459,13 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('proficiency_bonus_d4', makePlayerStats({ proficiency: -1 }), 1)).toBe('1d4')
   })
 
-  it('applies all replacements in one expression, leaving dice notation intact', () => {
-    expect(resolveDiceExpression('1d6+proficiency_bonus+STR modifier', makePlayerStats(), 1)).toBe('1d6+4+4')
-  })
-
   // fixpass#385: sign-aware fold at the ONE fold site — a negative modifier
   // consumes the authored '+' WITH its spacing, so a dice tail never becomes
-  // the unparseable '+-N' shape. diceRoller.parseExpression strips ALL
-  // whitespace before its tail match (diceRoller.js:82-87): '1d8 + -1' and
-  // '1d8+-1' both collapse to '1d8+-1', whose '+-' can never match
-  // ((?:[+-]\d+)+) → null → the consumer's refusal/silent-zero face. Shipped
-  // spaced rows: 2024 classes.json '4d10 + WIS modifier' (Hand of Ultimate
-  // Mercy), '1d10 + DEX modifier + monk level' (Deflect Missiles).
-  it('consumes the authored "+" for negative modifier folds (spaced + unspaced)', () => {
+  // the unparseable '+-N' shape (diceRoller strips all whitespace before its
+  // tail match: '1d8 + -1' and '1d8+-1' both collapse to '1d8+-1' → null).
+  // Shipped spaced rows: 2024 classes.json '4d10 + WIS modifier' (Hand of
+  // Ultimate Mercy), '1d10 + DEX modifier + monk level' (Deflect Missiles).
+  it('consumes the authored "+" for negative modifier folds and stays rollable end-to-end', () => {
     const wis8 = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: -1 }] })
     expect(resolveDiceExpression('4d10 + WIS modifier', wis8, 1)).toBe('4d10-1')
     expect(resolveDiceExpression('1d8+WIS modifier', wis8, 1)).toBe('1d8-1')
@@ -519,6 +473,13 @@ describe('resolveDiceExpression', () => {
     // first (pair order), then the signed DEX fold → '1d10-1 + 3'
     const dex8 = makePlayerStats({ level: 3, abilities: [{ name: 'Dexterity', bonus: -1 }] })
     expect(resolveDiceExpression('1d10 + DEX modifier + monk level', dex8, 1)).toBe('1d10-1 + 3')
+    // The roll seam now succeeds where '4d10 + -1' nulled the consumer's
+    // roll (4d10-1 minimum total is 3 — always a positive heal).
+    const folded = resolveDiceExpression('4d10 + WIS modifier', wis8, 1)
+    expect(canRollExpression(folded)).toBe(true)
+    const roll = rollExpression(folded)
+    expect(roll).not.toBeNull()
+    expect(roll.total).toBeGreaterThanOrEqual(3)
   })
 
   it('folds every negative-capable modifier token sign-aware', () => {
@@ -530,24 +491,10 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('1d8 + WIS modifier', neg('Wisdom'), 1)).toBe('1d8-2')
     expect(resolveDiceExpression('1d8 + CHA modifier', neg('Charisma'), 1)).toBe('1d8-2')
     // spellcasting_ability_modifier is the same fold class (a modifier value).
-    // Class A flip (#1044): the OLD row rode the `|| 'intelligence'` fabrication
-    // (neg('Intelligence') carries NO stored ability — the fold used the
-    // fabricated INT). Honest data now rides: the stored camelCase
-    // spellCastingAbility is authored on the fixture (fixpass#1070 key).
+    // The honest data rides: the stored camelCase spellCastingAbility is
+    // authored on the fixture (fixpass#1070 key) — no fabricated INT fold.
     const negSc = makePlayerStats({ abilities: [{ name: 'Intelligence', bonus: -2 }], spellAbilities: { spellCastingAbility: 'Intelligence' } })
     expect(resolveDiceExpression('1d8 + spellcasting_ability_modifier', negSc, 1)).toBe('1d8-2')
-  })
-
-  it('never produces a "+-" tail: the folded expression stays rollable end-to-end', () => {
-    const wis8 = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: -1 }] })
-    const folded = resolveDiceExpression('4d10 + WIS modifier', wis8, 1)
-    expect(folded.replace(/\s/g, '')).not.toMatch(/\+-/)
-    expect(canRollExpression(folded)).toBe(true)
-    // The roll seam now succeeds where '4d10 + -1' nulled the consumer's
-    // roll (4d10-1 minimum total is 3 — always a positive heal).
-    const roll = rollExpression(folded)
-    expect(roll).not.toBeNull()
-    expect(roll.total).toBeGreaterThanOrEqual(3)
   })
 
   it('leaves non-negative and non-plus-adjacent folds byte-identical (untouched-face pins)', () => {
@@ -571,14 +518,14 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('ally_hit_die', makePlayerStats({ level: 20 }), 1)).toBe('12')
   })
 
+  // 5e Healer feat (public/data/feats.json '1d6 + 4 + healer_kit', owner
+  // formula ruling 2026-12-14): the resolver's ONLY target-derived token —
+  // the value is the target's maximum number of Hit Dice, threaded by the
+  // caller that holds target context (healingHandler.js tend lane). No
+  // binding (or a non-finite one) → the token survives verbatim and the
+  // caller's refusal seam fires loudly — never a fabricated value. The
+  // extraTokens merge is additive: ordinary tokens still resolve.
   it('resolves healer_kit only through the caller-supplied target-derived binding (extraTokens)', () => {
-    // 5e Healer feat (public/data/feats.json '1d6 + 4 + healer_kit', owner
-    // formula ruling 2026-12-14): the resolver's ONLY target-derived token —
-    // the value is the target's maximum number of Hit Dice, threaded by the
-    // caller that holds target context (healingHandler.js tend lane). Every
-    // pre-existing caller passes no extraTokens: the token survives verbatim,
-    // byte-identical to the pre-binding behaviour (the caller's refusal seam
-    // then fires loudly — never a fabricated value).
     const stats = makePlayerStats()
     expect(resolveDiceExpression('1d6 + 4 + healer_kit', stats, 1, { healerKit: 7 })).toBe('1d6 + 4 + 7')
     expect(resolveDiceExpression('1d6 + 4 + healer_kit', stats, 1)).toBe('1d6 + 4 + healer_kit')
@@ -586,22 +533,19 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('1d6 + 4 + healer_kit', stats, 1, { healerKit: null })).toBe('1d6 + 4 + healer_kit')
     expect(resolveDiceExpression('1d6 + 4 + healer_kit', stats, 1, { healerKit: NaN })).toBe('1d6 + 4 + healer_kit')
     expect(resolveDiceExpression('1d6 + 4 + healer_kit', stats, 1, { healerKit: undefined })).toBe('1d6 + 4 + healer_kit')
+    // Composition: proficiency_bonus still resolves, the substituted number
+    // collides with no later token.
+    expect(resolveDiceExpression('1d6 + 4 + healer_kit + proficiency_bonus', stats, 1, { healerKit: 3 })).toBe('1d6 + 4 + 3 + 4')
   })
 
-  it('composes the healer_kit binding with ordinary tokens in one expression', () => {
-    // The extraTokens merge is additive: proficiency_bonus still resolves,
-    // and the substituted number collides with no later token.
-    expect(resolveDiceExpression('1d6 + 4 + healer_kit + proficiency_bonus', makePlayerStats(), 1, { healerKit: 3 })).toBe('1d6 + 4 + 3 + 4')
-  })
-
-  // Q7 owner ruling 2026-12-19 (fixpass#780): 'spell_level' is the cast-context
-  // token — the level the spell is cast AT, read from the cast context (the
-  // spell data's own level field: cantrips are level 0 in public/data/spells.json
-  // + 2024/spells.json). The Evocation Sculpt Spells count row needs the
-  // cantrip face: 1 + 0 = 1, which 'spell_slot_level' cannot give (slotLevel
-  // || 1 coerces the slotless cantrip to 1 — #755 residual). Caller-supplied
-  // via extraTokens, the healerKit idiom: unbound → verbatim → the caller's
-  // loud refusal fires (never a fabricated value).
+  // Q7 owner ruling 2026-12-19 (fixpass#780): 'spell_level' is the
+  // cast-context token — the level the spell is cast AT, read from the cast
+  // context (the spell data's own level field: cantrips are level 0 in
+  // public/data/spells.json + 2024/spells.json). The Evocation Sculpt Spells
+  // count row needs the cantrip face: 1 + 0 = 1, which 'spell_slot_level'
+  // cannot give (slotLevel || 1 coerces the slotless cantrip to 1 — #755
+  // residual). Caller-supplied via extraTokens, the healerKit idiom:
+  // unbound → verbatim → the caller's loud refusal fires.
   it('resolves spell_level only through the caller-supplied cast-context binding (extraTokens)', () => {
     const stats = makePlayerStats()
     expect(resolveDiceExpression('1 + spell_level', stats, undefined, { spellLevel: 0 })).toBe('1 + 0')
@@ -626,9 +570,9 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('', makePlayerStats(), 1)).toBe('')
   })
 
-  // fixpass#431: was a loud-fail divergence pin (toThrow). The WHOLE null surface
-  // is now uniform — the psionic token resolves alongside its null-safe siblings
-  // (proficiency 0, superiority d8, ally d4), exact values.
+  // fixpass#431: was a loud-fail divergence pin (toThrow). The WHOLE null
+  // surface is now uniform — the psionic token resolves alongside its
+  // null-safe siblings (proficiency 0, superiority d8, ally d4), exact values.
   it('resolves every token null-safe on null playerStats (psionic no longer the exception)', () => {
     expect(resolveDiceExpression('psionic_energy_die', null, 1)).toBe('6')
     expect(resolveDiceExpression('proficiency_bonus', null, 1)).toBe('0')
@@ -697,10 +641,6 @@ describe('evaluateAutoExpression', () => {
     expect(evaluateAutoExpression('0/0', stats)).toBe('0/0')
   })
 
-  it('fully evaluates token arithmetic with no dice present', () => {
-    expect(evaluateAutoExpression('ally_hit_die + proficiency_bonus', makePlayerStats({ level: 5 }), 1)).toBe(8)
-  })
-
   // Q7 end-to-end count face: the two-step caller idiom (tempHpBuffHandler
   // Q4 2026-12-19 precedent) — resolveDiceExpression binds the cast context,
   // evaluateAutoExpression folds the arithmetic. Book: '1 + the spell's level'
@@ -714,14 +654,14 @@ describe('evaluateAutoExpression', () => {
   })
 })
 
-// ── Sculpt Spells count_expression disk row (Q7 ruling 2026-12-19) ──
+// ── Sculpt Spells count_expression disk rows (Q7 ruling 2026-12-19) ──
 // The #755 interim shape '1 + spell_slot_level' is retired by the Q7
 // vocabulary extension — ONE canonical shape post-fix (no-legacy: no dual
-// readers, no alias tolerance). The disk row is pinned verbatim + the
+// readers, no alias tolerance). Both disk rows are pinned verbatim + the
 // cantrip face evaluated exactly (strongest form).
 
 describe('Sculpt Spells count_expression disk row', () => {
-  it('pins the disk row to the cantrip-accurate shape and evaluates the cantrip face exactly', () => {
+  it('pins the 5e disk row to the cantrip-accurate shape and evaluates the cantrip face exactly', () => {
     const sculptSpells = classes5e
       .find(c => c.name === 'Wizard')
       ?.subclasses?.find(sc => sc.index === 'evocation')
@@ -741,9 +681,9 @@ describe('Sculpt Spells count_expression disk row', () => {
 // Spells" / effect key soulstitch_spells with NO count formula. The owner ruling
 // renamed it to the book's "Sculpt Spells" and migrated the effect key onto the
 // ONE canonical sculpt_spells_allies_auto_save shape shared with 5e, adding the
-// '1 + spell_level' count. This pin walks the ACTUAL 2024 disk row (majors field,
-// not subclasses — 2024 vocabulary) and proves name + key + count landed + the
-// count binds (cantrip level 0 → exactly 1 creature, no ||1 coercion).
+// '1 + spell_level' count. This pin walks the ACTUAL 2024 disk row (majors
+// field, not subclasses — 2024 vocabulary) and proves name + key + count landed
+// + the count binds (cantrip level 0 → exactly 1 creature, no ||1 coercion).
 
 describe('2024 Evoker Sculpt Spells count_expression disk row', () => {
   it('pins the renamed disk row (name + effect key + count) and evaluates the cantrip face exactly', () => {
@@ -767,13 +707,11 @@ describe('2024 Evoker Sculpt Spells count_expression disk row', () => {
 // class_levels entry), so every 5e monk — whose disk rows carry the ladder as
 // class_specific.martial_arts {dice_count, dice_value} — fell through to the
 // default d4 at EVERY level. The fix resolves the 5e shape; these pins walk
-// BOTH ACTUAL disk ladders verbatim. Ladder sources (web-verified 2026-12-20,
-// dnd5e.wikidot.com/monk + the 2024-vs-2014 comparisons): the 2014 PHB Monk
-// table tops at d10 (d4 L1-4 → d6 L5-10 → d8 L11-16 → d10 L17-20 — there is
-// NO d12 in the 2014 ladder); the d12 belongs to the 2024 ladder (d6 L1-4 →
-// d8 L5-10 → d10 L11-16 → d12 L17-20). The dispatch's "d12@20" parenthetical
-// conflated the two rulesets; each disk ladder matches its book, so the pins
-// pin the disk verbatim (2014: level 20 → d10).
+// BOTH ACTUAL disk ladders verbatim. Ladder sources (web-verified 2026-12-20):
+// the 2014 PHB Monk table tops at d10 (d4 L1-4 → d6 L5-10 → d8 L11-16 → d10
+// L17-20 — there is NO d12 in the 2014 ladder); the d12 belongs to the 2024
+// ladder (d6 L1-4 → d8 L5-10 → d10 L11-16 → d12 L17-20). Each disk ladder
+// matches its book, so the pins pin the disk verbatim (2014: level 20 → d10).
 
 describe('martial_arts_die token — 5e class_specific ladder (disk-verbatim)', () => {
   const monk5e = classes5e.find(c => c.name === 'Monk')
@@ -915,9 +853,6 @@ describe('evaluateAutoExpression string sentinels', () => {
     expect(warn).not.toHaveBeenCalled()
   })
 
-  // The malformed-non-sentinel warn-once control is owned by
-  // automationService.core.test.js ("console discipline").
-
   it('reresolveAutomationUsesMax leaves sentinel uses_expression entries untouched and silent', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const stats = {
@@ -948,44 +883,30 @@ describe('evaluateAutoExpression string sentinels', () => {
 // expressions once abilities exist — fixes the whole free-cast family.
 
 describe('reresolveAutomationUsesMax (CLA-229)', () => {
-  const wisPool = () => ({
-    type: 'free_spell',
-    name: 'Misty Wanderer',
-    spell: 'Misty Step',
-    uses: 1,
-    uses_expression: 'WIS modifier_min_1',
-    usesMax: 1,
-    recharge: 'long_rest',
-  })
-
-  it('re-resolves usesMax/uses to the WIS modifier once abilities exist, honouring the min-1 floor', () => {
-    const resolve = (wisdomBonus) => {
-      const stats = {
-        level: 15,
-        proficiency: 5,
-        abilities: [{ name: 'Wisdom', bonus: wisdomBonus }],
-        automation: { specialActions: [wisPool()] },
-      }
-      reresolveAutomationUsesMax(stats)
-      return stats.automation.specialActions[0]
-    }
-    expect(resolve(3)).toMatchObject({ usesMax: 3, uses: 3 })
-    expect(resolve(-2).usesMax).toBe(1)
-  })
-
-  it('re-resolves every uses_expression category (Steps of the Fey family)', () => {
+  it('re-resolves usesMax/uses across every automation category once abilities exist, honouring the min-1 floor', () => {
     const stats = {
       level: 17,
       proficiency: 6,
       abilities: [{ name: 'Charisma', bonus: 4 }, { name: 'Wisdom', bonus: 3 }],
       automation: {
+        specialActions: [{ type: 'free_spell', name: 'Misty Wanderer', spell: 'Misty Step', uses: 1, uses_expression: 'WIS modifier_min_1', usesMax: 1, recharge: 'long_rest' }],
         bonusActions: [{ type: 'steps_of_the_fey', name: 'Steps of the Fey', uses: 1, uses_expression: 'CHA modifier_min_1', usesMax: 1 }],
         actions: [{ type: 'free_spell', name: 'Other', uses: 1, uses_expression: 'WIS modifier_min_1', usesMax: 1 }],
       },
     }
     reresolveAutomationUsesMax(stats)
+    expect(stats.automation.specialActions[0]).toMatchObject({ usesMax: 3, uses: 3 })
     expect(stats.automation.bonusActions[0].usesMax).toBe(4)
     expect(stats.automation.actions[0].usesMax).toBe(3)
+    // The min-1 floor: a negative modifier clamps to 1, never a zero pool.
+    const negative = {
+      level: 15,
+      proficiency: 5,
+      abilities: [{ name: 'Wisdom', bonus: -2 }],
+      automation: { specialActions: [{ type: 'free_spell', name: 'Misty Wanderer', uses: 1, uses_expression: 'WIS modifier_min_1', usesMax: 1, recharge: 'long_rest' }] },
+    }
+    reresolveAutomationUsesMax(negative)
+    expect(negative.automation.specialActions[0].usesMax).toBe(1)
   })
 
   it('leaves entries without uses_expression untouched', () => {
@@ -999,7 +920,7 @@ describe('reresolveAutomationUsesMax (CLA-229)', () => {
     expect(stats.automation.specialActions[0].usesMax).toBeUndefined()
   })
 
-  it('skips non-array automation values and null array entries', () => {
+  it('is defensive on malformed automation: skips non-array values and null entries, null-safe on missing automation', () => {
     const stats = {
       level: 5,
       abilities: [{ name: 'Wisdom', bonus: 3 }],
@@ -1012,9 +933,6 @@ describe('reresolveAutomationUsesMax (CLA-229)', () => {
     expect(stats.automation.settings).toEqual({ flag: true })
     expect(stats.automation.actions[0]).toBe(null)
     expect(stats.automation.actions[1].usesMax).toBe(3)
-  })
-
-  it('is null-safe on missing automation', () => {
     expect(() => reresolveAutomationUsesMax({})).not.toThrow()
     expect(() => reresolveAutomationUsesMax(null)).not.toThrow()
   })

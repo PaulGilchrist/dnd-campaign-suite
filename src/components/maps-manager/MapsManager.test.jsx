@@ -1,7 +1,14 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Lane: the MapsManager CRUD/activate/render surface — header states, create,
 // activate/deactivate toggles, delete, description modal, row-action naming,
 // and SSE list/activate handling.
+//
+// Trimmed 2026-12-24 (improve pass): type-badge rendering (owned stronger by
+// MapsManager.row-badge-separation.test.jsx), the activate-error banner (owned
+// stronger by MapsManager.activate-notice.test.jsx), and the Open/Rename
+// click-dispatch smoke (Open args pinned byte-exactly by
+// MapsManager.open-sse-key.test.jsx; Rename-opens-editor by the rename-*
+// siblings) were removed as duplicates.
 //
 // Deliberately NOT owned here (each lane lives in a dedicated sibling file):
 // - Rename commit/cancel/refusal lanes → MapsManager.rename-{blur-revert,
@@ -9,8 +16,8 @@
 //   .test.jsx. Only the service-failure fallback banner (unique to this file)
 //   stays below.
 // - Open → editor suffix-free SSE key contract → MapsManager.open-sse-key
-//   .test.jsx (pins both onOpenMap args byte-exactly; the dispatch smoke
-//   rides the aria-label section).
+//   .test.jsx (pins both onOpenMap args byte-exactly, including the click
+//   dispatch by accessible name).
 // - Delete-modal dialog/focus semantics + intact confirm lane →
 //   MapsManager.delete-a11y.test.jsx.
 // - Activate/deactivate success notice → MapsManager.activate-notice.test.jsx.
@@ -355,6 +362,8 @@ describe('MapsManager', () => {
 
     // -----------------------------------------------------------------------
     // Maps List Rendering
+    // (Type-badge rendering lives in MapsManager.row-badge-separation.test.jsx,
+    // which pins badge text + aria-label + name separation.)
     // -----------------------------------------------------------------------
     describe('Maps List Rendering', () => {
         it('renders maps sorted alphabetically by name', async () => {
@@ -370,18 +379,13 @@ describe('MapsManager', () => {
             expect(items[1]).toHaveTextContent('Beta Forest');
             expect(items[2]).toHaveTextContent('Zoo');
         });
-
-        it.each([
-            ['indoor', 'Indoor'],
-            ['outdoor', 'Outdoor'],
-        ])('renders the %s type badge', async (type, badgeText) => {
-            await renderWithMaps(makeMap({ type }));
-            expect(screen.getByText(badgeText, { selector: '.map-type-badge' })).toBeInTheDocument();
-        });
     });
 
     // -----------------------------------------------------------------------
     // Activate
+    // (The activation error banner is pinned stronger by
+    // MapsManager.activate-notice.test.jsx — server copy in the banner, no
+    // success notice, role="status" — so only the reload lane lives here.)
     // -----------------------------------------------------------------------
     describe('Activate Button', () => {
         it('calls activateMap and reloads the list', async () => {
@@ -391,16 +395,6 @@ describe('MapsManager', () => {
             await waitFor(() => {
                 expect(mapsService.activateMap).toHaveBeenCalledWith('test-campaign', 'forest.json');
                 expect(mapsService.loadMaps).toHaveBeenCalledTimes(2);
-            });
-        });
-
-        it('shows the activation error message', async () => {
-            mapsService.activateMap.mockRejectedValue(new Error('Activation failed'));
-            await renderWithMaps(makeMap({ name: 'Forest', fileName: 'forest.json' }));
-            fireEvent.click(screen.getByRole('button', { name: 'Activate "Forest"' }));
-
-            await waitFor(() => {
-                expect(screen.getByText('Activation failed')).toBeInTheDocument();
             });
         });
     });
@@ -493,22 +487,18 @@ describe('MapsManager', () => {
     // pinned by MapsManager.delete-a11y.test.jsx)
     // -----------------------------------------------------------------------
     describe('Delete Flow', () => {
-        it('opens the confirmation modal and closes it on Cancel', async () => {
+        it.each([
+            ['Cancel button', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+            ['overlay click (backdrop dismiss, 2026-11-13 AD)', () => fireEvent.click(
+                screen.getByRole('heading', { name: 'Delete Map' }).closest('.modal-shell-overlay')
+            )],
+        ])('opens the confirmation modal and closes it via %s without deleting', async (_label, close) => {
             await renderWithMaps(makeMap({ name: 'Dungeon Level 1' }));
             openDeleteModal();
             expect(screen.getByRole('heading', { name: 'Delete Map' })).toBeInTheDocument();
             expect(screen.getByText(/permanently delete/i)).toBeInTheDocument();
 
-            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-            expect(screen.queryByRole('heading', { name: 'Delete Map' })).not.toBeInTheDocument();
-            expect(mapsService.deleteMap).not.toHaveBeenCalled();
-        });
-
-        it('closes via Cancel when the overlay is clicked (backdrop dismiss, 2026-11-13 AD)', async () => {
-            await renderWithMaps(makeMap({ name: 'Dungeon Level 1' }));
-            openDeleteModal();
-
-            fireEvent.click(screen.getByRole('heading', { name: 'Delete Map' }).closest('.modal-shell-overlay'));
+            close();
             expect(screen.queryByRole('heading', { name: 'Delete Map' })).not.toBeInTheDocument();
             expect(mapsService.deleteMap).not.toHaveBeenCalled();
         });
@@ -622,7 +612,6 @@ describe('MapsManager', () => {
         it('names every row action after its map while visible rendering is unchanged', async () => {
             const { container } = await renderWithMaps(
                 makeMap({ name: 'Battle Arena', fileName: 'battle-arena.json' }),
-                makeMap({ fileName: 'cave.json', name: 'Cave', isActive: true }),
             );
             // Acceptance query: zero unlabelled buttons inside the list.
             expect(container.querySelectorAll('.maps-manager-list button:not([aria-label])')).toHaveLength(0);
@@ -647,21 +636,8 @@ describe('MapsManager', () => {
             expect(desc.querySelector('i.fa-solid.fa-pen')).not.toBeNull();
             expect(desc).toHaveAttribute('title', 'Edit description');
             expect(desc).toHaveAttribute('aria-label', 'Edit description for "Battle Arena"');
-            // Active row keeps Rename/Delete, renders the Deactivate twin and
-            // never a second Activate (single toggle per row).
-            const activeRow = screen.getByText('Cave').closest('li');
-            within(activeRow).getByRole('button', { name: 'Rename "Cave"' });
-            within(activeRow).getByRole('button', { name: 'Delete "Cave"' });
-            within(activeRow).getByRole('button', { name: 'Deactivate "Cave"' });
-            expect(within(activeRow).queryByRole('button', { name: /^Activate/ })).not.toBeInTheDocument();
-        });
-
-        it('role+name clicks still dispatch the same handlers', async () => {
-            await renderWithMaps(makeMap({ name: 'Battle Arena', fileName: 'battle-arena.json' }));
-            fireEvent.click(screen.getByRole('button', { name: 'Open "Battle Arena"' }));
-            expect(props.onOpenMap).toHaveBeenCalledWith('battle-arena', 'Battle Arena');
-            fireEvent.click(screen.getByRole('button', { name: 'Rename "Battle Arena"' }));
-            expect(screen.getByDisplayValue('Battle Arena')).toBeInTheDocument();
+            // (The active row's Deactivate-twin / no-second-Activate rendering is
+            // owned by the Deactivate Button describe above.)
         });
     });
 

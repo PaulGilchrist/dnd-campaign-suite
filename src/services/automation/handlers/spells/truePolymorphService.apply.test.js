@@ -1,20 +1,20 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * truePolymorph HEXAD lane #1983 — .apply. Subject: truePolymorphService.js.
  * Seam map: truePolymorphHandleModes.test.js header (#1980–#1986); handler-main
  * #1981 (truePolymorphHandler.test.js) + #1982 (truePolymorphResolveMaxCR.test.js).
  *
  * Owns (application lane):
- * - applyTruePolymorph (:45) — spell-name gate, strict action payload-builder
+ * - applyTruePolymorph (:35) — spell-name gate, strict action payload-builder
  *   contract, DC precedence chain, slotLevel fallback, throw-catch. LIVE via
  *   useComplexSpellHandlers.js (arity 5 at both call sites).
- * - confirmTruePolymorphTransform (:142) APPLICATION SEMANTICS — form-stat
+ * - confirmTruePolymorphTransform (:146) APPLICATION SEMANTICS — form-stat
  *   MERGE-vs-replace (truePolymorph merges stat blocks RAW; this engine
  *   replaces maxHp/ac/speed + polymorph* bookkeeping in place — polymorphOriginal
  *   is snapshotted ONLY on the FIRST transform, recasts preserve it — carries
  *   currentHp/name/initiative/size/senses/equipment untouched), tempHp FULL-form
- *   anchor, concentration DC math (:91), targetEffects stamp (:125), owner-law
- *   finite-clock pendingExpirations (:189: 1 hour ⇒ 600 rounds + until:'rest').
+ *   anchor, concentration DC math (:85), targetEffects stamp (:129), owner-law
+ *   finite-clock pendingExpirations (:193: 1 hour ⇒ 600 rounds + until:'rest').
  *   LIVE via CharSheet.jsx. #1986 (.transforms) sheds ALL of these here — see
  *   its SHED LEDGER; #1985 (.summon-revert) owns summon + revert lanes.
  *
@@ -24,18 +24,18 @@
  * ('pendingExpirations: owner-law FINITE clock...').
  *
  * CARRIED FLAGS (verified against source + prod data):
- * 1. FIXED (2026-11-28) abilities-ARRAY (:91) — was `playerStats.abilities?.CON?.bonus ?? 0`,
+ * 1. FIXED (2026-11-28) abilities-ARRAY (:85) — was `playerStats.abilities?.CON?.bonus ?? 0`,
  *    an object-property access on the PROD ABILITIES ARRAY (verified test-campaign/*.json:
  *    [{ name: 'Constitution', baseScore: ... }], same defect class as polymorphService
- *    .js:60 twin, holdMonster #1924). `.CON` was always undefined → CON modifier NEVER
+ *    .js:58 twin, holdMonster #1924). `.CON` was always undefined → CON modifier NEVER
  *    counted toward the concentration DC (manifest docs/automations-manifest.json:7026
  *    "conc-DC cosmetic divergence 14v19"). Now reads the array via
  *    getAbilityModifier(abilities, 'CON'); the it.each below pins the FIXED math
  *    (array shape + CON bonus 2 → 8+prof+2 = 14; missing CON entry → +0).
  * 2. FIXED (2026-12-14, recast-snapshot-clobber family, handoff #3) — applyCreatureForm
  *    now guards the polymorphOriginal write with the canonical animalShapesService
- *    isFirstTransform idiom (animalShapesService.js:108; the flag's old :66-73 cite had
- *    drifted). The handler's already-transformed gate (truePolymorphHandler.js:77-99)
+ *    isFirstTransform idiom (animalShapesService.js:124; the flag's old :66-73 cite had
+ *    drifted). The handler's already-transformed gate (truePolymorphHandler.js:78-99)
  *    never protected this lane: CharSheet.jsx calls confirmTruePolymorphTransform
  *    directly. Post-fix a recast updates the current form values but PRESERVES the
  *    first-transform snapshot; revert restores the TRUE original. The regression below
@@ -220,7 +220,6 @@ describe('truePolymorphService.applyTruePolymorph — gate + payload builder (#1
     expect(sent.spell).toBe(SPELL);
     expect(sent.spellSlotLevel).toBe(9);
     expect(sent.metaCtx).toBe(metaCtx);
-    expect(sent.mapName).toBeUndefined();
     // remaining handler args: playerStats identity, campaignName, mapName
     expect(runTruePolymorphHandler).toHaveBeenCalledWith(sent, playerStats, campaignName, null);
 

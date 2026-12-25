@@ -1,15 +1,18 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Lane: usePlacedItems — the hook's own mutation semantics at the setter SEAM (setPlacedItems/
 //   setSelectedItem owned by the PlacedItems component; no persistence here — no network, no timers).
 //   Render/visibility split (not duplicated here): PlacedItems.test.jsx, PlacedItems-fog.test.jsx and
 //   the -localhost-rendering pair own exact rendering; ItemContextMenu.test.jsx owns click→handler
 //   wiring with mocked handlers; PlayerContextMenu.light.test.jsx owns the PC-lane live cycle +
 //   players[] payloads through the REAL hook; useDeleteRequest.test.js owns arm/cancel/confirm-once/
-//   supersede staging mechanics; PlacedItems.delete.test.jsx owns the end-to-end dialog + autosave.
-//   Shed on this pass (all covered by the siblings named above): the cancel-inert test and the
-//   delete-arm test's ghost/supersede/confirm tail; the PC-lane cycle spins + player-row payload
-//   pins. Kept here because nothing else exercises them: the item-light sequence, the patch lane,
-//   the ghost-cycle identity and players-less-document edges.
+//   supersede staging mechanics AND pendingDelete's initial null; PlacedItems.delete.test.jsx owns
+//   the end-to-end dialog + autosave (and native-confirm absence end-to-end).
+//   Kept here because nothing else exercises them: the item-light sequence, the patch lane, the
+//   ghost-cycle identity, and the hook-level seam contract. This pass (2026-12-25): shape pin
+//   de-brittled (order-independent key set; redundant pendingDelete-null dropped); native-confirm
+//   absence consolidated onto the delete-flow test; unknown-id no-op family completed with
+//   handleCycleItemLight; players-empty-document edge dropped (LOW VALUE — the {players: []}
+//   write shape adds nothing over PlayerContextMenu.light's payload pins).
 //   Not pinned: toggling an item with missing `visible` flips it to true — `!undefined` JS-spec
 //   quirk, same precedent as the useMapDrops lane's removed quirk pins.
 import { renderHook, act } from '@testing-library/react';
@@ -48,21 +51,24 @@ describe('usePlacedItems', () => {
 
   const getHook = () => renderHook(() => usePlacedItems(setPlacedItems, setSelectedItem, placedItems)).result;
 
-  it('returns the seven mutation handlers plus the named-confirm dialog seam', () => {
-    expect(Object.keys(getHook().current)).toEqual([
-      'handleToggleItemVisibility',
-      'handleDeleteItem',
-      'handleToggleDoor',
-      'handlePatchItem',
-      'handleCycleItemLight',
-      'handleCyclePlayerLight',
-      'handleRotate',
-      'requestDelete',
-      'pendingDelete',
+  it('returns the mutation handlers plus the named-confirm dialog seam', () => {
+    // Order-independent EXACT key set — the public seam Map.jsx wires: a dropped or
+    // renamed handler fails here. pendingDelete's initial null is owned by
+    // useDeleteRequest.test.js (the shared staging hook), not re-pinned.
+    const { current } = getHook();
+    expect(Object.keys(current).sort()).toEqual([
       'cancelDelete',
       'confirmDelete',
+      'handleCycleItemLight',
+      'handleCyclePlayerLight',
+      'handleDeleteItem',
+      'handlePatchItem',
+      'handleRotate',
+      'handleToggleDoor',
+      'handleToggleItemVisibility',
+      'pendingDelete',
+      'requestDelete',
     ]);
-    expect(getHook().current.pendingDelete).toBeNull();
   });
 
   it('toggles visibility both directions with one write per call and other items byte-identical', () => {
@@ -122,10 +128,11 @@ describe('usePlacedItems', () => {
       { id: 'item3', type: 'door', open: false, rotation: 0, gridX: 3, gridY: 3 },
       { id: 'item4', visible: true, rotation: 90, gridX: 4, gridY: 4 },
     ]);
-    const spins = [0, 0, 0].map(() => {
+    const spins = [];
+    for (let i = 0; i < 3; i++) {
       act(() => result.current.handleRotate('item1'));
-      return placedItems[0].rotation;
-    });
+      spins.push(placedItems[0].rotation);
+    }
     expect(spins).toEqual([180, 270, 0]);
     expect(setSelectedItem).not.toHaveBeenCalled();
   });
@@ -172,6 +179,7 @@ describe('usePlacedItems', () => {
     act(() => {
       result.current.handleToggleItemVisibility('nonexistent');
       result.current.handleRotate('nonexistent');
+      result.current.handleCycleItemLight('nonexistent');
       result.current.handleDeleteItem('nonexistent');
       result.current.confirmDelete(); // accept the armed named confirm
       result.current.handleToggleDoor('nonexistent');
@@ -182,11 +190,11 @@ describe('usePlacedItems', () => {
     expect(placedItems[0].open).toBeUndefined();
     // Honest behavior: the unconditional setSelectedItem(null) in the delete
     // confirm + both door attempts fires even when nothing was found or toggled —
-    // 3 calls total, never from visibility/rotate (and never from the mere
-    // arm — the dialog decision is what writes).
+    // 3 calls total, never from visibility/rotate/light-cycle (and never from the
+    // mere arm — the dialog decision is what writes).
     expect(setSelectedItem).toHaveBeenCalledTimes(3);
     expect(setSelectedItem).toHaveBeenCalledWith(null);
-    expect(setPlacedItems).toHaveBeenCalledTimes(5);
+    expect(setPlacedItems).toHaveBeenCalledTimes(6);
   });
 
   it('delete arms a named descriptor labelled through placedItemLabel', () => {
@@ -201,17 +209,17 @@ describe('usePlacedItems', () => {
     expect(result.current.pendingDelete.label).toBe('Marta Copperkettle');
     act(() => result.current.handleDeleteItem('barrel1'));
     expect(result.current.pendingDelete.label).toBe('barrel (6,6)');
-    // The delete seam NEVER touches the native window.confirm (backlog AZ2).
-    // Staging mechanics (re-arm supersede, confirm-once, cancel-inert) are
-    // owned by useDeleteRequest.test.js; the unknown-id generic label and its
-    // inert confirm are pinned above and in the placedItemLabel suite.
-    expect(confirmSpy).not.toHaveBeenCalled();
+    // Staging mechanics (re-arm supersede, confirm-once, cancel-inert) and
+    // pendingDelete's initial null are owned by useDeleteRequest.test.js; the
+    // native-confirm-absence pin (backlog AZ2) rides the delete-flow test and
+    // the unknown-id arm + inert confirm the inert test above; the 'placed
+    // item' fallback bytes live in the placedItemLabel suite.
   });
 
   it('cycles creature-token light bright → dim → none → bright with explicit writes', () => {
     // The PC-lane (mapData.players) live cycle, row spreads and payloads are
     // owned by PlayerContextMenu.light.test.jsx through this same real hook —
-    // here only the creature-row seam and the two handler edges nobody else hits.
+    // here only the creature-row seam and the player-lane unknown-id edge.
     const result = getHook();
     const siblingRefs = placedItems.slice(1);
     const itemSpins = [];
@@ -230,19 +238,11 @@ describe('usePlacedItems', () => {
     const withMap = renderHook(() =>
       usePlacedItems(setPlacedItems, setSelectedItem, placedItems, setMapData)
     ).result;
-    // Unknown player id rewrites nothing (row identity preserved).
+    // Unknown player id rewrites nothing (row identity preserved — same no-op
+    // law as the creature lane's unknown-id family above).
     const before = doc.players[0];
     act(() => withMap.current.handleCyclePlayerLight('ghost'));
     expect(doc.players[0]).toBe(before);
-    // Players-empty document: the honest empty write, no crash (canonical
-    // shape — every indoor creation path stamps `players`; the players-less
-    // variant was tolerated by the removed `|| []` fallback, no-legacy sweep).
-    let emptyDoc = null;
-    const bare = renderHook(() =>
-      usePlacedItems(setPlacedItems, setSelectedItem, [], (fn) => { emptyDoc = fn({ players: [] }); })
-    ).result;
-    act(() => bare.current.handleCyclePlayerLight('p1'));
-    expect(emptyDoc).toEqual({ players: [] });
   });
 });
 

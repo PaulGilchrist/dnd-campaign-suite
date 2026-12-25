@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // ─── Lane: Map container PLAYER context-menu wiring ──────────────────────────
 // OWNED here (delegated by Map-context-menus.test.jsx #920 header:
 // "player remove flow → Map-handlers.test.jsx"):
@@ -10,11 +10,6 @@
 //   - 'Remove from Map' end-to-end: the request closes the menu and arms
 //     the shared named dialog; confirming edits mapData to exactly the
 //     remaining players (menu-entry dispatch unit → PlayerContextMenu.test.jsx)
-//   - whole-editor mount smoke on a players-less map doc (backlog 2026-10-27-M):
-//     the guard arms inside Players.jsx are unit-pinned in Players.test.jsx;
-//     ItemsPanel's null-players slip-through branch was DELETED (fixpass#49 —
-//     its prop default keeps players canonically an array), so this mount is
-//     the container-level proof the whole editor survives the absent key.
 //
 // NOT OWNED — cited to owner lanes (cut from this file):
 //   item menu open/anchor/swap/close, rename, View Stats modal → #920
@@ -31,7 +26,15 @@
 //   SVG pointer routing, toolbar, selection previews           → Map-tool-handlers.test.jsx
 //   tool state machines (drag/drop/ruler/select/spell/SSE)     → hooks #903-#917
 //
-// Old→new (this pass): 4 tests → 3. CUT 'canceling the Remove dialog keeps
+// Old→new (this pass): 3 tests → 2. CUT 'renders the editor with an empty
+//   players array' — Map.test.jsx's createMockMapData() defaults to
+//   players: [], so T3/T5-T10 already mount the whole editor on that exact
+//   shape; a third empty-array mount added no behavior. (The players-KEY-
+//   absence smoke the old header claimed was never what the test did — it
+//   passed players: [], and the absence tolerance was deleted in fixpass#49
+//   anyway: the server write seam keeps players canonically an array.)
+//
+// Prior pass: 4 tests → 3. CUT 'canceling the Remove dialog keeps
 //   every player' — nothing player-specific rides the cancel path (see cite
 //   above). 'Remove' test strengthened: the menu must ALREADY be closed while
 //   the dialog decides (handleRemovePlayer closes at the request, not at the
@@ -344,18 +347,5 @@ describe('Map container - player context menu', () => {
         expect(mockState.mapData.players.map(p => p.id)).toEqual(['player2', 'player3']);
         expect(playerCircles(container)).toHaveLength(2);
         expect(screen.queryByRole('dialog', { name: 'Remove from Map' })).not.toBeInTheDocument();
-    });
-
-    it('renders the editor with an empty players array (canonical doc shape)', async () => {
-        // No-legacy law (fixpass#49 method): every indoor creation path stamps
-        // `players` and the server write seam refuses non-array shapes, so a
-        // mounted doc always carries the array. The players-less-doc tolerance
-        // (backlog 2026-10-27-M) guarded the now-closed stripping-PUT lane via
-        // the clients' `|| []` fallbacks — removed; the empty case renders zero
-        // token groups.
-        mockState.mapData = { walls: new Set(), players: [] };
-        const { container } = await act(async () => renderMap());
-        expect(container.querySelector('[data-testid="map-editor"]')).toBeInTheDocument();
-        expect(playerCircles(container)).toHaveLength(0);
     });
 });

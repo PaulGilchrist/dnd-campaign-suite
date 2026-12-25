@@ -4,10 +4,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import BlindnessDeafnessModal from './BlindnessDeafnessModal.jsx';
 
 // Ownership: this lane owns the handleSaveResultOverride seam ONLY — the
-// promptId guards, condition application on a failed player save, zero
-// fallbacks for missing detail fields, formula derivation from saveBonus,
-// and exact ctx results/prompt bookkeeping (including removing only the
-// matching pending prompt).
+// promptId guards, condition application on a failed player save (full write
+// contract incl. the repeat-save marker merge), the ?? 0 zero-fill for
+// missing roll fields, the landed-guard on the marker write (no marker
+// without a landed condition), the same-flush claim guard, and exact ctx
+// results/prompt bookkeeping (including removing only the matching pending
+// prompt).
 // Base render/click → base .test.jsx lane; renderBody/renderActions display
 // edges + Cancel-exclusivity → .edge-cases.test.jsx lane; handleApplyOverride
 // roll/apply/back deep write contracts (sendSaveResult full payload,

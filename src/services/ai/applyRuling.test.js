@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // L5-005 §9.2 — confirmed-ruling apply tests: gated lanes, refusals, audit.
 // Mutating boundaries (runtime store, log, dice, effect registry) are mocked;
 // the oracle lane stubs fetch because the server-roll URL POST *is* the seam
@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => null),
     setRuntimeValue: vi.fn(),
+    deleteRuntimeKey: vi.fn(),
 }));
 vi.mock('../ui/logService.js', () => ({ addEntry: vi.fn(async () => ({})) }));
 vi.mock('../dice/diceRoller.js', () => ({
@@ -93,23 +94,38 @@ describe('applyRuling — atomic ops walk existing lanes', () => {
         expect(rollExpression).toHaveBeenCalledWith('1d20+5');
     });
 
-    it('target_effect registers through the campaign te store; unknown keys REFUSED', async () => {
-        getRuntimeValue.mockReturnValue([{ target: 'X', effect: 'old', source: 'Y' }]);
+    it('target_effect registers through the campaign te store; unknown keys REFUSED; re-apply REPLACES (no stacking)', async () => {
+        // Simulated store: writes must be visible to the next read, or the
+        // dedupe filter below is exercised against a bucket that never held the
+        // first write (and removing the filter would go unnoticed).
+        const stored = [{ target: 'X', effect: 'old', source: 'Y' }];
+        getRuntimeValue.mockImplementation((name, key) => (name === 'campaign' && key === 'targetEffects' ? stored : null));
+        setRuntimeValue.mockImplementation((name, key, rows) => {
+            if (name === 'campaign' && key === 'targetEffects') {
+                stored.length = 0;
+                stored.push(...rows);
+            }
+        });
+
         const r = await applyRuling({ campaignName: CN, enforcement: OFF, ruling: { type: 'target_effect', effect: 'bless', targetName: 'Hero' } });
         expect(r.applied).toBe(true);
         expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects',
             expect.arrayContaining([expect.objectContaining({ target: 'Hero', effect: 'bless', source: 'AI referee' })]), CN);
+        expect(stored).toHaveLength(2); // surviving old row + the new bless
 
         const bad = await applyRuling({ campaignName: CN, enforcement: OFF, ruling: { type: 'target_effect', effect: 'not_a_real_key', targetName: 'Hero' } });
         expect(bad.applied).toBe(false);
         // the registry-honesty tokens — the card pre-filter must not soften this lane
         expect(bad.detail).toContain("unknown target effect 'not_a_real_key'");
         expect(bad.detail).toContain('(refused)');
+        expect(stored).toHaveLength(2); // refusal writes nothing
 
-        // Re-applying the same target+effect REPLACES (no stacking).
-        await applyRuling({ campaignName: CN, enforcement: OFF, ruling: { type: 'target_effect', effect: 'bless', targetName: 'Hero' } });
-        const payload = setRuntimeValue.mock.calls.at(-1)[2];
-        expect(payload.filter(te => te.effect === 'bless' && te.target === 'Hero')).toHaveLength(1);
+        // Re-applying the same target+effect REPLACES the existing row — the
+        // bucket grows by no duplicate bless for Hero.
+        const again = await applyRuling({ campaignName: CN, enforcement: OFF, ruling: { type: 'target_effect', effect: 'bless', targetName: 'Hero' } });
+        expect(again.applied).toBe(true);
+        expect(stored.filter(te => te.effect === 'bless' && te.target === 'Hero')).toHaveLength(1);
+        expect(stored).toHaveLength(2);
     });
 
     it('hp_change applies to runtime HP with a zero floor; no-runtime-track targets REFUSED', async () => {

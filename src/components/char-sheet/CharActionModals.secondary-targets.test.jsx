@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Wiring lane for CharActionModals secondary-target modals: verifies that each
 // modalState key routes to the correct handler prop with the correct payload (and
 // correct skip behavior) when mounted deep through CharActionModals → SecondaryModals.
@@ -25,6 +25,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import CharActionModals from './CharActionModals.jsx';
 import { createBaseProps } from './CharActionModals.test-utils.jsx';
+// Hoisted vi.mock below replaces this module — the import yields the mock,
+// which is the assertion surface for the Bastion of Law apply construction.
+import { handleApply } from '../../services/automation/handlers/class-cleric-paladin/bastionOfLawHandler.js';
 
 // ── Mocks ──
 // Minimal surface: the runtime store the mounted tree touches, the Bastion
@@ -387,7 +390,6 @@ describe('CharActionModals — Bastion of Law routing', () => {
     />);
 
     fireEvent.click(screen.getByTestId('bastion-apply'));
-    const { handleApply } = await import('../../services/automation/handlers/class-cleric-paladin/bastionOfLawHandler.js');
     // The action is CONSTRUCTED from the payload: { name: featureName, automation: auto }.
     expect(handleApply).toHaveBeenCalledWith(
       { name: 'Bastion of Law', automation: {} },

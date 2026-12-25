@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-29
+// @maintained-by-ai 2026-12-25
 // MA-0068: Adult Brass Dragon Sleep Breath picker behavior — sleepStaging
 // arms the SP-107 staging seams on a failed save (first fail = Incapacitated
 // staged, NOT Unconscious; zero damage; roll + condition-applied logs).
@@ -198,15 +198,13 @@ describe('MA-0068 Sleep Breath staged picker', () => {
     expect(container.textContent).not.toContain('Incapacitated until the end of its next turn');
   });
 
-  // Lane-1 no-fallbacks transport guard. The RETIRED transport shape (the
-  // ×10 recipe's { unconsciousRounds: 100 } byte, i.e. no combat-scoped
-  // sentinel) must throw LOUD at the picker copy — the pre-fix code silently
-  // fell back to `?? 100`/`?? 10` and re-fabricated a finite backstop clock.
-  it.each([
-    ['absent sentinel bytes (retired ×10 transport)', { unconsciousRounds: 100 }],
-    ['sentinel present but minutes absent', { until: 'combat' }],
-    ['sentinel present but minutes not a positive finite number', { until: 'combat', unconsciousMinutes: 'ten' }],
-  ])('armed sleepStaging %s throws LOUD instead of fabricating a clock', (_label, sleepStaging) => {
+  // Lane-1 no-fallbacks transport guard. The shared stagedAuthoredMinutes
+  // guard (absent minutes / non-positive minutes branches) is fully pinned by
+  // the staged-paralysis lane; this ONE case pins the sleep-lane-specific
+  // dispatch: the RETIRED ×10 recipe's { unconsciousRounds: 100 } byte must
+  // throw LOUD at the picker copy rather than silently fall back to a
+  // `?? 100`/`?? 10` fabricated backstop clock.
+  it('retired ×10 transport (unconsciousRounds byte) throws LOUD instead of fabricating a clock', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       expect(() => render(
@@ -221,7 +219,7 @@ describe('MA-0068 Sleep Breath staged picker', () => {
           dcSuccess="none"
           rangeGateFt={60}
           storeLastAttack={false}
-          sleepStaging={sleepStaging}
+          sleepStaging={{ unconsciousRounds: 100 }}
           onClose={vi.fn()}
         />
       )).toThrow(/unconsciousMinutes/);

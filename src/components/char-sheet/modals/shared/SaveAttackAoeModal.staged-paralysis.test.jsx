@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-29
+// @maintained-by-ai 2026-12-25
 // MA-0248: Ancient Silver Dragon Paralyzing Breath picker lane — stagedParalysis
 // arms the multi-stage ladder seam: picker copy states the two-stage ladder
 // (never half-damage / null-damage / flat "Incapacitated, Paralyzed" grant
@@ -228,10 +228,15 @@ describe('MA-0248 Paralyzing Breath staged picker', () => {
   // back to `?? 10`, re-fabricating the finite 10-round auto-success clock on
   // every silver-dragon cone. The retired transport shapes now throw LOUD at
   // the picker copy — no clock is ever invented.
+  // Two rows, not three: the absent-sentinel row pins the pre-fix byte at
+  // THIS lane's call site, the <1 row pins the zero-face refusal the producer
+  // twin passes through as 0 (MonsterCardModal.paralyzing-breath.test.jsx A15)
+  // and no other suite file pins. The shared guard's absent-minutes branch is
+  // already pinned by the staged-sleep sibling's identical row — not
+  // re-pinned here.
   it.each([
     ['the retired numeric transport (the pre-fix consumer byte)', { paralyzedRounds: 10 }],
-    ['sentinel present but minutes absent', { until: 'combat' }],
-    ['sentinel present but minutes < 1 (sub-minute refusals are pinned at the service)', { until: 'combat', paralyzedMinutes: 0 }],
+    ['sentinel present but minutes < 1 (the producer passes the zero face through as 0)', { until: 'combat', paralyzedMinutes: 0 }],
   ])('armed stagedParalysis %s throws LOUD instead of fabricating a 10-round clock', (_label, stagedParalysis) => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {

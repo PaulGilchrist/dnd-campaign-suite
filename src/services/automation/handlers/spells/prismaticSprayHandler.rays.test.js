@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // prismaticSpray SEXTET (#1940-#1944) — lane #1942 .rays: the PRISMATIC_RAYS table itself.
 //
 // SEAM MAP lives in prismaticSprayHandler.damage-regression.test.js — READ FIRST.
@@ -10,7 +10,23 @@
 // plumbing, save_result/addTargetResult wiring, zero-damage guards, ability_use
 // entries. .summaries owns popup text. .helpers owns isPrismaticSprayBlocked.
 //
-// Verified at source (prismaticSprayHandler.js L25-60): the table has SEVEN rows —
+// Trimmed/merged here (2026-12-25 pass — same-execution-path consolidation):
+//   • status-rows-ignore-immunity: 2 cases → 1 — both cases carried the byte-
+//     identical immunity list; rows 6 and 7 exercise the same never-consult
+//     mechanism (DAMAGE_RAY_TYPES gates rows 1-5 alone).
+//   • Indigo & Violet condition-write dedup, targetEffect append and condition
+//     log entry: 6 tests → 3 parameterized pairs (identical shape, row data only).
+//   • Indigo activeConditionMeta + tracking key → 1 cohesive test: both writes
+//     arm the SAME recurring CON-save lane.
+//   • no-expiration tripwire: 2 cases → 1 test running both producers.
+//   • STRENGTHENED: the Indigo tracking-key pin now targets a multi-word name
+//     ('Thug 1' → key '_prismaticSprayIndigo_Thug_1'). 'Goblin' has no
+//     whitespace, so the old pin could not fail on a missing \s+→'_'
+//     normalization — and the consumer (saveResultHandlers.js:140) builds the
+//     SAME key, so a producer regression would silently break the recurring-
+//     save lane for multi-word targets.
+//
+// Verified at source (prismaticSprayHandler.js L51-59): the table has SEVEN rows —
 // an d8 roll of 8 is NOT a row, it re-rolls 2d7 and picks two rows in roll order.
 // Row 6 (Indigo) type='restrained' and row 7 (Violet) type='banished' carry no
 // damage; Violet's row type 'banished' maps via STATUS_RAY_META to the Blinded
@@ -79,10 +95,11 @@ const targetName = 'Goblin';
 
 // Single-target arena so every createSaveListener call maps 1:1 to a table row.
 // .handle owns multi-target dispatch; .save-results owns immunity plumbing.
-function makeContext(immunities = []) {
+// `target` overridable for the tracking-key normalization pin (multi-word name).
+function makeContext(immunities = [], target = targetName) {
   return {
     creatures: [
-      { name: targetName, type: 'monster', weaknessesAndResistivities: { immunities } },
+      { name: target, type: 'monster', weaknessesAndResistivities: { immunities } },
       { name: casterName, gridX: 5, gridY: 10 },
     ],
     players: [{ name: casterName, gridX: 5, gridY: 10 }],
@@ -223,13 +240,11 @@ describe('PRISMATIC_RAYS canonical table (#1942 rays lane)', () => {
     // The damage-row immunity gate lives in .save-results (it pins roll 1 +
     // fire immunity, case-insensitively); this pins the OTHER half of the
     // table contract: rows 6-7 types ('restrained'/'banished') never consult
-    // the immunity list — DAMAGE_RAY_TYPES gates rows 1-5 alone.
-    it.each([
-      { roll: 6, name: 'Indigo' },
-      { roll: 7, name: 'Violet' },
-    ])('$name row still queues its save even when the target is immune to its status words', async ({ roll }) => {
+    // the cs-row immunity list — DAMAGE_RAY_TYPES gates rows 1-5 alone.
+    // (The roster-threaded CONDITION-immunity gate is .cast-immunity's lane.)
+    it('the Indigo row still queues its save even when the target lists every status word as immune', async () => {
       damageUtils.getCombatContext.mockResolvedValue(makeContext(['restrained', 'blinded', 'banished']));
-      forceRoll(roll);
+      forceRoll(6);
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
@@ -237,51 +252,122 @@ describe('PRISMATIC_RAYS canonical table (#1942 rays lane)', () => {
     });
   });
 
-  describe('Indigo row application (row 6: Restrained + recurring CON saves)', () => {
-    beforeEach(() => {
-      forceRoll(6);
-    });
+  describe('status row application (rows 6-7: Indigo Restrained / Violet Blinded)', () => {
+    // The two status rows share one write shape (condition dedup+append,
+    // targetEffect registration, condition log entry) with row-specific data —
+    // pinned as parameterized pairs, not per-row mirrors.
+    it.each([
+      {
+        roll: 6,
+        ray: 'Indigo',
+        condition: 'restrained',
+        existing: ['Restrained', 'blinded'],
+        expected: ['blinded', 'restrained'],
+      },
+      {
+        roll: 7,
+        ray: 'Violet',
+        condition: 'blinded',
+        existing: ['Blinded', 'restrained'],
+        expected: ['restrained', 'blinded'],
+      },
+    ])('$ray (roll $roll) writes $condition to activeConditions, deduplicating case-insensitively', async ({ roll, condition, existing, expected }) => {
+      forceRoll(roll);
 
-    it('writes Restrained to activeConditions, deduplicating case-insensitively', async () => {
+      // Fresh target: the bare condition is appended.
       await handle(makeAction(), makePlayerStats(), campaignName, null);
-
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        targetName, 'activeConditions', ['restrained'], campaignName,
+        targetName, 'activeConditions', [condition], campaignName,
       );
 
+      // Existing same-condition entry under different casing: filtered out,
+      // re-appended once — no duplicate, other conditions preserved.
       useRuntimeState.setRuntimeValue.mockClear();
       useRuntimeState.getRuntimeValue.mockImplementation((name, key) =>
-        (name === targetName && key === 'activeConditions' ? ['Restrained', 'blinded'] : null));
+        (name === targetName && key === 'activeConditions' ? existing : null));
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        targetName, 'activeConditions', ['blinded', 'restrained'], campaignName,
+        targetName, 'activeConditions', expected, campaignName,
       );
     });
 
-    it('stores CON-save condition metadata (dc + ability con)', async () => {
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        targetName,
-        'activeConditionMeta',
-        { restrained: { dc: 15, ability: 'con' } },
-        campaignName,
-      );
-    });
-
-    it('appends an exact prismatic_spray_indigo targetEffect', async () => {
+    it.each([
+      { roll: 6, effect: 'prismatic_spray_indigo' },
+      { roll: 7, effect: 'prismatic_spray_violet' },
+    ])('roll $roll ($effect) appends the exact targetEffect row', async ({ roll, effect }) => {
+      forceRoll(roll);
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         'campaign',
         'targetEffects',
-        [{ target: targetName, effect: 'prismatic_spray_indigo', source: casterName, dc: 15 }],
+        [{ target: targetName, effect, source: casterName, dc: 15 }],
         campaignName,
       );
     });
 
-    it('replaces only the same caster-source entry; a rival caster entry is kept', async () => {
+    it.each([
+      {
+        roll: 6,
+        ray: 'Indigo',
+        condition: 'Restrained',
+        entry: {
+          type: 'condition',
+          action: 'applied',
+          characterName: targetName,
+          condition: 'Restrained',
+          reason: 'Prismatic Spray (Indigo ray)',
+          note: 'Goblin is Restrained by Prismatic Spray. At end of each turn, make CON save (DC 15). 3 successes = spell ends. 3 failures = Petrified.',
+          timestamp: expect.any(Number),
+        },
+      },
+      {
+        roll: 7,
+        ray: 'Violet',
+        condition: 'Blinded',
+        entry: {
+          type: 'condition',
+          action: 'applied',
+          characterName: targetName,
+          condition: 'Blinded',
+          reason: 'Prismatic Spray (Violet ray)',
+          note: "Goblin is Blinded by Prismatic Spray. At start of TestWizard's next turn, make WIS save (DC 15). Success = blinded ends. Failure = banished to another plane.",
+          timestamp: expect.any(Number),
+        },
+      },
+    ])('$ray (roll $roll) logs the full $condition condition entry (turn-based wording, no clock)', async ({ roll, entry }) => {
+      forceRoll(roll);
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, entry);
+    });
+
+    it('Indigo arms the recurring CON-save lane: condition meta + underscore-normalized tracking key', async () => {
+      forceRoll(6);
+      // Multi-word target: the tracking key must normalize whitespace (\s+ → '_')
+      // — the consumer (saveResultHandlers.js:140) builds the SAME key and would
+      // miss the recurring-save lane for un-normalized names.
+      damageUtils.getCombatContext.mockResolvedValue(makeContext([], 'Thug 1'));
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Thug 1',
+        'activeConditionMeta',
+        { restrained: { dc: 15, ability: 'con' } },
+        campaignName,
+      );
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'campaign',
+        '_prismaticSprayIndigo_Thug_1',
+        { successes: 0, failures: 0, dc: 15, casterName },
+        campaignName,
+      );
+    });
+
+    it('Indigo replaces only the same caster-source targetEffect entry; a rival caster entry is kept', async () => {
+      forceRoll(6);
       useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
         if (name === 'campaign' && key === 'targetEffects') {
           return [
@@ -305,66 +391,8 @@ describe('PRISMATIC_RAYS canonical table (#1942 rays lane)', () => {
       );
     });
 
-    it('resets recurring-save tracking under the exact underscore-normalized key', async () => {
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'campaign',
-        '_prismaticSprayIndigo_Goblin',
-        { successes: 0, failures: 0, dc: 15, casterName },
-        campaignName,
-      );
-    });
-
-    it('logs the full Restrained condition entry (turn-based wording, no clock)', async () => {
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'condition',
-        action: 'applied',
-        characterName: targetName,
-        condition: 'Restrained',
-        reason: 'Prismatic Spray (Indigo ray)',
-        note: 'Goblin is Restrained by Prismatic Spray. At end of each turn, make CON save (DC 15). 3 successes = spell ends. 3 failures = Petrified.',
-        timestamp: expect.any(Number),
-      });
-    });
-  });
-
-  describe('Violet row application (row 7: Blinded, banish on failed WIS save)', () => {
-    beforeEach(() => {
+    it('Violet stamps tracking with caster, dc and a blindedAt marker (never a game timer)', async () => {
       forceRoll(7);
-    });
-
-    it('writes Blinded to activeConditions, deduplicating case-insensitively', async () => {
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        targetName, 'activeConditions', ['blinded'], campaignName,
-      );
-
-      useRuntimeState.setRuntimeValue.mockClear();
-      useRuntimeState.getRuntimeValue.mockImplementation((name, key) =>
-        (name === targetName && key === 'activeConditions' ? ['Blinded', 'restrained'] : null));
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        targetName, 'activeConditions', ['restrained', 'blinded'], campaignName,
-      );
-    });
-
-    it('appends an exact prismatic_spray_violet targetEffect', async () => {
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'campaign',
-        'targetEffects',
-        [{ target: targetName, effect: 'prismatic_spray_violet', source: casterName, dc: 15 }],
-        campaignName,
-      );
-    });
-
-    it('stamps violet tracking with caster, dc and a blindedAt marker (never a game timer)', async () => {
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
@@ -373,20 +401,6 @@ describe('PRISMATIC_RAYS canonical table (#1942 rays lane)', () => {
         { casterName, dc: 15, blindedAt: expect.any(Number) },
         campaignName,
       );
-    });
-
-    it('logs the full Blinded condition entry (WIS-save note, no clock)', async () => {
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'condition',
-        action: 'applied',
-        characterName: targetName,
-        condition: 'Blinded',
-        reason: 'Prismatic Spray (Violet ray)',
-        note: 'Goblin is Blinded by Prismatic Spray. At start of TestWizard\'s next turn, make WIS save (DC 15). Success = blinded ends. Failure = banished to another plane.',
-        timestamp: expect.any(Number),
-      });
     });
   });
 
@@ -398,13 +412,12 @@ describe('PRISMATIC_RAYS canonical table (#1942 rays lane)', () => {
     // saveResultHandlers.js:139-151/:192-196 (Indigo: `restrained` + te +
     // `_prismaticSprayIndigo_*` key) and :259-269/:293-299 (Violet: `blinded`
     // + te + `_prismaticSprayViolet_*` key), and the rest/initiative purge
-    // repeats the strip (clearAllExpirationEffects.js:157-196). This pin fails
-    // only if a clock is ever re-introduced into either producer.
-    it.each([
-      { roll: 6, name: 'Indigo' },
-      { roll: 7, name: 'Violet' },
-    ])('$name row (roll $roll) queues no addExpiration clock', async ({ roll }) => {
-      forceRoll(roll);
+    // repeats the strip (clearAllExpirationEffects.js:157-196). Tripwire: this
+    // pin fails only if a clock is ever re-introduced into either producer.
+    it('Indigo and Violet rows queue no addExpiration clock', async () => {
+      forceRoll(6);
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      forceRoll(7);
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(expirations.addExpiration).not.toHaveBeenCalled();

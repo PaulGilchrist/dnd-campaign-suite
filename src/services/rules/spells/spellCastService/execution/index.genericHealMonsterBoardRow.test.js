@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-04
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  executeSpellCast GENERIC-HEAL lane — MONSTER combatSummary-row     */
 /*  law (resolveTargetHpBounds tier 3).                                */
@@ -312,6 +312,7 @@ function loggedEntries() {
 }
 
 let consoleError;
+let randomSpy;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -320,6 +321,7 @@ beforeEach(() => {
     json: async () => (String(url).includes('/2024/') ? spells2024 : spells5e),
   })));
   consoleError = vi.spyOn(console, 'error');
+  randomSpy = undefined;
   getRuntimeValue.mockImplementation(monsterRuntimeReads());
   resolveHealingBonusesWithDetails.mockReturnValue({ totalBonus: 0, details: [] });
   markFortifiedHealthUsedIfGranted.mockResolvedValue(undefined);
@@ -331,6 +333,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   consoleError.mockRestore();
+  // guaranteed even if an assertion above threw before the in-test restore
+  randomSpy?.mockRestore();
 });
 
 describe('generic-heal lane monster law: picker-targeted heal resolves against the target\'s OWN combatSummary row (bug-heal-spells-never-heal-board-monsters)', () => {
@@ -357,12 +361,9 @@ describe('generic-heal lane monster law: picker-targeted heal resolves against t
       type: 'hp_change', targetName: WOLF, delta: 4, currentHp: 9, maxHp: 11,
       isHealing: true, sourceName: CASTER, note: 'Cure Wounds', formula: '1d8 + 3', bonusDetails: undefined,
     });
-    // bounds reads: the runtime pair first (both unstamped for monsters), THEN the
-    // board tier — currentHp resolves from the row (5), NOT the silent full-HP arm.
-    expect(getRuntimeValue.mock.calls.filter((c) => c[0] === WOLF)).toEqual([
-      [WOLF, 'hitPoints'],
-      [WOLF, 'currentHitPoints'],
-    ]);
+    // (the bounds probe SEQUENCE is internal plumbing — the row's currentHp 5
+    // is behaviorally pinned by the clamp test below: roll 20 -> heal 6 proves
+    // the resolver read the row, not a full-HP arm.)
     // the healed monster's store is untouched (the cs write is the choke's job);
     // the only runtime write on the lane is the caster's lastActionSpellCast stamp
     expect(setRuntimeValue.mock.calls.filter((c) => c[0] === WOLF)).toEqual([]);
@@ -400,18 +401,10 @@ describe('generic-heal lane monster law: picker-targeted heal resolves against t
     expect(consoleError).toHaveBeenCalledTimes(0);
   });
 
-  it('row at full headroom (currentHp 11): clamps to a delta-0 heal — family-consistent zero log, no combat write, no skip face', async () => {
-    getCombatContext.mockResolvedValue(wolfBoard(11));
-    applyHealingToTarget.mockClear();
-
-    const result = await executeSpellCast(diskRow(spells5e, 'Cure Wounds'), { slotLevel: 1, targetName: WOLF }, makeServices(casterStats('5e')));
-
-    expect(result).toMatchObject({ targetName: WOLF, healAmount: 0, rawTotal: 4 });
-    expect(applyHealingToTarget).toHaveBeenCalledTimes(0);
-    const entries = loggedEntries();
-    expect(entries[1]).toMatchObject({ type: 'hp_change', targetName: WOLF, delta: 0, currentHp: 11, maxHp: 11 });
-    expect(consoleError).toHaveBeenCalledTimes(0);
-  });
+  // (full-headroom delta-0 face — no write, delta-0 log, no skip — is pinned
+  // for the family by index.genericHealFortified.test.js's "target at full HP"
+  // row; the monster-tier bounds resolution itself is pinned by the two tests
+  // above — not duplicated here.)
 
   // fixpass#393 regression (PP158 census face 4) — the #387 probe AS CONTRACT
   // (#388 model, massCureWoundsService.test.js:388): the positive-mod pins
@@ -427,7 +420,7 @@ describe('generic-heal lane monster law: picker-targeted heal resolves against t
   it('negative-mod cast rolls the sign-aware formula through the REAL parser: heal lands clamped-free, formula carries the fold', async () => {
     const { rollExpression: realRollExpression } = await vi.importActual('../../../../dice/diceRoller.js');
     expect(realRollExpression('1d8 + -1')).toBeNull(); // the pre-fix concat — unrollable (the defect)
-    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5); // d8 → 5 deterministically
+    randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5); // d8 → 5 deterministically
     rollExpression.mockImplementation(realRollExpression);
     const negativeCaster = {
       ...casterStats('5e'),
@@ -444,7 +437,6 @@ describe('generic-heal lane monster law: picker-targeted heal resolves against t
     const hpLog = loggedEntries()[1];
     expect(hpLog).toMatchObject({ type: 'hp_change', targetName: WOLF, delta: 4, currentHp: 9, maxHp: 11 });
     expect(consoleError).toHaveBeenCalledTimes(0);
-    randomSpy.mockRestore();
   });
 
   // W15(a) → Q13 item (4) full-RAW convergence (owner, 2026-12-19): the ONE

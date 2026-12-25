@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // CLA-217 lane: owns attackRollBonuses.js buildWeaponHitBonusesStep's ROUND PLUMBING for
 // the Lunar Form rider — the bug itself: the once-per-turn gate called getCurrentCombatRound()
 // WITHOUT campaignName, combatData returned null, the round resolved to a permanently-stale
@@ -50,6 +50,11 @@
 // gained the disk row's upgrades/casting_time bytes it had been omitting; the disk-lock
 // test gained a fixture↔disk weld so the application lane cannot silently test a row the
 // disk no longer carries. Test count unchanged: 3.
+// Re-maintain audit 2026-12-25: all three tests re-verified against the live
+// source (weaponHitBonusSpent :489, consumeWeaponHitUses :518, applyWeaponHitBonus
+// :575) and siblings (attackRollDamageSteps-automationBonuses.test.js owns the
+// generic oncePerTurn guards; no sibling pins the Lunar Form disk bytes — the
+// data-lock and both round-plumbing legs are unique here). No changes: KEEP all 3.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

@@ -1,12 +1,12 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // TashasLaughterModal player-saves lane: the modal-side player-save seam only.
 // Prompt dispatch at confirm (payload, pending-prompt registration, inertness
 // until the player answers), the Heightened Spell disadvantage flag on the
 // payload (the player client owns the roll), resolution of the player's
 // save-result event through the modal (rows, effect application, tally popup,
-// single close), detail-tolerant resolution, stray-event inertness, and the
-// deferred close when a cast mixes a local NPC roll with a pending player
-// prompt. The shared failure-effect payload bytes (activeConditionMeta,
+// single close), detail-tolerant resolution, stray-event inertness, multi-prompt
+// partial drain, and the deferred close when a cast mixes a local NPC roll with
+// a pending player prompt. The shared failure-effect payload bytes (activeConditionMeta,
 // expiration, targetEffect) are pinned by TashasLaughterModal.npc-saves.test.jsx
 // through the same applyLaughterConditionsToTarget helper — referenced
 // shallowly here, never re-pinned. NPC auto-roll adjudication lives in the
@@ -51,7 +51,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { sendSavePrompt } from '../../../../services/combat/conditions/savePromptService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { addEntry } from '../../../../services/ui/logService.js';
-import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
+import { addTargetResult } from '../../../../services/automation/common/damageRollback.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 
@@ -176,8 +176,6 @@ describe('TashasLaughterModal - Player Saves', () => {
         expect(registration[3]).toBe(campaignName);
 
         // Nothing resolves locally while the prompt is unanswered.
-        expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
-            expect.objectContaining({ attackScope: 'single' }));
         expect(conditionWritesFor('PlayerAlly')).toHaveLength(0);
         expect(targetEffectWrites()).toHaveLength(0);
         expect(addExpiration).not.toHaveBeenCalled();
@@ -290,7 +288,10 @@ describe('TashasLaughterModal - Player Saves', () => {
             reason: "Tasha's Hideous Laughter",
             note: expect.stringContaining("can't end the Prone condition"),
         });
-        expect(persistAndNotify).toHaveBeenCalledWith(baseCombatSummary, campaignName);
+        // Persistence rides BOTH legs of the lane: once at confirm
+        // (resolveAllSaves) and once when the answered result resolves.
+        expect(persistAndNotify).toHaveBeenCalledTimes(2);
+        expect(persistAndNotify).toHaveBeenLastCalledWith(baseCombatSummary, campaignName);
 
         // Popup fires at 0ms, close at 500ms after the last pending prompt
         // resolves — UI feedback timers only; the game state already landed.
@@ -439,6 +440,56 @@ describe('TashasLaughterModal - Player Saves', () => {
         } finally {
             Math.random.mockRestore();
         }
+    });
+
+    it('two pending player prompts drain independently — the first answer holds the close, the second drains to one combined tally and one close', async () => {
+        getCombatSummary.mockReturnValue({
+            creatures: [
+                { name: 'PlayerAlly', type: 'player', currentHp: 30, maxHp: 30, saveBonuses: { wis: 1 } },
+                { name: 'PlayerAlly2', type: 'player', currentHp: 25, maxHp: 25, saveBonuses: { wis: 0 } },
+            ],
+        });
+        const onClose = vi.fn();
+        const setPopupHtml = vi.fn();
+        render(<TashasLaughterModal {...makeProps({ spellSlotLevel: 2, onClose, setPopupHtml })} />);
+        await clickRow('PlayerAlly');
+        await clickRow('PlayerAlly2');
+        await clickConfirm(2);
+
+        expect(sendSavePrompt).toHaveBeenCalledTimes(2);
+        const [first, second] = sendSavePrompt.mock.calls.map(c => c[1]);
+
+        // Answer the FIRST prompt only: one prompt still pends, so the cast
+        // must NOT pop a tally or close yet (the partial-drain arm — a
+        // finish-on-any-drain bug would fire the 0ms popup here).
+        await act(async () => {
+            window.dispatchEvent(new CustomEvent('save-result', {
+                detail: { promptId: first.promptId, success: false, roll: 7, total: 8, saveBonus: 1 },
+            }));
+        });
+        // Bounded flush past the 0ms popup slot, then the negative assertions.
+        await act(async () => {
+            await new Promise(r => setTimeout(r, 60));
+        });
+        expect(saveResultsFor('PlayerAlly')).toHaveLength(1);
+        expect(conditionWritesFor('PlayerAlly')).toHaveLength(1);
+        expect(setPopupHtml).not.toHaveBeenCalled();
+        expect(onClose).not.toHaveBeenCalled();
+
+        // Answer the second: the drain-to-empty merges both branches into ONE
+        // cross-target tally, and the cast closes exactly once.
+        await act(async () => {
+            window.dispatchEvent(new CustomEvent('save-result', {
+                detail: { promptId: second.promptId, success: true, roll: 15, total: 16, saveBonus: 0 },
+            }));
+        });
+        expect(conditionWritesFor('PlayerAlly2')).toHaveLength(0);
+        await waitFor(() => expect(setPopupHtml).toHaveBeenCalledWith({
+            type: 'automation_info',
+            name: "Tasha's Hideous Laughter",
+            description: '1 creature(s) failed their save and are Prone and Incapacitated: PlayerAlly. 1 creature(s) saved.',
+        }));
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 1500 });
     });
 
     it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): single condition write, single expiry, single tally popup, single close', async () => {

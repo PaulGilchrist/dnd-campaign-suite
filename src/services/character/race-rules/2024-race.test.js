@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * LANE (family seam map in 2024-immunities.test.js header): getRace only —
  * species lookup + merge. This file owns: custom-race fallback, playerSummary
@@ -46,58 +46,43 @@ describe('raceRules 2024 - getRace', () => {
     expect(raceRules.getRace([{ name: 'Human' }], playerSummary)).toEqual({ name: 'Custom Race' });
   });
 
-  it('merges playerSummary fields over a deep clone of the JSON race without touching the source', () => {
-    const jsonRace = { name: 'Human', size: 'Medium', speed: 30, traits: [{ name: 'Size' }] };
-    const playerSummary = { race: { name: 'Human', customProp: 'sheet' } };
-
-    const result = raceRules.getRace([jsonRace], playerSummary);
-    // exact set: sheet overrides on conflict, JSON-only fields survive,
-    // no fabricated keys (no subrace/ability_bonuses appear)
-    expect(result).toEqual({ name: 'Human', size: 'Medium', speed: 30, traits: [{ name: 'Size' }], customProp: 'sheet' });
-
-    result.customProp = 'mutated';
-    result.traits.push({ name: 'extra' });
-    expect(jsonRace).toEqual({ name: 'Human', size: 'Medium', speed: 30, traits: [{ name: 'Size' }] });
-  });
-
   // B7-B #28 regression (both Object.assign sites in getRace): the merge
   // SOURCES are deep-cloned, so nested fields of the returned race are
   // INDEPENDENT of both the JSON store AND the caller's playerSummary.race —
   // the pre-fix shallow assign copied traits/subrace by REFERENCE and consumer
-  // mutation wrote through to the source records. Every leg below is a
-  // pre-fix discriminator (the shallow-assign shape poisons the held refs).
-  it('shares no nested references with playerSummary.race at either merge site', () => {
-    const jsonRace = { name: 'Dragonborn', subraces: [GOLD_DRAGONBORN] };
-    const sheetSubrace = { name: 'Gold Dragonborn', traits: [{ name: 'Draconic Ancestry' }] };
-    const playerSummary = {
-      race: { name: 'Dragonborn', subrace: sheetSubrace, traits: [{ name: 'Languages' }] },
-    };
+  // mutation wrote through to the source records. Every mutation leg below is
+  // a pre-fix discriminator (the shallow-assign shape poisons the held refs).
+  it('merges playerSummary fields over a deep clone of the JSON race, sharing no references with either source', () => {
+    const jsonRace = { name: 'Human', size: 'Medium', speed: 30, traits: [{ name: 'Size' }] };
+    const playerSummary = { race: { name: 'Human', customProp: 'sheet', traits: [{ name: 'Languages' }] } };
 
     const result = raceRules.getRace([jsonRace], playerSummary);
+    // exact set: sheet overrides on conflict, JSON-only fields survive,
+    // no fabricated keys (no subrace/ability_bonuses appear)
+    expect(result).toEqual({ name: 'Human', size: 'Medium', speed: 30, traits: [{ name: 'Languages' }], customProp: 'sheet' });
 
     // Site 1 — the race-level whole-key replacement: result.traits is the
-    // sheet's list by VALUE, not by reference.
-    expect(result.traits).toEqual([{ name: 'Languages' }]);
+    // sheet's list by VALUE, and the returned race is independent of BOTH
+    // the JSON store and the caller's playerSummary.race.
     result.traits.push({ name: 'extra' });
     expect(playerSummary.race.traits).toEqual([{ name: 'Languages' }]);
-
-    // Site 2 — the subrace join: result.subrace.traits is independent of the
-    // sheet subrace record AND of the JSON subrace row.
-    expect(result.subrace.traits).toEqual(sheetSubrace.traits);
-    result.subrace.traits.push({ name: 'extra' });
-    expect(sheetSubrace.traits).toEqual([{ name: 'Draconic Ancestry' }]);
-    expect(jsonRace.subraces[0]).toEqual(GOLD_DRAGONBORN);
+    expect(jsonRace).toEqual({ name: 'Human', size: 'Medium', speed: 30, traits: [{ name: 'Size' }] });
   });
 
-  it('joins the subrace from JSON onto race.subrace, sheet subrace fields winning (disk-anchored)', () => {
+  it('joins the subrace from JSON onto race.subrace with sheet fields winning, fully independent of both sources (disk-anchored)', () => {
     const allRaces = [{ name: 'Dragonborn', subraces: [GOLD_DRAGONBORN] }];
+    const sheetSubrace = { name: 'Gold Dragonborn', traits: [{ name: 'Draconic Ancestry' }], customProp: 'sheet' };
     const result = raceRules.getRace(allRaces, {
-      race: { name: 'Dragonborn', subrace: { name: 'Gold Dragonborn', customProp: 'sheet' } }
+      race: { name: 'Dragonborn', subrace: sheetSubrace }
     });
-    expect(result.subrace).toEqual({ ...GOLD_DRAGONBORN, customProp: 'sheet' });
+    // Site 2 — sheet subrace fields win the join, JSON-only fields survive
+    expect(result.subrace).toEqual({ ...GOLD_DRAGONBORN, ...sheetSubrace });
 
-    // joined subrace is a fresh clone — mutating it must not poison the JSON store
+    // the joined subrace is a fresh clone — mutating it must poison neither
+    // the sheet subrace record nor the JSON subrace row
+    result.subrace.traits.push({ name: 'extra' });
     result.subrace.damage_resistance = 'Cold';
+    expect(sheetSubrace.traits).toEqual([{ name: 'Draconic Ancestry' }]);
     expect(allRaces[0].subraces[0]).toEqual(GOLD_DRAGONBORN);
   });
 

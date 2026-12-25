@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-1510: Sphinx of Wonder "Burst of Ingenuity" (reactions[0]) — formerly a
 // zero-affordance plain-text row: no automation (§60 gated lane unarmed),
 // uses:"2/Day" STRING unparseable by every usage parser (MA-1502 NaN gate →
@@ -45,6 +45,10 @@
 //   stamp CONSOLIDATED into one honest-zero it.each (identical consume/log legs).
 // - disk-row pin / registry arm / grant press / refusal table / second-press spread /
 //   consume fold / inert guards: kept verbatim (contract pins).
+// - 2026-12-25 trim: corrupt-round gate + builder it.each (NaN/'abc'/undefined)
+//   consolidated to ONE representative leg each — all three shapes hit the same
+//   !Number.isFinite branch, so extra legs pin one line repeatedly with no
+//   added confidence. The resolver-level corrupt leg ('abc') stays as-is.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   isMonsterBurstOfIngenuityRow,
@@ -371,24 +375,27 @@ describe('#1091 bonus fallback honesty (zero-is-data, Number.isFinite gate)', ()
 // encounters sibling — canonical census: monsterGuardianProtection.js
 // guardianProtectionGate). The corrupt pins ride RAW calls (the #1174
 // fixture-launder lesson): the `call` helper's `currentRound = 3` default
-// launders ONLY undefined — every corrupt shape below is passed explicitly,
-// RAW (gate-level, resolver-level with 'abc', and the exported builder's
-// grantedRound stamp face).
+// launders ONLY undefined — corrupt rounds below are passed explicitly,
+// RAW (gate-level, resolver-level, and the exported builder's grantedRound
+// stamp face).
 describe('MA-1510 corrupt-round guard (#1178/S113 — round_corrupt refusal + grantedRound honest null, zero writes, loud)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  const CORRUPT_ROUNDS = [NaN, 'abc', undefined];
+  // One representative corrupt shape per face: NaN / 'abc' / undefined all
+  // hit the SAME !Number.isFinite branch (Number('abc') === Number(undefined)
+  // === NaN) — three legs would pin one line three times.
+  const BAD_ROUND = 'abc';
 
-  it.each(CORRUPT_ROUNDS)('burstOfIngenuityGate refuses a non-finite round (%s) — round_corrupt, exact message, loud console.error', (bad) => {
+  it('burstOfIngenuityGate refuses a non-finite round — round_corrupt, exact message, loud console.error', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const gate = burstOfIngenuityGate({ currentRound: bad, usedRound: 2, storedUses: {}, action: BURST_ROW });
+      const gate = burstOfIngenuityGate({ currentRound: BAD_ROUND, usedRound: 2, storedUses: {}, action: BURST_ROW });
       expect(gate).toEqual({ ok: false, reason: 'round_corrupt', message: 'Burst of Ingenuity: the combat round is unreadable — nothing rolled, nothing spent.' });
       expect(errorSpy).toHaveBeenCalledTimes(1);
       expect(String(errorSpy.mock.calls[0][0])).toContain('[MA-1510] Burst of Ingenuity — corrupt combat round');
-      expect(errorSpy.mock.calls[0][1]).toEqual({ currentRound: bad });
+      expect(errorSpy.mock.calls[0][1]).toEqual({ currentRound: BAD_ROUND });
     } finally {
       errorSpy.mockRestore();
     }
@@ -417,17 +424,17 @@ describe('MA-1510 corrupt-round guard (#1178/S113 — round_corrupt refusal + gr
     }
   });
 
-  it.each(CORRUPT_ROUNDS)('buildBurstOfIngenuityBuff stamps the grantedRound forensic byte honest null on a non-finite round (%s) — never laundered to 0, loud console.error', (bad) => {
+  it('buildBurstOfIngenuityBuff stamps the grantedRound forensic byte honest null on a non-finite round — never laundered to 0, loud console.error', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const buff = buildBurstOfIngenuityBuff(BURST_ROW, SPHINX, bad);
+      const buff = buildBurstOfIngenuityBuff(BURST_ROW, SPHINX, BAD_ROUND);
       expect(buff.grantedRound).toBeNull();
       // The rest of the stamp is untouched — the guard touches ONLY the round byte.
       expect(buff.effect).toBe('burst_of_ingenuity');
       expect(buff.saveBonus).toBe(2);
       expect(errorSpy).toHaveBeenCalledTimes(1);
       expect(String(errorSpy.mock.calls[0][0])).toContain('[MA-1510] buildBurstOfIngenuityBuff — corrupt combat round');
-      expect(errorSpy.mock.calls[0][1]).toEqual({ monsterName: SPHINX, currentRound: bad });
+      expect(errorSpy.mock.calls[0][1]).toEqual({ monsterName: SPHINX, currentRound: BAD_ROUND });
     } finally {
       errorSpy.mockRestore();
     }

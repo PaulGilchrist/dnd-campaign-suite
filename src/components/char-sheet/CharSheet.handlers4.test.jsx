@@ -1,40 +1,40 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // Sheet-side handler lane for CharSheet.handlers: puncture damage/flag flow
 // (incl. the fix#345 signed-delta arms and the settleRerollDelta damageTypes
 // fallback legs), Savage Attacker click + choice math (incl. FT-069 rider
 // delta and the choice-side damageTypes legs #1933 handed off here), Tactical
 // Mind CLA-352 spend/refusal tiers (success-flag AND natural-20 gates),
-// Dark One's Luck zero-uses W13 refusal (Q14 #732 flip from the old silent
-// return), superiority maneuver guard + popup copy,
-// and Psi-Bolstered Knack eligibility.
+// Dark One's Luck zero-uses W13 refusal + corrupt-bucket NaN-gate,
+// superiority maneuver guard + popup copy, and Psi-Bolstered Knack eligibility.
 //
-// Swept 2026-11-27 (26 → 27 it-blocks, 28 → 32 cases: −1 block from the
-// higher-arm fold, +2 it.each blocks closing the named handoff legs):
-//   - Puncture "higher-arm" folded into the main lane test (same >0 branch;
-//     it now additionally pins applyHealingToTarget untouched).
-//   - #1933 handoff legs, re-aimed 2026-12-17 (run2#1971): the consumer legs
-//     now length-check (`damageTypes?.length ? damageTypes : [popupHtml's
-//     damageType]` — the `|| 'Piercing'`/`|| 'Slashing'` lane defaults are
-//     RETIRED, Class A #1098: an unresolvable pair refuses loudly), so BOTH
-//     the absent shape and the
-//     builder's `[]` no-type shape (DiceRollResult.handlers.js `damageType ?
-//     [damageType] : []`) fire the fallback — the old `||` never did ([] is
-//     truthy) and dispatched [] into applyDamageToTarget, which throws
-//     'damageTypes is required' on an empty array. One it.each per consumer
-//     branch (settleRerollDelta via puncture, handleSavageAttackerChoice),
-//     plus the Class A corrupt-face refusal pin per branch.
-//   - ADDED the natural-20 refusal arm of Tactical Mind's fail-gate
-//     (handlers.js:450 `success === true || d20 === 20` — second leg was
-//     unexercised; refusal tier is this lane's ownership per featureRiders).
-//   - Log/popup pins upgraded from toContain fragments to byte-exact
-//     full-shape toEqual (#1966); combatSummary pins upgraded from
-//     expect.anything() to reference identity (#1890) proving the
-//     getCombatContext result flows to apply*/heal uncloned.
+// Swept 2026-12-24 (54 → 50 cases, 41 → 39 it-blocks):
+//   - Puncture: the zero-arm now pins the FULL zero behavior — both lanes
+//     untouched BUT the reroll still consumed the use (flag stamp + byte-exact
+//     claim row); the main-lane result pin upgraded from a single field to
+//     full shape (#245 idiom).
+//   - Savage Attacker: keep-original + lower-reroll folded into ONE it.each
+//     pinning BOTH legs of the reroll-branch gate (`keep === 'reroll' &&
+//     newTotal > originalTotal`): an 'original' choice with a HIGHER reroll
+//     must not take the branch, a 'reroll' request with a LOWER reroll must
+//     not. The old keep-original fixture (a LOWER reroll) failed both legs and
+//     pinned nothing unique; zero-silence (no context load / damage / popup)
+//     now asserted for both faces.
+//   - Dark One's Luck NaN-gate trimmed 4 → 2: 'abc' represents the whole
+//     NaN-coercion family (string/object/NaN-literal coerce identically
+//     through Number()), Infinity covers the non-NaN non-finite face.
+//   - Psi-Bolstered Knack: −2 — 'stage 1 refuses an ineligible check'
+//     duplicated the declare-leg eligibility refusal (ONE gate site,
+//     handlers.js:892, before both legs); its result-undefined assertion
+//     folded into that it.each. The dice-less DECLARE-leg test removed as
+//     LOW VALUE: unreachable in production — DiceRollResult.jsx dispatches
+//     the declare only from a stage-1 roll result, which the dice-less roll
+//     leg refuses first (pinned by the stage-1 dice-less refusal test).
 //   Earlier history: Dark One's Luck positive path + superiority die-spend/
-//   log/initiative-tracker lanes live in CharSheet.featureRiders.test.jsx
-//   (Q12 parity: canonical delegation pins — expendSuperiorityDie spend,
-//   tracker rewrite, persistence, initiative-rolled event); only the guards,
-//   popup copy, and refusal tiers stay here.
+//   log/initiative-tracker lanes live in CharSheet.featureRiders.test.jsx;
+//   wrapper contracts in CharSheet.{tacticalMind,darkOnesLuck}Wrapper.test.jsx;
+//   the isProficientSkillOrToolCheck helper census in
+//   CharAbilities.psiBolsteredKnack.test.jsx; the popup-side (non-executor)
+//   puncture/savage lanes in DiceRollResult.handlers*.test.js.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -207,7 +207,14 @@ describe('handlePuncture', () => {
       rolls: [5, 5, 5],
       finalDamage: 14,
     });
-    expect(result.newDice).toEqual([5, 5, 5]);
+    // Full-shape result pin (#245 idiom): a dropped or miscounted field throws here.
+    expect(result).toEqual({
+      originalDice: [5, 5, 1],
+      newDice: [5, 5, 5],
+      rerolledIndex: 2,
+      originalValue: 1,
+      newValue: 5,
+    });
   });
 
   it('fix#345 LOWER-reroll arm: a negative delta refunds |delta| through the HEAL lane, never the damage lane (which loud-refuses negatives, applyDamage.js:985 fix#143)', async () => {
@@ -243,11 +250,16 @@ describe('handlePuncture', () => {
     expect(applyHealingToTarget).toHaveBeenCalledWith(cs, 'Zombie 1', 3, mockCampaignName);
   });
 
-  it('fix#345 zero-arm: an equal-totals reroll is a verbatim no-op on BOTH lanes (fix#143 zero-preserved contract)', async () => {
-    const { getRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+  // fix#143 zero-preserved contract: the DELTA settlement is a verbatim no-op
+  // on both lanes — but the reroll still happened, so the use-flag stamps and
+  // the claim row lands. A settle leg that aborted on zero would fail the
+  // stamp/claim pins below.
+  it('fix#345 zero-arm: an equal-totals reroll touches neither lane yet still consumes the use', async () => {
+    const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
     const { getCombatContext } = await import('../../services/rules/combat/damageUtils.js');
     const { applyDamageToTarget } = await import('../../services/rules/combat/applyDamage.js');
     const { applyHealingToTarget } = await import('../../services/rules/combat/applyHealing.js');
+    const { addEntry } = await import('../../services/ui/logService.js');
 
     getRuntimeValue.mockReturnValue(null);
     getCombatContext.mockResolvedValue({ creatures: [{ name: 'Zombie 1' }] });
@@ -268,6 +280,15 @@ describe('handlePuncture', () => {
 
     expect(applyDamageToTarget).not.toHaveBeenCalled();
     expect(applyHealingToTarget).not.toHaveBeenCalled();
+    // The reroll happened — the feature is consumed even at a zero delta.
+    expect(setRuntimeValue).toHaveBeenCalledWith('Test Character', 'piercerPunctureUsedThisTurn', true, mockCampaignName);
+    expect(addEntry).toHaveBeenCalledWith(mockCampaignName, {
+      type: 'ability_use',
+      characterName: 'Test Character',
+      abilityName: 'Piercer - Puncture',
+      description: 'Test Character used Piercer - Puncture: rerolled die 1 from 6 → 6 (6, 6 → 6, 6).',
+      timestamp: expect.any(Number),
+    });
   });
 
   // #1933 handoff, re-aimed (run2#1971): the upstream payload builder emits
@@ -732,7 +753,25 @@ describe('handleSavageAttacker', () => {
     expect(result).toEqual({ kept: 'reroll', damageDifference: 6 });
   });
 
-  it('keep-original choice never touches target hp, damage, combat context, or the popup', async () => {
+  // The reroll branch requires BOTH `keep === 'reroll'` AND a higher total —
+  // either leg failing falls through to the original-kept path with
+  // ZERO-SILENCE (no combat-context load, no damage, no popup rewrite). One
+  // case per leg of the gate: an 'original' choice with a HIGHER reroll must
+  // not take the branch, and a 'reroll' request with a LOWER reroll must not.
+  it.each([
+    {
+      label: "keep='original' with a HIGHER reroll stays original",
+      choiceData: { keep: 'original', originalRolls: [4, 6], newRolls: [6, 6], rawDamage: 10, modifier: 0, targetName: 'Orc', damageTypes: ['Slashing'] },
+      originalTotal: 10,
+      rerollWas: 12,
+    },
+    {
+      label: "keep='reroll' with a LOWER reroll stays original",
+      choiceData: { keep: 'reroll', originalRolls: [6], newRolls: [2], rawDamage: 6, modifier: 0, targetName: 'Orc', damageTypes: ['Slashing'] },
+      originalTotal: 6,
+      rerollWas: 2,
+    },
+  ])('the reroll branch needs keep AND a higher total — $label', async ({ choiceData, originalTotal, rerollWas }) => {
     const { applyDamageToTarget } = await import('../../services/rules/combat/applyDamage.js');
     const { getCombatContext } = await import('../../services/rules/combat/damageUtils.js');
     const { addEntry } = await import('../../services/ui/logService.js');
@@ -744,19 +783,10 @@ describe('handleSavageAttacker', () => {
       characters: [],
       popupHtml: { modifier: 0 },
       setPopupHtml,
-      choiceData: {
-        keep: 'original',
-        originalRolls: [4, 6],
-        newRolls: [1, 2],
-        rawDamage: 10,
-        modifier: 0,
-        targetName: 'Orc',
-        damageTypes: ['Slashing'],
-      }
+      choiceData,
     });
 
-    // Zero-silence: the refusing branch short-circuits before even loading
-    // the combat summary.
+    // Zero-silence: the original-kept branch short-circuits before the damage lane.
     expect(getCombatContext).not.toHaveBeenCalled();
     expect(applyDamageToTarget).not.toHaveBeenCalled();
     expect(setPopupHtml).not.toHaveBeenCalled();
@@ -764,42 +794,10 @@ describe('handleSavageAttacker', () => {
       type: 'ability_use',
       characterName: 'Test Character',
       abilityName: 'Savage Attacker',
-      description: 'Test Character kept original Savage Attacker total 10 (reroll was 3). No damage change.',
+      description: `Test Character kept original Savage Attacker total ${originalTotal} (reroll was ${rerollWas}). No damage change.`,
       timestamp: expect.any(Number),
     });
     expect(result).toEqual({ kept: 'original', damageDifference: 0 });
-  });
-
-  it('a lower-reroll keep-reroll request can never heal (negative diff refused)', async () => {
-    const { applyDamageToTarget } = await import('../../services/rules/combat/applyDamage.js');
-    const { addEntry } = await import('../../services/ui/logService.js');
-
-    const setPopupHtml = vi.fn();
-    const result = await handleSavageAttackerChoice({
-      playerStats: mockPlayerStats,
-      campaignName: mockCampaignName,
-      characters: [],
-      popupHtml: { modifier: 0 },
-      setPopupHtml,
-      choiceData: {
-        keep: 'reroll',
-        originalRolls: [6],
-        newRolls: [2],
-        rawDamage: 6,
-        modifier: 0,
-        targetName: 'Orc',
-        damageTypes: ['Slashing'],
-      }
-    });
-
-    // keep === 'reroll' but newTotal !> originalTotal → whole reroll branch
-    // skipped: no damage, no popup rewrite, original-kept result + copy.
-    expect(applyDamageToTarget).not.toHaveBeenCalled();
-    expect(setPopupHtml).not.toHaveBeenCalled();
-    expect(result).toEqual({ kept: 'original', damageDifference: 0 });
-    expect(addEntry.mock.calls[0][1].description).toBe(
-      'Test Character kept original Savage Attacker total 6 (reroll was 2). No damage change.'
-    );
   });
 });
 
@@ -1090,10 +1088,11 @@ describe('handleDarkOnesLuck', () => {
   // NaN-GATE family corrupt-face pin (fixpass#18 idiom, #361 pattern) — the
   // validate-first guard in handleDarkOnesLuck: pre-fix, a corrupt bucket coerced
   // to NaN, `NaN <= 0` was FALSE, and the spend leg wrote NaN−1 into the bucket.
+  // Two representative faces: 'abc' stands for the whole NaN-coercion family
+  // (string/object/NaN-literal all coerce identically through Number()), and
+  // Infinity covers the non-NaN non-finite face.
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('refuses loudly with zero writes when darkOnesLuckUses is %s', async (_label, corrupt) => {
     const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
@@ -1420,7 +1419,9 @@ describe('handlePsiBolsteredKnack', () => {
     getRuntimeValue.mockReturnValue(5);
     const setPopupHtml = vi.fn();
 
-    await handlePsiBolsteredKnack({
+    // The eligibility gate (handlers.js:892) sits BEFORE both legs — the
+    // refusal returns undefined whatever dieValue the caller carried.
+    const result = await handlePsiBolsteredKnack({
         playerStats: soulknifeStats,
         campaignName: mockCampaignName,
         popupHtml,
@@ -1430,6 +1431,7 @@ describe('handlePsiBolsteredKnack', () => {
         setPopupHtml
       });
 
+    expect(result).toBeUndefined();
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(setPopupHtml).toHaveBeenCalledWith({
       type: 'automation_info',
@@ -1506,27 +1508,6 @@ describe('handlePsiBolsteredKnack', () => {
     }
   });
 
-  it('stage 1 refuses an ineligible check BEFORE rolling — refusal logged, nothing returned', async () => {
-    const setPopupHtml = vi.fn();
-    const result = await handlePsiBolsteredKnack({
-      playerStats: soulknifeStats,
-      campaignName: mockCampaignName,
-      popupHtml: { name: 'Arcana', rollType: 'skill', rolls: [3], bonus: 0 },
-      setPopupHtml,
-    });
-
-    expect(result).toBeUndefined();
-    expect(setPopupHtml).toHaveBeenCalledWith({
-      type: 'automation_info',
-      name: 'Psi-Bolstered Knack',
-      description: ineligiblePopupDescription,
-    });
-    const { addEntry } = await import('../../services/ui/logService.js');
-    expect(addEntry.mock.calls[0][1].description).toBe(
-      'Test Character attempted Psi-Bolstered Knack on Arcana — refused: Psi-Bolstered Knack only applies when you fail a proficient skill or tool check.'
-    );
-  });
-
   // B6-7 (#827 template): the base-total read (psiKnackBaseTotal — the ONE
   // shared helper covering both legs) is the MODE-SELECTED face; a dice-less
   // popup never fabricates a 0 base.
@@ -1574,32 +1555,6 @@ describe('handlePsiBolsteredKnack', () => {
         expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
       } finally {
         randomSpy.mockRestore();
-        consoleError.mockRestore();
-      }
-    });
-
-    it('the declare leg omits the total clause on a dice-less popup (unreachable in production — stage 1 refuses first) — the rolled die + outcome stand', async () => {
-      const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
-      getRuntimeValue.mockReturnValue(3);
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        await handlePsiBolsteredKnack({
-          playerStats: soulknifeStats,
-          campaignName: mockCampaignName,
-          popupHtml: { name: 'Athletics', rollType: 'skill', rolls: [] },
-          dieValue: 5,
-          dieSize: 8,
-          success: true,
-        });
-
-        // The GM-declared spend stands independent of the popup dice.
-        expect(setRuntimeValue).toHaveBeenCalledWith('Test Character', 'psionicEnergy', 2, mockCampaignName);
-        const { addEntry } = await import('../../services/ui/logService.js');
-        expect(addEntry.mock.calls[0][1].description).toBe(
-          '<b>Psi-Bolstered Knack</b><br/>Rolled d8 for 5.<br/>Athletics — Succeeded, energy expended'
-        );
-        expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
-      } finally {
         consoleError.mockRestore();
       }
     });

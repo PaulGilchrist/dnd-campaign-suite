@@ -1,43 +1,36 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Lane: Fortified Health RUNTIME consumption — healingPassiveContribution's
 // fortified leg, fortifiedHealthLatchBlocks round-scoping, and
 // markFortifiedHealthUsedIfGranted owner-store writes in automationPassives.js.
 // Family map: automationPassives.test.js (base lane) owns generic dispatch/
-// collection (bonus_healing leg, mastery/resistance predicates) — cited, never
-// duplicated here; index.genericHealFortified.test.js mocks resolve/mark and
-// pins only the call seam. elementalAdept #965 exemplar; landResistance /
-// stormbornResistance / wm008-kindgate own their effects.
-// Disk parity (2026-11-28): 'fortified_health' exists ONLY in
-// public/data/2024/feats.json (Boon Of Fortitude, passive_buff → builder
-// automationInfoBuilder/passive.js emits type 'passive_rule', effect
-// 'fortified_health', name, alsoSelfHealing { extraHealingExpression
-// 'CON modifier', oncePerTurn true }). No 5e row — single-ruleset lane.
-// The non-FH owner fixture uses Tough's live bytes (feats.json max_hp_increase
-// + bonusExpression '2 * level', builder-mapped type 'passive_rule').
-// The legacy 'max_hp_increase' acceptance (#966 dual-literal) was RETIRED by
-// the no-legacy sweep (2026-11-16): read and mark lanes both carry the single
-// 'fortified_health' literal — legacy bytes contribute nothing and never mark.
-// The legacy NUMERIC latch stamp reader (automationPassives.js's typeof-number
-// branch in fortifiedHealthLatchBlocks) was RETIRED 2026-12-14 with the
-// no-legacy policy: markOncePerTurn is the only stamp writer and emits
-// { round, activeCreature } objects (clears write null), so the branch had no
-// live writer; its two honest-pin rows were deleted with it (19 -> 17 tests,
-// same 9 blocks). Turn-based latch: no wall-clock, no timers; consumers log
-// at their own seams.
-// Old -> new: 10 blocks (21 tests) -> 9 blocks (19 tests). Replaced the
-// (latched,latched) matrix cell with the missing (self-armed, target-latched)
-// cell — the only row that exercised the TARGET's own latch gate; the
-// both-latched outcome is the composition of the two single-latch rows.
-// Dropped the redundant 'refuses to mark a legacy byte owner' block (its arm
-// is already pinned inside the dead-bytes test's mark half) and the
-// numeric-stamp 'ignores earlier rounds' row (pins === vs >= trivia on the
-// retired legacy reader). Rewrote the mislabeled 'non-FH owner' block: its
-// details ['Other'] short-circuited at the name gate before any owner check,
-// so it duplicated the no-details skip; it now carries a real FH detail
-// against a Tough-byte owner to pin the ownership gate (automationPassives
-// .js:235-237). Mocks hardened to argument-keyed strict fakes that throw on
-// unknown expression/key/campaign; unused beforeEach expression-map entries
-// removed.
+// collection and explicitly cedes resolveHealingBonuses* + the mark latch to
+// this file; index.genericHealFortified.test.js mocks the oracle and pins only
+// the hub call seam (folding adjudication delegated here);
+// automationPassives.discipleOfLife2014.test.js owns bonus_healing
+// real-lane consumption. No sibling duplicates the fortified leg.
+// Disk parity (re-verified 2026-12-25): 'fortified_health' exists ONLY in
+// public/data/2024/feats.json (Boon Of Fortitude: "regain additional Hit
+// Points equal to your Constitution modifier ... can't do so again until the
+// start of your next turn" → the once-per-turn latch). Raw row type
+// 'passive_buff' → builder automationInfoBuilder/passive.js emits type
+// 'passive_rule', effect 'fortified_health', alsoSelfHealing {
+// extraHealingExpression 'CON modifier', oncePerTurn true }. No 5e row —
+// single-ruleset lane. The non-FH owner fixture uses Tough's live bytes
+// (feats.json max_hp_increase + bonusExpression '2 * level').
+// No-legacy record: the #966 'max_hp_increase'+alsoSelfHealing dual-literal
+// acceptance was RETIRED 2026-11-16 — the dead-bytes row pins the retirement
+// (legacy bytes contribute nothing and never mark). The legacy NUMERIC latch
+// reader was RETIRED 2026-12-14: markOncePerTurn is the only stamp writer and
+// emits { round, activeCreature } objects (clears write null). Turn-based
+// latch: no wall-clock, no timers.
+// 2026-12-25 pass: migrated the round-scope, effect-gate and negative/NaN
+// rows OFF the plain resolveHealingBonuses export — a DEAD export (zero
+// production callers: only its definition, the automationService.js facade
+// re-export, and dead mock keys in two healingHandler test files) — onto the
+// LIVE resolveHealingBonusesWithDetails lane, so pinning stops depending on
+// dead code and the file stays green when the dead export is deleted
+// (Class E). Latch matrix, oncePerTurn/campaign gates, and the mark lane are
+// unchanged (all already live-lane).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -59,7 +52,6 @@ vi.mock('../../automation/common/oncePerTurn.js', () => ({
 }))
 
 import {
-  resolveHealingBonuses,
   resolveHealingBonusesWithDetails,
   markFortifiedHealthUsedIfGranted,
 } from './automationPassives.js'
@@ -142,7 +134,7 @@ describe('resolveHealingBonusesWithDetails — fortified contribution and latch'
   ])('%s', (_desc, stamp, round, expected) => {
     getRuntimeValue.mockImplementation(latchStore({ TestChar: stamp }))
     currentRound = round
-    expect(resolveHealingBonuses(makeChar(), 5, 3, 3, CAMPAIGN)).toBe(expected)
+    expect(resolveHealingBonusesWithDetails(makeChar(), { slotLevel: 3, campaignName: CAMPAIGN }).totalBonus).toBe(expected)
   })
 
   it('does not latch when oncePerTurn is false or campaign scope is missing', () => {
@@ -164,19 +156,16 @@ describe('resolveHealingBonusesWithDetails — fortified contribution and latch'
     getRuntimeValue.mockImplementation(latchStore({}))
     currentRound = 2
 
-    expect(resolveHealingBonuses(holder, 5, 3, 3, CAMPAIGN)).toBe(0)
+    expect(resolveHealingBonusesWithDetails(holder, { slotLevel: 3, campaignName: CAMPAIGN }).totalBonus).toBe(0)
     await markFortifiedHealthUsedIfGranted([{ name: 'Fortified Health', amount: 2 }], holder, null, CAMPAIGN)
     expect(markOncePerTurn).not.toHaveBeenCalled()
   })
 
-  it('details lane requires positive bonuses; plain lane sums negatives and drops NaN', () => {
-    evaluateAutoExpression.mockImplementation(strictExpressions({ 'CON modifier': -1 }))
-    expect(resolveHealingBonuses(makeChar(), 5, 3, 3, CAMPAIGN)).toBe(-1)
-    expect(resolveHealingBonusesWithDetails(makeChar(), { slotLevel: 3, campaignName: CAMPAIGN }))
-      .toEqual({ totalBonus: 0, details: [] })
-
-    evaluateAutoExpression.mockImplementation(strictExpressions({ 'CON modifier': NaN }))
-    expect(resolveHealingBonuses(makeChar(), 5, 3, 3, CAMPAIGN)).toBe(0)
+  it.each([
+    ['negative', -1],
+    ['NaN', NaN],
+  ])('details lane drops %s contributions (requirePositive + NaN guard)', (_desc, conMod) => {
+    evaluateAutoExpression.mockImplementation(strictExpressions({ 'CON modifier': conMod }))
     expect(resolveHealingBonusesWithDetails(makeChar(), { slotLevel: 3, campaignName: CAMPAIGN }))
       .toEqual({ totalBonus: 0, details: [] })
   })

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-0919: Green Hag "Invisible Passage" — formerly a zero-affordance inert
 // row; NOW rides the MA-0655/0658 monster_self_buff seam with the row's
 // own gate economy: automation:{type:"monster_self_buff", effect:"invisible",
@@ -22,23 +22,35 @@
 //   survivor (#948/#1057); zero-write census (#1026); te + clock + log
 //   stamps exact (#993/#app).
 // - duergar twin byte-identity test deleted: the duergar Invisibility row is
-//   pinned verbatim by its owner monsterSelfBuff.test.js:190-197 and this
+//   pinned verbatim by its owner monsterSelfBuff.test.js:107-117 and this
 //   file pins the hag row to the same bytes — identity follows (#1136). The
 //   imp/quasit/sprite twins deleted their own mirrors since (their rows are
 //   at-will/4-key, not byte-twins of this economy row).
 // - endSelfBuffOnTrigger attack/cast/inert ender tests deleted: generic
 //   consumer bytes for te `invisible` are owned by
-//   monsterSelfBuff.test.js:355-392 (attack + inert, same key; the enlarge
-//   leg lives at :317; fix#363 refresh). Ghost #1138 removed the same
+//   monsterSelfBuff.test.js:365-402 (attack + inert, same key; the enlarge
+//   leg lives at :328; fix#363 refresh). Ghost #1138 removed the same
 //   mirrors with this cite.
 // old->new: disk[3]→disk[1]; grant[3 fixture]-→flow[1 honest triple-press];
 // enders[3]→0 (owner-cited above); registry te bytes→golden
-// targetEffectDefinitions.test.js:113 (#1012).
+// targetEffectDefinitions.test.js:122 (#1012).
 // Maintainer pass 2026-12-11: citations above re-verified against current
 // owner line numbers; redundant post-press-3 clock-set assertion removed
 // (the press-1 exact toEqual on `expirations` + the length-1 census after
 // press 3 already pin rounds:600 as the ONLY clock — no wall-clock field
 // can hide in an exact toEqual).
+// Maintainer pass 2026-12-25: owner/sibling line numbers re-verified — the
+// owner file shifted after 2026-12-11 (duergar row pin :190-197→:107-117;
+// ender consumer :355-392→:365-402; enlarge leg :317→:328; golden te
+// :113→:122). Both tests reclassified KEEP, nothing added or removed — the
+// flow's residuals vs the owner's duergar-invisible twin are unique:
+// multi-word 'Invisible Passage' interpolation across the ability_use/
+// grant/refusal copy + the invisible_passage_refused slug, the FULL uses-
+// note template tail (owner pins only the '0 use(s) left' head), the
+// cumulative 3-press log census, and the only end-to-end proof that this
+// disk row's gate key derivation works (a wrong useKey would flip press 3
+// to resolved:true). The file is at the family trim floor (disk pin +
+// flow, per the imp/quasit/sprite/wisp/sea-hag precedent).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isMonsterSelfBuffRow,
@@ -165,7 +177,7 @@ describe('MA-0919 honest triple press — spend FIRST, real te latch, exhausted 
     expect(setPopupHtml).toHaveBeenLastCalledWith(expect.stringContaining('Already Invisible'));
 
     // The te drops early via an attack/cast ender (consumer bytes owned by
-    // monsterSelfBuff.test.js:355-392 — #1138 ghost precedent, fix#363
+    // monsterSelfBuff.test.js:365-402 — #1138 ghost precedent, fix#363
     // refresh). Simulated here by clearing the harness store, honest to this
     // lane's next press.
     store[TE_KEY] = [{ target: 'PC 1', effect: 'invisible', source: 'Archmage 1' }];

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // MA-0590: Demilich Howl emanation picker — CON DC 19, 20d6 Psychic, half on
 // save. The DATA-marked save_effect ("Failure or Success: The target has the
 // Frightened condition …") arms parseBothOutcomesClause, so SUCCESSFUL saves
@@ -159,10 +159,12 @@ describe('MA-0590 Demilich Howl emanation picker', () => {
     expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Bandit 2', 5, expect.anything(), expect.anything());
     const halfRow = logs.find(e => e.rollType === 'save-damage' && e.targetName === 'Bandit 2' && e.saveResult === 'success' && e.finalDamage === 5);
     expect(halfRow).toBeTruthy();
-    const successCond = logs.find(l => l.type === 'condition' && l.characterName === 'Bandit 2' && l.condition === 'Frightened');
-    expect(successCond).toBeTruthy();
-    expect(successCond.description).toMatch(/succeeded the Constitution save \(DC 19\) in Demilich 1's Howl — Frightened/);
-    expect(successCond.description).toMatch(/Failure or Success clause/);
+    // Count-pinned (sibling crackling-wave shape): exactly ONE success-leg
+    // condition log — a double grant would slip past a find() probe.
+    const successCondLogs = logs.filter(l => l.type === 'condition' && l.characterName === 'Bandit 2' && l.condition === 'Frightened');
+    expect(successCondLogs).toHaveLength(1);
+    expect(successCondLogs[0].description).toMatch(/succeeded the Constitution save \(DC 19\) in Demilich 1's Howl — Frightened/);
+    expect(successCondLogs[0].description).toMatch(/Failure or Success clause/);
 
     // ONE expiry clock per success victim (no te on this row — condition only).
     const successClocks = expirations.current.filter(e => e.targetName === 'Bandit 2');
@@ -198,8 +200,8 @@ describe('MA-0590 Demilich Howl emanation picker', () => {
     // SUCCESS leg disarmed: half damage still pays, but no grant of any kind.
     expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Bandit 2', 5, expect.anything(), expect.anything());
     expect(addEntry.mock.calls.map(c => c[1]).filter(e => e.rollType === 'save-damage' && e.targetName === 'Bandit 2' && e.saveResult === 'success' && e.finalDamage === 5)).toHaveLength(1);
-    expect(runtime.store['Bandit 2.activeConditions'] ?? null).toBeNull();
-    expect(runtime.store['Bandit 2.activeConditionMeta'] ?? null).toBeNull();
+    expect(runtime.store['Bandit 2.activeConditions']).toBeUndefined();
+    expect(runtime.store['Bandit 2.activeConditionMeta']).toBeUndefined();
 
     // The only condition log is Bandit 1's fail leg; no clocks fire at all.
     const condLogs = addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'condition');

@@ -1,43 +1,33 @@
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-25
 // ─── Lane: PARAM_BOUNDS + isValidOverlay size-param bounds (backlog 2026-12-06 BH) ──
 // The panel inputs declare [min,max] (the cone spread even declares max=360)
 // but a crafted coneAngle:400 used to pass every validator and persist to
-// disk. These tests pin the canonical bounds table and the shared client
-// guard isValidOverlay — the server route imports the SAME PARAM_BOUNDS/
-// isParamInBounds (server/routes/spell-overlay.js), so one table, every lane.
+// disk. These tests pin the shared client guard's bound semantics BEHAVIORALLY
+// — the server route imports the SAME PARAM_BOUNDS/isParamInBounds/
+// isValidOverlayId (server/routes/spell-overlay.js), so one table, every lane.
 // Sibling split: SpellOverlay.test.js owns geometry/DEFAULTS; the panel clamp
-// face lives in SpellOverlayControls.test.jsx.
+// face lives in SpellOverlayControls.test.jsx; the server 400 copy lives in
+// server/routes/spell-overlay-shape-guard.test.js.
 import { describe, it, expect } from 'vitest';
-import { PARAM_BOUNDS, isParamInBounds, isValidOverlay, createOverlay } from './SpellOverlay.js';
+import { isParamInBounds, isValidOverlay, createOverlay } from './SpellOverlay.js';
 
-describe('PARAM_BOUNDS', () => {
-  it('pins the panel-declared [min,max] for every size param', () => {
-    // Mirrors PARAM_FIELDS in src/components/map/SpellOverlayControls.jsx —
-    // if the panel changes a declaration, this pin (and the controls clamp
-    // tests) change with it.
-    expect(PARAM_BOUNDS).toEqual({
-      radiusFt: { min: 5 },
-      sizeFt: { min: 5 },
-      distanceFt: { min: 5 },
-      widthFt: { min: 5 },
-      coneAngle: { min: 1, max: 360 },
-    });
-  });
-
-  it('isParamInBounds: inclusive edges, open ceilings default to unbounded', () => {
-    expect(isParamInBounds('coneAngle', 1)).toBe(true);
-    expect(isParamInBounds('coneAngle', 360)).toBe(true);
-    expect(isParamInBounds('coneAngle', 0.5)).toBe(false);
-    expect(isParamInBounds('coneAngle', 360.1)).toBe(false);
-    expect(isParamInBounds('coneAngle', 400)).toBe(false);
-    expect(isParamInBounds('radiusFt', 5)).toBe(true);
-    expect(isParamInBounds('radiusFt', 4.9)).toBe(false);
-    // No declared ceiling on the ft params — a 5000-ft radius is out of the
-    // panel's way, not out of bounds.
-    expect(isParamInBounds('radiusFt', 5000)).toBe(true);
-    // Keys with no declared bounds (angle, color, …) always pass.
-    expect(isParamInBounds('angle', 9999)).toBe(true);
-  });
+// The PARAM_BOUNDS table is deliberately NOT pinned as a literal — every entry
+// is covered behaviorally below and in the isValidOverlay rows: per-param
+// minimums, the coneAngle-only ceiling, unbounded ft ceilings, unknown keys.
+it('isParamInBounds: inclusive edges; ceiling declared only for coneAngle', () => {
+  expect(isParamInBounds('coneAngle', 1)).toBe(true);
+  expect(isParamInBounds('coneAngle', 360)).toBe(true);
+  expect(isParamInBounds('coneAngle', 0.5)).toBe(false);
+  expect(isParamInBounds('coneAngle', 360.1)).toBe(false);
+  expect(isParamInBounds('radiusFt', 5)).toBe(true);
+  expect(isParamInBounds('radiusFt', 4.9)).toBe(false);
+  // No declared ceiling on ANY ft param — a 5000-ft value is out of the
+  // panel's way, not out of bounds.
+  for (const key of ['radiusFt', 'sizeFt', 'distanceFt', 'widthFt']) {
+    expect(isParamInBounds(key, 5000)).toBe(true);
+  }
+  // Keys with no declared bounds (angle, color, …) always pass.
+  expect(isParamInBounds('angle', 9999)).toBe(true);
 });
 
 describe('isValidOverlay — size params must sit inside PARAM_BOUNDS', () => {
@@ -53,15 +43,13 @@ describe('isValidOverlay — size params must sit inside PARAM_BOUNDS', () => {
     ...overrides,
   });
 
-  it('rejects the BH witness row: a cone with coneAngle 400', () => {
-    expect(isValidOverlay(row('cone', { distanceFt: 60, coneAngle: 400 }))).toBe(false);
-    // Edge stays honest: 360 is IN bounds, 1 is IN bounds, below 1 is not.
-    expect(isValidOverlay(row('cone', { distanceFt: 60, coneAngle: 360 }))).toBe(true);
-    expect(isValidOverlay(row('cone', { distanceFt: 60, coneAngle: 1 }))).toBe(true);
-    expect(isValidOverlay(row('cone', { distanceFt: 60, coneAngle: 0.5 }))).toBe(false);
-  });
-
+  // The BH witness (a crafted coneAngle:400) plus every declared bound edge,
+  // per shape-relevant size key.
   it.each([
+    ['cone with crafted coneAngle 400 (BH witness)', row('cone', { distanceFt: 60, coneAngle: 400 }), false],
+    ['cone at declared max angle 360', row('cone', { distanceFt: 60, coneAngle: 360 }), true],
+    ['cone at declared min angle 1', row('cone', { distanceFt: 60, coneAngle: 1 }), true],
+    ['cone below min angle', row('cone', { distanceFt: 60, coneAngle: 0.5 }), false],
     ['sphere below min radius', row('sphere', { radiusFt: 2 }), false],
     ['sphere at min radius', row('sphere', { radiusFt: 5 }), true],
     ['cube below min size', row('cube', { sizeFt: 4 }), false],
@@ -110,12 +98,12 @@ describe('isValidOverlay — mapName scope law', () => {
 
 // Row-identity law (backlog 2026-12-06 BJ run): every row carries a non-empty
 // string id — the add lane dedups BY id and the remove lane needs an
-// overlayId, so an id-less row is silently discarded or lands individually
-// unremovable. The client producer (createOverlay) always stamps safeUuid();
-// the guard closes the crafted-input face, and the server route's
-// overlayShapeProblem names the same law with its 400 copy (one canonical
-// shape on both sides).
-describe('isValidOverlay — id law', () => {
+// overlayId, so an id-less row is either silently discarded or an
+// individually-unremovable resident. The client producer (createOverlay)
+// always stamps safeUuid(); the guard closes the crafted-input face, and the
+// server route imports the SAME isValidOverlayId predicate (one law, both
+// sides): the crafted-POST face 400s, never lands.
+describe('isValidOverlay — row-identity (id) law', () => {
   const base = {
     shape: 'sphere', startGridX: 3, startGridY: 4, angle: 0,
     radiusFt: 20, color: 'rgba(255,80,60,0.07)', mapName: 'test-map',
@@ -131,36 +119,8 @@ describe('isValidOverlay — id law', () => {
     expect(isValidOverlay({ ...base, ...extra })).toBe(false);
   });
 
-  it('accepts the createOverlay row — its safeUuid id always satisfies the law', () => {
+  it('accepts the canonical createOverlay row — its safeUuid id always satisfies the law', () => {
     expect(isValidOverlay({ ...base, id: 'ov-1' })).toBe(true);
-    expect(isValidOverlay(createOverlay('sphere', 1, 1, 0, { mapName: 'test-map' }))).toBe(true);
-  });
-});
-
-// Row-identity law (backlog 2026-12-06 BJ run): every row carries a non-empty
-// string id — the add lane dedups BY id and the remove lane needs an
-// overlayId, so an id-less row is either silently discarded or an
-// individually-unremovable resident. The server route imports the SAME
-// isValidOverlayId predicate (server/routes/spell-overlay.js), so one law,
-// both sides: the crafted-POST face 400s, never lands.
-describe('isValidOverlay — row-identity (id) law', () => {
-  const { id, ...base } = {
-    id: 'ov-1', shape: 'sphere', startGridX: 3, startGridY: 4, angle: 0,
-    radiusFt: 20, color: 'rgba(255,80,60,0.07)', mapName: 'test-map',
-  };
-  void id;
-
-  it.each([
-    ['absent id', {}],
-    ['empty id', { id: '' }],
-    ['blank id', { id: '   ' }],
-    ['non-string id', { id: 42 }],
-    ['null id', { id: null }],
-  ])('rejects a row with %s', (_label, extra) => {
-    expect(isValidOverlay({ ...base, ...extra })).toBe(false);
-  });
-
-  it('accepts the canonical createOverlay row (safeUuid id stamped)', () => {
     expect(isValidOverlay(createOverlay('sphere', 1, 1, 0, { mapName: 'test-map' }))).toBe(true);
   });
 });

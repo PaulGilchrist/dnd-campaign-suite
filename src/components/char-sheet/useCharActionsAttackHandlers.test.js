@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // Unit tests for the handleAttackClick press lane of useCharActionsAttackHandlers.
 // Scope note: confirm/cancel chooser handlers are covered by
 // useCharActionsAttackHandlers-2.test.js and .brutalGate.test.js; CLA-143 /
@@ -146,14 +146,33 @@ describe('useCharActionsAttackHandlers — handleAttackClick', () => {
     });
 
     describe('enforcement gates', () => {
-        it('refuses a blocked attacker with zero side effects', () => {
-            const deps = createDeps({ cannotAct: true });
+        it('routes a non-cloud blocked attacker through the assertCanAct refusal lane with zero spend (RB-1115)', () => {
+            const deps = createDeps({
+                cannotAct: true,
+                getRuntimeValue: makeRuntimeStore({
+                    targetEffects: [{ target: playerName, effect: 'stunned' }],
+                }),
+            });
             const handlers = useCharActionsAttackHandlers(deps);
 
             handlers.handleAttackClick(makeAttack());
 
-            // Full zero-silence contract: every channel the press could
-            // touch stays untouched (the popup face belongs to assertCanAct).
+            // RB-1115: the non-cloud cannotAct face no longer returns silently —
+            // it feeds cannotAct + the popup sink into assertCanAct (the shared
+            // lane renders the canTakeAction copy; asserted in assertCanAct.test.js).
+            // Exact args pin the REFUSAL shape: no charge key — a denied press
+            // must never spend the action bucket.
+            expect(assertCanActModule.assertCanAct).toHaveBeenCalledTimes(1);
+            expect(assertCanActModule.assertCanAct).toHaveBeenCalledWith({
+                campaignName,
+                creatureName: playerName,
+                bucket: 'action',
+                cannotAct: true,
+                setPopupHtml: deps.setPopupHtml,
+                source: 'useCharActionsAttackHandlers',
+            });
+            // Full zero-silence contract beyond the popup face: every channel
+            // the press could touch stays untouched.
             expect(deps.setModalState).not.toHaveBeenCalled();
             expect(deps.buildCtx).not.toHaveBeenCalled();
             expect(deps.rollAttack).not.toHaveBeenCalled();
@@ -190,34 +209,6 @@ describe('useCharActionsAttackHandlers — handleAttackClick', () => {
             expect(deps.rollAttack).not.toHaveBeenCalled();
             expect(deps.setRuntimeValue).not.toHaveBeenCalled();
             expect(deps.setModalState).not.toHaveBeenCalled();
-        });
-
-        it('routes a non-cloud cannotAct press through the assertCanAct popup lane (RB-1115)', () => {
-            const deps = createDeps({
-                cannotAct: true,
-                getRuntimeValue: makeRuntimeStore({
-                    targetEffects: [{ target: playerName, effect: 'stunned' }],
-                }),
-            });
-            const handlers = useCharActionsAttackHandlers(deps);
-
-            handlers.handleAttackClick(makeAttack());
-
-            expect(logService.addEntry).not.toHaveBeenCalled();
-            // RB-1115: the non-cloud cannotAct face no longer returns silently —
-            // it feeds cannotAct + the popup sink into assertCanAct (the shared
-            // lane renders the canTakeAction copy; asserted in assertCanAct.test.js).
-            // Exact args pin the REFUSAL shape: no charge key — a denied press
-            // must never spend the action bucket.
-            expect(assertCanActModule.assertCanAct).toHaveBeenCalledTimes(1);
-            expect(assertCanActModule.assertCanAct).toHaveBeenCalledWith({
-                campaignName,
-                creatureName: playerName,
-                bucket: 'action',
-                cannotAct: true,
-                setPopupHtml: deps.setPopupHtml,
-                source: 'useCharActionsAttackHandlers',
-            });
         });
 
         it('stops before rolling when the action economy denies the click', () => {
@@ -258,8 +249,14 @@ describe('useCharActionsAttackHandlers — handleAttackClick', () => {
                 .toEqual(['action', 'bonusAction']);
         });
 
-        it('defers the roll to the line-of-sight consult when enforcement is on', async () => {
-            lineOfSightGate.isLineOfSightEnforced.mockReturnValue(true);
+        it.each([
+            ['line-of-sight enforcement', { los: true, cover: false }],
+            ['zone half-cover enforcement', { los: false, cover: true }],
+        ])('defers the roll to the map consult when %s is on', async (_label, gates) => {
+            // L5 §8.3: either gate live routes the click through the same
+            // (async) consult — both legs of the || ride one case each.
+            lineOfSightGate.isLineOfSightEnforced.mockReturnValue(gates.los);
+            coverService.isCoverEnforced.mockReturnValue(gates.cover);
             damageUtils.getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
             const deps = createDeps();
             const handlers = useCharActionsAttackHandlers(deps);
@@ -355,35 +352,28 @@ describe('useCharActionsAttackHandlers — handleAttackClick', () => {
             expect(deps.rollAttack).not.toHaveBeenCalled();
         });
 
-        it('does not re-offer the chooser once the current creature has been offered', async () => {
+        it.each([
+            { label: 'belongs to another creature', latch: { activeCreature: 'OtherCreature' }, opensChooser: true },
+            { label: 'belongs to this creature', latch: { activeCreature: playerName }, opensChooser: false },
+        ])('the offered latch $label decides whether the chooser re-opens', async ({ latch, opensChooser }) => {
             const deps = createDeps({
                 specialActions: [RECKLESS_FEATURE],
-                getRuntimeValue: makeRuntimeStore({
-                    '_recklessAttack_offeredThisTurn': { activeCreature: playerName },
-                }),
+                getRuntimeValue: makeRuntimeStore({ '_recklessAttack_offeredThisTurn': latch }),
             });
             const handlers = useCharActionsAttackHandlers(deps);
 
             handlers.handleAttackClick(makeAttack());
 
-            expect(deps.setModalState).not.toHaveBeenCalled();
-            await flushRoll();
-            expect(deps.rollAttack).toHaveBeenCalledTimes(1);
-        });
-
-        it('still offers the chooser when the offered latch belongs to another creature', () => {
-            const deps = createDeps({
-                specialActions: [RECKLESS_FEATURE],
-                getRuntimeValue: makeRuntimeStore({
-                    '_recklessAttack_offeredThisTurn': { activeCreature: 'OtherCreature' },
-                }),
-            });
-            const handlers = useCharActionsAttackHandlers(deps);
-
-            handlers.handleAttackClick(makeAttack());
-
-            expect(deps.setModalState).toHaveBeenCalledTimes(1);
-            expect(lastModal(deps)).toMatchObject({ mode: 'full' });
+            if (opensChooser) {
+                expect(deps.setModalState).toHaveBeenCalledTimes(1);
+                expect(lastModal(deps)).toMatchObject({ mode: 'full' });
+            } else {
+                // Already offered to this creature: the click proceeds straight
+                // to the roll — the chooser is not re-armed.
+                expect(deps.setModalState).not.toHaveBeenCalled();
+                await flushRoll();
+                expect(deps.rollAttack).toHaveBeenCalledTimes(1);
+            }
         });
 
         it('opens the brutalOnly chooser with the selected rider payload when reckless is active', () => {
@@ -403,7 +393,7 @@ describe('useCharActionsAttackHandlers — handleAttackClick', () => {
             // Sharpened from objectContaining (fix#246 fold, fix#274 seam
             // standard): exact envelope + zero-side-effect counts, but kept as
             // the base lane's OWN route-level proof — this is the only lane that
-            // arms the brutalOnly setModalState (source :267) through the REAL
+            // arms the brutalOnly setModalState through the REAL
             // selectBrutalStrikeRiders with a string-options rider (brutalGate
             // mocks the selector; improvedBrutalStrike runs it real only on the
             // 'full' route). Gate latch semantics belong to .brutalGate.test.js
@@ -430,48 +420,31 @@ describe('useCharActionsAttackHandlers — handleAttackClick', () => {
             expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_attackActionTakenRound', { round: 1, activeCreature: playerName }, campaignName);
         });
 
-        it('rolls straight through when there is no reckless feature', async () => {
-            const deps = createDeps();
-            const handlers = useCharActionsAttackHandlers(deps);
-
-            handlers.handleAttackClick(makeAttack());
-
-            expect(deps.setModalState).not.toHaveBeenCalled();
-            await flushRoll();
-            // Distinctive values: ctx hitBonus 9 vs row hitBonus 7 — a
-            // hardcoded row bonus dies here, so the roll-resolution lane below
-            // only needs the ctx-fallback leg.
-            expect(deps.rollAttack).toHaveBeenCalledTimes(1);
-            expect(deps.rollAttack).toHaveBeenCalledWith('Longsword', 9, { hitBonus: 9 });
-        });
-
-        it.each([
-            ['missing passives', { passives: undefined }],
-            ['missing specialActions', { specialActions: undefined }],
-        ])('rolls through without crashing on %s', async (_label, overrides) => {
-            const deps = createDeps(overrides);
+        it('rolls straight through without crashing when the reckless/brutal data is missing', async () => {
+            const deps = createDeps({ specialActions: undefined, passives: undefined });
             const handlers = useCharActionsAttackHandlers(deps);
 
             expect(() => handlers.handleAttackClick(makeAttack())).not.toThrow();
             expect(deps.setModalState).not.toHaveBeenCalled();
             await flushRoll();
+            // Distinctive values: ctx hitBonus 9 vs row hitBonus 7 — a
+            // hardcoded row bonus dies here, so the roll-resolution lane below
+            // only needs the fallback leg.
+            expect(deps.rollAttack).toHaveBeenCalledTimes(1);
             expect(deps.rollAttack).toHaveBeenCalledWith('Longsword', 9, { hitBonus: 9 });
         });
     });
 
     describe('attack roll resolution (via real rollWeaponSwing)', () => {
-        it.each([
-            ['ctx without hitBonus', {}],
-            ['null ctx', null],
-            ['undefined ctx', undefined],
-        ])('falls back to the row hit bonus when %s', async (_label, ctx) => {
-            const deps = createDeps({ buildCtx: vi.fn(() => Promise.resolve(ctx)) });
+        it('falls back to the row hit bonus when buildCtx resolves nothing', async () => {
+            const deps = createDeps({ buildCtx: vi.fn(() => Promise.resolve(null)) });
             const handlers = useCharActionsAttackHandlers(deps);
 
             handlers.handleAttackClick(makeAttack());
 
             await flushRoll();
-            expect(deps.rollAttack).toHaveBeenCalledWith('Longsword', 7, ctx);
+            // Row hitBonus 7 (vs the ctx-lane's distinctive 9) pins the fallback.
+            expect(deps.rollAttack).toHaveBeenCalledWith('Longsword', 7, null);
         });
 
         it('logs the error and rolls nothing when buildCtx rejects', async () => {

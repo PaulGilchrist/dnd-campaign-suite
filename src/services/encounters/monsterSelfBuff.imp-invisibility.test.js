@@ -1,66 +1,33 @@
-// @maintained-by-ai 2026-12-11
-// MA-1019: Imp "Invisibility" — formerly a zero-affordance prose-only row;
-// NOW rides the MA-0655/MA-0919 monster_self_buff seam: automation:{type:
-// "monster_self_buff", effect:"invisible", rounds:600}.
-// Imp-DISTINCT core (#1139 family map): AT WILL — unlike green-hag #1139's
-// 1/Day economy, RAW innate invisibility authors NO uses/maxUses, so the
-// MA-0020 gate is honestly null (§230 At Will ungated; gate-null truth-table
-// owner monsterAbilityUses.test.js:122) and presses NEVER spend: no uses
-// store, no ability_use log, no "use(s) left" popup copy.
-// The REAL already-active te latch is the only gate. rounds:600 is the
-// BINDING backstop on the round counter, never wall-clock (§37 hours×600);
-// the RAW attack/cast enders are the real enders. Invisibility lives only
-// at imp actions[1] (variant flight rides the shape_shift lane, #1020 owner
-// — byte-inert to this seam).
+// @maintained-by-ai 2026-12-25
+// MA-1019: Imp "Invisibility" rides the monster_self_buff seam:
+// automation:{type:"monster_self_buff", effect:"invisible", rounds:600}.
+// Imp-DISTINCT core (#1139 family map): AT WILL — RAW innate invisibility
+// authors NO uses/maxUses, so the MA-0020 gate is honestly null (§230 At
+// Will ungated; truth-table owner monsterAbilityUses.test.js gate-null row)
+// and presses NEVER spend: no uses store, no ability_use log, no "use(s)
+// left" popup copy. The REAL already-active te latch is the only gate.
+// rounds:600 is the BINDING backstop on the round counter, never wall-clock
+// (§37 hours×600); the RAW attack/cast enders are the real enders.
+// B4-5e: this row is the lane's adjudicated CAST face ("The imp casts
+// <strong>Invisibility</strong> on itself") — the proceeding press stamps the
+// campaign lastSpellCast record; zero-spend censuses are [TE_KEY, CAST_KEY].
 //
-// selfBuff family map: owner monsterSelfBuff.test.js (duergar enlarged +
-// invisible rows, ender consumer :355-392); ghost #1138 (ethereal 8h at-
-// will); green-hag #1139 (invisible 1/Day); imp = THIS lane (invisible, at
-// will); quasit/sprite/wisp twins queued behind — their bytes never absorbed
-// here.
-//
-// Maintainer trim (#1138/#1139 family lessons):
-// - twin byte-identity mirror deleted: imp row pinned verbatim here + duergar
-//   by owner monsterSelfBuff.test.js:190-197 + hag by green-hag lane :96 —
-//   identity follows transitively (delete-citing owner, rec #1139).
-// - endSelfBuffOnTrigger attack/inert ender tests deleted: generic consumer
-//   bytes for te `invisible` owned by monsterSelfBuff.test.js:355-392
-//   (attack + inert; the enlarge leg lives at :317 — same key; #1138/#1139
-//   precedent, rec applied).
-// - registry te bytes → golden targetEffectDefinitions.test.js:113/#1012;
-//   description clauses additionally owned by monsterSelfBuff.test.js:141.
-// - Shape-Shift forms mirror deleted — bytes owned by
-//   monsterShapeShift.ma1020-imp.test.js; the isMonsterSelfBuffRow
-//   discriminator stays as this lane's own reach-guard (#1035).
-// - injected deps/activeTe fixtures PURGED — real registerTargetEffect/
-//   getActiveTargetEffect run on a store-faithful runtime (#1137/#1091);
-//   latch store-backed (#949); exact toBe stamps (#993); zero-write census
-//   (#1026); loud PC decoy + bystander survivor (#948/#1057); seam clock
-//   never wall-clock (MANDATORY).
-// - MA-1020 stale-pin inversion (§216): Shape-Shift rides its own
-//   monster_shape_shift lane; isMonsterSelfBuffRow stays byte-inert on it.
-// Maintainer pass 2026-12-11: citations re-verified against current owner
-// line numbers (duergar row :216→:190-197; ender consumer :327-405→
-// :355-392; golden :110→:113 invisible entry; copy-guards :226→:141).
-// Trims: spellcasting_ability disk pin removed (owned with behavioral
-// context by MonsterAction.ma1016-fog-cloud-chip.test.jsx:121); direct
-// gate-null call removed (truth-table owner monsterAbilityUses.test.js:122
-// + the flow's zero-spend census prove it end-to-end); legendary/lair/
-// reactions empty-array census removed (data archaeology — brittle to
-// unrelated disk growth); press-2 te re-pin removed (refusal-branch zero-
-// write census owned by base monsterSelfBuff.test.js snapshot() on the same
-// effect-agnostic branch); press-1 popup body re-pins removed (head
-// 'turns invisible' kept as render anchor per green-hag :147; tail
-// 'Ends on attack…' owned by base popupPhrase :196); post-press-3 clock-SET
-// assertion REPLACED by expirations[1] toEqual expirations[0] — same line,
-// strictly stronger: the re-grant arms the IDENTICAL round-counter stamp
-// press-1's exact toEqual already pins (green-hag 2026-12-11 precedent).
-// old->new: disk[4]→disk[1]; grant[3]+popup-copy→flow[1 honest triple-press];
-// enders[2]→0 (owner-cited above); registry→golden #1012.
-// B4-5e (2026-12-20): the proceeding press now ALSO stamps the campaign
-// lastSpellCast cast-event record (this row is the lane's adjudicated CAST
-// face — MA-1019 migrated it off the utility cast lane); the zero-spend
-// censuses flip to [TE_KEY, CAST_KEY] and the record is pinned exact.
+// Ownership map (deliberately NOT tested here — do not re-add):
+// - generic te `invisible` enders (attack/inert/enlarge) + refusal-branch
+//   zero-write snapshot + popup phrase tails: owner monsterSelfBuff.test.js
+//   (ender consumer ~:355-392, copy-guards ~:141/:196).
+// - gate-null truth table: monsterAbilityUses.test.js; the flow's zero-spend
+//   census proves it end-to-end here.
+// - registry te bytes: golden targetEffectDefinitions.test.js (#1012).
+// - Shape-Shift lane + imp flight bytes: monsterShapeShift.ma1020-imp.test.js
+//   (#1020 §216); the isMonsterSelfBuffRow discriminator stays as this
+//   lane's own reach-guard (#1035).
+// - sibling lanes own their own monsters verbatim: ghost #1138, green-hag
+//   #1139 (1/Day twin), quasit/sprite/wisp — never absorbed here.
+// Harness laws: real registerTargetEffect/getActiveTargetEffect on a
+// store-faithful runtime (#1137/#1091); latch store-backed (#949); exact
+// toBe stamps (#993); zero-write census (#1026); loud PC decoy + bystander
+// survivor (#948/#1057); seam clock never wall-clock (MANDATORY).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isMonsterSelfBuffRow,
@@ -207,7 +174,12 @@ describe('MA-1019 honest triple press — AT WILL zero-spend, real te latch, re-
     // Press 3 — at will re-grant: ungated §230, STILL zero spend forever.
     const third = await press();
     expect(third).toEqual({ resolved: true, effectKey: 'invisible', rounds: 600, remaining: null, thp: null, allyNames: [] });
-    expect(store[TE_KEY]).toHaveLength(2);
+    // Exact bytes, not just length: the re-grant must arm the SAME producer
+    // stamp press-1 pins (a length-only check would pass on wrong bytes).
+    expect(store[TE_KEY]).toEqual([
+      { target: 'PC 1', effect: 'invisible', source: 'Archmage 1' },
+      { target: 'Imp 1', effect: 'invisible', source: 'Imp 1', duration: 'minute', rounds: 600, actionName: 'Invisibility' },
+    ]);
     // Seam clock is round-counter only — never wall-clock (MANDATORY flag):
     // the re-grant arms the IDENTICAL stamp press-1's exact toEqual pins.
     expect(expirations).toHaveLength(2);

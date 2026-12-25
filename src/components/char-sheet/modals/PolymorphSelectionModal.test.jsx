@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -11,8 +11,9 @@ import {
     findBeastItem, speedTextOf,
 } from './PolymorphSelectionModal.test-utils.js';
 
-// Core lane: loading, list filtering/sorting, search, selection, confirm/cancel,
-// CLA-391 load-effect dep stability, and the filterBeastSpeeds limitation contract.
+// Core lane: loading, error branch, list filtering/sorting, search, selection,
+// confirm/cancel, CLA-391 load-effect dep stability, and the filterBeastSpeeds
+// limitation contract.
 // Customization props (title/actionLabel), allowAnyCreature / object_into_creature
 // modes and CR display live in PolymorphSelectionModal.features.test.jsx.
 //
@@ -122,38 +123,33 @@ function waitForBeastsLoaded() {
 }
 
 describe('filterBeastSpeeds (limitation polarity)', () => {
-    it('under walk-only limits keeps walk and excludes swim/climb/fly/burrow (exact)', () => {
-        // Wolf regression: disk Wolf is walk-only, so its row is the
-        // permitted-speeds-retained case; Crocodile/Panther/Eagle/Badger carry
-        // the exclusions (the old gate surfaced Wolf's Swim 20 only because the
-        // drifted hand-written fixture gave it a fabricated swim speed).
+    it('honors the allow/forbid clauses at every limitation level (exact)', () => {
+        // Walk-only: swim/climb/fly/burrow excluded. Wolf is the
+        // permitted-speeds-retained case; the others carry the exclusions (the
+        // old gate surfaced Wolf's fabricated swim speed from a drifted fixture).
         expect(filterBeastSpeeds(WOLF.speed, WALK_ONLY)).toEqual({ walk: '40 ft.' });
         expect(filterBeastSpeeds(CROCODILE.speed, WALK_ONLY)).toEqual({ walk: '20 ft.' });
         expect(filterBeastSpeeds(PANTHER.speed, WALK_ONLY)).toEqual({ walk: '50 ft.' });
         expect(filterBeastSpeeds(EAGLE.speed, WALK_ONLY)).toEqual({ walk: '10 ft.' });
         expect(filterBeastSpeeds(BADGER.speed, WALK_ONLY)).toEqual({ walk: '20 ft.' });
-    });
 
-    it('under walk-or-swim-only limits swim is allowed and climb/fly/burrow excluded (exact)', () => {
-        // Positive-polarity carrier (kills an inverted-polarity mutant) and the
-        // own-keyword gate: climb/burrow used to ride hasSwim, so Giant Spider
-        // showed Climb and Badger showed Burrow under "walk or swim only".
+        // Walk-or-swim: positive-polarity carrier (kills an inverted-polarity
+        // mutant) and the own-keyword gate — climb/burrow used to ride hasSwim,
+        // so Giant Spider showed Climb and Badger showed Burrow here.
         expect(filterBeastSpeeds(CROCODILE.speed, WALK_OR_SWIM)).toEqual({ walk: '20 ft.', swim: '30 ft.' });
         expect(filterBeastSpeeds(GIANT_SPIDER.speed, WALK_OR_SWIM)).toEqual({ walk: '30 ft.' });
         expect(filterBeastSpeeds(BADGER.speed, WALK_OR_SWIM)).toEqual({ walk: '20 ft.' });
         expect(filterBeastSpeeds(EAGLE.speed, WALK_OR_SWIM)).toEqual({ walk: '10 ft.' });
-    });
 
-    it('under walk-swim-or-fly all enumerated and unnamed extra modes are allowed (exact)', () => {
-        // Post-Fly-talent prose has no "only"/"no" clause: the beast keeps every
-        // real (non-empty) speed it has, including climb; empty-string modes
-        // from disk stay filtered out.
+        // Post-Fly-talent prose has no "only"/"no" clause: every real
+        // (non-empty) speed is kept, including climb; empty-string modes from
+        // disk stay filtered out.
         expect(filterBeastSpeeds(EAGLE.speed, WALK_SWIM_FLY)).toEqual({ walk: '10 ft.', fly: '60 ft.' });
         expect(filterBeastSpeeds(CROCODILE.speed, WALK_SWIM_FLY)).toEqual({ walk: '20 ft.', swim: '30 ft.' });
         expect(filterBeastSpeeds(PANTHER.speed, WALK_SWIM_FLY)).toEqual({ walk: '50 ft.', climb: '40 ft.' });
     });
 
-    it('returns {} without speeds and the full speeds without limitations', () => {
+    it('returns {} without speeds and passes speeds through without limitations', () => {
         expect(filterBeastSpeeds(undefined, WALK_ONLY)).toEqual({});
         expect(filterBeastSpeeds(CROCODILE.speed, null)).toEqual(CROCODILE.speed);
     });
@@ -172,6 +168,26 @@ describe('PolymorphSelectionModal (core)', () => {
 
         expect(screen.getByText('Loading available creatures...')).toBeInTheDocument();
         expect(screen.queryByPlaceholderText('Search beasts...')).not.toBeInTheDocument();
+    });
+
+    it('shows the error message with only a Close action, which cancels without confirming', async () => {
+        const { loadMonsters } = await import('../../../services/ui/dataLoader.js');
+        loadMonsters.mockRejectedValueOnce(new Error('Network error'));
+        // Silence the component's intentional error-state console.error.
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => { });
+
+        render(<PolymorphSelectionModal {...baseProps} />);
+
+        try {
+            expect(await screen.findByText('Failed to load creature data.')).toBeInTheDocument();
+            expect(screen.queryByPlaceholderText('Search beasts...')).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+            expect(baseProps.onCancel).toHaveBeenCalledTimes(1);
+            expect(baseProps.onConfirm).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 
     // One mount, one set of props: the list/sort/copy face and the row-speed

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Longstrider handler: pure, fully-mocked automation handler. Tests pin exact popup
 // payloads, activeBuffs stamps, expiration payloads, and campaign log entries
 // (AGENTS.md requires logging on every automation). Deterministic contract — no churn.
@@ -80,10 +80,6 @@ function makeCombatContext(creatureNames = []) {
   };
 }
 
-function mockEmptyBuffs() {
-  runtimeState.getRuntimeValue.mockReturnValue([]);
-}
-
 function buffWriteCalls() {
   return runtimeState.setRuntimeValue.mock.calls.filter((call) => call[1] === 'activeBuffs');
 }
@@ -96,20 +92,29 @@ describe('longstriderHandler', () => {
   });
 
   describe('handle', () => {
-    it('returns full longstrider_target_selection popup for combat context', async () => {
+    // Disk-default row ('Touch'/'1 hour') + override row ('30 feet'/'10
+    // minutes'): the picker carries the row's authored range/duration VERBATIM
+    // through rangeToFeet — the handler authors no range of its own (the
+    // retired `|| 'Touch'` tail is deleted; corrupt rows refuse loudly below).
+    it.each([
+      { label: 'disk-default row', spell: { range: 'Touch', duration: '1 hour' }, rangeFt: 5 },
+      { label: 'override row', spell: { range: '30 feet', duration: '10 minutes' }, rangeFt: 30, once: true },
+    ])('returns the full longstrider_target_selection popup for a combat context ($label)', async ({ spell, rangeFt, once }) => {
       damageUtils.getCombatContext.mockResolvedValue(makeCombatContext(['Ally1', 'Ally2', PLAYER_NAME]));
+      if (once) rangeValidation.rangeToFeet.mockReturnValueOnce(rangeFt);
 
-      const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
+      const result = await handle(makeAction({ spell }), makePlayerStats(), CAMPAIGN_NAME, null);
 
+      expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith(spell.range);
       expect(result).toEqual({
         type: 'popup',
         payload: {
           type: 'longstrider_target_selection',
           name: 'Longstrider',
           creatureTargets: ['Ally1', 'Ally2', PLAYER_NAME],
-          range: 'Touch',
-          rangeFt: 5,
-          duration: '1 hour',
+          range: spell.range,
+          rangeFt,
+          duration: spell.duration,
           attackerPos: null,
         },
       });
@@ -130,31 +135,18 @@ describe('longstriderHandler', () => {
       });
     });
 
-    it('propagates spell range/duration overrides verbatim (healthy disk row)', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(makeCombatContext(['Ally1']));
-
-      // Explicit overrides flow through rangeToFeet and land on the payload verbatim.
-      rangeValidation.rangeToFeet.mockReturnValue(30);
-      const overridden = await handle(
-        makeAction({ spell: { range: '30 feet', duration: '10 minutes' } }),
-        makePlayerStats(), CAMPAIGN_NAME, null
-      );
-      expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith('30 feet');
-      expect(overridden.payload).toMatchObject({ range: '30 feet', rangeFt: 30, duration: '10 minutes' });
-    });
-
     // Class A #1078 → S98/#1163 (FLIPPED pin — the retired `|| '1 hour'` tail
     // fabricated the duration for exactly these rows): a duration-less row
     // refuses LOUD with the honest popup (NO spend claim — POST-spend site:
     // the W13=A "Nothing spent." row would be a FALSE claim,
     // #1119/#1157/#1163 doctrine); the picker never carries a fabricated
-    // duration. Strongest form: addEntry NOT called.
-    it.each([
-      { label: 'empty spell object', action: { name: 'Longstrider', spell: {} } },
-      { label: 'absent spell object', action: { name: 'Longstrider' } },
-    ])('refuses with zero writes when the $label', async ({ action }) => {
+    // duration. Strongest form: addEntry NOT called. One row suffices: an
+    // absent spell object coerces to {} at the `action.spell || {}` gate —
+    // the identical path (the absent-shape face is pinned on the apply side).
+    it('refuses with zero writes when the spell row carries no duration', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
+      const action = { name: 'Longstrider', spell: {} };
       const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
 
       expect(result).toEqual({
@@ -222,20 +214,29 @@ describe('longstriderHandler', () => {
   });
 
   describe('applyLongstrider', () => {
-    it('stamps speed_boost buff, expiration, and log entry, returning exact info popup', async () => {
-      mockEmptyBuffs();
+    // Full-contract test: a null activeBuffs store exercises the `|| []`
+    // uninitialized coercion, and the '10 minutes' spell duration proves the
+    // stamp carries the row's duration verbatim (never a hardcoded default —
+    // the retired `|| '1 hour'` tail is deleted). The healthy `[]` path with
+    // the disk-default '1 hour' stamp is pinned by the mixed-list test below.
+    it('stamps speed_boost from a null store carrying the spell duration verbatim, arms the 600/\'rest\' expiration, logs, and returns the exact info popup', async () => {
+      runtimeState.getRuntimeValue.mockReturnValue(null);
 
-      const result = await applyLongstrider(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+      const action = makeAction({ spell: { duration: '10 minutes' } });
+      const result = await applyLongstrider(action, makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
 
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', [
-        {
-          name: 'Longstrider',
-          effect: 'speed_boost',
-          speedBonus: 10,
-          duration: '1 hour',
-          sourceCharacter: PLAYER_NAME,
-        },
-      ], CAMPAIGN_NAME);
+      // Exact full-array write: the null guard produced a fresh array.
+      expect(buffWriteCalls()).toEqual([
+        ['Ally1', 'activeBuffs', [
+          {
+            name: 'Longstrider',
+            effect: 'speed_boost',
+            speedBonus: 10,
+            duration: '10 minutes',
+            sourceCharacter: PLAYER_NAME,
+          },
+        ], CAMPAIGN_NAME],
+      ]);
 
       // LANE G1 (owner ruling D4=A 2026-11-29): disk '1 hour' c:false ⇒ the armed
       // row is a FINITE 600-round clock with the DERIVED until:'rest' class (a short
@@ -269,28 +270,6 @@ describe('longstriderHandler', () => {
           description: 'Ally1 gained +10 feet speed from Longstrider.',
         },
       });
-    });
-
-    it('treats null activeBuffs as uninitialized and carries the spell duration (not a hardcoded default) onto the fresh stamp', async () => {
-      runtimeState.getRuntimeValue.mockReturnValue(null);
-
-      const action = makeAction({ spell: { duration: '10 minutes' } });
-      await applyLongstrider(action, makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
-
-      // Exact full-array write: null guard produced a fresh array, and the
-      // stamp's duration came from the spell. The default '1 hour' stamp shape
-      // is pinned by the first test above.
-      expect(buffWriteCalls()).toEqual([
-        ['Ally1', 'activeBuffs', [
-          {
-            name: 'Longstrider',
-            effect: 'speed_boost',
-            speedBonus: 10,
-            duration: '10 minutes',
-            sourceCharacter: PLAYER_NAME,
-          },
-        ], CAMPAIGN_NAME],
-      ]);
     });
 
     it('mixed list: skips target with existing Longstrider, stamps, expires, and logs every target', async () => {

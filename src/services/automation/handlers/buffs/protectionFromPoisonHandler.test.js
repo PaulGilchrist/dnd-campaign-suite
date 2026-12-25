@@ -1,17 +1,15 @@
-// @maintained-by-ai 2026-12-11
-// Unit tests for protectionFromPoisonHandler.js — deterministic pure-behaviour contract:
-// handle() popup payloads, applyProtectionFromPoison() runtime-store writes (exact payloads),
-// expiration registration, campaign log, and isProtectionFromPoisonActive() lookup.
-// All deps are mocked; no app churn required unless the handler's contract changes.
-// Scope note: the class×seam drain matrix and maturity-boundary semantics are
-// canonically owned by rules/effects/expirationQueue.test.js and
+// @maintained-by-ai 2026-12-25
+// Unit tests for protectionFromPoisonHandler.js — deterministic contract:
+// handle() picker payloads + guards, applyProtectionFromPoison() store writes
+// (exact payloads), expiration registration, campaign log, and the
+// isProtectionFromPoisonActive() lookup. All deps are mocked.
+// Scope split (same as longstriderHandler.test.js): the class×seam drain matrix
+// is owned by rules/effects/expirationQueue.test.js and
 // concentrationBackstopDrainMatrix.test.js — this file pins only the handler's
-// exact armed-row args (same scope split as longstriderHandler.test.js). Since
-// S27/#1153 the armed args + the cast-log duration claim are DERIVED from the
-// row's PROVEN duration (the retired hardcoded 600/'rest' + 'Duration 1 hour'
-// prose are DELETED); the production '1 hour' row pins {600,'rest'}
-// byte-identically, and the variant ladder classes / unparseable durations get
-// their own threading pins below.
+// exact armed-row args. Since S27/#1153 the armed clock + the cast-log duration
+// claim DERIVE from the row's PROVEN duration (no hardcoded 600/'rest'): the
+// production '1 hour' row pins {600,'rest'} byte-identically, and the variant
+// ladder classes / unparseable durations get their own threading pins below.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────────────────
@@ -135,7 +133,7 @@ describe('protectionFromPoisonHandler', () => {
             });
         });
 
-        it('returns full target-selection payload with caster prepended and defaults', async () => {
+        it('returns full target-selection payload with caster prepended and the automation threaded through', async () => {
             combatData.getCombatSummary.mockReturnValue({
                 creatures: [{ name: 'Ally1' }, { name: 'Ally2' }],
             });
@@ -164,7 +162,7 @@ describe('protectionFromPoisonHandler', () => {
             expect(result.payload.creatureTargets).toEqual([PLAYER_NAME, 'Ally1']);
         });
 
-        it('uses automation range when provided', async () => {
+        it('threads a non-default automation range onto the picker (the row is the sole author — no hardcode)', async () => {
             combatData.getCombatSummary.mockReturnValue({
                 creatures: [{ name: 'Ally1' }],
             });
@@ -172,7 +170,6 @@ describe('protectionFromPoisonHandler', () => {
             const result = await handle(makeAction({ range: '30 feet' }), makePlayerStats(), CAMPAIGN_NAME, null);
 
             expect(result.payload.range).toBe('30 feet');
-            expect(result.payload.automation).toEqual({ duration: '1 hour', range: '30 feet' });
         });
 
         it('REFUSES with zero writes when the action carries no automation object (Class A #1110 — the retired Touch default is DELETED)', async () => {
@@ -181,8 +178,7 @@ describe('protectionFromPoisonHandler', () => {
             });
             const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-            // The corrupt face: no automation block at all → auto {} → no
-            // range → refusal (the picker never opens; zero writes).
+            // Corrupt face: no automation block → auto {} → no range → refusal.
             const result = await handle({ name: SPELL_NAME }, makePlayerStats(), CAMPAIGN_NAME, null);
 
             expect(result.type).toBe('popup');
@@ -192,6 +188,8 @@ describe('protectionFromPoisonHandler', () => {
                 '[protectionFromPoisonHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):',
                 undefined,
             );
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
             errSpy.mockRestore();
         });
     });
@@ -210,15 +208,13 @@ describe('protectionFromPoisonHandler', () => {
             expect(logService.addEntry).not.toHaveBeenCalled();
         });
 
-        it('S66/#1119 re-shape: refuses console-only with zero writes when the automation carries no duration (the retired `|| \'1 hour\'` fabrication is DELETED)', async () => {
-            // validate-first guard inside applyProtectionFromPoison — before ANY
-            // store write. POST-SPEND SITE (the confirm lane pays the slot via
-            // prepareSpellCast before the apply), so the console-only shape per
-            // the #1119/S66 doctrine: loud console.error + honest popup with NO
-            // spend claim + NO logFeatureRefusal row (a "Nothing spent." W13=A
-            // row is a false claim once the slot is paid) — the #1153 post-spend
-            // reference shape; the fabricated '1 hour' never launders onto the
-            // buff/te rows.
+        it('S66/#1119: refuses console-only with zero writes when the automation carries no duration (the retired `|| \'1 hour\'` fabrication is DELETED)', async () => {
+            // Validate-first guard before ANY store write. POST-SPEND SITE (the
+            // confirm lane pays the slot via prepareSpellCast before the apply),
+            // so the #1119/S66 post-spend doctrine: loud console.error + honest
+            // popup with NO spend claim + NO refusal-log row (a "Nothing spent."
+            // row is a false claim once the slot is paid). The fabricated
+            // '1 hour' never launders onto the buff/te rows.
             const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
             const corruptAction = { name: SPELL_NAME, automation: { type: 'protection_from_poison', range: 'Touch' } };
 
@@ -263,14 +259,12 @@ describe('protectionFromPoisonHandler', () => {
                 ['campaign', 'targetEffects', [expectedTargetEffect(target)], CAMPAIGN_NAME],
             ]);
 
-            // S27/#1153: the armed clock RIDE THE PROVEN DURATION (the retired
-            // hardcoded 600/'rest' is DELETED). Disk authors 1 hour, no
-            // concentration ⇒ clauseDurationClock ⇒ FINITE 600-round backstop
-            // at 1 round = 6 seconds + the class DERIVED via the canonical
-            // sweepClassForRounds (600 ⇒ 'rest') — BYTE-IDENTICAL to the
-            // retired hardcode for the production row. This file pins only the
-            // handler's exact armed-row args; the class×seam drain matrix and
-            // maturity boundary are canonically owned by
+            // S27/#1153: the armed clock RIDES THE PROVEN DURATION (the retired
+            // hardcoded 600/'rest' is DELETED). Disk authors '1 hour', no
+            // concentration ⇒ clauseDurationClock ⇒ finite 600-round backstop
+            // (1 round = 6 seconds) + class DERIVED via sweepClassForRounds
+            // (600 ⇒ 'rest') — byte-identical to the retired hardcode for the
+            // production row. Drain semantics are owned by
             // rules/effects/expirationQueue.test.js and
             // concentrationBackstopDrainMatrix.test.js.
             expect(expirations.addExpiration).toHaveBeenCalledWith({
@@ -307,14 +301,11 @@ describe('protectionFromPoisonHandler', () => {
         });
 
         it('S27/#1153: the expiry clock + log claim ride the PROVEN duration through the law parser (the retired hardcoded 600/\'rest\' is DELETED)', async () => {
-            // Byte-identity control: the production '1 hour' row arms
-            // {600,'rest'} (pinned in the happy path above). Variants: a
-            // ≥1-minute clause re-derives the ladder class (clauseDurationClock
-            // + sweepClassForRounds); a sub-minute count stays a PLAIN finite
-            // clock (no marker); an unparseable duration arms NO clock at all
-            // (designed-immortal dead-hold ruling) and the log claims honest
-            // absence. The class-true early-end copy is the fleet Q9 single
-            // source (sweepClassEarlyEndCopy) — each class names its own seams.
+            // The production '1 hour' row arms {600,'rest'} (pinned in the happy
+            // path above). Variants: a ≥1-minute clause re-derives the ladder
+            // class; a sub-minute count stays a PLAIN finite clock (no marker);
+            // an unparseable duration arms NO clock at all (designed-immortal
+            // dead-hold ruling) and the log claims honest absence.
             const variants = [
                 {
                     duration: 'Concentration, up to 10 minutes',

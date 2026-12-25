@@ -1,6 +1,7 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // SP-112 lane: owns ONLY the spell/weapon DISCRIMINATOR of buildWeaponHitBonusesStep —
-// isSpellAttackContext (attackRollBonuses.js:343-349, early-return :401):
+// isSpellAttackContext (attackRollBonuses.js; early-return at the top of the
+// buildWeaponHitBonusesStep handler):
 // ctx.autoDamageSchool || attack.weaponType==='spell' || attack.attackType==='spell' ||
 // attack.school || attack.isWeaponAttack===false; true ⇒ { data: pass-through } BEFORE
 // collectWeaponHitBonuses / getCurrentCombatRound / any store read / roll / stamp / log.
@@ -8,10 +9,12 @@
 // (stray "+2d8 [radiant]" on force damage) and opened the damage-type modal.
 //
 // Rider-family split (#1022/#1023/#1024/#936 census):
-//   attackRollDamageSteps-automationBonuses.test.js :467-540 — CANON for this same step
+//   attackRollDamageSteps-automationBonuses.test.js — CANON for this same step
 //     (steps[11]): both-trigger acceptance, oncePerTurn same-round skip, uses-depleted,
 //     option-skip, upgraded-suppress, ' or ' modal-on-weapon fire, usedRound stamp CALL
-//     bytes, condition — never re-driven here (modal CANON :527, stamp CANON :530).
+//     bytes, condition — never re-driven here (modal CANON = the "'radiant or
+//     necrotic' opens damageTypeChoice modal" test, stamp CANON = the oncePerTurn
+//     stamps arm, in that file).
 //   attackRollDamageSteps-weaponHitBonuses.test.js — positive-option legs.
 //   attackRollBonuses-lunarForm.test.js — round-re-arm falsifier (only lane with
 //     storedRound !== round); this file never pins round bytes, only spell/weapon routing.
@@ -28,9 +31,10 @@
 // getCurrentCombatRound/rollExpression are argument-keyed STATEFUL fakes that THROW on
 // unknown owner/key/campaign/expression — a stray stamp, decoy roll (near-miss 4d6 or
 // passives-scope 1d12), or clock write detonates the handler itself, replacing filter-style
-// negatives. Arity verified against the real signatures: setRuntimeValue is (owner,key,
-// value,campaign) (useRuntimeState.js:78) so writes are campaign-policed; getRuntimeValue
-// is (owner,key) only (:63) — the step's 3rd campaignName arg (:304/:311) is ignored by
+// negatives. Arity verified against the real signatures (useRuntimeState.js):
+// setRuntimeValue is (owner,key,value,campaign) so writes are campaign-policed;
+// getRuntimeValue is (owner,key) only — the step's 3rd campaignName arg
+// (weaponHitChoiceSkips / weaponHitBonusSpent reads) is ignored by
 // production, so reads police owner/key and the call bytes pin all three observed args as
 // documentation of that quirk. Never-called collaborators (evaluateAutoExpression,
 // getActiveBuffs, resolveDiceExpression) are throw-on-call fakes. No wall-clock (#app);
@@ -106,7 +110,7 @@ const spellFlavoured = {
     damageType: 'Force',
 };
 
-// Passives-scope decoy: collectWeaponHitBonuses (:351) scans ACTIONS only. A mutant
+// Passives-scope decoy: collectWeaponHitBonuses scans ACTIONS only. A mutant
 // unioning passives detonates on this rider's unlisted option-key read or '1d12' roll.
 const passiveDecoy = {
     name: 'Passive-Only Rider',
@@ -117,8 +121,8 @@ const passiveDecoy = {
 };
 
 // The ONLY store keys this step's whb path may touch: the option read
-// (weaponHitChoiceSkips :304, fires even option-free) and the oncePerTurn latch
-// read (:311). Anything else — stamps on spell legs, other riders' keys — throws.
+// (weaponHitChoiceSkips, fires even option-free) and the oncePerTurn latch read
+// (weaponHitBonusSpent). Anything else — stamps on spell legs, other riders' keys — throws.
 const STORE_KEYS = ['_Divine_Strike_option', '_Divine_Strike_usedRound'];
 
 let store; // key → value; re-initialized every leg (leak-free)
@@ -201,7 +205,7 @@ describe('SP-112: weaponHitBonuses spell/weapon discriminator (isSpellAttackCont
             expect(getRuntimeValue, label).toHaveBeenNthCalledWith(2, OWNER, '_Divine_Strike_usedRound', CAMPAIGN);
 
             // The rider rolls exactly once, on its own expression (#786). usedRound
-            // stamp-call bytes are fold CANON (automationBonuses.test.js:530) — the
+            // stamp-call bytes are fold CANON (automationBonuses oncePerTurn stamps arm) — the
             // strict stateful store proves here the ONLY write that happened is it.
             expect(rollExpression, label).toHaveBeenCalledTimes(1);
             expect(rollExpression, label).toHaveBeenCalledWith('2d8');
@@ -229,7 +233,7 @@ describe('SP-112: weaponHitBonuses spell/weapon discriminator (isSpellAttackCont
             // the armed Divine Strike rider sits right there in actions.
             expect(result, label).toEqual({ data: base });
             // Discriminated BEFORE any collection/round/store work: the gate short-
-            // circuits at attackRollBonuses.js:401, so not even the option READ fires —
+            // circuits at the top of the step handler, so not even the option READ fires —
             // zero dice, zero reads, zero stamps (no '_Divine_Strike_usedRound'
             // possible), zero round fetches, zero logs.
             expect(rollExpression, label).not.toHaveBeenCalled();

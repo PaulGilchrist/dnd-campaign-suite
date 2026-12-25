@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — warding-flare RANGE-GATE + IMPROVED WARDING
+// @maintained-by-ai 2026-12-24 — warding-flare RANGE-GATE + IMPROVED WARDING
 // FLARE tempHp TAIL lane over reactionDebuffHandler.js (effect
 // 'disadvantage_on_attack_roll' → EFFECT_ROUTES → wardingFlareRangeGate inside
 // handleWardingFlare + logWardingFlareTail → applyImprovedWardingFlare;
@@ -6,22 +6,19 @@
 // Light Domain 'Warding Flare' / 'Improved Warding Flare' — CLA-193).
 // Family nine-lane seam map lives in reactionDebuffHandler.attacksVsAlly.test.js
 // header. This lane owns (CANONICAL for the octet — .wardingFlare.test.js
-// explicitly delegates the out-of-range pin here):
+// explicitly delegates here):
 //  - wardingFlareRangeGate out-of-range refusal: exact copy, the disk-authored
-//    '30 ft' gate input (the 2024 classes.json Warding Flare row authors range
-//    as of Class A #1122 — the retired '30_ft' fabrication tail is DELETED, so
-//    this is also the healthy byte-identity control: the row's range flows
-//    through the gate unchanged), rangeToFeet/isWithinRange exact-arg censuses,
-//    the full-shape warding_flare_refused row under the FROZEN clock, and the
-//    zero-side-effect economy — full-array zero-commit/dice/heal/expiration
-//    censuses plus the gate-ORDER zero-read pin (the refusal short-circuits
+//    '30 ft' gate input (Class A #1122 — the row's range flows through the
+//    gate unchanged), rangeToFeet/isWithinRange exact-arg censuses, the
+//    full-shape warding_flare_refused row under the FROZEN clock, the
+//    zero-side-effect economy (full-array zero-commit/dice/heal/expiration
+//    censuses), and the gate-ORDER zero-read pin (the refusal short-circuits
 //    BEFORE the latch and targetEffects reads).
-//  - corrupt-range refusal (Class A #1122, the #1115 branchesOfTheTree twin):
-//    missing/blank range → lane-entry refusal BEFORE the gate with the machine
-//    reason 'range_missing' + popup + loud console.error, ZERO writes,
-//    rangeToFeet never called (the fabricated 30_ft tail is DELETED — this
-//    face only ever fires on corrupt rows now that the disk row authors
-//    '30 ft').
+//  - corrupt-range refusal (Class A #1122): missing/blank range → lane-entry
+//    refusal BEFORE the gate with the machine reason 'range_missing' + popup +
+//    loud console.error, ZERO writes, rangeToFeet never called (the fabricated
+//    30_ft tail is DELETED — this face only ever fires on corrupt rows now
+//    that the disk row authors '30 ft').
 //  - applyImprovedWardingFlare tail: feature found in characterAdvancement OR
 //    specialActions (it.each; amount ARG-DERIVED as 2×WF_FACE + WIS over the
 //    canonical rollDie 2d6 lane) writes ['Ally_Paladin','tempHp',N,campaignName]
@@ -29,37 +26,30 @@
 //    appending the exact tail copy to the real infoPopup envelope — NEVER the
 //    attacker (the exact-array census is the absence-negative). The roll is
 //    consumed then DISCARDED when 2d6 + negative WIS lands ≤ 0: the flare still
-//    commits the exact three-write census with no tempHp write and no tail copy.
-//    The tail never runs on the default (bardic) route even with the feature
-//    present (zero setRuntimeValue across that preSpent route).
-// NOT owned here (do not re-add): te disadvantage_next_attack row content, latch
-// stamp, wardingFlareUses spend arithmetic, addExpiration pin, the two spend-tail
-// log-row shapes, no-attack/self-attack/latch refusals and round-wrap re-arm
-// (.wardingFlare.test.js — its former weaker out-of-range duplicate was already
-// purged there, retiring this file's old forward-flag); handleDisadvantageDebuff
-// + reverseHitDamage, the attacksVsAlly range gate and protection te
-// (.attacksVsAlly.test.js — its route is handleDisadvantageDebuff's ONLY caller);
-// bardic lane content (.cuttingWords*, .uses, .defaultPath); generic handle()
-// guards (.earlyExits). The former 'feature absent → no tempHp' leg is REMOVED
-// as a strict subset of .wardingFlare.test.js's success census (that rig carries
-// no Improved WF feature, so there it pins zero dice AND an exact three-write
-// commit — strictly stronger than this file's old key-filtered find).
+//    commits the exact three-write census with no tempHp write, no tail copy
+//    and no temp_hp log row. The tail never runs on the default (bardic) route
+//    even with the feature present (zero setRuntimeValue across that preSpent
+//    route).
+// NOT owned here (do not re-add): te disadvantage_next_attack row content,
+// latch stamp, wardingFlareUses spend arithmetic, addExpiration pin, the two
+// spend-tail log-row shapes, no-attack/self-attack/latch refusals and
+// round-wrap re-arm (.wardingFlare.test.js — its former weaker out-of-range
+// duplicate was already purged there); handleDisadvantageDebuff +
+// reverseHitDamage, the attacksVsAlly range gate and protection te
+// (.attacksVsAlly.test.js — its route is handleDisadvantageDebuff's ONLY
+// caller); bardic lane content (.cuttingWords*, .uses, .defaultPath); generic
+// handle() guards (.earlyExits). The 'feature absent → no tempHp' leg stays
+// REMOVED as a strict subset of .wardingFlare.test.js's success census (that
+// rig carries no Improved WF feature, so there it pins zero dice AND an exact
+// three-write commit — strictly stronger than a key-filtered find).
 //
-// KNOWN SOURCE DEFECTS (ALL FIXED — reverseHitDamage drop 2026-12-14,
-// resolveMapPositions arity fixpass#420 2026-12-17):
-//  - the former :132 4-arg reverseHitDamage campaignName drop (attacksVsAlly
-//    header SOURCE BUG #2) is FIXED — the call now threads campaignName — and
-//    is also UNREACHABLE on this WF route because handleWardingFlare never
-//    calls reverseHitDamage, so every kept leg still pins
-//    applyHealingToTarget.mock.calls === []: what the heal-reversal actually
-//    receives on this lane is NOTHING;
-//  - FIXED 2026-12-17 (fixpass#420; was: wardingFlareRangeGate called
-//    resolveMapPositions(campaignName, playerName) — 2 args into the 3-arg
-//    signature — so live the lookup resolved null and the refusal was
-//    unreachable). The call now passes (campaignName, _mapName, playerName);
-//    the refusal leg below pins the exact 3-arg census (family idiom), and
-//    the rig default (undefined) reproduces the positions-unresolved SKIP —
-//    an honest live state (holder has no token on the map).
+// Former source defects, BOTH FIXED and pinned below: the reverseHitDamage
+// campaignName drop (also UNREACHABLE on this route — handleWardingFlare never
+// calls it, so every leg pins applyHealingToTarget zero-calls), and the
+// wardingFlareRangeGate 2-arg resolveMapPositions call (fixpass#420 — the
+// refusal leg pins the exact 3-arg census; the rig default (undefined)
+// reproduces the positions-unresolved SKIP, an honest live state: holder has
+// no token on the map).
 //
 // Deterministic: FROZEN Date.now re-spied in beforeEach (vi.resetAllMocks
 // restores the spy — no afterEach needed); bare vi.fn factories with ALL lane
@@ -184,7 +174,7 @@ const IMPROVED_WF = {
 const OUT_OF_RANGE =
   `${ATTACKER} is out of range of ${PLAYER} — Warding Flare requires the attacker to be within 30 feet.`;
 
-// Core flare prose (handleWardingFlare :565-566); the tail appends below it.
+// Core flare prose (handleWardingFlare); the tail appends below it.
 const FLARE_CORE =
   `<b>Warding Flare</b><br/>Light flares between ${DEFENDER} and ${ATTACKER}.<br/>` +
   `${ATTACKER} has Disadvantage on its next attack roll (until used, or until the start of ${PLAYER}'s next turn).`;
@@ -258,7 +248,7 @@ function routeRuntimeValue({ effects = [], uses = USES_STORED, latch = undefined
 function setupAttack(overrides = {}) {
   damageRollback.findLastAttack.mockResolvedValue({
     attackEvent: {
-      // #803 rollType gate (ruling 2026-12-19 :1119): the Warding Flare lane is
+      // #803 rollType gate (owner ruling 2026-12-19): the Warding Flare lane is
       // attack-only, so the canonical trigger fixture is an attack record.
       rollType: 'attack',
       d20: 15,
@@ -277,10 +267,6 @@ function setupAttack(overrides = {}) {
     damageTypes: ['Slashing'],
     ...overrides,
   });
-}
-
-function logDescriptionBlob() {
-  return logService.addEntry.mock.calls.map(([, entry]) => entry.description ?? '').join('\n');
 }
 
 describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF tempHp tail)', () => {
@@ -493,9 +479,16 @@ describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF
         description: `${DEFENDER} gains ${expectedTempHp} temporary hit points from Improved Warding Flare.`,
         timestamp: FROZEN_NOW,
       }]);
-      // The grant's copy lives on the temp_hp row ONLY — the two spend/
-      // condition rows keep their bytes untouched (no leak into them).
-      expect(logDescriptionBlob()).toContain('Improved Warding Flare');
+      // The grant's copy lives on the temp_hp row ONLY — neither the
+      // ability_use nor the condition row picks up the tail text (the
+      // leak-negative for the append seam; those rows' own bytes are owned
+      // by .wardingFlare). 'Temporary Hit Points' (title case) occurs ONLY
+      // in the popup tail — the temp_hp row's own copy is lowercase.
+      const otherRowCopy = logService.addEntry.mock.calls
+        .slice(1)
+        .map(([, entry]) => entry.description ?? '')
+        .join('\n');
+      expect(otherRowCopy).not.toContain('Temporary Hit Points');
     }
   );
 
@@ -517,6 +510,10 @@ describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF
     // Exactly the three standard commits — the 4th tempHp write is absent.
     expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual(SPEND_WRITES);
     expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual(SUCCESS_READS);
+    // Log family: the standard two tail rows (ability_use + condition — bytes
+    // owned by .wardingFlare) and NOTHING else; the discarded grant emits no
+    // temp_hp row at the seam.
+    expect(logService.addEntry.mock.calls).toHaveLength(2);
   });
 
   it('never runs the WF tempHp tail on the default (bardic) route even when the feature is present', async () => {

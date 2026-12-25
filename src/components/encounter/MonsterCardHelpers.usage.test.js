@@ -1,33 +1,43 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // MA-0049: structured `usage` objects must render human text, never
-// "[object Object]" (MV-26). OWNER lane: the formatActionUsage full branch
-// truth table lives here — ma1120 and ma0305 delegate their "At Will"
-// passthrough here (#530). monsterReactionUsesRemaining fresh/spend
-// arithmetic is owned by gated-reaction.test.js:62-69 (#517) — no
-// arithmetic legs here. d6-recharge shapes → null (RechargeNote owns the
-// label); flat strings (incl. "At Will" sentinel) verbatim; "per day" →
-// "N/Day"; unknown shapes console.error → null, never silent.
-// No-target refusal: builders moved to services/combat/noTargetRefusal.js
-// and are re-exported here for the MonsterCardModal chip lane. The byte-
-// exact popup/log default templates are OWNED by noTargetRefusal.test.js:19-29
-// and :75-85 (direct import, maintained 2026-11-18) — this lane pins only the
-// re-export wiring plus the slug-normalization branches (sole pins suite-
-// wide). buildCounterspellMessage: "At Will" on 999-sentinels, finite limits
-// keep "N/Day" (pass#336T) — sole direct-call pin of that label branch.
+// "[object Object]" (MV-26). OWNER lane: the formatActionUsage truth table
+// lives here (ma1120/ma0305/ma0857 delegate their "At Will" passthrough —
+// #530). Flat strings (incl. "At Will" sentinel) verbatim; primitives
+// String()-coerced; "per day" → "N/Day" with an honest `!= null` guard
+// (times:0 prints "0/Day", never the error path); recharge shapes → null
+// SILENTLY (RechargeNote owns the label; case-insensitive — a bare null
+// would also fall out of the error path, so the no-noise leg is the pin);
+// unknown shapes console.error once per call → null, never silent.
+// No-target refusal: the builders' single owner is
+// services/combat/noTargetRefusal.js, whose suite byte-pins the copy —
+// this lane pins ONLY the re-export wiring (same function objects, never a
+// drifted local copy) plus the slug-normalization branches (sole pins
+// suite-wide; the owner defers them here). buildCounterspellMessage:
+// "At Will" on 999-sentinels, finite limits keep "N/Day" + honest remaining
+// byte (pass#336T) — sole direct-call pin of the label branch (ma0314
+// delegates the "3/Day · 0 left today" byte here); the auto/check message
+// mechanics are covered through the gated-reaction seam.
 import { describe, it, expect, vi } from 'vitest';
 import { formatActionUsage, buildNoTargetRefusalPopup, buildNoTargetRefusalLog, buildCounterspellMessage } from './MonsterCardHelpers.js';
+import { buildNoTargetRefusalPopup as ownerPopup, buildNoTargetRefusalLog as ownerLog } from '../../services/combat/noTargetRefusal.js';
 
 describe('MA-0049 formatActionUsage — owner truth table', () => {
   it.each([
     ['absent null → null', null, null],
-    ['absent undefined → null', undefined, null],
+    ['absent undefined → null (== not ===)', undefined, null],
     ['"At Will" sentinel passthrough verbatim (#530, delegated from ma1120)', 'At Will', 'At Will'],
-    ['d6 recharge → null (RechargeNote owns the label)', { type: 'recharge on roll', dice: '1d6', min_value: 5 }, null],
-    ['recharge match is case-insensitive', { type: 'Recharge on a 6' }, null],
     ['per day object → "N/Day"', { type: 'per day', times: 3 }, '3/Day'],
+    ['per day times:0 → honest "0/Day" (!= null guard, not truthy)', { type: 'per day', times: 0 }, '0/Day'],
     ['primitive coerced to string, never [object Object]', 3, '3'],
   ])('%s', (_label, usage, expected) => {
     expect(formatActionUsage(usage)).toBe(expected);
+  });
+
+  it('recharge shapes → null SILENTLY, case-insensitive (RechargeNote owns the label)', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(formatActionUsage({ type: 'Recharge on a 6' })).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 
   it('unformattable objects: console.error once per call, null out (never silent)', () => {
@@ -40,28 +50,17 @@ describe('MA-0049 formatActionUsage — owner truth table', () => {
 });
 
 describe('MA-0049 no-target refusal — MonsterCardModal re-export lane', () => {
-  // Templates byte-pinned at the single owner (noTargetRefusal.test.js); the
-  // unique risk here is the re-export breaking the chip consumer's import.
-  it('popup and log ride the re-export: save refusal names monster/action, states nothing rolled, logs <slug>_refused', () => {
-    const popup = buildNoTargetRefusalPopup({ monsterName: 'Adult Blue Dracolich 1', actionName: 'Frightful Presence' });
-    expect(popup).toContain('mc-no-target-refusal');
-    expect(popup).toContain('Adult Blue Dracolich 1 cannot use Frightful Presence');
-    expect(popup).toContain('No save rolled, nothing spent.');
-
-    const { timestamp, ...log } = buildNoTargetRefusalLog({ monsterName: 'Adult Blue Dracolich 1', actionName: 'Frightful Presence' });
-    expect(timestamp).toEqual(expect.any(Number));
-    expect(log).toMatchObject({
-      type: 'automation',
-      automationType: 'frightful_presence_refused',
-      characterName: 'Adult Blue Dracolich 1',
-      abilityName: 'Frightful Presence',
-    });
+  // Copy byte pins OWNED by noTargetRefusal.test.js (single owner); the
+  // unique risk here is the re-export drifting into a local copy.
+  it('re-export delegates to the single owner — same function objects, no local copy', () => {
+    expect(buildNoTargetRefusalPopup).toBe(ownerPopup);
+    expect(buildNoTargetRefusalLog).toBe(ownerLog);
   });
 
   it.each([
     ['punctuation/spaces collapse, edges trimmed', 'Tail Sweep (Recharge 5-6)', 'tail_sweep_recharge_5_6_refused'],
     ['missing actionName defaults to "action"', undefined, 'action_refused'],
-  ])('slug normalization: %s', (_label, actionName, expectedSlug) => {
+  ])('slug normalization (suite-wide owner): %s', (_label, actionName, expectedSlug) => {
     expect(buildNoTargetRefusalLog({ monsterName: 'Hag 1', actionName }).automationType).toBe(expectedSlug);
   });
 });

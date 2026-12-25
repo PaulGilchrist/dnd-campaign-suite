@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect } from 'vitest'
 
 import { coreHandlers } from './core-handlers.js'
@@ -9,8 +9,10 @@ import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 // previously-unowned gap handlers moonlight_step_rider, shadow_step_rider,
 // defensive_tactics, superior_hunter_prey, bewitching_magic, memorize_spell,
 // shadow_arts, illusory_reality, remove_curse, spare_the_dying,
-// protection_from_poison. Tranche 2 (modify_d20_roll … protection_from_poison)
-// lives in core-handlers-more.test.js. No double-pinned handlers between the
+// protection_from_poison. Tranche 2 (modify_d20_roll … lesser_restoration)
+// lives in core-handlers-more.test.js; expert_divination's envelope home is
+// automationCollector.expertDivination.test.js and fey_presence/dark_delirium's
+// is archfeyPresenceHandlers.test.js. No double-pinned handlers between the
 // two files.
 //
 // Unit home for envelope VALUES only. Facade dispatch and registry liveness are
@@ -284,8 +286,10 @@ const CASES = [
         handler: 'misty_escape',
         // public/data/2024/classes.json Misty Escape anchor + poison: damage
         // pair verbatim ('2d10'/'Psychic' vs '' defaults); spell/saveType/
-        // saveDc/saveAbility/condition/casting_time amended (disk mirrors the
-        // defaults there). uses/recharge: the 2014 disk row's S265 pair
+        // saveAbility/condition/casting_time amended (disk mirrors the
+        // defaults there); saveDc: 0 pins the #495 zero pass-through idiom
+        // (an authored numeric 0 must ride verbatim, never fall back).
+        // uses/recharge: the 2014 disk row's S265 pair
         // (classes.json — uses:1 + 'short_or_long_rest') fed as discriminating
         // synthetics — S282 face #1 pins the VERBATIM pass-through (the
         // production reaction lane hands the HANDLER this info row; the
@@ -297,7 +301,7 @@ const CASES = [
             uses: 2,
             recharge: 'short_or_long_rest',
             saveType: 'CON',
-            saveDc: 'flat',
+            saveDc: 0,
             saveAbility: 'CON',
             damageExpression: '2d10',
             damageType: 'Psychic',
@@ -311,7 +315,7 @@ const CASES = [
             uses: 2,
             recharge: 'short_or_long_rest',
             saveType: 'CON',
-            saveDc: 'flat',
+            saveDc: 0,
             saveAbility: 'CON',
             damageExpression: '2d10',
             damageType: 'Psychic',
@@ -356,7 +360,10 @@ const CASES = [
             recharge: 'short_rest',
             casting_time: 'passive',
             saveAbility: 'CON',
-            saveDc: 'flat'
+            // saveDc: 0 pins the ?? arm — ?? not ||, so an authored numeric 0
+            // rides through to the save-DC lane as 0 (#495 idiom); || would
+            // collapse it to the 'ability' default.
+            saveDc: 0
         },
         expected: {
             type: 'steps_of_the_fey',
@@ -368,7 +375,7 @@ const CASES = [
             recharge: 'short_rest',
             casting_time: 'passive',
             saveAbility: 'CON',
-            saveDc: 'flat',
+            saveDc: 0,
             hasAutomation: true
         },
         expectedDefaults: {
@@ -434,7 +441,10 @@ const CASES = [
             type: 'poison_type',
             name: 'poison_name',
             saveType: 'INT',
-            saveDc: 'flat',
+            // saveDc: 0 pins the ?? arm — ?? not ||, so an authored numeric 0
+            // rides through to buildSaveDc as 0 (#495 idiom); || would
+            // collapse it to the 'ability' default.
+            saveDc: 0,
             saveAbility: 'INT',
             condition: 'restrained',
             duration: '1_hour',
@@ -446,7 +456,7 @@ const CASES = [
             type: 'post_cast_rider',
             name: 'Real Name',
             saveType: 'INT',
-            saveDc: 'flat',
+            saveDc: 0,
             saveAbility: 'INT',
             condition: 'restrained',
             duration: '1_hour',

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Canonical primary suite for conditionHandler.handle (set_condition / channel_divinity seam).
 // Fully mocked and deterministic. Scope boundaries — do NOT duplicate here:
 //   • buildSaveDc arithmetic is owned by savePrompt.test.js; this file asserts only the
@@ -149,47 +149,43 @@ describe('conditionHandler.handle', () => {
       expect(getAbilityModifier).toHaveBeenCalledWith(ps.abilities, 'CON');
     });
 
-    it('passes an explicit numeric saveDc through untouched', async () => {
-      const ps = makePlayerStats(); // prof 3 — an ability recompute would yield 8 + CHA 4 + 3 = 15
-      getAbilityModifier.mockReturnValue(4);
-
-      const result = await handle(makeAction({ saveDc: 16 }), ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.saveDc).toBe(16);
-    });
-
     // ?? not || contract face (buildSaveDc savePrompt.js pins "numeric saveDc
     // returns as-is, including 0 — never a truthiness demotion"): an authored
-    // saveDc: 0 must NOT be collapsed to the 'ability' default. Latent only —
-    // no saveDc: 0 row exists in public/data/** today.
-    it('honors an authored numeric saveDc: 0 — rides through to buildSaveDc as 0, never demoted to an ability DC', async () => {
-      const ps = makePlayerStats(); // an ability recompute would yield 8 + WIS + prof — 0 is unmistakable
+    // numeric saveDc rides through untouched — 0 is the sharp falsifier (a
+    // truthiness demotion would recompute an ability DC instead; buildSaveDc
+    // only calls getAbilityModifier on the 'ability' path). Latent only — no
+    // authored saveDc row exists in public/data/** today.
+    it.each([
+      [16, 16],
+      [0, 0],
+    ])('passes an authored numeric saveDc of %i through untouched — never demoted to an ability DC', async (authored, expected) => {
+      const ps = makePlayerStats(); // prof 3, modifier mocked to 4 — any recompute would yield 8 + 4 + 3 = 15
       getAbilityModifier.mockReturnValue(4);
 
-      const result = await handle(makeAction({ saveDc: 0 }), ps, CAMPAIGN_NAME, null);
+      const result = await handle(makeAction({ saveDc: authored }), ps, CAMPAIGN_NAME, null);
 
-      expect(result.payload.saveDc).toBe(0);
-      // The demotion path would have recomputed the WIS ability DC — it must not run.
+      expect(result.payload.saveDc).toBe(expected);
       expect(getAbilityModifier).not.toHaveBeenCalledWith(ps.abilities, 'WIS');
     });
   });
 
   describe('Channel Divinity charge gate', () => {
-    it('refuses with a popup at 0, negative, or string "0" stored charges and opens the modal above zero', async () => {
+    it('refuses with a popup at 0 stored charges and opens the modal above zero', async () => {
       const ps = makePlayerStats();
       const action = makeAction({});
 
-      for (const stored of [0, -1, '0']) {
-        getRuntimeValue.mockReturnValue(stored);
+      // One `currentCharges <= 0` branch: stored 0 is the boundary falsifier
+      // (a `< 0` typo would open the modal). String-coercion and corrupt faces
+      // are pinned by the '2' modal case and the corrupt-bucket family below.
+      getRuntimeValue.mockReturnValue(0);
 
-        const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      const refused = await handle(action, ps, CAMPAIGN_NAME, null);
 
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
-        expect(result.payload.name).toBe('Divine Smite');
-        expect(result.payload.automationType).toBe('channel_divinity');
-      }
+      expect(refused.type).toBe('popup');
+      expect(refused.payload.type).toBe('automation_info');
+      expect(refused.payload.description).toBe('No Channel Divinity charges remaining.');
+      expect(refused.payload.name).toBe('Divine Smite');
+      expect(refused.payload.automationType).toBe('channel_divinity');
 
       getRuntimeValue.mockReturnValue(3);
 
@@ -206,10 +202,11 @@ describe('conditionHandler.handle', () => {
     // into SetConditionModal's confirm spend. Validate-first: loud console.error,
     // the exhaustion popup, ZERO writes, no refusal-log row (a corrupt store is
     // NOT a W13=A exhaustion row). Finite faces untouched.
+    // The two distinct Number() outcomes — NaN via string coercion and literal
+    // Infinity — cover the one `!Number.isFinite` branch; {} and a literal NaN
+    // coerce to the same NaN as 'abc' and add no face.
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when channelDivinityCharges is %s', async (_label, corrupt) => {
       getRuntimeValue.mockReturnValue(corrupt);
@@ -340,9 +337,15 @@ describe('conditionHandler.handle', () => {
   });
 
   describe('map and attacker position', () => {
-    it('includes attackerPos and mapData when mapName is provided and the attacker is on the map', async () => {
+    it('resolves attackerPos/mapData when the attacker is on the map, and skips the lookup entirely when mapName is null', async () => {
       const ps = makePlayerStats();
       getRuntimeValue.mockReturnValue(2);
+
+      // Null face FIRST — the not-called assertion must precede any lookup.
+      const noMap = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
+      expect(mapsService.loadMapData).not.toHaveBeenCalled();
+      expect(noMap.payload.attackerPos).toBeNull();
+
       const mapData = { players: [{ name: 'TestHero', gridX: 5, gridY: 10 }] };
       mapsService.loadMapData.mockResolvedValue(mapData);
 
@@ -364,16 +367,6 @@ describe('conditionHandler.handle', () => {
       const failed = await handle(makeAction({}), ps, CAMPAIGN_NAME, MAP_NAME);
       expect(failed.payload.attackerPos).toBeNull();
       expect(failed.payload.mapData).toBeNull();
-    });
-
-    it('skips the map lookup entirely when mapName is null', async () => {
-      const ps = makePlayerStats();
-      getRuntimeValue.mockReturnValue(2);
-
-      const result = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
-
-      expect(mapsService.loadMapData).not.toHaveBeenCalled();
-      expect(result.payload.attackerPos).toBeNull();
     });
   });
 
@@ -427,29 +420,18 @@ describe('conditionHandler.handle', () => {
 
       const result = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
 
+      // The popup IS the falsifier: a `||` chain would let class_specific 5 win
+      // → modal. The W13=A refusal row for this trigger is the same single
+      // logFeatureRefusal call site, pinned in full by the refusal-row test above.
       expect(result.type).toBe('popup');
       expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
-      expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-        automationType: 'divine_smite_refused',
-        reason: 'no_channel_divinity_charges',
-      }));
     });
   });
 
   describe('modal payload', () => {
-    it('threads the combat summary from getCombatContext', async () => {
-      const ps = makePlayerStats();
+    it('threads the combat summary and carries attacker identity, campaign, and additionalCondition', async () => {
       getRuntimeValue.mockReturnValue(2);
       getCombatContext.mockResolvedValue({ round: 3, initiative: [] });
-
-      const result = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.combatSummary).toEqual({ round: 3, initiative: [] });
-    });
-
-    it('carries attacker identity, campaign, and additionalCondition in the payload', async () => {
-      getRuntimeValue.mockReturnValue(2);
 
       const result = await handle(
         makeAction({ additionalCondition: 'prone' }),
@@ -458,6 +440,7 @@ describe('conditionHandler.handle', () => {
         null,
       );
 
+      expect(result.payload.combatSummary).toEqual({ round: 3, initiative: [] });
       expect(result.payload.attackerName).toBe('CustomHero');
       expect(result.payload.featureName).toBe('Divine Smite');
       expect(result.payload.campaignName).toBe(CAMPAIGN_NAME);
@@ -471,11 +454,16 @@ describe('conditionHandler.handle', () => {
     // finite for sub-minute counts, and never marker a row with no parsed
     // count (Nature's Wrath restrained: no duration byte — no boundary
     // fabricated, MA-1215).
+    // One case per parser branch: startsWith('1_minute') → 10, the N_round
+    // regex → N, startsWith('until_end_of_next_turn') → 2, no-match →
+    // undefined → null. ('1_minute_30s' re-hits the 1_minute branch and
+    // '0_rounds' is a regex edge with no disk row — both dropped in the
+    // 2026-12-25 trim.) Marker values ride sweepClassForRounds, owned by
+    // expirationQueue.test.js; asserted here only as the handler's
+    // pass-through + `?? null` normalization face.
     it.each([
       ['1_minute', 10, 'combat'],
-      ['1_minute_30s', 10, 'combat'],
       ['3_rounds', 3, null],
-      ['0_rounds', 0, null],
       ['until_end_of_next_turn', 2, null],
       ['until_end_of_combat', undefined, null],
     ])('parses duration %s to %s rounds with sweep marker %s', async (duration, rounds, marker) => {

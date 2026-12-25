@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * mazeHandler EDGE lane — half of the maze pair (spells/):
  *
@@ -128,6 +128,9 @@ describe('mazeHandler.handle - addEntry rejection resilience', () => {
       expect.objectContaining({ effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 20 }),
     ]);
     expect(store.conditions['Goblin']).toContain('incapacitated');
+    // Both cast-lane log calls were still ATTEMPTED (and their rejections
+    // absorbed by .catch) — guards the test can't pass by logging nothing.
+    expect(logService.addEntry).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -136,23 +139,24 @@ describe('mazeHandler.handle - vision gate', () => {
     vi.resetAllMocks();
   });
 
-  for (const sense of ['Truesight', 'Blindsight']) {
-    it(`banishes an invisible target when the caster has ${sense.toLowerCase()}`, async () => {
-      mockCastableGoblinTarget(
-        { conditions: ['invisible'] },
-        { senses: [{ name: sense }] },
-      );
-      const store = setupStore();
+  // Each sense unlocks the gate through its own hasSense leg — removing the
+  // blindsight check alone would still pass a truesight-only test, so both
+  // are pinned independently. (DENY with neither sense is in main.)
+  it.each(['Truesight', 'Blindsight'])('banishes an invisible target when the caster has %s', async (sense) => {
+    mockCastableGoblinTarget(
+      { conditions: ['invisible'] },
+      { senses: [{ name: sense }] },
+    );
+    const store = setupStore();
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(result.payload.description).toContain('banished to a labyrinthine demiplane');
-      expect(store.targetEffects).toEqual([
-        expect.objectContaining({ effect: 'maze', target: 'Goblin', source: 'TestCaster' }),
-      ]);
-      expect(store.conditions['Goblin']).toContain('incapacitated');
-    });
-  }
+    expect(result.payload.description).toContain('banished to a labyrinthine demiplane');
+    expect(store.targetEffects).toEqual([
+      expect.objectContaining({ effect: 'maze', target: 'Goblin', source: 'TestCaster' }),
+    ]);
+    expect(store.conditions['Goblin']).toContain('incapacitated');
+  });
 
   // Object-shaped condition entries parse via `typeof c === 'object' ?
   // String(c.key || c)` — main covers the string-form DENY.

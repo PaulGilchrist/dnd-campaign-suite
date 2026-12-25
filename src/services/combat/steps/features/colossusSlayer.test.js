@@ -1,18 +1,19 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * Step-lane unit: steps/features/colossusSlayer.js (Hunter's Prey choice).
  * Owns: the exact condition byte "_Hunter's_Prey_choice" (WITH apostrophe) vs
  * the latch key '_Hunters_Prey_Colossus_UsedRound' (NO apostrophe) — both
- * campaign-scoped; the below-max-HP gate (null guards + >= refusal, 0 HP
- * accepted); the once-per-round latch (gate read + sideEffects-deferred stamp,
- * never burned by a refused hit or a failed roll) + the fixpass#849 census F7
- * corrupt-latch NaN gate (Batch A: fail closed — pass-through, zero writes,
- * one loud console.error); the +1d8 [extra] append
- * bytes; and the self-log mandate (#1050): an applied trigger self-logs one
- * ability_use entry carrying the rolled values — every refusal leg stays
- * addEntry-silent. The round read carries ctx.campaignName (#1050 fix), pinned
- * here at the mock boundary; real-cache round resolution + campaign decoys are
- * combatData.test.js's, real-module pipeline dispatch is
+ * campaign- AND character-scoped (per-attacker latch isolation); the
+ * below-max-HP gate (null guards + >= refusal, 0 HP accepted); the
+ * once-per-round latch (gate read + sideEffects-deferred stamp, never burned
+ * by a refused hit or a failed roll) + the fixpass#849 census F7 corrupt-latch
+ * NaN gate (Batch A: fail closed — pass-through, zero writes, one loud
+ * console.error); the +1d8 [extra] append bytes and its crit-doubled face
+ * (#833/B2-1 template); and the self-log mandate (#1050): an applied trigger
+ * self-logs one ability_use entry carrying the rolled values — every refusal
+ * leg stays addEntry-silent. The round read carries ctx.campaignName (#1050
+ * fix), pinned here at the mock boundary; real-cache round resolution +
+ * campaign decoys are combatData.test.js's, real-module pipeline dispatch is
  * useAttackDamageResolution.automations.test.jsx's, and the
  * "_Hunter's_Prey_choice" prompt is hunterPreyHandler.test.js's.
  */
@@ -199,11 +200,11 @@ describe('colossusSlayer', () => {
     arm({ currentHp: 7, maxHp: 10, round: 1 });
     const prevData = makePrevData();
     const first = await colossusSlayer.handler(makeCtx(), prevData);
-    expect(first.data).toEqual({ formula: '1d8+3 + 1d8 [extra]', total: 16, rolls: [8, 3, 5] });
     await first.sideEffects();
+    // The stamp itself proves the first hit applied (formula bytes + log payload
+    // are pinned in the happy-path and crit tests above — no duplication here).
     expect(runtimeStore[LATCH_KEY]).toEqual({ round: 1, activeCreature: 'Fighter1' });
     expect(addEntry).toHaveBeenCalledTimes(1); // one honest log per applied trigger
-    expect(addEntry).toHaveBeenCalledWith('test-campaign', triggerLog({ currentHp: 7, maxHp: 10 }));
 
     // Second hit, same round: latch byte equals current round — no dice, no reforged formula, no log.
     expect(await colossusSlayer.handler(makeCtx(), prevData)).toEqual({ data: prevData });
@@ -221,6 +222,25 @@ describe('colossusSlayer', () => {
     expect(rollExpression).toHaveBeenCalledTimes(2);
     expect(addEntry).toHaveBeenCalledTimes(2); // second trigger logs again, with 0/10 gate bytes
     expect(addEntry).toHaveBeenLastCalledWith('test-campaign', triggerLog({ currentHp: 0, maxHp: 10 }));
+  });
+
+  // "Once per turn" is PER ATTACKER: the latch lives under the character's own
+  // runtime-store key, so a second character hitting the same below-max target
+  // in the SAME round still gets its own 1d8 (a campaign-only latch key would
+  // silently starve a multi-character party).
+  it('latch is per-attacker — a second character in the same round applies its own 1d8', async () => {
+    arm({ round: 1 }); // 7/10, round 1
+    const prevData = makePrevData();
+    const first = await colossusSlayer.handler(makeCtx(), prevData);
+    await first.sideEffects();
+    expect(runtimeStore[LATCH_KEY]).toEqual({ round: 1, activeCreature: 'Fighter1' });
+    expect(addEntry).toHaveBeenCalledTimes(1);
+
+    const second = await colossusSlayer.handler(makeCtx({ playerStats: { name: 'Fighter2' } }), prevData);
+    expect(second.data).toEqual({ formula: '1d8+3 + 1d8 [extra]', total: 16, rolls: [8, 3, 5] });
+    await second.sideEffects();
+    expect(runtimeStore[`test-campaign:Fighter2:${LATCH}`]).toEqual({ round: 1, activeCreature: 'Fighter2' });
+    expect(addEntry).toHaveBeenCalledTimes(2);
   });
 
   // fixpass#849 census F7 — ROUND-LATCH FAMILY FIX WAVE BATCH A: the
@@ -260,7 +280,6 @@ describe('colossusSlayer', () => {
     const retry = await colossusSlayer.handler(makeCtx(), prevData);
     expect(retry.data).toEqual({ formula: '1d8+3 + 1d8 [extra]', total: 16, rolls: [8, 3, 5] });
     await retry.sideEffects();
-    expect(addEntry).toHaveBeenCalledTimes(1); // only the applied retry self-logs
-    expect(addEntry).toHaveBeenCalledWith('test-campaign', triggerLog({ currentHp: 7, maxHp: 10 }));
+    expect(addEntry).toHaveBeenCalledTimes(1); // only the applied retry self-logs (payload pinned in the happy-path test)
   });
 });

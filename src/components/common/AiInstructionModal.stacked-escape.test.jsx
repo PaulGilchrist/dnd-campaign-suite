@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-25
 // Stacked-escape lock for the 2026-12-05 planner-dismiss backlog: the refine
 // shell renders INSIDE host editors (the .ct-modal planner overlays now carry
 // ancestor useModalDismiss Escape lanes). An Escape aimed inside this dialog
 // must answer ONLY the dialog — the overlay keydown lane stops propagation
 // and closes directly, so neither the host editor's ancestor handler nor the
-// shell's own document rescue lane can double-answer. The document listener
-// still owns the stranded-focus face (target <body>).
+// shell's own document rescue lane can double-answer. The stranded-focus face
+// (target <body>, owned by the shell's document listener) is pinned against
+// the LIVE useCtModalDismiss ancestor in the suite below — that host is the
+// only one whose rescue lane can actually observe a <body>-targeted Escape.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import AiInstructionModal from './AiInstructionModal.jsx';
@@ -66,16 +68,10 @@ describe('AiInstructionModal stacked Escape precedence', () => {
     expect(hostKeyDown).toHaveBeenCalledTimes(1);
   });
 
-  it('stranded focus on <body> still answers via the document lane, exactly once', () => {
-    render(<Host onClose={onClose} hostKeyDown={hostKeyDown} />);
-
-    fireEvent.keyDown(document.body, { key: 'Escape' });
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-    // A <body> target never traverses the editor overlay element, so the
-    // host subtree lane cannot fire for it either.
-    expect(hostKeyDown).not.toHaveBeenCalled();
-  });
+  // The stranded-focus face (target <body>, owned by the shell's document
+  // listener) is pinned in the live-ancestor suite below: only that host's
+  // window rescue lane can actually observe a <body>-targeted Escape, so a
+  // stand-in-host variant here could only re-assert onClose exactly once.
 });
 
 // Live-ancestor face (fixpass#26 follow-on to the run2#1906 AvatarModal

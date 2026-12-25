@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Flesh to Stone initial-cast handler — one test per observable lane:
 // refusals (no combat / no target), construct auto-success (class-5 Speed 0
 // anchor, no save lane), failed save (full Restrained procedure: condition +
@@ -454,5 +454,9 @@ describe('fleshToStoneHandler.handle', () => {
 
     expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('Restrained');
+    // The failed-save lane still completed its state writes — the log
+    // rejections are fire-and-forget, never a cast-breaking path.
+    expect(findWritten(targetName, 'activeConditions')).toEqual(['restrained']);
+    expect(sendFleshToStonePrompt).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName }));
   });
 });

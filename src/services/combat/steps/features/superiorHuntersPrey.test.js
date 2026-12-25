@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * Unit lane — superiorHuntersPrey.js decision bytes with MOCKED collaborators.
  *
@@ -18,10 +18,13 @@
  * zero-side-effect falsifiers; the Foe-Slayer die ladder (lvl-19 boundary +
  * class gate); campaign-keyed latch READ/WRITE call bytes and the round-0
  * strict-=== falsifier (0===0 blocks; a truthiness guard would wrongly
- * re-fire — integration cannot run round 0); the fixpass#849 census F7
- * corrupt-latch NaN gate (Batch A: fail closed — pass-through refusal, zero
- * writes, one loud console.error); exact applyDamageToTarget
- * opts bytes; the no-mapName → rangeCheck-never-consulted gate.
+ * re-fire — integration cannot run round 0); the gate-time round capture (a
+ * round advance AFTER the offer but BEFORE confirm cannot move the stamp —
+ * exactly ONE round read per offer, never a confirm-time re-read, source
+ * :111-113); the fixpass#849 census F7 corrupt-latch NaN gate (Batch A: fail
+ * closed — pass-through refusal, zero writes, one loud console.error); exact
+ * applyDamageToTarget opts bytes; the no-mapName → rangeCheck-never-consulted
+ * gate.
  *
  * Mock hygiene: faithful campaign-keyed store mock (value lookup by key,
  * never call-scanning); deterministic dice table (1d6→4, 1d10→9); latch key
@@ -272,16 +275,21 @@ describe('superiorHuntersPrey', () => {
   });
 
   describe('handler — selection resolution', () => {
-    it('full chain at round 4: campaign-scoped reads, exact applyDamage/latch bytes, closes modal, never consults rangeCheck', async () => {
+    it('full chain at round 4: campaign-scoped reads, exact applyDamage/latch bytes, gate-time stamp survives a round advance before confirm, closes modal, never consults rangeCheck', async () => {
       const summary = armOffer({ round: 4 });
       rt.set('characters.characters', [{ name: 'Ranger1' }]);
 
       const { setSecondaryTargetModal } = await open();
+      // The round advances while the chooser is open: the stamp must stay
+      // GATE-time (source :111-113 — the press that earned the spread, never
+      // a confirm-time re-read). A re-read mutant stamps 5 and fails both pins.
+      getCurrentCombatRound.mockReturnValue(5);
       await setSecondaryTargetModal.mock.calls[0][0].onTargetSelected('Goblin1');
 
       // Mocked-collaborator call bytes the integration lane never spies.
       // (Exact log bytes are integration-owned.)
       expect(getCurrentCombatRound).toHaveBeenCalledWith(CAMPAIGN); // CLA-346: not pinned to 1
+      expect(getCurrentCombatRound).toHaveBeenCalledTimes(1);       // gate-time capture — zero confirm-time reads
       expect(getRuntimeValue).toHaveBeenCalledWith('Ranger1', LATCH, CAMPAIGN);
       expect(getRuntimeValue).toHaveBeenCalledWith('characters', 'characters', CAMPAIGN);
       expect(loadCombatSummary).toHaveBeenCalledWith(CAMPAIGN);

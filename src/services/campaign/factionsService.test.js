@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
  * factionsService — client-side fetch contract for the factions collection.
  *
@@ -24,9 +24,9 @@
  *  - DELETE    → { success: true } only; DELETE is sent with NO headers; a
  *    missing id 404s { error: 'Faction not found' } (item-route face, pinned
  *    on the delete table).
- *  - GET standings (factions.js:65) → { factions: whitelisted rows }; the
- *    field-whitelist and draft-filtering are SERVER-side behavior (pinned by
- *    server route tests) — this lane pins only the client's unwrap-to-array
+ *  - GET standings (the /standings lane) → { factions: whitelisted rows };
+ *    the field-whitelist and draft-filtering are SERVER-side behavior (pinned
+ *    by server route tests) — this lane pins only the client's unwrap-to-array
  *    and its `|| []` missing-key fallback.
  *  - Error bodies arrive as { error } via asyncHandler; the client's
  *    `error || 'Failed to …'` generic fallback is defensive — pinned as the
@@ -160,8 +160,8 @@ describe('factionsService', () => {
       });
     });
 
-    it('routes a handled 409 conflict to console.warn — never a red ERROR (improve 2026-10-27-H)', async () => {
-      // server truth: conflictErrorBody (jsonEntityCrud.js:88) — the banner +
+    it('routes a handled 409 conflict to console.warn — never a red ERROR', async () => {
+      // server truth: conflictErrorBody (jsonEntityCrud.js) — the banner +
       // "Reload list" affordance owns user feedback; console stays amber.
       const conflictMessage =
         'Faction "Harpers" was modified in another tab or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.';

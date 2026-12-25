@@ -1,25 +1,30 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // ── index.test.js — canonical MECHANICS lane for automation/index.js executeHandler ──
-// Line cites verified against index.js 2026-12-11. Feature lanes (index.mistyWanderer
-// #1995, index.psychicTeleportation #1996, index.warpingImplosion #1998,
-// index.webDispatch #1999) own their registration routes and explicitly shed generic
-// mechanics to this file. Sole home here:
-//   • null-shape early-outs (L680-682) — null, no-side-effect law.
-//   • no-handler null seams — single-object table miss (L676 → L715-717) and array
-//     no-actionable (L706-708).
-//   • table-fallthrough dispatch — 5-arg forwarding + identity result pass-through
-//     (L720-721); healing/self_healing key sharing (L305-306); SP-042 eyebite row
-//     (L509) + its two-ruleset spells.json saveDc data pin.
-//   • error-catch composition (L722-725) — exact console.error `[automation] Handler
-//     ${type}/${effect} failed:` + inline automation_info popup; the automationInfoPopup
-//     helper is asserted bypassed (composed inline, not via the helper).
-//   • generic auto-array scan (L693-711) — actionable filter (registered type +
+// Feature lanes (index.mistyWanderer #1995, index.psychicTeleportation #1996,
+// index.warpingImplosion #1998, index.webDispatch #1999) own their registration
+// routes and explicitly shed generic mechanics to this file. Coverage is pinned by
+// SEMANTIC anchor, never by index.js line numbers (they drift on every source edit
+// and silently rot — the prior revision's cites were already stale). Sole home here:
+//   • null-shape early-outs — the `!action?.automation` guard: null result and the
+//     no-side-effect law (no handler, no popup).
+//   • no-handler null seams — resolveHandler miss (single-object table miss, incl.
+//     the auto_effect / passive_rule if-chain fall-through) and array no-actionable
+//     (empty / all-dead rows) → null.
+//   • table-fallthrough dispatch — 5-arg forwarding + identity result pass-through;
+//     healing/self_healing key sharing; the registered spell-row dispatch pins
+//     (SP-042 eyebite, THEME 3 symbol) + their two-ruleset spells.json data pins.
+//   • error-catch composition — exact console.error `[automation] Handler
+//     ${type}/${effect} failed:` + inline automation_info popup; the
+//     automationInfoPopup helper is asserted bypassed (composed inline, not via the
+//     helper). Covers BOTH failure modes: async rejection and sync throw.
+//   • generic auto-array scan — actionable filter (registered type +
 //     casting_time/action/trigger; passive_rule via PASSIVE_RULE_EFFECTS), first-
-//     actionable ordering, CLA-192 replacesWarMagic prefer (L699).
-//   • PASSIVE_RULE_EFFECTS table (L298-309) — savant school 5th-arg mapping,
+//     actionable ordering, CLA-192 replacesWarMagic prefer + the edge that the
+//     prefer queries the FILTERED list, never the raw array.
+//   • PASSIVE_RULE_EFFECTS table — savant school 5th-arg mapping,
 //     persistent_rage / superior_defense / sculpt_spells_allies_auto_save
 //     full-arg routes.
-//   • spell_modifier (L337) and damage_reduction (L344-350) inline dispatchers.
+//   • spell_modifier and damage_reduction inline dispatchers.
 // No timers; turn-based row-click dispatch only; test-campaign only.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -111,13 +116,13 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-// ── null-shape early-outs (L680-682) ──────────────────────────────────────────
+// ── null-shape early-outs (the `!action?.automation` guard) ───────────────────
 
-describe('executeHandler — null-shape early-outs (L680-682)', () => {
+describe('executeHandler — null-shape early-outs', () => {
+  // Two distinct branches of the one guard: a falsy action (optional chaining
+  // short-circuits) and a truthy action whose automation is missing/falsy.
   it.each([
     ['null action', null],
-    ['undefined action', undefined],
-    ['explicit automation: null', { automation: null }],
     ['name-only action (automation missing)', { name: 'No Automation' }],
   ])('returns null without touching any handler for %s', async (_label, action) => {
     expect(await executeHandler(action, makePlayerStats(), campaignName, mapName, characters)).toBeNull();
@@ -133,8 +138,10 @@ describe('executeHandler — null-shape early-outs (L680-682)', () => {
 // ── no-handler null seams: single-object table miss + array no-actionable ─────
 
 describe('executeHandler — no-handler null seams', () => {
+  // Each row pins a distinct resolveHandler miss shape: a plain table miss, and
+  // the auto_effect / passive_rule if-chain NOT misfiring on an unknown effect
+  // (both fall through to the unregistered HANDLER_MAP key → null).
   it.each([
-    ['a bare automation {}', { name: 'Bare', automation: {} }],
     ['an automation.type absent from HANDLER_MAP', { name: 'Unknown', automation: { type: 'nonexistent_type' } }],
     ['an auto_effect with an unrecognized effect', { name: 'AutoEffect', automation: { type: 'auto_effect', effect: 'nonexistent_effect' } }],
     ['a passive_rule with an unrecognized effect', { name: 'Passive', automation: { type: 'passive_rule', effect: 'unknown_savant' } }],
@@ -147,9 +154,8 @@ describe('executeHandler — no-handler null seams', () => {
     expect(automationInfoPopup).not.toHaveBeenCalled();
   });
 
-  it('arrays with no actionable entries (empty, all-null, unregistered) → null', async () => {
+  it('arrays with no actionable entries (empty, unregistered/dead rows) → null', async () => {
     expect(await executeHandler({ name: 'Empty', automation: [] }, makePlayerStats(), campaignName, mapName)).toBeNull();
-    expect(await executeHandler({ name: 'Nulls', automation: [null, null] }, makePlayerStats(), campaignName, mapName)).toBeNull();
     expect(await executeHandler({ name: 'Dead Rows', automation: [{ type: 'unknown_type' }, { type: 'passive_rule', effect: 'unknown_savant' }, null] }, makePlayerStats(), campaignName, mapName)).toBeNull();
     expect(autoRerollHandle).not.toHaveBeenCalled();
     expect(savantHandle).not.toHaveBeenCalled();
@@ -158,7 +164,7 @@ describe('executeHandler — no-handler null seams', () => {
 
 // ── table-lookup fallthrough: dispatch, 5-arg forwarding, pass-through ─────────
 
-describe('executeHandler — table fallthrough dispatch (L676 → L720-721)', () => {
+describe('executeHandler — table fallthrough dispatch (HANDLER_MAP)', () => {
   it('forwards all five args to the resolved handler and passes its result through', async () => {
     const stats = makePlayerStats();
     const action = makeAction({ type: 'save_only', saveType: 'DEX' });
@@ -182,9 +188,9 @@ describe('executeHandler — table fallthrough dispatch (L676 → L720-721)', ()
   });
 });
 
-// ── error-catch composition (L722-725) ─────────────────────────────────────────
+// ── error-catch composition ────────────────────────────────────────────────────
 
-describe('executeHandler — handler failure composes the automation_info popup (L722-725)', () => {
+describe('executeHandler — handler failure composes the automation_info popup', () => {
   let originalConsoleError;
 
   beforeEach(() => {
@@ -234,9 +240,9 @@ describe('executeHandler — handler failure composes the automation_info popup 
   });
 });
 
-// ── generic auto-array scan (L693-711) ─────────────────────────────────────────
+// ── generic auto-array scan (actionable filter + prefer) ───────────────────────
 
-describe('executeHandler — generic auto-array scan (L693-711)', () => {
+describe('executeHandler — generic auto-array scan', () => {
   it('dispatches the first actionable entry — skipping nulls, unregistered types, registered rows without an action key, and later actionable rows', async () => {
     const action = {
       name: 'Scan',
@@ -257,7 +263,7 @@ describe('executeHandler — generic auto-array scan (L693-711)', () => {
   it.each([
     ['unregistered passive_rule is skipped, next actionable dispatches', [{ type: 'passive_rule', effect: 'unknown_savant' }, { type: 'auto_reroll', action: 'action' }], { result: 'auto_reroll' }],
     ['registered passive_rule is actionable without casting_time', [{ type: 'passive_rule', effect: 'divination_savant' }], { result: 'savant' }],
-  ])('array filter %s (L696)', async (_label, automation, expected) => {
+  ])('array filter %s (passive_rule branch of the actionable filter)', async (_label, automation, expected) => {
     expect(await executeHandler({ name: 'Passive Scan', automation }, makePlayerStats(), campaignName, mapName)).toEqual(expected);
   });
 
@@ -281,7 +287,7 @@ describe('executeHandler — generic auto-array scan (L693-711)', () => {
   });
 
   it('CLA-192: replacesWarMagic on a NON-actionable entry cannot win — cantrip half still dispatches', async () => {
-    // the prefer at L699 queries `actionable`, never the raw array
+    // the prefer queries the FILTERED `actionable` list, never the raw array
     const action = {
       name: 'Improved War Magic',
       automation: [
@@ -295,9 +301,9 @@ describe('executeHandler — generic auto-array scan (L693-711)', () => {
   });
 });
 
-// ── passive_rule route mechanics (PASSIVE_RULE_EFFECTS L298-309) ───────────────
+// ── passive_rule route mechanics (PASSIVE_RULE_EFFECTS table) ──────────────────
 
-describe('executeHandler — passive_rule route (PASSIVE_RULE_EFFECTS L298-309)', () => {
+describe('executeHandler — passive_rule route (PASSIVE_RULE_EFFECTS)', () => {
   it.each([
     ['abjuration_savant', 'Abjuration'],
     ['divination_savant', 'Divination'],
@@ -332,9 +338,9 @@ describe('executeHandler — passive_rule route (PASSIVE_RULE_EFFECTS L298-309)'
   });
 });
 
-// ── spell_modifier inline dispatcher (L337) ────────────────────────────────────
+// ── spell_modifier inline dispatcher ───────────────────────────────────────────
 
-describe('executeHandler — spell_modifier dispatcher (L337)', () => {
+describe('executeHandler — spell_modifier dispatcher', () => {
   it('returns null for name === "Metamagic" WITHOUT invoking automationInfoPopup', async () => {
     const action = makeAction({ type: 'spell_modifier' });
     action.name = 'Metamagic';
@@ -358,9 +364,9 @@ describe('executeHandler — spell_modifier dispatcher (L337)', () => {
   });
 });
 
-// ── damage_reduction inline dispatcher (L344-350) ──────────────────────────────
+// ── damage_reduction inline dispatcher ─────────────────────────────────────────
 
-describe('executeHandler — damage_reduction dispatcher (L344-350)', () => {
+describe('executeHandler — damage_reduction dispatcher', () => {
   it('cost.resource psionicEnergy steers to protectiveFieldHandler, not damageReductionHandler', async () => {
     const action = makeAction({ type: 'damage_reduction', cost: { resource: 'psionicEnergy' } });
     const stats = makePlayerStats();
@@ -374,7 +380,6 @@ describe('executeHandler — damage_reduction dispatcher (L344-350)', () => {
 
   it.each([
     ['another resource', { resource: 'ki' }],
-    ['empty cost object', {}],
     ['undefined cost', undefined],
   ])('cost %s falls through to damageReductionHandler', async (_label, cost) => {
     const action = makeAction({ type: 'damage_reduction', cost });
@@ -387,28 +392,48 @@ describe('executeHandler — damage_reduction dispatcher (L344-350)', () => {
   });
 });
 
-// ── SP-042 Eyebite regression (sole home: dispatch row + saveDc data fix) ──────
-// Reported: casting Eyebite produced no effect (handler never invoked, an info
-// popup shown instead of the effect modal). Separately, the spell data was missing
-// saveDc, so the WIS save DC fell back to the default 10. Handler internals live
-// in handlers/spells/eyebiteHandler.test.js.
+// ── Registered spell rows: SP-042 Eyebite + THEME 3 Symbol ─────────────────────
+// SP-042 regression: casting Eyebite produced no effect (handler never invoked,
+// an info popup shown instead of the effect modal) — the dispatch-row pin. The
+// spell data was separately missing saveDc, so the WIS save DC fell back to the
+// default 10 — pinned against both rulesets' spells.json below.
+// THEME 3 (owner ruling 2026-12-21 — Symbol build, SP-042 twin): the GZ leg
+// synthesizes {type:'symbol'} (NEITHER disk row carries an automation block —
+// public/** off-limits); the table routes it to symbolHandler, whose chooser
+// modal is the cast's only face. Handler internals live in
+// handlers/spells/{eyebiteHandler,symbolHandler}.test.js.
 
-describe('SP-042 Eyebite row (L509)', () => {
-  it('routes type:eyebite via the table fallthrough to its handler and returns the modal', async () => {
-    const action = makeAction({ type: 'eyebite', saveType: 'WIS', saveDc: 'spell_save_dc', range: '60 ft', duration: '1_minute' });
+describe('executeHandler — registered spell rows dispatch (SP-042 Eyebite, THEME 3 Symbol)', () => {
+  it.each([
+    [
+      'eyebite',
+      { type: 'eyebite', saveType: 'WIS', saveDc: 'spell_save_dc', range: '60 ft', duration: '1_minute' },
+      eyebiteHandle,
+      { type: 'modal', modalName: 'eyebiteEffect', payload: { saveDc: 17 } },
+    ],
+    [
+      'symbol',
+      { type: 'symbol' },
+      symbolHandle,
+      { type: 'modal', modalName: 'symbolGlyph', payload: { saveDc: 17 } },
+    ],
+  ])('routes type:%s via the table fallthrough to its handler and returns the modal (4-arg caller: characters forwarded as undefined)', async (_label, automation, handlerMock, expected) => {
+    const action = makeAction(automation);
     const stats = makePlayerStats();
 
     const result = await executeHandler(action, stats, campaignName, mapName);
 
-    expect(eyebiteHandle).toHaveBeenCalledTimes(1);
-    expect(eyebiteHandle).toHaveBeenCalledWith(action, stats, campaignName, mapName, undefined); // 4-arg caller: characters forwarded as undefined
-    expect(result).toEqual({ type: 'modal', modalName: 'eyebiteEffect', payload: { saveDc: 17 } });
+    expect(handlerMock).toHaveBeenCalledTimes(1);
+    expect(handlerMock).toHaveBeenCalledWith(action, stats, campaignName, mapName, undefined);
+    expect(result).toEqual(expected);
   });
+});
 
+describe('SP-042 / THEME 3 disk data pins (both rulesets)', () => {
   it.each([
     'public/data/spells.json',
     'public/data/2024/spells.json',
-  ])('declares saveDc: spell_save_dc for Eyebite in %s', (dataFile) => {
+  ])('Eyebite declares saveType WIS + saveDc spell_save_dc in %s (SP-042 data fix)', (dataFile) => {
     const spells = JSON.parse(readFileSync(resolve(process.cwd(), dataFile), 'utf8'));
     const automation = spells.find((s) => s.index === 'eyebite')?.automation;
 
@@ -416,30 +441,11 @@ describe('SP-042 Eyebite row (L509)', () => {
     expect(automation.saveType).toBe('WIS');
     expect(automation.saveDc).toBe('spell_save_dc');
   });
-});
-
-// ── THEME 3 Symbol dispatch row (owner ruling 2026-12-21; SP-042 twin) ────────
-// The GZ leg synthesizes {type:'symbol'} (NEITHER disk row carries an
-// automation block — public/** off-limits); the table routes it to
-// symbolHandler, whose chooser modal is the cast's only face. Handler
-// internals live in handlers/spells/symbolHandler.test.js.
-
-describe('THEME 3 Symbol dispatch row', () => {
-  it('routes type:symbol via the table fallthrough to its handler and returns the chooser modal', async () => {
-    const action = makeAction({ type: 'symbol' });
-    const stats = makePlayerStats();
-
-    const result = await executeHandler(action, stats, campaignName, mapName);
-
-    expect(symbolHandle).toHaveBeenCalledTimes(1);
-    expect(symbolHandle).toHaveBeenCalledWith(action, stats, campaignName, mapName, undefined); // 4-arg caller: characters forwarded as undefined
-    expect(result).toEqual({ type: 'modal', modalName: 'symbolGlyph', payload: { saveDc: 17 } });
-  });
 
   it.each([
     'public/data/spells.json',
     'public/data/2024/spells.json',
-  ])('carries NO automation block for Symbol in %s (the GZ leg synthesizes the token — the row stays untouched)', (dataFile) => {
+  ])('Symbol carries NO automation block in %s (the GZ leg synthesizes the token — the row stays untouched)', (dataFile) => {
     const spells = JSON.parse(readFileSync(resolve(process.cwd(), dataFile), 'utf8'));
     const row = spells.find((s) => s.index === 'symbol');
 

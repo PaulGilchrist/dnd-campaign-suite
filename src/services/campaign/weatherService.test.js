@@ -1,5 +1,5 @@
-// @maintained-by-ai 2026-11-27
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+// @maintained-by-ai 2026-12-24
+import { it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   generateWeather,
 } from './weatherService.js';
@@ -85,31 +85,31 @@ function rigIndex(table, i) {
   randomSpy.mockReturnValue((i + 0.5) / table.length);
 }
 
-describe('weatherService', () => {
-  describe('generateWeather', () => {
-    it('consumes exactly one roll per call and returns the full effect record', () => {
-      rigIndex(BIOME_TABLES.temperate, 0);
-      expect(generateWeather('plains')).toEqual(record('clear'));
-      expect(randomSpy).toHaveBeenCalledTimes(1);
-    });
-
-    it('every terrain walks its biome table slot-by-slot to exact weather records', () => {
-      // One census pins ALL of: the 5 table byte sequences (duplicate entries
-      // = distribution weights), the full TERRAIN_BIOME map (a mis-mapped
-      // terrain fails some slot — e.g. arid vs cold diverge at slot 3:
-      // wind vs snow), the unknown/null/undefined → temperate fallback, and
-      // every condition's exact effect record (budgetMod/moveCostMod/
-      // encounterMod/label/icon/description — the travel/randomEvent/panel
-      // consumer contract). Full-shape toEqual also locks the field SET: a
-      // re-added zero-consumer field (the retired `visibility`) fails here.
-      const terrains = [...Object.keys(TERRAIN_BIOME), 'jungle', null, undefined];
-      for (const terrain of terrains) {
-        const table = BIOME_TABLES[TERRAIN_BIOME[terrain] ?? 'temperate'];
-        for (let i = 0; i < table.length; i++) {
-          rigIndex(table, i);
-          expect(generateWeather(terrain), `${terrain} slot ${i}`).toEqual(record(table[i]));
-        }
-      }
-    });
-  });
+// Sibling hex-map/travel tests ALL vi.mock this module (verified 2026-12-24),
+// so this census is the sole pin of the real WEATHER_TABLES / TERRAIN_BIOME /
+// WEATHER_EFFECTS contract — nothing here duplicates sibling coverage.
+it('every terrain walks its biome table slot-by-slot to exact weather records, one roll per call', () => {
+  // One census pins ALL of: the 5 table byte sequences (duplicate entries
+  // = distribution weights), the full TERRAIN_BIOME map (a mis-mapped
+  // terrain fails some slot — e.g. arid vs cold diverge at slot 3:
+  // wind vs snow), the unknown/null/undefined → temperate fallback, and
+  // every condition's exact effect record (budgetMod/moveCostMod/
+  // encounterMod/label/icon/description — the travel/randomEvent/panel
+  // consumer contract). Full-shape toEqual also locks the field SET: a
+  // re-added zero-consumer field (the retired `visibility`) fails here.
+  // The per-call roll count is the rolled-per-call behavior contract: an
+  // extra roll inside generateWeather is caught by toHaveBeenCalledTimes
+  // (mockReturnValue is constant, so the slot assertion alone would not
+  // catch it) — no separate roll-count test needed.
+  const terrains = [...Object.keys(TERRAIN_BIOME), 'jungle', null, undefined];
+  let calls = 0;
+  for (const terrain of terrains) {
+    const table = BIOME_TABLES[TERRAIN_BIOME[terrain] ?? 'temperate'];
+    for (let i = 0; i < table.length; i++) {
+      rigIndex(table, i);
+      calls++;
+      expect(generateWeather(terrain), `${terrain} slot ${i}`).toEqual(record(table[i]));
+      expect(randomSpy, `${terrain} slot ${i}`).toHaveBeenCalledTimes(calls);
+    }
+  }
 });

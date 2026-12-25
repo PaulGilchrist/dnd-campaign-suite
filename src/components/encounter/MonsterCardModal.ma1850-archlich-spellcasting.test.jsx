@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // MA-1850 data lock: Archlich Spellcasting rode the MA-0421/MA-0611/MA-0619
 // twin markup-gap template. Pre-fix the WHOLE description was plain text —
 // extractors returned []/{} → SpellCastLinks null → ZERO .mc-dice-link-spell
@@ -12,12 +12,17 @@
 // the 5e index (spell-data completeness pass, 2026-11-19) — casts resolve
 // 5e-exact-first; the §207 fallback lane is cited history.
 // This file OWNS ONLY: this row's Spellcasting bytes (full-row toEqual,
-// re-verified against monsters.json) and the modal proof that the marked row
-// is alive — sixteen bare chips in authored order, At-Will casts repeating
-// with the row's DC 22 + save axis stamped on the log, and the Fire Bolt
-// spell-attack cantrip RESOLVING through the attack seam on the S22
-// character-level ladder (fixpass #1097: the pre-fix honest refusal on the
-// cantrip-ladder gap MIGRATED with the fix — no-legacy, the gap is closed).
+// re-verified against monsters.json) + the 5e-DB resolution of all sixteen
+// marked names (castability guard — a name dropped from the DB would make
+// its chip refuse) and the modal proof that the marked row is alive —
+// sixteen bare chips in authored order, At-Will casts repeating with the
+// row's DC 22 + save axis stamped on the log, and the Fire Bolt spell-attack
+// cantrip RESOLVING through the attack seam on the S22 character-level
+// ladder (fixpass #1097: the pre-fix honest refusal on the cantrip-ladder
+// gap MIGRATED with the fix — no-legacy, the gap is closed). Extractor
+// harvest/uses-map truth is NOT restated here (owned by spellcasting.test
+// .jsx helper describes; subsumed behaviorally by the chip-order and
+// no-gate legs below).
 // Cite-skip owners (NOT restated here): Fire Bolt legendary-cast lane →
 // ma1853-archlich-cast-cantrip; Dread Word DC 22 chip lane →
 // ma1855-archlich-dread-word; 1/Day spend + spell-named refusal bytes →
@@ -40,11 +45,9 @@ import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
 import { makeMonster, makeProps } from './MonsterCardModal.test-utils.js';
-import { extractSpellNamesFromSpellcasting, extractSpellcastingSpellUses } from './MonsterCardHelpers.js';
 
 const monsters = JSON.parse(readFileSync('public/data/monsters.json', 'utf8'));
 const spells5e = JSON.parse(readFileSync('public/data/spells.json', 'utf8'));
-const spells2024 = JSON.parse(readFileSync('public/data/2024/spells.json', 'utf8'));
 
 const archlich = monsters.find(m => m.index === 'archlich');
 const archlichRow = archlich.actions.find(a => a.name === 'Spellcasting');
@@ -54,10 +57,6 @@ const CHIP_NAMES = [
   'Counterspell', 'Dispel Magic', 'Fly', 'Hold Monster', 'Lightning Bolt', 'Shield',
   'Mind Blank', 'Power Word Stun', 'Dominate Monster', 'Meteor Swarm', 'Time Stop', 'Wish',
 ];
-
-// Pre-fix plain baseline: identical stripped text, names unmarked, typo fixed.
-const PRE_FIX_DESCRIPTION = 'The archlich is a 20th-level spellcaster. Its spellcasting ability is Intelligence (spell save DC 22, +14 to hit with spell attacks). It has the following Wizard spells prepared: Cantrips (at will): Blade Ward, Fire Bolt, Mage Hand, Mage Armor. 1st-7th level (at will): Counterspell, Dispel Magic, Fly, Hold Monster, Lightning Bolt, Phantasmagoria, Shield. 8th-9th level (3 slots total per spell level): Mind Blank, Power Word Stun, Dominate Monster, Meteor Swarm, Time Stop, Wish.';
-const stripTags = (d) => d.replace(/<br>/g, '\n').replace(/<[^>]+>/g, '');
 
 const MONSTER_NAME = 'Archlich 1';
 
@@ -138,19 +137,14 @@ function renderArchlich() {
 // ── Data lock: archlich Spellcasting row (full-object, monsters.json bytes) ──
 
 describe('MA-1850 monsters.json data lock: Archlich Spellcasting row', () => {
-  it('row byte-locked full-object (house-style inline <strong>/<em> markup, Phantasmagoria plain, save_dc 22 + Intelligence pair, no other keys); stripped text equals the pre-fix baseline (markup-only fix, typo repaired); extractor harvests exactly the sixteen marked names in authored order with ZERO gates; all sixteen resolve EXACT in the 5e DB and Phantasmagoria is absent from BOTH indexes', () => {
+  it('row byte-locked full-object (house-style inline <strong>/<em> markup, Phantasmagoria plain, save_dc 22 + Intelligence pair, no other keys); all sixteen marked names resolve EXACT in the 5e DB (castability guard)', () => {
     expect(archlichRow).toEqual({
       name: 'Spellcasting',
       description: 'The archlich is a 20th-level spellcaster. Its spellcasting ability is Intelligence (spell save DC 22, +14 to hit with spell attacks). It has the following Wizard spells prepared: <strong>Cantrips (at will):</strong> <em>Blade Ward</em>, <em>Fire Bolt</em>, <em>Mage Hand</em>, <em>Mage Armor</em>. <strong>1st-7th level (at will):</strong> <em>Counterspell</em>, <em>Dispel Magic</em>, <em>Fly</em>, <em>Hold Monster</em>, <em>Lightning Bolt</em>, Phantasmagoria, <em>Shield</em>. <strong>8th-9th level (3 slots total per spell level):</strong> <em>Mind Blank</em>, <em>Power Word Stun</em>, <em>Dominate Monster</em>, <em>Meteor Swarm</em>, <em>Time Stop</em>, <em>Wish</em>.',
       save_dc: 22,
       save_type: 'Intelligence',
     });
-    expect(stripTags(archlichRow.description)).toBe(PRE_FIX_DESCRIPTION);
-    expect(extractSpellNamesFromSpellcasting(archlichRow.description)).toEqual(CHIP_NAMES);
-    expect(extractSpellcastingSpellUses(archlichRow.description)).toEqual({});
-    CHIP_NAMES.forEach(n => expect(spells5e.some(s => s.name === n)).toBe(true));
-    expect(spells5e.some(s => s.name === 'Phantasmagoria')).toBe(false);
-    expect(spells2024.some(s => s.name === 'Phantasmagoria')).toBe(false);
+    CHIP_NAMES.forEach(n => expect(spells5e.some(s => s.name === n), n).toBe(true));
   });
 });
 

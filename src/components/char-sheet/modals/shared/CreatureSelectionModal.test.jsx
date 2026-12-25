@@ -1,11 +1,15 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // Component-seam lane for the generic creature picker: candidate rows, select /
 // confirm / cancel, empty list, HP-affordance law, Heighten radio semantics,
-// maxTargets cap, and the overlay/distance effect's own prop threading
-// (campaignName/attackerName/rangeFt). Consumer wiring through
-// SaveAttackAoeModal is owned by SaveAttackAoeModal.overlay-auto-select.test.jsx;
-// distanceBadgeText copy is owned by services/maps/spellOverlayService.test.js,
-// so badges are pinned by status class + shape, not exact wording.
+// maxTargets cap, sanitize-wrapped description/note sinks, and the
+// overlay/distance effect's own prop threading (campaignName/attackerName/
+// rangeFt). Consumer wiring through SaveAttackAoeModal is owned by
+// SaveAttackAoeModal.overlay-auto-select.test.jsx; distanceBadgeText copy is
+// owned by services/maps/spellOverlayService.test.js, so badges are pinned by
+// status class + shape, not exact wording. Heal-lane tiers (liveHp / fullHpCue /
+// dead-row gate / dead-last ordering) are owned by
+// MassCureWoundsModal.live-hp-vacancy-cue.test.jsx; the area helper, ward cue,
+// row aria-labels and Escape dismiss have dedicated sibling files.
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -106,12 +110,15 @@ describe('CreatureSelectionModal', () => {
     const boxes = checkboxes();
     expect(boxes).toHaveLength(3);
     boxes.forEach(cb => expect(cb).not.toBeChecked());
+    // metamagicHeighten unset ⇒ no Heighten radios (the gating negative; the
+    // positive face is pinned by the heighten tests below).
+    expect(heightenRadios()).toHaveLength(0);
     expect(screen.getByRole('button', { name: /Confirm \(0\)/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
   });
 
-  it('renders the custom confirm label/icon and the provided description and note', () => {
-    render(<CreatureSelectionModal {...makeProps({
+  it('renders the custom confirm label/icon, description and note, and falls back to a cap-aware default description', () => {
+    const { unmount } = render(<CreatureSelectionModal {...makeProps({
       confirmLabel: 'Attack',
       confirmIcon: 'fa-heart',
       description: 'Choose your targets wisely.',
@@ -121,10 +128,8 @@ describe('CreatureSelectionModal', () => {
     expect(btn.querySelector('.fa-solid.fa-heart')).toBeInTheDocument();
     expect(screen.getByText('Choose your targets wisely.')).toBeInTheDocument();
     expect(screen.getByText('This is a note.')).toBeInTheDocument();
-  });
-
-  it('falls back to a default description mentioning the maxTargets cap', () => {
-    const { unmount } = render(<CreatureSelectionModal {...makeProps()} />);
+    unmount();
+    render(<CreatureSelectionModal {...makeProps()} />);
     expect(screen.getByText(/Choose multiple targets:/)).toBeInTheDocument();
     unmount();
     render(<CreatureSelectionModal {...makeProps({ maxTargets: 3 })} />);
@@ -191,15 +196,6 @@ describe('CreatureSelectionModal', () => {
     expect(mockOnConfirm).toHaveBeenCalledWith(['Creature1', 'Creature2']);
   });
 
-  it('pre-selects defaultSelected targets and counts them on Confirm', () => {
-    render(<CreatureSelectionModal {...makeProps({ defaultSelected: ['Goblin A', 'Player Character'] })} />);
-    const boxes = checkboxes();
-    expect(boxes[0]).toBeChecked();
-    expect(boxes[1]).not.toBeChecked();
-    expect(boxes[2]).toBeChecked();
-    expect(screen.getByRole('button', { name: /Confirm \(2\)/ })).not.toBeDisabled();
-  });
-
   it('shows the Careful Spell indicator only for flagged targets', () => {
     const { unmount } = render(<CreatureSelectionModal {...makeProps()} />);
     expect(screen.queryByText(/Careful Spell/)).not.toBeInTheDocument();
@@ -208,15 +204,25 @@ describe('CreatureSelectionModal', () => {
     expect(screen.getByText('✓ Careful Spell protected')).toBeInTheDocument();
   });
 
-  // ── Heighten Spell functionality ──
-
-  it('renders Heighten radio buttons only when metamagicHeighten is set', () => {
-    const { unmount } = render(<CreatureSelectionModal {...makeProps({ metamagicHeighten: true, setHeightenTarget: mockSetHeightenTarget })} />);
-    expect(heightenRadios()).toHaveLength(3);
-    unmount();
-    render(<CreatureSelectionModal {...makeProps({ metamagicHeighten: false, setHeightenTarget: mockSetHeightenTarget })} />);
-    expect(heightenRadios()).toHaveLength(0);
+  // The description/note sinks are supplier-authored with intentional <strong>
+  // markup (fixpass#31 Wave B SANITIZE bucket #14): the component wraps BOTH in
+  // sanitizeHtml — this pin proves the wrap is live (allowed tags survive,
+  // hostile sinks are stripped); sanitize.js itself owns the allowlist bytes.
+  it('sanitizes description/note markup: allowed tags survive, hostile sinks are stripped', () => {
+    const { container } = render(<CreatureSelectionModal {...makeProps({
+      description: 'Save for <strong>DC 15</strong> damage.',
+      note: '<img src=x onerror="alert(1)"><script>alert(2)</script>Stand ready.',
+    })} />);
+    const paras = [...container.querySelectorAll('p')];
+    const desc = paras.find(p => p.textContent.startsWith('Save for'));
+    expect(desc.querySelector('strong')).toBeInTheDocument();
+    const note = paras.find(p => p.textContent.includes('Stand ready'));
+    expect(note.textContent).toContain('Stand ready.');
+    expect(note.textContent).not.toContain('alert');
+    expect(container.querySelector('img, script')).toBeNull();
   });
+
+  // ── Heighten Spell functionality ──
 
   it('reflects heightenTarget in the checked radio and routes clicks to setHeightenTarget without toggling selection', () => {
     render(<CreatureSelectionModal {...makeProps({ metamagicHeighten: true, setHeightenTarget: mockSetHeightenTarget, heightenTarget: 'Goblin B' })} />);
@@ -383,14 +389,20 @@ describe('CreatureSelectionModal', () => {
       expect(screen.getByRole('button', { name: /Confirm \(2\)/ })).not.toBeDisabled();
     });
 
-    it('keeps explicit defaultSelected when no overlay is targeted', async () => {
+    it('with no overlay and no map statuses, keeps the explicit defaultSelected (counted) and renders no badges', async () => {
       render(<CreatureSelectionModal {...makeProps({ ...mapProps, defaultSelected: ['Player Character'] })} />);
 
       await waitFor(() => {
         expect(checkboxes()[2]).toBeChecked();
         expect(checkboxes()[0]).not.toBeChecked();
       });
+      // defaultSelected also seeds the initial Confirm count.
+      expect(screen.getByRole('button', { name: /Confirm \(1\)/ })).not.toBeDisabled();
+      // Both lookups ran and came back empty — the picker degrades to the
+      // plain defaultSelected face with zero badges.
       expect(mockGetCurrentOverlayTarget).toHaveBeenCalledWith('test-campaign', 'Wizard');
+      expect(mockGetTargetMapStatuses).toHaveBeenCalled();
+      expect(document.querySelector('.secondary-target-dist')).toBeNull();
     });
 
     it('threads campaignName/attackerName/names/rangeFt into the distance lookup and badges each row by status', async () => {
@@ -413,17 +425,6 @@ describe('CreatureSelectionModal', () => {
       expect(rowNamed('Goblin A').querySelector('.secondary-target-dist-in').textContent).toMatch(/10 ft/);
       expect(rowNamed('Goblin B').querySelector('.secondary-target-dist-out').textContent).toMatch(/90 ft/);
       expect(rowNamed('Player Character').querySelector('.secondary-target-dist-off-map').textContent).not.toBe('');
-    });
-
-    it('renders no badges when no map is active', async () => {
-      mockGetTargetMapStatuses.mockResolvedValue(null);
-
-      render(<CreatureSelectionModal {...makeProps(mapProps)} />);
-
-      await waitFor(() => {
-        expect(mockGetTargetMapStatuses).toHaveBeenCalled();
-      });
-      expect(document.querySelector('.secondary-target-dist')).toBeNull();
     });
 
     it('skips overlay and distance lookups without campaignName/attackerName', async () => {
@@ -478,35 +479,14 @@ describe('CreatureSelectionModal', () => {
       expect(screen.getByTestId('picker-committed')).toBeInTheDocument();
     });
 
-    it('a refusal-string confirm re-arms the CTA — the unpaid refusal committed nothing', async () => {
-      mockOnConfirm.mockResolvedValueOnce('No spell slot available at level 1 — Bless refused.');
-      render(<CreatureSelectionModal {...makeProps()} />);
-      await act(async () => selectTarget(0));
-
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Confirm \(1\)/ }));
-      });
-      expect(mockOnConfirm).toHaveBeenCalledTimes(1);
-      expect(screen.getByTestId('picker-unpaid-refusal')).toBeInTheDocument();
-
-      // Honest unlatch: the committed note is gone and the CTA is live again.
-      expect(screen.queryByTestId('picker-committed')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Confirm \(1\)/ })).not.toBeDisabled();
-
-      // The retained selection retries.
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Confirm \(1\)/ }));
-      });
-      expect(mockOnConfirm).toHaveBeenCalledTimes(2);
-      expect(screen.queryByTestId('picker-unpaid-refusal')).not.toBeInTheDocument();
-    });
-
-    it('the shared refusal tail is resource-neutral — non-slot hosts (Breath Weapon / Channel Divinity) never see slot-flavored copy', async () => {
+    it('an unpaid refusal re-arms the CTA (selection retries) and the shared tail stays resource-neutral', async () => {
       // B6-1 owner ruling ("genericize the wording"): the tail rides ~20 hosts
       // whose refusal HEADS span slot lanes AND use-based lanes — Breath Weapon
       // uses no slots at all and Channel Divinity is a use resource, so the
       // shared tail must never name slots or "cast" (each head already names
-      // its own resource and recharge).
+      // its own resource and recharge). The refusal head is an opaque string
+      // (`typeof refusal === 'string'` gates the transport), so one non-slot
+      // head pins BOTH the copy neutrality AND the honest unlatch.
       mockOnConfirm.mockResolvedValueOnce('Breath Weapon has been used and cannot be used again until a Short Rest.');
       render(<CreatureSelectionModal {...makeProps()} />);
       await act(async () => selectTarget(0));
@@ -514,6 +494,7 @@ describe('CreatureSelectionModal', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: /Confirm \(1\)/ }));
       });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(1);
 
       const face = screen.getByTestId('picker-unpaid-refusal');
       expect(face).toHaveClass('sp-note', 'sp-note-danger');
@@ -524,6 +505,17 @@ describe('CreatureSelectionModal', () => {
       // on the face under a non-slot head (the head above carries neither).
       expect(face.textContent.toLowerCase()).not.toContain('slot');
       expect(face.textContent).not.toMatch(/cast again/i);
+
+      // Honest unlatch: the unpaid refusal committed NOTHING — the committed
+      // note is gone, the CTA is live again, and the retained selection retries.
+      expect(screen.queryByTestId('picker-committed')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Confirm \(1\)/ })).not.toBeDisabled();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Confirm \(1\)/ }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('picker-unpaid-refusal')).not.toBeInTheDocument();
     });
 
     it('a host REJECT releases the latch — loud log, honest error face, the selection retries', async () => {

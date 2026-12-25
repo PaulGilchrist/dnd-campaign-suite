@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * banishment QUINTET seam map — lanes sharing banishmentHandler.js:
  *  - #1872 banishmentHandler.handle.test.js — handle() core loop SHAPE: no-target /
- *        no-creatures popups, single/multi-target loop legs (counts, target order,
- *        branch selection), log-rejection resilience.
+ *        no-creatures popups, single/multi-target loop legs, log-rejection resilience,
+ *        upcast threading (fixpass#1260). Its own comments delegate the saveConfig /
+ *        storeSpellLastAttack payload contents and the addExpiration payload contents
+ *        to THIS lane.
  *  - #1873 banishmentHandler.helpers.test.js — gap-complement over the exported gate
  *        isBanishmentBlocked. (2026-12-11 audit: after #1874's documented absorption,
  *        ~all of #1873 is redundant with #1874 — reported to the orchestrator; not
@@ -13,52 +15,54 @@
  *        attackRollHousekeeping.js).
  *  - #959 banishmentHandler.restore-balance.test.js — owns the Restore Balance
  *        consume seam (owner ruling 6.1 2026-12-21, #911 observation; mirrors
- *        compulsionHandler.restore-balance.test.js): armed/unarmed consult
- *        faces, the two-flag gate, the per-target reaction economy.
- *  - #1875 RETIRED 2026-11-30 (owner ruling W7=A): dead-export trapped-check lane
- *        deleted together with the export isCreatureTrappedInBanishment.
+ *        compulsionHandler.restore-balance.test.js): armed/unarmed consult faces, the
+ *        two-flag gate, the per-target reaction economy, AND the Heightened-disadvantage
+ *        transport onto the NPC dice + saveConfig (its consume-miss face).
+ *  - #1875 RETIRED 2026-11-30 (owner ruling W7=A): dead-export trapped-check lane.
  *  - THIS LANE (edge-cases) — defensive/edge branches of handle() NOT pinned by #1872,
  *        reached only through handle (its private callees are unexported, so they are
  *        honestly tested here rather than in separate lanes):
- *        resolveBanishmentTargets precedence chain L143-170 (metaCtx > automation.targetName
- *        > action.targetName > resolveTarget success leg) + missing-automation `|| {}` L204;
- *        save-lane options L248-254 (dcSuccess:'none', metamagicHeighten → disadvantage on
- *        BOTH the config and the NPC dice — CLA-219, #907 shape; the two-flag
- *        advantage/disadvantage config shape is ruling 6.1/#959, consume faces
- *        owned by the restore-balance lane above);
- *        NPC-auto-roll vs player-listener dispatch gate L246/L258-262; second
- *        getCombatContext null concentration guard L234-237; banishFailingTarget falsy and
- *        non-array condition reads + incap dedupe L68-71; meta merge-not-replace L74-82;
- *        targetEffects same-target-AND-same-source replace L92-103 (rides
- *        writeTargetEffectsBucket → the mocked setRuntimeValue); `?? 0` save-roll
- *        fallbacks L108-109 (failure) / L186-187 (saved); PERMANENT_BANISHMENT_TYPES
- *        strict table L58-64 via L85-86; storeSpellLastAttack payload L225-231;
- *        exact-ordered addExpiration payload L115-119 (#1872 pins counts + targetName
- *        only); summary ternary L285-287 full strings on both branches.
+ *        resolveBanishmentTargets precedence chain (metaCtx.banishmentTargets >
+ *        automation.targetName > action.targetName > resolveTarget success leg) +
+ *        missing-automation `|| {}`; the FULL save-lane options (dcSuccess:'none',
+ *        two-flag config) + cast-side side effects (storeSpellLastAttack payload,
+ *        ability_use log); NPC-auto-roll vs player-listener dispatch gate (the rolled
+ *        save rides the auto lane as its 3rd arg); the second getCombatContext null
+ *        concentration guard; banishFailingTarget falsy/non-array condition reads +
+ *        incap dedupe; meta merge-not-replace; targetEffects same-target-AND-same-source
+ *        replace (rides writeTargetEffectsBucket → the mocked setRuntimeValue); `?? 0`
+ *        save-roll fallbacks on BOTH legs (failure / saved); PERMANENT_BANISHMENT_TYPES
+ *        strict table via monsterType normalization; exact-ordered addExpiration payload
+ *        with the REAL clauseDurationClock parse (#1872 pins counts + targetName only);
+ *        summary ternary full strings on both branches.
  *
- * Trim/audit notes (verified at source 2026-12-11):
- *  - savePromptService/sendSaveResult mock + pins REMOVED — the handler no longer imports
- *        it (NPC saves ride createAutoResolvedSave's auto lane; player saves ride the
- *        createSaveListener promise), so the old 'not called' pins were vacuous. The
- *        'save-result' window-event listener went with it (nothing in the handler graph
- *        dispatches such an event).
- *  - REMOVED 'scores a save from the listener promise when target is off-initiative':
- *        every assertion is pinned elsewhere — promise-driven resolution off-initiative +
- *        the dead-d20 pins live in the banish variant below; the saved-leg `?? 0` +
- *        summary in the saved-branch test; 'no writes on save' in #1872's save-success test.
+ * Trim/audit notes (verified at source 2026-12-25):
+ *  - REMOVED 'metamagicHeighten disadvantage rides config + NPC dice' — redundant with
+ *        #959's consume-miss face ('NPC + Heightened-only save + consume miss ⇒ the
+ *        disadvantage rides the NPC dice and the saveConfig'), which pins it stronger
+ *        (exact rollSaveForCreature positionals + saveConfig flags).
+ *  - REMOVED 'null campaign targetEffects seeds exactly one banishment effect' — the
+ *        concentration-guard test already pins the exact single-row write from an empty
+ *        bucket and the replace test pins the append semantics; the null-vs-[] read
+ *        distinction adds no confidence.
+ *  - REMOVED the saved-branch test's no-write negatives (setRuntimeValue/addExpiration
+ *        not-called) — pinned by #1872's save-success test; this test now pins only the
+ *        `?? 0` saved leg, the saved summary, and the exact addConcentration args.
+ *  - Consolidated: the three single-target precedence legs into one it.each; the
+ *        storedConditions null/non-array/dedupe legs into one it.each.
  *  - 'Concentration, up to 1 minute' parses through the REAL clauseDurationClock (pure
  *        parser, deliberately unmocked): the addExpiration pin is rounds:10/until:'combat'
  *        (owner duration law — 1 round = 6 s, combat-class ladder).
  *  - PERMANENT_BANISHMENT_TYPES: one strict table over all five types + case/space
  *        normalization + negatives. 'Fey Creature' → 'feycreature' can never match the
- *        space-stripped set — the multi-word false quirk is pinned.
- *  - Consolidated this pass: null/non-array storedConditions → one it.each; null/merge
- *        activeConditionMeta → one it.each; saved-leg `?? 0` + saved summary + no-writes +
- *        addConcentration args → one test.
+ *        space-stripped set — the multi-word false quirk is pinned (disk monster types
+ *        in public/data/monsters.json are all single words; the normalization is
+ *        defensive only).
+ *  - savePromptService/sendSaveResult mock + pins REMOVED (2026-12-11) — the handler no
+ *        longer imports it; the old 'not called' pins were vacuous.
  *
- * Turn-based: 'Concentration, up to 1 minute' is a latch string cleared at concentration/
- * initiative seams, never a clock; no timers in this file (Date.now() at L139 is a benign
- * log timestamp inside the mocked logService).
+ * Turn-based: 'Concentration, up to 1 minute' is a latch string cleared at
+ * concentration/initiative seams, never a clock; no timers in this file.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -175,7 +179,7 @@ describe('banishmentHandler.handle edge cases', () => {
     primeDefaults();
   });
 
-  describe('target resolution chain (L143-170)', () => {
+  describe('target resolution chain', () => {
     it('metaCtx.banishmentTargets beats automation.targetName', async () => {
       getRuntimeValue.mockImplementation(runtimeRouter({
         'Orc:activeConditions': [],
@@ -200,13 +204,15 @@ describe('banishmentHandler.handle edge cases', () => {
       expect(result.payload.description).toBe('2 creature(s) banished: Goblin, Orc. 0 creature(s) saved: .');
     });
 
-    it('empty metaCtx.banishmentTargets array falls through to automation.targetName', async () => {
-      const action = makeBanishmentAction({
-        automation: { targetName: 'Goblin' },
-        metaCtx: { banishmentTargets: [] },
-      });
-
-      await handle(action, makePlayerStats(), campaignName, null);
+    it.each([
+      ['empty metaCtx.banishmentTargets falls through to automation.targetName',
+        { automation: { targetName: 'Goblin' }, metaCtx: { banishmentTargets: [] } }],
+      ['automation.targetName beats action.targetName',
+        { automation: { targetName: 'Goblin' }, targetName: 'Orc' }],
+      ['action.targetName is used when automation carries none',
+        { automation: {}, targetName: 'Goblin' }],
+    ])('named target precedence: %s', async (_label, actionOverrides) => {
+      await handle(makeBanishmentAction(actionOverrides), makePlayerStats(), campaignName, null);
 
       expect(resolveTarget).not.toHaveBeenCalled();
       expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
@@ -214,19 +220,8 @@ describe('banishmentHandler.handle edge cases', () => {
       expect(createSaveListener).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ['automation.targetName beats action.targetName', { automation: { targetName: 'Goblin' }, targetName: 'Orc' }],
-      ['action.targetName is used when automation carries none', { automation: {}, targetName: 'Goblin' }],
-    ])('named target precedence: %s', async (_label, actionOverrides) => {
-      await handle(makeBanishmentAction(actionOverrides), makePlayerStats(), campaignName, null);
-
-      expect(resolveTarget).not.toHaveBeenCalled();
-      expect(createAutoResolvedSave).toHaveBeenCalledTimes(1);
-      expect(createAutoResolvedSave.mock.calls[0][1].targetName).toBe('Goblin');
-    });
-
     it('falls back to resolveTarget when there is no automation object at all', async () => {
-      // Pins `action.automation || {}` (L204) and the resolveTarget success leg (L154-169);
+      // Pins `action.automation || {}` and the resolveTarget success leg;
       // the null-result popup leg is owned by #1872.
       resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
       const action = { name: 'Banishment' };
@@ -238,7 +233,7 @@ describe('banishmentHandler.handle edge cases', () => {
     });
   });
 
-  describe('save-lane options and NPC/player dispatch gate (L244-262)', () => {
+  describe('save-lane options and NPC/player dispatch gate', () => {
     it('pins full save-lane options (auto lane on the NPC board) and its cast-side side effects', async () => {
       const stats = makePlayerStats();
       const action = makeBanishmentAction({ automation: { targetName: 'Goblin' } });
@@ -259,31 +254,6 @@ describe('banishmentHandler.handle edge cases', () => {
         description: 'TestCaster casts Banishment on Goblin! Goblin must make a CHA save (DC 15) or be banished.',
         promptId: 'prompt-1',
       });
-    });
-
-    it('flags disadvantage when metaCtx.metamagicHeighten is set — and it RIDES the NPC dice (CLA-219, #907 shape)', async () => {
-      const action = makeBanishmentAction({
-        automation: { targetName: 'Goblin' },
-        metaCtx: { metamagicHeighten: true },
-      });
-
-      await handle(action, makePlayerStats(), campaignName, null);
-
-      // NPC target (primeDefaults boards goblinNpc): the prompt-free auto
-      // lane carries the same config (bug-animal-friendship-npc-saveroll-
-      // prompt-mounts-stale-after-auto-resolve)...
-      expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Goblin', saveType: 'CHA', saveDc: DC, dcSuccess: 'none', advantage: false, disadvantage: true,
-      }, expect.anything());
-      // ...and the Heightened disadvantage transports onto the NPC dice
-      // (rollSaveForCreature's 4th positional — disadvantage), like every
-      // other spell's save lane. Ruling 6.1 (#959): the lane now consults
-      // Restore Balance per target — no armed holder under primeDefaults'
-      // store router, so the EFFECTIVE flags equal the cast-time flags and
-      // ride both legs (the consume faces are owned by
-      // banishmentHandler.restore-balance.test.js).
-      expect(rollSaveForCreature).toHaveBeenCalledWith(goblinNpc(), 'CHA', DC, true, false);
-      expect(createSaveListener).not.toHaveBeenCalled();
     });
 
     it('resolves the NPC auto-roll via the prompt-free auto lane — the rolled save rides the lane', async () => {
@@ -321,7 +291,7 @@ describe('banishmentHandler.handle edge cases', () => {
     });
   });
 
-  describe('concentration guard (L234-237)', () => {
+  describe('concentration guard', () => {
     it('second getCombatContext resolving null skips concentration but still banishes', async () => {
       // Positional chain: first call feeds the target loop, second feeds concentration.
       getCombatContext
@@ -342,26 +312,18 @@ describe('banishmentHandler.handle edge cases', () => {
     });
   });
 
-  describe('banishFailingTarget defensive writes (L66-103)', () => {
+  describe('banishFailingTarget defensive writes', () => {
     it.each([
-      ['null storedConditions', null],
-      ['non-array storedConditions', 'incapacitated'],
-    ])('%s is replaced by exactly [incapacitated]', async (_label, storedConditions) => {
+      ['null storedConditions', null, ['incapacitated']],
+      ['non-array storedConditions', 'incapacitated', ['incapacitated']],
+      ['existing incapacitated is deduped and re-applied last',
+        ['incapacitated', 'restrained'], ['restrained', 'incapacitated']],
+    ])('%s → exactly one activeConditions write', async (_label, storedConditions, expected) => {
       getRuntimeValue.mockImplementation(runtimeRouter({ 'Goblin:activeConditions': storedConditions }));
 
       await handle(makeBanishmentAction({ automation: { targetName: 'Goblin' } }), makePlayerStats(), campaignName, null);
 
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['incapacitated'], campaignName);
-    });
-
-    it('existing incapacitated is deduped and re-applied last', async () => {
-      getRuntimeValue.mockImplementation(runtimeRouter({
-        'Goblin:activeConditions': ['incapacitated', 'restrained'],
-      }));
-
-      await handle(makeBanishmentAction({ automation: { targetName: 'Goblin' } }), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['restrained', 'incapacitated'], campaignName);
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', expected, campaignName);
     });
 
     it.each([
@@ -376,17 +338,6 @@ describe('banishmentHandler.handle edge cases', () => {
       await handle(makeBanishmentAction({ automation: { targetName: 'Goblin' } }), makePlayerStats(), campaignName, null);
 
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditionMeta', expectedMeta, campaignName);
-    });
-
-    it('null campaign targetEffects seeds exactly one banishment effect', async () => {
-      getRuntimeValue.mockImplementation(runtimeRouter({ 'campaign:targetEffects': null }));
-
-      await handle(makeBanishmentAction({ automation: { targetName: 'Goblin' } }), makePlayerStats(), campaignName, null);
-
-      expect(lastTargetEffectsWrite()).toEqual([{
-        effect: 'banishment', target: 'Goblin', source: 'TestCaster',
-        duration: 'Concentration, up to 1 minute', permanent: false,
-      }]);
     });
 
     it('replaces only same-target AND same-source banishment when appending', async () => {
@@ -410,7 +361,7 @@ describe('banishmentHandler.handle edge cases', () => {
     });
   });
 
-  describe('save-roll nullish fallbacks and the saved branch (L105-112 / L182-201)', () => {
+  describe('save-roll nullish fallbacks and the saved branch', () => {
     it('null roll/total on failure lands as 0 in the addTargetResult payload', async () => {
       createAutoResolvedSave.mockReturnValue({
         promptId: null,
@@ -425,7 +376,7 @@ describe('banishmentHandler.handle edge cases', () => {
       });
     });
 
-    it('undefined roll/total on success lands as 0: saved-branch summary, no banish writes, concentration still latches', async () => {
+    it('undefined roll/total on success lands as 0: saved-branch summary + concentration latches with exact args', async () => {
       createAutoResolvedSave.mockReturnValue({
         promptId: null,
         promise: Promise.resolve({ success: true }),
@@ -438,14 +389,13 @@ describe('banishmentHandler.handle edge cases', () => {
         conditions: [], appliedDamage: 0,
       });
       expect(result.payload.description).toBe('No creatures banished. 1 creature(s) saved: Goblin.');
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(addExpiration).not.toHaveBeenCalled();
-      // Concentration latches the caster even when every target saves:
+      // Concentration latches the caster even when every target saves — exact args
+      // (no-write negatives are pinned by #1872's save-success test):
       expect(addConcentration).toHaveBeenCalledWith({ creatures: [goblinNpc()] }, 'TestCaster', 'Banishment', DC);
     });
   });
 
-  describe('PERMANENT_BANISHMENT_TYPES table (L58-64 via L85-86)', () => {
+  describe('PERMANENT_BANISHMENT_TYPES table', () => {
     it('table: listed types (case/space normalized) banish permanently; others stay temporary', async () => {
       const table = [
         ['aberration', true],
@@ -476,7 +426,7 @@ describe('banishmentHandler.handle edge cases', () => {
     });
   });
 
-  describe('target missing from initiative (L245-262)', () => {
+  describe('target missing from initiative', () => {
     it('banishes from the listener promise with exact addExpiration when target is off-initiative', async () => {
       getCombatContext.mockResolvedValue({ creatures: [{ name: 'TestCaster', type: 'player' }] });
 

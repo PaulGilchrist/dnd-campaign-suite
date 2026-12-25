@@ -1,86 +1,67 @@
-// @maintained-by-ai 2026-11-27 dice lane: cap/drain gate census, distinct-face fixtures, zero-CD roll-anyway quirk
-// @maintained-by-ai 2026-12-15 CHA-cap fix pass (fixpass⚠#20 collection): the cap value is the
-// canonical CHARISMA MODIFIER per the disk law (2024 classes.json Healing Light: "expending dice
-// (max = Charisma modifier)"). Fixtures migrated OFF the object-form `abilities: { CHA: n }` shape
-// (which pinned the object-read bug — an ARRAY has no .CHA, so the old code always fabricated 10
-// through the non-D&D floor((score - 1) / 2), a constant cap of 4) onto array-form
-// { name, totalScore, bonus } rows with standard-modifier math; the score-16 face pins the rules
-// value 3 against BOTH retired numbers (7 = old formula on 16, 4 = old constant), and the
-// absent-Charisma face pins the loud console.error + disabled rolls (never a silent fallback).
-// @maintained-by-ai 2026-12-20 B7-A residual wave: corrupt-dieType validate-first guard face
-// (B5-13 family) — a non-integer dieType refuses loudly with zero writes; the roll never fires.
+// @maintained-by-ai 2026-12-24 dice-lane re-cut: cap pair consolidated onto the score-16 rules anchor (fixpass⚠#20), inert-Done arm retired (same accumulatedTotal<=0 branch as the double-Done detector), dieType census trimmed to the disjunct-unique faces
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HealingPoolModal from './HealingPoolModal.jsx';
 
 // ── Ownership ──
-// This file owns the DICE seam only: dice-pool display (Pool: n / m dX,
-// feature name, Roll a dX button per configured dieType, no HP-apply lane),
-// roll gating by pool (disabled at zero) and by the CHA-modifier max-dice cap
-// ("(Max N dice)" badge byte-exact, disabled AT the cap while pool > 0 so the
-// cap operand is distinguished from the pool operand, enabled BELOW a finite
-// cap), exact ordered pool-deduction census through the live tracked-resource
-// store on every roll, frozen-dice roll display (formula, face list,
-// accumulated total, remaining count), exact accumulated self-heal on Done —
-// currentHitPoints write tuple, healing_pool payload full-shape, "Roll NdX"
-// log-row bytes, accumulation reset, double-Done detector, Done inert with
-// nothing accumulated, and Escape-applies-pending-rolls-then-closes exactly
-// once (a second Escape must not re-heal). Also owns the dice-path face of the
-// zero-CD heals-anyway quirk (HealingPoolModal.jsx:417-425): the once-per-
-// mount latch is set BEFORE the charge check, so exhausted charges log
-// console.error exactly once per mount and every roll still spends a die.
-// And owns the corrupt-dieType validate-first guard: a non-integer dieType
-// (string/null/zero/non-integer) refuses loudly with zero writes — no pool
-// deduction, no bucket/charge write, no log row, RNG untouched (B7-A residual
-// wave, B5-13 family).
-// Deferred to owners (re-verified against current sibling tests, 2026-11-27):
-// - HealingPoolModal.overheal.test.jsx — the noHealCapacity FULL-HP dice gate
-//   :175-241 (disabled roll at max target, "already at full HP. No die spent."
-//   / "already fill ... to maximum HP" notes, restorable-copy clamp, partial-
-//   overflow ledger, refund + amount-0 commit). Stronger there, so NOT
-//   re-pinned here.
-// - HealingPoolModal.stale-closure.test.jsx — commit-time fresh HP re-read,
-//   incl. the combat-summary player-branch cap-at-target-max commit (:217-238)
-//   and the full-refund dice commit (:189-215).
-// - HealingPoolModal.healing.test.jsx — applyHeal HP-pool plumbing and that
-//   lane's payloads/deduction (verified: it owns no dice content).
-// - HealingPoolModal.channel-divinity.test.jsx — channel_divinity charge
-//   SPEND census/resolution and the amount-lane zero-charge face (:342).
+// This file owns the DICE seam of HealingPoolModal, and nothing else:
+// - dice-pool display (Pool: n / m dX, feature heading, Roll a dX button,
+//   no HP-apply lane),
+// - roll gating by pool (disabled at zero) and by the CHA-modifier cap:
+//   the rules-anchor cap VALUE (score 16 → "(Max 3 dice)", the fixpass⚠#20
+//   face — not the retired floor((score - 1) / 2) value 7 nor the old
+//   object-read constant 4), the cap-REACHED gate while pool > 0 (the cap
+//   operand distinguished from the pool operand), enabled below a finite cap,
+//   and the loud no-Charisma-row refusal (console.error + "(Max 0 dice)",
+//   never a silent fabricated modifier),
+// - exact ordered pool-deduction census through the live tracked-resource
+//   store on every roll,
+// - frozen-dice roll display (formula, face list, accumulated total,
+//   remaining count),
+// - the Done/Escape commit faces: currentHitPoints write tuple, full-shape
+//   healing_pool payload, "Roll NdX" log-row bytes, accumulation reset,
+//   double-commit detector (a second Done / second Escape must not re-heal),
+// - the dice-path face of the zero-CD heals-anyway quirk
+//   (HealingPoolModal.jsx:461-469): the once-per-mount latch is set BEFORE
+//   the charge check, so exhausted charges log console.error exactly once
+//   per mount and every roll still spends a die,
+// - the corrupt-dieType validate-first guard (B5-13 family): a non-integer
+//   dieType refuses loudly with zero writes — no pool deduction, no
+//   bucket/charge write, no log row, RNG untouched.
+//
+// Sibling owners (re-verified against the current files, 2026-12-24) — these
+// behaviors are NOT re-pinned here:
+// - HealingPoolModal.test.jsx — loading, amount-lane pool line, target
+//   selection, generic close plumbing (Done-once :364, Escape-once :372,
+//   overlay-inert :380) and the no-log-table face (:219).
+// - HealingPoolModal.overheal.test.jsx — noHealCapacity FULL-HP dice gate,
+//   roll-copy clamp, partial-overflow ledger, refund + amount-0 commit.
+// - HealingPoolModal.stale-closure.test.jsx — commit-time fresh-HP re-read
+//   (full-refund and partial-raise dice commits).
+// - HealingPoolModal.healing.test.jsx / HealingPoolModal.amount-capacity.test.jsx
+//   — amount-lane applyHeal plumbing, capacity clamps, payloads.
+// - HealingPoolModal.channel-divinity.test.jsx — the CD charge SPEND census
+//   (incl. the dice lane's first-roll spend WITH charges available,
+//   :301-306) and the amount-lane zero-charge face (:342).
 // - HealingPoolModal.curing.test.jsx — condition-cure mechanics.
-// - HealingPoolModal.bloodied.test.jsx — bloodied badge/gate/restriction note.
-// - HealingPoolModal.test.jsx — loading state, HP-pool display strings,
-//   target-selection rendering, and the generic close plumbing: Done-once
-//   (:341), Escape-once (:348), and "does not close when clicking the overlay
-//   background" (:354) — the component has NO overlay click handler, so the
-//   former overlay-inert-with-pending-roll case here was base plumbing and is
-//   purged (same purge the channel-divinity and curing lanes applied).
-// (This pass: display it.each 3→1 same-branch arms; cap it.each + drain test
-// re-cut into cap-REACHED and finite-cap-not-reached/drain-to-zero pair so
-// each disabled reason (cap vs empty pool) is pinned with pool > 0 vs pool 0
-// respectively; roll faces made byte-distinct per queue (#1919 discipline) —
-// [5]/[2,5,6,3]/[3,7]/[6] — with roll sum, pool balance and heal cap each
-// distinguishable; the "caps the accumulated heal at the combat-summary
-// player maximum HP" test REMOVED as same-branch redundancy with
-// stale-closure:217-238 + overheal:222; the empty-pool arm of the inert-Done
-// test dropped (a zero pool cannot accumulate — same `accumulatedTotal <= 0`
-// branch); forced-click-on-disabled-roll pins removed — React suppresses
-// onClick through disabled buttons in jsdom (probe-verified #1920), so they
-// pinned nothing beyond the disabled-attribute assertion.)
-// NOTE — verified against source: HealingPoolModal.jsx has NO inline styles
-// (the former roll-details inline-style claim was stale, same correction the
-// curing lane made). No timestamp field rides on the dice healing_pool log
-// (:649-659), so no Date.now pin is needed in this lane; the CD lane's
-// ability_use row and the curing lane's condition rows carry their own.
+// - HealingPoolModal.bloodied.test.jsx — bloodied badge/gate/restriction.
+// - HealingPoolModal.dialog-semantics.test.jsx — role/aria-modal surfaces.
+// - HealingPoolModal.live-hp-echo.test.jsx / live-conditions-echo.test.jsx —
+//   mid-dwell SSE echo adoption (the dice face there is the full-HP gate,
+//   not the pool/cap gates).
+// - HealingPoolModal.full-hp-cue.test.jsx — picker vacancy cue.
+// - HealingPoolModal.pool-clamp-hints.test.jsx — amount-lane clamp and
+//   pool-exhaustion hints.
+// NOTE — verified against source: HealingPoolModal.jsx has NO inline styles,
+// and no timestamp field rides on the dice healing_pool log (:730-740), so
+// this lane needs no Date.now pin (the CD lane's ability_use row carries its
+// own).
 
 // ── Mocked modules ──
 // Keys mirror ONLY what the loaded render graph imports: HealingPoolModal.jsx
 // itself, SecondaryTargetModal.jsx (real component) and healingPoolHandler.js
 // (deliberately NOT mocked — resolveChannelDivinityCharges runs for real here,
 // its own imports damageUtils/useRuntimeState/logService are covered below).
-// Phantom keys getTargetFromAttacker and addStorageChangeListener purged
-// (nothing in the graph imports them — #1918/#1919/#1920 family purge), and
-// the 4-of-15 CONDITIONS mirror-fixture mock is retired: conditionUtils is a
-// pure data module and the REAL 15-entry catalog now loads.
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
@@ -124,13 +105,12 @@ const basePlayerStats = {
   name: 'Paladin1',
   level: 3,
   hitPoints: 40,
-  // Disk-shaped CD authorship (fixpass#1259): the retired terminal-2 fallback
-  // no longer fabricates a max — the fixture authors what disk data authors.
+  // Disk-shaped CD authorship (fixpass#1259): the fixture authors what disk
+  // data authors — no fabricated max.
   class: { class_levels: [{ level: 3, channel_divinity: 2 }] },
   // Canonical abilities ARRAY (rulesFactory shape — { name, totalScore, bonus }
-  // rows, bonus = floor((totalScore - 10) / 2) per abilityCalc). The former
-  // object form `{ CHA: 14 }` is what pinned the object-read bug (fixpass⚠#20):
-  // `abilities?.CHA` on an array is always undefined.
+  // rows, bonus = floor((totalScore - 10) / 2) per abilityCalc). Never the
+  // retired object form: `abilities?.CHA` on an array is always undefined.
   abilities: [
     { name: 'Strength', totalScore: 16, bonus: 3 },
     { name: 'Dexterity', totalScore: 12, bonus: 1 },
@@ -288,34 +268,38 @@ describe('HealingPoolModal - Dice Pool', () => {
 
     expect(rollBtn()).toBeDisabled();
     expect(poolText()).toBe('Pool: 0 / 4 d12');
-    expect(document.querySelector('.healing-roll-details')).toBeNull();
-    expect(screen.queryByText(/HP to restore/)).not.toBeInTheDocument();
   });
 
-  it('caps rolls at the CHA modifier (score 12 → "(Max 1 dice)") and gates the button at the cap while the pool still has dice', async () => {
-    freezeRolls(12, [5]);
-    // Array-form canonical row: standard modifier floor((12 - 10) / 2) = 1.
-    // (The retired fixture pinned object-form "CHA 3 → Max 1" — floor((3 - 1)
-    // / 2) = 1 — a non-D&D formula; the standard modifier of score 3 is -4.)
+  it('caps score 16 at the rules CHA modifier "(Max 3 dice)", gates the roll AT the cap while the pool still has dice, and stays enabled below the cap', async () => {
+    freezeRolls(12, [4, 2, 5]);
+    // The disk token verbatim (2024 classes.json Healing Light
+    // "maxDicePerUse": "cha_mod"), array-form score-16 row: standard
+    // modifier floor((16 - 10) / 2) = 3. Pre-fix this fixture rendered
+    // "(Max 4 dice)" (object-read miss → fabricated 10 → floor(9/2)); the
+    // retired formula on a correctly-read 16 would have rendered 7.
     await renderModal(
-      { maxDicePerUse: 'true', playerStats: { ...basePlayerStats, abilities: [{ name: 'Charisma', totalScore: 12, bonus: 1 }] } },
-      { current: 7, max: 7 },
+      { maxDicePerUse: 'cha_mod', playerStats: { ...basePlayerStats, abilities: [{ name: 'Charisma', totalScore: 16, bonus: 3 }] } },
+      { current: 4, max: 4 },
     );
 
-    expect(screen.getByRole('heading', { level: 4 })).toHaveTextContent('(Max 1 dice)');
+    expect(screen.getByRole('heading', { level: 4 })).toHaveTextContent('(Max 3 dice)');
 
     fireEvent.click(rollBtn());
+    // 1 face < cap 3 with pool left — the resolved cap flows into the gate,
+    // not just the badge.
+    expect(rollBtn()).toBeEnabled();
 
-    // Pool stays > 0 (6), so the post-roll disable is the CAP operand, not
-    // the empty-pool operand.
-    expect(poolUpdate.mock.calls).toEqual([[6]]);
-    expect(poolStore.current).toBe(6);
-    expect(rollDetails()).toEqual({ formula: 'Rolled 1d12: ', faces: '5', total: ' = 5 HP to restore' });
-    expect(screen.getByText('Remaining: 6 dice')).toBeInTheDocument();
+    fireEvent.click(rollBtn());
+    fireEvent.click(rollBtn());
+
+    expect(poolUpdate.mock.calls).toEqual([[3], [2], [1]]);
+    expect(poolStore.current).toBe(1);
+    // Pool stays > 0 (1), so the post-roll disable is the CAP operand, not
+    // the empty-pool operand. No second-roll click pin: the button is
+    // disabled, and React suppresses onClick through disabled buttons in
+    // jsdom, so the applyDiceHeal cap guard is unreachable-by-click
+    // defense-in-depth (#1920 rule).
     expect(rollBtn()).toBeDisabled();
-    // No second-roll click pin: the button is disabled, and React suppresses
-    // onClick through disabled buttons in jsdom, so the applyDiceHeal cap
-    // guard is unreachable-by-click defense-in-depth (#1920 rule).
   });
 
   it('shows "(Max 5 dice)" for score 20 but never gates below the cap, draining the pool die by die with exact ordered deductions', async () => {
@@ -350,29 +334,6 @@ describe('HealingPoolModal - Dice Pool', () => {
     expect(rollBtn()).toBeDisabled();
   });
 
-  // ── CHA-cap rules anchor (fixpass⚠#20) ──
-
-  it('caps score 16 at the rules modifier "(Max 3 dice)" — not the retired floor((score - 1) / 2) value 7 nor the old object-read constant 4 — and stays enabled below the cap', async () => {
-    freezeRolls(12, [4]);
-    // The disk token verbatim (2024 classes.json Healing Light
-    // "maxDicePerUse": "cha_mod"), array-form score-16 row: standard
-    // modifier floor((16 - 10) / 2) = 3. Pre-fix this fixture rendered
-    // "(Max 4 dice)" (object-read miss → fabricated 10 → floor(9/2)); the
-    // retired formula on a correctly-read 16 would have rendered 7.
-    await renderModal(
-      { maxDicePerUse: 'cha_mod', playerStats: { ...basePlayerStats, abilities: [{ name: 'Charisma', totalScore: 16, bonus: 3 }] } },
-      { current: 4, max: 4 },
-    );
-
-    expect(screen.getByRole('heading', { level: 4 })).toHaveTextContent('(Max 3 dice)');
-
-    fireEvent.click(rollBtn());
-    expect(poolUpdate.mock.calls).toEqual([[3]]);
-    // 1 face < cap 3 with pool left — the resolved cap flows into the gate,
-    // not just the badge.
-    expect(rollBtn()).toBeEnabled();
-  });
-
   it('with no Charisma row, logs the loud console.error and disables rolls at "(Max 0 dice)" — never a silent fabricated modifier', async () => {
     await renderModal(
       { maxDicePerUse: 'cha_mod', playerStats: { ...basePlayerStats, abilities: [{ name: 'Strength', totalScore: 16, bonus: 3 }] } },
@@ -389,6 +350,10 @@ describe('HealingPoolModal - Dice Pool', () => {
   });
 
   // ── Accumulation and Done ──
+  // (The separate "Done is inert when nothing is accumulated" arm was retired:
+  // the double-Done detector below already pins the same accumulatedTotal<=0
+  // branch, and the no-log-table + onClose-once faces live in
+  // HealingPoolModal.test.jsx :219/:364.)
 
   it('Done applies the accumulated self-heal exactly once with exact HP and healing_pool payloads, logs one Roll 2d12 row, and resets the accumulation', async () => {
     freezeRolls(12, [3, 7]); // sum 10 — distinct from pool (2 left) and cap (40)
@@ -420,20 +385,6 @@ describe('HealingPoolModal - Dice Pool', () => {
     expect(poolStore.current).toBe(2);
   });
 
-  it('Done is inert when nothing is accumulated — no HP write, no log, pool untouched, still closes', async () => {
-    const onClose = vi.fn();
-    await renderModal({ onClose }, { current: 4, max: 4 });
-
-    fireEvent.click(doneBtn());
-
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(poolUpdate).not.toHaveBeenCalled();
-    expect(poolStore.current).toBe(4);
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
   // ── Close seam with a pending accumulation ──
 
   it('Escape applies the pending roll exactly once, then closes', async () => {
@@ -459,9 +410,9 @@ describe('HealingPoolModal - Dice Pool', () => {
     expect(poolStore.current).toBe(2);
   });
 
-  // ── Zero-CD heals-anyway quirk, dice path (HealingPoolModal.jsx:417-425) ──
+  // ── Zero-CD heals-anyway quirk, dice path (HealingPoolModal.jsx:461-469) ──
 
-  it('with zero Channel Divinity charges, each dice roll logs exactly one console.error, spends no charge, and still accumulates', async () => {
+  it('with zero Channel Divinity charges, the dice path logs exactly ONE console.error per mount, spends no charge, and still spends dice and accumulates', async () => {
     // Store value 0 is distinctive vs the authored class max of 2 (fixpass#1259
     // retired the fabricated default-2 fallback): a mutant reading the class max
     // instead of the stored 0 would spend charges instead of refusing, and every
@@ -492,16 +443,19 @@ describe('HealingPoolModal - Dice Pool', () => {
   // The roll math is Math.floor(Math.random() * dieType) + 1: a non-integer
   // dieType rides into it as NaN. Disk law — every dice-pool producer authors
   // an integer die (2024 Healing Light dieType 6; the NdN-expression rows parse
-  // to integers) — so integer strictness is the contract: the 'd12'-string
-  // passthrough shape (the retired healing.test synthetic pin), the null
-  // default-prop face, zero, a non-integer, and even a numeric string (never
-  // coerced through) all refuse loudly with ZERO writes; the roll never fires.
+  // to integers) — so integer strictness IS the contract: the guard refuses
+  // loudly with ZERO writes; the roll never fires. Census: the four arms below
+  // are disjunct-unique — 'd12'/null/'8' exercise !Number.isInteger ('d12' is
+  // the historically observed corrupt passthrough shape; '8' is the ONLY face
+  // that kills a coerce-then-check mutant, since Number('8') is a finite
+  // integer), and 0 is the ONLY face that reaches the dieType <= 0 disjunct.
+  // (The former 6.5 arm was a first-disjunct duplicate with no unique
+  // justification and was cut.)
 
   it.each([
     ['the \'d12\' string passthrough shape', 'd12'],
     ['the null default-prop face', null],
     ['zero', 0],
-    ['a non-integer', 6.5],
     ['a numeric string (contract-strict: never coerced through)', '8'],
   ])('refuses loudly with zero writes and never rolls when dieType is %s', async (_label, corruptDie) => {
     // Bare spy (no frozen faces): the guard must return BEFORE any RNG call.

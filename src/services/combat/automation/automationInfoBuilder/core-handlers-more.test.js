@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect } from 'vitest'
 
 import { coreHandlers } from './core-handlers.js'
@@ -14,10 +14,17 @@ import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 //
 // Unit home for envelope VALUES only. Facade dispatch and registry liveness are
 // pinned by automationInfoBuilder.test.js (misc.js re-aggregates core-handlers.js).
-// Every custom value is deliberately distinct from its default so a silently
-// hardcoded field fails (input-equals-default blindness audit, #2099). Poison
-// inputs (automation.type/name) are folded into each custom row: builders must
-// hardcode type and read name from feature.name (#2098).
+//
+// One row per handler pins BOTH arms of its envelope contract in one test
+// (same shape as core-handlers.test.js):
+//  • expected — the custom-feed envelope. Every custom value is deliberately
+//    distinct from its default so a silently hardcoded field fails
+//    (input-equals-default blindness audit, #2099). Poison inputs
+//    (automation.type/name) are folded into each custom row: builders must
+//    hardcode type and read name from feature.name (#2098).
+//  • expectedDefaults — the exact fallback envelope for empty automation.
+//    Defaults are behavior (downstream buckets features by casting_time etc.),
+//    so the fallback arm is pinned even where the custom arm proves the reads.
 //
 // Inputs are verbatim disk anchors (public/data/2024/*.json, cited inline) or
 // explicitly labelled synthetic discriminating feeds — real features never carry
@@ -31,9 +38,7 @@ import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 // builder-envelope fields, not targetEffects — absent from
 // targetEffectDefinitions.js by design.
 
-// ── exact envelopes: discriminating custom feeds with poison input ───
-
-const CUSTOM_CASES = [
+const CASES = [
     {
         handler: 'modify_d20_roll',
         // public/data/2024/feats.json Improve Fate anchor: trigger and
@@ -60,6 +65,16 @@ const CUSTOM_CASES = [
             recharge: 'short_rest',
             casting_time: '1 action',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'modify_d20_roll',
+            name: 'Test Feature',
+            modifier: '2d4',
+            range: '60 ft',
+            canBeBonusOrPenalty: false,
+            recharge: 'initiative_or_short_or_long_rest',
+            casting_time: '1 reaction',
+            hasAutomation: true
         }
     },
     {
@@ -77,6 +92,13 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             options: [{ name: 'Feint', description: 'Synthetic option.' }],
             casting_time: '1 action',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'fast_hands',
+            name: 'Test Feature',
+            options: [],
+            casting_time: '1 bonus action',
             hasAutomation: true
         }
     },
@@ -109,6 +131,18 @@ const CUSTOM_CASES = [
             scrollDisintegratesOnFail: true,
             casting_time: '1 action',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'use_magic_device',
+            name: 'Test Feature',
+            attunementLimit: 4,
+            chargeReroll: '1d6',
+            chargeRerollSuccess: 6,
+            scrollAbility: 'INT',
+            scrollCheckDC: '10 + spell_level',
+            scrollDisintegratesOnFail: false,
+            casting_time: 'passive',
+            hasAutomation: true
         }
     },
     {
@@ -125,6 +159,13 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             trigger: 'after_sorcerer_spell_slot',
             oncePerTurn: true,
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'wild_magic_surge',
+            name: 'Test Feature',
+            trigger: '',
+            oncePerTurn: false,
             hasAutomation: true
         }
     },
@@ -145,6 +186,14 @@ const CUSTOM_CASES = [
             trigger: 'after_sorcerer_spell_slot',
             recharge: 'short_rest',
             uses: 2,
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'wild_magic_tamed',
+            name: 'Test Feature',
+            trigger: '',
+            recharge: 'long_rest',
+            uses: 1,
             hasAutomation: true
         }
     },
@@ -173,6 +222,15 @@ const CUSTOM_CASES = [
             effect: 'advantage',
             abilities: ['CHA'],
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'feats_of_chaos',
+            name: 'Test Feature',
+            target: 'd20',
+            condition: 'feats_of_chaos_active',
+            effect: 'advantage',
+            abilities: [],
+            hasAutomation: true
         }
     },
     {
@@ -194,6 +252,14 @@ const CUSTOM_CASES = [
             damageTypes: ['Radiant', 'Fire'],
             damageExpression: 'CHA modifier',
             oncePerTurn: true,
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'radiant_soul',
+            name: 'Test Feature',
+            damageTypes: [],
+            damageExpression: '',
+            oncePerTurn: false,
             hasAutomation: true
         }
     },
@@ -221,6 +287,16 @@ const CUSTOM_CASES = [
             range: '30_ft',
             casting_time: '1 action',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'celestial_resilience',
+            name: 'Test Feature',
+            tempHpExpression: '',
+            allyTempHpExpression: '',
+            maxAllies: 5,
+            range: '60_ft',
+            casting_time: 'passive',
+            hasAutomation: true
         }
     },
     {
@@ -237,6 +313,12 @@ const CUSTOM_CASES = [
             type: 'dark_ones_luck',
             name: 'Real Name',
             diceExpression: '1d12',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'dark_ones_luck',
+            name: 'Test Feature',
+            diceExpression: '1d10',
             hasAutomation: true
         }
     },
@@ -272,6 +354,20 @@ const CUSTOM_CASES = [
             pactMagicRecharge: true,
             casting_time: 'passive',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'hurl_through_hell',
+            name: 'Test Feature',
+            damageExpression: '',
+            damageType: '',
+            saveType: 'CHA',
+            saveDc: 'ability',
+            saveAbility: 'CHA',
+            oncePerTurn: false,
+            uses: 1,
+            pactMagicRecharge: false,
+            casting_time: 'passive',
+            hasAutomation: true
         }
     },
     {
@@ -300,6 +396,18 @@ const CUSTOM_CASES = [
             uses: 1,
             pactMagicRecharge: true,
             casting_time: 'passive',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'clairvoyant_combatant',
+            name: 'Test Feature',
+            saveType: 'WIS',
+            saveDc: 'ability',
+            saveAbility: 'CHA',
+            duration: '1_minute',
+            uses: 1,
+            pactMagicRecharge: false,
+            casting_time: '1 bonus action',
             hasAutomation: true
         }
     },
@@ -332,6 +440,18 @@ const CUSTOM_CASES = [
             action: 'bonus_action',
             casting_time: 'passive',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'create_thrall',
+            name: 'Test Feature',
+            spell: '',
+            uses: 1,
+            uses_expression: '',
+            usesMax: 1,
+            recharge: 'long_rest',
+            action: 'action',
+            casting_time: '1 action',
+            hasAutomation: true
         }
     },
     {
@@ -350,6 +470,13 @@ const CUSTOM_CASES = [
             type: 'portent',
             name: 'Real Name',
             effect: 'portent',
+            maxDice: 2,
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'portent',
+            name: 'Test Feature',
+            effect: '',
             maxDice: 2,
             hasAutomation: true
         }
@@ -379,6 +506,19 @@ const CUSTOM_CASES = [
             casting_time: '1 bonus action',
             duration: 'long_rest',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'bonus_action_choice',
+            name: 'Test Feature',
+            options: [
+                { name: 'Darkvision (120 feet)', description: 'You gain Darkvision out to a range of 120 feet.' },
+                { name: 'Greater Comprehension', description: 'You can read any language.' },
+                { name: 'See Invisibility', description: 'You can see invisible creatures and objects within 10 feet of you that are within line of sight.' }
+            ],
+            action: 'bonus_action',
+            casting_time: '1 bonus action',
+            duration: 'short_or_long_rest',
+            hasAutomation: true
         }
     },
     {
@@ -397,6 +537,13 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             effect: 'improved_illusions',
             casting_time: '1 action',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'improved_illusions',
+            name: 'Test Feature',
+            effect: 'improved_illusions',
+            casting_time: 'passive',
             hasAutomation: true
         }
     },
@@ -425,6 +572,18 @@ const CUSTOM_CASES = [
             usesMax: 1,
             recharge: 'long_rest',
             halvesHp: true
+        },
+        expectedDefaults: {
+            type: 'phantasmal_creatures',
+            name: 'Test Feature',
+            effect: 'phantasmal_creatures',
+            casting_time: 'passive',
+            hasAutomation: true,
+            alwaysPreparedSpells: [],
+            freeCastSpells: [],
+            usesMax: 1,
+            recharge: 'long_rest',
+            halvesHp: false
         }
     },
     {
@@ -453,6 +612,18 @@ const CUSTOM_CASES = [
             recharge: 'long_rest',
             minLevel: 6,
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'celestial_revelation',
+            name: 'Test Feature',
+            options: [],
+            chooseOne: false,
+            duration: '',
+            action: 'bonus_action',
+            casting_time: '1 bonus action',
+            recharge: 'long_rest',
+            minLevel: 3,
+            hasAutomation: true
         }
     },
     {
@@ -472,6 +643,13 @@ const CUSTOM_CASES = [
             options: [{ name: 'Drow', spellcastingAbility: 'CHA', cantrips: ['Dancing Lights'] }],
             chooseOne: true,
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'elfish_lineage',
+            name: 'Test Feature',
+            options: [],
+            chooseOne: false,
+            hasAutomation: true
         }
     },
     {
@@ -489,6 +667,13 @@ const CUSTOM_CASES = [
             options: [{ name: 'Forest Gnome', spellcastingAbility: 'INT', cantrips: ['Minor Illusion'] }],
             chooseOne: true,
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'gnomish_lineage',
+            name: 'Test Feature',
+            options: [],
+            chooseOne: false,
+            hasAutomation: true
         }
     },
     {
@@ -505,6 +690,13 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             options: [{ name: 'Abyssal', cantrips: ['Poison Spray'] }],
             chooseOne: true,
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'fiendish_legacy',
+            name: 'Test Feature',
+            options: [],
+            chooseOne: false,
             hasAutomation: true
         }
     },
@@ -527,263 +719,8 @@ const CUSTOM_CASES = [
             conditions: ['petrified'],
             casting_time: '1 action',
             hasAutomation: true
-        }
-    }
-]
-
-// ── exact envelopes: empty-automation defaults arm ────────────────────
-
-const DEFAULTS_CASES = [
-    {
-        handler: 'modify_d20_roll',
-        expected: {
-            type: 'modify_d20_roll',
-            name: 'Test Feature',
-            modifier: '2d4',
-            range: '60 ft',
-            canBeBonusOrPenalty: false,
-            recharge: 'initiative_or_short_or_long_rest',
-            casting_time: '1 reaction',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'fast_hands',
-        expected: {
-            type: 'fast_hands',
-            name: 'Test Feature',
-            options: [],
-            casting_time: '1 bonus action',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'use_magic_device',
-        expected: {
-            type: 'use_magic_device',
-            name: 'Test Feature',
-            attunementLimit: 4,
-            chargeReroll: '1d6',
-            chargeRerollSuccess: 6,
-            scrollAbility: 'INT',
-            scrollCheckDC: '10 + spell_level',
-            scrollDisintegratesOnFail: false,
-            casting_time: 'passive',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'wild_magic_surge',
-        expected: {
-            type: 'wild_magic_surge',
-            name: 'Test Feature',
-            trigger: '',
-            oncePerTurn: false,
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'wild_magic_tamed',
-        expected: {
-            type: 'wild_magic_tamed',
-            name: 'Test Feature',
-            trigger: '',
-            recharge: 'long_rest',
-            uses: 1,
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'feats_of_chaos',
-        expected: {
-            type: 'feats_of_chaos',
-            name: 'Test Feature',
-            target: 'd20',
-            condition: 'feats_of_chaos_active',
-            effect: 'advantage',
-            abilities: [],
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'radiant_soul',
-        expected: {
-            type: 'radiant_soul',
-            name: 'Test Feature',
-            damageTypes: [],
-            damageExpression: '',
-            oncePerTurn: false,
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'celestial_resilience',
-        expected: {
-            type: 'celestial_resilience',
-            name: 'Test Feature',
-            tempHpExpression: '',
-            allyTempHpExpression: '',
-            maxAllies: 5,
-            range: '60_ft',
-            casting_time: 'passive',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'dark_ones_luck',
-        expected: {
-            type: 'dark_ones_luck',
-            name: 'Test Feature',
-            diceExpression: '1d10',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'hurl_through_hell',
-        expected: {
-            type: 'hurl_through_hell',
-            name: 'Test Feature',
-            damageExpression: '',
-            damageType: '',
-            saveType: 'CHA',
-            saveDc: 'ability',
-            saveAbility: 'CHA',
-            oncePerTurn: false,
-            uses: 1,
-            pactMagicRecharge: false,
-            casting_time: 'passive',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'clairvoyant_combatant',
-        expected: {
-            type: 'clairvoyant_combatant',
-            name: 'Test Feature',
-            saveType: 'WIS',
-            saveDc: 'ability',
-            saveAbility: 'CHA',
-            duration: '1_minute',
-            uses: 1,
-            pactMagicRecharge: false,
-            casting_time: '1 bonus action',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'create_thrall',
-        expected: {
-            type: 'create_thrall',
-            name: 'Test Feature',
-            spell: '',
-            uses: 1,
-            uses_expression: '',
-            usesMax: 1,
-            recharge: 'long_rest',
-            action: 'action',
-            casting_time: '1 action',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'portent',
-        expected: {
-            type: 'portent',
-            name: 'Test Feature',
-            effect: '',
-            maxDice: 2,
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'third_eye',
-        expected: {
-            type: 'bonus_action_choice',
-            name: 'Test Feature',
-            options: [
-                { name: 'Darkvision (120 feet)', description: 'You gain Darkvision out to a range of 120 feet.' },
-                { name: 'Greater Comprehension', description: 'You can read any language.' },
-                { name: 'See Invisibility', description: 'You can see invisible creatures and objects within 10 feet of you that are within line of sight.' }
-            ],
-            action: 'bonus_action',
-            casting_time: '1 bonus action',
-            duration: 'short_or_long_rest',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'improved_illusions',
-        expected: {
-            type: 'improved_illusions',
-            name: 'Test Feature',
-            effect: 'improved_illusions',
-            casting_time: 'passive',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'phantasmal_creatures',
-        expected: {
-            type: 'phantasmal_creatures',
-            name: 'Test Feature',
-            effect: 'phantasmal_creatures',
-            casting_time: 'passive',
-            hasAutomation: true,
-            alwaysPreparedSpells: [],
-            freeCastSpells: [],
-            usesMax: 1,
-            recharge: 'long_rest',
-            halvesHp: false
-        }
-    },
-    {
-        handler: 'celestial_revelation',
-        expected: {
-            type: 'celestial_revelation',
-            name: 'Test Feature',
-            options: [],
-            chooseOne: false,
-            duration: '',
-            action: 'bonus_action',
-            casting_time: '1 bonus action',
-            recharge: 'long_rest',
-            minLevel: 3,
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'elfish_lineage',
-        expected: {
-            type: 'elfish_lineage',
-            name: 'Test Feature',
-            options: [],
-            chooseOne: false,
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'gnomish_lineage',
-        expected: {
-            type: 'gnomish_lineage',
-            name: 'Test Feature',
-            options: [],
-            chooseOne: false,
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'fiendish_legacy',
-        expected: {
-            type: 'fiendish_legacy',
-            name: 'Test Feature',
-            options: [],
-            chooseOne: false,
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'lesser_restoration',
-        expected: {
+        },
+        expectedDefaults: {
             type: 'lesser_restoration',
             name: 'Test Feature',
             range: 'Touch',
@@ -794,15 +731,10 @@ const DEFAULTS_CASES = [
     }
 ]
 
-describe('coreHandlers tranche 2 – custom feeds, exact envelope + poison type/name', () => {
-    it.each(CUSTOM_CASES)('$handler reads every field, hardcodes type/name', ({ handler, automation, expected }) => {
+describe('coreHandlers tranche 2 – exact envelopes: custom feed reads + empty-automation defaults', () => {
+    it.each(CASES)('$handler', ({ handler, automation, expected, expectedDefaults }) => {
         expect(coreHandlers[handler](makeFeature(automation, 'Real Name'), BASE_STATS)).toEqual(expected)
-    })
-})
-
-describe('coreHandlers tranche 2 – empty automation, exact defaults envelope', () => {
-    it.each(DEFAULTS_CASES)('$handler', ({ handler, expected }) => {
-        expect(coreHandlers[handler](makeFeature({}), BASE_STATS)).toEqual(expected)
+        expect(coreHandlers[handler](makeFeature({}), BASE_STATS)).toEqual(expectedDefaults)
     })
 })
 
@@ -814,5 +746,14 @@ describe('portent – maxDice level boundary', () => {
         expect(coreHandlers.portent(feature, { ...BASE_STATS, level: 13 }).maxDice).toBe(2)
         expect(coreHandlers.portent(feature, { ...BASE_STATS, level: 14 }).maxDice).toBe(3)
         expect(coreHandlers.portent(feature, { ...BASE_STATS, level: 20 }).maxDice).toBe(3)
+    })
+})
+
+// ── saveDc: 0 rides through (?? not || — #495 buildSaveDc contract) ──
+
+describe('coreHandlers tranche 2 – declared numeric saveDc: 0 rides through', () => {
+    it.each(['hurl_through_hell', 'clairvoyant_combatant'])('%s keeps 0, never falls back to "ability"', (handler) => {
+        const feature = makeFeature({ type: handler, saveDc: 0 }, 'Zero DC')
+        expect(coreHandlers[handler](feature, BASE_STATS).saveDc).toBe(0)
     })
 })

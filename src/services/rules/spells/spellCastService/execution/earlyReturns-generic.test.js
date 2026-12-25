@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  GENERIC automation lane — the REAL-join suite                      */
 /*                                                                     */
@@ -289,130 +289,27 @@ describe('executeSpellCast — generic automation lane (real triggerSpells join:
   it('routes EVERY disk row of BOTH rulesets exactly per its disk bytes (exact consumed/declined lists) and NEVER bypasses the post-cast block — surge + riderSaves exactly once per cast (#1470 CLOSED, fix#121(a))', async () => {
     // Declines are the SERVICE_HANDLED-name rows (real triggerSpells.js set)
     // and the effects.fail rows. Exact list, not just counts, so a disk row
-    // silently gaining/losing generic consumption fails loudly. History:
-    // fix#132 (#1483/#1472) moved 'Regenerate' consumed->declined in BOTH
-    // editions (the shield routes disk-byte casts past the :710 dispatch to
-    // the live applyRegenerateSpell arm); 2024 'Grease' left this census on
-    // 2026-11-19 (its disk row became the two-entry array [save_only,
-    // grease_area_save] — the gate's `!row.automation.type` screen skips
-    // array rows and the cast face rides the savePath condition-only lane);
-    // WW1 (W-WALK owner sanction 2026-11-30) added 'Wind Walk' to consumed
-    // in BOTH editions (sanctioned automation.type 'wind_walk' now on both
-    // disk rows, HANDLER_MAP registers wind_walk); the 2026-12-03 owner
-    // Data-Authority ruling deleted the 5e 'Commune' row's bogus
-    // {type:'shield'} automation (book: lv5 ritual divination, no AC effect)
-    // — 5e consumed 44->43, Commune now casts through the plain
-    // no-automation face. The D1 data change (2026-12-20) then stripped the
-    // {type:'hypnotic_pattern'} automation from the 'Symbol' row in BOTH
-    // rulesets — Symbol left the consumed counts (5e 43->42, 2024 78->77)
-    // WITHOUT joining the declined lists: a row with no automation.type is
-    // counted in neither bucket (the :349 screen gates declinedNames on it).
-    // Fixpass #1092's Class B data correction (landed 2026-12-22) ADDED the
-    // {type:'death_ward'} automation block to the 2024 'Death Ward' row —
-    // the row carried no automation before, so it counted in neither bucket
-    // and cast through the plain no-automation face. With the block on disk
-    // the screen routes it through the generic lane (death_ward is registered
-    // in HANDLER_MAP, automation/index.js:331): 2024 consumed 77->78. #1092's
-    // module-based sibling enumeration never reached this DATA-consuming pin —
-    // fixpass #1120 completes its migration (no-legacy law: fixtures move
-    // WITH the data change, never left as regression-protectors of the old
-    // disk shape).
-    // Fixpass #1129's S44 Class B data correction (landed 2026-12-22) then
-    // ADDED the {type:'circle_of_power'} automation block to the 2024 'Circle
-    // of Power' row (PHB'24 p.250, aura-of-purity mirror; the row carried no
-    // automation before, so it counted in neither bucket) — circle_of_power
-    // is registered in HANDLER_MAP (automation/index.js:513): 2024 consumed
-    // 78->79. #1129's own census scan looked for pins READING that row, but
-    // this census consumes EVERY row generically — a generic full-file census
-    // is data-consuming by construction. #1133's out-of-fence sentinel run
-    // caught the stale pin ("expected 79 to be 78"); fixpass #1135 migrates
-    // it (no-legacy law: fixtures move WITH the data change).
-    // Fixpass #1145's B4 sub-option-damage schema (landed 2026-12-22) then
-    // ADDED the {type:'prismatic_spray'} automation block to the 5e
-    // 'Prismatic Spray' row (the 2024 twin's proven shape — SP-092/#1046/
-    // #1049 lane — with the 5e book formula '10d6'; the row's typeless
-    // damage{damage_at_slot_level:{7:'10d6'}} face retired to null in the
-    // same change, mirroring the 2024 twin) — the row carried no automation
-    // before, so it counted in neither bucket and cast through the typeless
-    // generic save lane. With the block on disk the screen routes it through
-    // the generic lane (prismatic_spray is registered in HANDLER_MAP,
-    // automation/index.js:586): 5e consumed 42->43. Same generic
-    // full-file-census mechanics as #1129/#1135 — this census consumes EVERY
-    // row generically, so the pin moves WITH the data change. 2024 consumed
-    // stays 79 (the #1145 2024-side edits — the Bigby's-Hand→Arcane-Hand
-    // rename, the 5d8 ladder completion, the Conjure-Celestial 6d12
-    // correction — add NO automation block; the two fence-roster additions
-    // are cast-lane consumption, invisible to this routing census).
-    // Fixpass #1176's S59[a] Class B data completion (landed 2026-12-22)
-    // then ADDED the 5e 'Circle of Power' ROW ITSELF (the 5e dataset carried
-    // no such row — a genuine completeness gap; 2014 PHB p.221, Paladin-only,
-    // multi-source verified) WITH the {type:'circle_of_power'} automation
-    // block (type / duration / auraRange 30 — the 2024 twin's proven shape,
-    // the 5e Holy-Aura mirror) — the row did not exist before, so it counted
-    // in neither bucket. circle_of_power is registered in HANDLER_MAP
-    // (automation/index.js:509): 5e consumed 43->44. Same generic
-    // full-file-census mechanics as #1129/#1135/#1145 — this census consumes
-    // EVERY row generically, so the pin moves WITH the data change. 2024
-    // consumed stays 79 (the #1176 2024-side edit — the Resistance row's
-    // damageTypes [] -> the book-true 11-type menu, PHB'24 p.312 — fills an
-    // EXISTING automation.type 'damage_reduction' block; it adds NO new
-    // automation row, so it is invisible to this routing census).
-    // Fixpass #1179's S118 Class B data completion (landed 2026-12-22)
-    // then ADDED the 5e 'Aura of Purity' ROW ITSELF (the 5e dataset carried
-    // no such row — a genuine completeness gap; 2014 PHB p.216, Cleric+
-    // Paladin, multi-source verified) WITH the {type:'aura_of_purity'}
-    // automation block (the 2024 twin's proven shape — resistanceTypes
-    // ['poison'] + the 7-condition saveAdvantageConditions list; the gate
-    // lane's bare-disk forward + #1131's validate-first require BOTH faces,
-    // so a prose-only row would cast INERT — the #1092 Death Ward shape) —
-    // the row did not exist before, so it counted in neither bucket.
-    // aura_of_purity is registered in HANDLER_MAP (automation/index.js:506):
-    // 5e consumed 44->45. Same generic full-file-census mechanics as
-    // #1129/#1135/#1145/#1176 — this census consumes EVERY row generically,
-    // so the pin moves WITH the data change. 2024 consumed stays 79 (the
-    // #1179 2024-side edit — the Imprisonment row's saveDc 'ability' ->
-    // 'spell_save_dc', the book's general spell-save-DC rule — fills an
-    // EXISTING automation.type 'imprisonment' block; it adds NO new
-    // automation row, so it is invisible to this routing census).
-    // Fixpass #1206's S126 data correction (landed 2026-12-23) then
-    // REMOVED the {type:'protection_from_energy', damageTypes, target,
-    // casting_time} faces from the 2024 'Stone Skin' row's automation —
-    // leaving ONLY {duration:'Concentration, up to 1 hour'}, mirroring the
-    // 5e 'Stoneskin' twin's duration-only typeless block (#1143's landed
-    // shape; same spell, same handler — the confirm lane stamps the B/P/S
-    // trio + the type as constants and reads the row for duration ONLY,
-    // useCustomHandlers.js:377). The row LEFT the consumed counts
-    // (2024 79->78) WITHOUT joining the declined lists: a row with no
-    // automation.type is counted in neither bucket (the Symbol precedent
-    // above). The removal IS the fix: the generic lane's type gate
-    // (triggerSpells.js:515) now DECLINES the row, so the consumer-less
-    // protectionFromEnergy_target_selection dead-end — #1143 follow-on F2's
-    // live 2024 fall-through key — is unreachable from it. Same generic
-    // full-file-census mechanics as #1129/#1135/#1145/#1176/#1179 — this
-    // census consumes EVERY row generically, so the pin moves WITH the
-    // data change.
-    // Fixpass #1263 census (S228, built on #1257 §3's landed data work): #1257
-    // REMOVED the 5e 'Sleep' row's dc+automation markers-only (2014 PHB p.276
-    // — HP-pool model, NO save; the removed block was a verbatim copy of the
-    // 2024 block), so the row no longer carries automation.type ⇒ counted in
-    // NEITHER bucket (the Symbol precedent above; same mechanism as #1206's
-    // Stone Skin). S247 FACE 2 (owner ruling 2026-12-23) IMPLEMENTED the HP-pool
-    // model: the row is now consumed by the handleSleep modal arm (its 5e no-dc
-    // HP-pool face) with zero generic dispatch (the violation check below covers
-    // it) — the GM-adjudicated cast is RETIRED. The 2024 'Sleep' row keeps automation+effects.fail ⇒
-    // stays in DECLINED_2024 (the generic gate's effects.fail guard declines
-    // it; that lane rides the handleSleep modal).
-    // #1264: the 5e Color Spray row's fabricated dc+automation were REMOVED (2014
-    // book: no save — 6d10 HP pool; the block was a verbatim copy of the 2024 row),
-    // so it LEFT the declined list — a row with no automation.type is counted in
-    // NEITHER bucket (same mechanism as the #1263 Sleep census above). S292 WIRED
-    // the HP-pool model: the row is now consumed by the handleColorSpray modal arm
-    // (its 5e no-dc HP-pool face — producer bytes pinned by
-    // modalSpells.colorSpray.test.js, hub reachability by earlyReturns-modal.test.js)
-    // with zero generic dispatch (the violation check below covers it) — the cast
-    // formerly ended at the noSavePath no-op (#946's GM-adjudicated honest state),
-    // now RETIRED. In THIS lane the producer stays a declined mock, so the census
-    // counts are unchanged (no automation.type ⇒ NEITHER bucket).
+    // silently gaining/losing generic consumption fails loudly.
+    //
+    // Census mechanics — why the pins move WITH Data-Authority disk edits
+    // (no-legacy law: fixtures migrate in the same change as the data,
+    // never stay as regression-protectors of the old disk shape):
+    //  - CONSUMED = the real gate dispatched the row exactly once through
+    //    the :456-461 envelope. SERVICE-handled names (Regenerate,
+    //    Resilient Sphere, ...) and effects.fail rows DECLINE — the gate
+    //    truth table is owned by triggerSpells.test.js; this census proves
+    //    the hub routes EVERY disk row of BOTH rulesets the same way.
+    //  - A row with NO automation.type counts in NEITHER bucket (the :349
+    //    screen gates declinedNames on it) — adding or removing a row's
+    //    automation block changes its consumed count or drops it entirely
+    //    (precedents: Symbol, 2024 Stone Skin, 5e Sleep, 5e Color Spray).
+    //  - A row becoming an ARRAY (2024 Grease) also leaves both buckets —
+    //    the gate's `!row.automation.type` screen skips array rows.
+    //  - This census consumes EVERY row generically, so ANY disk edit that
+    //    adds/removes an automation block or row (Death Ward 2024, Circle
+    //    of Power 5e+2024, Aura of Purity 5e, Prismatic Spray 5e, ...)
+    //    requires migrating this pin in the same change. Edits that only
+    //    fill an EXISTING automation block are invisible to it.
     const DECLINED_5E = ['Dominate Monster', 'Entangle', "Irresistible Dance", 'Regenerate', "Resilient Sphere"].sort();
     const DECLINED_2024 = ['Arms of Hadar', 'Color Spray', 'Entangle', "Otiluke's Resilient Sphere", "Otto's Irresistible Dance", 'Regenerate', 'Sleep'].sort();
     const EXPECTED = [

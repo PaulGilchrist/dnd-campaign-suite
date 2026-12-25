@@ -1,14 +1,21 @@
-// @maintained-by-ai 2026-11-28
-// MA-0035 monster LINE breath row — modal-side consumption ONLY: header
-// shows the "60-ft Line" label, the row's 60-ft line geometry flows through
-// the canonical isWithinRange gate from the attacker (the mock passes ONLY
-// at exactly 60 ft, so a dropped or mis-sized gate empties the candidate
-// list), excludeNames drops the dragon, browsing stays inert. Generic
-// confirm-time adjudication (own save each, fail=full/success=half,
-// per-target logs, no spell lastAttack) is owned by monster-cone.test.jsx
-// (#223) — shape is label-only in the modal (_shape is unused at :1418).
-// Row→picker data pins (saveDc/saveType/damage/props) are owned by
-// MonsterCardModal.line-breath.test.jsx.
+// @maintained-by-ai 2026-12-24
+// MA-0035 monster LINE breath row — modal-side wiring pin ONLY. This file is
+// the sole green owner of the rangeGateFt → isWithinRange ft-argument wiring:
+// the gate mock answers true ONLY at the row's authored 60 ft, so a dropped
+// or mis-sized gate empties the candidate list (non-vacuous). Everything else
+// about the line lane is owned elsewhere and NOT re-pinned here: row→picker
+// payload (rangeGateFt=60 / excludeNames / exact title string /
+// storeLastAttack=false) by MonsterCardModal.line-breath.test.jsx; title
+// rendering + attacker exclusion + inert-until-confirm browsing by
+// monster-cone.test.jsx (the modal does NOT branch on line-vs-cone —
+// SaveAttackAoeModal.jsx useRangeAllowedSet :1537-1545 consumes rangeGateFt
+// uniformly); confirm-time adjudication (own save each, fail=full/success=
+// half, per-target logs, no spell lastAttack) by monster-cone.test.jsx.
+// Mock note: getCombatSummary returns a STABLE object — production returns
+// the cached Map value (combatData.js:81). A per-call fresh object churns
+// the eligibleTargets memo (:2526-2528), re-runs the useRangeAllowedSet
+// effect (:1539-1545) on every render via setRangeAllowed's new-Set state,
+// and makes the exact-call-list pin a timing race.
 import { render, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -46,14 +53,20 @@ vi.mock('../../../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock('../../../../services/encounters/combatData.js', () => ({
-  getCombatSummary: vi.fn(() => ({
+// Stable summary identity across renders (mirrors the production cached
+// getCombatSummary) — see the mock note in the file header.
+const { SUMMARY } = vi.hoisted(() => ({
+  SUMMARY: {
     creatures: [
       { name: 'Adult Black Dragon 1', type: 'npc', currentHp: 195, maxHp: 195, saveBonuses: {}, resistances: [], immunities: [] },
       { name: 'Thug 1', type: 'npc', currentHp: 45, maxHp: 45, saveBonuses: {}, resistances: [], immunities: [] },
       { name: 'Thug 2', type: 'npc', currentHp: 45, maxHp: 45, saveBonuses: {}, resistances: [], immunities: [] },
     ],
-  })),
+  },
+}));
+
+vi.mock('../../../../services/encounters/combatData.js', () => ({
+  getCombatSummary: vi.fn(() => SUMMARY),
   setCombatSummaryCache: vi.fn(),
 }));
 
@@ -115,15 +128,16 @@ function renderMonsterLine() {
 }
 
 describe('MA-0035 area picker as monster line save', () => {
-  it('opens the labelled 60-ft Line picker: gate queried from the dragon at 60 ft, attacker excluded, inert until confirm', async () => {
+  it('range gate wired at the row authored 60 ft: one 60-ft query per candidate from the attacker, attacker excluded, browsing inert', async () => {
     renderMonsterLine();
     // Survivors prove the 60-ft line gate fired at exactly the authored range:
-    // a dropped or mis-sized gate empties this list (the mock answers true ONLY at 60 ft).
+    // a dropped or mis-sized gate empties this list (the mock answers true ONLY
+    // at 60 ft).
     await waitFor(() => expect(seenTargets.current.map(t => t.name)).toEqual(['Thug 1', 'Thug 2']));
-    expect(document.querySelector('.sp-header').textContent).toContain('60-ft Line (GM positions tokens; selection advisory)');
-    // Exact call list: one 60-ft query per survivor from the attacker, in picker
-    // order — pins count, arguments, and the attacker-exclusion (the dragon is
-    // never queried) in a single assertion.
+    // Exact call list: one 60-ft query per survivor from the attacker, in
+    // picker order — pins count, arguments, and the attacker-exclusion (the
+    // dragon is never queried) in a single assertion. Deterministic because
+    // the summary mock is identity-stable (one effect run per mount).
     expect(isWithinRange.mock.calls).toEqual([
       ['Adult Black Dragon 1', 'Thug 1', 60],
       ['Adult Black Dragon 1', 'Thug 2', 60],

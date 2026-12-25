@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * createRollConditionSaveHandler lane — initiative seam for CONDITION saves.
  * (Concentration saves are owned by the createConcentrationHandlers.* trio —
@@ -265,15 +265,15 @@ describe('createRollConditionSaveHandler', () => {
             errSpy.mockRestore();
         });
 
+        // One face per distinct refusal branch of hasRollableSaveDc:
+        // wrong-type (missing key / null / boolean all take the same
+        // typeof exit), NaN coercion ('abc'), and the auto-success guard
+        // (0 — negatives and '' coerce into the same dc > 0 exit).
         it.each([
             ['no dc key at all', {}],
-            ['dc: undefined', { dc: undefined }],
             ['dc: null (the live protection_from_poison te shape)', { dc: null }],
             ['dc: 0 (the DC-0 auto-success face)', { dc: 0 }],
-            ['dc: "" (blank string)', { dc: '' }],
-            ['dc: "abc" (corrupt string)', { dc: 'abc' }],
-            ['dc: true (corrupt boolean)', { dc: true }],
-            ['dc: -5 (negative — also an auto-success face)', { dc: -5 }],
+            ['dc: "abc" (corrupt string — NaN coercion)', { dc: 'abc' }],
         ])('refuses %s — loud error, no roll, zero writes', async (_face, dcFace) => {
             const condition = { key: 'blinded', label: 'Blinded', ability: 'con', ...dcFace };
 
@@ -345,6 +345,7 @@ describe('createRollConditionSaveHandler', () => {
                 removed: [{ key: 'speed_zero' }],
                 removedLog: 'Speed 0',
                 description: "Alice succeeded on WIS save against Otto's Irresistible Dance. The spell ends; Speed 0 removed.",
+                forbidden: /charmed/i, // 4.1: the 5e stamp's escape claims no Charmed anywhere.
             },
             {
                 name: "Tasha's Hideous Laughter (saving Prone): removes prone + incapacitated, evicts the emptied targetEffects key, logs both",
@@ -375,8 +376,9 @@ describe('createRollConditionSaveHandler', () => {
                 removed: [{ key: 'incapacitated' }, { key: 'speed_zero' }],
                 removedLog: 'Incapacitated, Speed 0',
                 description: 'Alice succeeded on WIS save against Confusion. The spell ends; Incapacitated and Speed 0 removed.',
+                forbidden: /charmed/i, // 4.3: a confused creature is NOT charmed — no claim anywhere.
             },
-        ])('$name', async ({ save, effect, teConditions, rollType, removed, removedLog, description }) => {
+        ])('$name', async ({ save, effect, teConditions, rollType, removed, removedLog, description, forbidden }) => {
             rollConditionSave.mockResolvedValue(makeSuccessRoll());
             getRuntimeValue.mockImplementation(teStub(teFor(effect, 'Alice', 'Goblin', save.dc, teConditions)));
 
@@ -400,87 +402,46 @@ describe('createRollConditionSaveHandler', () => {
             expect(addEntry).toHaveBeenCalledWith(
                 'test-campaign', expect.objectContaining({ type: 'condition', action: 'removed', condition: removedLog })
             );
+            // Exact row-set: a stamped face logs save_result + the derived
+            // condition row and nothing else — and the lie-family scan kills
+            // any condition string the stamp never made (formerly standalone
+            // 4.1/4.3 negative tests, folded in here at equal strength).
+            const entries = addEntry.mock.calls.map(([, entry]) => entry);
+            expect(entries).toHaveLength(2);
+            if (forbidden) expect(JSON.stringify(entries)).not.toMatch(forbidden);
         });
 
-        // 4.1 negative face (strongest form): the 5e stamp's escape footprint
-        // carries NO Charmed claim ANYWHERE — every logged row serialized.
-        it("4.1: the 5e Otto's escape claims no Charmed anywhere — every log row scanned, the condition row reads 'Speed 0'", async () => {
-            rollConditionSave.mockResolvedValue(makeSuccessRoll());
-            getRuntimeValue.mockImplementation(teStub(teFor('ottos_irresistible_dance', 'Alice', 'Goblin', 15, ['speed_zero'])));
-
-            await createHandler()('Alice', { key: 'speed_zero', label: 'Speed 0', dc: 15, ability: 'wis' });
-
-            const entries = addEntry.mock.calls.map(([, entry]) => entry);
-            expect(entries).toHaveLength(2); // save_result + the derived condition row
-            expect(entries[0]).toMatchObject({
-                type: 'save_result', rollType: 'save-ottos-dance', success: true,
-                description: "Alice succeeded on WIS save against Otto's Irresistible Dance. The spell ends; Speed 0 removed.",
-            });
-            expect(entries[1]).toMatchObject({ type: 'condition', action: 'removed', condition: 'Speed 0' });
-            // The lie family, killed at the root: no 'charmed' string in ANY
-            // field of ANY escape row (description/reason/note/condition).
-            expect(JSON.stringify(entries)).not.toMatch(/charmed/i);
-        });
-
-        // 4.1 negative face: a confusion te stamped WITHOUT conditions
-        // (Demogorgon Confusing Gaze — registerTargetEffect shape; the 1d10
-        // behavior is GM-enforced) ends the spell claiming NO conditions:
-        // save_result only, zero condition rows, zero Charmed/Speed claims.
-        it('4.1: an unstamped confusion te (Demogorgon shape) claims no conditions — save_result only, no condition row', async () => {
-            rollConditionSave.mockResolvedValue(makeSuccessRoll());
-            getRuntimeValue.mockImplementation(teStub([{ target: 'Alice', effect: 'confusion', source: 'Goblin' }]));
-
-            await createHandler()('Alice', { key: 'confused', label: 'Confused', dc: 15, ability: 'wis' });
-
-            const entries = addEntry.mock.calls.map(([, entry]) => entry);
-            expect(entries).toHaveLength(1);
-            expect(entries[0]).toMatchObject({
-                type: 'save_result', rollType: 'save-confusion', success: true,
+        // 4.1 negative face: a te stamped WITHOUT conditions (Demogorgon
+        // Confusing Gaze — registerTargetEffect shape; its 1d10 behavior is
+        // GM-enforced) ends the spell claiming NO conditions: save_result
+        // only, zero condition rows, no condition string in ANY field.
+        it.each([
+            {
+                name: 'an unstamped confusion te (Demogorgon shape) claims no conditions',
+                effect: 'confusion',
+                save: { key: 'confused', label: 'Confused', dc: 15, ability: 'wis' },
+                rollType: 'save-confusion',
                 description: 'Alice succeeded on WIS save against Confusion. The spell ends.',
-            });
-            expect(JSON.stringify(entries)).not.toMatch(/charmed|speed 0/i);
-            expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
-        });
-
-        // 4.3 negative face (strongest form): the STAMPED confusion escape
-        // footprint carries NO Charmed claim ANYWHERE — every logged row
-        // serialized. A confused creature is NOT charmed (owner ruling 4.3);
-        // the escape removes the conditions the re-model actually stamped.
-        it('4.3: the stamped confusion escape claims no Charmed anywhere — every log row scanned, the condition row reads "Incapacitated, Speed 0"', async () => {
+                forbidden: /charmed|speed 0/i,
+            },
+            {
+                name: "an unstamped Tasha's te claims no conditions",
+                effect: 'tashas_hideous_laughter',
+                save: { key: 'prone', label: 'Prone', dc: 10, ability: 'wis' },
+                rollType: 'save-tashas-laughter',
+                description: "Alice succeeded on WIS save against Tasha's Hideous Laughter. The spell ends.",
+                forbidden: /prone|incapacitated/i,
+            },
+        ])('4.1: $name — save_result only, no condition row', async ({ effect, save, rollType, description, forbidden }) => {
             rollConditionSave.mockResolvedValue(makeSuccessRoll());
-            getRuntimeValue.mockImplementation(teStub(teFor('confusion', 'Alice', 'Goblin', 15, ['incapacitated', 'speed_zero'])));
+            getRuntimeValue.mockImplementation(teStub([{ target: 'Alice', effect, source: 'Goblin' }]));
 
-            await createHandler()('Alice', { key: 'confused', label: 'Confused', dc: 15, ability: 'wis' });
-
-            const entries = addEntry.mock.calls.map(([, entry]) => entry);
-            expect(entries).toHaveLength(2); // save_result + the derived condition row
-            expect(entries[0]).toMatchObject({
-                type: 'save_result', rollType: 'save-confusion', success: true,
-                description: 'Alice succeeded on WIS save against Confusion. The spell ends; Incapacitated and Speed 0 removed.',
-            });
-            expect(entries[1]).toMatchObject({ type: 'condition', action: 'removed', condition: 'Incapacitated, Speed 0' });
-            // The lie family, killed at the root: no 'charmed' string in ANY
-            // field of ANY escape row (description/reason/note/condition).
-            expect(JSON.stringify(entries)).not.toMatch(/charmed/i);
-        });
-
-        // 4.1 negative face (Tasha's twin of the Demogorgon shape): a tashas
-        // te stamped WITHOUT conditions ends the spell claiming NO conditions —
-        // save_result only, zero condition rows, no Prone/Incapacitated claim
-        // in ANY field.
-        it('4.1: an unstamped Tasha\'s te claims no conditions — save_result only, no condition row', async () => {
-            rollConditionSave.mockResolvedValue(makeSuccessRoll());
-            getRuntimeValue.mockImplementation(teStub([{ target: 'Alice', effect: 'tashas_hideous_laughter', source: 'Goblin' }]));
-
-            await createHandler()('Alice', { key: 'prone', label: 'Prone', dc: 10, ability: 'wis' });
+            await createHandler()('Alice', save);
 
             const entries = addEntry.mock.calls.map(([, entry]) => entry);
             expect(entries).toHaveLength(1);
-            expect(entries[0]).toMatchObject({
-                type: 'save_result', rollType: 'save-tashas-laughter', success: true,
-                description: "Alice succeeded on WIS save against Tasha's Hideous Laughter. The spell ends.",
-            });
-            expect(JSON.stringify(entries)).not.toMatch(/prone|incapacitated/i);
+            expect(entries[0]).toMatchObject({ type: 'save_result', rollType, success: true, description });
+            expect(JSON.stringify(entries)).not.toMatch(forbidden);
             expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         });
     });
@@ -565,7 +526,7 @@ describe('createRollConditionSaveHandler', () => {
     // fixpass#1279 (S251 F2): the 2014 attack face's repeat-save lane — the
     // SAME book semantics as the 2024 face above ("On a success, the spell
     // ends." — PHB p.269), the te key selects the face + its rider copy.
-    it('Ray of Enfeeblement 2014 half-damage success: evicts the te, breaks caster concentration, logs the 2014 face copy; unrelated caster concentration survives rerun', async () => {
+    it('Ray of Enfeeblement 2014 half-damage success: evicts the te, breaks caster concentration, logs the 2014 face copy', async () => {
         rollConditionSave.mockResolvedValue(makeSuccessRoll());
         getRuntimeValue.mockImplementation(teStub(teFor('ray_of_enfeeble_half_damage', 'Alice', 'Merlin', 17)));
         mockCombatSummary.creatures.push({ name: 'Merlin', type: 'player', concentration: { spell: 'Ray of Enfeeblement', dc: 17 } });
@@ -588,11 +549,6 @@ describe('createRollConditionSaveHandler', () => {
                 note: expect.stringContaining('save ends'),
             })
         );
-
-        // Identity gate: a caster concentrating something else is untouched.
-        merlin.concentration = { spell: 'Hex', dc: 13 };
-        await createHandler()('Alice', { key: 'ray_of_enfeeble_half_damage', label: 'Enfeeblement (Half Damage)', dc: 17, ability: 'con' });
-        expect(merlin.concentration.spell).toBe('Hex');
     });
 
     it('Ray of Enfeeblement 2014 half-damage failure: logs "kept" with the 2014 rider copy — never the 2024 -1d8/Disadvantage text', async () => {

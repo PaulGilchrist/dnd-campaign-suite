@@ -1,8 +1,10 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // 2024 fighting-styles axis of getAttacks: Archery, Dueling, Thrown Weapon
 // Fighting (FS-011). One it.each truth-table pins the FULL builder row for
 // every gate face (style fires / other style / fightingStyles undefined per
 // getAttacks' `!= null` guard / property & weapon_range silences / stacking).
+// 2026-12-25 trim: "two darts both get +2" row removed — same per-row builder
+// path as the single-Dart FS-011 row (no unique branch).
 // Real builders end-to-end per the cla225 pattern (#1235/#1236) — the old
 // wholesale attackCalc.js stub echoes are retired: every expectation below is
 // canonical buildWeaponAttack output bytes, so any miswired extraBonus,
@@ -248,28 +250,6 @@ describe('attackCalc2024 - fighting styles', () => {
         range: 20, type: 'Action', weaponType: 'ranged', mastery: 'Vex',
         properties: ['Finesse', 'Thrown'],
       }],
-    },
-    {
-      label: 'FS-011 applies to every thrown row — two darts both get +2',
-      equipment: [DART], equipped: ['Dart', 'Dart'], styles: ['Thrown Weapon Fighting'], str: 0, dex: 3,
-      rows: [
-        {
-          name: 'Dart', damage: '1d4+5', damageType: 'Piercing',
-          damageFormula: 'Damage Formula = Weapon (1d4) + Dexterity Bonus (3) + Thrown Weapon Fighting (2)',
-          hitBonus: 5,
-          hitBonusFormula: 'To Hit Bonus Formula = Dexterity Bonus (3) + Proficiency (2)',
-          range: 20, type: 'Action', weaponType: 'ranged', mastery: 'Vex',
-          properties: ['Finesse', 'Thrown'],
-        },
-        {
-          name: 'Dart', damage: '1d4+5', damageType: 'Piercing',
-          damageFormula: 'Damage Formula = Weapon (1d4) + Dexterity Bonus (3) + Thrown Weapon Fighting (2)',
-          hitBonus: 5,
-          hitBonusFormula: 'To Hit Bonus Formula = Dexterity Bonus (3) + Proficiency (2)',
-          range: 20, type: 'Action', weaponType: 'ranged', mastery: 'Vex',
-          properties: ['Finesse', 'Thrown'],
-        },
-      ],
     },
   ])('$label', ({ equipment, equipped, styles, str, dex, rows }) => {
     const playerStats = char({ str, dex, styles });

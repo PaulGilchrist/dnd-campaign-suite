@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── PAIR seam map — massSuggestionHandler.js ─────────────────────────────
@@ -295,8 +295,9 @@ describe('massSuggestionHandler — rejection/error lane', () => {
     await expect(handle(makeAction(), makePlayerStats(), campaignName, null))
       .rejects.toThrow('rollback failed');
 
-    // charmed was written BEFORE the ledger write (massSuggestionHandler
-    // l.44 vs l.46): a ledger failure does NOT roll back the applied
+    // charmed was written BEFORE the ledger write (massSuggestionAffectedLeg:
+    // setRuntimeValue precedes `await addTargetResult`): a ledger failure
+    // does NOT roll back the applied
     // condition. Pinned current contract — flagged if reviewers want
     // atomic rollback.
     expect(setRuntimeValue).toHaveBeenCalledWith(

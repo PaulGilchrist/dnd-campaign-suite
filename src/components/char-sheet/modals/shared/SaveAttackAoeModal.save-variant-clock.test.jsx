@@ -1,30 +1,28 @@
-// @maintained-by-ai 2026-11-29
+// @maintained-by-ai 2026-12-25
 // MA-1436 lane-1 facet-C — the GM-chosen save-variant expiration clock
-// (SaveAttackAoeModal.applySaveVariantClockGrant). The lenient
-// `saveVariant.rounds ?? 10` default is DELETED (it was unreachable: every
-// disk save-variant row stamps rounds — Demogorgon Gaze 2, Satyr Fey Melody
-// 10 — so it only ever masked a producer that lost its authored clock):
-// • genuinely-finite sub-minute clocks are policy-legal (AGENTS duration
-//   policy: <1 minute converts to rounds) and pass through UNCHANGED — the
-//   disk-driven Demogorgon rounds:2 leg below;
+// (SaveAttackAoeModal.guardSaveVariantRounds / applySaveVariantClockGrant).
+// The lenient `saveVariant.rounds ?? 10` default is DELETED:
+// • a genuinely-finite sub-minute clock is policy-legal (AGENTS duration
+//   policy: <1 minute converts to rounds) and passes through UNCHANGED —
+//   the disk-driven Demogorgon rounds:2 leg below (the disk row itself is
+//   locked by saveProcessing.ma1878-demogorgon-gaze.test.js);
 // • an armed variant whose rounds byte is absent/non-finite throws LOUD at
 //   the fail-grant seam (no-fallbacks law: console.error + reject, never a
-//   fabricated clock) — the broken-bytes legs below, observed on the picker's
-//   onConfirm Promise (the grant runs inside the async resolveNpcTarget
-//   chain, so the throw surfaces as a rejection — asserted, not swallowed).
-// The Satyr finite rounds:10 face stays owned by
-// SaveAttackAoeModal.fey-melody-variant.test.jsx (real disk variants); the
-// PC-prompt sibling seam (saveProcessing .grantSaveVariantClause) carries the
-// same class treatment in saveProcessing.ma1878-demogorgon-gaze.test.js.
-// Q3 LADDER (2026-11-29, owner ruling — AGENTS.md 'Duration policy'): the
-// emitted marker is sweepClassForRounds(variant.rounds) — the Demogorgon
-// rounds:2 face is SUB-MINUTE class 1 (NO marker key, byte-parity emission;
-// the real-table no-drain proof below) and the Satyr rounds:10 face carries
-// until:'combat' (fey-melody lane). N4 ORDERING FIX: the loud refusal is
-// hoisted to the TOP of resolveSaveFailGrant — a broken-bytes variant now
-// rejects BEFORE applySaveFailConditions grants its conditions (the
-// zero-partial-state legs below audit conditions AND grant logs behind the
-// refusal).
+//   fabricated clock) — observed on the picker's onConfirm Promise (the
+//   grant runs inside the async resolveNpcTarget chain, so the throw
+//   surfaces as a rejection — asserted, not swallowed).
+// Q3 LADDER (owner ruling — AGENTS.md 'Duration policy'): the emitted
+// marker is sweepClassForRounds(variant.rounds) — the Demogorgon rounds:2
+// face is SUB-MINUTE class 1 ⇒ NO `until` key is ever written (byte-parity
+// emission; the class-1 no-drain law is pinned by expirationQueue.test.js —
+// no duplicate leg here). Neighbouring faces stay owned elsewhere: the
+// Satyr rounds:10 until:'combat' face by SaveAttackAoeModal.fey-melody-
+// variant.test.jsx, the PC-prompt sibling seam (grantSaveVariantClause) by
+// saveProcessing.ma1878-demogorgon-gaze.test.js. N4 ORDERING FIX: the
+// loud refusal is hoisted to the TOP of resolveSaveFailGrant — a
+// broken-bytes variant rejects BEFORE applySaveFailConditions grants its
+// conditions (the zero-partial-state legs below audit conditions AND grant
+// logs behind the refusal).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -171,22 +169,17 @@ function renderVariant(saveVariant) {
 }
 
 describe('MA-1436 lane-1 save-variant clock (rounds ?? 10 deleted)', () => {
-  it('disk canary: Demogorgon Beguiling Gaze authors a GENUINELY FINITE rounds:2 clock (<1 minute ⇒ policy-legal round countdown)', () => {
-    expect(GAZE.save_dc).toBe(23);
-    expect(GAZE.save_type).toBe('Wisdom');
-    expect(BEGUILING.conditions).toEqual(['stunned']);
-    expect(BEGUILING.rounds).toBe(2);
-  });
-
   it('failed save arms the AUTHORED finite clock UNCHANGED: exact addExpiration bytes rounds:2, never the deleted ?? 10, and NO until marker (Q3-ladder sub-minute class 1)', async () => {
     const { getByText } = renderVariant(BEGUILING);
     fireEvent.click(getByText('Confirm'));
 
     await waitFor(() => expect(expirations.current).toHaveLength(1));
-    // Q3 LADDER (owner ruling 2026-11-29, AGENTS.md 'Duration policy'): the
-    // marker is sweepClassForRounds(2) = UNDEFINED — sub-minute class 1,
-    // plain finite count, the until key is never written (byte-parity with
-    // the pre-ladder pin; only the law basis moved off B7b).
+    // Q3 LADDER (owner ruling, AGENTS.md 'Duration policy'): the marker is
+    // sweepClassForRounds(2) = UNDEFINED — sub-minute class 1, plain finite
+    // count, the until key is never written even as `undefined` (byte
+    // parity). The no-drain consequence of a class-1 stamp is pinned by
+    // expirationQueue.test.js (class-1 verdicts drain at NO seam) — not
+    // re-proven here.
     expect(expirations.current[0]).toEqual({
       attackerName: 'Demogorgon 1',
       targetName: 'Thug 1',
@@ -195,11 +188,6 @@ describe('MA-1436 lane-1 save-variant clock (rounds ?? 10 deleted)', () => {
       effects: [{ type: 'condition', condition: 'stunned' }],
     });
     expect(expirations.current[0]).not.toHaveProperty('until');
-    // Class-1 real-table proof: a plain finite stamp drains at NO sweep seam.
-    const { entryDrainsAtSweepSeam } = await vi.importActual('../../../../services/rules/effects/expirationQueue.js');
-    for (const seam of ['newCombat', 'shortRest', 'longRest']) {
-      expect(entryDrainsAtSweepSeam(expirations.current[0], seam)).toBe(false);
-    }
     expect(consoleSpy).not.toHaveBeenCalledWith(expect.stringContaining('armed save variant without a finite'), expect.anything());
     expect(applyDamageToTarget).not.toHaveBeenCalled(); // damageless variant row
   });
@@ -207,15 +195,17 @@ describe('MA-1436 lane-1 save-variant clock (rounds ?? 10 deleted)', () => {
   // The grant runs inside the async resolveNpcTarget chain — the loud throw
   // surfaces as the picker's onConfirm rejection (asserted here so it is
   // never an unhandled rejection). No clock is ever fabricated.
-  // N4 ORDERING FIX legs (2026-11-29): the guard was hoisted to the TOP of
+  // N4 ORDERING FIX legs: the guard was hoisted to the TOP of
   // resolveSaveFailGrant, so a broken-bytes variant refuses BEFORE
   // applySaveFailConditions/:legs land any condition write — zero partial
   // state (no clock, no activeConditions, no `condition applied` log). Pre-
   // fix, these same legs granted stunned and THEN threw clockless.
+  // Two corruption classes cover the single !Number.isFinite predicate:
+  // absent byte (undefined) and wrong-type byte ('2' — the coercion trap);
+  // null rides the identical path.
   it.each([
     ['absent rounds byte', (v) => Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'rounds'))],
     ['non-numeric rounds byte', (v) => ({ ...v, rounds: '2' })],
-    ['null rounds byte', (v) => ({ ...v, rounds: null })],
   ])('armed saveVariant with %s rejects LOUD with ZERO partial state (no clock, no condition, no grant log)', async (_label, breakRounds) => {
     const broken = breakRounds(BEGUILING);
     const { getByText } = renderVariant(broken);

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // damageReductionHandler — EQUIPMENT GATE lane of the damageReduction quint.
 // Owns equipmentRefusal / hasShield / hasShieldOrWeapon (handle() runs this gate
 // before every other branch). The lane map (handle() flow in damageReductionHandler.js):
@@ -158,6 +158,19 @@ describe('damageReductionHandler — equipment gates', () => {
       SHIELD_OR_WEAPON_MSG,
       { reason: 'no_shield_or_weapon_equipped', why: 'you must be holding a Shield or a Simple or Martial weapon to use this Reaction.' },
     ],
+    [
+      // Priority: requiresShield is checked FIRST, so a weapon-only inventory
+      // still refuses with the shield token even though the shield-or-weapon
+      // gate would pass (Longsword is in the equipment catalog).
+      'requiresShield outranks requiresShieldOrWeapon when only a weapon is equipped',
+      {
+        inventory: { equipped: ['Longsword'] },
+        equipment: [{ name: 'Longsword', equipment_category: 'Weapon' }],
+      },
+      { requiresShield: true, requiresShieldOrWeapon: true, reductionExpression: '2d6' },
+      SHIELD_MSG,
+      { reason: 'no_shield_equipped', why: 'you must be holding a Shield to use this Reaction.' },
+    ],
   ];
 
   it.each(refusalRows)('%s', async (_name, statsOverrides, automation, expectedDescription, expectedRefusal) => {
@@ -194,43 +207,6 @@ describe('damageReductionHandler — equipment gates', () => {
     for (const [label, mock] of downstreamMocks) {
       expect(mock.mock.calls, label).toEqual([]);
     }
-  });
-
-  it('requiresShield outranks requiresShieldOrWeapon when both are set and only a weapon is equipped', async () => {
-    const ps = makePlayerStats({
-      inventory: { equipped: ['Longsword'] },
-      equipment: [{ name: 'Longsword', equipment_category: 'Weapon' }],
-    });
-    const action = makeAction({
-      requiresShield: true,
-      requiresShieldOrWeapon: true,
-      reductionExpression: '2d6',
-    });
-
-    const result = await handle(action, ps, campaignName, null);
-
-    expect(result).toEqual({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: action.name,
-        automationType: 'damage_reduction',
-        description: SHIELD_MSG,
-        automation: action.automation,
-      },
-    });
-    // W13=A tail-C: the gate order is preserved in the row too — the shield row
-    // fires (no_shield_equipped, NOT the shield-or-weapon token) when both
-    // flags are set and only a weapon is equipped.
-    expect(logService.addEntry).toHaveBeenCalledTimes(1);
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'automation',
-      automationType: 'defensive_reaction_refused',
-      reason: 'no_shield_equipped',
-      characterName: 'TestHero',
-      description: 'Defensive Reaction refused: you must be holding a Shield to use this Reaction. Nothing spent.',
-    }));
-    expect(damageRollback.findLastAttack.mock.calls).toEqual([]);
   });
 
   // ── Pass-through: gate evidence only (reached findLastAttack, no refusal) ──
@@ -286,10 +262,15 @@ describe('damageReductionHandler — equipment gates', () => {
       const ps = makePlayerStats({ inventory, equipment });
       const action = makeAction({ ...automationOverrides, reductionExpression: '2d6' });
 
-      const result = await handle(action, ps, campaignName, null);
+      await handle(action, ps, campaignName, null);
 
-      expect(result.payload.description).not.toContain('must be holding');
+      // Gate evidence: execution reached findLastAttack (a refusal would have
+      // short-circuited before it) and wrote NO refusal row.
       expect(damageRollback.findLastAttack).toHaveBeenCalledWith(campaignName);
+      expect(logService.addEntry).not.toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({ automationType: 'defensive_reaction_refused' }),
+      );
     }
   );
 });

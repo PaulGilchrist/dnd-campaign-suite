@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Target-axis targetEffects → forcedMode contract for buildAttackContextSync:
-// one-shot consumption (distracting strike), unconsumed adv/dis forced modes,
-// sundering-blow inertness (applied downstream), and the #20(d) Death-Ward
-// no-attack-disadvantage regression (owner ruling 2026-12-20).
+// one-shot consumption (distracting strike), unconsumed adv/dis forced modes
+// (incl. target-mismatch negative), sundering-blow inertness (applied
+// downstream), and the #20(d) Death-Ward no-attack-disadvantage regression
+// (owner ruling 2026-12-20).
 // Fully mocked, deterministic — no churn needed when the app changes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildAttackContextSync } from './contextBuilder.js';
@@ -232,7 +233,9 @@ describe('contextBuilder-sync: target effects that force attack mode (not consum
     { effect: 'crusher_enhanced_critical', te: { effect: 'crusher_enhanced_critical', target: 'Orc' }, expected: 'advantage' },
     // Protection rides the deferred resolver chain, not the stored-count scan.
     { effect: 'protection', te: { effect: 'protection', target: 'Orc', source: 'Paladin' }, expected: 'disadvantage' },
-  ])('sets $expected when $effect effect is on target', async ({ te, expected }) => {
+    // Target mismatch: a te stamped on ANOTHER creature never forces the mode.
+    { effect: 'reckless_attack', te: { effect: 'reckless_attack', target: 'Goblin' }, expected: undefined },
+  ])('forces $expected when $effect te targets $te.target', async ({ te, expected }) => {
     getRuntimeValue.mockImplementation((name, key) => {
       if (name === 'campaign' && key === 'targetEffects') return [te];
       if (key === 'activeBuffs') return [];
@@ -245,20 +248,6 @@ describe('contextBuilder-sync: target effects that force attack mode (not consum
     // Not consumed — the te survives the attack for later turns/twins (neither write lane fires).
     expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'camp');
     expect(deleteRuntimeKey).not.toHaveBeenCalledWith('campaign', 'targetEffects', 'camp');
-  });
-
-  it('does not set advantage/disadvantage when effect targets a different creature', async () => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (name === 'campaign' && key === 'targetEffects') return [
-        { effect: 'reckless_attack', target: 'Goblin' },
-      ];
-      if (key === 'activeBuffs') return [];
-      return undefined;
-    });
-
-    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
-
-    expect(result.forcedMode).toBeUndefined();
   });
 });
 

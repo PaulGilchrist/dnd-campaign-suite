@@ -1,11 +1,7 @@
-// @maintained-by-ai 2026-12-11
-import { describe, it, expect, vi } from 'vitest'
+// @maintained-by-ai 2026-12-25
+import { describe, it, expect } from 'vitest'
 import { healingHandlers } from './healing.js'
 import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
-
-vi.mock('../../../../rules/effects/restRules.js', () => ({
-    getHitDieSize: () => 8
-}))
 
 // ── healing ──────────────────────────────────────────────────────────
 
@@ -88,20 +84,12 @@ describe('healingHandlers.healing', () => {
 // ── kit_stabilize ─────────────────────────────────────────────────────
 
 describe('healingHandlers.kit_stabilize', () => {
-    // item-7 surface wiring (PP67 option (a)) — mirrors the spare_the_dying
-    // pin contract (core-handlers.test.js): poison inputs (automation.type/
-    // name) prove the builder hardcodes type AND the PP133 R1 display name
-    // (neither feature.name 'Real Name' nor automation.name 'poison_name' may
-    // leak into the envelope — the distinct display name is what keeps the row
-    // past CharSpecialActions' name-collision filter); the custom casting_time
-    // discriminates vs the '1 action' default so a hardcoded field fails.
-    // fixpass#677 ruling (owner 2026-12-18): healExpression + description are
-    // TRANSPORTED, not dropped — the old DROPPED pin was fixpass#299's
-    // implementation choice (no recorded ruling ratified it), and the drop made
-    // the kit click a silent no-op (resolveKitHealAmount NaN → loud refusal).
-    // The healExpression '1' + description inputs now discriminate the
-    // transport; requiresHealersKit/action remain dropped handler-side reads
-    // (the kit gate + heal logic live in kitStabilizeHandler).
+    // Ruling provenance: PP67 option (a) surface wiring · PP133 R1 — `name` is
+    // hardcoded display copy so the row survives CharSpecialActions'
+    // name-collision filter against the 'Healer' action row · fixpass#677
+    // (owner 2026-12-18): healExpression + description are TRANSPORTED (the
+    // old drop made the kit click a silent NaN no-op); requiresHealersKit/
+    // action remain dropped handler-side reads (kitStabilizeHandler).
     it('transports healExpression and description, reads casting_time from automation, hardcodes type and the display name, and drops requiresHealersKit/action', () => {
         const feature = makeFeature({
             type: 'poison_type',
@@ -258,6 +246,8 @@ describe('healingHandlers.self_healing', () => {
     })
 
     it('resolves healExpression modes: hit_die_roll to the hit-die size with uses forced null, a dice formula to numeric 0', () => {
+        // Real getHitDieSize (no mock — it is pure w.r.t. playerStats):
+        // BASE_STATS carries no class.hit_point_die, so the default d8 applies.
         const hitDie = healingHandlers.self_healing(
             makeFeature({ type: 'self_healing', healExpression: 'hit_die_roll' }),
             BASE_STATS

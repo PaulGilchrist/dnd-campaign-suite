@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — divine spark heal/harm chooser modal surface lane
+// @maintained-by-ai 2026-12-24 — divine spark heal/harm chooser modal surface lane
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import DivineSparkModal from './DivineSparkModal.jsx';
@@ -491,39 +491,6 @@ describe('DivineSparkModal', () => {
       errorSpy.mockRestore();
     });
 
-    it('refuses an out-of-range heal before touching combat state and spends nothing (CLA-092)', async () => {
-      rangeCheck.isWithinRange.mockResolvedValueOnce(false);
-      renderModal();
-
-      await act(async () => {
-        fireEvent.click(healBtn());
-      });
-
-      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('Paladin1', 'Orc Warrior', 30);
-      expect(paragraphWithText('Orc Warrior is out of range for Divine Spark (30 ft).')).toBeInTheDocument();
-      expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
-      expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
-      expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
-      // Defect 6 FIXED (fixpass#449): the range gate precedes the roll —
-      // a refused cast consumes no dice.
-      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-      const refusal = findLogEntry('automation');
-      expect(refusal).toBeDefined();
-      expect(refusal[1]).toEqual({
-        type: 'automation',
-        characterName: 'Paladin1',
-        abilityName: 'Divine Spark',
-        automationType: 'divine_spark',
-        automationDetail: 'divine_spark_refused',
-        reason: 'Orc Warrior is out of range for Divine Spark (30 ft).',
-        description: 'Divine Spark refused — Orc Warrior is out of range for Divine Spark (30 ft).',
-        timestamp: expect.any(Number),
-      });
-      // Zero-spend witness: refusal keeps the charge.
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(spendCalls()).toHaveLength(0);
-    });
-
     it('uses the maximized roll when healing maximization applies', async () => {
       automationService.hasHealingMaximization.mockReturnValue(true);
       renderModal();
@@ -577,6 +544,51 @@ describe('DivineSparkModal', () => {
     // committed-inert — the abort-then-confirm charge lane below depends on it.
     expect(screen.getByRole('button', { name: button })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  // ── Range-gate refusal (both lanes) ──
+  // Fail-closed canon (fixpass#449 defect 6): the 30 ft gate precedes the roll
+  // in BOTH lanes — a refused cast consumes no dice, touches no combat state,
+  // and spends nothing. Each case lists the lane-specific seams that must stay
+  // untouched. The refusal row's FULL shape is pinned canonically by the null-
+  // choke-point refusal test in the heal seam; these legs pin the shared row's
+  // detail + reason.
+  it.each([
+    {
+      mode: 'heal',
+      button: 'Heal (2d8)',
+      untouched: [damageUtils.getCombatContext, applyHealing.applyHealingToTarget, healingRoll.logHealingToSSE],
+    },
+    {
+      mode: 'harm',
+      button: 'Harm (3d6 Radiant, CON save)',
+      untouched: [corona.getCoronaSaveDisadvantage, savePrompt.createSaveListener, applyDamage.applyDamageToTarget],
+    },
+  ])('refuses an out-of-range $mode before any lane side effect and spends nothing (CLA-092)', async ({ button, untouched }) => {
+    rangeCheck.isWithinRange.mockResolvedValueOnce(false);
+    renderModal();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: button }));
+    });
+
+    expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('Paladin1', 'Orc Warrior', 30);
+    expect(paragraphWithText('Orc Warrior is out of range for Divine Spark (30 ft).')).toBeInTheDocument();
+    for (const fn of untouched) {
+      expect(fn).not.toHaveBeenCalled();
+    }
+    // The gate precedes the roll — a refused cast consumes no dice.
+    expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+    const refusal = findLogEntry('automation');
+    expect(refusal).toBeDefined();
+    expect(refusal[1]).toMatchObject({
+      type: 'automation',
+      automationDetail: 'divine_spark_refused',
+      reason: 'Orc Warrior is out of range for Divine Spark (30 ft).',
+    });
+    // Zero-spend witness: refusal keeps the charge.
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(spendCalls()).toHaveLength(0);
   });
 
   // ── Harm initiation + pay-at-CONFIRM spend ──
@@ -702,26 +714,6 @@ describe('DivineSparkModal', () => {
       });
     });
 
-    it('refuses an out-of-range harm before arming the save prompt and spends nothing (CLA-092)', async () => {
-      rangeCheck.isWithinRange.mockResolvedValueOnce(false);
-      renderModal();
-
-      await act(async () => {
-        fireEvent.click(harmBtn());
-      });
-
-      expect(paragraphWithText('Orc Warrior is out of range for Divine Spark (30 ft).')).toBeInTheDocument();
-      expect(corona.getCoronaSaveDisadvantage).not.toHaveBeenCalled();
-      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-      expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
-      // Defect 6 FIXED (fixpass#449): the range gate precedes the roll —
-      // a refused cast consumes no dice.
-      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-      // Zero-spend witness.
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(spendCalls()).toHaveLength(0);
-    });
-
     // W11(a) ruling (2026-12-18): Maximized meta-magic wires into the DAMAGE
     // roll — the identical pattern to the heal lane's maximize test (the
     // handOfUltimateMercyHandler sibling precedent). The maximized total
@@ -757,27 +749,11 @@ describe('DivineSparkModal', () => {
         campaignName: 'test-campaign',
         attackerName: 'Paladin1',
       }));
+      // Row CONTRACT (all 18 fields) is pinned canonically by the failed-save
+      // test; this leg pins only the maximized totals flowing into the row.
       const entry = findLogEntry('roll');
       expect(entry).toBeDefined();
-      expect(entry[1]).toEqual({
-        type: 'roll',
-        name: 'Divine Spark',
-        characterName: 'Paladin1',
-        rollType: 'save-damage',
-        targetName: 'Orc Warrior',
-        saveDc: 13,
-        saveType: 'CON',
-        saveResult: 'failure',
-        total: 5,
-        rolls: [3],
-        bonus: 2,
-        formula: '1d20+2',
-        damageFormula: '3d6 Radiant',
-        damageType: 'Radiant',
-        rawDamage: 20,
-        finalDamage: 20,
-        timestamp: expect.any(Number),
-      });
+      expect(entry[1]).toMatchObject({ saveResult: 'failure', rawDamage: 20, finalDamage: 20 });
       expect(paragraphWithText('Orc Warrior takes 20 Radiant damage.')).toBeInTheDocument();
       expect(screen.getByText('Damage roll: 3d6 Radiant = 20 (Maximized)')).toBeInTheDocument();
     });
@@ -885,27 +861,11 @@ describe('DivineSparkModal', () => {
     expect(paragraphWithText('Orc Warrior — CON save (DC 13): Success')).toBeInTheDocument();
     expect(screen.getByText('Target saved and takes no damage.')).toBeInTheDocument();
     expect(screen.getByText('Damage roll: 3d6 Radiant = 10')).toBeInTheDocument();
+    // Row CONTRACT (all 18 fields) is pinned canonically by the failed-save
+    // test; this leg pins only the success-branch fields.
     const entry = findLogEntry('roll');
     expect(entry).toBeDefined();
-    expect(entry[1]).toEqual({
-      type: 'roll',
-      name: 'Divine Spark',
-      characterName: 'Paladin1',
-      rollType: 'save-damage',
-      targetName: 'Orc Warrior',
-      saveDc: 13,
-      saveType: 'CON',
-      saveResult: 'success',
-      total: 8,
-      rolls: [6],
-      bonus: 2,
-      formula: '1d20+2',
-      damageFormula: '3d6 Radiant',
-      damageType: 'Radiant',
-      rawDamage: 10,
-      finalDamage: 0,
-      timestamp: expect.any(Number),
-    });
+    expect(entry[1]).toMatchObject({ saveResult: 'success', total: 8, rolls: [6], finalDamage: 0 });
   });
 
   // ── Damage type selection ──
@@ -1027,28 +987,18 @@ describe('DivineSparkModal', () => {
       }));
     });
 
+    // Row CONTRACT (all 18 fields) is pinned canonically by the failed-save
+    // test; this leg pins only the minimal-detail defaults + the defect-5
+    // formula stringification.
     const entry = findLogEntry('roll');
     expect(entry).toBeDefined();
-    expect(entry[1]).toEqual({
-      type: 'roll',
-      name: 'Divine Spark',
-      characterName: 'Paladin1',
-      rollType: 'save-damage',
-      targetName: 'Orc Warrior',
-      saveDc: 13,
-      saveType: 'CON',
-      saveResult: 'failure',
+    expect(entry[1]).toMatchObject({
       total: 0,
       rolls: [0],
       bonus: 0,
       // NOTE defect 5: '+' + undefined bonus stringifies to '1d20+undefined' —
       // pinned current behavior; fix should default with `?? 0`.
       formula: '1d20+undefined',
-      damageFormula: '3d6 Radiant',
-      damageType: 'Radiant',
-      rawDamage: 10,
-      finalDamage: 10,
-      timestamp: expect.any(Number),
     });
   });
 
@@ -1075,19 +1025,26 @@ describe('DivineSparkModal', () => {
   // row move atomically into branch-confirm (SetConditionModal.handleApplyOverride
   // pattern, playbook §166). Harm confirm, every refusal/abort lane, and Cancel
   // zero-spend witnesses live inside their flow tests above; what remains here
-  // is the readout grammar/absence branches and the heal-lane atomicity.
+  // is the untracked-charges branch, the heal-lane atomicity (which also pins
+  // the post-spend singular grammar), and the abort-then-confirm single-spend
+  // lane.
 
   describe('charge economy', () => {
-    it('renders the header charge readout with singular grammar', () => {
-      renderModal({ channelDivinityCharges: 1 });
-      expect(screen.getByText('1 charge remaining')).toBeInTheDocument();
-      expect(screen.queryByText(/1 charges/)).not.toBeInTheDocument();
-    });
-
-    it('omits the header readout when the charges prop is not a number', () => {
+    it('treats a non-numeric charges prop as untracked: header readout omitted, no decrement write, spend row without tail', async () => {
       renderModal({ channelDivinityCharges: undefined });
+      // Header face: the readout span is omitted entirely.
       expect(document.querySelector('.sp-header')).toHaveTextContent('Divine Spark');
       expect(screen.queryByText(/charge(s)? remaining/)).not.toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(healBtn());
+      });
+
+      // Spend face: the ability_use row still logs, without the remaining-charge
+      // tail and without any decrement write.
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(spendCalls()).toHaveLength(1);
+      expect(spendCalls()[0][1].description).toBe('Divine Spark (Heal) — targeting Orc Warrior, healed 10 HP.');
     });
 
     it('spends atomically at heal confirm: decrement write, exact ability_use row, singular decremented header in the result view', async () => {
@@ -1112,19 +1069,6 @@ describe('DivineSparkModal', () => {
       expect(screen.getByText('1 charge remaining')).toBeInTheDocument();
       expect(screen.queryByText(/1 charges/)).not.toBeInTheDocument();
       expect(screen.queryByText('2 charges remaining')).not.toBeInTheDocument();
-    });
-
-    it('logs the spend row without a decrement write when the charges prop is not a number', async () => {
-      renderModal({ channelDivinityCharges: undefined });
-
-      await act(async () => {
-        fireEvent.click(healBtn());
-      });
-
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-      const abilityCall = spendCalls()[0];
-      expect(abilityCall).toBeDefined();
-      expect(abilityCall[1].description).toBe('Divine Spark (Heal) — targeting Orc Warrior, healed 10 HP.');
     });
 
     it('never spends when a branch aborts on a null roll; the later confirm spends exactly once and never respends', async () => {

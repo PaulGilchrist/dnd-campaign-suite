@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * Feature-decision lane: steps/features/epitomeEmpoweredStrikes.js (2024 monk
  * Elemental Epitome — Empowered Strikes die rides the unarmed Strike while the
@@ -125,13 +125,9 @@ describe('epitomeEmpoweredStrikes', () => {
     delete runtimeStore['Monk1:elementalEpitomeActive'];
     expect(epitomeEmpoweredStrikes.condition(makeCtx())).toBe(false);
     runtimeStore['Monk1:elementalEpitomeActive'] = true;
-    for (const attack of [
-      { weaponType: 'shortsword' },
-      { weaponType: 'dagger' },
-      { weaponType: 'longbow' },
-      {},
-      undefined,
-    ]) {
+    // One non-unarmed string suffices (all just `!== 'unarmed'`); {} and
+    // undefined pin the optional-chain legs.
+    for (const attack of [{ weaponType: 'shortsword' }, {}, undefined]) {
       expect(epitomeEmpoweredStrikes.condition(makeCtx({ attack }))).toBe(false);
     }
 
@@ -146,10 +142,10 @@ describe('epitomeEmpoweredStrikes', () => {
     getCurrentCombatRound.mockReturnValue(2);
 
     const CASES = [
-      // martial_arts_die progression bytes from class_levels lookup by level:
+      // martial_arts_die progression bytes from class_levels lookup by level —
+      // both ends of the monk die table; the level-MATCH leg itself is pinned
+      // by the mismatch refusal below, so two rows cover the identical path.
       { level: 5, class: { class_levels: [{ level: 5, martial_arts_die: 6 }] }, die: '1d6' },
-      { level: 11, class: { class_levels: [{ level: 11, martial_arts_die: 8 }] }, die: '1d8' },
-      { level: 17, class: { class_levels: [{ level: 17, martial_arts_die: 10 }] }, die: '1d10' },
       { level: 20, class: { class_levels: [{ level: 20, martial_arts_die: 12 }] }, die: '1d12' },
     ];
 
@@ -167,7 +163,7 @@ describe('epitomeEmpoweredStrikes', () => {
     expect(rollExpression.mock.calls.map((c) => c[0])).toEqual(
       CASES.map((c) => c.die),
     );
-    // sideEffects deferral: four open hands, zero writes, zero logs.
+    // sideEffects deferral: two open hands, zero writes, zero logs.
     expect(runtimeWrites).toEqual([]);
     expect(addEntry).not.toHaveBeenCalled();
   });
@@ -206,7 +202,7 @@ describe('epitomeEmpoweredStrikes', () => {
     }
     expect(rollExpression).not.toHaveBeenCalled();
     expect(rollExpressionDoubled).not.toHaveBeenCalled();
-    // sideEffects deferral: six refusals, zero writes, zero logs.
+    // sideEffects deferral: seven refusals, zero writes, zero logs.
     expect(runtimeWrites).toEqual([]);
     expect(addEntry).not.toHaveBeenCalled();
     errSpy.mockRestore();

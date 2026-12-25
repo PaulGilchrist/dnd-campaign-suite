@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // §9.3 — AI director panel: hidden unless live+localhost+living-NPC turn; exact
 // director request bytes; suggest confirm gate; autopilot auto-stamps safe intents
 // at the turn seam (deduped per creature+round, no timers); advisory/needs_human
@@ -168,12 +168,15 @@ describe('AiDirectorPanel', () => {
         const stamp = vi.fn();
         const view = render(<AiDirectorPanel campaignName={CN} activeCreature={OTHER_NPC} isLocalhost onStampTarget={stamp} round={9} />);
         await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
-        await waitFor(() => expect(screen.getByText(/intends to move 30 ft\. \(toward Rakan\)/)).toBeInTheDocument());
+        // advisory fragments only — the exact detail sentence is apply-lane copy,
+        // pinned in applyDirectorIntent.test.js
+        await waitFor(() => expect(screen.getByText(/30 ft/)).toBeInTheDocument());
+        expect(screen.getByText(/toward Rakan/)).toBeInTheDocument();
         expect(stamp).not.toHaveBeenCalled();
 
         // needs_human under autopilot: surfaces the prompt and waits indefinitely
         // for a person — no auto-apply, no stamp (its dismiss-only card gate is
-        // pinned by the suggest-mode test below)
+        // pinned by the needs_human card test below)
         stubFetch({ ok: false, code: 'AI_NEEDS_HUMAN', intent: { intent: 'needs_human', creatureName: 'Orc 2', text: 'AI director: no living targets' } });
         view.rerender(<AiDirectorPanel campaignName={CN} activeCreature={OTHER_NPC} isLocalhost onStampTarget={stamp} round={10} />);
         await waitFor(() => expect(screen.getByText('AI director: no living targets')).toBeInTheDocument());

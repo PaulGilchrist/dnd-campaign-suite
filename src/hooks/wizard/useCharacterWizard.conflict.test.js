@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-07
+// @maintained-by-ai 2026-12-25
 // 409 concurrent-save conflict lane for useCharacterWizard (improve 2026-12-07
 // "players author their own characters"): the edit save echoes the load-time
 // `updatedAt` stamp, and a flagged 409 (error.conflict — the campaignService
@@ -8,8 +8,8 @@
 // verbatim copy naming the loss of a Reload, and `Reload list` re-adopting
 // server truth (refetch roster, adopt the fresh active character, close the
 // wizard). Success-path stamp adoption (the response's fresh `updatedAt` flows
-// into local state) is pinned here too, plus the console census: the hook adds
-// ZERO console.error lines on a conflict leg.
+// into local state) is pinned here too. The plain Save Failed face is pinned in
+// useCharacterWizard.test.js (parameterized lane save-failure test) — not here.
 import { renderHook, act } from '@testing-library/react';
 
 vi.mock('../../services/campaign/campaignService.js', () => ({
@@ -75,25 +75,21 @@ async function openEditorAndSave(result, originalCharacter, characterData) {
 }
 
 describe('useCharacterWizard — concurrent-save echo and 409 conflict face', () => {
-  it('edit save echoes the load-time updatedAt stamp to the service', async () => {
+  it('edit save echoes the load-time updatedAt stamp; an un-stamped load carries no echo key at all', async () => {
     const { result } = renderWizard();
 
+    // Stamped load → the exact stamp rides the PUT body (server guard premise).
     await openEditorAndSave(result, { name: 'TestChar', updatedAt: 111 }, { name: 'TestChar' });
-
     expect(campaignService.updateCharacter).toHaveBeenCalledWith(
       'TestCampaign',
       'TestChar.json',
       { name: 'TestChar', updatedAt: 111 },
       'TestChar.json',
     );
-  });
 
-  it('an un-stamped load carries no echo key at all (bootstrap file)', async () => {
-    const { result } = renderWizard();
-
+    // Un-stamped (bootstrap) load → no echo key at all; the server bootstraps.
     await openEditorAndSave(result, { name: 'TestChar' }, { name: 'TestChar' });
-
-    expect(campaignService.updateCharacter.mock.calls[0][2]).not.toHaveProperty('updatedAt');
+    expect(campaignService.updateCharacter.mock.calls[1][2]).not.toHaveProperty('updatedAt');
   });
 
   it('success adopts the server fresh stamp into the active character and roster', async () => {
@@ -171,17 +167,5 @@ describe('useCharacterWizard — concurrent-save echo and 409 conflict face', ()
     expect(result.current.showEditCharacterWizard).toBe(false);
     expect(result.current.editingCharacter).toBeNull();
     expect(console.error).not.toHaveBeenCalled();
-  });
-
-  it('a non-conflict save failure keeps the plain Save Failed face (one console.error)', async () => {
-    const { result } = renderWizard();
-    campaignService.updateCharacter.mockRejectedValueOnce(new Error('Failed to update character: Not Found'));
-
-    await openEditorAndSave(result, { name: 'TestChar' }, { name: 'TestChar' });
-
-    expect(console.error).toHaveBeenCalledWith('Error updating character:', expect.any(Error));
-    const dialog = result.current.wizardDialog;
-    expect(dialog.props.title).toBe('Save Failed');
-    expect(dialog.props.children).toBe('Failed to update character: Not Found');
   });
 });

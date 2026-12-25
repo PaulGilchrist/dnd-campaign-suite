@@ -1,52 +1,51 @@
-// @maintained-by-ai 2026-11-27 — CLA-071: Cutting Words reaction-latch lane over
-// reactionDebuffHandler.js (default/bardic route: handleBardicRoll → bardicRangeRefusal
-// (:571-579) → gateBardicReaction (:606-622) / bardicAttackIdentity (:583-586) /
-// buildBardicStampPatch (:429-438) → §39 bake-before-dispatch (:658, skipSync=true) +
-// flush-after-dispatch (:671); automation/index.js `reaction_debuff` → handle →
+// @maintained-by-ai 2026-12-24 — CLA-071: Cutting Words reaction-latch lane over
+// reactionDebuffHandler.js (default/bardic route: handleBardicRoll →
+// bardicRangeRefusal → gateBardicReaction / bardicAttackIdentity /
+// buildBardicStampPatch → §39 bake-before-dispatch (skipSync=true) +
+// flush-after-dispatch; automation/index.js `reaction_debuff` → handle →
 // DEFAULT_EFFECT_ROUTE). This file owns: the once-per-round Reaction latch
 // (_Cutting_Words_usedRound), the per-attack-instance marker
 // (_Cutting_Words_appliedAttack, timestamp identity AND the no-timestamp fallback
 // `d20:{d20}+{bonus}:{attacker}` — pinned NOWHERE else in the octet), the bardic
 // out-of-range refusal (routes through bardicRefuse: exactly one
-// cutting_words_refused row with the fleet 'out_of_range' reason token — the
-// zero-log contract it once carried is retired), and
-// the exact-arg rollback-heal complements to .cuttingWords.test.js's prose pins.
+// cutting_words_refused row with the fleet 'out_of_range' reason token), the
+// later-round + stale-marker RELEASE semantics (the only applied-leg pin of the
+// bardic range-PASS leg), and the exact-arg rollback-heal complements to
+// .cuttingWords.test.js's prose pins.
 //
 // Family seam map (nine lanes over reactionDebuffHandler.js; full map in
 // .attacksVsAlly.test.js header). Not restated here:
-//  - .defaultPath.test.js:289: the gate's no_defender leg (exact string, reason
-//    token, zero heal/stamp) — NOT re-pinned;
+//  - .defaultPath.test.js: the gate's no_defender leg + the no-recent-roll
+//    gates, AND the unset-latch fires-and-stamps baseline — its G2_PASS_CASES
+//    pin the full bake→flush census on an unset latch, which is what proves the
+//    null-leg finite claim behaviorally; NOT re-pinned here;
 //  - .uses.test.js: exact-array budget censuses around the stamp (uses keys,
 //    zero double-spend); its stamp values ride a round-1 identity — the
 //    later-round + stale-marker release semantics are owned HERE;
 //  - .cuttingWords.test.js: popup prose composition + defenderHp surfacing +
 //    the single generic ability_use tail row (this file pins only the tail ROW
-//    COUNT); .earlyExits owns front-door exits; attacksVsAlly's header flagged
-//    SOURCE BUG #1 (the 2-arg resolveMapPositions call) — FIXED AT SOURCE
-//    (every call site 3-arg now); our 3-arg pins (campaignName, mapName,
-//    playerName) are the correct reference shape and stay strong.
+//    CLASS + COUNT); .earlyExits owns front-door exits; the
+//    branchesOfTheTree/wardingFlare lanes own their OWN latch NaN gates — this
+//    file pins the bardic-lane gateBardicReaction corrupt face only.
 //
 // Arity census (family rec #1877): the SOURCE reads latch/marker with
-// getRuntimeValue(playerName, key, campaignName) (:611/:615) while the uses
-// reads (:416) pass 2 args — and the REAL signature
-// (hooks/runtime/useRuntimeState.js:63) is (characterKey, propertyName), so the
-// 3rd arg is silently ignored (reported). The (charKey, key)-keyed store router
-// ignores arity, so every leg ALSO pins the ordered EXACT getRuntimeValue
-// mock.calls arrays: the campaignName asymmetry and the gate-ORDER zero-read
-// pins (reaction_spent short-circuits BEFORE the marker read; the range refusal
-// short-circuits BEFORE findLastAttack and both latch reads) are locked bytes.
+// getRuntimeValue(playerName, key, campaignName) while the uses reads pass
+// 2 args — and the REAL signature (hooks/runtime/useRuntimeState.js) is
+// (characterKey, propertyName), so the 3rd arg is silently ignored (reported).
+// The (charKey, key)-keyed store router ignores arity, so every leg ALSO pins
+// the ordered EXACT getRuntimeValue mock.calls arrays: the campaignName
+// asymmetry and the gate-ORDER zero-read pins (reaction_spent short-circuits
+// BEFORE the marker read; the range refusal short-circuits BEFORE findLastAttack
+// and both latch reads) are locked bytes.
 //
 // Deterministic: FROZEN Date.now in beforeEach (bake/flush/marker/log rows and
 // the full refusal-log envelope pinned exact); vi.resetAllMocks + ALL lane
-// defaults re-installed every test (bare vi.fn factories, zero clearAllMocks
-// residue); infoPopup is the REAL dependency-free builder (mirror mock purged
-// family-wide); applyHealingToTarget is an ARG-DERIVED sync clamp
-// (newHp = HEAL_BASE + amount, actualHeal = amount) so a wrong-amount call
-// surfaces in defenderHp instead of hiding behind a hardcoded { newHp: 163 };
-// BI face seed-pinned through the canonical diceRoller lane (fix#169, face 4);
-// rejecting-addEntry survivor leg proves the refusal response outlives a dead
-// log channel. No *Once chains, no mid-test re-harnesses (per-case rig
-// installs only), no save-listener strays possible here.
+// defaults re-installed every test; infoPopup is the REAL dependency-free
+// builder; applyHealingToTarget is an ARG-DERIVED sync clamp (newHp =
+// HEAL_BASE + amount, actualHeal = amount) so a wrong-amount call surfaces in
+// defenderHp; BI face seed-pinned through the canonical diceRoller lane
+// (fix#169, face 4); rejecting-addEntry survivor leg proves the refusal
+// response outlives a dead log channel.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './reactionDebuffHandler.js';
 
@@ -284,7 +283,7 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
       positions: { attackerPos: { gridX: 1, gridY: 1 }, targetPos: { gridX: 9, gridY: 9 } },
       inRange: false,
       description: 'Bandit 1 is out of range.',
-      reason: 'out_of_range', // fleet token (branches lane :298 / countercharmHandler.js:44 census)
+      reason: 'out_of_range', // fleet token (branches lane / countercharmHandler census)
       expectedReads: [[playerName, 'bardicInspirationUses']],
       rangeCalls: [[playerName, attackerName, 60]], // '60 ft' parseInt + range checked vs attacker
       findLastAttackCalls: 0,
@@ -363,8 +362,8 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
     const action = makeCuttingWordsAction();
     const result = await handle(action, makeBardStats(), campaignName, mapName);
 
-    // 3-arg map lookup (campaignName, mapName, playerName) — the correct shape
-    // the attacksVsAlly lane's SOURCE BUG #1 lacks — then range vs the attacker.
+    // 3-arg map lookup (campaignName, mapName, playerName) — the fleet-canonical
+    // shape — then range vs the attacker.
     expect(targetResolver.resolveMapPositions.mock.calls).toEqual([[campaignName, mapName, playerName]]);
     expect(rangeCheck.isWithinRange.mock.calls).toEqual([[playerName, attackerName, 60]]);
     // Ordered read census: budget probe (2-arg) → latch (3-arg) → mismatched
@@ -389,11 +388,13 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
     ]);
     // preSpent route: post-route spendUse never fires (no double-spend).
     expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
-    // Damage lane: 6 − max(0, 6−4) = 4 healed, campaignName threaded (:104).
+    // Damage lane: 6 − max(0, 6−4) = 4 healed, campaignName threaded.
     expect(applyHealing.applyHealingToTarget.mock.calls).toEqual([
       [combatSummary, defenderName, 6 - Math.max(0, 6 - BI_FACE), campaignName],
     ]);
-    expect(diceRoller.rollDie).toHaveBeenCalledTimes(1);
+    // Level-20 ladder entry ⇒ the d12 SIZE flows through the canonical dice
+    // lane (exact-arg; .cuttingWords.test.js pins the level-3 d6 face).
+    expect(diceRoller.rollDie.mock.calls).toEqual([[12]]);
     expect(diceRoller.rollD20).not.toHaveBeenCalled(); // the second-d20 sim is other routes
     // Envelope + clamp round-trip: newHp surfaced is HEAL_BASE + the REAL amount
     // (prose + defenderHp wording owned by .cuttingWords.test.js).
@@ -402,9 +403,18 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
       defenderHp: HEAL_BASE_HP + 4,
       resolved: true, // ledger #21 Design I — applied leg (committed use); resolution-leg pin
     });
-    // Exactly ONE log row — the generic ability_use tail (shape owned by
-    // .cuttingWords.test.js); no refusal row leaked onto the success path.
-    expect(logService.addEntry.mock.calls).toHaveLength(1);
+    // Exactly ONE log row — the generic ability_use tail with the reaction
+    // stamps (full-array census = times(1) detector AND row-class detector: a
+    // cutting_words_refused row leaking onto the success path fails here).
+    // Prose composition is .cuttingWords.test.js's ownership (any(String)).
+    expect(logService.addEntry.mock.calls).toEqual([[campaignName, {
+      type: 'ability_use',
+      characterName: playerName,
+      abilityName: 'Cutting Words',
+      description: expect.any(String),
+      targetName: attackerName,
+      timestamp: FROZEN_NOW,
+    }]]);
   });
 
   it('threads the combat summary, defender, full damage and campaignName through the hit-to-miss rollback heal', async () => {
@@ -425,7 +435,7 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
     await handle(makeCuttingWordsAction(), makeBardStats(), campaignName, mapName);
 
     // Exact-arg complement to .cuttingWords.test.js's prose-only hit→miss test:
-    // (combatSummary, defender, 10, campaignName) via reverseHitDamage (:27).
+    // (combatSummary, defender, 10, campaignName) via reverseHitDamage.
     expect(applyHealing.applyHealingToTarget.mock.calls).toEqual([
       [combatSummary, defenderName, 10, campaignName],
     ]);
@@ -441,11 +451,9 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       for (const face of ['Cutting Words', 1, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
-        const latchSeed = {
-          [`${playerName}.bardicInspirationUses`]: 5,
-          [`${playerName}._Cutting_Words_usedRound`]: face,
-        };
-        useRuntimeState.getRuntimeValue.mockImplementation((charKey, key) => latchSeed[`${charKey}.${key}`]);
+        // Corrupt latch face only; the uses budget rides LATCH_STORE_DEFAULTS.
+        const latchSeed = { [`${playerName}._Cutting_Words_usedRound`]: face };
+        seedRuntimeStore(latchSeed);
         damageRollback.findLastAttack.mockResolvedValue(damageLaneResult());
         errSpy.mockClear();
 
@@ -462,20 +470,5 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
     } finally {
       errSpy.mockRestore();
     }
-  });
-
-  // fixpass#849 census F1 BATCH B unset-baseline pin: the null-leg 0 default
-  // is provably finite — an UNSET latch fires and bakes the stamp exactly as
-  // before the NaN gate (fresh: fires + stamps).
-  it('unset latch baseline fires and bakes the round stamp (null-leg 0 is provably finite)', async () => {
-    seedRuntimeStore(); // latch key absent
-    damageRollback.findLastAttack.mockResolvedValue(damageLaneResult());
-
-    await handle(makeCuttingWordsAction(), makeBardStats(), campaignName, mapName);
-
-    const bake = useRuntimeState.setRuntimeObject.mock.calls[0];
-    expect(bake[0]).toBe(playerName);
-    expect(bake[1]._Cutting_Words_usedRound).toEqual({ round: 1, activeCreature: playerName });
-    expect(bake[3]).toBe(true); // skipSync store-only bake (§39)
   });
 });

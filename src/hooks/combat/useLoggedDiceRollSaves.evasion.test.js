@@ -1,11 +1,15 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Inline quick-roll lane (useLoggedDiceRollSaves.createSaves.quickRollPlayerSave):
-// own-evasion fold + Evasion ledger entry, the incapacitated / non-shareable
-// eligibility guards, the CLA-211 chooser stamp (ticked folds name the authored
-// feature 'Leading Evasion' in the ledger, unticked and Skip pay full),
-// shield-vs-Magic-Missile zeroing, and the disadvantage_on_next_save
-// rider incl. stamp consumption. Event-handler lane: useLoggedDiceRollEventHandlers.test.js.
-// Pure evasion math: evasionUtils / applyDamage lanes.
+// own-evasion fold + per-face Evasion ledger row, the eligibility gates
+// (incapacitated / save-type match / dcSuccess 'half' — the shareable aura flag
+// is chooser-UI metadata never read in this lane, the GM tick is the only shared
+// gate, pinned by the CLA-211 face below), the CLA-211 chooser stamp (ticked
+// folds name the authored feature 'Leading Evasion' in the ledger, unticked and
+// Skip pay full), shield-vs-Magic-Missile zeroing, and the
+// disadvantage_on_next_save rider incl. stamp consumption. Event-handler lane:
+// useLoggedDiceRollEventHandlers.test.js. NPC save-damage lane:
+// useLoggedDiceRollDamage.evasion/.shield-immunity.test.js. Pure evasion math:
+// evasionUtils / applyDamage lanes.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -120,7 +124,7 @@ describe('createSaves (useLoggedDiceRollSaves) - Evasion, Shields & Save Riders'
     });
 
     describe('quickRollPlayerSave - Evasion', () => {
-        it('applies own evasion: zero damage on success, half on failure, with an Evasion ledger entry', async () => {
+        it('applies own evasion: zero on success, half on failure, with a per-face Evasion ledger row; an incapacitated target never folds', async () => {
             deps.pendingSaves['prompt-1'] = makePending();
             deps.charactersRef.current = [{
                 name: 'ElfRogue',
@@ -144,29 +148,48 @@ describe('createSaves (useLoggedDiceRollSaves) - Evasion, Shields & Save Riders'
             await quickRollPlayerSave('prompt-2', 'ElfRogue', 'DEX', 15);
             expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', true);
             expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'ElfRogue', 10, ['fire'], { campaignName: 'test-campaign', characters: expect.any(Array), ignoreResistance: false, attackerName: 'TestWizard' });
+            // The failed fold logs its OWN row face (Class D row honesty: the
+            // same evasion row class stamps saveResult from the actual save).
+            expect(deps.logEntry).toHaveBeenLastCalledWith(expect.objectContaining({
+                rollType: 'evasion',
+                name: 'Evasion',
+                targetName: 'ElfRogue',
+                saveResult: 'failure',
+            }));
+
+            // Incapacitated target WITH its own matching Evasion: the gate blocks
+            // the fold end-to-end — full 20 applied, no evasion row for it.
+            mockRuntime({ 'Goblin|activeConditions': ['incapacitated'] });
+            deps.pendingSaves['prompt-3'] = makePending({ targetName: 'Goblin' });
+            deps.charactersRef.current = [{ name: 'Goblin', computedStats: { evasionEffects: [{ saveType: 'DEX', source: 'Evasion' }] } }];
+            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
+            await quickRollPlayerSave('prompt-3', 'Goblin', 'DEX', 15);
+            expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', false);
+            expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'Goblin', 20, ['fire'], { campaignName: 'test-campaign', characters: expect.any(Array), ignoreResistance: false, attackerName: 'TestWizard' });
+            expect(deps.logEntry.mock.calls.filter(c => c[0].rollType === 'evasion' && c[0].targetName === 'Goblin')).toHaveLength(0);
         });
 
-        it('evasion eligibility guards: incapacitated own-evasion never folds; a non-shareable aura grants nothing', async () => {
-            const { quickRollPlayerSave } = createSaves(deps);
-            queueSave({ success: false, roll: 8, total: 11 });
-            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
-
-            // Incapacitated target with its own Evasion cannot use it.
-            mockRuntime({ 'Goblin|activeConditions': ['incapacitated'] });
-            deps.pendingSaves['prompt-1'] = makePending({ targetName: 'Goblin' });
+        it('evasion arms only on a matching save type AND a half-damage save — else full damage and no ledger row', async () => {
             deps.charactersRef.current = [{ name: 'Goblin', computedStats: { evasionEffects: [{ saveType: 'DEX', source: 'Evasion' }] } }];
-            await quickRollPlayerSave('prompt-1', 'Goblin', 'DEX', 15);
-            expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', false);
+            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
+            queueSave({ success: false, roll: 8, total: 11 });
+            const { quickRollPlayerSave } = createSaves(deps);
 
-            // A non-shareable aura holder grants nobody — the shareable gate is not optional.
-            mockRuntime();
-            deps.pendingSaves['prompt-2'] = makePending({ targetName: 'Goblin' });
-            deps.charactersRef.current = [
-                { name: 'Goblin' },
-                { name: 'Paladin', computedStats: { evasionEffects: [{ saveType: 'DEX', source: 'Aura of Guardians', shareable: false, shareRange: 10 }] } },
-            ];
-            await quickRollPlayerSave('prompt-2', 'Goblin', 'DEX', 15);
+            // Save-type mismatch (DEX-only evasion, STR save): no fold, full 20.
+            deps.pendingSaves['prompt-1'] = makePending({ targetName: 'Goblin', saveType: 'STR' });
+            await quickRollPlayerSave('prompt-1', 'Goblin', 'STR', 15);
             expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', false);
+            expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'Goblin', 20, ['fire'], expect.objectContaining({ attackerName: 'TestWizard' }));
+
+            // dcSuccess 'none' (no half-damage face): evasion never arms even on
+            // a type match — the row-honesty gate, not the damage math, is at stake.
+            deps.pendingSaves['prompt-2'] = makePending({ targetName: 'Goblin', dcSuccess: 'none' });
+            await quickRollPlayerSave('prompt-2', 'Goblin', 'DEX', 15);
+            expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'none', false);
+            expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'Goblin', 20, ['fire'], expect.objectContaining({ attackerName: 'TestWizard' }));
+
+            // Neither face armed evasion → no evasion ledger row at all.
+            expect(deps.logEntry.mock.calls.filter(c => c[0].rollType === 'evasion')).toHaveLength(0);
         });
 
         it('CLA-211: chooser-confirm folds ONLY ticked allies — unselected target and Skip pay full', async () => {
@@ -201,12 +224,13 @@ describe('createSaves (useLoggedDiceRollSaves) - Evasion, Shields & Save Riders'
             await quickRollPlayerSave('prompt-2', 'UntickedAlly', 'DEX', 15, { selectedAllies: new Set(['Goblin']) });
             expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', false);
             expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'UntickedAlly', 20, ['fire'], expect.objectContaining({ attackerName: 'TestWizard' }));
-            // Unticked target logs NO evasion ledger entry (the ticked one is the only fold).
-            expect(deps.logEntry.mock.calls.filter(c => c[0].rollType === 'evasion')).toHaveLength(1);
             // Explicit Skip (declined) → no fold even for a previously ticked target
             await quickRollPlayerSave('prompt-3', 'Goblin', 'DEX', 15, { evasionDeclined: true });
             expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', false);
             expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'Goblin', 20, ['fire'], expect.objectContaining({ attackerName: 'TestWizard' }));
+            // The ticked fold is the ONLY evasion ledger row — the unticked target
+            // and the Skip both log none (checked after all three faces).
+            expect(deps.logEntry.mock.calls.filter(c => c[0].rollType === 'evasion')).toHaveLength(1);
         });
     });
 

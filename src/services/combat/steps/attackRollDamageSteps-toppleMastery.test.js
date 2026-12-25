@@ -1,47 +1,43 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Lane: toppleMastery step ASSEMBLED via buildAttackRollDamageSteps()
 // (attackRollDamageSteps.js; topple step). Mechanics named from source
-// (buildToppleMasteryStep attackRollPostDamage.js:731-783): post-hit mastery resolution — on
-// lastAttack.hit with Topple anywhere in the base/extra/choice union (:745-746), prompts the last
-// target for a CON save (DC 8 + weapon ability mod + proficiency, computeToppleSaveDc :697-704),
+// (buildToppleMasteryStep attackRollPostDamage.js:1110-1163): post-hit mastery resolution — on
+// lastAttack.hit with Topple anywhere in the base/extra/choice union (:1122-1124), prompts the last
+// target for a CON save (DC 8 + weapon ability mod + proficiency, computeToppleSaveDc :1076-1083),
 // announces a save_result (success:null), and on a failed save applies prone via the REAL
-// addCondition + stamps activeConditionMeta (handleToppleFailure :706-729). Save-driven, not
-// auto-on-hit: a saved target stays untouched. Gate FIX #1037: the base-only refusal
-// (old :679 `available.baseMastery !== 'Topple'`) made hasTopple (:745) dead code — extra/choice
-// granted Topple now PROMPTS; only no-union Topple or a choice-only grant already resolved at the
-// tacticalMaster modal (ctx._tacticalMasterPending latch, actionPipeline.js:38; modal confirm lane
-// prompts the save, useCharActionsCleave.js:170-171; latch guard :757) refuses.
-// Consulted bytes census: getRuntimeValue('campaign','lastAttack',campaign); collectWeaponMastery(
-// lastAttack.attackName, playerStats) — NOT ctx.attack.name (byte-source swap pinned in t4);
-// writes via addCondition: setRuntimeValue(target,'activeConditions',[...,'prone']) + 'activeConditionMeta'.
+// addCondition + stamps activeConditionMeta (handleToppleFailure :1085-1108). Save-driven, not
+// auto-on-hit: a saved target stays untouched. Gate FIX #1037: the old base-only refusal made the
+// union hasTopple (:1124) dead code — extra/choice granted Topple now PROMPTS; only no-union
+// Topple, or a choice-only grant already resolved at the tacticalMaster modal (ctx._tacticalMasterPending
+// latch — the step returns it at :1069, the runner merges it onto ctx at actionPipeline.js:38; the
+// modal confirm lane prompts the save, useCharActionsCleave.js:116-139; latch guard :1136), refuses.
+// Consulted bytes census: getRuntimeValue('campaign','lastAttack',campaign) (:1117); collectWeaponMastery(
+// lastAttack.attackName, playerStats) (:1120) — NOT ctx.attack.name (byte-source swap pinned in t4);
+// writes via addCondition: setRuntimeValue(target,'activeConditions',[...,'prone']) + 'activeConditionMeta'
+// (conditionSaveService.js:147-159).
 // Never calls applyMasteryEffect (weaponMasteryHandler owns that lane — weaponMasteryHandler.test.js).
 // Family map — cited, not re-pinned here:
 // - Structure (name / subscribe 'tactical:done' / emit 'mastery:done' / index order):
 //   attackRollDamageSteps.test.js structure lane (owner).
-// - masteryDone terminal ({ _pipelineComplete:true } riding 'mastery:done' -> 'pipeline:complete',
-//   always-true condition, fires exactly once strictly after mastery):
+// - masteryDone terminal ({ _pipelineComplete:true } riding 'mastery:done' -> 'pipeline:complete'):
 //   attackRollPostDamage.masteryDoneTerminal.test.js t1-t2 own it end-to-end through the REAL
-//   runner (wiring ownership: attackRollDamageSteps.test.js golden census) — this file's old
-//   t6 restatement removed (#1348 trim).
+//   runner (wiring ownership: attackRollDamageSteps.test.js golden census).
 // - Tactical-master auto-apply exclusion of Topple: attackRollDamageSteps-tacticalMaster.test.js (#1036).
 // - Cleave offer/resolve: attackRollDamageSteps-cleaveMastery.test.js (#1031).
 // - collectWeaponMastery collection + mastery-case gate (#969/#970): passives lanes own it;
 //   boundary stub here. addCondition append/dedup replace-not-stack + meta merge:
-//   conditionSaveService.conditionManagement.test.js owns it — this file's old already-prone t5
-//   restated addCondition internals with no topple-lane branch to kill, removed (#1348 trim).
-//   conditionSaveService aura/immunity suppression: condition-save lanes; stub false here.
-// No dice rolled in this lane — dice stubs are inert (#1036-inert); the save roll lives behind the
-// mocked createSaveListener promise. Guard legs reach their labeled branch (#1035): every miss-run
-// pins not-called side effects, every armed run pins exact call arrays.
-// Old->new (#1348 trim pass): t1 arms kept; miss-guard + collect-null + no-Topple +
-// choice-with-latch guards -> t2 (4 labeled runs, zero-effect pins); #1037 flipped prompt arms
-// (extra-grant, choice-grant-no-latch, base-with-latch dedup-scope) -> t3 (3-arm table, exact
-// prompt+announce bytes each; old run E's failed-save resolution leg shed to t4 — downstream of
-// the gate the code is identical, only the mastery fixture field differs; old t3/Run B STR-default
-// leg shed to t3's arms, computeToppleSaveDc `|| 'Strength'` is one branch); byte-source swap +
-// DEX DC + success-no-write -> t4 (single run); apply-prone + failure-logs exact ledger -> t5.
-// "No target name returns early" REMOVED: source has no such guard — it prompts with an
-// undefined targetName; armed path covers target bytes honestly.
+//   conditionSaveService.conditionManagement.test.js owns it — the stubbed getRuntimeValue here
+//   returns null, so t5 pins only the empty-board append face. Aura/immunity suppression:
+//   condition-save lanes; stub false here.
+// No dice rolled in this lane — dice stubs are inert; the save roll lives behind the mocked
+// createSaveListener promise. Guard legs reach their labeled branch: every miss-run pins
+// not-called side effects, every armed run pins exact call arrays.
+// Coverage map: t1 condition arms; t2 four guard refusals (miss / no-mastery-data / no-Topple /
+// choice-with-latch, zero-effect pins); t3 union-gate prompt arms (extra-grant, choice-no-latch,
+// base-with-latch dedup-scope) with exact prompt+announce bytes — and the save-SUCCESS no-write
+// face (default stub resolves success:true); t4 the DEX branch of computeToppleSaveDc via the
+// lastAttack.attackName lookup (byte-source swap); t5 failed-save resolution: exact prone write +
+// meta stamp + full log ledger.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -152,7 +148,7 @@ function makeCtx(overrides = {}) {
 }
 
 // Campaign-keyed runtime stub (#1029): source reads lastAttack under the literal
-// characterKey 'campaign' (:738); activeConditions/activeConditionMeta are consulted
+// characterKey 'campaign' (:1117); activeConditions/activeConditionMeta are consulted
 // by the real addCondition via the injected getRuntimeValue.
 function stubRuntime(lastAttack, extras = {}) {
   getRuntimeValue.mockImplementation((_characterKey, propertyName) => {
@@ -162,14 +158,14 @@ function stubRuntime(lastAttack, extras = {}) {
   });
 }
 
-// Always set the consulted bytes (#1035 falsifiability mandate): hit flag,
-// targetName, and attackName are all consumed downstream of the guards.
+// Always set the consulted bytes (falsifiability mandate): hit flag, targetName,
+// and attackName are all consumed downstream of the guards.
 const HIT_ON_ORC = { hit: true, targetName: 'Orc', attackName: 'Greataxe' };
 
 const TOPPLE_BASE = { baseMastery: 'Topple', extraMasteries: [], choiceMasteries: [] };
 
 // Full-literal announce byte pin (STR 3 + prof 3 -> DC 14; no attacks[] entry,
-// Strength default computeToppleSaveDc :699).
+// Strength default computeToppleSaveDc :1078).
 const ANNOUNCE_ORC_14 = ['test-campaign', {
   type: 'save_result',
   characterName: 'TestChar',
@@ -202,6 +198,8 @@ describe('toppleMastery step (assembled)', () => {
     stubRuntime(HIT_ON_ORC);
     loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Orc' }] });
     collectWeaponMastery.mockReturnValue(null);
+    // Default save SUCCEEDS — the save-driven negative (saved target untouched:
+    // no condition write) is pinned in t3's arms.
     createSaveListener.mockReturnValue({
       promptId: 'test-prompt-id',
       promise: Promise.resolve({ success: true }),
@@ -228,7 +226,7 @@ describe('toppleMastery step (assembled)', () => {
   it('t2 refuses on guard misses — data {} with zero prompts, logs, or writes', async () => {
     const step = toppleStep(steps);
 
-    // Run A: last attack missed (:739 guard) — mastery collection never consulted.
+    // Run A: last attack missed (:1118 guard) — mastery collection never consulted.
     const ctxA = makeCtx({ attack: { name: 'Greataxe' } });
     stubRuntime({ hit: false, targetName: 'Orc', attackName: 'Greataxe' });
     const resA = await step.handler(ctxA);
@@ -239,8 +237,8 @@ describe('toppleMastery step (assembled)', () => {
     expect(addEntry).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
 
-    // Run B: hit but weapon has no mastery data (:742 guard). Byte-source swap:
-    // ctx.attack.name is 'Greataxe' but collection must receive lastAttack.attackName (:741).
+    // Run B: hit but weapon has no mastery data (:1120-1121 guard). Byte-source swap:
+    // ctx.attack.name is 'Greataxe' but collection must receive lastAttack.attackName (:1120).
     clearEffects();
     const ctxB = makeCtx({ attack: { name: 'Greataxe' } });
     stubRuntime({ hit: true, targetName: 'Orc', attackName: 'Longbow' });
@@ -252,8 +250,8 @@ describe('toppleMastery step (assembled)', () => {
     expect(addEntry).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
 
-    // Run C (#1348 arm): weapon has masteries but no Topple anywhere in the union
-    // (:746 refuses). Distinguishable from run D by the latch byte, from A/B by a
+    // Run C: weapon has masteries but no Topple anywhere in the union (:1124-1125
+    // refuses). Distinguishable from run D by the latch byte, from A/B by a
     // non-null collect return.
     clearEffects();
     const ctxC = makeCtx({ attack: { name: 'Greataxe' } });
@@ -264,11 +262,11 @@ describe('toppleMastery step (assembled)', () => {
     expect(addEntry).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
 
-    // Run D (#1348 arm, FIX #1037 dedup): choice-only Topple already resolved at the
+    // Run D (FIX #1037 dedup): choice-only Topple already resolved at the
     // tacticalMaster modal — the runner merged its _tacticalMasterPending latch onto this
     // ctx at the pause (actionPipeline.js:38), and the confirm lane owns the CON save
-    // (useCharActionsCleave.js:170-171, pinned byte-exact in useCharActionsCleave.test.js).
-    // A Push pick must never force a Topple save, a Topple pick must not double-prompt.
+    // (useCharActionsCleave.js:116-139). A Push pick must never force a Topple save,
+    // a Topple pick must not double-prompt.
     clearEffects();
     const ctxD = makeCtx({ attack: { name: 'Greataxe' } });
     ctxD._tacticalMasterPending = true;
@@ -280,15 +278,17 @@ describe('toppleMastery step (assembled)', () => {
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('t3 FIX #1037 union gate: Topple via extra, choice-without-modal, or base-with-modal all prompt with exact bytes', async () => {
+  it('t3 FIX #1037 union gate: Topple via extra, choice-without-modal, or base-with-modal all prompt with exact bytes; a SAVED target gets no writes', async () => {
     const step = toppleStep(steps);
 
-    // Every arm was a silent pre-fix refusal when Topple sat outside baseMastery (old :679
-    // base-only gate); the gate now trusts hasTopple (:745), mirroring the cleave sibling's
-    // union gate. Failed-save RESOLUTION after the gate is identical code for all arms —
-    // the exact prone write/log ledger is owned by t5, not restated per arm.
+    // Every arm was a silent pre-fix refusal when Topple sat outside baseMastery (old
+    // base-only gate); the gate now trusts the hasTopple union (:1122-1124). The default
+    // save stub resolves success:true, so each arm ALSO pins the save-driven negative:
+    // prompt + announce only, zero condition writes. Failed-save RESOLUTION after the
+    // gate is identical code for all arms — the exact prone write/log ledger is owned
+    // by t5, not restated per arm.
     const arms = [
-      ['extra-granted Topple (weapon_mastery_choice accumulation, automationPassives.js:70-76)',
+      ['extra-granted Topple (weapon_mastery_choice accumulation, automationPassives.js)',
         { baseMastery: 'Push', extraMasteries: ['Topple'], choiceMasteries: [] }, false],
       ['choice-granted Topple with NO modal latch — the step owns the prompt',
         { baseMastery: 'Push', extraMasteries: [], choiceMasteries: ['Topple'] }, false],
@@ -315,12 +315,13 @@ describe('toppleMastery step (assembled)', () => {
     }
   });
 
-  it('t4 armed path: CON save DC sourced from lastAttack bytes; announce logged; saved target untouched', async () => {
+  it('t4 CON save DC resolves the weapon ability from lastAttack.attackName (DEX Longbow -> DC 15, not the STR default)', async () => {
     const step = toppleStep(steps);
 
-    // Byte-source swap (#1036): ctx.attack.name 'Greataxe' (STR) must be ignored —
-    // target 'Goblin', weapon 'Longbow' (DEX 4, prof 3 -> DC 15) come from lastAttack (:759-760, :698).
-    // Default save succeeds — the only save-driven negative: a saved target gets nothing.
+    // computeToppleSaveDc (:1077-1078) looks the weapon up under lastAttack.attackName —
+    // ctx.attack.name 'Greataxe' (STR) must be ignored: 'Longbow' resolves to Dexterity 4,
+    // prof 3 -> DC 15 (the STR default would give DC 13), and the announce names the
+    // weapon ability. Every other byte on this path is already pinned in t2/t3.
     const ctx = makeCtx({
       attack: { name: 'Greataxe' },
       playerStats: {
@@ -333,10 +334,8 @@ describe('toppleMastery step (assembled)', () => {
     });
     stubRuntime({ hit: true, targetName: 'Goblin', attackName: 'Longbow' });
     collectWeaponMastery.mockReturnValue(TOPPLE_BASE);
-    const res = await step.handler(ctx);
+    await step.handler(ctx);
 
-    expect(res).toEqual({ data: {} });
-    expect(collectWeaponMastery).toHaveBeenCalledWith('Longbow', ctx.playerStats);
     expect(createSaveListener).toHaveBeenCalledWith('test-campaign', {
       targetName: 'Goblin',
       saveType: 'CON',
@@ -351,8 +350,6 @@ describe('toppleMastery step (assembled)', () => {
       description: 'Topple: Goblin must make a DC 15 CON save (weapon Dexterity) or fall Prone.',
       success: null,
     }]]);
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(applyMasteryEffect).not.toHaveBeenCalled();
   });
 
   it('t5 failed save: exact prone write + meta stamp + full log ledger', async () => {
@@ -368,7 +365,8 @@ describe('toppleMastery step (assembled)', () => {
     const result = await step.handler(ctx);
 
     expect(result).toEqual({ data: {} });
-    // Real addCondition (conditionSaveService:152-156): dedupe-append prone, then stamp meta with DC.
+    // Real addCondition (conditionSaveService.js:147-159): dedupe-append prone,
+    // then stamp meta with DC.
     expect(setRuntimeValue.mock.calls).toEqual([
       ['Orc', 'activeConditions', ['prone'], 'test-campaign'],
       ['Orc', 'activeConditionMeta', { prone: { dc: 14, ability: 'CON' } }, 'test-campaign'],

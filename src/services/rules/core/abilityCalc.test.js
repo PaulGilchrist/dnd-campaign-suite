@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi } from 'vitest';
 import { getAbilities, getHitPoints, getCarryingCapacity } from './abilityCalc.js';
 import * as raceRules from '../../character/race-rules/index.js';
@@ -135,9 +135,10 @@ describe('abilityCalc (5e)', () => {
     });
 
     it('applies Primal Champion (+4 Str/Con above the cap) to Barbarian at level 20 only', async () => {
-      const barbarian = (level) => getAbilities(makeStats({
+      const barbarian = (level, overrides = {}) => getAbilities(makeStats({
         level,
         class: { name: 'Barbarian', saving_throws: ['Strength', 'Constitution'] },
+        ...overrides,
       }));
 
       const r20 = await barbarian(20);
@@ -145,6 +146,18 @@ describe('abilityCalc (5e)', () => {
       expect(r20.find(a => a.name === 'Strength').bonus).toBe(5);
       expect(r20.find(a => a.name === 'Constitution').totalScore).toBe(16); // 12 + 4
       expect(r20.find(a => a.name === 'Constitution').bonus).toBe(3);
+
+      // The +4 lands AFTER the 20-cap clamp, so it can push ABOVE the cap
+      // (RAW Primal Champion maximum is 24): base 18 → 22, bonus +6. Pins the
+      // clamp order — a min-after-add variant would fail this row.
+      const r20High = await barbarian(20, {
+        abilities: [
+          { name: 'Strength', baseScore: 18, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0 },
+          { name: 'Constitution', baseScore: 12, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0 },
+        ],
+      });
+      expect(r20High.find(a => a.name === 'Strength').totalScore).toBe(22);
+      expect(r20High.find(a => a.name === 'Strength').bonus).toBe(6);
 
       // Guards: below level 20 and non-Barbarian get no bonus
       const r19 = await barbarian(19);

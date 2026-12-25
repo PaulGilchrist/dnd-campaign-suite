@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Unit lane for resolveFrightfulAura() save/apply via handle(): aura targeting
 // (allies / caster / out-of-range skipped), NPC auto-save resolution with the
 // per-ruleset expiration window, aura-target storage, and player save-prompt
@@ -7,7 +7,18 @@
 // and damage cleanup have sibling suites. The sweep-seam drain behavior of the
 // {rounds, until} pairs pinned here is proven in expirationQueue.test.js, and
 // the inverse-clear dispatch of the effect legs in clearExpirationEffects.test.js.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+//
+// Pruned 2026-12-25 (redundancy pass): the standalone NPC-success test folded
+// into the main targeting test (its Goblin2 row already rides the success
+// face); the #34(i) immune-NPC and mixed-aura tests consolidated into one
+// per-target differential (rollD20 called exactly once proves the immune
+// target never rolled); the saveBonuses test re-pinned on the REAL producer
+// shape (empty map → +0, discriminating via a natural 20) — the dead
+// `saveBonuses.wisdom` alias leg was dropped (CLA-303: the producer emits
+// exactly six lowercase-abbreviation keys; source bug reported); the
+// `rawRolls: [roll1, roll1]` pin was dropped pending owner ruling (a single
+// rolled die duplicated into a two-element array — see SOURCE BUGS).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
@@ -148,7 +159,8 @@ describe('avengingAngelHandler.handle - frightfulAura', () => {
     expect(sendSaveResult).not.toHaveBeenCalledWith(campaignName, 'FarEnemy', expect.anything());
     // In-range NPCs all roll against saveDc 14 (buildSaveDc mock = 8 + CHA 3 + prof 3), roll 1.
     expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin1', expect.objectContaining({ success: false, roll: 1, saveBonus: 0 }));
-    expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin2', expect.objectContaining({ success: true }));
+    // The NPC SUCCESS face (byte-exact): roll 1 + wis 20 = 21 >= 14.
+    expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin2', expect.objectContaining({ success: true, roll: 1, saveBonus: 20, total: 21 }));
     expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin3', expect.objectContaining({ success: false, roll: 1, saveBonus: 1 }));
     // Only the failures become frightened; the successful save is untouched.
     expect(setRuntimeValue).toHaveBeenCalledWith('Goblin1', 'activeConditions', ['frightened'], campaignName);
@@ -184,12 +196,14 @@ describe('avengingAngelHandler.handle - frightfulAura', () => {
 
     await handle(makeAction(), makePlayerStats({ rules }), campaignName, null);
 
-    // saveDc 14; roll 5 + wis 0 = 5 < 14 = fail
+    // saveDc 14; roll 5 + wis 0 = 5 < 14 = fail. (rawRolls intentionally NOT
+    // pinned: the producer emits [roll1, roll1] — one rolled die duplicated
+    // into a two-element array, contrary to the canonical single-die shape
+    // [finalRoll]; pending owner ruling, see the lane header.)
     expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin', expect.objectContaining({
       success: false,
       roll: 5,
       saveBonus: 0,
-      rawRolls: [5, 5],
     }));
     expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['frightened'], campaignName);
     expect(addExpiration).toHaveBeenCalledWith({
@@ -205,49 +219,34 @@ describe('avengingAngelHandler.handle - frightfulAura', () => {
     });
   });
 
-  it('NPC that succeeds on the save gets the result but no frightened and no expiration', async () => {
+  it('an empty or absent saveBonuses map reads as +0 — a natural 20 still succeeds (no NaN save)', async () => {
     getCombatContext.mockResolvedValue({
       creatures: [
-        { name: 'Goblin', type: 'npc', saveBonuses: { wis: 20 }, conditions: [] },
+        { name: 'EmptyMapGoblin', type: 'npc', saveBonuses: {}, conditions: [] },
+        { name: 'NoMapGoblin', type: 'npc', conditions: [] },
       ],
     });
-    rollD20.mockReturnValue(1);
+    rollD20.mockReturnValue(20);
     utils.guid.mockReturnValue('test-guid');
 
     await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    // saveDc 14; roll 1 + 20 = 21 >= 14 = success
-    expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin', expect.objectContaining({
+    // saveDc 14; roll 20 + 0 = 20 >= 14 = success for BOTH. An undefined
+    // bonus would make the total NaN and silently fail the save instead.
+    expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'EmptyMapGoblin', expect.objectContaining({
       success: true,
-      roll: 1,
-      saveBonus: 20,
-      total: 21,
-    }));
-    expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'activeConditions', expect.anything(), campaignName);
-    expect(addExpiration).not.toHaveBeenCalled();
-  });
-
-  it('falls back through saveBonuses: missing bonuses → 0, wisdom key → its value', async () => {
-    getCombatContext.mockResolvedValue({
-      creatures: [
-        { name: 'NoBonusGoblin', type: 'npc', conditions: [] },
-        { name: 'WisdomGoblin', type: 'npc', saveBonuses: { wisdom: 5 }, conditions: [] },
-      ],
-    });
-    rollD20.mockReturnValue(1);
-    utils.guid.mockReturnValue('test-guid');
-
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    // Both fail against saveDc 14: 1 + 0 = 1 and 1 + 5 = 6.
-    expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'NoBonusGoblin', expect.objectContaining({
-      success: false,
+      roll: 20,
       saveBonus: 0,
+      total: 20,
     }));
-    expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'WisdomGoblin', expect.objectContaining({
-      success: false,
-      saveBonus: 5,
+    expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'NoMapGoblin', expect.objectContaining({
+      success: true,
+      roll: 20,
+      saveBonus: 0,
+      total: 20,
     }));
+    expect(setRuntimeValue).not.toHaveBeenCalledWith('EmptyMapGoblin', 'activeConditions', expect.anything(), campaignName);
+    expect(setRuntimeValue).not.toHaveBeenCalledWith('NoMapGoblin', 'activeConditions', expect.anything(), campaignName);
   });
 
   it('player who fails the prompted save gets frightened, the expiration, and a save_result log', async () => {
@@ -359,27 +358,29 @@ describe('avengingAngelHandler.handle - frightfulAura', () => {
   // aura tracking, no expiration). The gate sits ONE consult per target,
   // behind the range/ally/self filters and BEFORE the NPC/player branch split.
   describe('ruling #34(i) — Frightened-immunity gate', () => {
-    it('immune NPC auto-succeeds — no roll, no save-result broadcast, no frightened, no expiration, no aura tracking', async () => {
+    it('immune NPC auto-succeeds while a non-immune NPC in the same aura is Frightened — per-target, and the immune one never rolls', async () => {
       const roster = [{ name: 'SpiritGuardian', rules: '2024', immunities: ['frightened'] }];
       getCombatContext.mockResolvedValue({
         creatures: [
           { name: 'SpiritGuardian', type: 'npc', saveBonuses: { wis: 0 }, conditions: [] },
+          { name: 'Goblin', type: 'npc', saveBonuses: { wis: 0 }, conditions: [] },
         ],
       });
-      isConditionImmune2024.mockResolvedValue(true);
+      // Per-target oracle: immune ONLY for the Spirit Guardian.
+      isConditionImmune2024.mockImplementation(async (creature) => creature.name === 'SpiritGuardian');
+      rollD20.mockReturnValue(1); // Goblin: 1 + 0 < saveDc 14 = fail
 
       await handle(makeAction(), makePlayerStats(), campaignName, null, roster);
 
       // The oracle was consulted on the THREADED roster, by name only.
       expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'SpiritGuardian' }, roster, 'frightened');
-      // All-or-nothing per #34(iv): NO save at all — the GM-side roll never
-      // happens and no result is broadcast for it.
-      expect(rollD20).not.toHaveBeenCalled();
-      expect(sendSaveResult).not.toHaveBeenCalled();
-      // Zero condition writes, no expiration, the immune target is NOT aura-tracked.
+      // Immune face, all-or-nothing per #34(iv): NO save at all — the ONE
+      // roll belongs to Goblin, so the Spirit Guardian never rolled and got
+      // no result broadcast, no condition write, no expiration, no aura.
+      expect(rollD20).toHaveBeenCalledTimes(1);
+      expect(sendSaveResult).not.toHaveBeenCalledWith(campaignName, 'SpiritGuardian', expect.anything());
       expect(setRuntimeValue).not.toHaveBeenCalledWith('SpiritGuardian', 'activeConditions', expect.anything(), campaignName);
-      expect(addExpiration).not.toHaveBeenCalled();
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestPaladin', 'avengingAngelAuraTargets', [], campaignName);
+      expect(addExpiration).toHaveBeenCalledTimes(1);
       // The #1037 audit face: the save_result row names the condition.
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'save_result',
@@ -389,6 +390,11 @@ describe('avengingAngelHandler.handle - frightfulAura', () => {
         success: true,
         description: 'SpiritGuardian automatically succeeds on the WIS save against Frightful Aura (immune to the Frightened condition).',
       }));
+      // Non-immune face (the strongest form): rolled, failed, Frightened,
+      // expiration scheduled, aura-tracked — SpiritGuardian is NOT in the list.
+      expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin', expect.objectContaining({ success: false }));
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['frightened'], campaignName);
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestPaladin', 'avengingAngelAuraTargets', ['Goblin'], campaignName);
     });
 
     it('immune player auto-succeeds — the save prompt is never armed, no frightened, no expiration', async () => {
@@ -417,32 +423,6 @@ describe('avengingAngelHandler.handle - frightfulAura', () => {
         success: true,
         description: 'EnemyPlayer automatically succeeds on the WIS save against Frightful Aura (immune to the Frightened condition).',
       }));
-    });
-
-    it('mixed aura — only the immune target is skipped; the non-immune target is Frightened (per-target)', async () => {
-      const roster = [{ name: 'SpiritGuardian', rules: '2024', immunities: ['frightened'] }];
-      getCombatContext.mockResolvedValue({
-        creatures: [
-          { name: 'SpiritGuardian', type: 'npc', saveBonuses: { wis: 0 }, conditions: [] },
-          { name: 'Goblin', type: 'npc', saveBonuses: { wis: 0 }, conditions: [] },
-        ],
-      });
-      // Per-target oracle: immune ONLY for the Spirit Guardian.
-      isConditionImmune2024.mockImplementation(async (creature) => creature.name === 'SpiritGuardian');
-      rollD20.mockReturnValue(1); // Goblin: 1 + 0 < saveDc 14 = fail
-      utils.guid.mockReturnValue('test-guid');
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null, roster);
-
-      // Immune face: no roll/result/condition/expiration/aura for it...
-      expect(sendSaveResult).not.toHaveBeenCalledWith(campaignName, 'SpiritGuardian', expect.anything());
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('SpiritGuardian', 'activeConditions', expect.anything(), campaignName);
-      // ...non-immune face (the strongest form): rolled, failed, Frightened,
-      // expiration scheduled, aura-tracked.
-      expect(sendSaveResult).toHaveBeenCalledWith(campaignName, 'Goblin', expect.objectContaining({ success: false }));
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['frightened'], campaignName);
-      expect(addExpiration).toHaveBeenCalledTimes(1);
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestPaladin', 'avengingAngelAuraTargets', ['Goblin'], campaignName);
     });
   });
 

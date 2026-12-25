@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // MA-0138: Adult Silver Dragon Cold Gale legendary line picker — DEX DC 19,
 // 4d6 Cold half-on-success, push-only fail clause ("pushed up to 30 feet
 // straight away"). saveConditions is EMPTY (push is not a canonical
@@ -9,8 +9,8 @@
 // condition-applied log on failed saves ONLY; successes take half damage and
 // grant zero push te / zero condition log. PC targets resolve at the
 // save-result listener seam.
-// Save-bonus lookup IS pinned here: the reader at SaveAttackAoeModal.jsx:47/
-// :138 consumes saveBonuses[normalizeSaveType(saveType).toLowerCase()] — with
+// Save-bonus lookup IS pinned here: the readers at SaveAttackAoeModal.jsx:61/
+// :263 consume saveBonuses[normalizeSaveType(saveType).toLowerCase()] — with
 // prop saveType="Dexterity" (and this lane's identity-normalizeSaveType mock)
 // the canonical key is 'dexterity'; abbreviated { dex: N } mocks silently fold
 // to 0 via ?? 0 (fix#228/#233/#235/#237 family). numeric/uses data locks live
@@ -136,7 +136,7 @@ describe('MA-0138 Cold Gale — push-only fail clause producer (picker grants + 
     // Draws: Thug raw1/2 low → roll 2 + dexterity −1 = 1 (<DC 19, fail);
     // Guard raw1 high → roll 20 + dexterity 7 = 27 (success). Prompt id for
     // AberrantSorcerer consumes the tail. Pre-re-key these totals folded to
-    // the bare rolls (2 / 20) at the :47 ?? 0 miss — outcome unchanged, so no
+    // the bare rolls (2 / 20) at the ?? 0 miss — outcome unchanged, so no
     // assertion rode the fold; the bonus bytes below now pin canonical-key
     // consumption honestly.
     spyRandom([0.05, 0.05, 0.99, 0.99, 0.99]);
@@ -192,7 +192,8 @@ describe('MA-0138 Cold Gale — push-only fail clause producer (picker grants + 
     // listener (registered once pendingPrompts state flushes) consumes it.
     await waitFor(() => {
       fireEvent(window, new CustomEvent('save-result', { detail: { promptId: prompt.promptId, success: false, roll: 11, total: 10, saveBonus: -1 } }));
-      expect((runtime.store['campaign.targetEffects'] || []).some(te => te.effect === 'push' && te.target === 'AberrantSorcerer')).toBe(true);
+      const pcPush = (runtime.store['campaign.targetEffects'] || []).find(te => te.effect === 'push' && te.target === 'AberrantSorcerer');
+      expect(pcPush).toMatchObject({ value: 30, duration: 'instant', source: 'Adult Silver Dragon 1' });
     });
     expect(runtime.store['AberrantSorcerer.activeConditions']).toBeFalsy();
     const log = loggedEntries().find(e => e.type === 'condition' && e.characterName === 'AberrantSorcerer');

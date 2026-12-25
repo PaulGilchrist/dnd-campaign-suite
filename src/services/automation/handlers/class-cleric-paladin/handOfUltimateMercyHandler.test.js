@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Deterministic unit coverage for handOfUltimateMercyHandler.handle — all external
 // services mocked. This lane owns the HANDLER WIRING: the focus cost/fallback
 // chain, 0-HP gate, dice-expression selection (default/custom/maximized), the ONE
@@ -176,11 +176,16 @@ describe('handOfUltimateMercyHandler.handle', () => {
   };
 
   describe('Focus point cost and fallback chain', () => {
+    // The bucket-read leg and the custom-cost leg are ONE execution path
+    // (storedFP != null → Number(storedFP); currentFP < costAmount), so a single
+    // case pins both: have:4 proves the runtime bucket is read (the class
+    // fallback is 10) and Need 7 proves a custom resourceCostAmount is honoured
+    // (the default is 5). The remaining rows cover the two fallback sources and
+    // the default-cost leg.
     it.each([
-      { title: 'reads the runtime bucket', fp: 2, need: 5, have: 2 },
+      { title: 'reads the runtime bucket and honours a custom resourceCostAmount', fp: 4, need: 7, have: 4 },
       { title: 'falls back to _trackedResources when the bucket is null', fp: null, tracked: 3, need: 5, have: 3 },
       { title: 'falls back to class-level focus_points when bucket and tracked are absent', fp: null, noTracked: true, need: 12, have: 10 },
-      { title: 'honours a custom resourceCostAmount', fp: 4, need: 7, have: 4 },
       { title: 'defaults the cost to 5 when resourceCostAmount is missing', fp: 4, stripCost: true, need: 5, have: 4 },
     ])('$title', async (tc) => {
       mockRuntime({ fp: tc.fp });
@@ -211,13 +216,16 @@ describe('handOfUltimateMercyHandler.handle', () => {
     // handle() pre-screen and the commit re-read, and the spend wrote NaN−cost
     // into focusPoints. The commit guard (the write-lane choke point shared by
     // the armed direct lane and the picker commit) refuses with static copy:
-    // loud console.error, ZERO writes, ZERO log rows. Finiteness, not typeof.
+    // loud console.error, ZERO writes, ZERO log rows. Finiteness, not typeof:
+    // 'abc' coerces to NaN through Number() (a corrupt non-numeric bucket) and
+    // Infinity is a genuine number that a typeof-based guard would let through —
+    // the pair proves the guard rejects ANY non-finite value. ({}, a literal
+    // NaN, etc. all reduce to Number()===NaN — the same branch, popup and census
+    // as 'abc' — so they add no coverage here.)
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
-    ])('commit refuses loudly with zero writes when focusPoints is %s — NaN would sail past `< cost` into the spend', async (_label, fp) => {
+    ])('commit refuses loudly with zero writes when focusPoints is %s — a non-finite value would sail past `< cost` into the spend', async (_label, fp) => {
       mockRuntime({ fp });
       mockPlayerTarget('DownedAlly');
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -308,10 +316,16 @@ describe('handOfUltimateMercyHandler.handle', () => {
       resolveTarget.mockResolvedValue(null);
       getCombatContext.mockResolvedValue(null);
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      const action = makeAction();
+      const result = await handle(action, makePlayerStats(), campaignName, null);
 
-      expect(result).toEqual(expectedPopup('Select a target in combat first.', makeAction().automation));
+      expect(result).toEqual(expectedPopup('Select a target in combat first.', action.automation));
+      // Full zero-spend census except the two reads this lane necessarily makes
+      // (resolveTarget + getCombatContext both ran and returned nothing).
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
+      expect(storage.set).not.toHaveBeenCalled();
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
       expect(logPoster.addEntry).not.toHaveBeenCalled();
     });
 
@@ -636,7 +650,7 @@ describe('handOfUltimateMercyHandler.handle', () => {
         return result.payload.confirmResurrect;
       }
 
-      it('preserves the landed commit contract exactly: batch write, focus −5, one resurrection hp_change row, success popup', async () => {
+      it('picker commit resolves the row cache-first, lands ONE batch on the chosen corpse, and returns the success popup for the host', async () => {
         const confirmResurrect = await openChooser();
         mockRoll(31);
         // Commit resolves the row cache-first (SSE-adopted combatData cache).
@@ -644,35 +658,21 @@ describe('handOfUltimateMercyHandler.handle', () => {
 
         const result = await confirmResurrect('CorpseAlly');
 
+        // Picker-specific wiring: success returns { popup } (not { refusal }) for
+        // the host, having re-resolved the chosen row from the live cache and
+        // landed the commit. The write contract's exact bytes (merged death-state
+        // batch, focus −5, one resurrection hp_change row) are pinned in full by
+        // the armed-lane census above — the picker routes through the SAME
+        // commitResurrection — so this lane proves the landing + handoff, not the
+        // field bytes.
         expect(result.refusal).toBeUndefined();
+        expect(getCombatSummary).toHaveBeenCalledWith(campaignName);
+        expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledTimes(1);
         expect(result.popup).toEqual({
           type: 'automation_info',
           name: 'Hand of Ultimate Mercy',
           description: 'TestCleric uses Hand of Ultimate Mercy on CorpseAlly. Returns to life with 31 HP. Expended 5 Focus Points.',
           automation: expect.any(Object),
-        });
-        expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledTimes(1);
-        expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith('CorpseAlly', {
-          currentHitPoints: 31,
-          deathSaves: [false, false, false],
-          deathFailures: [false, false, false],
-          isDead: 0,
-        }, campaignName);
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'focusPoints', 0, campaignName);
-        expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
-        const [, entry] = logPoster.addEntry.mock.calls[0];
-        expect(entry).toEqual({
-          type: 'hp_change',
-          characterName: 'TestCleric',
-          targetName: 'CorpseAlly',
-          delta: 31,
-          currentHp: 31,
-          maxHp: 90,
-          isHealing: true,
-          sourceName: 'TestCleric',
-          note: 'Hand of Ultimate Mercy',
-          timestamp: expect.any(Number),
-          resurrection: true,
         });
       });
 

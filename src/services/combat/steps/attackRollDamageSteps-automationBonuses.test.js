@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // attackRollDamageSteps-automationBonuses lane: CANON for attackRollBonuses.js
 // steps[10] automationBonuses + steps[11] weaponHitBonuses generic guards (no other
 // file in the repo touches melee_weapon_hit, melee_heavy_weapon_hit, or
@@ -33,6 +33,15 @@
 // redundant with n20-cel :316, which additionally pins the rider name in the error.
 // n20 Math.max default stays: sole STR<DEX fixture (sibling disk-row pin is STR 4 >
 // DEX 3 and survives a STR-first-fallback mutation).
+//
+// 2026-12-24 trim: same-shape guard families consolidated into it.each (−8 tests,
+// zero falsifiers lost — every face still exercises its own clause): the frenzy
+// 5-clause guards (miss / no-advantage / no-rage / DEX / latch-used) into one;
+// divine fury's 2 skip faces (latch-used / not-raging) into one; the weaponHitBonuses
+// dual-trigger acceptance (weapon_attack_hit / weapon_or_beast_form_attack_hit) into
+// one. Each consolidated guard ALSO pins rollExpression-not-called — the guards
+// return BEFORE the dice loop, and the old split tests would have passed a mutant
+// that moved a guard after the roll.
 //
 // Earlier applied recs (unchanged legs): #1022 brutal-strike dice/te folded to the bs
 // lane (inactive guard stays, cited); #1023 Hamstring Blow clock leg HERE is the ONLY
@@ -350,34 +359,20 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(errSpy).toHaveBeenCalledTimes(1);
         expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('unrecognized frenzy expression'));
       });
-      it('frenzy: miss gains no bonus and never stamps the latch', async () => {
-        gvImpl((_, p) => p === 'activeBuffs' ? FRENZY_BUFFS : null);
-        const r = await steps[10].handler(frenzyCtx({ hit: false }));
+      // The five clause guards of frenzyTriggerActive + the latch/hit gate
+      // (:248-253), consolidated into one parameterized test (2026-12-24 trim) —
+      // every face returns BEFORE the dice loop, so roll-not-called is pinned too.
+      it.each([
+        ['miss', { hit: false }, { activeBuffs: FRENZY_BUFFS }],
+        ['no reckless advantage buff', {}, { activeBuffs: [{ damageBonusExpression: '1d6' }] }],
+        ['no rage damage buff', {}, { activeBuffs: [{ effect: 'advantage_attacks_advantage_against' }] }],
+        ['Dexterity attack', { attack: { abilityName: 'Dexterity' } }, { activeBuffs: FRENZY_BUFFS }],
+        ['latch already used this round', {}, { activeBuffs: FRENZY_BUFFS, _frenzyUsedRound: { round: 1, activeCreature: 'TestChar' } }],
+      ])('frenzy guard: %s → no bonus, no roll, no stamp', async (_label, ctxOverrides, seed) => {
+        gvImpl((_, p) => (p in seed ? seed[p] : null));
+        const r = await steps[10].handler(frenzyCtx(ctxOverrides));
         expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-      });
-      it('frenzy: no reckless advantage buff → no bonus, no stamp', async () => {
-        gvImpl((_, p) => p === 'activeBuffs' ? [{ damageBonusExpression: '1d6' }] : null);
-        const r = await steps[10].handler(frenzyCtx());
-        expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-      });
-      it('frenzy: no rage damage buff → no bonus, no stamp', async () => {
-        gvImpl((_, p) => p === 'activeBuffs' ? [{ effect: 'advantage_attacks_advantage_against' }] : null);
-        const r = await steps[10].handler(frenzyCtx());
-        expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-      });
-      it('frenzy: Dexterity attack → no bonus, no stamp', async () => {
-        gvImpl((_, p) => p === 'activeBuffs' ? FRENZY_BUFFS : null);
-        const r = await steps[10].handler(frenzyCtx({ attack: { abilityName: 'Dexterity' } }));
-        expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-      });
-      it('frenzy: latch already used this round → no bonus', async () => {
-        gvImpl((_, p) => p === '_frenzyUsedRound' ? { round: 1, activeCreature: 'TestChar' } : p === 'activeBuffs' ? FRENZY_BUFFS : null);
-        const r = await steps[10].handler(frenzyCtx());
-        expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
+        expect(rollExpression).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
       });
 
@@ -418,14 +413,21 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(errSpy).toHaveBeenCalledTimes(1);
         expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('no finite character level'));
       });
-      it('divine fury: latch already used this round → no bonus, no stamp', async () => {
-        gvImpl((_, p) => p === '_divineFuryUsedRound' ? { round: 1, activeCreature: 'TestChar' } : p === 'activeBuffs' ? [{ damageBonusExpression: '1d6' }] : null);
+      // Divine fury skip faces (2026-12-24 consolidation — was 2 tests): the
+      // latch-used and not-raging gates (:322/:325) BOTH return before the dice
+      // loop — one parameterized test, roll-not-called pinned.
+      it.each([
+        ['latch already used this round', { activeBuffs: [{ damageBonusExpression: '1d6' }], _divineFuryUsedRound: { round: 1, activeCreature: 'TestChar' } }],
+        ['not raging', {}],
+      ])('divine fury skip: %s → no bonus, no roll, no stamp', async (_label, seed) => {
+        gvImpl((_, p) => (p in seed ? seed[p] : null));
         const r = await steps[10].handler(makeCtx({
           isMeleeOrUnarmed: true,
           playerStats: { name: 'TestChar', level: 5, automation: { actions: [{ type: 'damage_bonus', trigger: 'first_hit_while_raging', damageExpression: '2', damageType: 'radiant' }] } },
           formula: '1d8+3', total: 11, rolls: [8, 3],
         }));
         expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
+        expect(rollExpression).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
       });
       // fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX WAVE BATCH D: the
@@ -462,15 +464,6 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         } finally {
           errSpy.mockRestore();
         }
-      });
-      it('divine fury: not raging → no bonus, no stamp', async () => {
-        const r = await steps[10].handler(makeCtx({
-          isMeleeOrUnarmed: true,
-          playerStats: { name: 'TestChar', level: 5, automation: { actions: [{ type: 'damage_bonus', trigger: 'first_hit_while_raging', damageExpression: '2', damageType: 'radiant' }] } },
-          formula: '1d8+3', total: 11, rolls: [8, 3],
-        }));
-        expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-        expect(setRuntimeValue).not.toHaveBeenCalled();
       });
       // #1026-fix same-shape arm: roll null (empty acc) ⇒ latch NOT burned. Pre-fix
       // fingerprint was the burned-round pair: byte-identical formula + stamp fired.
@@ -600,14 +593,14 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         const r = await steps[11].handler(ctxWith([]));
         expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
       });
-      // both-triggers acceptance arms (cited): 'weapon_attack_hit' then beast_form.
-      it('weapon_attack_hit rider appends +1d4 [cold] (exact acc)', async () => {
-        const r = await steps[11].handler(ctxWith([rider()]));
-        expect(r.data).toEqual({ formula: '1d8+3 + 1d4 [cold]', total: 14, rolls: [8, 3, 3] });
-      });
-      it('weapon_or_beast_form_attack_hit rider appends +1d4 [piercing] (exact acc)', async () => {
-        const r = await steps[11].handler(ctxWith([rider({ trigger: 'weapon_or_beast_form_attack_hit', damageType: 'piercing' })]));
-        expect(r.data).toEqual({ formula: '1d8+3 + 1d4 [piercing]', total: 14, rolls: [8, 3, 3] });
+      // both-triggers acceptance arms (cited): 'weapon_attack_hit' then beast_form —
+      // one parameterized test (2026-12-24 trim), distinguishable dice+type per face.
+      it.each([
+        ['weapon_attack_hit', 'cold'],
+        ['weapon_or_beast_form_attack_hit', 'piercing'],
+      ])('%s rider appends +1d4 [%s] (exact acc)', async (trigger, damageType) => {
+        const r = await steps[11].handler(ctxWith([rider({ trigger, damageType })]));
+        expect(r.data).toEqual({ formula: `1d8+3 + 1d4 [${damageType}]`, total: 14, rolls: [8, 3, 3] });
       });
       it('upgraded-suppress: superseded rider skipped (exact bytes)', async () => {
         const r = await steps[11].handler(ctxWith([rider()], { playerStats: { name: 'TestChar', automation: { actions: [rider()], passives: [{ name: 'TB', upgrades: 'TB' }] } } }));

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * polymorphService.test.js — SECOND of the polymorph PAIR (sibling
  * polymorphHandler.test.js closes first: pure gating + payload building with
@@ -44,8 +44,11 @@
  * this file pins only the ENTRY the service writes.
  *
  * NOTE: the former getActivePolymorphs/getPolymorphCaster helper tests were
- * REMOVED — both exports are DEAD (zero consumers repo-wide, verified
- * 2026-12-11); dead-export source removal recommended to the orchestrator.
+ * REMOVED — both exports were DEAD and have since been removed from the source.
+ * The 2026-12-25 pass consolidated three redundant pairs: the confirm tempHp/
+ * persist test folded into the merge-semantics test; the revert temp-HP
+ * fallback + no-write tests merged into one branch-pair test; the revert
+ * partial-snapshot + absent-snapshot guards merged into one test.
  */
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -238,7 +241,7 @@ describe('polymorphService.confirmPolymorphTransform', () => {
     expect(addConcentration).not.toHaveBeenCalled();
   });
 
-  it('swaps form stats in place, snapshots originals, and merges unrelated fields', async () => {
+  it('swaps form stats in place, snapshots originals, buffers beast HP as tempHp, merges unrelated fields, and persists the mutated summary', async () => {
     cs.creatures[0].conditions = ['stunned'];
     cs.creatures[0].equipment = ['scimitar'];
 
@@ -259,6 +262,12 @@ describe('polymorphService.confirmPolymorphTransform', () => {
     expect(creature.currentHp).toBe(5);
     expect(creature.conditions).toEqual(['stunned']);
     expect(creature.equipment).toEqual(['scimitar']);
+    // The beast HP lands as the tempHp/polymorphTempHp buffer; the mutated
+    // summary is persisted by identity (same object reference).
+    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 22, campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'polymorphTempHp', 22, campaignName);
+    expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
+    expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
   });
 
   it('applies numOr fallbacks for thin beast data and replaces speed even when undefined', async () => {
@@ -318,15 +327,6 @@ describe('polymorphService.confirmPolymorphTransform', () => {
     expect(creature.polymorphOriginal).toBeUndefined();
     expect(creature.polymorphBeast).toBeUndefined();
     expect(creature.beastName).toBeUndefined();
-  });
-
-  it('buffers the beast HP as tempHp/polymorphTempHp and persists the mutated summary by identity', async () => {
-    await confirmPolymorphTransform(baseTransform);
-
-    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 22, campaignName);
-    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'polymorphTempHp', 22, campaignName);
-    expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
-    expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
   });
 
   it('replaces a prior polymorph for this target and preserves all other effects in order', async () => {
@@ -490,7 +490,7 @@ describe('polymorphService.revertPolymorph', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 0, campaignName);
   });
 
-  it('restores temp HP from currentHitPoints when no polymorph buffer was tracked', () => {
+  it('falls back to tracked currentHp for temp HP when no buffer exists, and writes NOTHING to temp HP when neither is tracked', () => {
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === targetName && subKey === 'currentHitPoints') return 5;
       return undefined;
@@ -500,15 +500,15 @@ describe('polymorphService.revertPolymorph', () => {
 
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 5, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'polymorphTempHp', 0, campaignName);
-  });
 
-  it('writes nothing to temp HP when there is no buffer and no tracked current HP', () => {
+    // No buffer AND no tracked current HP → the second revert adds no further
+    // temp-HP writes at all (the pair above stays the only ones on record).
     getRuntimeValue.mockImplementation(() => undefined);
-    const targetWrites = () => setRuntimeValue.mock.calls.filter(c => c[1] === 'tempHp' || c[1] === 'polymorphTempHp');
 
     revertPolymorph(targetName, campaignName);
 
-    expect(targetWrites()).toHaveLength(0);
+    const tempWrites = setRuntimeValue.mock.calls.filter(c => c[1] === 'tempHp' || c[1] === 'polymorphTempHp');
+    expect(tempWrites).toHaveLength(2);
   });
 
   it('removes the polymorph expiration from the caster, preserving other types', () => {
@@ -542,26 +542,25 @@ describe('polymorphService.revertPolymorph', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [], campaignName);
   });
 
-  it('keeps the beast speed when the snapshot has no speed (undefined guard)', () => {
+  it('missing or partial polymorphOriginal snapshot NEVER wipes current stats — every restore is undefined-guarded', () => {
+    // Partial snapshot (no speed): maxHp/ac restore, the beast speed is KEPT.
     cs.creatures[0] = makeTargetCreature({
       maxHp: 22, ac: 13, speed: '40 ft.', polymorphSource: casterName, polymorphOriginal: { maxHp: 7, ac: 15 },
     });
 
     revertPolymorph(targetName, campaignName);
 
-    const creature = cs.creatures[0];
-    expect(creature.maxHp).toBe(7);
-    expect(creature.ac).toBe(15);
-    expect(creature.speed).toBe('40 ft.');
-  });
+    expect(cs.creatures[0].maxHp).toBe(7);
+    expect(cs.creatures[0].ac).toBe(15);
+    expect(cs.creatures[0].speed).toBe('40 ft.');
 
-  it('missing polymorphOriginal snapshot wipes NOTHING — all three restores are undefined-guarded (current stats kept)', () => {
+    // No snapshot at all: current stats kept, never undefined.
     cs.creatures[0] = makeTargetCreature({ maxHp: 22, ac: 13, speed: '40 ft.', polymorphSource: casterName });
 
     const changed = revertPolymorph(targetName, campaignName);
 
     expect(changed).toBe(true);
-    expect(cs.creatures[0].maxHp).toBe(22); // snapshot absent → current value kept, never undefined
+    expect(cs.creatures[0].maxHp).toBe(22);
     expect(cs.creatures[0].ac).toBe(13);
     expect(cs.creatures[0].speed).toBe('40 ft.');
   });

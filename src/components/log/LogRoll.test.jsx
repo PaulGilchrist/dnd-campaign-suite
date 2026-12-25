@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Lane: LogRollEntry bytes for generic type:'roll' entries (dice values, totals,
 // adv/dis legs, attack outcomes, cover, modifiers, save-damage/aoe/damage lanes).
 // CUT (owner cited): container type-dispatch → LogEntryRendering.test.jsx (#879);
@@ -12,6 +12,9 @@
 // bane/bless(4)+ray(2)→modifiers; gwf(3)→gwf; bonus(4)→totalBytes; showBothDice(3)→bothDice;
 // secondary(2)→secondary; damage-dice(1)→damageDice; icon-each(21 rows)→iconMatrix (9 distinct icons + default).
 // Family-standard setup (useLog fake, zero network) from log-test-utils.jsx; fixed timestamps.
+// 2026-12-25 audit: every test re-verified against a distinct LogRollEntry.jsx branch;
+// icon it.each is the only getRollIconType coverage (log-utils.test.js has none);
+// save_result / condition-entry lanes confirmed owned by LogMiscEntries / LogCondition.
 import { screen } from '@testing-library/react';
 import { beforeEach } from 'vitest';
 import { roll, q, setup, beforeEachSetup } from './log-test-utils.jsx';

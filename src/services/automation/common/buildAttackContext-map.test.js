@@ -1,6 +1,10 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // Map-present branch of buildAttackContextForDamage.
 // The map-absent branch is covered by buildAttackContext-noMap.test.js.
+// Shared pre-branch ownership: resolveSanctuaryNotice runs before the
+// mapName branch, so the no-map file pins the POSITIVE notice + the
+// runtime-store key contract + the existing-notice short-circuit; this file
+// owns only the branch-table NEGATIVES.
 //
 // Envelope honesty (#1181): loadNPCs resolves the REAL wire envelope
 // { npcs: [...] } (GET /api/campaigns/:campaign/npcs, jsonEntityCrud.js:49
@@ -29,7 +33,7 @@ vi.mock('../../maps/mapsService.js', () => ({
     loadMapData: vi.fn(),
 }));
 
-// isHostileNPC stays REAL (rangeValidation.js:197-202: null attitude is
+// isHostileNPC stays REAL (rangeValidation.js:201-206: null attitude is
 // hostile, 'extreme opposition' counts too) so the threat-filter tests pin
 // production semantics, not a drifted mock.
 vi.mock('../../rules/combat/rangeValidation.js', async (importOriginal) => ({
@@ -114,103 +118,97 @@ describe('buildAttackContextForDamage (map present)', () => {
     });
 
     describe('map loading and fallbacks', () => {
-        it('loads map data and NPCs for the campaign', async () => {
-            const result = await build();
+        it('wires the campaign/map loads and returns the untouched base context when nothing applies', async () => {
+            rangeValidation.rangeToFeet.mockReturnValue(60);
+            rangeValidation.getDistanceFeet.mockReturnValue(20);
+
+            const result = await build({ range: '60 ft.' });
 
             expect(mapsService.loadMapData).toHaveBeenCalledWith(campaignName, mapName);
             expect(npcsService.loadNPCs).toHaveBeenCalledWith(campaignName);
-            expect(result.damageType).toBe('fire');
-            expect(result.attackerName).toBe(playerName);
+            // Target position resolves from the players list, not placed items.
+            expect(rangeValidation.getDistanceFeet).toHaveBeenCalledWith(attackerPos, { gridX: 10, gridY: 15 });
+            expect(rangeValidation.getNearestPlacedItem).not.toHaveBeenCalled();
+            // Ranged + positioned target reaches the cover lane honestly; the
+            // 'none' result leaves the base context untouched.
+            expect(coverService.computeCover).toHaveBeenCalled();
+            // Full base shape of the map lane (buildSyncCtx) — the no-map
+            // file pins its own early-return literal, not this one.
+            expect(result).toEqual({
+                damageType: 'fire',
+                resistanceNotice: null,
+                targetName: 'Enemy',
+                saveDc: 15,
+                saveType: 'DEX',
+                dcSuccess: 0,
+                attackerName: playerName,
+            });
+
+            // buildSyncCtx's `saveDc || 0` degradation.
+            const defaulted = await build({ range: '60 ft.', saveDc: undefined });
+            expect(defaulted.saveDc).toBe(0);
+        });
+
+        it('falls back to the nearest placed item when the target is not a player token', async () => {
+            const targetNpc = { name: 'Enemy', type: 'npc', gridX: 20, gridY: 25 };
+            mapsService.loadMapData.mockResolvedValue(makeMapData([attackerPlayer], [targetNpc]));
+            damageUtils.getTargetFromAttacker.mockReturnValue({ name: 'Enemy' });
+            rangeValidation.getNearestPlacedItem.mockReturnValue(targetNpc);
+
+            const result = await build();
+
+            expect(rangeValidation.getNearestPlacedItem).toHaveBeenCalledWith([targetNpc], 'Enemy', attackerPos);
+            expect(rangeValidation.getDistanceFeet).toHaveBeenCalledWith(attackerPos, { gridX: 20, gridY: 25 });
             expect(result.targetName).toBe('Enemy');
         });
 
-        it('returns base context when the attacker cannot be located on the map', async () => {
-            const incompleteMaps = [
-                null,
-                { placedItems: [] },
-                makeMapData([{ name: 'OtherPlayer', gridX: 1, gridY: 1 }]),
+        it('returns the base context when the map lane is degraded', async () => {
+            const degradedCases = [
+                ['map data is null', () => mapsService.loadMapData.mockResolvedValue(null)],
+                ['map has neither players nor placedItems', () => mapsService.loadMapData.mockResolvedValue({ placedItems: [] })],
+                ['attacker is not on the map', () => mapsService.loadMapData.mockResolvedValue(makeMapData([{ name: 'OtherPlayer', gridX: 1, gridY: 1 }]))],
+                ['NPC loading rejects', () => npcsService.loadNPCs.mockRejectedValue(new Error('Failed to load NPCs'))],
+                ['map loading rejects', () => {
+                    npcsService.loadNPCs.mockResolvedValue({ npcs: [] });
+                    mapsService.loadMapData.mockRejectedValue(new Error('Failed to load map'));
+                }],
             ];
 
-            for (const mapData of incompleteMaps) {
-                mapsService.loadMapData.mockResolvedValue(mapData);
+            for (const [why, setup] of degradedCases) {
+                setup();
 
                 const result = await build();
 
-                expect(result.damageType).toBe('fire');
-                expect(result.attackerName).toBe(playerName);
-                expect(result.targetName).toBe('Enemy');
-                expect(result.forcedMode).toBeUndefined();
-                expect(result.isAutoMiss).toBeUndefined();
-                expect(rangeValidation.getDistanceFeet).not.toHaveBeenCalled();
+                expect(result.damageType, why).toBe('fire');
+                expect(result.attackerName, why).toBe(playerName);
+                expect(result.targetName, why).toBe('Enemy');
+                expect(result.forcedMode, why).toBeUndefined();
+                expect(result.isAutoMiss, why).toBeUndefined();
+                // No degraded face reaches the distance check.
+                expect(rangeValidation.getDistanceFeet, why).not.toHaveBeenCalled();
             }
-        });
-
-        it('returns base context when map or NPC loading rejects', async () => {
-            npcsService.loadNPCs.mockRejectedValue(new Error('Failed to load NPCs'));
-
-            let result = await build();
-
-            expect(result.damageType).toBe('fire');
-            expect(result.attackerName).toBe(playerName);
-            expect(result.targetName).toBe('Enemy');
-
-            npcsService.loadNPCs.mockResolvedValue({ npcs: [] });
-            mapsService.loadMapData.mockRejectedValue(new Error('Failed to load map'));
-
-            result = await build();
-
-            expect(result.damageType).toBe('fire');
-            expect(result.attackerName).toBe(playerName);
         });
     });
 
     describe('range and cover effects', () => {
-        it('forces disadvantage when the range effect is disadvantage', async () => {
-            rangeValidation.rangeToFeet.mockReturnValue(60);
-            rangeValidation.getDistanceFeet.mockReturnValue(50);
-            rangeValidation.computeRangeEffect.mockReturnValue({
-                mode: 'disadvantage',
-                reason: 'Long range beyond half',
-            });
+        it('short-circuits the map lane on disadvantage or miss range effects', async () => {
+            const cases = [
+                [{ mode: 'disadvantage', reason: 'Long range beyond half' }, { forcedMode: 'disadvantage', rangeReason: 'Long range beyond half' }, 'disadvantage face'],
+                [{ mode: 'miss', reason: 'Beyond maximum range' }, { isAutoMiss: true, rangeReason: 'Beyond maximum range' }, 'miss face'],
+            ];
 
-            const result = await build({ range: '60 ft.' });
+            for (const [rangeResult, expected, why] of cases) {
+                rangeValidation.rangeToFeet.mockReturnValue(60);
+                rangeValidation.getDistanceFeet.mockReturnValue(50);
+                rangeValidation.computeRangeEffect.mockReturnValue(rangeResult);
 
-            expect(result.forcedMode).toBe('disadvantage');
-            expect(result.rangeReason).toBe('Long range beyond half');
-            expect(rangeValidation.computeMeleeProximityEffect).not.toHaveBeenCalled();
-            expect(coverService.computeCover).not.toHaveBeenCalled();
-        });
+                const result = await build({ range: '60/240 ft.' });
 
-        it('marks auto-miss when beyond maximum range', async () => {
-            rangeValidation.rangeToFeet.mockReturnValue(60);
-            rangeValidation.getDistanceFeet.mockReturnValue(120);
-            rangeValidation.computeRangeEffect.mockReturnValue({
-                mode: 'miss',
-                reason: 'Beyond maximum range',
-            });
-
-            const result = await build({ range: '60/240 ft.' });
-
-            expect(result.isAutoMiss).toBe(true);
-            expect(result.rangeReason).toBe('Beyond maximum range');
-            expect(result.coverAcBonus).toBeUndefined();
-        });
-
-        it('applies melee proximity disadvantage for ranged attacks without target position', async () => {
-            damageUtils.getTargetFromAttacker.mockReturnValue(null);
-            mapsService.loadMapData.mockResolvedValue({ players: [attackerPlayer] });
-            rangeValidation.rangeToFeet.mockReturnValue(60);
-            rangeValidation.computeMeleeProximityEffect.mockReturnValue({
-                mode: 'disadvantage',
-                reason: 'Threatened by nearby enemy',
-            });
-
-            const result = await build({ range: '60 ft.' });
-
-            expect(result.forcedMode).toBe('disadvantage');
-            expect(result.rangeReason).toBe('Threatened by nearby enemy');
-            // Missing placedItems must fall back to an empty threat list.
-            expect(rangeValidation.computeMeleeProximityEffect).toHaveBeenCalledWith(true, attackerPlayer, [], {});
+                expect(result, why).toMatchObject(expected);
+                // Either short-circuit returns before the melee-proximity and cover lanes.
+                expect(rangeValidation.computeMeleeProximityEffect, why).not.toHaveBeenCalled();
+                expect(coverService.computeCover, why).not.toHaveBeenCalled();
+            }
         });
 
         // Cover lane is ranged-only (original design: "melee always has no
@@ -261,44 +259,12 @@ describe('buildAttackContextForDamage (map present)', () => {
                 expect(result.coverAcBonus, why).toBeUndefined();
             }
         });
-
-        it('measures distance to the target player token and returns base context when nothing applies', async () => {
-            rangeValidation.rangeToFeet.mockReturnValue(60);
-            rangeValidation.getDistanceFeet.mockReturnValue(20);
-
-            const result = await build({ range: '60 ft.' });
-
-            // Target position resolves from the players list, not placed items.
-            expect(rangeValidation.getDistanceFeet).toHaveBeenCalledWith(attackerPos, { gridX: 10, gridY: 15 });
-            expect(rangeValidation.getNearestPlacedItem).not.toHaveBeenCalled();
-            // Ranged + positioned target reaches the cover lane honestly; the
-            // 'none' result leaves the base context untouched.
-            expect(coverService.computeCover).toHaveBeenCalled();
-            expect(result.forcedMode).toBeUndefined();
-            expect(result.isAutoMiss).toBeUndefined();
-            expect(result.coverAcBonus).toBeUndefined();
-            expect(result.damageType).toBe('fire');
-        });
-    });
-
-    describe('target position resolution', () => {
-        it('falls back to the nearest placed item when the target is not a player token', async () => {
-            const targetNpc = { name: 'Enemy', type: 'npc', gridX: 20, gridY: 25 };
-            mapsService.loadMapData.mockResolvedValue(makeMapData([attackerPlayer], [targetNpc]));
-            damageUtils.getTargetFromAttacker.mockReturnValue({ name: 'Enemy' });
-            rangeValidation.getNearestPlacedItem.mockReturnValue(targetNpc);
-
-            const result = await build();
-
-            expect(rangeValidation.getNearestPlacedItem).toHaveBeenCalledWith([targetNpc], 'Enemy', attackerPos);
-            expect(rangeValidation.getDistanceFeet).toHaveBeenCalledWith(attackerPos, { gridX: 20, gridY: 25 });
-            expect(result.targetName).toBe('Enemy');
-        });
     });
 
     describe("Nature's Sanctuary resistance", () => {
-        // Full branch table lives here (shared pre-branch code; the no-map file
-        // only pins one pass-through case).
+        // Negatives only — the positive notice, the runtime-store key
+        // contract and the existing-notice short-circuit are pinned in
+        // buildAttackContext-noMap.test.js (same shared pre-branch code).
         const targetName = 'Goblin';
 
         beforeEach(() => {
@@ -311,14 +277,6 @@ describe('buildAttackContextForDamage (map present)', () => {
             runtimeState.getRuntimeValue.mockImplementation((p, key) =>
                 key === 'naturesSanctuaryCreatures' ? creatures : resistance);
         }
-
-        it('adds resistance notice when target is in the sanctuary list and damage matches case-insensitively', async () => {
-            mockSanctuary(['Goblin'], 'Fire');
-
-            const result = await build({ damageType: 'fire' });
-
-            expect(result.resistanceNotice).toBe("Goblin resists fire (Nature's Sanctuary)");
-        });
 
         it('adds no notice when the target is outside the list, resistance is unset, or the type differs', async () => {
             const noMatchCases = [
@@ -335,75 +293,59 @@ describe('buildAttackContextForDamage (map present)', () => {
                 expect(result.resistanceNotice, why).toBeNull();
             }
         });
-
-        it('does not consult sanctuary when a resistance notice already exists', async () => {
-            damageUtils.getTargetFromAttacker.mockReturnValue({
-                name: targetName,
-                resistances: ['fire'],
-                immunities: [],
-            });
-            damageUtils.getResistanceNotice.mockReturnValue('Goblin resists fire');
-
-            const result = await build({ damageType: 'fire' });
-
-            expect(result.resistanceNotice).toBe('Goblin resists fire');
-            expect(runtimeState.getRuntimeValue).not.toHaveBeenCalled();
-        });
     });
 
-    describe('hostile threat collection for melee proximity', () => {
+    describe('melee proximity threat collection', () => {
         beforeEach(() => {
             damageUtils.getTargetFromAttacker.mockReturnValue(null);
             damageUtils.getAttackerTargetName.mockReturnValue('Enemy');
             rangeValidation.rangeToFeet.mockReturnValue(60);
+            rangeValidation.computeMeleeProximityEffect.mockReturnValue({ mode: 'disadvantage', reason: 'Flanked' });
         });
 
-        it('collects hostile NPCs, unwrapping the wire envelope and matching numeric-suffix names', async () => {
-            const thug = { type: 'npc', name: 'Thug', gridX: 6, gridY: 11 };
-            const goblin2 = { type: 'npc', name: 'Goblin 2', gridX: 7, gridY: 12 };
-            mapsService.loadMapData.mockResolvedValue(makeMapData([attackerPlayer], [thug, goblin2]));
+        it('collects hostile threats: unwraps the envelope, matches suffixed names, filters non-hostile items', async () => {
+            // Degraded map (no placedItems key): the threat list falls back
+            // to an empty array, and disadvantage propagates to the context.
+            mapsService.loadMapData.mockResolvedValue({ players: [attackerPlayer] });
+
+            const first = await build({ range: '60 ft.' });
+
+            expect(rangeValidation.computeMeleeProximityEffect).toHaveBeenCalledWith(true, attackerPlayer, [], {});
+            expect(first.forcedMode).toBe('disadvantage');
+            expect(first.rangeReason).toBe('Flanked');
+
             // ENVELOPE-FIXTURE pin (#1181): GET /npcs resolves { npcs:[...] }
             // (jsonEntityCrud.js:49) — collectHostileThreats must unwrap, not
-            // .find the envelope; the suffix-stripped lookup must still match.
+            // .find the envelope; the suffix-stripped lookup ('Goblin 2' →
+            // 'Goblin') must still match.
+            mapsService.loadMapData.mockResolvedValue(makeMapData([attackerPlayer], [
+                { type: 'npc', name: 'Thug', gridX: 6, gridY: 11 },
+                { type: 'npc', name: 'Goblin 2', gridX: 7, gridY: 12 },
+                { type: 'furniture', name: 'Table', gridX: 8, gridY: 13 },
+                { type: 'npc', name: 'Ally', gridX: 9, gridY: 14 },
+                { type: 'npc', name: 'Mystery', gridX: 10, gridY: 15 },
+            ]));
             npcsService.loadNPCs.mockResolvedValue({
                 npcs: [
                     { name: 'Thug', attitude: 'negative' },
                     { name: 'Goblin', attitude: 'negative' },
+                    { name: 'Ally', attitude: 'positive' },
                 ],
             });
-            rangeValidation.computeMeleeProximityEffect.mockReturnValue({ mode: 'disadvantage', reason: 'Flanked' });
 
-            const result = await build({ range: '60 ft.' });
+            await build({ range: '60 ft.' });
 
+            // Furniture and the friendly NPC drop out; 'Mystery' is unknown
+            // to the service, and real isHostileNPC treats a null attitude
+            // as hostile.
             expect(rangeValidation.computeMeleeProximityEffect).toHaveBeenCalledWith(
                 true,
                 attackerPlayer,
                 [
                     { gridX: 6, gridY: 11, name: 'Thug' },
                     { gridX: 7, gridY: 12, name: 'Goblin 2' },
+                    { gridX: 10, gridY: 15, name: 'Mystery' },
                 ],
-                {},
-            );
-            expect(result.forcedMode).toBe('disadvantage');
-            expect(result.rangeReason).toBe('Flanked');
-        });
-
-        it('excludes non-NPC items and friendly NPCs, and counts service-unknown NPCs as hostile', async () => {
-            mapsService.loadMapData.mockResolvedValue(makeMapData([attackerPlayer], [
-                { type: 'furniture', name: 'Table', gridX: 6, gridY: 11 },
-                { type: 'npc', name: 'Ally', gridX: 7, gridY: 12 },
-                { type: 'npc', name: 'Mystery', gridX: 8, gridY: 13 },
-            ]));
-            npcsService.loadNPCs.mockResolvedValue({ npcs: [{ name: 'Ally', attitude: 'positive' }] });
-
-            // Real isHostileNPC treats null attitude as hostile, so 'Mystery'
-            // (unknown to the NPC service) is a threat in production.
-            await build({ range: '60 ft.' });
-
-            expect(rangeValidation.computeMeleeProximityEffect).toHaveBeenCalledWith(
-                true,
-                attackerPlayer,
-                [{ gridX: 8, gridY: 13, name: 'Mystery' }],
                 {},
             );
         });

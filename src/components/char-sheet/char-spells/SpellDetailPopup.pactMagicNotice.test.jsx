@@ -1,16 +1,23 @@
-// @maintained-by-ai 2026-11-30
+// @maintained-by-ai 2026-12-25
 /**
- * Improvement 2026-11-30 run C — SpellDetailPopup Pact Magic effective-cast
- * notice lane. A warlock (NO-CHOICE caster) opening a ladder spell popup gets
- * a "Cast at slot level N" line beside the base-level description; the same
- * popup for a caster WITH a slot-level choice (the upcast selector flow) and
- * for base-level casts renders no notice.
+ * SpellDetailPopup Pact Magic effective-cast notice lane — maintained
+ * 2026-12-25, trimmed from 4 to 3 tests (the flat/non-upcastable face is
+ * redundant: with !isUpcastable gateSpellLevel falls back to spell.level, so
+ * the base-level gate already forces silence — the same observable result the
+ * warlock base-level test pins; its Slots-Remaining assertion lives in
+ * SpellDetailPopup.warlockSlots.test.jsx).
+ *
+ * A warlock (NO-CHOICE caster) opening a ladder spell popup gets a
+ * "Pact Magic — Cast at slot level N" line beside the base-level description;
+ * casters WITH a slot-level choice and base-level casts render no notice.
+ * The copy builder itself is unit-tested in
+ * src/services/rules/spells/pactMagicCastCopy.test.js; the warlock selector
+ * collapse (pre-selected Pact row, payable-row-only) in
+ * SpellDetailPopup.warlockUpcastCollapse.test.jsx.
  */
 import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import SpellDetailPopup from './SpellDetailPopup.jsx';
-import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
-import { getActiveBuffs } from '../../../services/combat/buffs/buffService.js';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
@@ -87,40 +94,30 @@ const renderPopup = (spell, playerStats, upcastLevels) => render(
   />
 );
 
-describe('SpellDetailPopup — Pact Magic effective-cast notice', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(getRuntimeValue).mockReturnValue(null);
-    vi.mocked(getActiveBuffs).mockReturnValue([]);
-  });
+// Vacuity guard for the negative faces: the popup must actually render.
+const expectPopupRendered = () =>
+  expect(screen.getByRole('heading', { name: 'Armor of Agathys' })).toBeInTheDocument();
 
-  it('warlock with only level-5 slots: popup names the level-5 cast / 25 temp HP beside the base prose', () => {
+describe('SpellDetailPopup — Pact Magic effective-cast notice', () => {
+  it('warlock with only level-5 slots: the effective level-5 cast (25 temp HP) is disclosed beside the still-visible base prose', () => {
     renderPopup(AGATHYS, WARLOCK_LV5, LADDER_LEVELS({ 5: 2 }));
 
+    // Echo, not replace: the base-level description still renders.
+    expect(screen.getByText(/Protective magical frost/)).toBeInTheDocument();
     expect(screen.getByText(NOTICE, { exact: false })).toBeInTheDocument();
-    // The selector flow is unchanged for the warlock too: level 5 pre-selected.
-    expect(screen.getByRole('radio', { name: /Level 5/ })).toBeChecked();
   });
 
-  it('full caster WITH a slot-level choice: no Pact Magic notice — selector behavior unchanged', () => {
+  it('caster WITH a slot-level choice (upcast selector flow): no Pact Magic notice', () => {
     renderPopup(AGATHYS, CLERIC, LADDER_LEVELS({ 1: 2, 2: 1 }));
 
+    expectPopupRendered();
     expect(screen.queryByText('Pact Magic —', { exact: false })).not.toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /Level 1/ })).toBeChecked();
   });
 
   it('warlock WITH a base-level slot available: cast resolves at base level — no notice', () => {
     renderPopup(AGATHYS, makeStats('Lv1Warlock', 'Warlock', { 1: 1 }), LADDER_LEVELS({ 1: 1 }));
 
+    expectPopupRendered();
     expect(screen.queryByText('Pact Magic —', { exact: false })).not.toBeInTheDocument();
-  });
-
-  it('base-level-only ladder (single slot-level entry) is NOT upcastable — the notice stays silent via the !isUpcastable gate before any slot payment', () => {
-    const flat = { ...AGATHYS, damage: { damage_type: 'Force', damage_at_slot_level: { '1': '3d4+1' } } };
-    renderPopup(flat, WARLOCK_LV5, []);
-
-    expect(screen.queryByText('Pact Magic —', { exact: false })).not.toBeInTheDocument();
-    expect(screen.getByText('Slots Remaining:').closest('span'))
-      .toHaveTextContent('2 slots');
   });
 });

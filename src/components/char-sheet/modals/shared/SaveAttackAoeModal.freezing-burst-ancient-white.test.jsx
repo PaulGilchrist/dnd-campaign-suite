@@ -1,11 +1,14 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // MA-0260: Ancient White Dragon Freezing Burst canonical-data lane.
 // This file owns two legs and nothing else:
 //   1. Byte-pin of the authored Ancient row (data drift previously said
 //      DC 17 / 5d6 with no Speed-0 clause): CON DC 20, canonical 4d6 Cold,
 //      save_effect byte-carries "Speed is 0 until the end of the target's
 //      next turn", so parseSpeedZeroClause arms { effect: 'speed_zero' }
-//      and the key is a registered targetEffect.
+//      (the ancient-row parse leg — MonsterCardHelpers.speed-zero.test.js
+//      pins the parser contract + adult row only). The speed_zero registry
+//      entry itself is pinned by its owner, targetEffectDefinitions.test.js
+//      (#566 delegation precedent) — not re-asserted here.
 //   2. Successful-save inertness of the speed_zero branch: with the clause
 //      armed, a success pays ZERO damage and grants zero speed_zero
 //      artifacts — the only test covering the !success half of the modal's
@@ -106,7 +109,6 @@ import { addEntry } from '../../../../services/ui/logService.js';
 import { addTargetResult } from '../../../../services/automation/common/damageRollback.js';
 import { applyDamageToTarget } from '../../../../services/rules/combat/applyDamage.js';
 import { parseSpeedZeroClause } from '../../../encounter/MonsterCardHelpers.js';
-import { getEffectDefinition } from '../../../../services/combat/conditions/targetEffectDefinitions.js';
 
 const ANCIENT = monstersData.find(m => m.index === 'ancient-white-dragon');
 const BURST = ANCIENT.legendary_actions.find(a => a.name === 'Freezing Burst');
@@ -152,25 +154,25 @@ beforeEach(() => {
 });
 
 describe('MA-0260 Ancient White Freezing Burst canonical-data lane', () => {
-  it('authored Ancient row: CON DC 20, 4d6 Cold (never 5d6), Speed-0 clause parses and is a registered effect', () => {
+  it('authored Ancient row: CON DC 20, 4d6 Cold (never 5d6), Speed-0 clause parses', () => {
     expect(BURST.damage_dice_primary).toBe('4d6');
-    expect(BURST.damage_dice_primary).not.toMatch(/5d6/);
     expect(BURST.save_dc).toBe(20);
     expect(BURST.save_type).toBe('Constitution');
     // RAW byte shape (2026-12-19 owner ruling): the failure leg keeps the
     // Speed-0 clause; the success leg is the dragon's OWN cooldown tail —
     // NO half-damage clause anywhere on the row, and dc_success "none"
     // (MA-0030 placement, immediately after save_type) is the canonical
-    // zero-on-success byte the picker consumes.
+    // zero-on-success byte the picker consumes. The byte-exact pin above
+    // subsumes the 5d6/half drift negatives.
     expect(BURST.save_effect).toBe("Failure: 14 (4d6) Cold damage, and the target's Speed is 0 until the end of the target's next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.");
-    expect(BURST.save_effect).not.toMatch(/half/i);
     expect(BURST.dc_success).toBe('none');
     expect(BURST.description).toContain("can't take this action again until the start of its next turn");
     expect(parseSpeedZeroClause(BURST.save_effect)).toEqual({ effect: 'speed_zero' });
-    expect(getEffectDefinition('speed_zero')).toBeTruthy();
   });
 
   it('successful NPC CON save with the clause armed pays ZERO damage (dc_success none) and grants zero speed_zero artifacts', async () => {
+    // Flat stream (#231): Thug 1 con:+10 vs DC 20 — every draw is a nat 20
+    // (30 ≥ 20), so save-roll consumption order cannot flip the outcome.
     spyRandom([0.99, 0.99, 0.99, 0.99]);
     const { getByText } = renderBurst();
     await waitFor(() => expect(seenTargets.current).toHaveLength(1));

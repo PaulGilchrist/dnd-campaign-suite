@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // MA-0348 regression lane — Bandit Deceiver Spellcasting, damageless-save lift.
 // Pre-fix Hold Person was damageless, so handleSpellCast routed it advisory:
 // use spent, no save prompt, Paralyzed never landed. Fix = DATA save_dc 14 +
 // save_type "Intelligence" AND a routing lift (spellDamagelessSaveCondition
-// inside routesToSave, MonsterCardModal.jsx:894/:2987): damageless
+// inside routesToSave, MonsterCardModal.jsx:945/:3175): damageless
 // single-target spells with a resolvable dc_type + "must succeed … or be
 // <condition>" text route through executeMonsterSaveSpellCast — the condition
 // rides saveConditions to the MA-0017 applyFailedSaveConditions leg. Zone
@@ -11,7 +11,7 @@
 // (this file's Disguise Self leg is the row-specific negative guard for the
 // lift predicate); unarmed presses refuse with zero spend via the MA-0049
 // guard (refuseUnarmedMonsterSaveCast rides the lifted routesToSave,
-// MonsterCardModal.jsx:895/:2997 — this file OWNS that lifted-route guard
+// MonsterCardModal.jsx:946/:3185 — this file OWNS that lifted-route guard
 // rider; the plain save-route guard is ma1150-merfolk-wavebender's "MA-1150
 // Control Water no-target guard (defect 2)").
 // This file covers exactly two things: the full-row monsters.json byte-lock
@@ -27,7 +27,7 @@
 // exhausted 1/Day spend + spell-named refusal wording spellcasting.test.jsx
 // :282-303, At Will repeat/null store spellcasting.test.jsx:318, zone-save
 // advisory (Gust of Wind — NOT on this row) spellcasting.test.jsx:196,
-// no-target refusal builder bytes MonsterCardHelpers.usage.test.js:41
+// no-target refusal builder bytes MonsterCardHelpers.usage.test.js:42
 // ("MA-0049 no-target refusal — MonsterCardModal re-export lane"). "(level 4
 // version)" upcast parse owned by the upcast-parser lanes (ma1202/barlgura).
 // Mock hygiene (azer-pyromancer/archpriest twin bisect): conditionEffects
@@ -231,7 +231,7 @@ describe('MA-0348 MonsterCardModal Bandit Deceiver Spellcasting — lifted Hold 
     consoleError.mockRestore();
   });
 
-  it('unarmed press of the lifted damageless Hold Person refuses via MA-0049 before any spend — no save prompt, zero ledger burn (the lifted-route guard rider this file owns; plain-route bytes at usage.test.js:41, sibling route owner ma1150 no-target-guard describe)', async () => {
+  it('unarmed press of the lifted damageless Hold Person refuses via MA-0049 before any spend — no save prompt, zero ledger burn (the lifted-route guard rider this file owns; plain-route bytes at usage.test.js:42, sibling route owner ma1150 no-target-guard describe)', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderBandit({ armed: false });
     await act(async () => { fireEvent.click(linkByText('Hold Person')); });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Lane: applyDamage attacker-condition riders — effects keyed off the ATTACKER,
 // dispatched only inside handleWardedDamageEvents when damage actually lands.
 //
@@ -205,7 +205,9 @@ describe('Psychic Veil — attacker rider on damage landing', () => {
     expect(writes).toHaveLength(2);
     expect(writes).toContainEqual(['Warlock', 'activeConditions', ['poisoned'], CAMPAIGN]);
     expect(writes).toContainEqual(['Warlock', 'activeBuffs', [RIDER_INACTIVE_BUFF], CAMPAIGN]);
-    // S316 — the end logs on the real end: one honest row naming the veil.
+    // S316 — the end logs on the real end: exactly ONE honest row naming the veil
+    // (a duplicate end row would be a fabricated second end — census pins the count).
+    expect(veilEndRows()).toHaveLength(1);
     expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
       type: 'ability_use',
       characterName: 'Warlock',
@@ -257,6 +259,9 @@ describe('Psychic Veil — attacker rider on damage landing', () => {
       attackerName: 'Warlock',
     });
 
+    // Damage-landed anchor (mirrors the no-buff leg): the hit landed and the
+    // warded dispatch ran — the empty census is the distinct-attacker guard.
+    expect(result.finalDamage).toBe(5);
     expect(result.newHp).toBe(15);
     expect(riderWrites('Warlock')).toEqual([]);
     expect(veilEndRows()).toEqual([]);

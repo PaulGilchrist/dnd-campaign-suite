@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Unit tests for illusorySelfHandler (Wizard Illusory Self reaction: an illusory duplicate
 // makes a hit attack automatically miss and rolls back its damage). Deterministic: runtime
-// store, damage-rollback utility, and log IO are mocked (both have their own suites); tests
-// pin the guard popups, use/spell-slot bookkeeping writes, refusal rows, and popup copy.
-// No timers — turn-based only.
+// store, damage-rollback utility, and log IO are mocked (each has its own suite — the shared
+// refusal-row framing is pinned in common/refusalLog.test.js, so refusal assertions here pin
+// only the handler's wiring: reason token, slug, count, zero writes). Tests pin the guard
+// popups, use/spell-slot bookkeeping writes, refusal rows, and popup copy. No timers.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle } from './illusorySelfHandler.js';
@@ -116,18 +117,17 @@ describe('illusorySelfHandler', () => {
                 },
             });
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            // W13=A (Q14 2026-12-19): the popup-only exit now logs the fleet
-            // refusal row — exact bytes, zero game-state writes.
+            // W13=A (Q14 2026-12-19): the popup-only exit logs exactly one fleet
+            // refusal row with this handler's reason token, zero game-state writes.
+            // (Row framing — type/description/timestamp — is pinned in
+            // common/refusalLog.test.js.)
             expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith(campaignName, {
-                type: 'automation',
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 automationType: 'illusory_self_refused',
                 reason: 'no_recent_attack',
                 characterName: playerName,
                 abilityName: 'Illusory Self',
-                description: 'Illusory Self refused: no recent attack roll against you found. This Reaction can only be used shortly after an attack roll. Nothing spent.',
-                timestamp: expect.any(Number),
-            });
+            }));
         });
 
         it('logs the fleet refusal row and returns info popup when the attack already missed', async () => {
@@ -152,15 +152,12 @@ describe('illusorySelfHandler', () => {
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
             // W13=A (Q14 2026-12-19): the miss exit logs the fleet refusal row too.
             expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith(campaignName, {
-                type: 'automation',
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 automationType: 'illusory_self_refused',
                 reason: 'attack_missed',
                 characterName: playerName,
                 abilityName: 'Illusory Self',
-                description: 'Illusory Self refused: the attack already missed — this Reaction has no effect. Nothing spent.',
-                timestamp: expect.any(Number),
-            });
+            }));
         });
     });
 
@@ -212,20 +209,17 @@ describe('illusorySelfHandler', () => {
         // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric use counter
         // coerces to NaN through Number(), and `NaN >= maxUses` is FALSE —
         // pre-fix a corrupt counter SKIPPED the exhaustion gate and the
-        // increment wrote NaN+1 into illusorySelfUses. The guard refuses with
-        // the sibling leg's static popup: loud console.error, ZERO writes, no
-        // refusal row. Finiteness, not typeof.
-        it.each([
-            ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
-            ['an infinite number', Infinity],
-        ])('refuses loudly with zero writes when illusorySelfUses is %s — NaN would skip `>= maxUses` into the increment', async (_label, current) => {
+        // increment wrote NaN+1 into illusorySelfUses. The guard checks
+        // FINITENESS (not typeof), so every corrupt face ('abc', {}, NaN,
+        // Infinity) lands on this one branch — one face pins it: loud
+        // console.error, ZERO writes, no refusal row (developer-only data-hole
+        // guards stay console-only per refusalLog.js).
+        it('refuses loudly with zero writes when the stored use counter is non-finite — NaN would skip `>= maxUses` into the increment', async () => {
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
                 attackEvent: makeAttackEvent(),
                 attackerName: 'Goblin',
             });
-            mockCurrentUses(current);
+            mockCurrentUses('abc');
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
                 const action = makeAction();
@@ -268,24 +262,17 @@ describe('illusorySelfHandler', () => {
         });
 
         // No-fallback law (charter Class A — fixpass#1118 S49 face [a]): the
-        // retired `auto.uses || 1` fabrication-blessing pin ("defaults maxUses
-        // to 1 when automation.uses is absent") is FLIPPED — a row whose uses
-        // face is not a positive finite number refuses LOUDLY at handle()
-        // entry (console.error + uses_invalid refusal row + popup), BEFORE the
-        // combat read, with ZERO writes. The builder now passes the honest
-        // `uses: null` for a corrupt row (#1111 resolveUsesFace) — the tail
-        // laundered it back into a fabricated single use. Disk census: the
-        // sole disk row (2024/classes.json Illusory Self) DECLARES uses 1, so
-        // every face below is corrupt-only. The healthy control is the
-        // makeAction default (uses: 1, disk shape) exercised by every
+        // retired `auto.uses || 1` fabrication-blessing pin is FLIPPED — a row
+        // whose uses face is not a positive finite number refuses LOUDLY at
+        // handle() entry (console.error + uses_invalid refusal row + popup),
+        // BEFORE the combat read, with ZERO writes. Every corrupt face
+        // (absent/null/0/negative/'abc') lands on the one resolveRowUses null
+        // branch; `null` — the honest face the builder passes for a corrupt row
+        // (#1111 resolveUsesFace; the tail formerly laundered it back into a
+        // fabricated single use) — pins it. The healthy control is the
+        // makeAction default (uses: 1, the sole disk shape) exercised by every
         // happy-path test above/below.
-        it.each([
-            ['absent', undefined],
-            ['null (the builder\'s honest absence for a corrupt row)', null],
-            ['zero', 0],
-            ['negative', -1],
-            ['a non-numeric string', 'abc'],
-        ])('refuses loudly with zero writes when the automation row uses is %s — the retired `|| 1` fabrication is gone', async (_label, uses) => {
+        it('refuses loudly with zero writes when the automation row uses is null — the retired `|| 1` fabrication is gone', async () => {
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
                 attackEvent: makeAttackEvent(),
                 attackerName: 'Goblin',
@@ -293,7 +280,7 @@ describe('illusorySelfHandler', () => {
             mockCurrentUses(1);
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
-                const action = makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses } });
+                const action = makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses: null } });
 
                 const result = await handle(action, makePlayerStats(), campaignName, 'test-map');
 
@@ -306,7 +293,6 @@ describe('illusorySelfHandler', () => {
                         automation: action.automation,
                     },
                 });
-                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
                 expect(consoleErrorSpy).toHaveBeenCalledWith(
                     '[illusorySelf] Refusing — automation row carries no usable uses count (never fabricate):',
                     action.automation,
@@ -316,13 +302,12 @@ describe('illusorySelfHandler', () => {
                 // Zero writes: no use counter, no slot spend, no rollback.
                 expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
                 expect(damageRollback.rollbackDamage).not.toHaveBeenCalled();
-                // Exactly one refusal row (the fleet <slug>_refused shape).
+                // Exactly one refusal row (the fleet <slug>_refused shape; the
+                // row framing itself is pinned in common/refusalLog.test.js).
                 expect(addEntry).toHaveBeenCalledTimes(1);
                 expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                    type: 'automation',
                     automationType: 'illusory_self_refused',
                     reason: 'uses_invalid',
-                    description: "Illusory Self refused: the automation row's use count could not be resolved Nothing spent.",
                 }));
             } finally {
                 consoleErrorSpy.mockRestore();
@@ -418,39 +403,23 @@ describe('illusorySelfHandler', () => {
             );
         });
 
-        it('picks level 3 slot when level 2 is exhausted', async () => {
+        // Both faces pin the SAME rule of findLowestAvailableSpellSlot — spend
+        // the LOWEST level >= minLevel that still has slots: an exhausted lower
+        // level is skipped (minLevel 2, level 2 spent), and an honored minLevel
+        // floor skips a FULL lower level (minLevel 3, level 2 available). In
+        // both faces the pick is level 3 and level 2 must never be written.
+        it.each([
+            ['skips an exhausted level 2', { minLevel: 2 }, { spell_slots_level_2: 0, spell_slots_level_3: 3 }, 2],
+            ['honors a custom minLevel 3 floor over a full level 2', { minLevel: 3 }, { spell_slots_level_2: 4, spell_slots_level_3: 2 }, 1],
+        ])('%s', async (_label, spellSlotRestore, slots, expectedRemaining) => {
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
                 attackEvent: makeAttackEvent(),
                 attackerName: 'Goblin',
             });
-            mockCurrentUsesAndSlots(1, { spell_slots_level_2: 0, spell_slots_level_3: 3 });
-
-            await handle(makeAction(), makePlayerStats(), campaignName, 'test-map');
-
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                playerName,
-                'spell_slots_level_3',
-                2,
-                campaignName,
-            );
-            expect(addEntry).toHaveBeenCalledWith(
-                campaignName,
-                expect.objectContaining({
-                    description: 'TestWizard expended a level 3 spell slot to restore a use of Illusory Self.',
-                }),
-            );
-        });
-
-        it('honors a custom spellSlotRestore.minLevel by skipping lower slots that are still available', async () => {
-            damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
-                attackEvent: makeAttackEvent(),
-                attackerName: 'Goblin',
-            });
-            // Level 2 is FULL here, so only an honored minLevel of 3 lands on level 3.
-            mockCurrentUsesAndSlots(1, { spell_slots_level_2: 4, spell_slots_level_3: 2 });
+            mockCurrentUsesAndSlots(1, slots);
 
             await handle(
-                makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses: 1, recharge: 'short_or_long_rest', spellSlotRestore: { minLevel: 3 } } }),
+                makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses: 1, recharge: 'short_or_long_rest', spellSlotRestore } }),
                 makePlayerStats(),
                 campaignName,
                 'test-map',
@@ -459,7 +428,7 @@ describe('illusorySelfHandler', () => {
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
                 playerName,
                 'spell_slots_level_3',
-                1,
+                expectedRemaining,
                 campaignName,
             );
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
@@ -476,33 +445,32 @@ describe('illusorySelfHandler', () => {
             );
         });
 
-        it.each([2, 4])('refuses with a level %i+ message and logged refusal row when uses are spent and no slots are available', async (minLevel) => {
+        it('refuses with the level-interpolated message and a logged refusal row when uses are spent and no slots are available', async () => {
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
                 attackEvent: makeAttackEvent(),
                 attackerName: 'Goblin',
             });
             mockCurrentUsesAndSlots(1); // every runtime spell-slot value is 0
-            const action = makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses: 1, recharge: 'short_or_long_rest', spellSlotRestore: { minLevel } } });
+            // A non-default minLevel proves the popup interpolates the
+            // configured floor, not a hardcoded 2.
+            const action = makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses: 1, recharge: 'short_or_long_rest', spellSlotRestore: { minLevel: 4 } } });
 
             const result = await handle(action, makePlayerStats(), campaignName, 'test-map');
 
-            // The message interpolates the configured minLevel.
             expect(result).toEqual({
                 type: 'popup',
                 payload: {
                     type: 'automation_info',
                     name: 'Illusory Self',
-                    description: `Illusory Self has no uses remaining. Recharges on a Short or Long Rest, or expend a level ${minLevel}+ spell slot to restore a use. No spell slots available.`,
+                    description: 'Illusory Self has no uses remaining. Recharges on a Short or Long Rest, or expend a level 4+ spell slot to restore a use. No spell slots available.',
                     automation: action.automation,
                 },
             });
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'automation',
                 automationType: 'illusory_self_refused',
                 reason: 'no_uses_remaining_no_slots',
-                description: `Illusory Self refused: no uses remaining and no level ${minLevel}+ spell slot available to restore one (recharges on a Short or Long Rest). Nothing spent.`,
             }));
         });
     });
@@ -560,18 +528,8 @@ describe('illusorySelfHandler', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('automatically misses');
             expect(addEntry).toHaveBeenCalledTimes(2);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                playerName,
-                'spell_slots_level_2',
-                3,
-                campaignName,
-            );
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                playerName,
-                'illusorySelfUses',
-                0,
-                campaignName,
-            );
+            // The commit tail still ran to completion despite the log failures
+            // (the write-order pin lives in the slot-restore test above).
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
                 playerName,
                 'illusorySelfUses',

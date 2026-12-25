@@ -1,13 +1,13 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 //
 // CharSummary XP modes + Bait and Switch AC badge.
 //
 // Coverage ownership (CharSummary family delegation):
 //   OWNED HERE (unique behavioral coverage — no sibling covers these):
-//   - XP modal open via the clickable suffix + "Current:" total display
-//     (openXpModal's spinbutton lookup doubles as the modal-opened
-//     assertion; the pristine-open test pins the Current: line —
-//     FixtureContract explicitly delegates both here)
+//   - XP modal open via the clickable suffix (openXpModal's spinbutton
+//     lookup doubles as the modal-opened assertion) + the pristine "Current:"
+//     total display pinned at the top of the apply chain — FixtureContract
+//     explicitly delegates both here
 //   - XP modal preview calculation (hidden until a valid number is typed,
 //     positive delta, clamped-to-zero delta)
 //   - XP modal Apply → full chain: displayed XP updates, clamped to 0, modal
@@ -30,7 +30,14 @@
 //   - Other AC badges / AC totals → CharSummary-BadgesAndAC.test.jsx
 //   - Surge badges → CharSummary-WildMagic.test.jsx
 //
-// Notes on trims (8 tests / 18 runs → 6 tests / 11 runs):
+// Notes on trims (2026-12-24: 6 tests / 11 runs → 5 tests / 10 runs):
+//   - The standalone pristine-open test was folded into the apply-chain
+//     it.each: its only unique assertions (the "Current:" total line and the
+//     absent preview arrow) are the chain's first two steps. Its 'abc' entry
+//     block was dropped — jsdom sanitizes type=number to '', so it re-ran the
+//     pristine path verbatim and proved nothing new.
+//
+// Notes on earlier trims (8 tests / 18 runs → 6 tests / 11 runs):
 //   - "opens showing current XP" and the 'abc'/empty preview cases were
 //     absorbed into one test: jsdom sanitizes type=number to '', so a
 //     non-numeric entry, an empty entry, and the pristine open state are the
@@ -190,24 +197,17 @@ afterEach(() => {
 // XP Modal — preview, apply, cancel, mode toggle
 // ---------------------------------------------------------------------------
 describe('XP Modal', () => {
-    // jsdom sanitizes a type=number input to '' for non-numeric entry, so
-    // 'abc' exercises the same "no valid number" path as the pristine open
-    // state — both must show the current total with no preview arrow.
-    it('shows the current XP with no preview arrow until a valid number is typed', () => {
-        const input = openXpModal(xpStats());
-        expect(screen.getByText('Current: 2,300 XP')).toBeInTheDocument();
-        expect(screen.queryByText(/→/)).not.toBeInTheDocument();
-
-        typeDelta(input, 'abc');
-        expect(screen.getByText('Current: 2,300 XP')).toBeInTheDocument();
-        expect(screen.queryByText(/→/)).not.toBeInTheDocument();
-    });
-
     it.each([
         { label: 'addition', delta: '100', expected: 2400 },
         { label: 'subtracting below zero', delta: '-2500', expected: 0 },
-    ])('previews then applies delta $delta, persisting the $label result', ({ delta, expected }) => {
+    ])('opens at the current total, then previews and applies delta $delta, persisting the $label result', ({ delta, expected }) => {
         const input = openXpModal(xpStats());
+        // Pristine open: the current total is displayed and no preview arrow
+        // exists yet (a non-numeric entry takes this same path — jsdom
+        // sanitizes type=number input to '').
+        expect(screen.getByText('Current: 2,300 XP')).toBeInTheDocument();
+        expect(screen.queryByText(/→/)).not.toBeInTheDocument();
+
         typeDelta(input, delta);
         expect(screen.getByText(`→ ${expected.toLocaleString()} XP`)).toBeVisible();
 

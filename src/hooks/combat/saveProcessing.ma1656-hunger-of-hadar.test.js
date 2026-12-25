@@ -1,15 +1,14 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // MA-1656: Vampire Umbral Lord "Hunger of Hadar" SAVE-seam consumer lock.
-// Row data (monsters.json actions[3]): DEX save DC 18, dc_success:"none",
-// damage_dice_primary 4d6 Acid, save_effect Blinded (GM-enforced while inside
-// the sphere). NPC chip lane: processSaveRoll → applySaveDamage — FAIL pays
-// the FULL 4d6 Acid AND grants Blinded; SUCCESS honors dc_success:"none":
-// the inline seam still emits the honest zero-damage save-damage entry with
-// NO hp_change and NO condition. Generic damageless/condition legs live in
-// saveProcessing.failed-save-conditions.test.js — only this row's both-faces
-// damage+condition combination is locked here (pre-fix MA-1546 zero-state
-// fingerprint dropped: the disk row now carries the pool + save_effect).
-// saveProcessing.ma1639-vampire-bite-recover.test.js harness twin.
+// Disk row (monsters.json actions[3]): DEX save DC 18, dc_success:"none",
+// 4d6 Acid pool, save_effect arms Blinded (GM-enforced while inside the
+// sphere). FAIL pays the FULL 4d6 Acid AND grants Blinded; SUCCESS honors
+// dc_success:"none" — the inline seam still emits the honest zero-damage
+// save-damage entry with NO hp_change and NO condition. Generic
+// damageless/condition legs live in saveProcessing.failed-save-conditions.test.js;
+// row data + chip/context build live in
+// MonsterCardModal.ma1656-hunger-of-hadar.test.js. Harness twin:
+// saveProcessing.ma1639-vampire-bite-recover.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import monsters from '../../../public/data/monsters.json';
 import { extractConditionsFromSaveEffect } from '../../components/encounter/MonsterCardHelpers.js';
@@ -27,8 +26,9 @@ vi.mock('../runtime/useRuntimeState.js', () => ({
     setRuntimeValue: (name, key, value) => { runtimeStore[`${name}.${key}`] = value; return Promise.resolve(); },
 }));
 
+let guidSeq = 0;
 vi.mock('../../services/ui/utils.js', () => ({
-    default: { guid: () => 'id-' + Math.random().toString(36).slice(2) },
+    default: { guid: () => `id-${++guidSeq}` },
 }));
 
 // Hunger pool: '4d6' → 11 (2+3+4+2).
@@ -56,8 +56,12 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     getCombatSummary: () => cs,
 }));
 
-// applyDamage.js manual mock — byte-mirrors the real semantics
-// ('none' zeroes the success face, fail pays full).
+// applyDamage.js manual mock — computeDamageAfterEvasion byte-mirrors the real
+// semantics ('none' zeroes the success face, fail pays full; the pure function
+// is pinned in applyDamage.helpers.test.js). computeDamageAfterSave is only
+// exported to satisfy MonsterCardHelpers.js's import graph — saveProcessing
+// never calls it. applyDamageToTarget mutates cs HP so the hp_change
+// assertions observe the real write lane's effect.
 const applyDamageToTarget = vi.fn(async (_cs, target, dmg) => {
     const cr = _cs.creatures.find(c => c.name === target);
     if (cr) cr.currentHp = Math.max(0, Number(cr.currentHp) - dmg);
@@ -87,20 +91,14 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 
 import { processSaveRoll } from './saveProcessing.js';
 
-// Block-save context. fix#279(b) hand-mirror→disk conversion, ZERO-DRIFT
-// confirm: byte-diff of the hand mirror vs the monsters.json BY-name row
-// (Vampire Umbral Lord → Hunger of Hadar) found NO drift — every field
-// already matched disk (save_dc 18, save_type full word "Dexterity", authored
-// dc_success:"none" — no half-default leak, damage_dice_primary '4d6' Acid,
-// save_effect arms exactly ['blinded']). The conversion is therefore inert-safe
-// by the consumer input-set fix#280 used: saveProcessing reads saveDc (the
-// comparator), saveType (log stamps + normalizeSaveType evasion comparisons —
-// no evasion/te fixtures here), dcSuccess, autoDamageFormula/DamageType and
-// saveConditions (:1240/:1652 fail-face grant — ['blinded'] live-proven below),
-// so re-sourcing identical bytes changes no outcome. Keyed as production
-// stamps them: buildAbilitySaveRollContext saveDc :1818, saveType :1819,
-// autoDamage fields :1827, saveConditions :1829 extractConditionsFromSaveEffect.
-// TARGET cs state + attacker instance name are runtime scenario fixtures.
+// Block-save context sourced BY NAME from the disk row (monsters.json is the
+// authority; the fix#279(b) hand-mirror→disk conversion found zero drift).
+// Keyed exactly as production buildAbilitySaveRollContext (MonsterCardModal.jsx)
+// stamps it: saveDc, saveType (full word), dcSuccess, autoDamageFormula /
+// autoDamageDamageType, and saveConditions via extractConditionsFromSaveEffect —
+// the fail-face grant consumed by applySaveDamage → applyFailedSaveConditions
+// (['blinded'] proven live below). Target/attacker instance names are runtime
+// scenario fixtures.
 const HADAR = monsters.find((m) => m.name === 'Vampire Umbral Lord').actions.find((a) => a.name === 'Hunger of Hadar');
 const hungerContext = () => ({
     saveDc: HADAR.save_dc,
@@ -155,14 +153,14 @@ describe('MA-1656 FAIL face: full 4d6 Acid + Blinded on failed DEX save', () => 
 
         const dmg = saveDamageLogs();
         expect(dmg).toHaveLength(1);
-        expect(dmg[0]).toMatchObject({ formula: '4d6', damageType: 'Acid', total: 11, finalDamage: 11, targetName: TARGET });
+        expect(dmg[0]).toMatchObject({ formula: '4d6', damageType: 'Acid', total: 11, finalDamage: 11, targetName: TARGET, saveResult: 'failure' });
         expect(csTarget().currentHp).toBe(988);
 
         expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['blinded']);
         expect(runtimeStore[`${TARGET}.activeConditionMeta`].blinded.source).toBe(VAMPIRE);
-        expect(addEntryLogs.filter(e => e.type === 'condition')).toMatchObject([
-            { type: 'condition', action: 'applied', characterName: TARGET, condition: 'Blinded', sourceName: VAMPIRE },
-        ]);
+        const condLogs = addEntryLogs.filter(e => e.type === 'condition');
+        expect(condLogs).toHaveLength(1);
+        expect(condLogs[0]).toMatchObject({ type: 'condition', action: 'applied', characterName: TARGET, condition: 'Blinded', sourceName: VAMPIRE });
     });
 });
 

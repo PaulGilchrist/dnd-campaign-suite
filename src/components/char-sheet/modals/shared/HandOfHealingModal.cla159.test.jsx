@@ -1,18 +1,21 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 //
 // CLA-159 lane: the pending target-picker SURFACE of HandOfHealingModal.
-// Owns: every candidate listed with zero silence before a commit; the
-// `At full HP` vacancy cue on full-HP candidates (fullHpCue family — owner
-// ruling 2026-12-18, run2#3216: INFORMS, never gates); the
-// pick→Heal single-spend swap that renders the confirmHeal payload exactly
-// (double-commit = double focus spend, the Hand-of-Maktub-class defect); and
-// the terminal error stage (resolves-null / rejects) with honest copy, never a
-// fake result, zero writes/log rows, and a working Done dismiss.
+// Owns: the picker dwell→commit lifecycle — every candidate listed with zero
+// silence before a commit, then the pick→Heal single-spend swap that renders
+// the confirmHeal payload exactly (double-commit = double focus spend, the
+// Hand-of-Maktub-class defect); the `At full HP` vacancy cue DISCLOSURE on
+// full-HP candidates (fullHpCue family — owner ruling 2026-12-18, run2#3216:
+// INFORMS, never gates — the never-gates dispatch face itself lives in
+// refusal-note door 1 + live-hp-echo, not restated here); and the terminal
+// error stage (resolves-null / rejects) with honest copy, never a fake
+// result, zero writes/log rows, and a working Done dismiss.
 // Adjacent faces owned elsewhere (not restated here): honest `Heal self` /
 // `Cancel` / no-`Skip` labels AND the self-heal commit lane + zero-spend
 // dismiss (picker-dismiss), pre-spend refusal note (refusal-note), dialog
-// role/aria tier (dialog-semantics), live-HP echo rows (live-hp-echo /
-// live-cs-hp-echo), actualHeal clamp honesty (restored-hp-honesty), and the
+// role/aria tier (dialog-semantics), same-tick double-press committed latch
+// (double-press), live-HP echo rows (live-hp-echo / live-cs-hp-echo),
+// actualHeal clamp honesty (restored-hp-honesty / clamp-disclosure), and the
 // result-stage rendering + Physician's Touch math (main test.jsx).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -84,55 +87,22 @@ describe('CLA-159 HandOfHealingModal pending target picker', () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(null);
   });
 
-  it('lists every candidate with a live commit button and zero silence + no result before a heal', () => {
-    const confirmHeal = vi.fn();
-    render(<HandOfHealingModal {...makePendingProps({ confirmHeal })} />);
+  it('picker dwells silent listing every candidate, then pick + Heal commits once and swaps the picker for the result rendered exactly from the payload', async () => {
+    const confirmHeal = vi.fn().mockResolvedValue(healResultPayload);
+    const onClose = vi.fn();
+    render(<HandOfHealingModal {...makePendingProps({ confirmHeal, onClose })} />);
 
+    // Zero-silence contract pre-commit: every candidate listed with a live
+    // commit door, nothing fires, nothing writes, no premature outcome.
     expect(screen.getByText('Choose target for Hand of Healing')).toBeInTheDocument();
     expect(screen.getByText('Bandit 1')).toBeInTheDocument();
     expect(screen.getByText('Disciplined_Monk')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Heal' })).toBeInTheDocument();
-    // Zero-silence contract pre-commit: nothing fires, nothing writes.
     expect(confirmHeal).not.toHaveBeenCalled();
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
-    // No premature outcome surfaces (result, error, or refusal).
     expect(screen.queryByText(/HP restored/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Healing failed to resolve/)).not.toBeInTheDocument();
-    // The label honesty set (`Heal self`, distinct `Cancel`, no `Skip`) is
-    // pinned WITH its zero-spend dismiss behavior by picker-dismiss.test.jsx.
-  });
-
-  it('discloses the At full HP vacancy cue on full-HP candidates only — informs, never gates (owner ruling 2026-12-18, run2#3216)', () => {
-    const confirmHeal = vi.fn();
-    render(<HandOfHealingModal {...makePendingProps({ confirmHeal })} />);
-
-    // Full-HP candidate (Disciplined_Monk 183/183): the visible chip + radio
-    // aria segment ride the row BEFORE the commit CTA — the sibling idiom
-    // pinned face-for-face at SecondaryTargetModal.full-hp-cue.test.jsx.
-    const cue = screen.getByText('At full HP');
-    expect(cue).toHaveClass('secondary-target-full-hp');
-    expect(cue.getAttribute('title')).toContain('already at full HP');
-    expect(screen.getByRole('radio', { name: 'Select Disciplined_Monk, 183 of 183 HP, At full HP' })).toBeInTheDocument();
-
-    // Wounded candidate (Bandit 1 1/11): no cue — it reflects the resolved pair.
-    expect(screen.getByText('Bandit 1').closest('.secondary-target-row')).not.toHaveTextContent('At full HP');
-
-    // The cue NEVER gates: the full-HP row still selects and the commit door
-    // dispatches with the picked name exactly once, zero writes/log rows (the
-    // commit lane's own full-HP refusal is refusal-note.test.jsx's face).
-    fireEvent.click(screen.getByRole('radio', { name: 'Select Disciplined_Monk, 183 of 183 HP, At full HP' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
-    expect(confirmHeal).toHaveBeenCalledTimes(1);
-    expect(confirmHeal).toHaveBeenCalledWith('Disciplined_Monk');
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-  });
-
-  it('pick + Heal commits once with the picked name and swaps the picker for the result rendered exactly from the payload', async () => {
-    const confirmHeal = vi.fn().mockResolvedValue(healResultPayload);
-    const onClose = vi.fn();
-    render(<HandOfHealingModal {...makePendingProps({ confirmHeal, onClose })} />);
 
     fireEvent.click(screen.getByText('Bandit 1'));
     fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
@@ -149,10 +119,31 @@ describe('CLA-159 HandOfHealingModal pending target picker', () => {
       .toBe('1d12 + 7: 5 + 7 = 12 HP restored');
     expect(screen.queryByText('Choose target for Hand of Healing')).not.toBeInTheDocument();
     expect(screen.queryByText(/Healing failed to resolve/)).not.toBeInTheDocument();
-    // The modal commits ONLY via confirmHeal — no direct writes or log rows.
+    // The modal commits ONLY via confirmHeal — no direct writes or log rows,
+    // and the result stage does not self-dismiss.
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('discloses the At full HP vacancy cue on full-HP candidates only — chip + aria segment ride the row BEFORE the CTA (owner ruling 2026-12-18, run2#3216)', () => {
+    render(<HandOfHealingModal {...makePendingProps()} />);
+
+    // Full-HP candidate (Disciplined_Monk 183/183): the visible chip + radio
+    // aria segment ride the row BEFORE the commit CTA — the sibling idiom
+    // pinned face-for-face at SecondaryTargetModal.full-hp-cue.test.jsx.
+    const cue = screen.getByText('At full HP');
+    expect(cue).toHaveClass('secondary-target-full-hp');
+    expect(cue.getAttribute('title')).toContain('already at full HP');
+    expect(screen.getByRole('radio', { name: 'Select Disciplined_Monk, 183 of 183 HP, At full HP' })).toBeInTheDocument();
+
+    // Wounded candidate (Bandit 1 1/11): no cue — it reflects the resolved pair.
+    expect(screen.getByText('Bandit 1').closest('.secondary-target-row')).not.toHaveTextContent('At full HP');
+
+    // The cue INFORMS ONLY on this lane: the never-gates dispatch face (a
+    // full-HP row still selects and the commit door dispatches with the picked
+    // name exactly once) is pinned by refusal-note.test.jsx door 1 and
+    // live-hp-echo.test.jsx — not restated here.
   });
 
   it.each([

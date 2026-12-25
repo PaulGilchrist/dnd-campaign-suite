@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // ── slow LANE seam map (subject: slowHandler.js — handle() cast-time lane) ──
 // lane (this) — slowHandler.handle() end-to-end: DC → per-target WIS save
 //   prompt → slow condition + activeConditionMeta stamp → targetEffects rewrite
@@ -48,6 +48,12 @@
 //   (B7-A #30, 2026-12-20: the former 'heightenTarget save-disadvantage
 //   branch is prod-unreachable' flag is RESOLVED — the dead branch was
 //   deleted; neither producer ever stamped metaCtx.heightenTarget.)
+// 2026-12-25 trim: dedup + store-coercion guards merged into one it.each
+//   dirty-store case; automation {} default folded into the no-combat popup
+//   test; all-fail summary merged into the mixed-outcomes test (2 affected +
+//   1 saved in one run); caster-only edge dropped (caster exclusion pinned by
+//   the AOE 3-prompt test, else-branch text by the saved-popup test); the
+//   redundant DC→prompt assertion dropped (prompt-config test pins the flow).
 // ──────────────────────────────────────────────────────────────────────────────
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -157,26 +163,15 @@ describe('slowHandler.handle', () => {
   });
 
   describe('cast-time setup', () => {
-    it('returns popup when no creatures in combat', async () => {
+    it('defaults automation to {} for buildSaveDc and returns popup when no creatures in combat', async () => {
       getCombatContext.mockResolvedValue(null);
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      // No automation on the action — handle() must still forward {} to buildSaveDc.
+      const result = await handle({ name: 'Slow' }, makePlayerStats(), campaignName, null);
+      expect(buildSaveDc).toHaveBeenCalledWith({}, expect.objectContaining({ name: casterName }));
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.name).toBe('Slow');
       expect(result.payload.description).toBe('No creatures in combat. Slow has no effect.');
-    });
-
-    it('defaults automation to {} and forwards the payload + caster stats to buildSaveDc', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      buildSaveDc.mockReturnValue(saveDc);
-      resolveSave(true);
-      await handle({ name: 'Slow' }, makePlayerStats(), campaignName, null);
-      expect(buildSaveDc).toHaveBeenCalledWith({}, expect.objectContaining({ name: casterName }));
-      await handle(makeAction({ saveDc: 16 }), makePlayerStats(), campaignName, null);
-      expect(buildSaveDc).toHaveBeenLastCalledWith(
-        expect.objectContaining({ type: 'slow', saveDc: 16 }),
-        expect.objectContaining({ name: casterName }),
-      );
     });
   });
 
@@ -267,11 +262,11 @@ describe('slowHandler.handle', () => {
   });
 
   describe('failed save - slow applied', () => {
-    function setupFailedSave(existingConditions = [], existingEffects = []) {
+    function setupFailedSave(existingEffects = []) {
       getCombatContext.mockResolvedValue(baseCombatContext);
       buildSaveDc.mockReturnValue(saveDc);
       getRuntimeValue.mockImplementation((_entity, keyOrProp, _camp) => {
-        if (keyOrProp === 'activeConditions') return existingConditions;
+        if (keyOrProp === 'activeConditions') return [];
         if (keyOrProp === 'activeConditionMeta') return {};
         if (keyOrProp === 'targetEffects') return existingEffects;
         return null;
@@ -279,11 +274,32 @@ describe('slowHandler.handle', () => {
       resolveSave(false, 'prompt-fail');
     }
 
-    it('writes slow exactly once, preserving existing conditions (lowercase dedup)', async () => {
-      setupFailedSave(['poisoned', 'Slow']);
+    it.each([
+      {
+        label: 'dedupes a stale capitalized slow and preserves other conditions',
+        conditions: ['poisoned', 'Slow'],
+        effects: [],
+        expectedConditions: ['poisoned', 'slow'],
+      },
+      {
+        label: 'coerces a null conditions store and a non-array effects store to arrays',
+        conditions: null, // `|| []` guard
+        effects: 'not-an-array', // Array.isArray guard
+        expectedConditions: ['slow'],
+      },
+    ])('applies slow onto dirty stores — $label', async ({ conditions, effects, expectedConditions }) => {
+      getCombatContext.mockResolvedValue(baseCombatContext);
+      buildSaveDc.mockReturnValue(saveDc);
+      getRuntimeValue.mockImplementation((_entity, keyOrProp, _camp) => {
+        if (keyOrProp === 'activeConditions') return conditions;
+        if (keyOrProp === 'activeConditionMeta') return {};
+        if (keyOrProp === 'targetEffects') return effects;
+        return null;
+      });
+      resolveSave(false, 'prompt-dirty');
       await handle(makeAction(), makePlayerStats(), campaignName, null);
       expect(setRuntimeValue).toHaveBeenCalledWith(
-        targetName, 'activeConditions', ['poisoned', 'slow'], campaignName,
+        targetName, 'activeConditions', expectedConditions, campaignName,
       );
     });
 
@@ -322,7 +338,7 @@ describe('slowHandler.handle', () => {
     });
 
     it('rewrites targetEffects: strips same-source slow keys (incl. ac_penalty), keeps foreign rows, appends exactly five fresh tes', async () => {
-      setupFailedSave([], [
+      setupFailedSave([
         { target: 'Other', effect: 'no_reactions', source: 'OtherCaster' },
         { target: targetName, effect: 'ac_penalty', source: casterName },
         { target: targetName, effect: 'no_reactions', source: 'SomeOtherCaster' },
@@ -340,26 +356,6 @@ describe('slowHandler.handle', () => {
         { target: targetName, effect: 'no_reactions', source: 'SomeOtherCaster' },
         ...ownSlowTes(targetName),
       ]);
-    });
-  });
-
-  describe('failed save - runtime store coercion guards', () => {
-    it('coerces null conditions and non-array effects stores to arrays', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      buildSaveDc.mockReturnValue(saveDc);
-      getRuntimeValue.mockImplementation((_entity, keyOrProp, _camp) => {
-        if (keyOrProp === 'activeConditions') return null; // `|| []` guard
-        if (keyOrProp === 'activeConditionMeta') return null;
-        if (keyOrProp === 'targetEffects') return 'not-an-array'; // Array.isArray guard
-        return null;
-      });
-      resolveSave(false, 'prompt-coerce');
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        targetName, 'activeConditions', ['slow'], campaignName,
-      );
-      const teWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'targetEffects');
-      expect(teWrite[2]).toEqual(ownSlowTes(targetName));
     });
   });
 
@@ -402,44 +398,33 @@ describe('slowHandler.handle', () => {
         { name: casterName, type: 'player', gridX: 5, gridY: 10 },
         { name: 'Goblin', type: 'npc' },
         { name: 'Orc', type: 'npc' },
+        { name: 'Skeleton', type: 'npc' },
       ],
       players: [{ name: casterName, gridX: 5, gridY: 10 }],
       placedItems: [],
     };
 
-    it('reports mixed outcomes with exact counts in the summary', async () => {
+    it('reports mixed outcomes with exact counts and joined affected names in the summary', async () => {
       getCombatContext.mockResolvedValue(multiContext);
       buildSaveDc.mockReturnValue(saveDc);
       getRuntimeValue.mockReturnValue(null);
+      // First two targets fail, third saves — exercises the affected join,
+      // the mixed counts, and both record lanes in one run.
       let callCount = 0;
       createSaveListener.mockImplementation(() => {
         callCount++;
         return {
           promptId: `prompt-mixed-${callCount}`,
-          promise: Promise.resolve({ success: callCount > 1 }),
+          promise: Promise.resolve({ success: callCount > 2 }),
         };
       });
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(result.payload.description).toBe(
-        'Slow affects 1 creature(s). Goblin is slowed. 1 creature(s) saved. ' +
-        'Affected creatures have Speed halved, -2 AC penalty, disadvantage on ' +
-        'DEX saves, no reactions, action or bonus action (not both), one attack ' +
-        'max, and 25% somatic spell failure chance.'
-      );
-    });
-
-    it('joins every affected name when all fail, with the popup envelope and counts', async () => {
-      getCombatContext.mockResolvedValue(multiContext);
-      buildSaveDc.mockReturnValue(saveDc);
-      getRuntimeValue.mockReturnValue(null);
-      resolveSave(false, 'prompt-all-fail');
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.name).toBe('Slow');
       expect(result.payload.description).toBe(
         'Slow affects 2 creature(s). Goblin is slowed. Orc is slowed. ' +
-        '0 creature(s) saved. Affected creatures have Speed halved, -2 AC penalty, ' +
+        '1 creature(s) saved. Affected creatures have Speed halved, -2 AC penalty, ' +
         'disadvantage on DEX saves, no reactions, action or bonus action (not both), ' +
         'one attack max, and 25% somatic spell failure chance.'
       );
@@ -447,18 +432,6 @@ describe('slowHandler.handle', () => {
   });
 
   describe('edge cases', () => {
-    it('handles caster-only combat without prompting', async () => {
-      getCombatContext.mockResolvedValue({
-        creatures: [{ name: casterName, gridX: 5, gridY: 10 }],
-        players: [{ name: casterName, gridX: 5, gridY: 10 }],
-        placedItems: [],
-      });
-      buildSaveDc.mockReturnValue(saveDc);
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(createSaveListener).not.toHaveBeenCalled();
-      expect(result.payload.description).toBe('No creatures affected by Slow. 0 creature(s) saved.');
-    });
-
     it('survives addEntry rejections on every log seam', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       buildSaveDc.mockReturnValue(saveDc);
@@ -480,7 +453,7 @@ describe('slowHandler.handle', () => {
     });
   });
 
-  describe('SP-109: real save DC, ac_penalty te, concentration persistence', () => {
+  describe('SP-109: real save DC stamp, concentration persistence', () => {
     function setupFailedSaveWithDc(dc) {
       getCombatContext.mockResolvedValue(baseCombatContext);
       buildSaveDc.mockReturnValue(dc);
@@ -499,11 +472,11 @@ describe('slowHandler.handle', () => {
       resolveSave(false, 'prompt-sp109');
     }
 
-    it('stamps the forwarded real DC into the prompt and activeConditionMeta', async () => {
+    it('stamps the real save DC into activeConditionMeta for the recurring WIS save lane', async () => {
       setupFailedSaveWithDc(17);
       await handle(makeAction({ saveDc: 17 }), makePlayerStats(), campaignName, null);
-      const [, listenerCfg] = createSaveListener.mock.calls[0];
-      expect(listenerCfg.saveDc).toBe(17);
+      // The DC→prompt flow itself is pinned by the prompt-config test above;
+      // the meta stamp is what createRollConditionSaveHandler consumes later.
       expect(setRuntimeValue).toHaveBeenCalledWith(
         targetName, 'activeConditionMeta',
         expect.objectContaining({ slow: expect.objectContaining({ dc: 17, ability: 'wis' }) }),

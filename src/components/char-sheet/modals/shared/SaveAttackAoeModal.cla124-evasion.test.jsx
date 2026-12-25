@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // CLA-124/CLA-125 evasion lane for the caster-AoE prompt path (SaveAttackAoeModal).
 // This lane pins the MODAL WIRING only: characters+prompt-detail are threaded
 // into resolveAoESaveEvasion, the fold reaches the apply seam (0-on-success /
@@ -7,10 +7,12 @@
 // outcomes). The eligibility GATES themselves (save-type match, Incapacitated
 // exemption, stamp/CoP sources, stub-shape inertness) are owned by
 // evasionUtils.test.js; the fold arithmetic by applyDamage.helpers.test.js —
-// not re-driven here. Persisted combatSummary entries are MINIMAL STUBS with
-// no computedStats (CLA-119 family — the old stub read made the fold inert),
-// which the mocked combatData.js reproduces so the characters-prop read is
-// what produces the fold.
+// not re-driven here: the fold helpers run REAL (only the apply and
+// defense-resolution seams are stubbed), so no business logic is mirrored.
+// Persisted combatSummary entries are MINIMAL STUBS with no computedStats
+// (CLA-119 family — the old stub read made the fold inert), which the mocked
+// combatData.js reproduces so the characters-prop read is what produces the
+// fold.
 // Family lanes live elsewhere: ac-penalty, blocking-effects, circle-of-power,
 // cla120-empowered-evocation, damage-resolution, soulstitch, creature-selection.
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
@@ -27,6 +29,8 @@ vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
 
 vi.mock('../../../../services/combat/automation/automationExpressions.js', () => ({
   resolveScaling: vi.fn(() => ({})),
+  evaluateAutoExpression: vi.fn(),
+  resolveNumericExpression: vi.fn(),
 }));
 
 const runtimeRef = { activeConditions: [] };
@@ -37,33 +41,30 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     return null;
   }),
   setRuntimeValue: vi.fn(),
+  setRuntimeBatch: vi.fn(),
+  setRuntimeObject: vi.fn(),
+  getStore: vi.fn(() => ({})),
+  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({
   sendSavePrompt: vi.fn(),
+  sendSaveResult: vi.fn(),
+  sendDeathSavePrompt: vi.fn(),
+  sendConcentrationPrompt: vi.fn(),
+  clearFleshToStonePrompt: vi.fn(),
 }));
 
-// Canonical damage folds are MIRRORED here (applyDamage.js:89-128) so the
-// evasion math under test is the real formula; only the apply seam is stubbed.
-vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
-  resolveSaveLaneDefenses: vi.fn(async ({ creature }) => ({ resistances: creature?.resistances || [], immunities: creature?.immunities || [] })),
+// The fold helpers (computeDamageAfterEvasion, hasEvasionForSave,
+// normalizeSaveType, computeDamageAfterResistancesWithDetails) run REAL —
+// the arithmetic is owned by applyDamage.helpers.test.js and this lane must
+// not mirror it. Only the APPLY seam (state mutation + disk/log side effects)
+// and the defense-resolution seam (owned by applyDamage.saveLaneDefenses.test.js)
+// are stubbed.
+vi.mock('../../../../services/rules/combat/applyDamage.js', async (importActual) => ({
+  ...(await importActual()),
   applyDamageToTarget: vi.fn((cs, name, dmg) => ({ finalDamage: dmg, newHp: 100 - dmg })),
-  computeDamageAfterEvasion: vi.fn((raw, success, dcSuccess, evasionActive) => {
-    if (evasionActive && dcSuccess === 'half') {
-      if (success) return 0;
-      return Math.floor(raw / 2);
-    }
-    if (!success) return raw;
-    if (dcSuccess === 'half') return Math.floor(raw / 2);
-    if (dcSuccess === 'full') return raw;
-    return 0;
-  }),
-  computeDamageAfterResistancesWithDetails: vi.fn(({ rawDamage }) => ({ finalDamage: rawDamage })),
-  hasEvasionForSave: vi.fn((effects, st) => Array.isArray(effects) && effects.some(e => e.saveType === st)),
-  normalizeSaveType: vi.fn((t) => {
-    const upper = String(t || '').toUpperCase();
-    return { STRENGTH: 'STR', DEXTERITY: 'DEX', CONSTITUTION: 'CON', INTELLIGENCE: 'INT', WISDOM: 'WIS', CHARISMA: 'CHA' }[upper] || upper;
-  }),
+  resolveSaveLaneDefenses: vi.fn(async ({ creature }) => ({ resistances: creature?.resistances || [], immunities: creature?.immunities || [] })),
 }));
 
 vi.mock('../../../../services/ui/logService.js', () => ({
@@ -163,6 +164,23 @@ async function rollAndSubmit(detail) {
   });
 }
 
+// One adjudicated DEX save against Fireball (dcSuccess 'half', 35 raw damage)
+// as reported back by the prompt roller; `extra` overrides the outcome fields.
+const saveDetail = (targetName, extra = {}) => ({
+  targetName,
+  success: true,
+  roll: 19,
+  rawRolls: [19],
+  mode: 'normal',
+  saveBonus: 7,
+  saveType: 'DEX',
+  saveDc: 19,
+  dcSuccess: 'half',
+  rawDamage: 35,
+  total: 26,
+  ...extra,
+});
+
 const logs = (filterFn) => addEntry.mock.calls.map(c => c[1]).filter(e => e && filterFn(e));
 const appliedTo = (name) => applyDamageToTarget.mock.calls.filter(c => c[1] === name).map(c => c[2]);
 const evasionLogs = (name) => logs(e => e.rollType === 'evasion' && e.targetName === name);
@@ -174,70 +192,29 @@ describe('SaveAttackAoeModal — CLA-124/CLA-125 evasion fold', () => {
     runtimeRef.activeConditions = [];
   });
 
-  it('eligibility from characters (no detail flag) + success: 0 damage applied, evasion ledger + save-damage note both attribute Evasion', async () => {
-    await castOn('Disciplined_Monk');
-    await rollAndSubmit({
-      targetName: 'Disciplined_Monk',
-      success: true,
-      roll: 19,
-      rawRolls: [19],
-      mode: 'normal',
-      saveBonus: 7,
-      saveType: 'DEX',
-      saveDc: 19,
-      dcSuccess: 'half',
-      rawDamage: 35,
-      total: 26,
-    });
+  // The two eligibility SOURCES reach the same modal outcome: the characters
+  // prop's computedStats.evasionEffects, or the prompt roller's
+  // detail.evasionActive alone (roller authority — it already answered from
+  // full stats). Both must fold success to 0 with Evasion attribution.
+  it.each([
+    ['characters prop carries computedStats.evasionEffects', 'Disciplined_Monk', fullCharacters, {}],
+    ['detail.evasionActive is authoritative even when characters show no evasion', 'DwarfTest', fullCharacters, { evasionActive: true }],
+  ])('success folds to 0 via %s: evasion ledger + save-damage note both attribute Evasion', async (_label, target, characters, extra) => {
+    await castOn(target, characters);
+    await rollAndSubmit(saveDetail(target, extra));
 
-    expect(appliedTo('Disciplined_Monk')).toHaveLength(0);
-    const ledger = evasionLogs('Disciplined_Monk');
+    expect(appliedTo(target)).toHaveLength(0);
+    const ledger = evasionLogs(target);
     expect(ledger).toHaveLength(1);
     expect(ledger[0]).toMatchObject({ name: 'Evasion', saveResult: 'success', dcSuccess: 'half', finalDamage: 0 });
-    const damageLog = saveDamageLog('Disciplined_Monk', 35);
+    const damageLog = saveDamageLog(target, 35);
     expect(damageLog.finalDamage).toBe(0);
     expect(damageLog.note).toBe('Evasion');
   });
 
-  it('prompt roller detail.evasionActive alone folds success to 0 even when characters show no evasion (roller authority)', async () => {
-    await castOn('DwarfTest');
-    await rollAndSubmit({
-      targetName: 'DwarfTest',
-      success: true,
-      roll: 18,
-      rawRolls: [18],
-      mode: 'normal',
-      saveBonus: 1,
-      saveType: 'DEX',
-      saveDc: 19,
-      dcSuccess: 'half',
-      rawDamage: 35,
-      total: 19,
-      evasionActive: true,
-    });
-
-    expect(appliedTo('DwarfTest')).toHaveLength(0);
-    const ledger = evasionLogs('DwarfTest');
-    expect(ledger).toHaveLength(1);
-    expect(ledger[0]).toMatchObject({ name: 'Evasion', saveResult: 'success', finalDamage: 0 });
-    expect(saveDamageLog('DwarfTest', 35).note).toBe('Evasion');
-  });
-
   it('evasion FAIL pays floor(raw/2) and logs rollType:evasion failure (no zero-on-save note)', async () => {
     await castOn('Disciplined_Monk');
-    await rollAndSubmit({
-      targetName: 'Disciplined_Monk',
-      success: false,
-      roll: 7,
-      rawRolls: [7],
-      mode: 'normal',
-      saveBonus: 7,
-      saveType: 'DEX',
-      saveDc: 19,
-      dcSuccess: 'half',
-      rawDamage: 35,
-      total: 14,
-    });
+    await rollAndSubmit(saveDetail('Disciplined_Monk', { success: false, roll: 7, rawRolls: [7], total: 14 }));
 
     expect(appliedTo('Disciplined_Monk')).toEqual([17]);
     const ledger = evasionLogs('Disciplined_Monk');
@@ -261,19 +238,7 @@ describe('SaveAttackAoeModal — CLA-124/CLA-125 evasion fold', () => {
   ])('%s: success pays normal HALF, no evasion ledger, no crash', async (_label, target, characters, setup) => {
     setup();
     await castOn(target, characters);
-    await rollAndSubmit({
-      targetName: target,
-      success: true,
-      roll: 19,
-      rawRolls: [19],
-      mode: 'normal',
-      saveBonus: 7,
-      saveType: 'DEX',
-      saveDc: 19,
-      dcSuccess: 'half',
-      rawDamage: 35,
-      total: 26,
-    });
+    await rollAndSubmit(saveDetail(target));
 
     expect(appliedTo(target)).toEqual([17]);
     expect(evasionLogs(target)).toHaveLength(0);

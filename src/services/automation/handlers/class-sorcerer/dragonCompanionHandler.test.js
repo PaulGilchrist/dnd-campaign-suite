@@ -1,15 +1,18 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Producer-lane unit tests for dragonCompanionHandler (Summon Dragon free cast):
-// handle's uses-gate (depleted popup vs dragonCompanion modal), confirm decrement
-// pinned to the exact runtime key (_<FeatureName>_freeCastCount, spaces → underscores),
-// and popup copy pinned as full-string own-composition. The keyed runtime mock (same
-// pattern as class-warlock/contactPatronHandler.test.js) makes a mis-derived READ key
-// resolve to null → usesMax fallback, so the depleted gates provably consume the pinned
-// latch key. The direct imports pin that both exports exist — DragonCompanionModal.test.jsx
-// mocks this module, and the 2026-11-29 dead-token purge deleted the confirmType/
-// 'dragon_companion_confirm' alias + HANDLER_MAP key and the modalName alias export
-// (zero importers; do not re-pin them). Automation-object construction is owned by
-// automationInfoBuilder/spell.test.js. Pure functions — deterministic, no DOM, no timers.
+// handle's uses-gate (depleted popup vs dragonCompanion modal), the confirm
+// decrement + usesMax seeding, both pinned to the exact runtime key
+// (_<FeatureName>_freeCastCount, spaces → underscores) via a keyed runtime mock
+// (same pattern as class-warlock/contactPatronHandler.test.js) that makes a
+// mis-derived READ key resolve to null → usesMax fallback, and the corrupt-counter
+// refusal family (non-finite resolved count → loud console.error, zero writes,
+// no fail-open NaN spend, no depletion popup). Popup copy is pinned as
+// full-string own-composition on every row. Direct imports pin that both exports
+// exist — DragonCompanionModal.test.jsx mocks this module, and the 2026-11-29
+// dead-token purge deleted the confirmType/'dragon_companion_confirm' alias +
+// HANDLER_MAP key and the modalName alias export (zero importers; do not re-pin
+// them). Automation-object construction is owned by automationInfoBuilder/spell.test.js.
+// Pure functions — deterministic, no DOM, no timers.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle, confirmDragonCompanion } from './dragonCompanionHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -93,6 +96,8 @@ describe('dragonCompanionHandler', () => {
                 label: 'standard cast',
                 action: makeAction(),
                 noConcentration: false,
+                stored: 1,
+                newCount: 0,
                 description: `Dragon Companion: Free cast of Summon Dragon (0 remaining).<br/><br/><em>Open your spell sheet and cast Summon Dragon ${SUCCESS_TAIL}`,
                 key: KEY,
             },
@@ -100,6 +105,8 @@ describe('dragonCompanionHandler', () => {
                 label: 'no-concentration cast',
                 action: makeAction(),
                 noConcentration: true,
+                stored: 1,
+                newCount: 0,
                 description: `Dragon Companion: Free cast of Summon Dragon (0 remaining). Does not require Concentration. Duration: 1 minute.<br/><br/><em>Open your spell sheet and cast Summon Dragon ${SUCCESS_TAIL}`,
                 key: KEY,
             },
@@ -107,11 +114,31 @@ describe('dragonCompanionHandler', () => {
                 label: 'custom feature and spell names',
                 action: makeAction({ name: 'Custom Dragon', automation: { spell: 'Call Wyrm' } }),
                 noConcentration: false,
+                stored: 1,
+                newCount: 0,
                 description: `Custom Dragon: Free cast of Call Wyrm (0 remaining).<br/><br/><em>Open your spell sheet and cast Call Wyrm ${SUCCESS_TAIL}`,
                 key: '_Custom_Dragon_freeCastCount',
             },
-        ])('decrements the latch to 0 and pins the full success popup — $label', async ({ action, noConcentration, description, key }) => {
-            mockStoredCount(1, key);
+            {
+                label: 'absent latch seeds from usesMax',
+                action: makeAction({ automation: { usesMax: 3 } }),
+                noConcentration: false,
+                stored: null,
+                newCount: 2,
+                description: `Dragon Companion: Free cast of Summon Dragon (2 remaining).<br/><br/><em>Open your spell sheet and cast Summon Dragon ${SUCCESS_TAIL}`,
+                key: KEY,
+            },
+            {
+                label: 'numeric-string usesMax coerces (finiteness, not typeof)',
+                action: makeAction({ automation: { usesMax: '3' } }),
+                noConcentration: false,
+                stored: null,
+                newCount: 2,
+                description: `Dragon Companion: Free cast of Summon Dragon (2 remaining).<br/><br/><em>Open your spell sheet and cast Summon Dragon ${SUCCESS_TAIL}`,
+                key: KEY,
+            },
+        ])('decrements the latch and pins the full success popup — $label', async ({ action, noConcentration, stored, newCount, description, key }) => {
+            mockStoredCount(stored, key);
 
             const result = await confirmDragonCompanion(action, { name: PLAYER }, campaignName, noConcentration);
 
@@ -124,7 +151,7 @@ describe('dragonCompanionHandler', () => {
                     automation: { ...action.automation, noConcentration },
                 },
             });
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(PLAYER, key, 0, campaignName);
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(PLAYER, key, newCount, campaignName);
         });
 
         it('returns the depleted popup and never writes when the stored count is 0', async () => {
@@ -144,37 +171,29 @@ describe('dragonCompanionHandler', () => {
             });
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         });
-
-        it('seeds from usesMax when the latch was never written (null)', async () => {
-            mockStoredCount(null);
-
-            const action = makeAction({ automation: { usesMax: 3 } });
-            const result = await confirmDragonCompanion(action, { name: PLAYER }, campaignName, false);
-
-            expect(result.payload.description).toBe(
-                `Dragon Companion: Free cast of Summon Dragon (2 remaining).<br/><br/><em>Open your spell sheet and cast Summon Dragon ${SUCCESS_TAIL}`
-            );
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(PLAYER, KEY, 2, campaignName);
-        });
     });
 
-    // Digest #25 corrupt-max family (SESSION 29 wave-77 absent-stored ruling) —
-    // the dragonCompanion sibling face. The depleted gates' `NaN <= 0` is
-    // FALSE, so a corrupt pool fails OPEN: the handle leg would open the modal
-    // and the confirm leg would write NaN−1 (counter back to "full" = infinite
-    // casts). The two-operand presence pins do NOT cover the ABSENT-stored leg:
-    // stored absent → the corrupt automation-data usesMax ('abc' survives the
-    // `??`) flows into currentCount RAW. The single-operand guard (shared
-    // readDragonCompanionCount, both legs) validates the resolved counter's
-    // finitude REGARDLESS of stored presence — loud console.error, ZERO writes,
-    // no depletion popup (a corrupt pool is NOT an exhaustion face).
-    describe('corrupt free-cast counter — absent-stored divergent face', () => {
-        it('confirm leg: corrupt automation usesMax + ABSENT stored refuses — loud console.error, zero writes, no depletion popup (wave-77 absent-stored ruling, digest #25)', async () => {
+    // Corrupt-counter refusal family: a non-finite resolved counter — corrupt
+    // stored bucket, OR corrupt automation usesMax flowing through the `??`
+    // when the stored latch is absent (digest #25 / SESSION 29 wave-77
+    // absent-stored ruling) — must refuse loudly. `NaN <= 0` is FALSE, so
+    // without the guard a corrupt pool fails OPEN: the handle leg would open
+    // the modal and the confirm leg would write NaN−1 (counter back to "full"
+    // = infinite casts). A corrupt pool is a data defect, NOT an exhaustion
+    // face: loud console.error naming the key, ZERO writes, no depletion popup.
+    describe('corrupt free-cast counter refusal', () => {
+        it.each([
+            { label: 'handle leg — corrupt automation usesMax, absent stored', leg: 'handle', stored: null, usesMax: 'abc' },
+            { label: 'confirm leg — corrupt automation usesMax, absent stored', leg: 'confirm', stored: null, usesMax: 'abc' },
+            { label: 'confirm leg — corrupt stored count with finite usesMax', leg: 'confirm', stored: 'abc', usesMax: 1 },
+        ])('refuses with a loud console.error and zero writes — $label', async ({ leg, stored, usesMax }) => {
             const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-            mockStoredCount(null); // stored ABSENT
+            mockStoredCount(stored);
 
-            const action = makeAction({ automation: { usesMax: 'abc' } });
-            const result = await confirmDragonCompanion(action, { name: PLAYER }, campaignName, false);
+            const action = makeAction({ automation: { usesMax } });
+            const result = leg === 'handle'
+                ? await handle(action, { name: PLAYER }, campaignName)
+                : await confirmDragonCompanion(action, { name: PLAYER }, campaignName, false);
 
             expect(result).toEqual({
                 type: 'popup',
@@ -186,52 +205,9 @@ describe('dragonCompanionHandler', () => {
                 },
             });
             expect(consoleError).toHaveBeenCalledTimes(1);
-            expect(consoleError).toHaveBeenCalledWith(
-                expect.stringContaining('_Dragon_Companion_freeCastCount is not a finite number'),
-                PLAYER,
-                { stored: null, usesMax: 'abc' },
-            );
+            expect(consoleError.mock.calls[0][0]).toContain('_Dragon_Companion_freeCastCount is not a finite number');
             // ZERO writes: no NaN−1 spend, no latch write.
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            consoleError.mockRestore();
-        });
-
-        it('handle leg: corrupt automation usesMax + ABSENT stored refuses — no modal opens, zero writes (wave-77 absent-stored ruling, digest #25)', async () => {
-            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-            mockStoredCount(null); // stored ABSENT
-
-            const action = makeAction({ automation: { usesMax: 'abc' } });
-            const result = await handle(action, { name: PLAYER }, campaignName);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('could not be used');
-            expect(consoleError).toHaveBeenCalledTimes(1);
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            consoleError.mockRestore();
-        });
-
-        it('confirm leg: corrupt STORED count with a finite usesMax refuses too — the family-consistent face (NaN resolved counter)', async () => {
-            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-            mockStoredCount('abc'); // stored corrupt, usesMax finite (1)
-
-            const result = await confirmDragonCompanion(makeAction(), { name: PLAYER }, campaignName, false);
-
-            expect(result.payload.description).toContain('could not be used');
-            expect(consoleError).toHaveBeenCalledTimes(1);
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            consoleError.mockRestore();
-        });
-
-        it('numeric-string usesMax ("3") passes the guard — behavior preserved (finiteness, not typeof; seeds to 2)', async () => {
-            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-            mockStoredCount(null); // stored ABSENT
-
-            const action = makeAction({ automation: { usesMax: '3' } });
-            const result = await confirmDragonCompanion(action, { name: PLAYER }, campaignName, false);
-
-            expect(result.payload.description).toContain('(2 remaining)');
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(PLAYER, KEY, 2, campaignName);
-            expect(consoleError).not.toHaveBeenCalled();
             consoleError.mockRestore();
         });
     });

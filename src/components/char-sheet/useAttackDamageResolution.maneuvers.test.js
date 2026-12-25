@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // Attack-rider maneuver dispatch lane (Fighter superiority): the hook-side seam
 // between resolveAttackDamage's pause, handleAttackRiderManeuverUse/Skip, and the
 // rider service — dispatch result shapes, die→damage folding, ledger flush, popup
@@ -359,7 +359,14 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
     // mutation, ZERO setRuntimeValue writes (the sticky stays untouched/re-armable,
     // #1148 doctrine). The typed ATTACK pins above are the byte-identity controls.
 
-    it('refuses the die fold on a TYPELESS attack row — byte-identical pass-through, attackRiderDieValue unwritten, loud err', async () => {
+    // Both unresolvable faces (absent + declared) refuse identically: zero
+    // formula bytes, zero total/rolls mutation, ZERO setRuntimeValue writes.
+    // The declared-token face is hand-built-runtime-only (equipment rows never
+    // carry the token) — #1154's no-legs ruling applies verbatim.
+    it.each([
+        { branch: 'a TYPELESS attack row', damageType: undefined },
+        { branch: 'a DECLARED same_as_weapon attack row', damageType: 'same_as_weapon' },
+    ])('refuses the die fold on $branch — byte-identical pass-through, attackRiderDieValue unwritten, loud err', async ({ damageType }) => {
         const result = goadingPopup();
         executeAttackRiderManeuver.mockResolvedValue(result);
         const { resumeRef } = pausedAtManeuvers(true);
@@ -369,7 +376,7 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
         try {
             const resolved = await api.handleAttackRiderManeuverUse(
                 maneuver,
-                { name: 'Longsword', damage: '1d8+3', weaponType: 'melee', properties: [] },
+                { name: 'Longsword', damage: '1d8+3', damageType, weaponType: 'melee', properties: [] },
                 { isMiss: false, hit: true, targetName: 'Goblin' },
                 { formula: '1d8+3', total: 8, rolls: [5, 3] },
             );
@@ -383,42 +390,10 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
         }
     });
 
-    it('refuses the die fold on a DECLARED same_as_weapon attack row — no authored legs on this sticky family (#1154), zero writes', async () => {
-        // The declared-token face is hand-built-runtime-only (equipment rows never
-        // carry the token) — #1154's no-legs ruling applies verbatim: refusal.
-        const result = goadingPopup();
-        executeAttackRiderManeuver.mockResolvedValue(result);
-        const { resumeRef } = pausedAtManeuvers(true);
-        const { api } = UseAttackDamageResolution({ resumeRef });
-        const maneuver = { name: 'Goading Attack', damageBonus: true, dieExpression: 'superiority_die' };
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            const resolved = await api.handleAttackRiderManeuverUse(
-                maneuver,
-                { name: 'Longsword', damage: '1d8+3', damageType: 'same_as_weapon', weaponType: 'melee', properties: [] },
-                { isMiss: false, hit: true, targetName: 'Goblin' },
-                { formula: '1d8+3', total: 8, rolls: [5, 3] },
-            );
-            expect(resolved).toEqual({ formula: '1d8+3', total: 8, rolls: [5, 3] });
-            expect(setRuntimeValue).not.toHaveBeenCalledWith(CHAR, 'attackRiderDieValue', expect.anything(), CAMPAIGN);
-            expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
-        } finally {
-            errSpy.mockRestore();
-        }
-    });
-
     // ── Modal-returning rider dispatch ──────────────────────────────────────
 
-    it.each([
-        {
-            branch: 'sweepingAttackTarget opens the chooser and resumes damage immediately',
-            serviceResult: { type: 'modal', modalName: 'sweepingAttackTarget', payload: { title: 'Select Target' } },
-            expectedResult: { formula: '1d8+3', total: 8, rolls: [5, 3], chooserOpened: true },
-            expectedModalState: { sweepingAttackTargetModal: { title: 'Select Target' } },
-            shouldResume: true,
-        },
-    ])('modal rider dispatch $branch', async ({ serviceResult, expectedResult, expectedModalState, shouldResume }) => {
-        executeAttackRiderManeuver.mockResolvedValue(serviceResult);
+    it('modal rider dispatch opens the chooser and resumes damage immediately', async () => {
+        executeAttackRiderManeuver.mockResolvedValue({ type: 'modal', modalName: 'sweepingAttackTarget', payload: { title: 'Select Target' } });
         const { resume, stashCtx, resumeRef } = pausedAtManeuvers(true);
         const { api, setModalState, setPopupHtml } = UseAttackDamageResolution({ resumeRef });
         const maneuver = { name: 'Sweeping Attack' };
@@ -428,14 +403,10 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
             { formula: '1d8+3', total: 8, rolls: [5, 3] },
         );
 
-        expect(result).toEqual(expectedResult);
-        expect(setModalState).toHaveBeenCalledWith(expectedModalState);
+        expect(result).toEqual({ formula: '1d8+3', total: 8, rolls: [5, 3], chooserOpened: true });
+        expect(setModalState).toHaveBeenCalledWith({ sweepingAttackTargetModal: { title: 'Select Target' } });
         expect(setPopupHtml).not.toHaveBeenCalled();
-        if (shouldResume) {
-            expect(resume).toHaveBeenCalledWith(stashCtx, resumeRef);
-        } else {
-            expect(resume).not.toHaveBeenCalled();
-        }
+        expect(resume).toHaveBeenCalledWith(stashCtx, resumeRef);
     });
 
     // ── Passthrough: unresolvable riders must still land base damage ───────
@@ -458,23 +429,18 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
         expect(resume).toHaveBeenCalledWith(stashCtx, resumeRef);
     });
 
-    // ── Skip lane (guard matrix lives in .skipManeuver.test.js) ────────────
+    // ── Skip lane (full guard matrix lives in .skipManeuver.test.js — its
+    // resume faces cover hit/key-absent; the hit:false strand face is pinned here) ──
 
-    it.each([
-        { branch: 'hit resumes so base damage lands', hit: true, shouldResume: true },
-        { branch: 'miss never resumes (no damage on a miss)', hit: false, shouldResume: false },
-    ])('handleAttackRiderManeuverSkip closes the prompt and $branch', ({ hit, shouldResume }) => {
-        const { resume, stashCtx, resumeRef } = pausedAtManeuvers(hit);
+    it('handleAttackRiderManeuverSkip closes the prompt and never resumes a MISS (no damage on a miss)', () => {
+        const { resume, stashCtx, resumeRef } = pausedAtManeuvers(false);
         const { api, setModalState } = UseAttackDamageResolution({ resumeRef });
 
         api.handleAttackRiderManeuverSkip();
 
         expect(setModalState).toHaveBeenCalledWith({ attackRiderManeuverPrompt: null });
-        if (shouldResume) {
-            expect(resume).toHaveBeenCalledWith(stashCtx, resumeRef);
-        } else {
-            expect(resume).not.toHaveBeenCalled();
-        }
+        expect(stashCtx.hit).toBe(false);
+        expect(resume).not.toHaveBeenCalled();
     });
 
     // ── Cunning Strike variant selection (step owns the gates) ──────────────

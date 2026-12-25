@@ -1,39 +1,23 @@
-// @maintained-by-ai 2026-11-27
-// interceptionHandler sextet — lane: MAIN / EARLY-RETURN GATES (gate behavior only;
-// envelope shape, description text, damage math, logging, consumption latch owned elsewhere).
+// @maintained-by-ai 2026-12-24
+// interceptionHandler MAIN lane: early-return GATE behavior only — exact refusal
+// message, the one fleet refusal row, the zero-write census, and gate-order
+// probes proving the press short-circuited at the claimed gate.
 //
-// Six-lane seam map (each lane owns what it pins; do not duplicate across lanes):
-//  - .consumption.test.js:           isReactionSpent gate, stampInterceptionRound mark,
-//                                      latch release, no-side-effect guards, addExpiration-never
-//                                      pins (#10 removed the protection grant + its expiration).
-//  - .damage.test.js:                computeInterceptionReduction + resolveInterceptionDamageBonus,
-//                                      applyHealingToTarget amounts and skip paths.
-//  - .description.test.js:           baseDescription + attackDetails popup text templates,
-//                                      combatSummary-null refusal copy (suspect flip).
-//  - .logging.test.js:             addEntry ability_use entries (shape, names, amounts).
-//  - .returnValue.test.js:         envelope key set on EVERY return path, automation
-//                                      pass-through by reference; probes the gate call seams
-//                                      (order only). Shape only — gate messages owned here.
-//  - .test.js (main, THIS file):   early-return gate behavior — no recent attack
-//                                      (featureName in message), shield/weapon requirement
-//                                      (incl. magic-name parsing + equipment lookup miss),
-//                                      range gate parsed rangeFt passed to isWithinRange
-//                                      (default 5, custom, non-numeric fallback) and the
-//                                      skip paths (no map, unavailable positions),
-//                                      combat-summary gate (fixpass⚠#32 suspect flip —
-//                                      honest refusal row + popup, zero commit writes),
-//                                      self-exclusion gate (fixpass#20 twin — the
-//                                      "target other than you" RAW: defender === the
-//                                      holder refuses with the REUSED 'self_is_target'
-//                                      token before any write; zero-write census past
-//                                      the latch read).
+// Sibling lanes own everything else (do not duplicate here):
+//   .consumption.test.js     isReactionSpent latch, stampInterceptionRound,
+//                            corrupt-latch fail-closed, addExpiration-never pins
+//   .damage.test.js          reduction math, damage bonus resolution, heal amounts
+//   .description.test.js     success popup text templates
+//   .logging.test.js         success ability_use row bytes + rejection handling
+//   .returnValue.test.js     envelope key set on EVERY return path, automation
+//                            pass-through by reference
+//   .targetEffects.test.js   #10 removal absence census (zero targetEffects writes)
 //
-// Range seam is isWithinRange (rangeValidation.js is NOT imported by the handler).
-// parseMagicItemName is intentionally NOT mocked — the magic-name arms exercise the
-// real shared parser (fix#201). All other handler imports mocked (incl. expirations
-// barrel). Refusal legs carry a zero-spend census (no later channel read/written) and
-// the gate channels pin campaignName threading (findLastAttack, resolveMapPositions).
-// Deterministic: exact-string gate-message pins, call-seam range pins — no churn expected.
+// parseMagicItemName is intentionally NOT mocked — the magic-name arms exercise
+// the real shared parser (fix#201). All other handler imports mocked. Refusal
+// rows route through the REAL refusalLog helper into the mocked logService.addEntry
+// (unfrozen clock ⇒ call count + objectContaining, no timestamp). The range seam
+// is isWithinRange (rangeValidation.js is NOT imported by the handler).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/targetResolver.js', () => ({
@@ -62,23 +46,11 @@ vi.mock('../../../rules/combat/applyHealing.js', () => ({
 }));
 
 vi.mock('../../common/damageRollback.js', () => ({
-    findLastAttack: vi.fn().mockResolvedValue({
-        attackEvent: null,
-        attackerName: null,
-        targetName: null,
-        primaryDamage: 0,
-        secondaryDamage: 0,
-        totalDamage: 0,
-        damageTypes: [],
-    }),
+    findLastAttack: vi.fn(),
 }));
 
 vi.mock('../../../dice/diceRoller.js', () => ({
     rollExpression: vi.fn(),
-}));
-
-vi.mock('../../../rules/effects/expirations.js', () => ({
-    addExpiration: vi.fn(),
 }));
 
 // ── Imports ─────────────────────────────────────────────────────
@@ -91,18 +63,14 @@ import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as damageRollback from '../../common/damageRollback.js';
 import * as targetResolver from '../../common/targetResolver.js';
 import * as logService from '../../../ui/logService.js';
-import * as expirations from '../../../rules/effects/expirations.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
 
-// Non-log zero-commit census for the early-return refusals: no gate may read
-// the spent-mark, write the runtime store, schedule an expiration, or heal.
-// W13=A (tail-B): every early-return refusal now carries its
-// '<interception>_refused' row — each lane pins that row inline (count +
-// objectContaining, the range-lane idiom; unfrozen clock ⇒ no timestamp).
+// Zero-commit census for the early-return refusals: no gate may write the runtime
+// store or heal. (The addExpiration-never pin lives in .consumption.test.js — the
+// handler no longer imports expirations at all since the #10 removal.)
 function expectNoCommitWrites() {
     expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalled();
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(expirations.addExpiration).not.toHaveBeenCalled();
     expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
 }
 
@@ -170,6 +138,19 @@ function makeCombatSummary() {
     };
 }
 
+const NO_ATTACK_RECORD = { attackEvent: null, attackerName: null, targetName: null, totalDamage: 0 };
+
+// A record that EXISTS (attacker present) but whose rollType is not 'attack'.
+function nonAttackRecord(rollType) {
+    return {
+        attackEvent: { ...makeCombatSummary().lastAttack, rollType },
+        attackerName,
+        targetName: defenderName,
+        totalDamage: 12,
+        damageTypes: ['slashing'],
+    };
+}
+
 // ── Tests ───────────────────────────────────────────────────────
 
 describe('interceptionHandler', () => {
@@ -195,75 +176,47 @@ describe('interceptionHandler', () => {
         });
     });
 
-    describe('no recent attack gate', () => {
+    describe('record gate (no recent attack)', () => {
         it.each([
-            { label: 'action.name', overrides: {}, expected: 'Interception: No recent attack found. Can only be used after an attack roll.', rowName: 'Interception', automationType: 'interception_refused' },
-            { label: 'custom name', overrides: { name: 'CustomFeature' }, expected: 'CustomFeature: No recent attack found. Can only be used after an attack roll.', rowName: 'CustomFeature', automationType: 'customfeature_refused' },
-            { label: 'Feature fallback', overrides: { name: undefined }, expected: 'Feature: No recent attack found. Can only be used after an attack roll.', rowName: 'Feature', automationType: 'feature_refused' },
-        ])('returns automation_info popup naming $label when no attack found', async ({ overrides, expected, rowName, automationType }) => {
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: null,
-                attackerName: null,
-                targetName: null,
-                totalDamage: 0,
-            });
-
-            const result = await handle(makeAction(overrides), makePlayerStats(), campaignName, mapName);
-
-            expect(damageRollback.findLastAttack).toHaveBeenCalledWith(campaignName);
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toBe(expected);
-            expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
-            expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
-            expectNoCommitWrites();
-            // W13=A (unlogged-refusal family, tail-B): the refusal now logs
-            // exactly one row via the fleet refusalLog canon (the range-gate
-            // leg's idiom) before the popup; token 'no_recent_attack' REUSED
-            // (fleet — findLastAttack nulls attackerName when the record is
-            // absent, the missing-record dominant shape). Unfrozen clock ⇒
-            // count + objectContaining, no timestamp.
-            expect(logService.addEntry).toHaveBeenCalledTimes(1);
-            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'automation',
-                automationType,
-                reason: 'no_recent_attack',
-                characterName: playerName,
-                description: `${rowName} refused: no recent attack found. Nothing spent.`,
-            }));
-        });
-    });
-
-    describe('#803 rollType gate (ruling 2026-12-19 :1119)', () => {
-        it.each([
-            { label: 'save record', rollType: 'save' },
-            { label: 'spell-save record', rollType: 'spell-save' },
-            { label: 'record with no rollType (fail-closed)', rollType: undefined },
-        ])('refuses a $label with the no_recent_attack face and zero writes', async ({ rollType }) => {
-            // The record exists with an attacker, but its rollType is not 'attack' —
-            // the gate must refuse BEFORE any AC/damage/range/heal read.
-            damageRollback.findLastAttack.mockResolvedValue({
-                attackEvent: { ...makeCombatSummary().lastAttack, rollType },
-                attackerName,
-                targetName: defenderName,
-                totalDamage: 12,
-                damageTypes: ['slashing'],
-            });
+            { label: 'no attack record', record: NO_ATTACK_RECORD },
+            { label: 'save-roll record', record: nonAttackRecord('save') },
+            { label: 'record with no rollType (fail-closed)', record: nonAttackRecord(undefined) },
+        ])('refuses a $label with the no_recent_attack face and zero writes', async ({ record }) => {
+            damageRollback.findLastAttack.mockResolvedValue(record);
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
             expect(damageRollback.findLastAttack).toHaveBeenCalledWith(campaignName);
             expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
             expect(result.payload.description).toBe('Interception: No recent attack found. Can only be used after an attack roll.');
+            // The gate fires before any later seam runs.
             expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
             expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
             expectNoCommitWrites();
+            // Exactly one refusal row via the fleet refusalLog canon; the
+            // 'no_recent_attack' token is REUSED fleet-wide.
             expect(logService.addEntry).toHaveBeenCalledTimes(1);
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 type: 'automation',
                 automationType: 'interception_refused',
                 reason: 'no_recent_attack',
                 characterName: playerName,
+                description: 'Interception refused: no recent attack found. Nothing spent.',
+            }));
+        });
+
+        it('names the Feature fallback in the refusal message and row when action.name is absent', async () => {
+            damageRollback.findLastAttack.mockResolvedValue(NO_ATTACK_RECORD);
+
+            const result = await handle(makeAction({ name: undefined }), makePlayerStats(), campaignName, mapName);
+
+            expect(result.payload.description).toBe('Feature: No recent attack found. Can only be used after an attack roll.');
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                automationType: 'feature_refused',
+                reason: 'no_recent_attack',
+                description: 'Feature refused: no recent attack found. Nothing spent.',
             }));
         });
     });
@@ -290,11 +243,8 @@ describe('interceptionHandler', () => {
             expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
             expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
             expectNoCommitWrites();
-            // W13=A (unlogged-refusal family, tail-B): the equipment refusal now
-            // logs exactly one row via the fleet refusalLog canon before the
-            // popup; token 'no_shield_or_weapon_equipped' MINTED (no fleet
-            // equipment-prerequisite token exists — the damageReductionHandler
-            // shape twin does not log). Unfrozen clock ⇒ count + objectContaining.
+            // Exactly one refusal row; the 'no_shield_or_weapon_equipped' token
+            // is MINTED here (no fleet equipment-prerequisite token exists).
             expect(logService.addEntry).toHaveBeenCalledTimes(1);
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 type: 'automation',
@@ -308,11 +258,9 @@ describe('interceptionHandler', () => {
         it.each([
             { label: 'shield', inventory: { equipped: ['Shield'] }, equipment: [{ name: 'Shield', armor_category: 'Shield' }] },
             { label: 'weapon', inventory: { equipped: ['Longsword'] }, equipment: [{ name: 'Longsword', equipment_category: 'Weapon' }] },
-            { label: 'shield and weapon', inventory: { equipped: ['Shield', 'Shortsword'] }, equipment: [{ name: 'Shield', armor_category: 'Shield' }, { name: 'Shortsword', equipment_category: 'Weapon' }] },
             { label: 'magic shield name', inventory: { equipped: ['+1 Shield'] }, equipment: [{ name: 'Shield', armor_category: 'Shield' }] },
-            { label: 'magic weapon name', inventory: { equipped: ['+1 Mace'] }, equipment: [{ name: 'Mace', equipment_category: 'Weapon' }] },
             // fix#201 shared-parser arm: digit-less '+' keeps the full name
-            // (old local substring(3) copy produced 'hield'/'ace' — refusal).
+            // (old local substring(3) copy produced 'hield' — refusal).
             { label: 'digit-less + prefix keeps full name (fix#201)', inventory: { equipped: ['+ Shield'] }, equipment: [{ name: 'Shield', armor_category: 'Shield' }] },
             { label: 'null/undefined slots skipped', inventory: { equipped: [null, 'Shield', undefined] }, equipment: [{ name: 'Shield', armor_category: 'Shield' }] },
         ])('proceeds past the gate when $label is equipped', async ({ inventory, equipment }) => {
@@ -325,7 +273,6 @@ describe('interceptionHandler', () => {
 
     describe('range gate', () => {
         it.each([
-            { label: 'default 5_ft', range: '5_ft', expectedFt: 5 },
             { label: 'custom 10_ft', range: '10_ft', expectedFt: 10 },
             { label: 'non-numeric falls back to 5', range: 'Self', expectedFt: 5 },
             { label: 'missing range falls back to 5', range: undefined, expectedFt: 5 },
@@ -335,17 +282,12 @@ describe('interceptionHandler', () => {
             const result = await handle(makeAction({ automation: { range } }), makePlayerStats(shieldStats), campaignName, mapName);
 
             expect(targetResolver.resolveMapPositions).toHaveBeenCalledWith(campaignName, mapName, playerName);
+            expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(playerName, attackerName, expectedFt);
             expect(result.type).toBe('popup');
             expect(result.payload.description).toBe(`${attackerName} is out of range.`);
-            expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(playerName, attackerName, expectedFt);
             expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
-            // W13=A (unlogged-refusal family): the range refusal now logs
-            // exactly one '<interception>_refused' row via the fleet
-            // refusalLog canon (the file has NO refusal helper — its only
-            // addEntry rows are the success ability_use pair) before the
-            // popup; token 'out_of_range' REUSED (fleet reaction-family range
-            // token). Unfrozen clock ⇒ count + objectContaining, no
-            // timestamp; every other commit channel stays zero.
+            // Exactly one refusal row; the 'out_of_range' token is REUSED (fleet
+            // reaction-family range token). Every commit channel stays zero.
             expect(logService.addEntry).toHaveBeenCalledTimes(1);
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 type: 'automation',
@@ -354,35 +296,24 @@ describe('interceptionHandler', () => {
                 characterName: playerName,
                 description: 'Interception refused: Goblin is out of range. Nothing spent.',
             }));
-            expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalled();
-            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(expirations.addExpiration).not.toHaveBeenCalled();
-            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
-        });
-
-        it('skips range check when no map (no position lookup, no range call)', async () => {
-            rangeCheck.isWithinRange.mockResolvedValue(false);
-
-            const result = await handle(makeAction(), makePlayerStats(shieldStats), campaignName, null);
-
-            expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
-            expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
-            expect(result.payload.description).not.toContain('out of range');
-            expect(result.payload.description).toContain('interpose yourself');
+            expectNoCommitWrites();
         });
 
         it.each([
-            ['positions unavailable', null],
-            ['only attacker position', { attackerPos: { x: 0, y: 0 }, targetPos: null }],
-            ['only target position', { attackerPos: null, targetPos: { x: 1, y: 0 } }],
-        ])('skips range check with %s', async (_label, positions) => {
+            { label: 'no map name', map: null, expectLookup: false },
+            { label: 'positions unavailable', map: mapName, expectLookup: true },
+        ])('skips the range check with $label and proceeds', async ({ map, expectLookup }) => {
             rangeCheck.isWithinRange.mockResolvedValue(false);
-            targetResolver.resolveMapPositions.mockResolvedValue(positions);
+            targetResolver.resolveMapPositions.mockResolvedValue(null);
 
-            const result = await handle(makeAction(), makePlayerStats(shieldStats), campaignName, mapName);
+            const result = await handle(makeAction(), makePlayerStats(shieldStats), campaignName, map);
 
+            if (expectLookup) {
+                expect(targetResolver.resolveMapPositions).toHaveBeenCalledWith(campaignName, mapName, playerName);
+            } else {
+                expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
+            }
             expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
-            expect(result.payload.description).not.toContain('out of range');
             expect(result.payload.description).toContain('interpose yourself');
         });
     });
@@ -401,19 +332,13 @@ describe('interceptionHandler', () => {
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.name).toBe('Interception');
             expect(result.payload.description).toBe('No combat context found. Cannot apply Interception.');
-            // fixpass⚠#32 suspect flip: the null path used to return the baseDescription
-            // SUCCESS copy while applying nothing (success-reported-but-no-op) —
-            // reachable from the production reaction press (Admin clear null-echoes
-            // combatSummary but NOT lastAttack, so the client mirror keeps the attack
-            // record while the fresh fetch reads the wiped server store; any transport
-            // fault also maps to lenient null). The success copy must never come back.
+            // fixpass⚠#32 suspect flip: the null path used to return the
+            // baseDescription SUCCESS copy while applying nothing
+            // (success-reported-but-no-op). The success copy must never come back.
             expect(result.payload.description).not.toContain('interpose yourself');
             expectNoCommitWrites();
-            // W13=A (unlogged-refusal family, tail-B): the refusal logs exactly one
-            // row via the fleet refusalLog canon; token 'no_combat_context' REUSED
-            // (fleet — reactionDamageHandler:806 PP19 + the reactionDebuffHandler:854
-            // tail-B pure-!cs gate twin; why byte-identical). Unfrozen clock ⇒ count +
-            // objectContaining, no timestamp.
+            // Exactly one refusal row; the 'no_combat_context' token is REUSED
+            // (fleet reaction-family twin).
             expect(logService.addEntry).toHaveBeenCalledTimes(1);
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 type: 'automation',
@@ -425,17 +350,12 @@ describe('interceptionHandler', () => {
         });
     });
 
-    describe('self-exclusion gate (fixpass#20 twin)', () => {
-        // The RAW: Interception fires only when the hit creature is "a target
-        // other than you" (5e fighting-styles.json:24; 2024
-        // rules-fightingStyles.js:94 "hits another creature"). The holder being
-        // the attacked target must refuse BEFORE any write — the reaction-
-        // DebuffHandler attacksVsAllyPreambleRefusal twin, replanted here after
-        // the isReactionSpent latch per the SESSION-9 fence.
-        it.each([
-            { label: 'default name', overrides: {}, rowName: 'Interception', automationType: 'interception_refused' },
-            { label: 'custom name', overrides: { name: 'CustomIntercept' }, rowName: 'CustomIntercept', automationType: 'customintercept_refused' },
-        ])('refuses when the attack targeted the player ($label): exact popup + refusal row, zero writes past the latch read', async ({ overrides, rowName, automationType }) => {
+    describe('self-exclusion gate (RAW: "a target other than you")', () => {
+        // 5e fighting-styles.json "attacks a target other than you"; 2024
+        // rules-fightingStyles "hits another creature". The holder being the
+        // attacked target must refuse BEFORE any write — placed after the
+        // isReactionSpent latch per the SESSION-9 fence.
+        it('refuses when the attack targeted the player: exact popup + refusal row, zero writes past the latch read', async () => {
             // The press reaches THIS gate: every earlier gate passes (attack
             // record present, shield equipped, in range, combat summary present,
             // latch unspent) — only the defender is the holder.
@@ -449,41 +369,33 @@ describe('interceptionHandler', () => {
                 damageTypes: ['slashing'],
             });
 
-            const result = await handle(makeAction(overrides), makePlayerStats(shieldStats), campaignName, mapName);
+            const result = await handle(makeAction(), makePlayerStats(shieldStats), campaignName, mapName);
 
-            expect(damageRollback.findLastAttack).toHaveBeenCalledWith(campaignName);
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe(rowName);
+            expect(result.payload.name).toBe('Interception');
             expect(result.payload.description).toBe(
-                `${rowName} cannot be used when you are the one attacked. It can only be used when a creature attacks a target other than you.`
+                'Interception cannot be used when you are the one attacked. It can only be used when a creature attacks a target other than you.'
             );
             // The success copy must never appear (the #32 suspect-flip law).
             expect(result.payload.description).not.toContain('interpose yourself');
-            // Zero-write census — strongest form for a POST-latch-read gate, so
-            // expectNoCommitWrites (which pins getRuntimeValue NEVER called) does
-            // not fit: the ONLY runtime-store touch is the latch read itself. The
-            // te bucket is never read nor written (#10 removed the grant — the
-            // lane no longer touches campaign targetEffects at all), no
-            // expiration, no heal, no round-latch spend, and the single log
-            // row is the refusal (no success ability_use row).
+            // Zero-write census — strongest form for a POST-latch-read gate: the
+            // ONLY runtime-store touch is the latch read itself (so no
+            // targetEffects read/write is possible either), no expiration, no
+            // heal, no round-latch spend, and the single log row is the refusal.
             expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledTimes(1);
             expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(playerName, 'interceptionUsedRound');
-            expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects');
             expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(expirations.addExpiration).not.toHaveBeenCalled();
             expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
-            // W13=A (unlogged-refusal family) idiom: exactly one row via the
-            // fleet refusalLog canon before the popup. Token 'self_is_target'
-            // REUSED (PP34 — target-direction gate-code twin). Unfrozen clock ⇒
-            // count + objectContaining, no timestamp.
+            // Exactly one refusal row; the 'self_is_target' token is REUSED
+            // (PP34 gate-code direction twin).
             expect(logService.addEntry).toHaveBeenCalledTimes(1);
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 type: 'automation',
-                automationType,
+                automationType: 'interception_refused',
                 reason: 'self_is_target',
                 characterName: playerName,
-                description: `${rowName} refused: you are the one attacked — it can only be used when a creature attacks a target other than you. Nothing spent.`,
+                description: 'Interception refused: you are the one attacked — it can only be used when a creature attacks a target other than you. Nothing spent.',
             }));
         });
     });

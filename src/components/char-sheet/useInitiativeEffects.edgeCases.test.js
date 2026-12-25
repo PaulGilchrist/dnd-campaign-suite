@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useInitiativeEffects from './useInitiativeEffects.js';
@@ -9,7 +9,10 @@ import useInitiativeEffects from './useInitiativeEffects.js';
 //      recoverPerfectFocus, useInitiativeEffects.js) when maxFP collapses to 0
 //      through a failed class_levels lookup (the `classLevel?.focus_points || 0`
 //      collapse is the same outcome as a stored focus_points: 0, so that twin
-//      row is folded here) or when focusPoints already sit at maxFP.
+//      row is folded here). The at-maxFP equality twin was ALSO folded: with
+//      the guard removed, `newFP = min(4, maxFP)` can never exceed currentFP,
+//      so currentFP >= maxFP is observably identical to the lookup-miss row —
+//      one no-write contract, one test.
 //      initiativeRolled.test.js owns the positive recoveries, the
 //      above-threshold and uncannyMetabolismUsed guards.
 //   2) clearConcentrationOnInitiative guard `!creature?.concentration` with the
@@ -159,31 +162,20 @@ describe('useInitiativeEffects - unowned edge branches at the initiative seam', 
     const storedTE = () => store.get(`campaign|${TE}`);
 
     describe('Perfect Focus: currentFP >= maxFP no-write guard', () => {
-        it.each([
-            {
-                label: 'class_levels lookup fails for the character level (maxFP collapses to 0)',
-                level: 15,
-                class_levels: [{ level: 20, focus_points: 6 }],
-                focusPoints: 2,
-            },
-            {
-                label: 'focusPoints already sit at maxFP',
-                level: 15,
-                class_levels: [{ level: 15, focus_points: 3 }],
-                focusPoints: 3,
-            },
-        ])('writes no focusPoints when $label, yet the handler completes', ({ level, class_levels, focusPoints }) => {
+        it('writes no focusPoints when the class_levels lookup fails for the character level (maxFP collapses to 0), yet the handler completes', () => {
             // Non-empty seed so the absence assertion bites: recovery would move
-            // this stored value toward 4.
-            store.set('TestMonk|focusPoints', focusPoints);
+            // this stored value toward 4. Level 15 with only a level-20 row
+            // exercises the `classLevel?.focus_points || 0` collapse — the
+            // optional chaining is the point: without it the listener throws
+            // and the batch (handler's last statement) never fires.
+            store.set('TestMonk|focusPoints', 2);
             const stats = {
                 ...playerStats,
-                level,
                 automation: {
                     ...playerStats.automation,
                     passives: [{ type: 'passive_rule', effect: 'perfect_focus' }],
                 },
-                class: { name: 'Monk', class_levels },
+                class: { name: 'Monk', class_levels: [{ level: 20, focus_points: 6 }] },
             };
 
             renderHook(() => useInitiativeEffects(stats, campaignName, vi.fn()));
@@ -194,7 +186,7 @@ describe('useInitiativeEffects - unowned edge branches at the initiative seam', 
             // (payload bytes owned by batchResets.test.js #347).
             expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
             expect(setRuntimeValue.mock.calls.filter(([, key]) => key === 'focusPoints')).toHaveLength(0);
-            expect(store.get('TestMonk|focusPoints')).toBe(focusPoints);
+            expect(store.get('TestMonk|focusPoints')).toBe(2);
         });
     });
 
@@ -214,8 +206,9 @@ describe('useInitiativeEffects - unowned edge branches at the initiative seam', 
             // Seed own-source state the spell-tables would clear if the
             // `!creature?.concentration` guard were removed: both absences bite.
             const ownBane = { effect: 'bane_penalty', source: 'TestMonk', target: 'Goblin1' };
+            const ownBless = { name: 'Bless', effect: 'bless' };
             store.set(`campaign|${TE}`, [ownBane]);
-            store.set(`TestMonk|${BUFFS}`, [{ name: 'Bless', effect: 'bless' }]);
+            store.set(`TestMonk|${BUFFS}`, [ownBless]);
 
             renderHook(() => useInitiativeEffects(playerStats, campaignName, vi.fn()));
             rollInitiative();
@@ -229,6 +222,7 @@ describe('useInitiativeEffects - unowned edge branches at the initiative seam', 
             expect(buffWrites()).toHaveLength(0);
             expect(condWrites()).toHaveLength(0);
             expect(storedTE()).toEqual([ownBane]);
+            expect(store.get(`TestMonk|${BUFFS}`)).toEqual([ownBless]);
         });
     });
 });

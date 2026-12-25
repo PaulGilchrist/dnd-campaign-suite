@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
  * ElementalBurstModal — single-file lane (jsx:1-123, the whole modal). No siblings: this is the
  * ONLY lane for ElementalBurst (elementalBurstHandler.test.js owns how the modal is OPENED;
@@ -13,7 +13,8 @@
  * - Element-phase exact copy (DC sentence, note sentence, header, five buttons + icons in authored
  *   order), DC resolution arms via the row's saveDc token → buildSaveDc (B2-6: incl. negative-DEX
  *   survival, guarded proficiency, WIS token-read + numeric passthrough), martial-arts-die
- *   resolution arms (incl. first-match and falsy-collapse), the synchronous element→aoe commit
+ *   resolution arms (level-varying die; absent/0-byte die ride through with NO d4
+ *   fabrication), the synchronous element→aoe commit
  *   (processing phase is UNOBSERVABLE — one act flush, zero stranded frames), the full-shape
  *   payload toEqual + reference identity (#1890: action/playerStats forwarded BY IDENTITY,
  *   frozen fixtures prove inertness), live-vs-snapshot split (characters prop is LIVE through
@@ -62,6 +63,30 @@
  * - objectContaining rows → exact full entries (markup test, custom-campaign test): every
  *   remaining entry pin is a complete 5-key toEqual; every pin below fails if its owned byte
  *   changes (masked-row pass #1962).
+ *
+ * TRIMMED (2026-12-24 audit; lower-layer duplicates + same-branch/vacuous deletions):
+ * - DC it.each default-abilities arms (undefined abilities / no Dexterity → DC 11) —
+ *   getAbilityModifier's `?? 0` missing-default is owned by the REAL-function contract
+ *   lane (automationService.test-utils.mocks.test.js:73-85); base DC 15 already proves
+ *   the modal forwards playerStats.abilities through buildSaveDc unchanged.
+ * - 'DC 18 (DEX 6 + PROF 4)' — pure `8 + mod + prof` re-test; base DC 15 proves both
+ *   operands flow (either dropped ≠ 15) and savePrompt.test.js:127-142 pins the sum.
+ * - 'proficiency null' — same buildSaveDc `|| 0` branch as 'proficiency undefined',
+ *   which is strictly stronger (also pins the payload saveDc).
+ * - Martial-die 'find() takes the FIRST matching level' arm — JS `.find()` tiebreak,
+ *   not modal logic.
+ * - 'resolved die reaches the payload as 3d8 at level 17' — the level-17 NOTE arm proves
+ *   the die resolves to d8; the payload formula `3d${die}` is pinned by base '3d4' +
+ *   absent '3dundefined' + 0-byte '3d0' (three values, two of them the no-fab edges).
+ * - Absent-die note 'no class_levels entry matches' arm — folded into 'class undefined'
+ *   (identical "3d" output); the find-miss guard stays pinned payload-side ('3dundefined'),
+ *   the `class?.` guard note-side.
+ * - 'markup in an action name is passed RAW' — the component NEVER renders action.name
+ *   (header is hardcoded), so the no-HTML-sink leg is vacuous and the aoe-action leg
+ *   tested the SaveAttackAoeModal MOCK (action identity is already pinned by the
+ *   custom-action test); only the trivially-true raw-log-name leg remained. AOE mock
+ *   trimmed to its used render surface (container testid + Close button) — every payload
+ *   value is pinned on call-args via aoeProps(), never the mock's DOM.
  *
  * FLAGS (pinned or probe-verified; product fixes belong to the component, not this lane;
  * line refs re-verified against current component bytes 2026-12-20 — B2-6 DC-lane edit):
@@ -118,14 +143,11 @@ vi.mock('../../../services/ui/logService.js', () => ({
 // its internals are SaveAttackAoeModal's 46 lanes. Zero AOE-internal logic — and zero rules
 // math mirrors (#1978) — lives in this file.
 vi.mock('./shared/SaveAttackAoeModal.jsx', () => ({
-    default: vi.fn(({ action, damage, damageType, saveDc, saveType, characters, onClose }) => (
+    // Capture boundary: vi.fn records every render's props — payload values are pinned on
+    // CALL-ARGS via aoeProps() below, never the mock's DOM. The render surface only needs
+    // the container testid (phase-presence checks) and the Close button (close-wiring tests).
+    default: vi.fn(({ onClose }) => (
         <div data-testid="save-attack-aoe-modal">
-            <span data-testid="aoe-action">{action?.name}</span>
-            <span data-testid="aoe-damage">{damage}</span>
-            <span data-testid="aoe-damage-type">{damageType}</span>
-            <span data-testid="aoe-save-type">{saveType}</span>
-            <span data-testid="aoe-save-dc">{saveDc}</span>
-            <span data-testid="aoe-characters">{JSON.stringify(characters ?? null)}</span>
             <button onClick={onClose}>Close AOE Modal</button>
         </div>
     )),
@@ -295,29 +317,9 @@ describe('ElementalBurstModal', () => {
     });
 
     describe("DC resolution — the row's saveDc token via buildSaveDc (B2-6)", () => {
-        it('DC 18 (DEX 6 + PROF 4 — both operands varied from base) lands verbatim in the DC sentence', () => {
-            const { container } = renderModal({
-                playerStats: statsWith({ proficiency: 4, abilities: dexOnly(6) }),
-            });
-            expect(descriptionLine(container)).toBe(dcSentence(18));
-        });
-
-        it.each([
-            { abilities: undefined, name: 'undefined abilities (getAbilityModifier ?? 0)' },
-            { abilities: Object.freeze([Object.freeze({ name: 'Strength', bonus: 2 })]), name: 'no Dexterity entry (find miss → ?? 0)' },
-        ])('defaults DEX bonus to 0 (DC 11) when abilities is $name', ({ abilities }) => {
-            const { container } = renderModal({ playerStats: statsWith({ abilities }) });
-            expect(descriptionLine(container)).toBe(dcSentence(11));
-        });
-
         it('a NEGATIVE DEX bonus survives the lookup — DEX -3 yields DC 8, not 11 (?? defaults only nullish)', () => {
             const { container } = renderModal({ playerStats: statsWith({ abilities: dexOnly(-3) }) });
             expect(descriptionLine(container)).toBe(dcSentence(8));
-        });
-
-        it('proficiency null coerces via buildSaveDc `|| 0`: 8 + 4 + 0 = 12 in the exact sentence', () => {
-            const { container } = renderModal({ playerStats: statsWith({ proficiency: null }) });
-            expect(descriptionLine(container)).toBe(dcSentence(12));
         });
 
         it('B2-6 FLIPPED: undefined proficiency is GUARDED by buildSaveDc (`|| 0`) — copy and payload are DC 12, not NaN', () => {
@@ -355,17 +357,10 @@ describe('ElementalBurstModal', () => {
     describe('martial arts die resolution (jsx:15-18)', () => {
         it.each([
             { level: 17, class: LEVEL_17_CLASS, die: 8, why: 'level-17 entry d8' },
-            { level: 5, class: Object.freeze({ class_levels: Object.freeze([Object.freeze({ level: 5, martial_arts_die: 8 }), Object.freeze({ level: 5, martial_arts_die: 4 })]) }), die: 8, why: 'find() takes the FIRST matching level' },
             { level: 5, class: Object.freeze({ class_levels: Object.freeze([Object.freeze({ level: 5, martial_arts_die: 0 })]) }), die: '0', why: 'a 0-byte die rides through as d0 — no d4 fabrication (no d0 exists; the shared gate refuses it)' },
         ])('level $level resolves $die — $why', ({ level, class: cls, die }) => {
             const { container } = renderModal({ playerStats: statsWith({ level, class: cls }) });
             expect(noteLine(container)).toBe(noteSentence(die));
-        });
-
-        it('the resolved die reaches the payload as damage 3d8 at level 17', () => {
-            renderModal({ playerStats: statsWith({ level: 17, class: LEVEL_17_CLASS }) });
-            chooseType('Fire');
-            expect(aoeProps().damage).toBe('3d8');
         });
 
         // fixpass#935 (owner ruling 2026-12-21 THEME 1.1 — #929): the deleted
@@ -376,11 +371,8 @@ describe('ElementalBurstModal', () => {
         // honestly: the note's `3d{die}` JSX interpolation renders the absent
         // die as NOTHING (broken '3d' copy), while the payload formula (a
         // template literal) carries the '3dundefined' junk the gate refuses.
-        it.each([
-            ['no class_levels entry matches', { level: 99, class: Object.freeze({ class_levels: Object.freeze([]) }) }],
-            ['class undefined', { level: 5, class: undefined }],
-        ])('an absent die (%s) renders the broken "3d" note copy — no d4 fabrication', (_label, stats) => {
-            const { container } = renderModal({ playerStats: statsWith(stats) });
+        it('an absent die (class undefined) renders the broken "3d" note copy — no d4 fabrication', () => {
+            const { container } = renderModal({ playerStats: statsWith({ level: 5, class: undefined }) });
             expect(noteLine(container)).toBe('On a failed save, a creature takes 3d damage of the chosen type. On a successful save, a creature takes half as much damage.');
         });
 
@@ -450,22 +442,6 @@ describe('ElementalBurstModal', () => {
                 timestamp: FROZEN_TS,
             }]);
             expect(aoeProps().action).toBe(custom);
-        });
-
-        it('markup in an action name is passed RAW to the log (this component renders no HTML sink)', () => {
-            const evil = Object.freeze({ name: '<img src=x onerror=alert(1)>' });
-            const { container } = renderModal({ action: evil });
-            chooseType('Fire');
-            expect(logService.addEntry.mock.calls[0]).toEqual([CAMPAIGN, {
-                type: 'ability_use',
-                characterName: PLAYER,
-                abilityName: evil.name,
-                description: '<img src=x onerror=alert(1)>: Chose Fire damage type.',
-                timestamp: FROZEN_TS,
-            }]);
-            // No HTML sink in this modal: nothing parsed anywhere in the mounted tree.
-            expect(container.querySelector('img, script, [onerror]')).toBeNull();
-            expect(screen.getByTestId('aoe-action')).toHaveTextContent('<img src=x onerror=alert(1)>');
         });
 
         it('addEntry rejection logs the EXACT prefixed error once and never blocks the AOE commit', async () => {

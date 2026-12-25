@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-1016 fog lane: resolveUtilitySpellCastRow — the uses/innate axis the
 // recharge origin lacks. Ice Mephit "Fog Cloud" is the BY-NAME disk row
 // (monsters.json verbatim: Charisma, NO spell_save_dc, NO recharge, MA-0633
@@ -53,6 +53,15 @@
 // below filter by key so their "no counter invented / no zone state" intents
 // survive alongside the stamp; the mid-flight refusal arm (test 3) still
 // writes NOTHING — the stamp rides after the usesRefused guard.
+// 2026-12-25 trim pass: 4 tests KEPT — each pins a distinct resolver branch
+//   (accept-with-uses / exhausted-gate arm / mid-flight refusal arm /
+//   gate-null at-will + invisib advisory); sibling scan confirmed no overlap
+//   (ma1014 = recharge lane + not-utility guard + round source;
+//   monsterAbilityUses/at-will-sentinel = gate helper only). Strengthened:
+//   test 2's zero-extra-write census now compares against the first press's
+//   captured call count (byte-identical census, not a second constant), and
+//   test 4's loose `?? null` uses-map read replaced with a strict store-key
+//   census (the stamp is provably the ONLY key touched).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { resolveUtilitySpellCastRow } from './monsterUtilitySpellCast.js';
 
@@ -164,6 +173,7 @@ describe('MA-1016 Fog Cloud exhausted — store-backed latch refuses the re-pres
     expect(first).toEqual({ resolved: true, rechargeKey: null });
     // B4-5: spend + cast-event stamp — two writes on the proceeding press.
     expect(deps.setRuntimeValue).toHaveBeenCalledTimes(2);
+    const writesAfterFirst = deps.setRuntimeValue.mock.calls.length;
 
     // Latch comes from the spend the real service just wrote, not a hand seed.
     const second = await pressMephit(deps, setPopupHtml);
@@ -174,9 +184,9 @@ describe('MA-1016 Fog Cloud exhausted — store-backed latch refuses the re-pres
     expect(setPopupHtml.mock.calls[0][0]).toContain('nothing spent'); // #829 shape, cited
 
     // Zero-write refusal census (#1026): the refusal press adds NOTHING —
-    // still exactly the first press's two writes (spend + B4-5 stamp),
+    // byte-identical to the first press's two writes (spend + B4-5 stamp),
     // counter 1/1.
-    expect(deps.setRuntimeValue).toHaveBeenCalledTimes(2);
+    expect(deps.setRuntimeValue.mock.calls.length).toBe(writesAfterFirst);
     expect(stampWrites(deps)).toHaveLength(1);
     expect(store[`${MONSTER}.monsterSpellUses`]).toEqual({ 'Fog Cloud': 1 });
 
@@ -271,7 +281,9 @@ describe('MA-1016 at-will innate twin — no uses bytes means no gate, honest in
       { casterName: FAERIE, spellName: 'Greater Invisibility', round: 1, timestamp: expect.any(Number) },
       CAMPAIGN,
     ]]);
-    expect(store[`${FAERIE}.monsterSpellUses`] ?? null).toBeNull();
+    // Strict store census: the stamp is the ONLY key the ungated face ever
+    // touches — no uses map, no zone/duration state invented on the store.
+    expect(Object.keys(store).sort()).toEqual(['campaign.lastSpellCast']);
 
     const logs = deps.addEntry.mock.calls.map(c => c[1]);
     expect(logs.length).toBe(1); // advisory cast only — no spend log

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ShieldBashChoiceModal from './ShieldBashChoiceModal.jsx';
@@ -49,8 +49,8 @@ describe('ShieldBashChoiceModal', () => {
     // Rendered with a multi-word target so the accessible names prove the
     // aria-label interpolation ("Push Goblin 2"): without it the computed
     // name would be the mashed label text ("Push — Push target 5 feet...")
-    // and these role queries would fail. Also pins the fix#313 no-inline-style
-    // recipe at rest (RAW 5-foot fallback copy lives here too).
+    // and these role queries would fail. RAW 5-foot fallback copy lives here
+    // (the options-driven copy lane is pinned in the action.options test).
     render(<ShieldBashChoiceModal {...makeProps({ targetName: 'Goblin 2' })} />);
 
     expect(screen.getByText('Shield Bash')).toBeInTheDocument();
@@ -62,7 +62,6 @@ describe('ShieldBashChoiceModal', () => {
     expect(screen.getByRole('radio', { name: 'Prone Goblin 2' })).not.toBeChecked();
     expect(screen.getByText(/Push target 5 feet away from you/)).toBeInTheDocument();
     expect(screen.getByText(/Target gains Prone condition/)).toBeInTheDocument();
-    expect(document.querySelector('[style]')).toBeNull();
 
     const apply = screen.getByRole('button', { name: /Apply Effect/ });
     expect(apply).toBeDisabled();
@@ -82,7 +81,8 @@ describe('ShieldBashChoiceModal', () => {
     expect(screen.getByRole('radio', { name: 'Prone Orc' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Push Orc' })).not.toBeChecked();
     expect(shieldBash.applyShieldBashEffect).not.toHaveBeenCalled();
-    // Selection highlight is class-driven even in its dynamic state (fix#313).
+    // Selection highlight is class-driven (fix#313 no-inline-style recipe —
+    // container query post-selection covers the whole rendered tree).
     expect(container.querySelector('[style]')).toBeNull();
   });
 

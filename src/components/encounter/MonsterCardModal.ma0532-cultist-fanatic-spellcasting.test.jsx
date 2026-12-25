@@ -1,4 +1,6 @@
-// @maintained-by-ai 2026-11-28 — trimmed 5→2 (10-18 pass 5→5): one disk-row data lock
+// @maintained-by-ai 2026-12-25 — re-maintain pass: already minimal (2 tests, both unique —
+// cultist-fanatic row locked only here; cambion sibling covers MA-0459's own row), no change.
+// Prior pass 2026-11-28: trimmed 5→2 (10-18 pass 5→5): one disk-row data lock
 // (extraction + gates + save_dc pair + strip-tags markup-only proof folded into one
 // pure-function test) + one e2e (chip fingerprint → Hold Person DC-12 WIS save seam +
 // 1/Day spend). Vacuous drops: Command spell-byte census (non-arming of a DC-bearing

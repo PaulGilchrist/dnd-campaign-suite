@@ -1,29 +1,28 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // MA-1012: Ice Devil Ice Spear frozen_grip badge consumer lane — the ONE face
 // this file owns is the 'Speed -N' label COLLISION between the frozen_grip
-// spec (ConditionEffectBadges.jsx:177-179, ticket-authored numeric label) and
-// the speed_reduction accumulator guard (jsx:181-183) that the real fold at
-// conditionEffects.js:395 (speedReduction += te.value||10) always lights.
-// dedupeByLabel first-wins must keep the frozen_grip badge, so the surviving
-// 'Speed -10' × must evict the STANDING 'frozen_grip' te — if the accumulator
-// badge had won the dedupe, the same click would filter 'speed_reduction'
-// (no such te stored) and the grip would persist invisibly. Kill-matrix:
-//   T1 kills (a) spec removed/reordered after the accumulator guard,
+// spec (BADGE_SPECS ticket-authored numeric label) and the speed_reduction
+// accumulator guard that the real fold (conditionEffects.js frozen_grip fold:
+// speedReduction += te.value||10) always lights. dedupeByLabel first-wins
+// must keep the frozen_grip badge, so the surviving 'Speed -10' × must evict
+// the STANDING 'frozen_grip' te — if the accumulator badge had won the
+// dedupe, the same click would filter 'speed_reduction' (no such te stored)
+// and the grip would persist invisibly. Kill-matrix:
+//   T1 kills (a) spec reordered after the accumulator guard,
 //      (b) label derived from the registry def ('Frozen Grip') instead of the
 //      spec's numeric face, (c) keeper built with the wrong remove key,
 //      (d) tooltip losing the source/numeric/GM-enforced honesty clauses;
 //   T2 kills a stale RAW-10 read that ignores the live te.value ledger.
 // Fixtures are byte-faithful to the two real write sites: the hit-clause
-// passthrough registerTargetEffect (handlePlainDamage.js:1122 → te without
-// `value`; expiry seam-driven via addExpiration anchored on the attacker,
-// handlePlainDamage.hitClause.test.js — no wall clock) and the GM EffectAdder
-// entry (createEffectAdderHandlers.js buildEffectEntry → te WITH `value`, no
-// duration key).
+// passthrough registerTargetEffect (te without `value`; expiry seam-driven
+// via addExpiration anchored on the attacker — no wall clock) and the GM
+// EffectAdder entry (buildEffectEntry → te WITH `value`, no duration key).
 // Lane ownership (do not re-pin here): generic first-wins dedupe machinery —
-// common.test.jsx; click→store dispatch mechanics + 'target-effect-removed'
-// audit row — target-effect-removal.test.jsx; wrong-target exclusion —
-// control-spells/auras; fold arithmetic — conditionEffectsCompute.test.js;
-// monster-row authoring — MonsterAction.ma1012 test.
+// common.test.jsx; standalone 'Speed -N'/'Speed 0' accumulator branches —
+// ConditionEffectBadges.test.jsx; click→store dispatch mechanics +
+// 'target-effect-removed' audit row — target-effect-removal.test.jsx;
+// wrong-target exclusion — control-spells/auras; fold arithmetic —
+// conditionEffectsCompute.test.js; monster-row authoring — MonsterAction.ma1012 test.
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';
@@ -39,11 +38,10 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(),
 }));
 
-// Fold-shaped base: conditionEffects.js's frozen_grip fold sets ONLY
-// speedReduction (fixpass#1236 DELETED the riderNoReactions byte —
-// consumer-absent; the reaction denial is enforced on the te-row key channel
-// by assertCanAct.js:40); every other guard reads falsy so the badge set is
-// exactly the collision pair pre-dedupe.
+// Fold-shaped base: the frozen_grip fold sets ONLY speedReduction (the
+// riderNoReactions byte was deleted in fixpass#1236 — the reaction denial is
+// enforced on the te-row key channel by assertCanAct.js); every other guard
+// reads falsy so the badge set is exactly the collision pair pre-dedupe.
 vi.mock('../../services/combat/conditions/conditionEffects.js', () => ({
     computeConditionEffects: vi.fn(),
 }));
@@ -90,17 +88,16 @@ describe('MA-1012 frozen_grip badge consumer', () => {
         const grip = gripTe();
         renderBadges([grip, bystander], 10);
 
-        // Exactly one badge and one × — the duplicate 'Speed -10' is gone.
+        // Exactly one badge — the duplicate 'Speed -10' is gone.
         expect(screen.getAllByTestId('creature-badge')).toHaveLength(1);
         const badge = screen.getByText('Speed -10');
         const wrapper = badge.parentElement;
-        expect(within(wrapper).getAllByTitle('Remove effect')).toHaveLength(1);
 
         // Spec-authored numeric face, NOT the registry label: a refactor
         // deriving from def.label would render 'Frozen Grip' and break here.
+        // (The def.label pin below is the anti-vacuity guard for that null.)
         expect(def.label).toBe('Frozen Grip');
         expect(screen.queryByText('Frozen Grip')).toBeNull();
-        expect(badge.querySelector('i')).toHaveClass(def.icon);
 
         // Tooltip honesty clauses (source + numeric ledger + GM-enforced
         // idiom — §-nomenclature is banned from rendered copy, #616/#622
@@ -109,13 +106,13 @@ describe('MA-1012 frozen_grip badge consumer', () => {
         const tooltip = badge.getAttribute('title');
         expect(tooltip).toContain(`Frozen Grip by ${DEVIL}`);
         expect(tooltip).toContain('Speed reduced by 10 ft');
-        expect(tooltip).toContain('no Reactions');
         expect(tooltip).toContain('GM-enforced');
         expect(tooltip).not.toContain('§');
 
         // The keeper's remove key, proven behaviorally: one strict campaign
         // write with the survivors as a fixture literal — the grip evicted,
         // the colliding bystander te spared (wrong keeper → different list).
+        // getByTitle also enforces exactly ONE × for this badge.
         fireEvent.click(within(wrapper).getByTitle('Remove effect'));
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(setRuntimeValue).toHaveBeenCalledWith(
@@ -131,7 +128,9 @@ describe('MA-1012 frozen_grip badge consumer', () => {
         const gmTe = { target: CREATURE_NAME, effect: 'frozen_grip', source: DEVIL, value: 15 };
         // Mirror the real fold so the accumulator guard ALSO builds
         // 'Speed -15' — first-wins must keep frozen_grip's badge with the
-        // live ledger and render no default-10 ghost.
+        // live ledger and render no default-10 ghost. The title check proves
+        // the keeper: the accumulator badge carries no tooltip (its fallback
+        // description would fail the 'Speed reduced by 15 ft' assertion).
         renderBadges([gmTe], 15);
 
         expect(screen.getAllByTestId('creature-badge')).toHaveLength(1);

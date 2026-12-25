@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // HypnoticPatternModal NPC-save lane: local NPC save resolution (conditions,
 // expiry, result logging, persist), stubbing rollNpcSave at its seam so the
 // fail/pass branch is driven deterministically without Math.random games.
@@ -266,15 +266,13 @@ describe('HypnoticPatternModal - NPC Saves', () => {
         });
 
         // The monster branch fired: the stubbed roll consumed its one outcome,
-        // the failed save landed the conditions + expiry locally, NO prompt.
+        // the failed save landed the conditions locally, NO prompt. (The full
+        // failure-lane shapes — expiry, audit record, log row — are pinned by
+        // the failure test above; addExpiration fires in the same synchronous
+        // applyConditions callback as the condition write, so re-asserting it
+        // here would add zero confidence.)
         expect(npcSaveStub.outcomes).toHaveLength(0);
         expect(sendSavePrompt).not.toHaveBeenCalled();
         expect(conditionWritesFor(creature.name)[0][2]).toEqual(['charmed', 'incapacitated', 'speed_zero']);
-        expect(addExpiration).toHaveBeenCalledTimes(1);
-        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ targetName: creature.name }));
-        expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            targetName: creature.name,
-            saveResult: 'failure',
-        }));
     });
 });

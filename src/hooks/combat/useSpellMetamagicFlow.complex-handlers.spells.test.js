@@ -1,23 +1,31 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Complex-spell routing table for the sheet-confirm metamagic flow.
-// Owns: per-spell execute payloads for the area lane (Globe / Antimagic Field —
-// useAreaEffectHandlers), the save-DC lane (Stinking Cloud / Confusion runners
-// runStinkingCloud/runConfusion in useSimpleSpellHandlers), the single-target
-// heal transport (Cure Wounds lv1 payload pin — cited by
-// complex-handlers.charm-heal), the trigger/apply payload shape for Hold
-// Monster / Polymorph, and the True Polymorph apply-payload halves of SP-124
-// (the popup-mount halves live in confirm-payloads.test.js).
+// Owns: the area-lane executeHandler automation payload STAMPS (Globe /
+// Antimagic Field — useAreaEffectHandlers; the cast row, slot payment, pending
+// clear and the SP-005 unpaid refusal are shared-seam faces pinned with the
+// REAL seam in useAreaEffectHandlers.unpaid-confirm.test.js), the save-DC lane
+// payload pins (Stinking Cloud / Confusion runners runStinkingCloud/
+// runConfusion in useSimpleSpellHandlers — saveDc 8+PB, saveType, the
+// Stinking Cloud roster 5th arg, the silent-handler popup leg), the Stinking
+// Cloud Results popup mount (improve-condition-aoe-results-face), the
+// single-target heal transport (Cure Wounds lv1 payload pin — the base
+// slotLevel fallback cla086-upcast-slot cites; the lv3 upcast stamp lives
+// there), the Cure Wounds missing-target guard, the trigger/apply payload
+// shapes for Hold Monster / Polymorph (incl. the empty-selection guards),
+// and the True Polymorph apply-payload halves of SP-124 (the popup-mount
+// halves live in confirm-payloads.test.js).
 // Not owned here (covered by siblings): skip clearing (skip.test.js), popup-html
 // payloads incl. the Animal Shapes beast-picker routing (confirm-payloads),
 // ALL no-pending confirm guards incl. Globe/AntimagicField (handler-guards
-// GUARDED_KEYS), upcast slot stamps (cla086-upcast-slot.test.js), two-stage
-// path storage (multi-stage.test.js), animal-shapes beast stage
-// (special-paths.animal-polymorph.test.js).
+// GUARDED_KEYS), area-lane cast row + payment + refusal + double-press
+// (useAreaEffectHandlers.unpaid-confirm / .slot-payment), upcast slot stamps
+// (cla086-upcast-slot.test.js), two-stage path storage (multi-stage.test.js),
+// TP claim-seam / unpaid legs (useComplexSpellHandlers.truePolymorph-*.test.js),
+// animal-shapes beast stage (special-paths.animal-polymorph.test.js).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
-import { addEntry } from '../../services/ui/logService.js';
 import { executeHandler } from '../../services/automation/index.js';
 import { prepareSpellCast } from '../../services/rules/spells/spellPreparationService.js';
 
@@ -30,6 +38,9 @@ vi.mock('./useMetamagic.js', () => ({
   logMetamagicUse: vi.fn(),
 }));
 
+// Hermetic only — the real addEntry dispatches network/SSE side effects. The
+// cast-row byte shape is NOT asserted here: the area lanes' rows are seam faces
+// pinned with the REAL seam in useAreaEffectHandlers.unpaid-confirm.test.js.
 vi.mock('../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
@@ -195,13 +206,21 @@ async function renderGated(spell, { onExecute = vi.fn(), setPopupHtml = vi.fn(),
   return { result, onExecute, setPopupHtml, playerStats, spell };
 }
 
-// ─── Area lane: manual cast log + executeHandler payload ──────────────────────
-// Globe / Antimagic Field confirm (useAreaEffectHandlers): the handler logs the
-// cast itself (no createConfirmHandler wrapper) and stamps automation.range from
-// the gated spell row. The no-pending guard leg is owned by handler-guards
-// (GUARDED_KEYS 'Globe'/'AntimagicField').
+// ─── Area lane: executeHandler automation payload stamps ──────────────────────
+// Globe / Antimagic Field confirm (useAreaEffectHandlers) rides the shared
+// confirm seam (useConfirmableFlow.createConfirmHandler — the 2026-12-09
+// consolidation): the cast row bytes, slot payment, pending clear and the
+// SP-005 unpaid refusal are seam faces pinned with the REAL seam in
+// useAreaEffectHandlers.unpaid-confirm.test.js (paid twin + refusal leg) and
+// useAreaEffectHandlers.slot-payment.test.js (double-press no-op). This lane
+// pins what no sibling sees: the automation payload stamp — type + the gated
+// spell's range + the chosen roster in metaCtx.creatures. The no-pending
+// guard leg is owned by handler-guards (GUARDED_KEYS 'Globe'/'AntimagicField').
+// NOTE: an EMPTY confirm is picker-unreachable (CreatureSelectionModal gates
+// the confirm button at selected.length === 0) and the seam stamps the
+// null-target row face either way — no lane-local leg to pin here.
 
-const AREA_LOGGED_ROWS = [
+const AREA_ROWS = [
   { spell: 'Globe of Invulnerability', pending: 'pendingGlobe', handler: 'handleGlobeConfirm', automationType: 'globe_of_invulnerability' },
   { spell: 'Antimagic Field', pending: 'pendingAntimagicField', handler: 'handleAntimagicFieldConfirm', automationType: 'antimagic_field' },
 ];
@@ -211,25 +230,14 @@ describe('useSpellMetamagicFlow — area confirm lane', () => {
     vi.clearAllMocks();
   });
 
-  for (const row of AREA_LOGGED_ROWS) {
-    it(`${row.spell}: logs the cast and executes the automation payload`, async () => {
+  for (const row of AREA_ROWS) {
+    it(`${row.spell}: stamps the automation payload (type + range) and executes the chosen roster`, async () => {
       const spell = SPELL_ROWS[row.spell];
       const { result } = await renderGated(spell);
       expect(result.current[row.pending]).not.toBeNull();
 
       await act(async () => {
         await result.current[row.handler](['Goblin A', 'Goblin B']);
-      });
-
-      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
-        type: 'spell',
-        characterName: 'TestSorcerer',
-        targetName: 'Goblin A',
-        targets: ['Goblin A', 'Goblin B'],
-        spellName: row.spell,
-        spellLevel: spell.level,
-        castingTime: spell.casting_time,
-        timestamp: expect.any(Number),
       });
 
       expect(executeHandler).toHaveBeenCalledWith(
@@ -245,19 +253,6 @@ describe('useSpellMetamagicFlow — area confirm lane', () => {
       expect(result.current[row.pending]).toBeNull();
     });
   }
-
-  it('area confirm with zero targets logs a null-target entry', async () => {
-    const { result } = await renderGated(SPELL_ROWS['Globe of Invulnerability']);
-
-    await act(async () => {
-      await result.current.handleGlobeConfirm([]);
-    });
-
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      targetName: null,
-      targets: [],
-    }));
-  });
 });
 
 // ─── Save-DC lane: createConfirmHandler pays the slot, runner builds the
@@ -277,10 +272,14 @@ describe('useSpellMetamagicFlow — save-DC confirm lane', () => {
   });
 
   for (const row of SAVE_DC_ROWS) {
-    it(`${row.spell}: pays the slot and executes with saveDc 8+prof / ${row.saveType}`, async () => {
+    it(`${row.spell}: pays the slot, executes with saveDc 8+prof / ${row.saveType}, and a silent handler mounts no popup`, async () => {
       const spell = SPELL_ROWS[row.spell];
       const stats = makePlayerStats();
-      const { result } = await renderGated(spell, { playerStats: stats });
+      // Explicit null resolve — self-contained: the Results-payload test below
+      // re-stamps executeHandler's implementation and vi.clearAllMocks keeps
+      // implementations (mockClear), so ordering must never decide this leg.
+      executeHandler.mockResolvedValue(null);
+      const { result, setPopupHtml } = await renderGated(spell, { playerStats: stats });
       expect(result.current[row.pending]).not.toBeNull();
 
       await act(async () => {
@@ -304,6 +303,8 @@ describe('useSpellMetamagicFlow — save-DC confirm lane', () => {
       if (row.roster) executeArgs.push(expect.any(Array));
       expect(executeHandler).toHaveBeenCalledWith(...executeArgs);
       expect(prepareSpellCast).toHaveBeenCalled();
+      // showPopupIfPayload guard: a null handler result touches no popup.
+      expect(setPopupHtml).not.toHaveBeenCalled();
       expect(result.current[row.pending]).toBeNull();
     });
   }
@@ -313,7 +314,9 @@ describe('useSpellMetamagicFlow — save-DC confirm lane', () => {
   // after the last sequential save prompt. runStinkingCloud now stamps the
   // Results payload on the shared popup transport (renderPopup mounts the
   // `.abjure-result` Results face — routing pinned by
-  // CharSheet.modals.aoe-condition-results.test.jsx).
+  // CharSheet.modals.aoe-condition-results.test.jsx). The silent (null) leg is
+  // owned by the parameterized lane above — both faces of showPopupIfPayload
+  // are pinned.
   it('Stinking Cloud: mounts the Results payload on the popup transport after the chain resolves', async () => {
     const spell = SPELL_ROWS['Stinking Cloud'];
     const resultsPayload = {
@@ -335,20 +338,6 @@ describe('useSpellMetamagicFlow — save-DC confirm lane', () => {
 
     expect(setPopupHtml).toHaveBeenCalledWith(resultsPayload);
     expect(result.current.pendingStinkingCloud).toBeNull();
-  });
-
-  it('Stinking Cloud: a null handler popup leaves the popup transport untouched', async () => {
-    const spell = SPELL_ROWS['Stinking Cloud'];
-    // Explicit null: mockResolvedValue above survives vi.clearAllMocks (mockClear
-    // keeps implementations) — this test owns the silent-handler leg.
-    executeHandler.mockResolvedValue(null);
-    const { result, setPopupHtml } = await renderGated(spell);
-
-    await act(async () => {
-      await result.current.handleStinkingCloudConfirm(['Goblin A']);
-    });
-
-    expect(setPopupHtml).not.toHaveBeenCalled();
   });
 });
 
@@ -383,38 +372,34 @@ describe('useSpellMetamagicFlow — Cure Wounds confirm', () => {
   });
 });
 
-// ─── Hold Monster: trigger payload + target normalization ─────────────────────
+// ─── Hold Monster: trigger payload ────────────────────────────────────────────
+// The production transport is the CreatureSelectionModal multi-select, which
+// ALWAYS emits its `selected` ARRAY (CreatureSelectionModal.jsx:603 onConfirm(
+// selected)) — the spec's toArray string-normalization branch is a defensive
+// tail no picker exercises, so one array-transport test owns the lane.
 
 describe('useSpellMetamagicFlow — Hold Monster confirm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  // Array passthrough and string→array normalization are the same runner
-  // assertion (triggerSpell spec { holdMonsterTargets: toArray(r) }).
-  const TARGET_CASES = [
-    { arg: ['Goblin A', 'Goblin B'], expected: ['Goblin A', 'Goblin B'] },
-    { arg: 'Goblin A', expected: ['Goblin A'] },
-  ];
-  for (const tc of TARGET_CASES) {
-    it(`threads targets ${JSON.stringify(tc.arg)} to triggerHoldMonster and clears pending`, async () => {
-      const { triggerHoldMonster } = await import('../../services/rules/features/holdMonsterService.js');
-      const { result } = await renderGated(SPELL_ROWS['Hold Monster']);
+  it('threads the chosen roster to triggerHoldMonster and clears pending', async () => {
+    const { triggerHoldMonster } = await import('../../services/rules/features/holdMonsterService.js');
+    const { result } = await renderGated(SPELL_ROWS['Hold Monster']);
 
-      await act(async () => {
-        await result.current.handleHoldMonsterConfirm(tc.arg);
-      });
-
-      expect(triggerHoldMonster).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'Hold Monster' }),
-        { holdMonsterTargets: tc.expected },
-        expect.any(Object),
-        CAMPAIGN,
-        null,
-      );
-      expect(result.current.pendingHoldMonster).toBeNull();
+    await act(async () => {
+      await result.current.handleHoldMonsterConfirm(['Goblin A', 'Goblin B']);
     });
-  }
+
+    expect(triggerHoldMonster).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Hold Monster' }),
+      { holdMonsterTargets: ['Goblin A', 'Goblin B'] },
+      expect.any(Object),
+      CAMPAIGN,
+      null,
+    );
+    expect(result.current.pendingHoldMonster).toBeNull();
+  });
 });
 
 // ─── Polymorph: apply payload + empty-target guard ────────────────────────────
@@ -470,8 +455,8 @@ describe('useSpellMetamagicFlow — True Polymorph', () => {
     const spell = SPELL_ROWS['True Polymorph'];
     const { result } = await renderGated(spell);
 
-    act(() => {
-      result.current.handleTruePolymorphPathSelect('creature_to_creature');
+    await act(async () => {
+      await result.current.handleTruePolymorphPathSelect('creature_to_creature');
     });
     await act(async () => {
       await result.current.handleTruePolymorphTargetConfirm(['Goblin A']);

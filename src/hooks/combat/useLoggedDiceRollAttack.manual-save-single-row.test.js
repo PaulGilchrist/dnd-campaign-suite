@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-30
+// @maintained-by-ai 2026-12-25
 // Regression pin for bug-manual-save-chip-writes-duplicate-misattributed-rows:
 // a plain Save-chip press (no saveDc — sheet Abilities Save column, monster
 // card's own save chip) must write EXACTLY ONE roll row, attributed to the
@@ -187,44 +187,33 @@ describe('manual Save-chip press — one honest row, attributed to the roller', 
         getRuntimeValue.mockReturnValue(null);
     });
 
-    it('writes exactly ONE roll row for a plain save press with NO armed target', async () => {
-        await fn('Intelligence', 5, 'save', {});
-        expect(deps.logEntry).toHaveBeenCalledTimes(1);
-        expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
-            type: 'roll',
-            rollType: 'save',
-            name: 'Intelligence',
-            characterName: ROLLER,
-            rolls: [17],
-            total: 17,
-            bonus: 5,
-        }));
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('writes exactly ONE roll row, attributed to the roller, with a monster ARMED as board target', async () => {
-        getTargetFromAttacker.mockReturnValue({ name: 'Goblin', type: 'npc', ac: 12 });
-        await fn('Strength', -1, 'save', {});
-        expect(deps.logEntry).toHaveBeenCalledTimes(1);
-        // The single row is the roller's — the armed enemy is never credited
-        // with the player's own saving throw (the old second row read
+    // Both plain-save entry points (sheet Abilities Save column, monster card's
+    // own save chip) take the same no-saveDc path; the ARMED target is the
+    // historical bug shape, so it runs as a case of one test, not a fork.
+    it.each([
+        { label: 'with NO armed target', ability: 'Intelligence', bonus: 5, armed: false },
+        { label: 'with a monster ARMED as board target', ability: 'Strength', bonus: -1, armed: true },
+    ])('plain Save-chip press $label writes exactly ONE roll row attributed to the roller', async ({ ability, bonus, armed }) => {
+        if (armed) getTargetFromAttacker.mockReturnValue({ name: 'Goblin', type: 'npc', ac: 12 });
+        await fn(ability, bonus, 'save', {});
+        // Exactly one row, and it is the roller's — the armed enemy is never
+        // credited with the player's own saving throw (the old second row read
         // "Goblin makes the saving throw against Strength").
-        for (const [entry] of deps.logEntry.mock.calls) {
-            expect(entry.characterName).toBe(ROLLER);
-        }
+        expect(deps.logEntry).toHaveBeenCalledTimes(1);
         expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
             type: 'roll',
             rollType: 'save',
-            name: 'Strength',
+            name: ability,
             characterName: ROLLER,
             rolls: [17],
             total: 17,
-            bonus: -1,
+            bonus,
         }));
+        // The row rides the caller's logEntry only — no campaign-log side write.
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('still stamps lastSaveRoll/_lastRollContext on the roller for a plain save press', async () => {
+    it('still stamps lastSaveRoll/_lastRollContext on the roller — never in another bucket', async () => {
         getTargetFromAttacker.mockReturnValue({ name: 'Goblin', type: 'npc', ac: 12 });
         await fn('Constitution', 2, 'save', {});
         expect(setRuntimeValue).toHaveBeenCalledWith(
@@ -233,6 +222,11 @@ describe('manual Save-chip press — one honest row, attributed to the roller', 
         expect(setRuntimeValue).toHaveBeenCalledWith(
             ROLLER, '_lastRollContext', expect.objectContaining({ type: 'save' }), CAMPAIGN,
         );
+        // Attribution honesty: the save-context stamps never land in another
+        // creature's bucket — the armed target is not the saver.
+        for (const [who, key] of setRuntimeValue.mock.calls) {
+            if (key === 'lastSaveRoll' || key === '_lastRollContext') expect(who).toBe(ROLLER);
+        }
     });
 
     it('keeps the DC-save adjudication row on the monster-card block-save seam', async () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // SP-023: Circle of Power must zero half-damage save damage on a successful
 // save at the SaveAttackAoeModal chooser adjudication seam, and the prompt
 // logs must carry advantage fidelity (distinct rawRolls + mode) instead of
@@ -124,7 +124,7 @@ async function renderAndSelect(...names) {
   });
   await act(async () => {
     for (const name of names) {
-      fireEvent.click(screen.getByText(name).closest('label').querySelector('input[type="checkbox"]'));
+      fireEvent.click(screen.getByRole('checkbox', { name }));
     }
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`Cold Breath \\(${names.length}\\)`) }));
   });
@@ -268,7 +268,7 @@ describe('SaveAttackAoeModal — SP-023 Circle of Power adjudication', () => {
     expect(logs(e => e.rollType === 'evasion')).toHaveLength(0);
     // The aura gate must NEVER be consulted on the NPC auto-roll lane.
     expect(isCircleOfPowerActive.mock.calls.map(c => c[0])).not.toContain('Bandit 1');
-    const entry = logs(e => e.rollType === 'save-damage' && e.targetName === 'Bandit 1')[0];
+    const entry = damageLog('Bandit 1');
     expect(entry).toMatchObject({ finalDamage: 10, saveResult: 'success' });
   });
 });

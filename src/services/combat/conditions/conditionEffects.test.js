@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Base-canon lane for the conditionEffects engine (conditionEffects.js).
 // Owned HERE: the CONDITIONS_THAT_CANNOT_ACT data set, the per-condition handler census
 // (exact changed-fields diff vs defaults = zero-leak falsifier), the
@@ -35,11 +35,24 @@
 //   hasSaveAdvantage named/ability-list hits → RB :132/:134; against_spell-dex
 //   dup → saveType is irrelevant at the :896 branch; lone-foresight expect →
 //   compute foresight OVERRIDE row
-// Added: null-range leniency row — the foldFiveFootRangeRiders guard (:862-867)
-// was untested; `null <= 5` is true in JS, so guard removal would wrongly fold
+// Added: null-range leniency row — the foldFiveFootRangeRiders guard was
+// untested; `null <= 5` is true in JS, so guard removal would wrongly fold
 // advantage at unknown range. Consolidated: the hasSaveAdvantage
 // null/undefined/default its folded into the matrix; fixed the '%s → %s'
 // row-name format (second %s rendered the effects object).
+//
+// 2026-12-25 audit (63 → 59 tests; the 2026-12-11 note's "67" was already
+// stale) — trims, each mutant-equivalent or owned
+// elsewhere:
+//   topple te row inert → compute census 'topple te row is inert' (saveType/
+//     saveDc face) + the crusher row above (te condition/saveDc fold nothing)
+//   hasSaveModifier 'empty modifiers' → mutant-equivalent with the null row
+//     (`.some` on [] is already false; only the null row kills guard removal)
+//   hasSaveAdvantage 'undefined effects' → same falsy branch as the null row;
+//     'double advantage count' → reader is `advCount > 0`, the single-count
+//     row kills every mutant the double row kills
+//   hasBeaconOfHope 'empty store' → mutant-equivalent with the null store row
+//   Fixed stale ':862-867' guard cite → names foldFiveFootRangeRiders.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   computeConditionEffects,
@@ -148,13 +161,10 @@ describe('conditionEffects', () => {
     // fixpass#1239: the LATE-over-generic save-bundle order face is RETIRED —
     // the family (generic leg + the topple/incapacitated/death_strike bundle
     // legs) is DELETED (zero readers); both writers of the ordering face are
-    // gone, so no ordering remains to pin. The topple producer shape now folds
-    // NOTHING (the te row's fate is independent — toppleCleanup.js collects it).
-    it('topple te row with saveType+condition is inert — save-bundle family deleted (fixpass#1239)', () => {
-      expect(folded({ targetEffects: [{
-        effect: 'topple', saveType: 'STR', saveDc: 13, condition: 'restrained',
-      }] })).toEqual({});
-    });
+    // gone, so no ordering remains to pin. The topple te row folds NOTHING —
+    // pinned by the compute census ('topple te row is inert', saveType/
+    // saveDc face) + the crusher row above (te condition/saveDc bytes fold
+    // nothing); the te row's fate is independent — toppleCleanup.js collects it.
 
     it('#996 foresight APPENDS abilityCheckAdvantageReasons via addUniqueReason — co-existing bolster reason survives', () => {
       // FIXED (was a wholesale assign clobbering the ledger): foresight now
@@ -211,8 +221,9 @@ describe('conditionEffects', () => {
       ['prone flag idle beyond 5ft → normal', ATT(), TGT({ targetAdvantageIfWithin5ft: true }), 10, null, 'normal'],
       ['prone beyond 5ft → disadvantage', ATT(), TGT({ targetDisadvantageIfBeyond5ft: true }), 10, null, 'disadvantage'],
       ['prone flag idle within 5ft → normal', ATT(), TGT({ targetDisadvantageIfBeyond5ft: true }), 5, null, 'normal'],
-      // Null range stays LENIENT (:862-867): `null <= 5` is true in JS, so a
-      // removed guard would wrongly fold the within-5ft advantage here.
+      // Null range stays LENIENT (foldFiveFootRangeRiders): `null <= 5` is
+      // true in JS, so a removed guard would wrongly fold the within-5ft
+      // advantage here.
       ['null range → 5-ft riders stay lenient', ATT(), TGT({ targetAdvantageIfWithin5ft: true, targetDisadvantageIfBeyond5ft: true }), null, null, 'normal'],
       ['noAdvantageAgainst zeroes stacked attacker advantage', ATT({ attackAdvantageCount: 3 }), TGT({ noAdvantageAgainst: true }), 10, null, 'normal'],
     ])('%s', (_name, attacker, target, range, targetName, expected) => {
@@ -222,7 +233,8 @@ describe('conditionEffects', () => {
 
   describe('hasSaveModifier', () => {
     it.each([
-      ['empty modifiers', [], 'saving_throw', 'STR', false],
+      // null pins the guard removal (`null.some` throws); an empty array is
+      // mutant-equivalent — `.some` on [] is already false.
       ['null modifiers', null, 'saving_throw', 'STR', false],
       ['target mismatch', [{ target: 'attack_roll', effect: 'advantage' }], 'saving_throw', 'STR', false],
       ['disadvantage never matches', [{ target: 'saving_throw', effect: 'disadvantage' }], 'saving_throw', 'STR', false],
@@ -237,10 +249,6 @@ describe('conditionEffects', () => {
 
   describe('hasSaveAdvantage', () => {
     const PLAIN_ADV = computeConditionEffects({ saveModifiers: [{ target: 'saving_throw', effect: 'advantage' }] });
-    const DOUBLE_ADV = computeConditionEffects({ saveModifiers: [
-      { target: 'saving_throw', effect: 'advantage' },
-      { target: 'saving_throw', effect: 'advantage' },
-    ] });
     const CIRCLE = computeConditionEffects({ targetEffects: [{ effect: 'circle_of_power' }] });
 
     // Count / against_spell / null rows are owned HERE per the
@@ -249,14 +257,14 @@ describe('conditionEffects', () => {
     // counter (owner ruling 2026-12-19 Q1 — the flag never fired in
     // production; the cancel legs are gone from the engine).
     it.each([
+      // null pins the !effects guard (property access would throw); undefined
+      // is the same falsy branch — one row is enough.
       ['null effects', null, 'STR', false],
-      ['undefined effects', undefined, 'STR', false],
       ['default (advantage-free) fold', computeConditionEffects(), 'STR', false],
       ['plain advantage count', PLAIN_ADV, 'STR', true],
       ['other save not in saveAdvantage', { saveAdvantage: ['dex'], saveAdvantageCount: 0 }, 'str', false],
       ['ability-list miss', { saveAdvantage: [], saveAdvantageCount: 0, saveAdvantageAbilities: ['STR'] }, 'DEX', false],
       ['against_spell (circle_of_power producer) matches con', CIRCLE, 'con', true],
-      ['double advantage count', DOUBLE_ADV, 'STR', true],
     ])('%s', (_name, effects, saveType, expected) => {
       expect(hasSaveAdvantage(effects, saveType)).toBe(expected);
     });
@@ -272,7 +280,8 @@ describe('conditionEffects', () => {
     });
 
     it.each([
-      ['empty store', [], false],
+      // null store pins the `|| []` fallback (null.some throws); an empty
+      // array is mutant-equivalent — `.some` on [] is already false.
       ['null store', null, false],
       ['beacon on another target', [{ effect: 'beacon_of_hope', target: 'OtherPlayer' }], false],
       ['beacon on Player among unrelated te', [

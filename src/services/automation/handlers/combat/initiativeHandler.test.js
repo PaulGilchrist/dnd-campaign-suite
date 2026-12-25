@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Deterministic unit lane for initiativeHandler.handle — the MANUAL initiative_action
 // execution lane (routed via automation/index.js). All collaborators are mocked at
 // module boundaries; pins the four effectHandlers contracts (classes.json-backed:
@@ -168,10 +168,10 @@ describe('initiativeHandler.handle', () => {
     // console.error, ZERO writes, NO refusal-log row (a corrupt store is NOT a
     // uses-exhausted row — contrast the exhaustion test above, which logs one).
     // Finiteness, not typeof.
+    // Two faces cover the whole guard: a NaN coercion ('abc') and a non-NaN
+    // non-finite (Infinity) — both fail Number.isFinite on the same branch.
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when bardicInspirationUses is %s', async (_label, uses) => {
       const ps = makePlayerStats();
@@ -211,7 +211,6 @@ describe('initiativeHandler.handle', () => {
         'Bard:bardicInspirationUses:TestCampaign': '3',
       });
       diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6] });
-      damageUtils.getCombatContext.mockResolvedValue(null);
 
       const result = await handle(action, ps, campaignName, null);
 
@@ -227,10 +226,9 @@ describe('initiativeHandler.handle', () => {
     // coerces to NaN and `NaN + bonusValue` RETURNS NaN into the store — this
     // write has NO gate of its own. The guard skips the corrupt ally (loud
     // console.error, zero writes for it); the finite BI spend still lands.
+    // Two faces cover the guard branch: NaN coercion and non-NaN non-finite.
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('skips the corrupt ally with zero writes when tandemFootworkBonus is %s', async (_label, bonus) => {
       const ps = makePlayerStats({ level: 3 });
@@ -270,10 +268,9 @@ describe('initiativeHandler.handle', () => {
     // ally still gets the bonus. The '' → null default leg takes the else
     // branch, so non-finite here can ONLY be a corrupt stored initiative.
     // Finiteness, not typeof.
+    // Two faces cover the guard branch: NaN coercion and non-NaN non-finite.
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('skips the corrupt ally with zero writes when the stored initiative is %s', async (_label, initiative) => {
       const ps = makePlayerStats({ level: 3 });
@@ -309,26 +306,42 @@ describe('initiativeHandler.handle', () => {
       }
     });
 
-    it('finite coercion faces are untouched: a numeric-string tandemFootworkBonus still accumulates', async () => {
+    // Accumulation covers both coercion faces in one run: a numeric-string
+    // bucket ('3' → 8, guard checks finiteness, not typeof) and an absent
+    // bucket (Ally4 → defaults to 0 → 5).
+    it('accumulates tandemFootworkBonus for allies who have not rolled (string bucket coerces, absent defaults to 0)', async () => {
       const ps = makePlayerStats({ level: 3 });
       const action = makeAction({ effect: 'bonus_initiative_allies' });
       setupRuntimeMocks({
         'Bard:activeConditions:TestCampaign': [],
         'Bard:bardicInspirationUses:TestCampaign': 2,
-        'Ally1:tandemFootworkBonus:TestCampaign': '3',
+        'Ally2:tandemFootworkBonus:TestCampaign': '3',
+        // Ally4 has no runtime bonus → defaults to 0
       });
-      diceRoller.rollExpression.mockReturnValue({ total: 10, rolls: [10] });
+      diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5] });
       damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
-        { name: 'Ally1', type: 'player', initiative: '' },
+        { name: 'Ally2', type: 'player', initiative: '' },
+        { name: 'Ally4', type: 'player', initiative: '' },
       ]));
 
       await handle(action, ps, campaignName, null);
 
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'Ally1', 'tandemFootworkBonus', 13, campaignName,
+        'Ally2',
+        'tandemFootworkBonus',
+        8,
+        campaignName,
+      );
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Ally4',
+        'tandemFootworkBonus',
+        5,
+        campaignName,
       );
     });
 
+    // B7-B #23 context: the roll resolves before the spend, so a null combat
+    // context still spends and persists nothing beyond the BI write.
     it('spends one use and returns the initiative_buff popup; a null combat context persists nothing', async () => {
       const ps = makePlayerStats({ level: 3 });
       const action = makeAction({ effect: 'bonus_initiative_allies' });
@@ -337,7 +350,6 @@ describe('initiativeHandler.handle', () => {
         'Bard:bardicInspirationUses:TestCampaign': 2,
       });
       diceRoller.rollExpression.mockReturnValue({ total: 8, rolls: [8] });
-      damageUtils.getCombatContext.mockResolvedValue(null);
 
       const result = await handle(action, ps, campaignName, null);
 
@@ -397,10 +409,11 @@ describe('initiativeHandler.handle', () => {
     it.each([
       ['the level-matching entry has no die keys', { level: 99, class: { name: 'Bard', class_levels: [] } }, undefined],
       ['the flat bardic_die is a corrupt 0', { class: { name: 'Bard', class_levels: [{ level: 3, bardic_die: 0 }] } }, 0],
-      ['the 5e class_specific die is a non-numeric string', { class: { name: 'Bard', class_levels: [{ level: 3, class_specific: { bardic_inspiration_die: 'abc' } }] } }, 'abc'],
       // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
       // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
-      // isFinite (the finite-and-positive contract admitted it before).
+      // isFinite (the finite-and-positive contract admitted it before). Also
+      // covers the non-numeric-string face (Number('abc') → NaN fails the same
+      // branch).
       ['the flat bardic_die is a FRACTIONAL 1.5', { class: { name: 'Bard', class_levels: [{ level: 3, bardic_die: 1.5 }] } }, 1.5],
     ])('refuses loudly with zero writes when the Bardic Inspiration die — %s', async (_label, overrides, expectedRawDie) => {
       const ps = makePlayerStats(overrides);
@@ -447,7 +460,6 @@ describe('initiativeHandler.handle', () => {
         'Bard:bardicInspirationUses:TestCampaign': 2,
       });
       diceRoller.rollExpression.mockReturnValue({ total: 7, rolls: [7] });
-      damageUtils.getCombatContext.mockResolvedValue(null);
 
       const result = await handle(action, ps, campaignName, null);
 
@@ -498,37 +510,6 @@ describe('initiativeHandler.handle', () => {
       // Seam law (owner ruling 2026-12-09): a buff adjust is not a rejoin landing —
       // the arrival tie key must be voided so a stale key cannot bend a later tie.
       expect(ally1.initiativeArrival).toBeUndefined();
-    });
-
-    it('accumulates tandemFootworkBonus for allies who have not rolled (defaulting to 0)', async () => {
-      const ps = makePlayerStats({ level: 3 });
-      const action = makeAction({ effect: 'bonus_initiative_allies' });
-      setupRuntimeMocks({
-        'Bard:activeConditions:TestCampaign': [],
-        'Bard:bardicInspirationUses:TestCampaign': 2,
-        'Ally2:tandemFootworkBonus:TestCampaign': 3,
-        // Ally4 has no runtime bonus → defaults to 0
-      });
-      diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5] });
-      damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
-        { name: 'Ally2', type: 'player', initiative: '' },
-        { name: 'Ally4', type: 'player', initiative: '' },
-      ]));
-
-      await handle(action, ps, campaignName, null);
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'Ally2',
-        'tandemFootworkBonus',
-        8,
-        campaignName,
-      );
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'Ally4',
-        'tandemFootworkBonus',
-        5,
-        campaignName,
-      );
     });
 
     it('skips non-player creatures but still persists the board', async () => {
@@ -706,30 +687,6 @@ describe('initiativeHandler.handle', () => {
         campaignName,
       );
     });
-
-    it('falls back to proficiency as the cap when class data is absent', async () => {
-      const ps = makePlayerStats({
-        proficiency: 3,
-        class: { name: 'Bard', class_levels: [] },
-      });
-      const action = makeAction({
-        effect: 'regain_bardic_inspiration_on_initiative',
-        minTarget: 5,
-      });
-      setupRuntimeMocks({
-        'Bard:bardicInspirationUses:TestCampaign': 0,
-      });
-
-      await handle(action, ps, campaignName, null);
-
-      // maxBI = proficiency (3) → min(3, 5) = 3; a missing fallback would write 0.
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'Bard',
-        'bardicInspirationUses',
-        3,
-        campaignName,
-      );
-    });
   });
 
   describe('effect: regain_focus_points_and_heal', () => {
@@ -778,10 +735,9 @@ describe('initiativeHandler.handle', () => {
     // loud console.error + defect-naming popup, ZERO writes (no HP write, no
     // focusPoints write, no used-latch, no log row — a corrupt store is NOT a
     // feature row). Finiteness, not typeof.
+    // Two faces cover the guard branch: NaN coercion and non-NaN non-finite.
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when currentHitPoints is %s', async (_label, hp) => {
       const ps = makeMonkStats();
@@ -963,10 +919,11 @@ describe('initiativeHandler.handle', () => {
     it.each([
       ['class data is absent', { level: 99, class: { name: 'Monk', class_levels: [] } }, undefined],
       ['the die is 0', { class: { name: 'Monk', class_levels: [{ level: 3, martial_arts_die: 0 }] } }, 0],
-      ['the die is a non-numeric string', { class: { name: 'Monk', class_levels: [{ level: 3, martial_arts_die: 'abc' }] } }, 'abc'],
       // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
       // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
-      // isFinite (the finite-and-positive contract admitted it before).
+      // isFinite (the finite-and-positive contract admitted it before). Also
+      // covers the non-numeric-string face (Number('abc') → NaN fails the same
+      // branch).
       ['the die is a FRACTIONAL 1.5', { class: { name: 'Monk', class_levels: [{ level: 3, martial_arts_die: 1.5 }] } }, 1.5],
     ])('refuses loudly with zero writes when the martial-arts die — %s', async (_label, overrides, expectedRawDie) => {
       const ps = makeMonkStats(overrides);

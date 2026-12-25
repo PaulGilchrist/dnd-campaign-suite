@@ -1,13 +1,13 @@
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-25
 // Backdrop companion to Settlements.escape-dismiss.test.jsx (2026-12-05
-// planner-dismiss backlog): the run-Q law "only the keydown lanes are wired,
-// the ct-modal backdrop stays inert" was superseded — the Settlements editor
-// now honors a PURE backdrop click (mousedown+click fully on the overlay,
-// the quick-create/.pi-modal discriminator with the drag guard) as a fourth
-// pure alias of the × lane. Faces pinned: clean backdrop closes silently
-// (no toll, zero writes), inner clicks and panel-started drags never close,
-// dirty backdrop arms the SAME named toll ×/Escape arm (Yes discards,
-// Cancel keeps editor + draft). Escape faces stay locked in the sibling.
+// planner-dismiss backlog): the Settlements editor honors a PURE backdrop
+// click (mousedown+click fully on the overlay, the quick-create/.pi-modal
+// discriminator with the drag guard) as a fourth pure alias of the × lane.
+// Faces pinned: clean backdrop closes silently (no toll, zero writes, list
+// untouched); inner clicks and panel-started drags never close; a dirty
+// backdrop arms the SAME named toll ×/Escape arm — Cancel keeps editor +
+// draft, Yes discards, both with zero writes. Escape faces, the toll's
+// stacked-dialog exclusivity and mid-save racing stay locked in the sibling.
 // Harness mirrors Settlements.escape-dismiss.test.jsx.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -116,7 +116,9 @@ describe('Settlements backdrop dismiss (pure alias of the × lane)', () => {
     await editorGone();
     expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
     expect(saveCallCount).toBe(0);
+    // No missed broadcast on the clean path: close never refetches the list.
     expect(loadCallCount).toBe(1);
+    expect(screen.getByText('Ironhaven')).toBeInTheDocument();
   });
 
   it('clicks inside the panel never close it', async () => {
@@ -145,36 +147,34 @@ describe('Settlements backdrop dismiss (pure alias of the × lane)', () => {
     expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
   });
 
-  it('dirty draft: backdrop click arms the named toll; Yes, Discard closes with zero writes', async () => {
+  it('dirty draft: backdrop arms the named toll — Cancel keeps editor + draft, Yes discards, zero writes', async () => {
     renderSettlements();
     await screen.findByText('Ironhaven');
     await openEdit();
     dirtyDraft();
 
+    // Cancel leg: the ask is NAMED, and answering Cancel leaves everything
+    // inert — toll gone, editor open, draft intact, zero network.
     backdropClick();
-
     const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
     expect(within(toll).getByText(DISCARD_NAMED)).toBeInTheDocument();
-    fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
+    fireEvent.click(within(toll).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
+    expect(overlay()).toBeInTheDocument();
+    expect(notesField()).toHaveValue('my unsaved draft');
+    expect(saveCallCount).toBe(0);
+    expect(loadCallCount).toBe(1);
+
+    // Yes leg: a second pure backdrop click re-arms the SAME toll; Discard
+    // closes the editor with zero writes and no refetch.
+    backdropClick();
+    const toll2 = await screen.findByRole('dialog', { name: 'Discard Changes?' });
+    fireEvent.click(within(toll2).getByRole('button', { name: 'Yes, Discard' }));
 
     await editorGone();
     expect(saveCallCount).toBe(0);
     expect(deleteCallCount).toBe(0);
-  });
-
-  it('dirty draft: toll Cancel keeps the editor open with the draft intact', async () => {
-    renderSettlements();
-    await screen.findByText('Ironhaven');
-    await openEdit();
-    dirtyDraft();
-
-    backdropClick();
-
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    fireEvent.click(within(toll).getByRole('button', { name: 'Cancel' }));
-
-    expect(overlay()).toBeInTheDocument();
-    expect(notesField()).toHaveValue('my unsaved draft');
-    expect(saveCallCount).toBe(0);
+    expect(loadCallCount).toBe(1);
   });
 });

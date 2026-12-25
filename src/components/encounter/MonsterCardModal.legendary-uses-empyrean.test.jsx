@@ -1,7 +1,9 @@
-// @maintained-by-ai 2026-11-28 — MA-0694 empyrean lane, trimmed to empyrean-distinct
-// seams: BY-name data lock (header uses:1 + Bolster self-buff automation +
-// Shockwave numeric DC 23 save + Smite→Divine Ray delegate, derived attack
-// name included) and the LIVE modal-only lanes: header/"(1 left)" render with
+// @maintained-by-ai 2026-12-24
+// MA-0694 empyrean lane — audit + trim 2026-12-24: the by-name data lock was
+// cut to its UNIQUE residuals (Shockwave numeric DC 23 save + Smite→Divine
+// Ray delegate, derived attack name); the header-uses:1 and Bolster-bytes
+// pins were shed to their stronger owners (cite list below). The LIVE
+// modal-only lanes stay: header/"(1 left)" render with
 // the swallowed-header symptom dead + Bolster arming exactly ONE gated chip,
 // Bolster click → spend → THP 10 replace-if-larger → te `bolstered` +
 // `bolster_advantage` self+allies (gridless §42 lenient, PC excluded) → ONE
@@ -14,11 +16,17 @@
 // live at #590 and by the MonsterCardModal.damage-and-ability-checks.test.jsx
 // header ("positive leg owned by legendary-uses-empyrean.test.jsx").
 //
-// Cite-skipped generics (covered by owners — verified 2026-11-28):
-// - Bolster data-shape unit + grant-flow internals + service-side
-//   already_bolstered refusal: monsterSelfBuff.bolster.test.js describes
-//   "MA-0694 Bolster disk row (by name) + inert helpers" and "MA-0694 Bolster
-//   press path" (incl. "honest double press replaces-not-stacks").
+// Cite-skipped generics (covered by owners — re-verified 2026-12-24):
+// - header uses:1 + legendaryHeaderAction resolution: the live render here
+//   pins "(1 left)" derived from the disk uses:1 (MonsterCardBody.jsx:409);
+//   the function itself is pinned generically by monsterLegendaryUses.test.js
+//   + the blob/arch-hag data locks.
+// - Bolster data-shape bytes + grant-flow internals + service-side
+//   already_bolstered refusal: monsterSelfBuff.bolster.test.js "MA-0694
+//   Bolster disk row (by name) + inert helpers" pins the automation with a
+//   STRONGER exact toEqual + NO-own-uses; its "press path" describe owns the
+//   exact register/clock/log census, replace-if-larger and "honest double
+//   press replaces-not-stacks".
 // - gate spend / turn-latch / own-turn / exhausted units:
 //   monsterLegendaryUses.test.js "MA-0021 expend / refuse / regain lifecycle".
 // - modal exhausted refusal: MonsterCardModal.legendary-uses-beholder.test.jsx
@@ -39,12 +47,14 @@
 // - byte-inert save ctx without a bolster te on the holder (exact undefined,
 //   same handleSaveThrow channel): MonsterCardModal.interaction.test.jsx
 //   describe "save modifier dice links".
+// - te consumer fold (pure) + save-advantage resolution:
+//   conditionEffects.bolster.test.js + saveRollAdvantage.test.js #20(b).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
 import { makeMonster, makeProps } from './MonsterCardModal.test-utils.js';
 import monstersData from '../../../public/data/monsters.json';
-import { legendaryHeaderAction, legendaryDelegateAttackName } from '../../services/encounters/monsterLegendaryUses.js';
+import { legendaryDelegateAttackName } from '../../services/encounters/monsterLegendaryUses.js';
 
 vi.mock('../../services/dice/diceRoller.js', async (importActual) => ({
   ...(await importActual()),
@@ -133,16 +143,9 @@ const emp = () => monstersData.find(m => m.index === 'empyrean');
 const row = (name) => emp().legendary_actions.find(a => a.name === name);
 
 describe('MA-0694 monsters.json data: empyrean legendary rows by-name locks', () => {
-  it('header uses:1 resolves via legendaryHeaderAction (Bolster child no longer swallowed); Bolster authors the self-buff automation (no own uses); Shockwave keeps numeric DC 23 CON 6d8 Force; Smite delegates_to Divine Ray (+15) with the derived attack name', () => {
-    const header = emp().legendary_actions[0];
-    expect(header.name).toBe('Legendary Action Uses: 1');
-    expect(header.uses).toBe(1);
-    expect(legendaryHeaderAction(emp())).toBe(header);
-
-    const bolster = row('Bolster');
-    expect(bolster.uses).toBeUndefined();
-    expect(bolster.automation).toMatchObject({ type: 'monster_self_buff', effect: 'bolstered', rounds: 2, temp_hp: 10, ally_radius_ft: 30 });
-
+  // Header-uses:1 + Bolster-bytes pins shed to stronger owners (see seam map
+  // header); these two rows are pinned NOWHERE else — the only disk guard.
+  it('Shockwave keeps numeric DC 23 CON 6d8 Force; Smite delegates_to Divine Ray (+15) with the derived attack name', () => {
     const shock = row('Shockwave of Glory');
     expect(shock.save_dc).toBe(23);
     expect(shock.save_type).toBe('Constitution');

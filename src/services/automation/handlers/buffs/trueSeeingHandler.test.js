@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // LANE GZ (GX4=C owner ruling 2026-11-30) — True Seeing handler pins.
 // Hour-scale truesight lane: disk rows quote '1 hour', concentration FALSE
 // (both rulesets). Pins: picker popup shape, exact activeBuffs stamp, the
@@ -83,8 +83,14 @@ describe('trueSeeingHandler (lane GZ)', () => {
 
       const result = await handle(makeAction(), { name: PLAYER_NAME }, CAMPAIGN_NAME, null);
 
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toContain('No combat context found');
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'True Seeing',
+          description: 'No combat context found. Cannot apply True Seeing.',
+        },
+      });
     });
 
     // Class A #1078 → S98/#1163 (the #1062 duration sibling): the retired
@@ -254,10 +260,18 @@ describe('trueSeeingHandler (lane GZ)', () => {
       const action = { name: 'True Seeing', spell: { name: 'True Seeing', range: 'Touch', duration: 'until the next blue moon' } };
       const result = await applyTrueSeeing(action, { name: PLAYER_NAME }, CAMPAIGN_NAME, null, ['Ally1']);
 
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Unparseable authored duration'));
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      expect(errSpy).toHaveBeenCalled();
-      expect(buffWriteCalls()[0][2][0].effect).toBe('true_seeing');
-      expect(result.payload.type).toBe('automation_info');
+      // The buff still stamps exactly (MA-1215 refuses the CLOCK, not the buff).
+      expect(buffWriteCalls()).toHaveLength(1);
+      expect(buffWriteCalls()[0][2][0]).toEqual({
+        name: 'True Seeing',
+        effect: 'true_seeing',
+        seeInvisibleRange: 120,
+        duration: '1_hour',
+        sourceCharacter: PLAYER_NAME,
+      });
+      expect(result.payload.description).toContain('Ally1 gains truesight out to 120 feet');
       errSpy.mockRestore();
     });
 

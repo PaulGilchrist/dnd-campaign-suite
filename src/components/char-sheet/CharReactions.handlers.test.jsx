@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 CharReactions Stand-row dispatch: ordered chargeSlot→writes census, exact popup copy, RB-1115 zero-write denial; phantom hasTacticalShift mock key purged.
+// @maintained-by-ai 2026-12-24 CharReactions handlers: PP127/B4-10 carrier tests consolidated 4→2 (lazy-attach+laziness assertion; Lucky-triple+conditionAttackMode single builder-call pin); stand-lane census + RB-1115 kept.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -210,7 +210,7 @@ function runtimeWith(overrides = {}) {
         key in overrides ? overrides[key] : []);
 }
 
-// Exact confirmation copy from CharReactions.jsx:580 (stand lane, non-OA popup).
+// Exact confirmation copy from the stand lane's resolve site in CharReactions.jsx.
 const STAND_POPUP_HTML =
     '<b>Stand (Power Word Heal)</b><br/>You used your Reaction to stand up.';
 
@@ -303,7 +303,7 @@ describe('CharReactions - PP127 carrier delivery', () => {
         chargeSlot.mockReturnValue(false);
     });
 
-    it('the cast seam hands the executor a metaCtx carrying the lazy roll-flags carrier', () => {
+    it('the cast seam hands the executor a LAZY carrier: attached but NOT fired until invoked; un-armed, the fired output fabricates no keys', async () => {
         render(<CharReactions {...createProps()} />);
 
         const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
@@ -315,13 +315,29 @@ describe('CharReactions - PP127 carrier delivery', () => {
             expect.objectContaining({ name: 'Shocking Grasp' }),
             expect.objectContaining({ attackRollFlags: expect.any(Function) }),
         );
+        // #820 latch-theft law: the provider is LAZY — attaching it must not
+        // consume the attack latches; the builder runs only when the hub fires.
+        expect(buildAttackContext).not.toHaveBeenCalled();
+
+        const { attackRollFlags } = castAction.mock.calls.at(-1)[1];
+        const flags = await attackRollFlags();
+
+        // B4-10 falsifier — the unarmed face: WITHOUT conditionEffects the
+        // carrier output is the builder's ctx byte-identical
+        // (applyAttackFeatureContext's absent-flag no-op); no triple key is
+        // ever fabricated.
+        expect(flags).toEqual({ attackName: 'Shocking Grasp' });
     });
 
-    // B4-10 — the Lucky triple FOLDS on this lane: the fired carrier's output
-    // is the builder's ctx PLUS the armed triple, exact (no fabricated keys).
-    it('B4-10: the FIRED carrier folds the CLA-216 Lucky triple from the conditionEffects prop — exact keys', async () => {
+    // B4-10 — both additive props fold on this lane: conditionEffects arms the
+    // CLA-216 Lucky triple (the fired carrier's output is the builder's ctx
+    // PLUS the armed triple, exact), and conditionAttackMode (the attacker-own-
+    // condition face — a blinded attacker's reaction spell) reaches the builder
+    // (its forcedMode fold is the builder's own pinned lane). Exact keys — the
+    // pre-B4-10 carrier omitted conditionAttackMode entirely.
+    it('B4-10: the FIRED carrier folds the Lucky triple and threads conditionAttackMode into the builder call — exact keys', async () => {
         const conditionEffects = { autoRerollForAttack: true, autoRerollCondition: 'roll_equals_1', autoRerollBonus: '1d4' };
-        render(<CharReactions {...createProps({ conditionEffects })} />);
+        render(<CharReactions {...createProps({ conditionEffects, conditionAttackMode: 'disadvantage' })} />);
 
         const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
         const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
@@ -334,6 +350,7 @@ describe('CharReactions - PP127 carrier delivery', () => {
         expect(buildAttackContext).toHaveBeenCalledWith(expect.objectContaining({
             attack: expect.objectContaining({ name: 'Shocking Grasp' }),
             featRangeEffects: null,
+            conditionAttackMode: 'disadvantage',
         }));
         expect(flags).toEqual({
             attackName: 'Shocking Grasp',
@@ -341,43 +358,5 @@ describe('CharReactions - PP127 carrier delivery', () => {
             autoRerollCondition: 'roll_equals_1',
             autoRerollBonus: '1d4',
         });
-    });
-
-    // B4-10 — the attacker-own-condition face FOLDS on this lane: the prop
-    // reaches the builder (the blinded-attacker disadvantage rides
-    // conditionAttackMode → the builder's forcedMode fold, the builder's own
-    // pinned lane). EXACT key assertion — the pre-B4-10 carrier omitted the
-    // key entirely.
-    it('B4-10: conditionAttackMode (attacker-own-condition face) threads into the builder call', async () => {
-        render(<CharReactions {...createProps({ conditionAttackMode: 'disadvantage' })} />);
-
-        const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
-        const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
-
-        flowProps.onExecute({ name: 'Shocking Grasp', level: 0 }, {});
-
-        const { attackRollFlags } = castAction.mock.calls.at(-1)[1];
-        await attackRollFlags();
-
-        expect(buildAttackContext).toHaveBeenCalledWith(expect.objectContaining({
-            conditionAttackMode: 'disadvantage',
-        }));
-    });
-
-    // B4-10 falsifier — the unarmed face: WITHOUT conditionEffects the carrier
-    // output is the builder's ctx byte-identical (applyAttackFeatureContext's
-    // absent-flag no-op); no triple key is ever fabricated.
-    it('B4-10: without conditionEffects the fired carrier fabricates NO triple key', async () => {
-        render(<CharReactions {...createProps()} />);
-
-        const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
-        const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
-
-        flowProps.onExecute({ name: 'Shocking Grasp', level: 0 }, {});
-
-        const { attackRollFlags } = castAction.mock.calls.at(-1)[1];
-        const flags = await attackRollFlags();
-
-        expect(flags).toEqual({ attackName: 'Shocking Grasp' });
     });
 });

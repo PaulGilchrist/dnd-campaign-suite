@@ -1,4 +1,9 @@
-// @maintained-by-ai 2026-11-28 — MA-1407 reflexive antennae owner: trimmed 7→6 tests
+// @maintained-by-ai 2026-12-24
+// 2026-12-24 trim (9→7 cases): corrupt-round 3-shape it.each → family-norm
+// single NaN face (all three shapes rode the same Number.isFinite branch and
+// the same `|| 0`-tail mutant); save-FAIL/save-SUCCESS e2e pair consolidated
+// into one parameterized pair (shared spend/latch/stamp legs, per-outcome
+// corrosion text; saveSuccess-removal pin widened to both outcomes).
 // (disk+registry+spec lock once, gate decision table incl. accept leg once,
 // resolve refusals collapsed, resolve-e2e once per save outcome, honest latch
 // chain incl. round-wrap). Cross-file ownership cites (#2078 honesty check):
@@ -134,29 +139,28 @@ describe('MA-1407 reflexiveAntennaeGate — decision table (once)', () => {
 
   // fixpass#1174 S107 — the corrupt-round data hole refuses LOUD at the gate
   // (#1170 S106 round-latch family, Reflexive Antennae face). The retired
-  // `|| 0` tail laundered NaN → 0: `round > 0` FALSE → the round-latch gate
-  // SKIPPED (fail-open) and the raw corrupt round rode the latch (permanent
-  // fail-open). Census: the sole producer (dispatcher `Number(cs?.round ?? 1)`)
-  // never hands a non-finite round on a healthy face — corrupt-only. Direct
-  // RAW calls: the file gate helper's `overrides.round ?? 1` default LAUNDERS
-  // undefined → 1 (the #1170 fixture-launder shape) — so ALL THREE corrupt
-  // shapes ride the raw call (S49 discipline). Mutant: restore `|| 0` → the
-  // corrupt rows proceed (ok:true) → every assertion reddens.
-  it.each([
-    ['NaN', NaN],
-    ['non-numeric string', 'abc'],
-    ['undefined', undefined],
-  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+  // `Number(currentRound) || 0` tail laundered a corrupt round → 0:
+  // `round > 0` FALSE → the round-latch gate SKIPPED (fail-open) and the raw
+  // corrupt round rode the latch (permanent fail-open). Census: the sole
+  // producer (dispatcher `Number(cs?.round ?? 1)`) never hands a non-finite
+  // round on a healthy face — corrupt-only. ONE shape rides the RAW call
+  // (S49 discipline — the file gate helper's `overrides.round ?? 1` default
+  // would launder undefined → 1); the retired tail funneled every non-finite
+  // shape (NaN / 'abc' / undefined) through the same `Number.isFinite`
+  // branch, so the family-norm NaN face is the whole story (matches
+  // ma1170-shield-reaction). Mutant: restore the `|| 0` tail → the corrupt
+  // row proceeds (ok:true) → every assertion reddens.
+  it('corrupt currentRound (NaN) — round_corrupt refusal + loud console.error', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const g2 = reflexiveAntennaeGate({ lastAttack: attackHit(), monsterName: MONSTER, currentRound, storedUses: {}, usedRound: 0, action: RA_ACTION });
+      const g2 = reflexiveAntennaeGate({ lastAttack: attackHit(), monsterName: MONSTER, currentRound: NaN, storedUses: {}, usedRound: 0, action: RA_ACTION });
       expect(g2.ok).toBe(false);
       expect(g2.reason).toBe('round_corrupt');
       expect(g2.message).toBe('Reflexive Antennae: the combat round is unreadable — nothing rolled, nothing spent.');
       expect(errSpy).toHaveBeenCalledTimes(1);
       expect(errSpy).toHaveBeenCalledWith(
         '[MA-1407] Reflexive Antennae — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
-        { monsterName: MONSTER, currentRound },
+        { monsterName: MONSTER, currentRound: NaN },
       );
     } finally {
       errSpy.mockRestore();
@@ -187,37 +191,39 @@ describe('MA-1407 resolveMonsterGatedReaction — Reflexive Antennae', () => {
     expect(down.deps.setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('save FAIL resolve-e2e (once): DC 11 Dex vs attacker via seam, corrosion advisory (no damage), spend + latch + stamp + logs', async () => {
-    const { state, logs, campaignWrites, saveCalls, deps } = makeDeps({ round: 3, saveSuccess: false });
-    const result = await resolveMonsterGatedReaction({ action: RA_ACTION, monsterName: MONSTER, campaignName: CAMPAIGN, deps });
-    expect(result.ok).toBe(true);
-    expect(saveCalls[0]).toMatchObject({ targetName: PC, attackerName: MONSTER, saveType: 'DEX', saveDc: 11, dcSuccess: 'none', damageFormula: null, sourceName: 'Reflexive Antennae' });
-    expect(state[`${MONSTER}._reflexive_antennae_usedRound`]).toBe(3);
-    expect(state[`${MONSTER}.${MONSTER_REACTION_USES_KEY}`]).toEqual({ reflexive_antennae: 1 });
-    expect(campaignWrites[0]).toMatchObject({ reflexiveAntennaeResolved: true, antennaeTriggeredBy: MONSTER, antennaeTarget: PC, antennaeSaveSuccess: false });
-    const corrosion = logs.find(l => l.automationType === 'reflexive_antennae_corrosion');
-    expect(corrosion.description).toMatch(/FAILED the DC 11 DEX save/);
-    expect(corrosion.description).toMatch(/−1 penalty/);
-    expect(corrosion.description).toMatch(/GM-enforced/);
-    expect(corrosion.description).not.toMatch(/HP damage of|took \d+ damage/);
-    const spend = logs.find(l => l.type === 'ability_use');
-    expect(spend.abilityName).toBe('Reflexive Antennae');
-    expect(spend.description).toMatch(/DC 11 DEX save/);
-    expect(spend.description).toMatch(/At Will/);
-  });
-
-  it('save SUCCESS: corrosion advisory records no object corroded, still spends, stamp records success', async () => {
-    const { state, logs, campaignWrites, deps } = makeDeps({ saveSuccess: true });
+  // Consolidated 2026-12-24: the former save-FAIL / save-SUCCESS e2e pair
+  // shared one execution path (only the mocked save result differs) → one
+  // parameterized pair; shared spend/latch/stamp legs asserted once, the
+  // outcome-specific corrosion text + stamp value per leg. The
+  // saveSuccess-field-removal pin now covers BOTH outcomes (was success-only).
+  it.each([
+    ['FAIL', false],
+    ['SUCCESS', true],
+  ])('save %s resolve-e2e: DC 11 Dex vs attacker via seam, corrosion advisory (no damage), spend + latch + stamp + logs', async (_label, saveSuccess) => {
+    const { state, logs, campaignWrites, saveCalls, deps } = makeDeps({ round: 3, saveSuccess });
     const result = await resolveMonsterGatedReaction({ action: RA_ACTION, monsterName: MONSTER, campaignName: CAMPAIGN, deps });
     expect(result.ok).toBe(true);
     // saveSuccess return field removed (saveSuccess-unification ruling): the
     // save outcome is carried by the corrosion log row + lastAttack stamp.
     expect(result).not.toHaveProperty('saveSuccess');
-    expect(campaignWrites[0].antennaeSaveSuccess).toBe(true);
-    const corrosion = logs.find(l => l.automationType === 'reflexive_antennae_corrosion');
-    expect(corrosion.description).toMatch(/SUCCEEDED/);
-    expect(corrosion.description).toMatch(/no object corroded/);
+    expect(saveCalls[0]).toMatchObject({ targetName: PC, attackerName: MONSTER, saveType: 'DEX', saveDc: 11, dcSuccess: 'none', damageFormula: null, sourceName: 'Reflexive Antennae' });
+    expect(state[`${MONSTER}._reflexive_antennae_usedRound`]).toBe(3);
     expect(state[`${MONSTER}.${MONSTER_REACTION_USES_KEY}`]).toEqual({ reflexive_antennae: 1 });
+    expect(campaignWrites[0]).toMatchObject({ reflexiveAntennaeResolved: true, antennaeTriggeredBy: MONSTER, antennaeTarget: PC, antennaeSaveSuccess: saveSuccess });
+    const corrosion = logs.find(l => l.automationType === 'reflexive_antennae_corrosion');
+    if (saveSuccess) {
+      expect(corrosion.description).toMatch(/SUCCEEDED the DC 11 DEX save/);
+      expect(corrosion.description).toMatch(/no object corroded/);
+    } else {
+      expect(corrosion.description).toMatch(/FAILED the DC 11 DEX save/);
+      expect(corrosion.description).toMatch(/−1 penalty/);
+      expect(corrosion.description).toMatch(/GM-enforced/);
+      expect(corrosion.description).not.toMatch(/HP damage of|took \d+ damage/);
+    }
+    const spend = logs.find(l => l.type === 'ability_use');
+    expect(spend.abilityName).toBe('Reflexive Antennae');
+    expect(spend.description).toMatch(/DC 11 DEX save/);
+    expect(spend.description).toMatch(/At Will/);
   });
 
   it('honest latch chain: fresh hit spends 1 → stamped refire refused zero-spend → round-wrap fresh hit spends 2', async () => {

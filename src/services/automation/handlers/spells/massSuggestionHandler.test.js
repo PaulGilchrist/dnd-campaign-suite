@@ -1,39 +1,45 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── PAIR seam map — massSuggestionHandler.js ─────────────────────────────
-// Subject is LIVE (verified this lane): automation/index.js imports `handle`
-// (l.241) and registers it as `mass_suggestion` in the dispatch table
-// (l.575); the dispatcher awaits it inside try/catch (l.742-748) so handler
+// Subject is LIVE: automation/index.js registers `handle` as
+// `mass_suggestion`; the dispatcher awaits it inside try/catch so handler
 // rejections surface as 'Failed to execute' popups. Also reached via
-// automationRouter.js ('mass_suggestion' area list, l.190), modalSpells.js
-// pay-at-confirm action builder (l.50), massSuggestionService.js
-// → executeAutomation, and useSpellMetamagicGates.js (l.127) gate.
+// automationRouter.js ('mass_suggestion' area list), modalSpells.js
+// pay-at-confirm, massSuggestionService.js → executeAutomation, and the
+// useSpellMetamagicGates.js gate.
 //
 // THIS FILE — HAPPY-PATH orchestration lane of the massSuggestion pair;
-// massSuggestionHandler.rejections.test.js owns the rejection/error lane.
+// massSuggestionHandler.rejections.test.js owns the rejection/error lane
+// (thrown deps, rejecting logs, the creatures:[] refusal, rollback ledger
+// shapes, and the SUMMARY full-string template — every summary pin here
+// stays toContain to avoid double-owning the template).
 //
 // THIS FILE pins (canon):
-//   • area enumeration: caster excluded by name, first-N slice, DEFAULT cap
-//     of 12 exercised with 13 candidates (the real || 12 branch, not a
-//     vacuous 4-under-cap re-run of the limit test)
-//   • per-target WIS prompt configs as EXACT strict call-tables, incl. the
-//     dead heightenTarget byte inert (B7-A #30/S268)
+//   • area enumeration: caster excluded by name, first-N slice, explicit
+//     maxTargets cap AND the || 12 default (13 candidates), the caster-only
+//     empty-target edge (header still arms, nothing else), and the
+//     no-automation-object default flow (buildSaveDc({}) + hardcoded WIS).
+//     The heighten face is modal-local/dead (B7-A #30/S268) — the handler
+//     never reads metaCtx, so no pin lives here.
+//   • per-target WIS prompt configs as EXACT strict call-tables
 //   • charmed runtime writes canon: fresh ['charmed'], dedupe-by-move-to-end
 //     (filter-then-append), case-insensitive replace, non-array stored-value
 //     guard; addExpiration registration as a strict table (finite 14,400
 //     rounds + derived until:'longRest' — the sweep-queue DRAIN/maturity
 //     semantics of that row shape are owned by expirationQueue.test.js)
 //   • own-composition full-string pins of the LOG lane (ability_use,
-//     save_result incl. its characterName-caster quirk, condition note) —
-//     the companion owns the SUMMARY full-string, so every summary pin here
-//     stays toContain to avoid double-owning the template
+//     save_result incl. its characterName-caster quirk, condition note)
+//   • mixed-run leg routing (charm vs save split, counts) AND the final
+//     popup envelope exact keys
 //   • storeSpellLastAttack aoe header exact payload, called once and BEFORE
 //     the first prompt arms
-//   • popup envelope exact keys with a partial-description matcher
 //   • null-context refusal shape (companion explicitly defers it here; it
 //     owns the creatures:[] refusal instead)
-//   • action.name verbatim propagation + no-automation-object default flow
+//   • action.name verbatim propagation (description prose stays literal)
+//   • both charm-immunity faces in ONE parameterized table: the 5e clause
+//     gate (isCharmedImmune) and the 2024 general condition-immunity gate
+//     (isConditionImmune2024, ruling 5.7) each AUTO-SUCCEED an immune target
 //
 // EXACT-SHAPE OWNERSHIP SPLIT (recorded decision): the charmed write and
 // addExpiration exact shapes are CANON HERE on their happy path; the
@@ -277,22 +283,6 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
   });
 
   describe('per-target save prompts', () => {
-    it('dead heightenTarget byte never reaches the prompts — strict table, identical configs (B7-A #30/S268)', async () => {
-      const action = makeAction();
-      action.metaCtx = { heightenTarget: 'Goblin' };
-
-      await handle(action, makePlayerStats(), campaignName, null);
-
-      // The live lane is the modalSpells intercept (no metaCtx on the modal
-      // descriptor; the heighten face is modal-local) — so even when a fixture
-      // stamps the dead byte, EVERY row carries the identical exact config
-      // with NO disadvantage key.
-      expect(createSaveListener.mock.calls).toEqual(TARGETS.map(targetName => [
-        campaignName,
-        promptConfig(targetName),
-      ]));
-    });
-
     it('logs an exact ability_use entry per target wired to that target prompt promptId', async () => {
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -416,9 +406,19 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
         .toEqual(['Orc', 'Kobold']);
       expect(addEntry).toHaveBeenCalledTimes(8); // 4 ability_use + 2 + 2
 
-      // summary aggregation, lighter pins — the full string is owned by the
-      // rejections lane's expectedSummary
-      expect(result.payload.description).toContain('Mass Suggestion affects 2');
+      // Popup composition canon: exact envelope keys on the final return.
+      // The summary TEMPLATE full-string is the rejections lane's
+      // expectedSummary, so the description stays partial — counts +
+      // Charmed wording pinned here.
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Mass Suggestion',
+          description: expect.stringContaining('Mass Suggestion affects 2'),
+        },
+      });
+      expect(result.payload.description).toContain('Charmed');
       expect(result.payload.description).toContain('2 creature(s) saved');
     });
   });
@@ -441,22 +441,6 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
   });
 
   describe('popup composition & caller contract', () => {
-    it('returns the automation_info envelope as exact keys, description matched loosely', async () => {
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      // popup composition canon: exact envelope keys; the summary TEMPLATE
-      // full-string is the rejections lane's, so description stays partial.
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Mass Suggestion',
-          description: expect.stringContaining('Mass Suggestion affects 4'),
-        },
-      });
-      expect(result.payload.description).toContain('Charmed');
-    });
-
     it('refuses a null combat context with the exact refusal popup and zero side effects', async () => {
       getCombatContext.mockResolvedValueOnce(null);
 
@@ -511,66 +495,54 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
     });
   });
 
-  // ── B2-4 charm-immunity-service-law (W12(a) precedent) ─────────────────────
+  // ── B2-4 charm-immunity-service-law (W12(a) precedent) + ruling 5.7 ──────
+  // Both immunity faces AUTO-SUCCEED the immune target (no prompt, save_result
+  // success + null-roll ledger, counted saved, NO charmed) while non-immune
+  // targets take the normal save. One parameterized table — the faces differ
+  // only in oracle, consult signature (the 2024 face carries the imposed
+  // condition) and log wording.
   describe('charm-immunity gate', () => {
-    it('a charm-immune target AUTOMATICALLY SUCCEEDS (no prompt, save_result success + null-roll ledger, counted saved, NO charmed) while non-immune targets take the normal save', async () => {
-      // Only Goblin is charm-immune; the oracle is consulted per target with the
-      // cs row + the transported roster (5th arg).
-      isCharmedImmune.mockImplementation(async (csCreature) => csCreature?.name === 'Goblin');
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
-
-      // The oracle ran for the immune target with the transported roster.
-      expect(isCharmedImmune).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), [{ name: 'Goblin' }]);
-      // Goblin (immune) is NOT prompted; the non-immune targets are (combat order).
-      expect(promptTargets()).not.toContain('Goblin');
-      expect(promptTargets()).toEqual(['Orc', 'Bugbear', 'Kobold']);
-      // Goblin auto-succeeds: save_result success + null-roll ledger.
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        type: 'save_result',
-        rollType: 'save-mass-suggestion',
-        targetName: 'Goblin',
-        success: true,
+    it.each([
+      {
+        face: '5e charm-clause gate (isCharmedImmune)',
+        arm: () => isCharmedImmune.mockImplementation(
+          async (csCreature) => csCreature?.name === 'Goblin'),
+        oracle: isCharmedImmune,
+        oracleCall: [expect.objectContaining({ name: 'Goblin' }), [{ name: 'Goblin' }]],
         description: 'Goblin automatically succeeds on the save against Mass Suggestion (immune to being charmed).',
-      }));
-      expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        targetName: 'Goblin',
-        saveResult: 'success',
-        roll: null,
-        total: null,
-        conditions: [],
-      }));
-      // NO charmed write for Goblin; the non-immune targets still fail (stubSaves
-      // default) → charmed.
-      expect(charmedWrites().map(c => c[0])).not.toContain('Goblin');
-      expect(charmedWrites().map(c => c[0])).toEqual(['Orc', 'Bugbear', 'Kobold']);
-    });
-
-    // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity rule ──
-    it('a 2024 Charmed-immune target AUTOMATICALLY SUCCEEDS (no prompt, save_result success + null-roll ledger, counted saved, NO charmed) while non-immune targets take the normal save', async () => {
-      // The 5e clause gate stays dark (re-stubbed false); the ruling-5.7
-      // general-rule oracle is the enforcing face. Only Goblin is immune, and
-      // only to the condition THIS effect imposes ('charmed') — the oracle is
-      // consulted per target with the cs row + roster + condition.
-      isConditionImmune2024.mockImplementation(async (csCreature, _characters, condition) =>
-        csCreature?.name === 'Goblin' && condition === 'charmed');
+      },
+      {
+        face: '2024 general condition-immunity gate (isConditionImmune2024)',
+        arm: () => isConditionImmune2024.mockImplementation(
+          async (csCreature, _characters, condition) =>
+            csCreature?.name === 'Goblin' && condition === 'charmed'),
+        oracle: isConditionImmune2024,
+        oracleCall: [expect.objectContaining({ name: 'Goblin' }), [{ name: 'Goblin' }], 'charmed'],
+        description: 'Goblin automatically succeeds on the save against Mass Suggestion (immune to the Charmed condition).',
+      },
+    ])('$face: an immune target AUTOMATICALLY SUCCEEDS while non-immune targets take the normal save', async ({
+      arm, oracle, oracleCall, description,
+    }) => {
+      // Only Goblin is immune on the armed face; the other face stays dark
+      // (beforeEach re-stubs both oracles to false) so the routing below is
+      // attributable to the armed oracle alone.
+      arm();
 
       await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
 
-      // The oracle ran for the immune target with the transported roster + 'charmed'.
-      expect(isConditionImmune2024).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'Goblin' }), [{ name: 'Goblin' }], 'charmed');
+      // The oracle ran for the immune target with the transported roster
+      // (2024 face: + the imposed condition 'charmed').
+      expect(oracle).toHaveBeenCalledWith(...oracleCall);
       // Goblin (immune) is NOT prompted; the non-immune targets are (combat order).
-      expect(promptTargets()).not.toContain('Goblin');
       expect(promptTargets()).toEqual(['Orc', 'Bugbear', 'Kobold']);
-      // Goblin auto-succeeds: save_result success + null-roll ledger — the honest
-      // trace of the suppressed imposition, naming the GENERAL-RULE basis.
+      // Goblin auto-succeeds: save_result success + null-roll ledger — the
+      // honest trace of the suppressed imposition.
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'save_result',
         rollType: 'save-mass-suggestion',
         targetName: 'Goblin',
         success: true,
-        description: 'Goblin automatically succeeds on the save against Mass Suggestion (immune to the Charmed condition).',
+        description,
       }));
       expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         targetName: 'Goblin',
@@ -579,9 +551,9 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
         total: null,
         conditions: [],
       }));
-      // NO charmed write for Goblin; the non-immune targets still fail (stubSaves
-      // default) → charmed — the 2024 gate never suppresses a non-immune roll.
-      expect(charmedWrites().map(c => c[0])).not.toContain('Goblin');
+      // NO charmed write for Goblin; the non-immune targets still fail
+      // (stubSaves default) → charmed — the gate never suppresses a
+      // non-immune roll.
       expect(charmedWrites().map(c => c[0])).toEqual(['Orc', 'Bugbear', 'Kobold']);
     });
   });

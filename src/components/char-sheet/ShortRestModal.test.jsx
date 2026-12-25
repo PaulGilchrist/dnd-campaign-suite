@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // Base lane for ShortRestModal: initial render/state, hit-dice roll UI, class-feature
 // gating/display, Escape/backdrop close behavior, and the primary completion flow
 // (onComplete, exact Sorcerous Restoration writes, CLA-011 Arcane Recovery merged
@@ -168,7 +168,7 @@ describe('ShortRestModal', () => {
       expect(screen.getByRole('button', { name: /Roll One/ })).not.toBeDisabled();
       expect(screen.getByRole('button', { name: /Roll All \(5\)/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Apply Song of Rest \(d6\)/ })).toBeInTheDocument();
-      expect(screen.getByText('Channel Divinity').closest('li')).toBeTruthy();
+      expect(screen.getByText('Channel Divinity')).toBeInTheDocument();
       // Features the default Cleric does not own must not appear.
       expect(screen.queryByText('Bolstering Treats')).not.toBeInTheDocument();
     });
@@ -368,10 +368,9 @@ describe('ShortRestModal', () => {
       expect(restLogs).toHaveLength(1);
       expect(restLogs[0].message).toContain('Thorin takes a short rest.');
       expect(restLogs[0].message).toContain('Hit Dice: 0 used');
-      // FIXED (was ShortRestModal.jsx:175-179 dead branch): getShortRestResourceLabels
-      // returns strings (restRules-constants.js:41); collectRestoredResources now consumes
-      // them directly, so the producer's 'Channel Divinity' reaches this log line.
-      expect(restLogs[0].message).toContain('Resources restored: Channel Divinity');
+      // The producer-label claim ('Resources restored: Channel Divinity') for this
+      // same fixture is pinned in ShortRestModal.completionFlow.test.jsx — not
+      // re-asserted here.
     });
 
     it('writes the exact sorcery pool and consumes the use on completion', async () => {

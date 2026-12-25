@@ -1,11 +1,12 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // MA-0329 regression: Azer Pyromancer Hellish Rebuke (2/Day) gated reaction —
 // HELLISH_REBUKE LANE ONLY. Gate identity (damaged-target + damage-dealt probe
 // incl. spell-leg primary+secondary fallback, reacted stamp, attacker identity)
 // AND hellishRebukeGate's own round-latch/2-per-Day-uses legs — those branch in
-// hellishRebukeGate.js source, NOT the generic monsterReactionGate whose
-// feather_fall truth table gated-reaction.test.js owns (#508 template cite was
-// wrong: distinct function, was uncovered). hellishRebukeSpec authored-row
+// the hellishRebukeGate FUNCTION in MonsterCardHelpers.js, NOT the generic
+// monsterReactionGate whose feather_fall truth table gated-reaction.test.js
+// owns (#508 template cite was wrong: distinct function, was uncovered).
+// hellishRebukeSpec authored-row
 // guards (DC/formula — nothing rolled, nothing spent) incl. the resolve-level
 // spec-refusal branch; lane-only live-state legs (dead attacker, 60 ft
 // isWithinRange); damage-redirect arithmetic (rebuke is its OWN 2d10 roll vs
@@ -13,12 +14,12 @@
 // reaction spend incl. storedUses merge. Plain-row null-negative + fresh/spend
 // uses arithmetic owned at gated-reaction.test.js (#508); At Will → null
 // sentinel mechanism owned at services/encounters/
-// monsterAbilityUses.at-will-sentinel.test.js; azer registry arm equality-pinned
-// at monsterJinx.test.js getGatedMonsterReaction census — cite-skip here.
+// monsterAbilityUses.at-will-sentinel.test.js; the registry arm is string-driven
+// (both rows share effect 'hellish_rebuke') and equality-pinned ONCE at
+// monsterJinx.test.js getGatedMonsterReaction census — cite-skip here.
 // Fixtures by name per #387.
 import { describe, it, expect, vi } from 'vitest';
 import {
-  getGatedMonsterReaction,
   hellishRebukeGate,
   hellishRebukeSpec,
   resolveMonsterGatedReaction,
@@ -83,27 +84,26 @@ function makeDeps({ lastAttack = damageAgainstMonster(), round = 1, store = {}, 
   };
 }
 
-describe('MA-0329 Hellish Rebuke authored data + spec', () => {
-  it('monsters.json azer-pyromancer reactions[0] locks the RAW byte-shape and 2/Day fields', () => {
-    expect(HR_ACTION.name).toBe('Hellish Rebuke (2/Day)');
-    expect(HR_ACTION.automation).toEqual(HR_AUTOMATION);
-    expect(HR_ACTION.uses).toBe(2);
-    expect(HR_ACTION.maxUses).toBe(2);
-    expect(HR_ACTION.usage).toBe('2/Day');
-    expect(HR_ACTION.range).toBe('60 ft.');
-    // This row's getGatedMonsterReaction→hellish_rebuke arm is equality-pinned in
-    // monsterJinx.test.js's gated-arm census; plain-row null-negative is owned
-    // ONCE at gated-reaction.test.js (#508) — neither re-pinned here.
-  });
-
-  it('MA-0725 data-lock: fiend-cultist reactions[0] authors the identical automation with the At Will sentinel and arms the gate', () => {
-    expect(CULTIST_ACTION.name).toBe('Hellish Rebuke');
-    expect(CULTIST_ACTION.automation).toEqual(HR_AUTOMATION);
-    expect(CULTIST_ACTION).toMatchObject({ range: '60 ft.', usage: 'At Will', uses: 999, maxUses: 999 });
-    expect(getGatedMonsterReaction(CULTIST_ACTION)?.effect).toBe('hellish_rebuke');
-    // 999/At Will → no counter (never exhausts) is the sentinel mechanism,
-    // owned at services/encounters/monsterAbilityUses.at-will-sentinel.test.js —
-    // the honest 999 fields on THIS row are pinned by the toMatchObject above.
+describe('MA-0329/MA-0725 Hellish Rebuke authored data + spec', () => {
+  // Both disk rows (MA-0329 azer 2/Day, MA-0725 fiend-cultist At Will) lock the
+  // RAW automation byte-shape — absolute lock, never row-vs-row (#504). The
+  // registry arm (effect 'hellish_rebuke') is pinned ONCE at monsterJinx.test.js's
+  // gated-arm census; the 999/At Will → no-counter sentinel mechanism at
+  // services/encounters/monsterAbilityUses.at-will-sentinel.test.js; plain-row
+  // null-negative ONCE at gated-reaction.test.js (#508) — none re-pinned here.
+  it('monsters.json: both Hellish Rebuke rows lock the RAW byte-shape + honest uses fields', () => {
+    const rows = [
+      ['azer-pyromancer (2/Day)', HR_ACTION, 'Hellish Rebuke (2/Day)', '2/Day', 2],
+      ['fiend-cultist (At Will)', CULTIST_ACTION, 'Hellish Rebuke', 'At Will', 999],
+    ];
+    rows.forEach(([label, row, name, usage, uses]) => {
+      expect(row.name, label).toBe(name);
+      expect(row.automation, label).toEqual(HR_AUTOMATION);
+      expect(row.range, label).toBe('60 ft.');
+      expect(row.usage, label).toBe(usage);
+      expect(row.uses, label).toBe(uses);
+      expect(row.maxUses, label).toBe(uses);
+    });
   });
 
   it('hellishRebukeSpec: reads authored DC/formula/range from the row; missing DC, formula, damage type, save type, dc-success, or range refuses with nothing rolled, nothing spent', () => {
@@ -132,22 +132,21 @@ describe('MA-0329 hellishRebukeGate — full truth table (its own round/uses bra
     const gate = (lastAttack, { currentRound = 2, storedUses = {}, usedRound = 1 } = {}) =>
       hellishRebukeGate({ lastAttack, monsterName: MONSTER, currentRound, storedUses, usedRound, action: HR_ACTION });
     const rows = [
-      ['trigger: another creature was the damaged target', damageAgainstMonster({ targetName: 'Other 1' }), {}],
-      ['damage: weapon hit dealt 0', damageAgainstMonster({ actualDamage: 0 }), {}],
-      ['damage: spell-leg fallback primary+secondary both 0', damageAgainstMonster({ actualDamage: undefined, primaryDamage: 0, secondaryDamage: 0 }), {}],
-      ['reacted: same hit already stamped hellishRebukeResolved', damageAgainstMonster({ hellishRebukeResolved: true }), {}],
-      ['attacker: self-inflicted', damageAgainstMonster({ attackerName: MONSTER }), {}],
-      ['attacker: no attacker name', damageAgainstMonster({ attackerName: null }), {}],
+      ['trigger: another creature was the damaged target', 'trigger', damageAgainstMonster({ targetName: 'Other 1' }), {}],
+      ['damage: weapon hit dealt 0', 'damage', damageAgainstMonster({ actualDamage: 0 }), {}],
+      ['damage: spell-leg fallback primary+secondary both 0', 'damage', damageAgainstMonster({ actualDamage: undefined, primaryDamage: 0, secondaryDamage: 0 }), {}],
+      ['reacted: same hit already stamped hellishRebukeResolved', 'reacted', damageAgainstMonster({ hellishRebukeResolved: true }), {}],
+      ['attacker: self-inflicted', 'attacker', damageAgainstMonster({ attackerName: MONSTER }), {}],
+      ['attacker: no attacker name', 'attacker', damageAgainstMonster({ attackerName: null }), {}],
       // These two legs branch inside hellishRebukeGate itself — the #508
       // feather_fall truth table exercises the DISTINCT monsterReactionGate.
-      ['round: fresh hit but latch already armed this round', damageAgainstMonster(), { currentRound: 2, usedRound: 2 }],
-      ['uses: fresh round but 2/Day both spent', damageAgainstMonster(), { currentRound: 5, storedUses: { hellish_rebuke: 2 }, usedRound: 1 }],
+      ['round: fresh hit but latch already armed this round', 'round', damageAgainstMonster(), { currentRound: 2, usedRound: 2 }],
+      ['uses: fresh round but 2/Day both spent', 'uses', damageAgainstMonster(), { currentRound: 5, storedUses: { hellish_rebuke: 2 }, usedRound: 1 }],
     ];
-    const reasons = ['trigger', 'damage', 'damage', 'reacted', 'attacker', 'attacker', 'round', 'uses'];
-    rows.forEach(([label, lastAttack, opts], i) => {
+    rows.forEach(([label, reason, lastAttack, opts]) => {
       const g = gate(lastAttack, opts);
       expect(g.ok, label).toBe(false);
-      expect(g.reason, label).toBe(reasons[i]);
+      expect(g.reason, label).toBe(reason);
     });
     const accept = gate(damageAgainstMonster({ actualDamage: undefined, primaryDamage: 8, secondaryDamage: 6 }));
     expect(accept).toMatchObject({ ok: true, used: 0, limit: 2, attackerName: PC });
@@ -155,29 +154,24 @@ describe('MA-0329 hellishRebukeGate — full truth table (its own round/uses bra
 
   // fixpass#1174 S107 — the corrupt-round data hole refuses LOUD at the gate
   // (#1170 S106 round-latch family, Hellish Rebuke face). The retired `|| 0`
-  // tail laundered NaN → 0: `round > 0` FALSE → the round-latch gate SKIPPED
-  // (fail-open) and the raw corrupt round rode the latch (permanent fail-open).
-  // Census: the sole producer (dispatcher `Number(cs?.round ?? 1)`) never hands
-  // a non-finite round on a healthy face — corrupt-only. Direct RAW calls: the
-  // file gate helper's `currentRound = 2` destructuring default LAUNDERS
-  // undefined → 2 (the exact #1170 fixture-launder shape) — so ALL THREE
-  // corrupt shapes ride the raw call (S49 discipline). Mutant: restore `|| 0`
-  // → the corrupt rows proceed (ok:true) → every assertion reddens.
-  it.each([
-    ['NaN', NaN],
-    ['non-numeric string', 'abc'],
-    ['undefined', undefined],
-  ])('corrupt currentRound (%s) — round_corrupt refusal + loud console.error', (_label, currentRound) => {
+  // tail laundered a corrupt round to 0: `round > 0` FALSE → the round-latch
+  // gate SKIPPED (fail-open) and the raw corrupt round rode the latch. The
+  // corrupt shapes (NaN / 'abc' / undefined) ALL collapse into the one
+  // !Number.isFinite branch — Number() of each is NaN — so one raw-call shape
+  // pins the family (S49 discipline: raw call, no fixture laundering). Mutant:
+  // restore `|| 0` → undefined launders to 0 → the row proceeds (ok:true) →
+  // every assertion reddens.
+  it('corrupt currentRound — round_corrupt refusal + loud console.error, zero writes', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const g = hellishRebukeGate({ lastAttack: damageAgainstMonster(), monsterName: MONSTER, currentRound, storedUses: {}, usedRound: 0, action: HR_ACTION });
+      const g = hellishRebukeGate({ lastAttack: damageAgainstMonster(), monsterName: MONSTER, currentRound: undefined, storedUses: {}, usedRound: 0, action: HR_ACTION });
       expect(g.ok).toBe(false);
       expect(g.reason).toBe('round_corrupt');
       expect(g.message).toBe('Hellish Rebuke: the combat round is unreadable — nothing rolled, nothing spent.');
       expect(errSpy).toHaveBeenCalledTimes(1);
       expect(errSpy).toHaveBeenCalledWith(
         '[MA-0329] Hellish Rebuke — corrupt combat round (non-finite currentRound); refusing the press, zero writes (never launder):',
-        { monsterName: MONSTER, currentRound },
+        { monsterName: MONSTER, currentRound: undefined },
       );
     } finally {
       errSpy.mockRestore();

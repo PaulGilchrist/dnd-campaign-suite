@@ -1,20 +1,17 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // featBuffService.computeFeatBuffs.5e.test.js — LANE #8/9 of the featBuffService
 // nine-lane cluster (queue #2016-2024). Subject seam: computeFeatBuffs (featBuffService.js),
 // 5e TEXT path: the single-feat parser for benefits that are bare STRINGS (5e disk rows).
-// Canonical seam map lives in the lane #1 header
-// (featBuffService.applyFeatBuffsToFormData.test.js, #2016 law) — READ FIRST.
 //
 // THIS LANE CONTRACT (#2023):
 //   - BENEFIT_TEXT_RULES_5E FIRST-MATCH-WINS ORDER is OURS: rules scan top-to-bottom and
 //     the FIRST matching leg claims the whole text (parse5eBenefitText returns at once),
 //     so table order is behavior. Disk enumeration (2026-10-16: 42 feats / 87 string
-//     benefits) found ZERO multi-leg collisions, so every order-boundary probe below is a
+//     benefits) found ZERO multi-leg collisions, so every order-boundary probe is a
 //     labeled SYNTHETIC dual-match run against the real parser's observed output.
-//     Order canon pinned: OR-pattern before single-score before
-//     choose/chosen; proficiency-with before proficiency-choice and
-//     before save-proficiency; HP-per-level before HP-flat;
-//     RESISTANCE_PATTERN LAST.
+//     Order canon pinned: OR-pattern before single-score before choose/chosen;
+//     proficiency-with before proficiency-choice and before save-proficiency;
+//     HP-per-level before HP-flat; RESISTANCE_PATTERN LAST.
 //   - PASSIVE BENEFIT FALLBACK is OURS: 66 of 87 disk benefit strings fall through the
 //     whole table to {name:'Passive Benefit', description:text, type:'passive'} — pinned
 //     inside the disk-row envelopes (Athlete, Linguist), no dedicated probe needed.
@@ -22,18 +19,14 @@
 //     with the family 'the' guard (negative lookahead — an untyped "resistance to the …"
 //     names NO damage type; owner ruling 2026-12-18 convergence, the same idiom as
 //     raceBuffService.add5eTraitResistances), probed synthetically below. The disk
-//     Dungeon Delver row is the guard's ONLY disk carrier ('You have resistance to the
-//     damage dealt by traps' — the bare capture used to grant the literal 'the'); the
-//     post-guard envelope (no resistance, benefit falls to Passive Benefit) is pinned
-//     through the aggregate by twin #2019 (computeAllFeatBuffs.5e).
-//     LATENT finding (grep-verified 2026-12-18, feats.json current bytes): the
-//     single-token capture limitation CANNOT diverge on disk — the disk carries only
-//     TWO "resistance to" hits (Dungeon Delver's untyped trap row + Elemental Adept's
-//     description "ignore resistance to", which the have|gain prefix never matches)
-//     and ZERO coordinated "resistance to A and B" carriers.
-//   - 5e FEAT-LEVEL AUTOMATION ATTACH is OURS for the SINGLE-OBJECT branch
-//     (disk Athlete): {name: feat.name, description: feat.description (verbatim ARRAY on
-//     disk 5e rows), type: auto.type || 'passive', automation: auto} appends AFTER the
+//     Dungeon Delver row is the guard's ONLY disk carrier; the post-guard envelope
+//     (no resistance, benefit falls to Passive Benefit) is pinned through the aggregate
+//     by twin #2019 (computeAllFeatBuffs.5e). The single-token capture limitation is
+//     LATENT: zero coordinated "resistance to A and B" carriers on disk (grep-verified
+//     2026-12-18).
+//   - 5e FEAT-LEVEL AUTOMATION ATTACH is OURS for the SINGLE-OBJECT branch (disk
+//     Athlete): {name: feat.name, description: feat.description (verbatim ARRAY on disk
+//     5e rows), type: auto.type || 'passive', automation: auto} appends AFTER the
 //     text-derived features. The ARRAY branch (disk Alert, 3 rows) is pinned by twin
 //     #2019's aggregate test and its 2024-path negation by twin #2022 — not re-pinned here.
 //   - The shared entry guard (null/undefined/benefit-less feats → empty envelope) is
@@ -48,10 +41,10 @@
 // disk carrier, pinned in the surfacing block below) and still has NO digit-language
 // row (Linguist's 'three languages' WORD-numeral MISSES the \d+ LANGUAGE
 // leg → Passive Benefit fallback). The choose-leg and HP-flat leg never fire on
-// disk and are probed SYNTHETICALLY only; the proficiency-choice leg never fires in
-// any lane (no disk text).
+// disk and are probed SYNTHETICALLY only; the proficiency-choice leg's only disk
+// carrier is Skilled's authored markers (owner ruling B1-5).
 //
-// SHED HERE (2026-12-11 trim — duplicate pins; coverage kept in the stronger sibling):
+// SHED HERE (duplicate pins; coverage kept in the stronger sibling):
 //   entry-guard null/undefined/{} → #2022 (shared entry guard, superset of shapes incl.
 //   non-array/empty benefits); Actor / Dungeon Delver / Alert-array / standalone-
 //   initiative disk envelopes → #2019 (identical parse paths, disk-referenced fixtures
@@ -59,9 +52,15 @@
 //   envelopes already pin its exact shape; structural probe (benefits:[] + type-less
 //   automation) → dead synthetic branches no disk row reaches.
 //
+// 2026-12-25 TRIM: dropped the seven-feat benefits===description it.each (7 disk-only
+// instances that never call the subject — all seven rows are parsed by the sibling tests
+// in the same describe block, whose expected envelopes derive from feat.benefits, so the
+// markers' presence is transitively pinned); trimmed the resistance-order probe's
+// plain-ASI run (same ASI-family boundary as the chosen-ASI run kept beside it).
+//
 // LIVENESS (verified by grep 2026-10-16): LIVE — FeatItemDetails.jsx:18 calls
 // computeFeatBuffs(feat, ruleset) directly for the wizard feat detail pane, and every
-// computeAllFeatBuffs call routes through it per feat (featBuffService.js:597).
+// computeAllFeatBuffs call routes through it per feat (featBuffService.js:604).
 // No timers, no spies (parser is pure — nothing to restore), exact envelopes only.
 
 import { describe, it, expect } from 'vitest';
@@ -346,7 +345,7 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
   });
 
   describe('resistance regex internals (RESISTANCE_PATTERN last)', () => {
-    it('SYNTHETIC ordering probe: RESISTANCE is LAST — dual-match texts with chosen-ASI, plain-ASI, or speed wording never reach the resistance leg', () => {
+    it('SYNTHETIC ordering probe: RESISTANCE is LAST — dual-match texts with chosen-ASI or speed wording never reach the resistance leg', () => {
       const chosen = computeFeatBuffs(
         { benefits: ['Increase the chosen ability score by 2 and you have resistance to fire'] },
         '5e'
@@ -365,15 +364,6 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
         resistances: [],
         features: [],
       });
-
-      const asi = computeFeatBuffs(
-        { benefits: ['Increase your Strength score by 1 and you have resistance to fire'] },
-        '5e'
-      );
-      expect(asi.abilityScoreIncreases).toEqual([
-        { name: 'Strength', amount: 1, isChoice: false, max_value: 20 },
-      ]);
-      expect(asi.resistances).toEqual([]);
 
       const speed = computeFeatBuffs(
         { benefits: ['Your speed increases by 10 feet and you have resistance to fire'] },
@@ -476,16 +466,12 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
     //     Benefit; the automation attaches last.
     //   • Magic Initiate / Ritual Caster — no automation on the row → no
     //     L570-580 attach; the text-only envelope IS the ungate.
-
-    const SEVEN_FEAT_NAMES = [
-      'Elemental Adept', 'Lucky', 'Savage Attacker', 'Tough',
-      'Magic Initiate', 'Ritual Caster', 'Skilled',
-    ];
-
-    it.each(SEVEN_FEAT_NAMES)('%s: benefits are the row description verbatim (markers-only authoring, #779 shape)', (name) => {
-      const feat = pickFeat(name);
-      expect(feat.benefits).toEqual(feat.description);
-    });
+    //
+    // The markers-only authoring itself (benefits === the row's description bytes)
+    // is NOT re-pinned here: every one of the seven rows is parsed by the tests
+    // below, whose expected envelopes derive from feat.benefits — a missing or
+    // drifted benefits array fails those envelopes, so the disk shape is
+    // transitively pinned by the parse assertions.
 
     it.each([
       ['Elemental Adept', 'passive_rule'],

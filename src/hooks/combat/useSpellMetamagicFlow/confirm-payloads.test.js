@@ -1,15 +1,24 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Folder-confirm-payloads AUTHORITY: every popup-bearing confirm lane of the full
 // useSpellMetamagicFlow hook, exercised end-to-end (gateMetamagic → pending →
-// confirm → setPopupHtml). Levels/ranges are pinned against spells.json (RAW).
+// confirm → setPopupHtml). Levels/ranges are pinned against the disk spell rows
+// (public/data/spells.json + public/data/2024/spells.json RAW — Feign Death,
+// Aura of Vitality, Stone Skin and Spare the Dying's 15-foot range ride the 2024
+// rows; the 5e file lacks the first three).
 // Deep per-handler internals (slot payment, target threading, rider stamps) live
 // in the per-handler folder lanes (useCustomHandlers.* / useSimpleSpellHandlers.*
 // / useTwoStageHandlers.* .test.js); this file stays breadth: one table row per
 // popup lane, exact-payload pins, table-driven.
+// NOT popup lanes — owned elsewhere, do NOT re-add here: Magic Missile (the
+// onExecute distribution lane) lives in sp075-magicMissile-upcast.test.js
+// (prepare/execute args + upcast ladder + dispatch-once) and
+// useComplexSpellHandlers.magicMissile-unpaid.test.js (paid-twin slot bytes +
+// zero lane log). The Revivify row's popup forwarding is ALSO pinned by
+// useSpellMetamagicFlow.revivifyRefusal.test.js — the row here keeps the
+// dispatch-once pin the refusal file does not make.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from '../useSpellMetamagicFlow.js';
-import spells5e from '../../../../public/data/spells.json';
 
 import * as automation from '../../../services/automation/index.js';
 import { triggerFaerieFire } from '../../../services/rules/features/faerieFireService.js';
@@ -171,13 +180,12 @@ global.fetch = vi.fn(() =>
 
 function renderWithSpell(spellName, level, overrides = {}, playerOverrides = {}) {
   const setPopupHtml = vi.fn();
-  const onExecute = vi.fn();
   const spell = { name: spellName, level, casting_time: '1 Action', range: 'Touch', ...overrides };
   const { result } = renderHook(() =>
     useSpellMetamagicFlow({
       playerStats: { name: 'TestSorcerer', class: { name: 'Sorcerer' }, level: 17, ...playerOverrides },
       campaignName: 'test-campaign',
-      onExecute,
+      onExecute: vi.fn(),
       setSecondaryTargetModal: null,
       characters: [],
       setPopupHtml,
@@ -186,13 +194,14 @@ function renderWithSpell(spellName, level, overrides = {}, playerOverrides = {})
   act(() => {
     result.current.gateMetamagic(spell);
   });
-  return { result, setPopupHtml, onExecute };
+  return { result, setPopupHtml };
 }
 
-// One row per popup lane: RAW level/range (spells.json), the exported confirm
-// handler, the lane's terminal apply fn, what it resolves, and the exact payload
-// setPopupHtml must receive. popup: NO_POPUP → the lane discards the apply
-// result by design (resolved still carries a payload to prove the discard).
+// One row per popup lane: RAW level/range (disk spell rows — see header), the
+// exported confirm handler, the lane's terminal apply fn, what it resolves, and
+// the exact payload setPopupHtml must receive. popup: NO_POPUP → the lane
+// discards the apply result by design (resolved still carries a payload to
+// prove the discard).
 // arg MUST match the production picker transport (verified against the mount
 // files): array = CreatureTargetPopups onConfirm(names) multi-select, or the
 // single-target [targetName] wrappers (Barkskin, Protection from Poison);
@@ -286,37 +295,33 @@ describe('useSpellMetamagicFlow — confirm payload authority', () => {
   }
 
   // ── Two-stage True Polymorph (path-select pays the lv9 slot; both paths
-  // surface the same applyTruePolymorph payload) ────────────────────────────────
+  // surface the same applyTruePolymorph payload). The paths differ only in
+  // WHERE the lane resolves: object_into_creature pays + applies at path-select
+  // (no target-confirm); creature_to_creature waits for the target confirm.
+  // Transport/slot-payment-timing internals: complex-handlers.spells.test.js
+  // (SP-124); this lane owns the popup-payload forwarding on both faces.
 
-  describe('two-stage True Polymorph', () => {
-    it('object_into_creature resolves at path-select (pays slot, no target-confirm)', async () => {
-      const { result, setPopupHtml } = renderWithSpell('True Polymorph', 9, { range: '30 feet' });
-      applyTruePolymorph.mockResolvedValueOnce({ payload: 'true-polymorph-popup' });
+  const TRUE_POLYMORPH_CASES = [
+    { path: 'object_into_creature', targetConfirm: null },
+    { path: 'creature_to_creature', targetConfirm: ['Goblin A'] },
+  ];
 
-      await act(async () => {
-        await result.current.handleTruePolymorphPathSelect('object_into_creature');
-      });
+  it.each(TRUE_POLYMORPH_CASES)('True Polymorph $path: pays the slot and surfaces the popup payload', async ({ path, targetConfirm }) => {
+    const { result, setPopupHtml } = renderWithSpell('True Polymorph', 9, { range: '30 feet' });
+    applyTruePolymorph.mockResolvedValueOnce({ payload: 'true-polymorph-popup' });
 
-      expect(setPopupHtml).toHaveBeenCalledWith('true-polymorph-popup');
-      expect(prepareSpellCast).toHaveBeenCalled();
-      expect(result.current.pendingTruePolymorph).toBeNull();
+    await act(async () => {
+      await result.current.handleTruePolymorphPathSelect(path);
     });
-
-    it('creature_to_creature resolves after path select + target confirm', async () => {
-      const { result, setPopupHtml } = renderWithSpell('True Polymorph', 9, { range: '30 feet' });
-      applyTruePolymorph.mockResolvedValueOnce({ payload: 'true-polymorph-popup' });
-
+    if (targetConfirm) {
       await act(async () => {
-        result.current.handleTruePolymorphPathSelect('creature_to_creature');
+        await result.current.handleTruePolymorphTargetConfirm(targetConfirm);
       });
-      await act(async () => {
-        await result.current.handleTruePolymorphTargetConfirm(['Goblin A']);
-      });
+    }
 
-      expect(setPopupHtml).toHaveBeenCalledWith('true-polymorph-popup');
-      expect(prepareSpellCast).toHaveBeenCalled();
-      expect(result.current.pendingTruePolymorph).toBeNull();
-    });
+    expect(setPopupHtml).toHaveBeenCalledWith('true-polymorph-popup');
+    expect(prepareSpellCast).toHaveBeenCalled();
+    expect(result.current.pendingTruePolymorph).toBeNull();
   });
 
   // ── Two-stage Resistance (no per-handler lane elsewhere): target→type stages,
@@ -326,11 +331,12 @@ describe('useSpellMetamagicFlow — confirm payload authority', () => {
   // save-bonus lane (useTwoStageHandlers.resistance.test.js). ─────────────────
 
   // S116 (#1188 — disk-menu wiring): gateResistance validate-firsts the 2024
-  // chooser menu (resolveGateChooserDamageTypes — a row without one REFUSES
-  // unpaid; the refusal face is pinned in useSpellMetamagicFlow.gate.test.js),
-  // so the synthetic row carries the authored disk face — the 11 book types of
-  // public/data/2024/spells.json (PHB'24 p.312, #1176 S59[b]; byte-identical
-  // to the RESISTANCE_DAMAGE_TYPES idiom in gate-two-stage.test.js).
+  // chooser menu (a row without one REFUSES unpaid — refusal face pinned in
+  // useSpellMetamagicFlow.gate.test.js, which ALSO owns the pending.damageTypes
+  // threading pin + the "menu IS the disk row array" falsifier), so the
+  // synthetic row here carries the authored disk face — the 11 book types of
+  // public/data/2024/spells.json (PHB'24 p.312, #1176 S59[b]). This lane owns
+  // the full-hook two-stage COMPLETION + the no-popup contract only.
   const RESISTANCE_DAMAGE_TYPES = [
     'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
     'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder',
@@ -344,9 +350,6 @@ describe('useSpellMetamagicFlow — confirm payload authority', () => {
     );
 
     expect(result.current.resistanceStage).toBe('target');
-    // S116: the gate threads the disk row's authored menu into the pending —
-    // this IS the production chooser menu (TargetSpellPopups renders it).
-    expect(result.current.pendingResistance.damageTypes).toEqual(RESISTANCE_DAMAGE_TYPES);
     act(() => {
       result.current.handleResistanceTargetSelect('Goblin A');
     });
@@ -379,24 +382,5 @@ describe('useSpellMetamagicFlow — confirm payload authority', () => {
       maxCR: 4,
     }));
     expect(result.current.pendingAnimalShapes).toBeNull();
-  });
-
-  // ── Magic Missile distribution (onExecute lane — payload pin at prepareSpellCast) ──
-
-  it('Magic Missile lv1: confirm threads the dart distribution + paid slot into prepareSpellCast', async () => {
-    const { result, onExecute } = renderWithSpell('Magic Missile', 1, { range: '120 feet', damage: spells5e.find(s => s.name === 'Magic Missile').damage });
-    const distribution = { 'Goblin A': 2, 'Goblin B': 1 };
-
-    await act(async () => {
-      await result.current.handleMagicMissileConfirm({ distribution });
-    });
-
-    expect(prepareSpellCast).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Magic Missile' }),
-      expect.objectContaining({ magicMissileDistribution: distribution, slotLevel: 1 }),
-      expect.anything(),
-    );
-    expect(onExecute).toHaveBeenCalledTimes(1);
-    expect(result.current.pendingMagicMissile).toBeNull();
   });
 });

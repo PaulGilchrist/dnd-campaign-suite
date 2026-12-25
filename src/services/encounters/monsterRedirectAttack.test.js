@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-0891: Goblin Boss "Redirect Attack" (reactions[0]) — gated retarget reaction on
 // automation{type:"monster_redirect_attack", effect:"redirect_attack", ally_size:
 // ["Small","Medium"], range_ft:5}, At Will uses:999 authored on disk. Press order:
@@ -24,6 +24,15 @@
 //   reaction-bucket economy ................. CANON turnState #1070; trigger predicate #1018
 //   getTargetFromAttacker seam generics ..... consumer tests in its own lane — route-through refusal tokens live below
 //   guardian/grant twins .................... monsterGuardianProtection.test.js #1095 / monsterGrantReaction.test.js #1094 (divergent self-legality + spends split live there)
+//
+// Old -> new (2026-12-25 trim pass):
+// - corrupt-round it.each 3 -> 2 rows: NaN REMOVED (identical coercion to
+//   undefined, no extra leg); 'abc' KEPT as the truthiness-vs-finiteness
+//   discriminator, undefined KEPT as the realistic missing-round shape.
+// - redundant inner beforeEach(clearAllMocks) REMOVED (file-level one covers it);
+//   vacuous `pending ?? undefined` assertion simplified to `pending`.
+// - all other tests re-verified against source: every table row maps to a
+//   distinct branch; no weakening.
 //
 // Old -> new (2026-12-11 trim pass):
 // - press refusal table 11 -> 7 rows: identity tokens (miss/resolved/reacted/
@@ -379,7 +388,7 @@ describe('MA-0891 resolve consumer (Done → victim swap)', () => {
     const deps = makeDeps();
     if (pending) deps.store.campaign.pendingRedirect = pending;
     expect(await consumePendingRedirectOnResolve(CAMPAIGN, context, makeCs(), deps)).toBeNull();
-    expect(deps.store.campaign.pendingRedirect).toEqual(pending ?? undefined);
+    expect(deps.store.campaign.pendingRedirect).toEqual(pending);
     expect(deps.setRuntimeValue).not.toHaveBeenCalled();
     expect(deps.addEntry).not.toHaveBeenCalled();
   });
@@ -422,11 +431,12 @@ describe('MA-0891 resolve consumer (Done → victim swap)', () => {
 // uses, pending hit) proves the round_corrupt refusal has PRECEDENCE over
 // uses/identity/ally gates.
 describe('MA-0891 corrupt-round guard (#1178/S113 — round_corrupt refusal, zero writes, loud)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  const CORRUPT_ROUNDS = [NaN, 'abc', undefined];
+  // TWO rows, one branch: 'abc' proves the guard is a finiteness check, not a
+  // truthiness check (NaN/undefined are falsy — a `!currentRound` regression
+  // still refuses them; 'abc' is truthy and would launder through). undefined
+  // is the realistic missing-field shape (#1174 fixture-launder lesson). NaN
+  // was dropped as redundant: identical coercion to undefined, no extra leg.
+  const CORRUPT_ROUNDS = ['abc', undefined];
 
   it.each(CORRUPT_ROUNDS)('resolver refuses a non-finite round (%s) — round_corrupt via the pre-existing refusal transport, zero writes, loud console.error', async (bad) => {
     const deps = makeDeps();

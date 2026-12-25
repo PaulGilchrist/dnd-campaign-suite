@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 //
 // SPECIAL PATHS — gate-lane branches with no owner in the sibling lanes.
 // Ownership map (defer to siblings):
@@ -22,7 +22,10 @@
 // Verified against useSpellMetamagicGates.js handleNonSorcererCast +
 // refundGreaterRestorationNoEffects (useSimpleSpellHandlers.js) and
 // public/data/spells.json / public/data/2024/spells.json (PWH lv9, GR lv5).
-// Mock set mirrors special-paths.rollback.test.js (the barrel's true import graph).
+// Mock set = the barrel's true transitive import graph only (dead entries —
+// monsterUtils, isWizardRitualAdeptSpell, the global.fetch and window.
+// dispatchEvent overrides — were removed 2026-12-24; none is reachable or
+// exercised by these lanes).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -34,8 +37,8 @@ import { getMultiTargetSpreadForSpell } from '../../services/rules/spells/postCa
 import { prepareSpellCast } from '../../services/rules/spells/spellPreparationService.js';
 
 // ── Mocking strategy ──────────────────────────────────────────────────────────
-// Only mock the modules actually exercised by the behavior under test.
-// Mirrors special-paths.rollback.test.js — the same barrel import graph.
+// Only mock the modules actually exercised by the behavior under test — the
+// barrel's true transitive import graph, nothing more (see header note).
 
 vi.mock('./useMetamagic.js', () => ({
   getCurrentSorceryPoints: vi.fn(() => 5),
@@ -52,10 +55,6 @@ vi.mock('../../services/rules/spells/postCastRiderService.js', () => ({
   getMultiTargetSpreadForSpell: vi.fn(() => null),
   triggerPostCastRiderSaves: vi.fn(() => Promise.resolve(null)),
   triggerBewitchingMagic: vi.fn(() => Promise.resolve(null)),
-}));
-
-vi.mock('../../services/npcs/monsterUtils.js', () => ({
-  getMonsterData: vi.fn(() => Promise.resolve({ type: 'humanoid' })),
 }));
 
 vi.mock('../../services/encounters/combatData.js', () => ({
@@ -91,13 +90,6 @@ vi.mock('../../services/rules/spells/materialComponents.js', () => ({
   getMaterialRequirementMessage: vi.fn(() => null),
 }));
 
-// Runtime slot mock: available = 3 at every level. The GR unpaid dismiss must
-// never touch it (zero refund is the pin).
-vi.mock('../runtime/useRuntimeState.js', () => ({
-  getRuntimeValue: vi.fn(() => 3),
-  setRuntimeValue: vi.fn(),
-}));
-
 vi.mock('../useAllySelection.js', () => ({
   getAllyList: vi.fn((casterName) => [casterName.toLowerCase()]),
 }));
@@ -105,29 +97,18 @@ vi.mock('../useAllySelection.js', () => ({
 vi.mock('../../services/rules/spells/spellPreparationService.js', () => ({
   prepareSpellCast: vi.fn(() => Promise.resolve({ modifiedSpell: {}, metaCtx: {} })),
   isFreeCastAuthorized: vi.fn(() => false),
-  isWizardRitualAdeptSpell: vi.fn(() => false),
   incrementFreeCastResource: vi.fn(),
 }));
 
-global.fetch = vi.fn((url) => {
-  if (url && url.includes('combat-summary')) {
-    return Promise.resolve({
-      ok: true,
-      json: () => Promise.resolve({ creatures: [] }),
-    });
-  }
-  return Promise.resolve({
-    ok: true,
-    status: 200,
-    json: () => Promise.resolve({}),
-    text: () => Promise.resolve(''),
-  });
-});
-
-Object.defineProperty(window, 'dispatchEvent', {
-  value: vi.fn(),
-  writable: true,
-});
+// Runtime slot mock: available = 3 at every level. The GR unpaid dismiss must
+// never touch it (zero refund is the pin). getStore is part of the module's
+// real surface (assertCanAct reads the combat mirror through it) — stubbed so
+// an enforcement-path change fails as an assertion, not a TypeError.
+vi.mock('../runtime/useRuntimeState.js', () => ({
+  getRuntimeValue: vi.fn(() => 3),
+  setRuntimeValue: vi.fn(),
+  getStore: vi.fn(() => undefined),
+}));
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -203,7 +184,7 @@ describe('useSpellMetamagicFlow — greater restoration skip with no effects', (
   });
 });
 
-describe('useSpellMetamagicFlow — non-Sorcerer cantrip lane materials', () => {
+describe('useSpellMetamagicFlow — non-Sorcerer cantrip lane: materials and routing', () => {
   const wizard = { name: 'TestWizard', class: { name: 'Wizard' }, level: 5 };
 
   it('consumes the consumed-material on the auto-leveled-cantrip branch', async () => {
@@ -223,6 +204,10 @@ describe('useSpellMetamagicFlow — non-Sorcerer cantrip lane materials', () => 
     expect(executedSpell.name).toBe('Firebolt');
     expect(executedSpell.level).toBe(5);
 
+    // The auto-level branch executes directly — it never rides the generic
+    // prepareSpellCast payment lane.
+    expect(prepareSpellCast).not.toHaveBeenCalled();
+
     expect(consumeMaterial).toHaveBeenCalledTimes(1);
     expect(consumeMaterial).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'TestWizard' }),
@@ -231,7 +216,12 @@ describe('useSpellMetamagicFlow — non-Sorcerer cantrip lane materials', () => 
     );
   });
 
-  it('routes a no-damage cantrip through prepareSpellCast with nothing spent', async () => {
+  it('routes a no-damage cantrip through the generic prepareSpellCast payment lane', async () => {
+    // The generic payment lane executes whatever prepareSpellCast prepared —
+    // queue a distinguishable prepared spell so the wiring is observable.
+    const prepared = makeSpell({ name: 'Minor Illusion', level: 0 });
+    prepareSpellCast.mockResolvedValueOnce({ modifiedSpell: prepared, metaCtx: {} });
+
     const { onExecute } = await renderAndGate(makeSpell({ name: 'Minor Illusion', level: 0 }), wizard);
 
     // No damage entry ⇒ resolveCantripAutoLevel finds nothing ⇒ the generic
@@ -243,8 +233,10 @@ describe('useSpellMetamagicFlow — non-Sorcerer cantrip lane materials', () => 
       {},
       expect.objectContaining({ playerName: 'TestWizard', campaignName: CAMPAIGN }),
     );
+    // The lane's contract: the PREPARED spell is what executes — not the raw
+    // row, and not an auto-levelled variant.
     expect(onExecute).toHaveBeenCalledTimes(1);
-    expect(consumeMaterial).not.toHaveBeenCalled();
+    expect(onExecute).toHaveBeenCalledWith(prepared, {});
   });
 });
 
@@ -291,6 +283,9 @@ describe('useSpellMetamagicFlow — Power Word second-target modal', () => {
     expect(result.current.pendingMultiTarget).not.toBeNull();
     expect(result.current.pendingMultiTarget.spellName).toBe('Power Word Heal');
     expect(result.current.pendingMultiTarget.range).toBe('10 ft');
+    // Queued, never cast — and never PAID either: the pending queue arms
+    // before any payment lane, so a silent cast-and-spend is impossible.
     expect(onExecute).not.toHaveBeenCalled();
+    expect(prepareSpellCast).not.toHaveBeenCalled();
   });
 });

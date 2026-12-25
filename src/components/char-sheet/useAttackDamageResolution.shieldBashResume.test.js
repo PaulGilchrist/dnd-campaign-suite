@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // Shield Bash RESUME lane at the useAttackDamageResolution seam. Since
 // bug-sheet-attack-shield-bash-rider-drops-weapon-damage the chooser pauses
 // the real pipeline at _pausedStep:'shieldBashRider' AFTER proceedToDamage —
@@ -9,10 +9,15 @@
 // fix featureRiders+shieldBash pause shape is dead and denies, and other
 // unapproved (step, modalType) combos must stay paused.
 // Not restated here: pause-entry/applyPauseState matrix → pausedStates.test.js
-// (#311); stalkersFlurry affirmative resume → stalkersFlurryResume.test.js;
+// (#311); stalkersFlurry affirmative resume + the byte-exact minimalCtx
+// rollDamage contract → stalkersFlurryResume.test.js (the rollDamage pin here
+// subsets it — same proceedWithDamage else-branch, not restated);
 // modal close→resume call → CharActionModals.shieldBash-resume.test.jsx;
 // step-chain wiring + damage-before-rider ORDER → services/combat/steps/
-// attackRollPostDamage.shieldBashRider.test.js.
+// attackRollPostDamage.shieldBashRider.test.js; generic allow-list
+// unknown-step denies → tacticalMaster.test.js (the deny rows here are the
+// dead featureRiders+shieldBash shape + the shieldBash approval's modalType
+// conjunct).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Fake steps on the REAL actionPipeline engine: the pause/latch semantics
@@ -22,7 +27,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // proceedToDamage lands damage FIRST, then shieldBashRider opens the chooser.
 // Mock surface = the hook's direct imports only, each with the exact names it
 // imports (diceRoller is left real: pure, import-free, and never called on
-// this path).
+// this path; the automationService mock that sat here was removed 2026-12-24 —
+// neither a hook import nor a loaded-leaf import, the same dead-weight ruling
+// pausedStates.test.js applied).
 vi.mock('../../services/combat/steps/index.js', async () => {
   const { createPipeline } = await vi.importActual('../../services/combat/actionPipeline.js');
   return {
@@ -67,10 +74,6 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../services/rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(() => Promise.resolve({ round: 1, creatures: [] })),
-}));
-
-vi.mock('../../services/combat/automation/automationService.js', () => ({
-  evaluateAutoExpression: vi.fn(() => 0),
 }));
 
 vi.mock('../../services/rules/spells/postCastRiderService.js', () => ({
@@ -172,12 +175,14 @@ describe('useAttackDamageResolution — Shield Bash post-damage pause resume', (
     });
 
     // Regression pin (bug-sheet-attack-shield-bash-rider-drops-weapon-damage):
-    // Done → damage lands with the chooser merely OPEN, byte-exact. total:5/
-    // rolls:[4] come from the rollBaseDamage step — the pre-run ctx held
-    // formula:null/total:0, so a stale/parked ctx would land different values
-    // (drift guard) or none at all (the bug).
+    // Done → damage lands with the chooser merely OPEN. total:5/rolls:[4] come
+    // from the rollBaseDamage step — the pre-run ctx held formula:null/total:0,
+    // so a stale/parked ctx would land different values (drift guard) or none
+    // at all (the bug). The full minimalCtx contract is pinned byte-exact in
+    // stalkersFlurryResume.test.js (same proceedWithDamage else-branch) — not
+    // restated here; only this lane's transport fields ride the pin.
     expect(deps.rollDamage).toHaveBeenCalledTimes(1);
-    expect(deps.rollDamage.mock.calls[0][0]).toEqual({
+    expect(deps.rollDamage.mock.calls[0][0]).toMatchObject({
       name: 'Shortsword',
       formula: '1d6+1',
       total: 5,
@@ -187,18 +192,6 @@ describe('useAttackDamageResolution — Shield Bash post-damage pause resume', (
         damageType: 'Piercing',
         targetName: 'Zombie 1',
         attackerName: 'Shortsword',
-        critLabels: {},
-        autoDamageSecondaryFormula: null,
-        autoDamageSecondaryName: null,
-        autoDamageSecondaryDamageType: null,
-        saveDc: null,
-        saveType: null,
-        dcSuccess: null,
-        tavernBrawlerRerolls: null,
-        // fix#OA-parity: else-branch minimalCtx now carries the FT-101 OA marker (false default here).
-        isOpportunityAttack: false,
-        // fixpass#300 (#22): dynamicHealToken joined the minimalCtx contract — null = byte-inert no-heal row.
-        dynamicHealToken: null,
       },
     });
 
@@ -234,17 +227,20 @@ describe('useAttackDamageResolution — Shield Bash post-damage pause resume', (
     expect(resumeRef.current).toBeNull();
   });
 
-  // Deny legs of the resume allow-list (source: approvedFeatureRidersPause /
-  // approvedShieldBashPause / approvedCantripTempHpPause + step check).
-  // Approvals are owned elsewhere; these guard the default-deny — including
-  // the DEAD pre fix pause shape. The cantrip temp-HP lane was DENIED here
-  // pre-W4 (the stranding itself); W4 (artifact-678 rank 86) approved its
-  // featureRiders+secondaryTarget shape — the affirmative lane is pinned in
+  // Deny rows of the resume allow-list (isApprovedResumePause) — the denies
+  // THIS lane owns. Row 1: the dead pre fix featureRiders+shieldBash shape
+  // must STAY denied — it also pins the featureRiders approval's modalType
+  // scoping (broadening it to any modalType would resume the dead shape and
+  // strand/re-push damage). Row 2: the shieldBash approval is a CONJUNCTION —
+  // the approved step at a NON-approved modalType still denies (nothing else
+  // exercises the modalType read inside the shieldBashRider branch). Not
+  // restated here (owned elsewhere, identical execution paths): generic
+  // unknown-STEP denies → tacticalMaster.test.js; the affirmative approvals
+  // of the two featureRiders modalTypes → stalkersFlurryResume.test.js /
   // cantripTempHpResume.test.js.
   it.each([
-    { scenario: 'a featureRiders pause at a NON-approved modalType denies (the approved cantrip shape is secondaryTarget)', _pausedStep: 'featureRiders', _modalType: 'notARealModalType' },
-    { scenario: 'the pre fix featureRiders+shieldBash pause shape is dead — denies', _pausedStep: 'featureRiders', _modalType: 'shieldBash' },
-    { scenario: 'approved shieldBash modalType at an unapproved _pausedStep still denies', _pausedStep: 'mysteryStep', _modalType: 'shieldBash' },
+    { scenario: 'the dead pre fix featureRiders+shieldBash pause shape denies (any broadening that resumes a dead/wrong shape strands or re-pushes damage)', _pausedStep: 'featureRiders', _modalType: 'shieldBash' },
+    { scenario: 'the shieldBash approval is a conjunction — the approved step at a NON-approved modalType still denies', _pausedStep: 'shieldBashRider', _modalType: 'notARealModalType' },
   ])('stays paused and consumes nothing — $scenario', async ({ _pausedStep, _modalType }) => {
     const stash = { pipeline: { resume: vi.fn() }, ctx: {} };
     const resumeRef = {

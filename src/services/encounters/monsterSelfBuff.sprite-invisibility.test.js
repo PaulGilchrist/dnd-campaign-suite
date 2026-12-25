@@ -1,71 +1,41 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-1522: Sprite "Invisibility" — formerly a plain-text inert row (name +
-// description ONLY, zero affordance; §60/§114 inert-row fingerprint, unarmed
-// per the MA-1369 invisibility census). NOW normalized onto the LIVE
-// MA-1019 imp byte-shape: description gains the <strong>Invisibility</strong>
-// markup wrap + spellcasting_ability:"Charisma" + automation:{type:
-// "monster_self_buff", effect:"invisible", rounds:600}. Sprite-DISTINCT core
-// (quasit #1142 VERBATIM canonical shape): AT WILL — disk authors NO
-// uses/maxUses/usage, so the MA-0020 gate is honestly null (§230; gate-null
-// truth-table owner monsterAbilityUses.test.js:122) and presses NEVER spend:
-// no uses store, no ability_use log, no "use(s) left" popup copy. The REAL
+// description ONLY, zero affordance). NOW normalized onto the LIVE MA-1019
+// imp byte-shape: automation:{type:"monster_self_buff", effect:"invisible",
+// rounds:600}. Sprite-DISTINCT core (quasit #1142 VERBATIM canonical shape):
+// AT WILL — disk authors NO uses/maxUses/usage, so the MA-0020 gate is
+// honestly null (§230; gate-null truth-table owner monsterAbilityUses.test.js
+// "unlimited row (no authored uses) → null") and presses NEVER spend: no
+// uses store, no ability_use log, no "use(s) left" popup copy. The REAL
 // already-active te latch is the only gate. rounds:600 is the BINDING
 // backstop on the round counter, never wall-clock (§37 hours×600); the RAW
-// attack/cast enders (Needle Sword / Enchanting Bow / Heart Sight casts) are
-// the real enders via MonsterCardModal endSelfBuffOnTrigger. Sprite carries
-// NO Concentration trait on disk and concentration-break ender +
-// invisibility advantage adjudication stay §70 advisory — same residual as
-// the imp/quasit twins.
+// attack/cast enders are the real enders via MonsterCardModal
+// endSelfBuffOnTrigger. Sprite carries NO Concentration trait on disk;
+// concentration-break ender + invisibility advantage adjudication stay §70
+// advisory — same residual as the imp/quasit twins. B4-5e: this row is a
+// CAST face ("The sprite casts <strong>Invisibility</strong> on itself") —
+// the proceeding press stamps the campaign lastSpellCast record; the
+// zero-spend censuses are [TE_KEY, CAST_KEY].
 //
-// selfBuff family map: owner monsterSelfBuff.test.js (duergar enlarged +
-// invisible rows :190-197, ender consumer :355-392, enlarge leg :317);
-// ghost #1138 (ethereal 8h at-will); green-hag #1139 (invisible 1/Day);
-// imp #1140 (invisible, at will); quasit #1142 (invisible, at will;
-// canonical template); sprite = THIS lane (invisible, at will); wisp #1720
-// (invisible, at will; its bytes never absorbed here).
-//
-// Maintainer trim (rec #1139/#1142 applied):
-// - twin byte-mirror deleted (imp/duergar/green-hag cross-identity): sprite
-//   row pinned verbatim here, imp by imp lane, duergar by owner :190-197,
-//   hag by hag lane — identity follows transitively (delete-citing).
-// - endSelfBuffOnTrigger attack/inert ender tests deleted: generic consumer
-//   bytes for te `invisible` owned by monsterSelfBuff.test.js:355-392
-//   (same key; #1138/#1139/#1140 precedent).
-// - registry te bytes → golden targetEffectDefinitions.test.js:113/#1012.
-// - Needle Sword/Enchanting Bow/Heart Sight inert pins folded into the
-//   isMonsterSelfBuffRow discriminator filter (#1035).
-// - injected deps/activeTe fixtures PURGED — real registerTargetEffect/
-//   getActiveTargetEffect/spendMonsterAbilityUse run on a store-faithful
-//   runtime (#1137/#1091); latch store-backed (#949); exact toBe stamps
-//   (#993); zero-write census (#1026); loud PC decoy + bystander survivor
-//   (#948/#1057); seam clock never wall-clock (MANDATORY).
-// Maintainer pass 2026-12-11 (imp/quasit-lane template 2026-12-11 applied):
-// citations re-verified against current owner line numbers (ender consumer
-// :327-405→:355-392; golden :110→:113; duergar rows :216→:190-197; enlarge
-// leg :317). Trims: spellcasting_ability disk pin removed (owned with
-// behavioral context by MonsterAction.ma1016-fog-cloud-chip.test.jsx:121;
-// the verbatim description already pins the Charisma claim); direct
-// gate-null call removed (truth-table owner monsterAbilityUses.test.js:122
-// + the flow's zero-spend census prove it end-to-end); full-keyset
-// Object.keys pin removed (order-sensitive data archaeology — imp/
-// green-hag/quasit lanes pin no keyset; junk-key absence is behaviorally
-// inert on an automation row); legendary/lair/reactions empty-array census
-// removed (data archaeology — brittle to unrelated disk growth; the
-// discriminator filter owns "only self-buff row" on the actions surface);
-// press-2 te re-pin removed (refusal-branch zero-write census owned by base
-// monsterSelfBuff.test.js snapshot() :249-252 on the same effect-agnostic
-// branch); press-1 popup body re-pins removed (head 'turns invisible' kept
-// as render anchor per green-hag :147; tail 'Ends on attack…' owned by base
-// popupPhrase :196); press-1 log length + ability_use filter REPLACED by
-// the log SEQUENCE toEqual — strictly stronger (the sequence itself proves
-// zero spend); press-2 refusal pin strengthened to toMatchObject
-// (characterName + abilityName attribution); post-press-3 clock-SET
-// assertion REPLACED by expirations[1] toEqual expirations[0] — same line,
-// strictly stronger: the re-grant arms the IDENTICAL round-counter stamp
-// press-1's exact toEqual already pins (imp/quasit 2026-12-11 precedent).
-// old->new: disk[4]→disk[1]; grant-flow[4]→flow[1 honest triple-press];
-// enders[2]→0 (owner monsterSelfBuff.test.js:355-392);
-// registry[1]→golden #1012.
+// Ownership map (deliberately NOT tested here — do not re-add):
+// - generic te `invisible` enders (attack/cast/enlarge) + refusal-branch
+//   zero-write snapshot + popup phrase tails: owner monsterSelfBuff.test.js
+//   (ender consumer ~:365-401, copy-guards ~:143/:196).
+// - gate-null truth table: monsterAbilityUses.test.js; this flow's zero-
+//   spend census proves it end-to-end.
+// - registry te bytes: golden targetEffectDefinitions.test.js:122 (#1012).
+// - spellcasting_ability disk pin: MonsterAction.ma1016-fog-cloud-chip.test.jsx:121
+//   (this lane's verbatim description pins the Charisma claim anyway).
+// - cast-face derivation (sprite/Invisibility=Invisibility): owner whole-DB
+//   census monsterSelfBuff.test.js:404-441; this lane owns the end-to-end
+//   stamp record (exact bytes on press).
+// - sibling lanes own their own monsters verbatim — imp #1140, quasit #1142,
+//   green-hag #1139 (1/Day twin), wisp #1720 (innate face), ghost, sea-hag,
+//   duergar (owner) — never absorbed here (#1139 family map).
+// Harness laws: real registerTargetEffect/getActiveTargetEffect on a
+// store-faithful runtime (#1137/#1091); latch store-backed (#949); exact
+// toBe stamps (#993); zero-write census (#1026); loud PC decoy + bystander
+// survivor (#948/#1057); seam clock never wall-clock (MANDATORY).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isMonsterSelfBuffRow,
@@ -211,12 +181,19 @@ describe('MA-1522 honest triple press — AT WILL zero-spend, real te latch, re-
     // Press 3 — at will re-grant: ungated §230, STILL zero spend forever.
     const third = await press();
     expect(third).toEqual({ resolved: true, effectKey: 'invisible', rounds: 600, remaining: null, thp: null, allyNames: [] });
-    expect(store[TE_KEY]).toHaveLength(2);
+    // Exact bytes, not just length: the re-grant must arm the SAME producer
+    // stamp press-1 pins (a length-only check would pass on wrong bytes).
+    expect(store[TE_KEY]).toEqual([
+      { target: 'PC 1', effect: 'invisible', source: 'Archmage 1' },
+      { target: 'Sprite 1', effect: 'invisible', source: 'Sprite 1', duration: 'minute', rounds: 600, actionName: 'Invisibility' },
+    ]);
     // Seam clock is round-counter only — never wall-clock (MANDATORY flag):
     // the re-grant arms the IDENTICAL stamp press-1's exact toEqual pins.
     expect(expirations).toHaveLength(2);
     expect(expirations[1]).toEqual(expirations[0]);
-    expect(logs.filter(l => l.type === 'ability_use')).toHaveLength(0);
+    // Full log sequence — press 3 adds the grant ONLY: no ability_use leg,
+    // no stray refusal (the sequence itself is the zero-spend proof).
+    expect(logs.map(l => l.automationType || l.type)).toEqual(['invisible_granted', 'invisibility_refused', 'invisible_granted']);
     // Re-grant re-stamps the SAME cast record (at will, still zero spend).
     expect(Object.keys(store)).toEqual([TE_KEY, CAST_KEY]);
   });

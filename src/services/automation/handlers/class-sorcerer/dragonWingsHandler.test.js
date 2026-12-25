@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // BUG CLA-099 handler lane: activation economy, the 0-uses SP gate/refusal,
 // the ONE expiry-clock registration, the retract DELEGATION pin.
 // Owner duration law (AGENTS.md restated 2026-11-29): '1_hour' ⇒ FINITE
@@ -244,65 +244,36 @@ describe('CLA-099 dragonWingsHandler', () => {
     });
 
     // Digest #25 corrupt-max family (SESSION 29 wave-77 absent-stored ruling) —
-    // the dragonWings sibling face. The TIER-2 two-operand presence pins do NOT
-    // cover the ABSENT-stored leg: stored absent → the corrupt automation-data
-    // max ('abc' survives `?? 1`) flows into the resolved counter → `'abc' <= 0`
-    // FAILS OPEN → activateWings would stamp Math.max(0, NaN) = NaN into the
-    // bucket (the #458 floor misses NaN; NaN → JSON null → re-arm = infinite
-    // uses). The single-operand finitude guard refuses REGARDLESS of stored
-    // presence — loud console.error, ZERO writes, no refusal row (a corrupt
-    // pool is NOT an exhaustion face).
-    describe('corrupt uses bucket — absent-stored divergent face', () => {
-        it('corrupt automation uses max + ABSENT stored bucket refuses activation: loud console.error, zero writes, no refusal row (wave-77 absent-stored ruling)', async () => {
+    // the dragonWings sibling face. The guard validates the RESOLVED counter's
+    // finitude regardless of stored presence, because both corrupt legs would
+    // otherwise FAIL OPEN the zero gate ('abc' <= 0 is FALSE) and let
+    // activateWings stamp Math.max(0, NaN) = NaN into the bucket (the #458
+    // floor misses NaN; NaN → JSON null → re-arm = infinite uses):
+    //   • stored ABSENT → the corrupt automation-data max leg ('abc' survives
+    //     `?? 1`) flows RAW into the resolver;
+    //   • stored CORRUPT → coerces to NaN.
+    // A corrupt pool is a developer/data defect, NOT an exhaustion face: loud
+    // console.error, ZERO writes, no refusal row.
+    describe('corrupt uses bucket — fail-closed guard', () => {
+        it.each([
+            ['corrupt automation uses max with the stored bucket ABSENT (raw max leg)', null, 'abc'],
+            ['corrupt stored bucket with a finite max (NaN resolved counter)', 'abc', 1],
+        ])('refuses activation — %s: loud console.error, zero writes, no refusal row', async (_label, storedUses, usesMax) => {
             const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            // stored dragonWingsUses ABSENT (null) — the corrupt max leg flows RAW.
-            mockRuntimeGet({ activeBuffs: [] });
+            mockRuntimeGet({ [usesKey]: storedUses, activeBuffs: [] });
 
-            const result = await handle(makeAction({ automation: { uses: 'abc' } }), makePlayerStats(), campaignName, null);
+            const result = await handle(makeAction({ automation: { uses: usesMax } }), makePlayerStats(), campaignName, null);
 
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Dragon Wings',
-                    description: 'Dragon Wings could not be used — its stored dragonWingsUses counter is invalid. Nothing was spent.',
-                    automation: {
-                        type: 'dragon_wings',
-                        action: 'bonus_action',
-                        duration: '1_hour',
-                        flySpeed: 60,
-                        hover: true,
-                        uses: 'abc',
-                        recharge: 'long_rest',
-                        resourceCost: 'sorcery_points',
-                        restoreCost: 3,
-                    },
-                },
-            });
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe('Dragon Wings could not be used — its stored dragonWingsUses counter is invalid. Nothing was spent.');
             expect(errorSpy).toHaveBeenCalledTimes(1);
-            expect(errorSpy).toHaveBeenCalledWith(
-                expect.stringContaining('dragonWingsUses is not a finite number'),
-                playerName,
-                { storedUses: null, usesMax: 'abc' },
-            );
+            expect(errorSpy.mock.calls[0][0]).toContain('dragonWingsUses is not a finite number');
             // Zero writes: no use stamp, no active flag, no buff, no clock, no SP, no rows.
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
             expect(expirationQueue.addExpiration).not.toHaveBeenCalled();
             expect(metamagic.spendSorceryPoints).not.toHaveBeenCalled();
             expect(logService.addEntry).not.toHaveBeenCalled();
-            errorSpy.mockRestore();
-        });
-
-        it('corrupt STORED bucket with a finite max refuses too — the family-consistent face (NaN resolved counter)', async () => {
-            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            mockRuntimeGet({ [usesKey]: 'abc', activeBuffs: [] });
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-            expect(result.payload.description).toBe('Dragon Wings could not be used — its stored dragonWingsUses counter is invalid. Nothing was spent.');
-            expect(errorSpy).toHaveBeenCalledTimes(1);
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(expirationQueue.addExpiration).not.toHaveBeenCalled();
             errorSpy.mockRestore();
         });
 

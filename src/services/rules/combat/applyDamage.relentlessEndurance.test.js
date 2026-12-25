@@ -1,4 +1,14 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
+// Audit 2026-12-25: re-verified against relentlessEnduranceService.js and
+// applyDamage.js interceptZeroHitPoints/sequence guards. All four tests map to
+// DISJOINT branches and each is the ONLY coverage of its branch — no pruning,
+// consolidation, or additions:
+//   1. intercept write-set / return contract / log row / dispatch (happy path)
+//   2. allFeatures==null guard silence (distinct from the allFeatures:[]
+//      no-RE branch pinned in applyDamage.test.js "drops a player to 0")
+//   3. sequence latch (_reTriggeredSequenceIds pin + already-used silence +
+//      stamp-once) — act 3 is the only coverage of the already-used branch
+//   4. fail-loud throw on missing stored max HP (Class A no-fallback contract)
 // Lane: Relentless Endurance (Orc race trait) zero-HP interception through applyDamageToTarget.
 // Owns the RE-unique contract — checkRelentlessEndurance has NO service-file test of its own
 // (the sibling interceptors' functional bytes live in THEIR service tests: boonOfRecovery /

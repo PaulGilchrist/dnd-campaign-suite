@@ -1,14 +1,20 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useAttackDamageResolution from './useAttackDamageResolution.js';
 
-// Mock audit vs useAttackDamageResolution.js import graph (its 8 static imports):
-// every module it imports is stubbed so nothing loads; the pipeline is stubbed
-// so the exact ctx that reaches pipeline.run is observable as consumer call args.
-// No dice roll happens on this path (rollExpression is stubbed only to satisfy
-// the module import, never invoked nor asserted).
+// Mock surface = the hook's direct imports that need stubbing; the remaining
+// direct imports (savePrompt, elementalStrikesHandler, automationExpressions,
+// critFormulaStamp, combatData, DiceRollResult.computed, persistConvertedAttackHit)
+// are light leaves that load for real — mocking them is dead weight (the
+// automationService mock was exactly that — the hook never imports it — and was
+// removed 2026-12-24, the pausedStates.test.js precedent). steps/index is mocked
+// wholesale so the exact ctx that reaches pipeline.run is observable as consumer
+// call args. No dice roll happens on this path (the pipeline is stubbed, so
+// rollBaseDamage never runs); the diceRoller factory carries BOTH roll exports
+// the hook imports (:42) for mock-surface completeness.
 vi.mock('../../services/dice/diceRoller.js', () => ({
     rollExpression: vi.fn(),
+    rollExpressionDoubled: vi.fn(),
 }));
 
 vi.mock('../../services/rules/combat/damageUtils.js', () => ({
@@ -49,10 +55,6 @@ vi.mock('../../services/automation/handlers/combat/weaponMasteryHandler.js', () 
 vi.mock('../../services/rules/spells/postCastRiderService.js', () => ({
     getEmpoweredEvocationFeatures: vi.fn(),
     getEmpoweredEvocationIntModifier: vi.fn(),
-}));
-
-vi.mock('../../services/combat/automation/automationService.js', () => ({
-    evaluateAutoExpression: vi.fn(),
 }));
 
 vi.mock('../../services/combat/steps/index.js', () => ({
@@ -98,7 +100,8 @@ describe('useAttackDamageResolution ctxOverrides: override-vs-derived precedence
         buildPipelineForAction.mockReturnValue({ run: pipelineRun, resume: vi.fn() });
     });
 
-    // Seam contract (useAttackDamageResolution.js:420-450): ctx is built as
+    // Seam contract (useAttackDamageResolution.js — resolveAttackDamage's ctx
+    // build over resolveDamageContextFlags): ctx is built as
     // { ...resolveDamageContextFlags(overrides, popupHtml, attack), ...ctxOverrides }
     // — the trailing raw spread re-applies every override verbatim, so overrides
     // always win at the observable seam and the flag function only matters for
@@ -108,11 +111,14 @@ describe('useAttackDamageResolution ctxOverrides: override-vs-derived precedence
     // owned by normalizeAutoDamage.test.js — not observable through this seam.)
     it.each([
         {
-            name: 'popupHtml.isCrit derives hit=true via the isCrit OR-term; absent fields default',
+            // Isolated OR-term: isCrit WITHOUT hit must still derive hit=true
+            // (the second leg of `ph.hit === true || ph.isCrit === true`).
+            // Defaults for absent fields are owned by the null-popupHtml row.
+            name: 'popupHtml.isCrit alone derives hit=true via the isCrit OR-term',
             popupHtml: { isCrit: true },
             attack: LONGSWORD,
             overrides: {},
-            expected: { hit: true, isCrit: true, isNatural20: false, targetName: null, isBonusActionAttack: false },
+            expected: { hit: true, isCrit: true },
         },
         {
             name: 'popupHtml.hit/isNatural20/targetName derive to ctx when not overridden',

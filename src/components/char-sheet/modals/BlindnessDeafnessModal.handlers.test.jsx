@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import BlindnessDeafnessModal from './BlindnessDeafnessModal.jsx';
@@ -22,6 +22,13 @@ import BlindnessDeafnessModal from './BlindnessDeafnessModal.jsx';
 // test (folded into the scenario table); the seam-level multi-target test
 // (.multi-target.test.jsx pins the same regression end-to-end with the real
 // base).)
+// (2026-12-25 trim — the routing it.each (monster-typed / type-less)
+// CONSOLIDATED into the scenario table above: identical monster-branch
+// execution path, and the table now asserts no-prompt on EVERY row; the
+// malformed-initiative guard FOLDED into the clear-flow test against a
+// POPULATED affectedTargets (the stronger placement); the Back
+// extraState assertion dropped — the Back→chooser transition is owned by
+// .edge-cases.test.jsx, this lane keeps only the write-inertness claim.)
 
 const baseCombatSummary = {
     creatures: [
@@ -222,14 +229,25 @@ describe('BlindnessDeafnessModal handlers', () => {
         // writes no condition state and chronicles the save row only; a failed
         // save commits the condition (full shape pinned in the write-contract
         // test below) and chronicles two rows (applied + save).
+        //
+        // Routing rows pin the fixpass#728 fleet canon (B4-1 ruling
+        // 2026-12-20): ONLY an exact 'player' type takes the player-prompt
+        // branch — 'monster'-typed AND type-less creatures auto-roll on the
+        // MONSTER branch (the former `type === 'npc'` allowlist misrouted both
+        // into the PLAYER prompt). The `!target` arm (creature MISSING from
+        // combatSummary ⇒ NPC with +0) is row 3. Every row must send NO
+        // prompt — the no-prompt assertion covers all of them.
         it.each([
             { title: 'an NPC fails the CON save', target: 'Goblin1', roll: 1, success: false, total: 3, saveBonus: 2 },
             { title: 'an NPC rolls high enough and saves', target: 'Orc Warrior', roll: 11, success: true, total: 15, saveBonus: 4 },
             { title: 'a creature missing from combatSummary is treated as an NPC with +0 save', target: 'Unknown Creature', roll: 5, success: false, total: 5, saveBonus: 0 },
-        ])('auto-resolves $target with the exact save result and condition gating — $title', ({ target, roll, success, total, saveBonus }) => {
-            const applyFn = getApplyFn();
+            { title: 'a "monster"-typed creature auto-rolls on the MONSTER branch, no prompt', target: 'Monster M', roll: 15, success: true, total: 17, saveBonus: 2, combatSummary: { creatures: [{ name: 'Monster M', type: 'monster', saveBonuses: { con: 2 } }] } },
+            { title: 'a type-less creature auto-rolls on the MONSTER branch, no prompt', target: 'Mystery M', roll: 15, success: true, total: 17, saveBonus: 2, combatSummary: { creatures: [{ name: 'Mystery M', saveBonuses: { con: 2 } }] } },
+        ])('auto-resolves $target with the exact save result and condition gating — $title', ({ target, roll, success, total, saveBonus, combatSummary }) => {
+            const cs = combatSummary || baseCombatSummary;
+            const applyFn = getApplyFn({ combatSummary: cs });
             diceRoller.rollD20.mockReturnValue(roll);
-            const ctx = makeCtx({ selected: new Set([target]) });
+            const ctx = makeCtx({ combatSummary: cs, selected: new Set([target]) });
 
             act(() => {
                 applyFn(ctx);
@@ -237,6 +255,7 @@ describe('BlindnessDeafnessModal handlers', () => {
 
             expect(ctx.setProcessing).toHaveBeenCalledWith(true);
             expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
+            expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
             expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', target, {
                 promptId: 'test-guid-123',
                 success,
@@ -273,41 +292,6 @@ describe('BlindnessDeafnessModal handlers', () => {
                 expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
                 expect(logService.addEntry).toHaveBeenCalledTimes(2);
             }
-        });
-
-        // B4-1 fleet sweep (fixpass#728 PLAYER-check canon, ruling 2026-12-20):
-        // ONLY an exact 'player' type takes the player-prompt branch. The former
-        // `type === 'npc'` allowlist misrouted 'monster'-typed AND type-less
-        // creatures into the PLAYER prompt (the #560-traced quirk) — these two
-        // arms pin the fixed routing: both auto-roll on the MONSTER branch. (The
-        // `!target` arm — a creature MISSING from combatSummary — is already
-        // pinned by the table above.)
-        it.each([
-            { label: 'a "monster"-typed creature', creature: { name: 'Monster M', type: 'monster', saveBonuses: { con: 2 } } },
-            { label: 'a type-less creature', creature: { name: 'Mystery M', saveBonuses: { con: 2 } } },
-        ])('routing: $label auto-rolls on the MONSTER branch — exact save-result, no prompt', ({ creature }) => {
-            diceRoller.rollD20.mockReturnValue(15);
-            const combatSummary = { creatures: [creature] };
-            const applyFn = getApplyFn({ combatSummary });
-            const ctx = makeCtx({ combatSummary, selected: new Set([creature.name]) });
-
-            act(() => {
-                applyFn(ctx);
-            });
-
-            // The monster branch fired: one pinned d20, one auto save-result, NO prompt.
-            expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
-            expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', creature.name, {
-                promptId: 'test-guid-123',
-                success: true,
-                roll: 15,
-                total: 17,
-                saveBonus: 2,
-                rawRolls: [15, 15],
-            });
-            expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
-            expect(ctx.setResults).toHaveBeenCalledWith([{ targetName: creature.name, success: true, roll: 15, total: 17, saveBonus: 2 }]);
-            expect(ctx.setPendingPrompts).toHaveBeenCalledWith([]);
         });
 
         it('applies the full write contract to the NPC when the blinded save fails', () => {
@@ -476,23 +460,6 @@ describe('BlindnessDeafnessModal handlers', () => {
     // ── initiative-rolled event ──
 
     describe('initiative-rolled event', () => {
-        // Malformed events must not crash the window listener (a null detail
-        // would throw on property access without the guard) and must write
-        // nothing. The non-caster roll is pinned in the clear-flow test below
-        // against a POPULATED affectedTargets — the only state where a guard
-        // lapse could actually write.
-        it('is inert when the initiative event is malformed', () => {
-            mount();
-
-            act(() => {
-                window.dispatchEvent(new CustomEvent('initiative-rolled', { detail: null }));
-                window.dispatchEvent(new CustomEvent('initiative-rolled', { detail: {} }));
-            });
-
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(logService.addEntry).not.toHaveBeenCalled();
-        });
-
         it('clears the applied condition with exact runtime writes when the caster rolls initiative', () => {
             const applyFn = getApplyFn();
             diceRoller.rollD20.mockReturnValue(1);
@@ -509,6 +476,19 @@ describe('BlindnessDeafnessModal handlers', () => {
                 window.dispatchEvent(new CustomEvent('initiative-rolled', { detail: { characterName: 'OtherCharacter' } }));
             });
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+
+            // Malformed events must not crash the window listener (a null
+            // detail would throw on property access without the guard) and
+            // must write nothing — checked HERE against a POPULATED
+            // affectedTargets, the only state where a guard lapse could
+            // actually write. No 'removed' row may exist yet (apply only
+            // chronicled the condition-applied + save rows).
+            act(() => {
+                window.dispatchEvent(new CustomEvent('initiative-rolled', { detail: null }));
+                window.dispatchEvent(new CustomEvent('initiative-rolled', { detail: {} }));
+            });
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(logService.addEntry.mock.calls.filter(([, entry]) => entry.action === 'removed')).toHaveLength(0);
 
             runtimeState.getRuntimeValue.mockImplementation((name, key) =>
                 key === 'activeConditions' ? ['blinded', 'prone'] : null
@@ -547,11 +527,13 @@ describe('BlindnessDeafnessModal handlers', () => {
     // ── Cancel / Back are write-inert ──
     // Button presence/exclusivity and the Back render transition are owned
     // by the base and edge-cases lanes (the plain no-selection Cancel →
-    // onClose is pinned in the base lane); here we only pin that closing or
-    // backing out never touches the runtime, the log, or the prompt channel.
+    // onClose is pinned in the base lane; Back returning to the chooser is
+    // pinned in the edge-cases lane); here we only pin that closing or
+    // backing out — even with a selection in place — never touches the
+    // runtime, the log, or the prompt channel.
 
     describe('cancel / back inertness', () => {
-        it('Cancel and Back are write-inert — Cancel closes once, Back clears the selection', () => {
+        it('Cancel and Back are write-inert with a selection in place — Cancel closes exactly once', () => {
             const { props } = mount();
 
             // Selection in place: the full Roll/Back/Cancel action row.
@@ -562,7 +544,6 @@ describe('BlindnessDeafnessModal handlers', () => {
             expectNoWrites();
 
             fireEvent.click(within(screen.getByTestId('sp-actions')).getByRole('button', { name: 'Back' }));
-            expect(AreaEffectTargetModalBase.mock.calls.at(-1)[0].extraState.selectedEffect).toBeNull();
             expectNoWrites();
         });
     });

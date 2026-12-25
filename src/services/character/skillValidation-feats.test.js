@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // skillValidation PAIR seam map (this file = feats lane; siblings cite it, don't re-pin):
 //   • feats (HERE): canonical home (#2054) for the feat-granted lanes — Boon of Skill all-skills
 //     short-circuit (getSkillLimits / getPreSelectedSkills all-18), the loadFeatData fallback with
@@ -179,11 +179,12 @@ describe('skillValidation - feats lane (Boon of Skill + feat-granted expertise, 
     expect(warnings[0].message).toMatch(/expertise in 1 skill\(s\)\. You have selected 2\./);
   });
 
-  it('normal path untouched: selecting disk Tough (boon present in library but unselected) or passing no feats at all never short-circuits', async () => {
+  it('normal path untouched: selecting disk Tough while the boon sits in the library but unselected never short-circuits', async () => {
     vi.mocked(dataLoader.fetchClassData).mockResolvedValue(wizardChoose2);
 
     // Tough resolves in allFeats but grants only HP off disk — if matching ever ran over allFeats
-    // instead of the selection, the boon would leak in here as all-18.
+    // instead of the selection, the boon would leak in here as all-18. (The no-feats-at-all path
+    // is owned by the core lane's all-null baseline test — not re-pinned here.)
     const toughSelected = await getSkillLimits(
       { rules: '2024', class: { name: 'Wizard' }, feats: ['Tough'] },
       [diskBoon(), diskTough()],
@@ -191,12 +192,5 @@ describe('skillValidation - feats lane (Boon of Skill + feat-granted expertise, 
     expect(toughSelected.allowed).toBe(2);
     expect(toughSelected.allSkillsGranted).toBeUndefined();
     expect(toughSelected.details).not.toContain('Boon');
-
-    const noFeats = await getSkillLimits(
-      { rules: '2024', class: { name: 'Wizard' } },
-      [],
-    );
-    expect(noFeats.allowed).toBe(2);
-    expect(noFeats.allSkillsGranted).toBeUndefined();
   });
 });

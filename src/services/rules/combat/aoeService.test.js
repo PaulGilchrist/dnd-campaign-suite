@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── aoeService lane: area-target orchestration only ─────────────────
@@ -11,24 +11,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 //   evasion save-type matching .......... evasionUtils.test.js (hasEvasionForSave mocked)
 //   ability-scoped te predicate ......... targetEffectDefinitions (real code runs here)
 //   circle_of_power te predicate ........ circleOfPowerHandler.test.js
-// This file's faces: merged players+placedItems selection output, per-NPC
+//   magical-ambush predicate matrix ..... hiddenStateService.test.js
+//   Restore Balance consume seam ........ aoeService.restore-balance.test.js
+// This file's faces (2 getAffectedCreatures + 10 processAoeNpcs + 5
+// sendAoePlayerSaves): merged players+placedItems selection output, per-NPC
 // roll→compute→apply wiring with full-output goldens (#1160), te rider apply
 // (NPC lane) vs never-consume (player lane) byte-distinct legs (#903),
 // soulstitch zero-damage, prompt payload + guid allocation, degenerate honest
-// refusals (#945), heightenTarget inert-byte leg (S270 — the leg was deleted),
-// circle_of_power advantage leg, corona
-// mapData-threading + damage-type threading into the sync lane (both faces).
-// Old->new map: getAffectedCreatures 8→2; processAoeNpcs 15→9 (happy golden +
-// fail/precedence/null folded; dcSuccess+evasion folded; multi+mixed folded;
-// soulstitch 2→1; rider apply+consume 2→1; corona negs dropped→util owner).
-// sendAoePlayerSaves 8→5 (param dupes folded into full-output golden).
-// 2026-12-11 pass: processAoeNpcs 9→10 (dropped the CLA-063 sync-wiring dup —
-// the range-regression test proves the OR + mapData threading and the util
-// owner covers the fallback/type gates; added the circle_of_power advantage
-// leg, the only uncovered modifier position); sendAoePlayerSaves 5→4 (rider +
-// heighten + ability-scoped folds consolidated into one sequential test);
-// corona damage-type-threading leg added to both faces; dead getStore mock
-// dropped, deleteRuntimeKey (real import of targetEffectsBucket) added.
+// refusals (#945), heightenTarget inert-byte tombstones (S270 — deleted leg,
+// both lanes), circle_of_power advantage leg, corona mapData-range +
+// damage-type threading into the sync lane (both faces), S287 magicalAmbush
+// fold threading (both faces — the predicate's mode/armed matrix is owned by
+// hiddenStateService.test.js, not re-run here).
 
 // ── Mocks BEFORE imports ────────────────────────────────────────────
 
@@ -378,7 +372,7 @@ describe('processAoeNpcs', () => {
     expect(r2[0].finalDamage).toBe(6);
   });
 
-  it('te riders: disadvantage_on_next_save applies once and consumes (writing remaining te); ability_save_disadvantage (MA-1352) is save-type-scoped and never consumed', async () => {
+  it('te riders: disadvantage_on_next_save applies once and consumes (writing remaining te); ability_save_disadvantage (MA-1352) is save-type-scoped and never consumed; heightenTarget byte inert (S270)', async () => {
     rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
     computeDamageAfterEvasion.mockReturnValue(6);
     applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 14 });
@@ -406,6 +400,15 @@ describe('processAoeNpcs', () => {
     await processAoeNpcs(npcArgs(goblin, { saveType: 'WIS', damageType: 'Psychic' }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'WIS', 15, false, false);
     expect(setRuntimeValue).not.toHaveBeenCalled();
+
+    // S270 tombstone (B7-A #30 family): the deleted heightenTarget leg stays
+    // deleted — a fixture-stamped byte is inert whether it matches or not
+    // (no production producer ever stamped it into the AoE dice context).
+    getRuntimeValue.mockReturnValue(null);
+    await processAoeNpcs(npcArgs(goblin, { heightenTarget: 'Goblin' }));
+    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, false, false);
+    await processAoeNpcs(npcArgs(goblin, { heightenTarget: 'Someone Else' }));
+    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, false, false);
   });
 
   // Regression lock (bug-corona-save-disadvantage-ignores-60ft-range.md): the
@@ -446,57 +449,32 @@ describe('processAoeNpcs', () => {
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Goblin' }), 'dexterity', 15, false, false);
   });
 
-  // S270 (B7-A #30 family, AoE-dice lane): the heightenTarget disadvantage leg
-  // was DELETED — no production producer stamps heightenTarget into the AoE dice
-  // context (the overlay door's metaCtx carries metamagicHeighten, a boolean).
-  // A fixture-stamped byte must stay inert: no disadvantage from it, match or not.
-  it('a heightenTarget byte in args is inert — never a disadvantage source (S270: leg deleted)', async () => {
-    rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
-    computeDamageAfterEvasion.mockReturnValue(6);
-    applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 14 });
-
-    const goblin = createNpcCreature('Goblin');
-    await processAoeNpcs(npcArgs(goblin, { heightenTarget: 'Goblin' }));
-    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, false, false);
-
-    await processAoeNpcs(npcArgs(goblin, { heightenTarget: 'Someone Else' }));
-    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, false, false);
-  });
-
   // S287 (owner ruling 2026-12-23, Decision 1ii additive stamp): the Magical
   // Ambush cast-seam signal folds PER-CREATURE into the NPC save disadvantage —
   // the overlay-armed path no longer silently drops the rogue's subclass
-  // feature. 2024 invisible mode: armed disadvantages EVERY creature; 2014
-  // hidden mode: only the creatures the caster's hidden state covers. The fold
-  // rides BEFORE the Restore Balance seam (CLA-295 cancels ANY disadvantage).
-  it('S287: magicalAmbush signal folds per-creature — 2024 armed covers every NPC, 2014 hidden covers only the covered observers', async () => {
+  // feature. The fold is one OR term —
+  // `resolveNpcSaveDisadvantage(...) || ambushDisadvantagesCreature(signal, creature.name)`
+  // — so this pins ONLY the threading: signal reaches the predicate, the ROLLER's
+  // name is matched, and the result is OR'd (not signal-presence). The
+  // predicate's mode/armed/hiddenFromAll branch matrix is owned by
+  // hiddenStateService.test.js and is not re-run here.
+  it('S287: magicalAmbush folds per-creature into NPC save disadvantage — covered roller pays, uncovered roller does not', async () => {
     const goblin = createNpcCreature('Goblin');
     rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
     computeDamageAfterEvasion.mockReturnValue(6);
     applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 14 });
 
-    // 2024 invisible armed: every creature in the area is disadvantaged.
-    await processAoeNpcs(npcArgs(goblin, { magicalAmbush: { mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] } }));
-    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, true, false);
-
-    // 2024 not armed: the signal contributes nothing.
-    await processAoeNpcs(npcArgs(goblin, { magicalAmbush: { mode: 'invisible', armed: false, hiddenFromAll: false, hiddenFrom: [] } }));
-    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, false, false);
-
-    // 2014 hidden from the roller: disadvantaged.
+    // Hidden from the roller: disadvantage rides the roll.
     await processAoeNpcs(npcArgs(goblin, { magicalAmbush: { mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Goblin'] } }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, true, false);
 
-    // 2014 hidden from ANOTHER observer only: the roller pays nothing.
+    // Signal present but NOT covering the roller: the fold pays nothing —
+    // per-creature coverage, not bare signal presence.
     await processAoeNpcs(npcArgs(goblin, { magicalAmbush: { mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Wizard'] } }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, false, false);
 
-    // 2014 hidden-from-all (the GM EffectAdder convention): covers every roller.
-    await processAoeNpcs(npcArgs(goblin, { magicalAmbush: { mode: 'hidden', armed: true, hiddenFromAll: true, hiddenFrom: [] } }));
-    expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, true, false);
-
     // Mutant note: un-thread magicalAmbush from the processAoeNpcs fold (or
-    // delete the ambushDisadvantagesCreature term) -> the true arms above RED.
+    // pass the wrong creature name) -> the covered arm above REDs.
   });
 });
 
@@ -538,7 +516,7 @@ describe('sendAoePlayerSaves', () => {
     ]);
   });
 
-  it('CLA-063: prompt carries corona sunlight_aura disadvantage for a listed enemy vs Fire, never vs Cold', () => {
+  it('CLA-063: prompt disadvantage — listed enemy vs Fire only, and a placed bearer 65 ft away pays nothing (mapData threading)', () => {
     const hero = createPlayerCreature('Hero');
     utils.guid.mockReturnValue('guid-coro');
     getCombatSummary.mockReturnValue(makeCombatSummary([createPlayerCreature('Wizard')]));
@@ -564,6 +542,27 @@ describe('sendAoePlayerSaves', () => {
     expect(sendSavePrompt).toHaveBeenLastCalledWith('TestCampaign', expect.objectContaining({
       targetName: 'Hero',
       damageType: 'Cold',
+      disadvantage: false,
+    }));
+
+    // mapData threading (player face of the 60ft-range bug family, mirrored by
+    // the NPC-face lock in the processAoeNpcs describe): a bearer and victim
+    // BOTH placed 65 ft apart on the active map pay NOTHING — the lane must
+    // carry mapData into the sync util's measurement fork (drop it and the
+    // gridless-lenient leg fires). Util internals owned by
+    // coronaAuraUtils.test.js.
+    sendAoePlayerSaves({
+      affected: [{ creature: hero }],
+      ...PLAYER_SAVE_ARGS,
+      mapData: {
+        players: [{ name: 'Wizard', gridX: 1, gridY: 1 }],
+        placedItems: [{ name: 'Hero', type: 'npc', gridX: 14, gridY: 1 }],
+      },
+    });
+
+    expect(sendSavePrompt).toHaveBeenLastCalledWith('TestCampaign', expect.objectContaining({
+      targetName: 'Hero',
+      damageType: 'Fire',
       disadvantage: false,
     }));
   });
@@ -602,9 +601,12 @@ describe('sendAoePlayerSaves', () => {
 
   // S287 (owner ruling 2026-12-23, Decision 1ii additive stamp): the Magical
   // Ambush cast-seam signal folds per-creature into the PLAYER prompt's
-  // disadvantage — the mirror of the NPC lane arm above. Never consumed (the
-  // player lane stays read-only for the roller, same as every other source).
-  it('S287: prompt disadvantage folds the magicalAmbush signal per-creature — 2024 armed covers every player, 2014 hidden covers the covered observers; never consumed', () => {
+  // disadvantage — the mirror of the NPC lane arm above. The predicate's
+  // mode/armed/hiddenFromAll matrix is owned by hiddenStateService.test.js;
+  // this pins ONLY the fold threading: signal reaches the predicate, the
+  // player's name is matched, the result OR's in — and (unlike the NPC lane)
+  // the player lane never writes the te bucket back.
+  it('S287: prompt disadvantage folds the magicalAmbush signal per-creature — covered player pays, uncovered does not; never consumed', () => {
     const hero = createPlayerCreature('Hero');
     utils.guid.mockReturnValue('guid-ambush');
     const promptDisadvantage = (magicalAmbush) => {
@@ -612,15 +614,15 @@ describe('sendAoePlayerSaves', () => {
       return sendSavePrompt.mock.lastCall[1].disadvantage;
     };
 
-    expect(promptDisadvantage({ mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] })).toBe(true);
-    expect(promptDisadvantage({ mode: 'invisible', armed: false, hiddenFromAll: false, hiddenFrom: [] })).toBe(false);
+    // Hidden from the player: disadvantage rides the prompt.
     expect(promptDisadvantage({ mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Hero'] })).toBe(true);
+    // Signal present but NOT covering the player: nothing — per-creature
+    // coverage, not bare signal presence.
     expect(promptDisadvantage({ mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: ['Wizard'] })).toBe(false);
-    expect(promptDisadvantage({ mode: 'hidden', armed: true, hiddenFromAll: true, hiddenFrom: [] })).toBe(true);
-    expect(promptDisadvantage(null)).toBe(false);
 
+    // The player lane stays read-only for the roller — same as every other source.
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    // Mutant note: un-thread magicalAmbush from the sendAoePlayerSaves fold ->
-    // the true arms above RED.
+    // Mutant note: un-thread magicalAmbush from the sendAoePlayerSaves fold (or
+    // pass the wrong name) -> the covered arm above REDs.
   });
 });

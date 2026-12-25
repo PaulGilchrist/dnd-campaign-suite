@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // POI bind editor (map-campaign-weave §1) — the staged-draft contract: lanes
 // load on open (a rejected lane degrades to an empty list — the services
 // throw on fetch failure), the name-match assist one-clicks the
@@ -60,11 +60,13 @@ describe('POIBindModal — load + name-match assist', () => {
         vi.clearAllMocks();
     });
 
-    it('loads the four GM lanes and renders all four sections', async () => {
-        renderModal();
+    it('loads the four GM lanes, renders all four sections, and the name-match assist one-clicks the link (starter-campaign case)', async () => {
+        const { onApply } = renderModal();
         expect(screen.getByTestId('poi-bind-modal')).toBeInTheDocument();
         await waitLoaded();
 
+        // All four sections render from the lanes — quests arrive as a bare
+        // array, the other three as {key: [...]} bodies (both unwrap branches).
         expect(screen.getByTestId('poi-bind-settlement')).toBeInTheDocument();
         expect(screen.getByTestId('poi-bind-quests')).toBeInTheDocument();
         expect(screen.getByTestId('poi-bind-npcs')).toBeInTheDocument();
@@ -75,6 +77,14 @@ describe('POIBindModal — load + name-match assist', () => {
         expect(screen.getByText('The Lost Artifact')).toBeInTheDocument();
         expect(screen.getByText('Marta Copperkettle')).toBeInTheDocument();
         expect(screen.getByText('The Iron Consortium')).toBeInTheDocument();
+
+        // Name-match assist: one click stages the settlement name, Apply
+        // hands it to the caller as the binding key.
+        const match = screen.getByTestId('poi-bind-name-match');
+        expect(match.textContent).toContain('Link to Ironhaven');
+        fireEvent.click(match);
+        fireEvent.click(screen.getByTestId('poi-bind-apply'));
+        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ settlementId: 'Ironhaven' }));
     });
 
     it('a rejected lane degrades to an empty list — the other lanes still load', async () => {
@@ -89,20 +99,6 @@ describe('POIBindModal — load + name-match assist', () => {
         expect(screen.getByTestId('poi-bind-quest-q-1')).toBeInTheDocument();
         expect(screen.getByTestId('poi-bind-npc-Marta Copperkettle')).toBeInTheDocument();
         expect(screen.getByTestId('poi-bind-faction-f-1')).toBeInTheDocument();
-    });
-
-    it('the label-equals-settlement-name case offers the one-click link (starter-campaign assist)', async () => {
-        const { onApply } = renderModal();
-        await waitLoaded();
-
-        const match = screen.getByTestId('poi-bind-name-match');
-        expect(match).toBeInTheDocument();
-        expect(match.textContent).toContain('Link to Ironhaven');
-
-        fireEvent.click(match);
-        fireEvent.click(screen.getByTestId('poi-bind-apply'));
-        // The apply draft carries the settlement name as the binding key.
-        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ settlementId: 'Ironhaven' }));
     });
 
     it('an already-bound settlement shows the Bound row + Unbind; the name-match hides while bound to it', async () => {

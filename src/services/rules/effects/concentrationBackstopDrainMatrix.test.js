@@ -1,45 +1,48 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 /**
- * Lane G2 (owner ruling D1=B 2026-11-29, executed 2026-11-29) — the per-family
- * REAL-TABLE DRAIN MATRIX for all 32 concentration families converted to
- * fix#32-Hex BACKSTOP clocks (Lane E dossier Table 1A, 42 sites).
+ * Lane G2 (owner ruling D1=B 2026-11-29, executed 2026-11-29) — CENSUS
+ * RECORD for the 32 concentration families converted to fix#32-Hex BACKSTOP
+ * clocks (Lane E dossier Table 1A, 42 sites): every converted family with
+ * its authored duration. Both ruleset texts land on the SAME rung for every
+ * family (the parser only reads the minute/hour clause), so one authored
+ * string per family pins the rung.
  *
- * The FAMILIES roster below is the lane's CENSUS RECORD: every converted
- * family with its disk-quoted duration (verified against
- * public/data/spells.json + public/data/2024/spells.json 2026-11-29). Both
- * ruleset texts land on the SAME rung for every family (the parser only reads
- * the minute/hour clause), so one authored string per family pins the rung.
+ * 2026-12-25 IMPROVE-AND-TRIM pass — 3 → 1 test, no weakening. The roster
+ * below IS this file's unique contribution: the census made executable —
+ * every DISTINCT (authored quote, rounds) pair must land, through the
+ * canonical law parser (clauseDurationClock), on exactly the pinned
+ * {rounds, rung}. STRENGTHENED this pass: the rung is HAND-DERIVED from the
+ * ladder law (AGENTS.md: ≥1 min <1 h ⇒ 'combat'; ≥1 h <24 h ⇒ 'rest')
+ * instead of recomputed through the implementation's own
+ * sweepClassForRounds — the previous expectation re-used the function under
+ * test, making the `until` leg tautological. Quotes spot-verified against
+ * public/data/spells.json + public/data/2024/spells.json 2026-12-25: the
+ * roster quotes the automation/emit-side duration bytes where those differ
+ * from spell prose (e.g. Stoneskin automation 'Concentration, up to 1 hour'
+ * vs prose 'Up to 1 hour') — same numeric clause, same rung.
  *
- * 2026-12-10 maintenance pass — per-family describe.each (77 tests) re-ran
- * the same PURE parser on repeated disk strings and the same queue shape on
- * repeated round counts. Consolidated to the minimum without weakening:
- *   • DERIVATION drives the canonical parser on every DISTINCT (authored,
- *     rounds) pair in the roster — identical quotes are the identical input.
- *   • The drain matrix drives the REAL expirationQueue consumer
- *     (entryDrainsAtSweepSeam / processExpirationList, fix#41/#43 house
- *     pattern) on every DISTINCT round shape in the roster — seam behavior
- *     branches only on the derived class (combat vs rest) and the maturity
- *     arithmetic is count-agnostic.
- * The two halves of the owner duration law (AGENTS.md 'Duration policy',
- * universal elapsed-time ladder) still get proved:
- *   1. DERIVATION — the pinned {rounds, until} is exactly what the canonical
- *      law parser clauseDurationClock computes from the disk-authored
- *      duration string quoted for that family. Nothing is hand-classified:
- *      the class comes from sweepClassForRounds.
- *   2. SEAM BEHAVIOR — a 'combat' rung drains at newCombat, shortRest AND
- *      longRest; a 'rest' rung SURVIVES newCombat (hour-scale clocks are
- *      never initiative-drained) and drains at shortRest + longRest; every
- *      entry matures at appliedRound + rounds (count maturity is the
- *      whichever-first partner of the sweeps). CONCENTRATION remains the
- *      primary ender at every site (clearPendingExpirations,
- *      concentrationService.js:289, untouched) — these clocks are BACKSTOP
- *      ONLY.
- * Sibling coverage (NOT duplicated here): sweepClassForRounds ladder
- * boundaries + entryDrainsAtSweepSeam class×seam matrix + processExpirationList
- * maturity truth table → expirationQueue.test.js; bare-form clauseDurationClock
- * parsing + indefinite refusal → zoneDurationClock.test.js. Sub-minute class-1
- * no-seam controls are pinned HERE (the Lane G2 facet-doctrine test below) —
- * the trimmed parkedSitesG3DrainMatrix.test.js defers its D7 control to this lane.
+ * Removed legs and their stronger homes (verified line-by-line):
+ *   • drain matrix (entryDrainsAtSweepSeam class×seam verdicts on roster
+ *     queue shapes + processExpirationList maturity/silence) →
+ *     expirationQueue.test.js: SWEEP_CLASS_SEAMS verbatim + end-to-end seam
+ *     matrix (every class × every seam through sweepCombatScopedExpirations —
+ *     'rest' SURVIVES newCombat, 'longRest' long-rest-only, unmarked
+ *     survives all), class-agnostic count maturity + console silence for
+ *     every class, and the ladder boundary table verbatim (10/100/599 ⇒
+ *     combat, 600/4800 ⇒ rest, 14400 ⇒ longRest).
+ *   • facet doctrines (sub-minute '1 round' parser refusal, 'Until
+ *     dispelled' refusal, unmarked/Infinity rows drain at NO seam) →
+ *     zoneDurationClock.test.js (sub-minute '2 rounds' + indefinite
+ *     'until dismissed'/'concentration' parser refusals) +
+ *     expirationQueue.test.js (class-1 verdicts drain at no seam;
+ *     indeterminate shapes survive EVERY seam and the round tick with zero
+ *     writes — the GM manual action is their only ender).
+ * The roster's rounds→rung tie (the drain matrix's only unique leg) is now
+ * carried by the hand-derived rung in the derivation assertion below.
+ * NOTE: parkedSitesG3DrainMatrix.test.js's header still delegates its D7
+ * controls / seam-maturity legs to "the G2 twin" — that comment reference
+ * is now stale (the coverage lives in the two siblings named above); the
+ * twin file itself is untouched by this pass (scoping rule).
  */
 import { describe, it, expect, vi } from 'vitest';
 
@@ -58,12 +61,7 @@ vi.mock('../../encounters/combatData.js', () => ({
     getActiveCreatureName: vi.fn(() => null),
 }));
 
-import { entryDrainsAtSweepSeam, processExpirationList } from './expirationQueue.js';
 import { clauseDurationClock } from './zoneDurationClock.js';
-import { sweepClassForRounds } from './durationLadder.js';
-
-const CAMPAIGN = 'test-campaign';
-const OWNER = 'BackstopCaster';
 
 /**
  * family | authored (disk quote) | rounds | until
@@ -120,75 +118,28 @@ const FAMILIES = [
     { family: 'Foresight (GX1=A ender clock — concentration FALSE both rulesets)', authored: '8 hours', rounds: 4800 },
 ];
 
-function pinnedRow(rounds) {
-    return {
-        target: OWNER,
-        effects: [{ type: 'remove_active_buff', buffName: 'Backstop' }],
-        appliedRound: 7,
-        expiryRounds: rounds,
-        expireOnCreatureName: null,
-        until: sweepClassForRounds(rounds),
-    };
-}
-
-// The census stays whole; the tests run each DISTINCT parser input and each
-// DISTINCT queue shape exactly once. A roster row whose authored quote and
-// rounds disagree with the parser survives dedup (keyed by both) and fails.
+// The census stays whole; the test runs each DISTINCT parser input exactly
+// once (identical quotes are identical inputs). A roster row whose authored
+// quote and rounds disagree with the parser survives dedup (keyed by both)
+// and fails.
 const DERIVATION_CASES = [...new Map(FAMILIES.map((f) => [`${f.authored}|${f.rounds}`, f])).values()];
-const DISTINCT_ROUNDS = [...new Set(FAMILIES.map((f) => f.rounds))].sort((a, b) => a - b);
 
-describe('Lane G2 concentration-family backstop clocks — derivation + real drain matrix', () => {
-    it('DERIVATION round-trip: the canonical parser on every distinct disk quote yields the pinned {rounds, until} — class never hand-classified', () => {
+describe('Lane G2 concentration-family backstop clocks — census derivation', () => {
+    it('CENSUS derivation: the canonical parser on every distinct disk quote yields exactly the pinned {rounds, rung} — the rung is hand-derived from the ladder law, never recomputed through the implementation', () => {
         for (const f of DERIVATION_CASES) {
+            // Hand-derived rung, NOT sweepClassForRounds(f.rounds): the
+            // parser computes `until` internally with that very function,
+            // so re-using it here would make the `until` leg tautological.
+            // The ladder law (AGENTS.md 'Duration policy'): ≥1 min <1 h ⇒
+            // 'combat'; ≥1 h <24 h ⇒ 'rest'. The roster carries no ≥24 h row
+            // (no concentration family is day-scale), so these two rungs are
+            // the whole domain; the verbatim boundary table (incl. 14400 ⇒
+            // 'longRest') is pinned in expirationQueue.test.js.
+            const expectedRung = f.rounds < 600 ? 'combat' : 'rest';
             expect(clauseDurationClock(f.authored), `${f.authored} (${f.family})`).toEqual({
                 rounds: f.rounds,
-                until: sweepClassForRounds(f.rounds),
+                until: expectedRung,
             });
         }
-    });
-
-    it('drain matrix (real queue): every distinct pinned shape — class seams + maturity exactly at appliedRound+rounds + silent through the prior tick', () => {
-        for (const rounds of DISTINCT_ROUNDS) {
-            const row = pinnedRow(rounds);
-            const combat = rounds < 600;
-            const label = `${rounds} rounds`;
-            expect(row.until, label).toBe(combat ? 'combat' : 'rest');
-            // 'combat' drains at ALL three seams; 'rest' NEVER at a new
-            // initiative roll (survives-other-seams leg), drains at both rests.
-            expect(entryDrainsAtSweepSeam(row, 'newCombat'), label).toBe(combat);
-            expect(entryDrainsAtSweepSeam(row, 'shortRest'), label).toBe(true);
-            expect(entryDrainsAtSweepSeam(row, 'longRest'), label).toBe(true);
-            // Maturity (class-agnostic): silent + retained one tick early,
-            // drains exactly once at the seam.
-            const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            expect(processExpirationList([row], row.appliedRound + row.expiryRounds - 1, OWNER, CAMPAIGN, 'Nobody'), label)
-                .toEqual({ processed: [row], expiredCount: 0, changed: false });
-            expect(processExpirationList([row], row.appliedRound + row.expiryRounds, OWNER, CAMPAIGN, 'Nobody'), label)
-                .toEqual({ processed: [], expiredCount: 1, changed: true });
-            expect(spy).not.toHaveBeenCalled();
-            spy.mockRestore();
-        }
-    });
-
-    it('facet doctrines: sub-minute Blade Ward 5e ("1 round") and class-5 Imprisonment ("Until dispelled") get NO fabricated clock, and their unmarked rows drain at NO sweep seam', () => {
-        // Blade Ward 5e (disk "1 round", concentration FALSE): class-1
-        // rounds:2 ender clock. The authored text carries NO minute/hour
-        // clause — the law parser refuses to fabricate a ≥1-minute conversion
-        // for a sub-minute row, and the ladder gives it no marker.
-        expect(clauseDurationClock('1 round')).toBeUndefined();
-        expect(sweepClassForRounds(2)).toBeUndefined();
-        const bladeWard = { target: OWNER, effects: [], appliedRound: 7, expiryRounds: 2, expireOnCreatureName: null };
-        expect(entryDrainsAtSweepSeam(bladeWard, 'newCombat')).toBe(false);
-        expect(entryDrainsAtSweepSeam(bladeWard, 'shortRest')).toBe(false);
-        expect(entryDrainsAtSweepSeam(bladeWard, 'longRest')).toBe(false);
-        // Imprisonment class 5 (both disk rows "Until dispelled"): NO queue
-        // entry exists by construction — the parser never fabricates a class
-        // for indefinite text, and an unmarked row drains at no seam (the GM
-        // badge-✕ release is the only ender).
-        expect(clauseDurationClock('Until dispelled')).toBeUndefined();
-        const neverRow = { target: OWNER, effects: [], appliedRound: 7, expiryRounds: Infinity, expireOnCreatureName: null };
-        expect(entryDrainsAtSweepSeam(neverRow, 'newCombat')).toBe(false);
-        expect(entryDrainsAtSweepSeam(neverRow, 'shortRest')).toBe(false);
-        expect(entryDrainsAtSweepSeam(neverRow, 'longRest')).toBe(false);
     });
 });

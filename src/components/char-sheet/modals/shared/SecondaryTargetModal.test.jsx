@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Component-level lane for SecondaryTargetModal (the ONLY spec that renders the real
 // component standalone — all CharActionModals/SecondaryTargetModals lanes mock it; host
 // prop mapping, chooser toggles, and the distanceBadgeText COPY are owned elsewhere:
@@ -94,10 +94,11 @@ describe('SecondaryTargetModal', () => {
 
     // SP-052: radio selection must persist across repeat clicks — the bug
     // claim was "clicking ElfTest radio twice snaps back to Bandit 1".
-    it('keeps confirm inert until a selection, forwards it once, and commits the footer faces inert', () => {
+    // (The committed-face inertness after dispatch is owned by the latch
+    // describe below — not re-asserted here.)
+    it('keeps confirm inert until a selection and forwards the selected key once', () => {
         const onTargetSelected = vi.fn();
-        const onSkip = vi.fn();
-        render(<SecondaryTargetModal {...baseProps} onTargetSelected={onTargetSelected} onSkip={onSkip} />);
+        render(<SecondaryTargetModal {...baseProps} onTargetSelected={onTargetSelected} />);
 
         // Default footer face with no skipLabel/onDismiss: Skip only, no Cancel tier.
         expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
@@ -125,16 +126,6 @@ describe('SecondaryTargetModal', () => {
         fireEvent.click(confirm);
         expect(onTargetSelected).toHaveBeenCalledTimes(1);
         expect(onTargetSelected).toHaveBeenCalledWith('Goblin A');
-
-        // fixpass#550 latch flip: the committed dispatch makes the Skip face
-        // INERT (the former leg clicked Skip here and expected the close — it
-        // encoded the pre-latch live-footer shape). The Skip→onSkip wiring is
-        // pinned by the skipLabel/dismissLabel test below (pre-dispatch, still
-        // live) and the Escape→cancel-lane law by
-        // SecondaryTargetModal.escape-dismiss.test.jsx.
-        expect(screen.getByRole('button', { name: /Skip/ })).toBeDisabled();
-        expect(onSkip).not.toHaveBeenCalled();
-        expect(onTargetSelected).toHaveBeenCalledTimes(1);
     });
 
     // Backlog 2026-11-15 QY (Revivify chooser why-disabled hint): a consumer that

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 //
 // Coverage ownership (per family delegation): AC totals and the acPenalty badge lane.
 //   - The displayed Armor Class NUMBER (computeArmorClassValue lives ONLY in
@@ -28,6 +28,17 @@
 // same replace-and-stack formula line, so a broken replace or Dex fold fails
 // there too. Badges are located by visible text and checked via title
 // tooltips instead of querying the .stat--penalized styling class.
+//
+// 2026-12-24 audit: re-verified every numeric pin against the source
+// (computeArmorClassValue, charSummaryCalc.js buff folding, and
+// targetAcComputation.js resolveBarkskinAcFloor — 5e floor 16 / 2024 floor
+// 17). All 9 cases pass and each exercises a distinct branch (base+bonus
+// sum, mage-armor replace, barkskin floor ×2 ruleset arms, warding fold,
+// penalty attribution, explicit-zero boundary) with no sibling overlap —
+// file is at its coverage floor, nothing removed. Strengthened the two
+// Warding Bond tests: the Slow badge's tautological toBeInTheDocument (a
+// getByText hit is always in the document) is now a containment check in
+// the AC row, matching the ward-badge assertion.
 
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
@@ -171,7 +182,8 @@ describe('CharSummary - AC Warding Bond Bonus', () => {
         const wardBadge = screen.getByText('(+1 from Warding Bond)');
         expect(armorClassLine()).toContainElement(wardBadge);
         expect(wardBadge).toHaveAttribute('title', 'From Warding Bond');
-        expect(screen.getByText('(\u22122 from Slow)')).toBeInTheDocument();
+        const slowBadge = screen.getByText('(\u22122 from Slow)');
+        expect(armorClassLine()).toContainElement(slowBadge);
         expect(armorClassLine()).toHaveTextContent('Armor Class: 17');
     });
 
@@ -184,7 +196,8 @@ describe('CharSummary - AC Warding Bond Bonus', () => {
         const wardBadge = screen.getByText('(-2 from Warding Bond)');
         expect(armorClassLine()).toContainElement(wardBadge);
         expect(wardBadge).toHaveAttribute('title', 'From Warding Bond');
-        expect(screen.getByText('(\u22122 from Slow)')).toBeInTheDocument();
+        const slowBadge = screen.getByText('(\u22122 from Slow)');
+        expect(armorClassLine()).toContainElement(slowBadge);
         expect(armorClassLine()).toHaveTextContent('Armor Class: 14');
     });
 });

@@ -1,8 +1,10 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // MA-0146: Adult White Dragon Freezing Burst sphere picker — CON DC 14,
-// 2d6 Cold, 30-ft radius. Owns the two speed_zero gate legs not pinned by
-// the ancient-white data lane (freezing-burst-ancient-white.test.jsx covers
-// the successful-save half-damage leg at DC 20):
+// 2d6 Cold, 30-ft radius. Owns the two speed_zero PICKER gate legs not
+// pinned elsewhere (freezing-burst-ancient-white.test.jsx owns the Ancient
+// row byte-pin + the successful-save inertness leg — success pays ZERO via
+// dc_success 'none', the 2026-12-19 RAW correction; MonsterCardHelpers
+// .speed-zero.test.js owns the parseSpeedZeroClause parser contract):
 //   1. failed save + clause TRUE side: grants registered speed_zero te
 //      (sourced from the dragon, until_end_of_next_turn) + activeCondition
 //      speed_zero + ONE rounds:2 clock removing BOTH (MA-0073/MA-0115

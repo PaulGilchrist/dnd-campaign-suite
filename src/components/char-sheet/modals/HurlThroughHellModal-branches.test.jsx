@@ -1,137 +1,104 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
  * HurlThroughHellModal — BRANCH lane (unreached conditionals, fallbacks, guards, ledger shapes).
  *
- * Component line cites re-verified against CURRENT HurlThroughHellModal.jsx bytes (321 lines).
+ * Component line cites re-verified against CURRENT HurlThroughHellModal.jsx bytes (509 lines,
+ * re-verified 2026-12-24).
  *
  * Ownership map (siblings — do not duplicate here):
- * - .test.jsx (base) — info-screen render of the three ternary arms with their exact note
- *   bytes, overlay/Cancel/Done close, confirm→result transition, round-latch + uses stamp
- *   with the 4-arg write arity on the hasUse arm (pinned :181-187).
- * - .saveResults.test.jsx — save-resolution flows with objectContaining subsets, fiend
- *   routing by monsterType, addExpiration payload exact (:187 — never re-pinned here).
- * - .resultScreen.test.jsx — result-screen exact copy (fail/success/fiend-target
- *   interpolation, 3-arm it.each) + the Done-on-result contract.
- * This lane owns (each verified unreached by siblings): pact-slot consumption (:36-49 — no
- * sibling ever confirms with hasUse=false), needsPactSlot conjunct falsifiers at :21,
- * featureName || fallback + hardcoded-copy drift (:19 vs :95/:101/:128/:137), the full
- * byte-exact addEntry ledger + popup detail key SHAPES per save arm (siblings spot-check
- * fields), roll-vs-prop precedence and the ||/?? fallback matrix (:52-53/:76 — sibling
- * rolls always equal damageTotal, so precedence was never demonstrated), applyIncapacitation
- * seed shapes (:144-160 — siblings seed [] only), promptId mismatch guard (:170), listener
- * detach (:214-215) + leak across unmount (:233-234, no cleanup for listeners registered
- * inside handleConfirm), the null interim stage (:318 — saveResults masks it with a 15ms
- * sleep at their :98), and the addEntry .catch console.error seam.
+ * - .test.jsx (base) — info-screen ternary arms with exact note bytes, overlay/Cancel/Done
+ *   close, confirm→result transition with the round-latch LIVE read (round 7) + uses stamps,
+ *   same-tick double-press (the dispatchedRef latch — one chain, null interim render), and
+ *   refused-press (null roll) latch re-armability.
+ * - .saveResults.test.jsx — the three save arms as observable behavior (subset assertions),
+ *   engine-call args, addExpiration EXACT payload (jsx :331-333), popup subset.
+ * - .resultScreen.test.jsx — result-screen exact copy (fail/success interpolation) +
+ *   Done-on-result + escaped-render (#1957). Result copy is NEVER pinned here.
+ * - .save-dismissed.test.jsx — dismissed-arm copy + dismiss hygiene.
  *
- * Branch-arm distinctness (mutant analysis, 2026-11-27):
- * - falsifier arms: each drops exactly one :21 conjunct → only that arm re-renders the
- *   pact CTA, so all three legs are mutant-discriminating (recharge=false / slotLevel=0 /
- *   slotsAvailable=false).
- * - roll-matrix legs (#458 re-cut, #460 follow-on 2 re-cut): the null-roll leg MOVED OUT to
- *   the refusal test (a null roll now refuses before any spend — no save-resolution to
- *   matrix). Legs: (a) the roll row logs the ROLLED total, not finalDamage (flag 8 fixed);
- *   (b) a legitimate total-0 proceeds honestly (flag 6 fixed); (c) applyDamage NULL — the
- *   popup makes NO damage claim and the refusal is loud (the old `?? rolledTotal` silent
- *   fallback claimed a number the engine never applied — flipped, #460 follow-on 2);
- *   (d)+(e) the zero-HP INTERCEPT shapes — the popup carries the intercept result's
- *   damageDealt (the fleet resolveAppliedDamage contract), NOT its interceptor-row
- *   finalDamage: 0 (sync interceptors: RE/Undying Sentinel/Death Ward/Boon of Recovery)
- *   nor the rolled total (Relentless Rage's awaitingSave shape, no finalDamage key).
- * - seed matrix: (a) missing cell pins `|| []` :144, (b) non-array pins the Array.isArray
- *   falsifier (never char-spread), (c) array pins verbatim append. The campaign-cell
- *   append is the dedicated identity test (dead `effects` param removed from the matrix).
+ * This lane owns (each verified unreached by siblings):
+ * - Mount purity: zero calls on every service outlet at mount — the fully inert seam.
+ * - needsPactSlot (:64) SINGLE-conjunct falsifiers — base only falsifies conjuncts in
+ *   PAIRS; each leg here drops exactly one (recharge=false / slotLevel=0 /
+ *   slotsAvailable=false), so each arm is mutant-discriminating against a dropped conjunct.
+ * - Pact-slot consumption (:116-160 + readPactSlotSpend :26-33) — no sibling ever confirms
+ *   with hasUse=false: Number coercion ('3'→2) + the ordered 4-arg write census + the exact
+ *   pact-spend row, the playerStats.spellAbilities fallback leg, the Math.max(0, …) floor
+ *   (flag 2), and the NaN-gate refusal (#842: a PRESENT non-finite cell refuses BEFORE any
+ *   spend — loud console, info screen intact, cell never repaired).
+ * - hasUse-vs-pact precedence (:135-137): the uses arm never reads the slot bucket.
+ * - featureName || fallback (:62) + interpolation everywhere (:157/:174/:245/:261/:276/
+ *   :295/:304 — flag 3): a custom action.name flows through header, rows, popup AND roll row.
+ * - Byte-exact addEntry ledger + popup detail key SHAPES per save arm (siblings spot-check
+ *   fields; strict-equal catches added/removed keys — the fiend/success popups have NO
+ *   rolls/formula keys). The negative-modifier leg pins 'rolled 12 + -4 = 8' verbatim
+ *   (flag 5, report-only — it discriminates any clamp/abs refactor of :237).
+ * - Roll-vs-prop precedence (:99-104, :224-226) + the log-honesty matrix: the default roll
+ *   is FIXED at 31 ≠ damageTotal 22 (siblings' roll 22 == prop 22 cannot demonstrate
+ *   precedence). Legs: (a) the roll row logs the ROLLED total, not finalDamage (flag 8);
+ *   (b) a legitimate total-0 proceeds honestly (flag 6); (c) applyDamage NULL — no-claim
+ *   popup + loud refusal (#460 follow-on 2 flipped the old `?? rolledTotal` silent
+ *   fallback); (d)+(e) the zero-HP INTERCEPT shapes — the popup carries damageDealt (the
+ *   fleet resolveAppliedDamage contract), NOT the sync interceptors' finalDamage: 0
+ *   (RE/Undying Sentinel/Death Ward/Boon of Recovery) nor the rolled total (Relentless
+ *   Rage's awaitingSave shape, no finalDamage key).
+ * - Null-roll refusal (:99-103) — the FULL pre-spend census (base owns latch re-armability).
+ * - Null combatSummary at save resolution (:193/:209) — the engine is never called with a
+ *   null board; the no-claim popup face.
+ * - applyIncapacitation seed shapes (:310-334) — || [] missing cell, the Array.isArray
+ *   falsifier (never char-spread), verbatim append; plus the campaign targetEffects bucket
+ *   preserving a seeded MARK by identity (the real writeTargetEffectsBucket pass-through).
+ * - promptId mismatch guard (:347), listener detach at resolution (:391-394), unmount drain
+ *   (:48-52 + :414-419, flag 4), the synchronous info-face swap (flag 10 — setStep runs
+ *   before the first await, so the CTA is unmounted in the click's own tick), and the
+ *   addEntry .catch seams (×6: :159/:178/:239/:263/:297/:378).
  *
- * Trim pass 2026-11-27 (19 blocks / 31 cases → 18 blocks / 28 cases):
- * - inline-style attribute/color pins REMOVED (old flag 1): style-presence pins launder a
- *   presentation defect as contract (Clairvoyant #1955 canon); flag cited below instead —
- *   the observable face (note rendered, Done-only buttons, fully inert seam) stays pinned.
- * - pact it.each lvl-2/lvl-5 arms hit the SAME coercion branch → one leg (Number '3'→2).
- * - featureName fallback it.each `action {}` / `{ name: '' }` falsify the same `||` — no
- *   mutant discriminates → one leg.
- * - standalone fiend-'Psychic'-hardcode test folded into the save-arm ledger matrix fiend
- *   leg, which now carries damageType 'Necrotic' so the hardcode is mutant-discriminating
- *   (the old matrix fiend leg pinned byte-identical rows under a Psychic prop).
- * - negative-modifier leg KEPT: it discriminates any clamp/abs refactor of the
- *   `${saveTotal - saveRoll}` interpolation (:87) — honest defect pin (flag 5).
- * - post-drain waitFor wrappers replaced with direct asserts (every chain is pure
- *   microtask and fully settled by the flush — the polling tolerance was a no-op).
- * - WRITE-side arity truth added on this lane's exclusive legs: ordered 4-arg
- *   setRuntimeValue.call censuses (the live-cells mock swallows campaignName; the base
- *   only covers the hasUse arm).
- *
- * NOTE — flagged product defects (audit) — ADJUDICATED at fixpass#458 (2026-12-17).
- * Flags 1-4 + 6-8 FIXED (each pin flipped with its fix); flag 5 REPORT-ONLY (fleet-
- * consistent equation idiom, backlog :2105); flag 9 DESIGN-EXACT (contract trace); flag
- * 10 contrast note. Per-face proportionality — the honest partial:
- * 1. Inline style (FIXED #458 face 1): the no-uses note carried style={{ color: '#f87171' }}
- *    — moved to the shared sp-note-danger class (SavePromptModal.css:104, the exact
- *    Clairvoyant #456 face-1 twin; the class was born from that twin's identical inline
- *    style). Unpinned by design (style-presence pins launder a presentation defect).
- * 2. Negative pact slot (FIXED #458 face 2): the pact decrement now floors at 0
- *    (Math.max(0, currentSlots-1)) — an absent/corrupted cell no longer writes -1. The
- *    gate (hasPactSlotAvailable) and the confirm read share one expression; the TOCTOU
- *    window between them is the recorded residual (backlog :1929 item 5).
- * 3. Hardcoded copy drift (FIXED #458 face 3): the fiend save/popup prose now interpolates
- *    the damageType prop, and the roll row interpolates featureName (name + description) —
- *    a custom action.name flows through everywhere (the #414 verbatim-interpolation idiom).
- * 4. Listener leak (FIXED #458 face 4): the save listeners are tracked in listenerLedgerRef
- *    with a useEffect unmount drain + splice-on-arrival untrack (the StepsOfTheFeyTauntModal
- *    fix#145 / #456 / #449 family idiom) — an unmount with a pending prompt no longer leaves
- *    a dead-closure listener on window.
- * 5. Signed-zero copy (:87): negative modifiers render 'rolled 12 + -4 = 8' byte-exact
- *    (pinned) — REPORT-ONLY fleet-consistent equation idiom (backlog :2105), NOT fixed here.
- * 6. Silent roll replacement (FIXED #458 face 5): the roll now runs BEFORE the spend and a
- *    null rollExpression refuses (loud console, info screen intact, nothing spent) while a
- *    legitimate total-0 proceeds honestly — the || no longer conflates missing vs zero.
- * 7. Null combatSummary (FIXED #458 face 6): a #396 single guard at the gap refuses loudly
- *    (console.error) and never calls the engine with a null board; the caller claims persist
- *    per the landed canon (claim-suppression = the #396 follow-on 1 question, backlog :2486).
- * 8. Roll-row contradiction (FIXED #458 face 7): the roll row's total is now the ROLLED total
- *    (matching its rolls/formula — the warMagicSpellHandler #414 fleet idiom), not finalDamage.
- * 9. Unguarded store awaits (DESIGN-EXACT #458 face 8): setRuntimeValue catches EVERY fetch
- *    lane at the boundary (useRuntimeState.js :195/:207/:217/:284/:298) — the awaited writes
- *    never reject, so a modal-side catch is a dead branch (#370/#449 F3/#456 face-2); the
- *    "strand" premise does not hold at the contract level.
- * 10. No double-fire possible (contrast Hex/Font flags): setStep('result') unmounts the CTA
- *    synchronously in the same act flush as the click — click 2 has no target (pinned in the
- *    null-interim test).
- *
- * Follow-on adjudication (#460 follow-on 2, 2026-12-17) — the SILENT-FALLBACK face
- * (`dmgResult?.finalDamage ?? actualDamageTotal`, old :137): the matrix apply-null leg was
- * a DEFECT-DESCRIPTIVE pin (mechanism-citing, zero contract cite — unlike legs (a)/(b))
- * and is FLIPPED: a null engine result (target-not-found / HP-leg refusal / absent board)
- * now yields a NO-CLAIM popup + a loud console refusal. The trace also corrected the
- * filing's framing on the intercept legs: the sync interceptors' engine result CARRIES
- * `finalDamage: 0` (interceptor death-save framing — `??` kept the 0, so the popup
- * under-reported a hit that landed), and only Relentless Rage lacks the key (the old
- * fallback claimed the ROLLED total there). The fix mirrors the fleet consumption
- * contract (damageHandlerUtils.resolveAppliedDamage): intercepted → damageDealt, else
- * finalDamage; null → no claim. Both intercept shapes are now matrix legs.
- *
- * Anti-vacuity: LIVE runtime store (writes land in cells and are read back by identity;
- * a never-issued write is a missing cell, not a call echo); default roll FIXED to 31 ≠
- * damageTotal 22 so every rolled-vs-prop pin bites; Date.now frozen (FROZEN_TS) — verified:
- * the component stamps Date.now() at :47/:70/:88/:102/:129/:200, every stamped row pinned
- * byte-exact; frozen fixtures; exact addEntry.call arrays (toStrictEqual — an extra or
- * missing field flips a pin); popup details deep-compared incl. ABSENT keys (fiend/success
- * arms have no rolls/formula); role-scoped queries; fresh vi.fn onClose per makeProps;
- * afterEach mockReset + re-arm (never clearAllMocks/resetAllMocks); NO timers — every
- * chain is microtask-only, so post-dispatch asserts are direct, never polled.
- *
- * Mock-key audit (vs the component's 11 imports): every vi.mock key is imported by the
- * component (savePrompt {createSaveListener, logSaveDismissed}, logService {addEntry},
+ * Mock-key audit (vs the component's 10 imports): 7 modules mocked, every key imported and
+ * consumed (savePrompt {createSaveListener, logSaveDismissed}, logService {addEntry},
  * useRuntimeState {getRuntimeValue, setRuntimeValue}, applyDamage {applyDamageToTarget},
  * combatData {getCombatSummary, getCurrentCombatRound}, diceRoller {rollExpression},
- * expirations {addExpiration}) — no phantom exports, nothing imported unmocked except
- * useOverlayEntranceFocus (pure DOM focus hook, jsdom-safe, owned by its own lane).
+ * expirations {addExpiration}) — no phantom exports. TWO imports ride REAL:
+ * useOverlayEntranceFocus (pure DOM focus hook, jsdom-safe) and
+ * targetEffectsBucket.writeTargetEffectsBucket — deliberate: it writes through the live-cells
+ * mocked store (the cells.get('campaign|targetEffects') pins REQUIRE the real write path),
+ * and its deleteRuntimeKey evict branch is unreachable from this modal (the bucket always
+ * holds ≥1 row after the append). The store mock exports no deleteRuntimeKey, so an
+ * empty-bucket refactor would fail LOUD, not silently.
+ *
+ * Anti-vacuity: LIVE runtime store (writes land in cells and are read back by identity; a
+ * never-issued write is a missing cell, not a call echo); default roll FIXED to 31 ≠
+ * damageTotal 22 so every rolled-vs-prop pin bites; Date.now frozen (FROZEN_TS — the
+ * component stamps Date.now() at :158/:177/:238/:262/:296/:377, every stamped row pinned
+ * byte-exact); frozen fixtures; per-issue unique promptIds; exact addEntry.call arrays
+ * (toStrictEqual — an extra or missing field flips a pin); popup details deep-compared incl.
+ * ABSENT keys; role-scoped queries; fresh vi.fn onClose per makeProps; afterEach mockReset +
+ * re-arm (never clearAllMocks/resetAllMocks); NO timers — every chain is microtask-only, so
+ * post-dispatch asserts are direct, never polled.
+ *
+ * Defect-pin register (report-only faces pinned as-is, NOT fixed here):
+ * - flag 5: negative modifiers render 'rolled 12 + -4 = 8' byte-exact — fleet-consistent
+ *   equation idiom (backlog :2105); the leg discriminates any clamp/abs refactor of :237.
+ * - #396 claim suppression: the no-claim popup is pinned; SUPPRESSING the caller claims
+ *   (rows persist) is the separately-filed lane-canon question (backlog :2486).
+ * - Pact gate/read TOCTOU residual (backlog :1929 item 5).
+ *
+ * Trim history:
+ * - 2026-11-27 (19 blocks / 31 cases → 18/28): inline-style pins removed, it.each legs
+ *   consolidated (coercion, || fallback), fiend hardcode folded into the ledger matrix,
+ *   post-drain waitFor wrappers → direct asserts, write-side arity censuses added. Later
+ *   fixpasses (#460 follow-on 2 intercept legs, #842 NaN-gate) grew it to 20/31.
+ * - 2026-12-24 (this pass — 20 blocks / 31 cases, count HELD): re-verified every leg against
+ *   the CURRENT 509-line component; realigned all stale line cites; trimmed the null-interim
+ *   test's result-copy tail (resultScreen-owned — the synchronous-face contract stays);
+ *   DRYed the outlet census into OUTLETS; corrected the mock audit for the real
+ *   writeTargetEffectsBucket import. No matrix leg removed: each was re-verified
+ *   mutant-discriminating against current bytes.
  *
  * Cross-file recommendations (not applied here):
- * - .saveResults.test.jsx: its header self-cites the addExpiration pin at ":212" but the
- *   exact pin lives at :187 in current bytes (stale self-cite), and dispatchSaveResult
- *   still sleeps 15ms (:98) where a microtask flush suffices (this lane never sleeps).
- * - .resultScreen.test.jsx (next lane): keep owning result copy + Done only — it must
- *   NOT confirm with hasUse=false (pact ledger is this lane's) and must NOT re-pin
- *   addEntry rows/popup details.
+ * - base .test.jsx: its refused-press test and this lane's null-roll refusal overlap — base
+ *   owns latch re-armability, this lane owns the full pre-spend census; consolidatable later.
+ * - sibling headers cite this lane as "18 blocks / 28 cases" (now 20/31) and carry stale jsx
+ *   cites (saveResults: addExpiration ":164-166" → :331-333, "11 imports" → 10).
  */
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -193,6 +160,12 @@ import { rollExpression } from '../../../services/dice/diceRoller.js';
 import { addExpiration } from '../../../services/rules/effects/expirations.js';
 
 const { cells, read, write, getRuntimeValue, setRuntimeValue } = runtimeState;
+
+// The component's 10 service outlets — the single census list shared by the mount-purity
+// test, the no-uses inert legs and the afterEach re-arm (DRY; the lists previously drifted
+// copy-paste in three places).
+const OUTLETS = [getRuntimeValue, setRuntimeValue, addEntry, createSaveListener, logSaveDismissed,
+  applyDamageToTarget, getCombatSummary, getCurrentCombatRound, rollExpression, addExpiration];
 
 // ── Frozen fixtures (rolled total 31 deliberately ≠ damageTotal 22 — precedence bites) ──
 const FROZEN_TS = 1750000000000;
@@ -354,9 +327,7 @@ afterEach(() => {
   errSpy?.mockRestore();
   errSpy = null;
   cells.clear();
-  [getRuntimeValue, setRuntimeValue, addEntry, createSaveListener, logSaveDismissed,
-    applyDamageToTarget, getCombatSummary, getCurrentCombatRound, rollExpression,
-    addExpiration].forEach((m) => m.mockReset());
+  OUTLETS.forEach((m) => m.mockReset());
   armDefaults();
 });
 
@@ -369,20 +340,19 @@ describe('HurlThroughHellModal — branch lane', () => {
 
     expect(screen.getByRole('button', { name: /Hurl Through Hell/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    [getRuntimeValue, setRuntimeValue, addEntry, createSaveListener, logSaveDismissed,
-      applyDamageToTarget, getCombatSummary, getCurrentCombatRound, rollExpression,
-      addExpiration].forEach((m) => expect(m).not.toHaveBeenCalled());
+    OUTLETS.forEach((m) => expect(m).not.toHaveBeenCalled());
     expect(popups).toEqual([]);
     expect(props.onClose).not.toHaveBeenCalled();
     expect(cells.size).toBe(0);
   });
 
-  // ── needsPactSlot conjunct falsifiers (:21) — one per dropped conjunct ──
+  // ── needsPactSlot conjunct falsifiers (:64) — one per dropped conjunct ──
 
   // NOTE copy is owned by the base it.each arm matrix (rec). Each arm here falsifies a
-  // DISTINCT :21 conjunct (mutant-discriminating, header), and pins the observable face
-  // only: rendered note, Done-only buttons, fully inert seam. Flag 1 (inline style
-  // :273) is cited in the header, NOT pinned — style-presence is a presentation defect.
+  // DISTINCT :64 conjunct (mutant-discriminating, header), and pins the observable face
+  // only: rendered note, Done-only buttons, fully inert seam. Flag 1 (inline style, now
+  // the shared sp-note-danger class at :458) is cited in the header, NOT pinned —
+  // style-presence is a presentation defect.
   it.each([
     { case: 'recharge=false', props: { pactMagicRecharge: false, pactSlotLevel: 2, pactSlotsAvailable: true } },
     // FLAG (copy): slotLevel=0 falsifies needsPactSlot while slots are "available" — the
@@ -402,19 +372,14 @@ describe('HurlThroughHellModal — branch lane', () => {
     fireEvent.click(done);
     await flush();
     expect(props.onClose).toHaveBeenCalledTimes(1);
-    expect(createSaveListener).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(rollExpression).not.toHaveBeenCalled();
-    expect(applyDamageToTarget).not.toHaveBeenCalled();
-    expect(addExpiration).not.toHaveBeenCalled();
+    OUTLETS.forEach((m) => expect(m).not.toHaveBeenCalled());
     expect(popups).toEqual([]);
     expect(cells.size).toBe(0);
     // Done reports to the parent; the overlay self-unmounts only when the parent closes it.
     expect(container.querySelector('.sp-overlay')).toBeInTheDocument();
   });
 
-  // ── Pact slot consumption branch (:36-49) — no sibling ever confirms here ──
+  // ── Pact slot consumption branch (:116-160) — no sibling ever confirms here ──
   // The spend log names the slot as the activation cost ("to use", the
   // healingHandler spend idiom): the pact arm never writes the uses key, so
   // the old "restore a use" claim was false — flipped with the fix (fixpass
@@ -522,20 +487,20 @@ describe('HurlThroughHellModal — branch lane', () => {
     })} />);
     const pid = await confirmModal();
 
-    // :40 is the ONLY getRuntimeValue call site reachable pre-save — never entered.
+    // The :119 slot read is the ONLY getRuntimeValue call site reachable pre-save — never entered.
     expect(getRuntimeValue).not.toHaveBeenCalled();
     expect(setRuntimeValue.mock.calls).toEqual([
       [PLAYER, 'hurlThroughHellTurnUsed', { round: 5, activeCreature: PLAYER }, CAMPAIGN],
       [PLAYER, 'hurlThroughHellUses', 1, CAMPAIGN],
     ]);
-    // uses VALUE stamp (0+1) is base-owned (HurlThroughHellModal.test.jsx:181-187);
+    // uses VALUE stamp (0+1) is base-owned (HurlThroughHellModal.test.jsx:229-230);
     // the live cell key-set above proves the write happened without re-stamping values.
     expect(getCurrentCombatRound.mock.calls).toEqual([[CAMPAIGN]]);
     expect(createSaveListener.mock.calls).toEqual([[CAMPAIGN, { targetName: TARGET, attackerName: PLAYER, saveType: 'WIS', saveDc: 16 }]]);
     expect(addEntry.mock.calls).toStrictEqual([[CAMPAIGN, triggerRow(pid)]]);
   });
 
-  // ── featureName: || fallback (:19) and hardcoded-copy drift (:95/:101/:128/:137) ──
+  // ── featureName: || fallback (:62) and hardcoded-copy drift (:157/:174/:245/:261/:276/:295/:304) ──
 
   // `action {}` and `{ name: '' }` falsify the SAME `||` — no mutant discriminates,
   // so one leg stands (trim 2026-11-27).
@@ -573,7 +538,7 @@ describe('HurlThroughHellModal — branch lane', () => {
     expect(popups[0].detail.spellName).toBe('Hellfire Claws');
   });
 
-  // ── Save-arm ledgers: exact rows + popup key shapes per save arm (:52-234).
+  // ── Save-arm ledgers: exact rows + popup key shapes per save arm (:346-396).
   // Result-screen copy + Done-click are owned by .resultScreen.test.jsx (rec).
   // The fiend leg carries damageType 'Necrotic' so the hardcoded 'Psychic' prose
   // (flag 3) is mutant-discriminating; its popup proves the ABSENT rolls/formula keys. ──
@@ -786,11 +751,11 @@ describe('HurlThroughHellModal — branch lane', () => {
     expect(screen.getByText('Goblin1 failed WIS save — hurled through the lower planes.')).toBeInTheDocument();
   });
 
-  // ── applyIncapacitation seed shapes (:144-160) — siblings seed empty cells only.
+  // ── applyIncapacitation seed shapes (:310-334) — siblings seed empty cells only.
   // The campaign-cell seed/append is the dedicated identity test below. ──
 
   it.each([
-    { case: 'missing cell (|| [] :144)', conds: undefined, expected: ['incapacitated'] },
+    { case: 'missing cell (|| [] :311)', conds: undefined, expected: ['incapacitated'] },
     { case: 'non-array conds replaced, never char-spread', conds: 'restrained', expected: ['incapacitated'] },
     { case: 'existing entries preserved and appended verbatim', conds: Object.freeze(['stunned', 'poisoned']), expected: ['stunned', 'poisoned', 'incapacitated'] },
   ])('failed save with $conds: conditions $expected read back through the store', async ({ conds, expected }) => {
@@ -818,20 +783,26 @@ describe('HurlThroughHellModal — branch lane', () => {
     expect(written[1]).toStrictEqual(hurlEffect());
   });
 
-  // ── Guards and listener lifecycle (:170, :214-215, :233-234, :318) ──
+  // ── Guards and listener lifecycle (:347, :391-394, :418-419, :506) ──
 
-  it('confirm resolves to NOTHING until the save lands, and the CTA is gone synchronously (no double-fire, flag 10)', async () => {
+  // Flag 10 mechanism: setStep('result') runs BEFORE the first await, so the info face
+  // (and its CTA) is unmounted in the click's own tick — no re-clickable window exists,
+  // and nothing is logged until the await chain progresses. The double-fire DEFENSE
+  // itself (dispatchedRef) is base-owned (same-tick double-press test); the resolved
+  // result copy is .resultScreen's — so this test ends at a settle flush, which also
+  // lets the afterEach unmount drain find the registered ledger (no leak into siblings).
+  it('confirm swaps the info face out synchronously — CTA unmounted in the click\'s own tick, nothing logged until the chain progresses', async () => {
     const { container } = render(<HurlThroughHellModal {...makeProps()} />);
     fireEvent.click(screen.getByRole('button', { name: /Hurl Through Hell/ }));
 
-    // step='result', result=null → :318 blank stage; button unmounted with the info screen.
+    // step='result', result=null → :506 blank stage; the button left with the info screen.
     expect(container.querySelector('.sp-modal')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Hurl Through Hell/ })).not.toBeInTheDocument();
     expect(addEntry).not.toHaveBeenCalled(); // confirm's await chain still pending — nothing logged yet
 
-    await flush(); // let handleConfirm finish: prompt issued, save-result listener registered
-    await dispatchSave(saveResultDetail(lastPromptId()));
-    expect(screen.getByText('Goblin1 failed WIS save — hurled through the lower planes.')).toBeInTheDocument();
+    // Settle the pending chain (prompt issued, save-result listener registered) — the
+    // afterEach cleanup/unmount drain then removes the ledger cleanly.
+    await flush();
   });
 
   it('a mismatched promptId is fully inert — state, log, popups and stage untouched until the matching save lands', async () => {

@@ -1,12 +1,19 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 //
 // Overlay lane: the early-return render switch in AOEConditionModal.jsx
 // (targetName starts with 'overlay-' AND activeOverlay set → AreaEffectTargetModalBase)
-// and the overlay-only handler seam: handleApplyOverride / handleSaveResultOverride are
-// distinct functions from the normal-path handleCreatureSelectionConfirm / handleSaveResult.
+// and the overlay-only handler seams: handleApplyOverride / handleSaveResultOverride /
+// handleSaveDismissedOverride are distinct functions from the normal-path
+// handleCreatureSelectionConfirm / handleSaveResult / handleSaveDismissed.
 // The siblings (test.jsx, save-flow.test.jsx, results.test.jsx, expiry.test.jsx,
 // integration.test.jsx) all render the non-overlay path, so the ctx plumbing below —
-// the ONLY executable coverage of those two handlers — stays in this lane.
+// the ONLY executable coverage of those three handlers — stays in this lane. The
+// base's own forwarding is mocked out in AreaEffectTargetModalBase.interactions /
+// .save-dismissed tests, and the dismiss soft-lock family's selection-lane leg is
+// save-dismissed.test.jsx; the fleet precedent (BlindnessDeafness/SetCondition/
+// SaveAttackHealModal each pin their own override seam) is mirrored here.
+// Determinism: no Math.random spies (save-flow.test.jsx doctrine — React internals
+// consume randomness during clicks); NPC failure is engineered via an always-fail DC.
 // Business semantics of the save resolution they delegate to (logging, condition
 // application, careful spell, prompts) are covered by save-flow.test.jsx against the
 // shared resolveAllSaves and are not re-asserted here.
@@ -142,7 +149,7 @@ function overlayProps(overrides = {}) {
 }
 
 // Minimal stand-in for the base's selection context (the ctx the real base builds and
-// passes into handleApplyOverride / handleSaveResultOverride).
+// passes into handleApplyOverride / handleSaveResultOverride / handleSaveDismissedOverride).
 function makeCtx(selectedNames) {
     const ctx = {
         selected: new Set(selectedNames),
@@ -186,78 +193,114 @@ describe('AOEConditionModal Overlay', () => {
     });
 
     it('routes Apply through handleApplyOverride and the save-result round trip through handleSaveResultOverride, updating the base context', async () => {
-        vi.spyOn(Math, 'random').mockReturnValue(0.01); // NPC saves roll 1 → fail DC 12
-        try {
-            render(<AOEConditionModal {...overlayProps()} />);
-            const ctx = makeCtx(['Goblin', 'PlayerAlly']);
-            overlayHarness.ctx = ctx;
+        // DC 21 fails ANY d20 (+0 CON) — the NPC failure is engineered by DC,
+        // not by a Math.random spy (save-flow.test.jsx determinism doctrine).
+        render(<AOEConditionModal {...overlayProps({ saveDc: 21 })} />);
+        const ctx = makeCtx(['Goblin', 'PlayerAlly']);
+        overlayHarness.ctx = ctx;
 
-            await act(async () => {
-                fireEvent.click(screen.getByTestId('apply-btn'));
-            });
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('apply-btn'));
+        });
 
-            // Ability use logged once for the overlay lane...
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'ability_use',
-                characterName: 'Wizard1',
-                abilityName: 'Blinding Darkness',
-                description: expect.stringContaining('Selecting 2 target'),
-            }));
-            expect(ctx.setProcessing).toHaveBeenCalledWith(true);
+        // Ability use logged once for the overlay lane...
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'ability_use',
+            characterName: 'Wizard1',
+            abilityName: 'Blinding Darkness',
+            description: expect.stringContaining('Selecting 2 target'),
+        }));
+        expect(ctx.setProcessing).toHaveBeenCalledWith(true);
 
-            // ...NPC save auto-resolved into the base ctx (failed → blinded applied)...
-            expect(ctx.results.map(r => r.targetName)).toEqual(['Goblin']);
-            expect(ctx.results[0].success).toBe(false);
-            const goblinWrites = setRuntimeValue.mock.calls.filter(
-                call => call[0] === 'Goblin' && call[1] === 'activeConditions'
+        // ...NPC save auto-resolved into the base ctx (failed → blinded applied)...
+        expect(ctx.results.map(r => r.targetName)).toEqual(['Goblin']);
+        expect(ctx.results[0].success).toBe(false);
+        const goblinWrites = setRuntimeValue.mock.calls.filter(
+            call => call[0] === 'Goblin' && call[1] === 'activeConditions'
+        );
+        expect(goblinWrites).toHaveLength(1);
+        expect(goblinWrites[0][2]).toEqual(['blinded']);
+
+        // ...player target prompted and tracked in the base ctx, not resolved locally.
+        expect(sendSavePrompt).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            targetName: 'PlayerAlly',
+            saveType: 'CON',
+            saveDc: 21,
+        }));
+        expect(ctx.pendingPrompts.map(p => p.targetName)).toEqual(['PlayerAlly']);
+
+        const promptId = ctx.pendingPrompts[0].promptId;
+
+        // Non-matching promptId is ignored (the shared core's membership guard,
+        // exercised through the override wiring): nothing written, prompt stays.
+        await act(async () => {
+            overlayHarness.props.handleSaveResultOverride(
+                { detail: { promptId: 'someone-elses-prompt', success: false, roll: 1, total: 1 } },
+                ctx
             );
-            expect(goblinWrites.length).toBeGreaterThan(0);
-            expect(goblinWrites[0][2]).toContain('blinded');
+        });
+        expect(setRuntimeValue.mock.calls.filter(
+            call => call[0] === 'PlayerAlly' && call[1] === 'activeConditions'
+        )).toHaveLength(0);
+        expect(ctx.pendingPrompts).toHaveLength(1);
 
-            // ...player target prompted and tracked in the base ctx, not resolved locally.
-            expect(sendSavePrompt).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                targetName: 'PlayerAlly',
-                saveType: 'CON',
-                saveDc: 12,
-            }));
-            expect(ctx.pendingPrompts.map(p => p.targetName)).toEqual(['PlayerAlly']);
-
-            const promptId = ctx.pendingPrompts[0].promptId;
-
-            // Non-matching promptId is ignored (guard unique to the override handler).
-            await act(async () => {
-                overlayHarness.props.handleSaveResultOverride(
-                    { detail: { promptId: 'someone-elses-prompt', success: false, roll: 1, total: 1 } },
-                    ctx
-                );
-            });
-            expect(setRuntimeValue.mock.calls.filter(
-                call => call[0] === 'PlayerAlly' && call[1] === 'activeConditions'
-            )).toHaveLength(0);
-            expect(ctx.pendingPrompts).toHaveLength(1);
-
-            // Matching promptId: condition applied to the ally, save_result logged,
-            // prompt cleared from the base ctx.
-            await act(async () => {
-                overlayHarness.props.handleSaveResultOverride(
-                    { detail: { promptId, success: false, roll: 3, total: 4, saveBonus: 1 } },
-                    ctx
-                );
-            });
-            const allyWrites = setRuntimeValue.mock.calls.filter(
-                call => call[0] === 'PlayerAlly' && call[1] === 'activeConditions'
+        // Matching promptId: condition applied to the ally, save_result logged,
+        // and the result record + drained prompt round-trip into the base ctx.
+        await act(async () => {
+            overlayHarness.props.handleSaveResultOverride(
+                { detail: { promptId, success: false, roll: 3, total: 4, saveBonus: 1 } },
+                ctx
             );
-            expect(allyWrites.length).toBeGreaterThan(0);
-            expect(allyWrites[0][2]).toContain('blinded');
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'save_result',
-                targetName: 'PlayerAlly',
-                success: false,
-            }));
-            expect(ctx.pendingPrompts).toHaveLength(0);
-        } finally {
-            vi.restoreAllMocks();
-        }
+        });
+        const allyWrites = setRuntimeValue.mock.calls.filter(
+            call => call[0] === 'PlayerAlly' && call[1] === 'activeConditions'
+        );
+        expect(allyWrites).toHaveLength(1);
+        expect(allyWrites[0][2]).toEqual(['blinded']);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'save_result',
+            targetName: 'PlayerAlly',
+            success: false,
+        }));
+        expect(ctx.results.map(r => r.targetName)).toEqual(['Goblin', 'PlayerAlly']);
+        expect(ctx.pendingPrompts).toHaveLength(0);
+    });
+
+    it('handleSaveDismissedOverride drains the BASE ctx queue with an honest neutral row — no condition, no fabricated save_result (overlay lane never strands)', async () => {
+        // The overlay lane's leg of the dismiss-softlock family (2026-11-05
+        // sweep): the GM's un-rolled Dismiss never dispatches save-result, so
+        // the wrapper must drain the BASE ctx (two-homes-of-state) — wiring it
+        // to local useState instead would strand the base's all-resolved gate.
+        render(<AOEConditionModal {...overlayProps()} />);
+        const ctx = makeCtx(['PlayerAlly']);
+        overlayHarness.ctx = ctx;
+
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('apply-btn'));
+        });
+        expect(ctx.pendingPrompts).toHaveLength(1);
+        const promptId = ctx.pendingPrompts[0].promptId;
+
+        await act(async () => {
+            overlayHarness.props.handleSaveDismissedOverride({ detail: { promptId } }, ctx);
+        });
+
+        // Queue drained through the BASE ctx setters...
+        expect(ctx.pendingPrompts).toHaveLength(0);
+        // ...with the honest neutral row — never a fabricated save verdict.
+        expect(ctx.results).toEqual([expect.objectContaining({
+            targetName: 'PlayerAlly',
+            dismissed: true,
+            success: true,
+            conditionApplied: false,
+        })]);
+        // No condition applied; no save_result row; one save_dismissed log row.
+        expect(setRuntimeValue.mock.calls.filter(
+            call => call[0] === 'PlayerAlly' && call[1] === 'activeConditions'
+        )).toHaveLength(0);
+        const logged = addEntry.mock.calls.map(c => c[1]);
+        expect(logged.some(e => e && e.type === 'save_result')).toBe(false);
+        expect(logged.some(e => e && e.type === 'automation' && e.automationType === 'save_dismissed')).toBe(true);
     });
 
     it('resolved note renders via scoped classes only — no inline style (no-inline-styles convention)', () => {

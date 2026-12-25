@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // SP-100 confirm-stage refusal lane: gate-stage arming is covered by
 // spellGates.revivify.test.js (picker payload matrix, authoritative),
 // useSpellMetamagicFlow.gate.test.js (hook-level breadth, incl. the Revivify
@@ -138,19 +138,19 @@ describe('SP-100 Revivify confirm refusal — slot rollback + spell log target',
       },
     });
 
-    // Slot pay-then-refund (2 → pay → 3 refund); the refund write itself
-    // proves the pay stage ran, so no mock-internal assertion on prepareSpellCast.
+    // Store-write census: the refund is the ONLY write on the refusal face —
+    // stored 2 + 1 credited back (proves the rollback branch ran; the actual
+    // slot pay lives in the mocked prepareSpellCast and is owned by the
+    // sp007-paid-slot-thread family). The census also subsumes B4-6b: a
+    // refused+refunded Revivify is NOT a cast (#789), so NO lastSpellCast
+    // stamp may ride along — one call, and it is the refund.
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(setRuntimeValue).toHaveBeenCalledWith('Cleric', 'spell_slots_level_3', 3, 'test-campaign');
-    // PX 2026-11-15 audit-honesty: nothing happened → no type:'spell' row.
-    expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-      type: 'spell',
-    }));
+    // PX 2026-11-15 audit-honesty: nothing happened → ZERO log rows of any
+    // kind — the deferred cast-row stamp is suppressed on the castRefused
+    // face and nothing else logs (the refusal popup is the audit).
+    expect(addEntry).not.toHaveBeenCalled();
     expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ type: 'automation_info' }));
-    // B4-6b: a refused+refunded Revivify is NOT a cast — the runner suppresses
-    // the cast-event stamp on the castRefused face (mirroring the deferred
-    // cast row's suppression; #789's "a blocked cast is not a cast").
-    const castEventWrites = setRuntimeValue.mock.calls.filter((c) => c[1] === 'lastSpellCast');
-    expect(castEventWrites).toEqual([]);
   });
 
   it('success: does NOT roll the slot back and still stamps the spell cast row', async () => {
@@ -162,7 +162,10 @@ describe('SP-100 Revivify confirm refusal — slot rollback + spell log target',
     expect(setRuntimeValue).not.toHaveBeenCalledWith('Cleric', 'spell_slots_level_3', 3, 'test-campaign');
     expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ type: 'heal' }));
     // Deferred stamp carries the SAME bytes as the shared writer: chooser
-    // selection as targetName/targets, paid level, caster name.
+    // selection as targetName/targets, paid level, caster name — and EXACTLY
+    // ONE row (the one-canonical-spell-row law: the deferred face must not
+    // double-stamp alongside a pre-face row).
+    expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
       type: 'spell',
       characterName: 'Cleric',

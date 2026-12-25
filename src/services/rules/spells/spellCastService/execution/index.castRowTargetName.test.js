@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-04
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  executeSpellCast canonical type:'spell' CAST ROW — targetName      */
 /*  disclosure law (2026-12-04 run-AO CW disclosure improve).          */
@@ -13,10 +13,12 @@
 /*  always matches who the spell actually resolved against.            */
 /*                                                                     */
 /*  Legs pinned: picker row carries metaCtx.targetName even when the   */
-/*  armed target DIFFERS; armed getTargetInfo stamp survives with no  */
-/*  picker target; neither picker nor armed → honest null; the 2024    */
-/*  disk twin rides the same shared chokepoint (dual-ruleset law); the */
-/*  hp_change sibling bytes stay untouched (AC: byte-unchanged).       */
+/*  armed target DIFFERS (parameterized across BOTH disk rulesets —    */
+/*  one shared chokepoint, dual-ruleset law); armed getTargetInfo      */
+/*  stamp survives with no picker target; neither picker nor armed →   */
+/*  honest null. The hp_change picker-leg bytes are pinned by the      */
+/*  sibling index.genericHealMonsterBoardRow.test.js (toStrictEqual)   */
+/*  — not re-pinned here.                                              */
 /*                                                                     */
 /*  Setup mirrors index.genericHealMonsterBoardRow.test.js byte-for-   */
 /*  byte at the mock factories (only leaves mocked; the unit under     */
@@ -326,13 +328,23 @@ afterEach(() => {
 });
 
 describe('canonical cast row targetName: picker truth (metaCtx.targetName) wins, armed getTargetInfo is the honest fallback (run-AO CW disclosure)', () => {
-  it('radio-picker Cure Wounds at the Wolf while a DIFFERENT target is armed: the spell row names the PICKED Wolf, matching the effect it resolved against (the target-less CW face is dead)', async () => {
+  // Picker-wins leg, parameterized across both disk rulesets (one shared
+  // chokepoint): the row names the PICKED Wolf even though a DIFFERENT
+  // target is armed, and the heal itself lands on the picked Wolf — row
+  // and effect agree on who the spell resolved against.
+  it.each([
+    ['5e', '/data/spells.json'],
+    ['2024', '/data/2024/spells.json'],
+  ])('%s disk Cure Wounds at the picker Wolf while a DIFFERENT target is armed: the spell row names the PICKED Wolf, matching the effect it resolved against (the target-less CW face is dead)', async (rules, spellsUrl) => {
+    const disk = rules === '2024' ? spells2024 : spells5e;
     const result = await executeSpellCast(
-      diskRow(spells5e, 'Cure Wounds'),
+      diskRow(disk, 'Cure Wounds'),
       { slotLevel: 1, targetName: WOLF },
-      makeServices(casterStats('5e'), ARMED),
+      makeServices(casterStats(rules), ARMED),
     );
 
+    // the ruleset-correct spellbook consult ran (dual-ruleset data path)
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([spellsUrl]);
     const rows = spellRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -345,23 +357,6 @@ describe('canonical cast row targetName: picker truth (metaCtx.targetName) wins,
     expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
     expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), WOLF, 4, CAMPAIGN);
     expect(consoleError).toHaveBeenCalledTimes(0);
-  });
-
-  it('hp_change sibling rows stay byte-unchanged on the picker leg (AC: only the cast row gained its targetName)', async () => {
-    await executeSpellCast(
-      diskRow(spells5e, 'Cure Wounds'),
-      { slotLevel: 1, targetName: WOLF },
-      makeServices(casterStats('5e'), ARMED),
-    );
-
-    const hpChanges = addEntry.mock.calls.map(([, entry]) => entry).filter((e) => e.type === 'hp_change');
-    expect(hpChanges).toHaveLength(1);
-    const { timestamp, ...hpBytes } = hpChanges[0];
-    expect(Number.isFinite(timestamp)).toBe(true);
-    expect(hpBytes).toStrictEqual({
-      type: 'hp_change', targetName: WOLF, delta: 4, currentHp: 9, maxHp: 11,
-      isHealing: true, sourceName: CASTER, note: 'Cure Wounds', formula: '1d8 + 3', bonusDetails: undefined,
-    });
   });
 
   it('armed-target leg with NO picker target still stamps honestly: the row carries the armed getTargetInfo name (no regression)', async () => {
@@ -400,22 +395,5 @@ describe('canonical cast row targetName: picker truth (metaCtx.targetName) wins,
     expect(result).toBeNull();
     expect(applyHealingToTarget).toHaveBeenCalledTimes(0);
     expect(addEntry.mock.calls.map(([, e]) => e.type)).toEqual(['spell']);
-  });
-
-  it('2024 disk Cure Wounds at the picker Wolf lands the same picker-named row (dual-ruleset twin — one shared chokepoint, both editions)', async () => {
-    await executeSpellCast(
-      diskRow(spells2024, 'Cure Wounds'),
-      { slotLevel: 1, targetName: WOLF },
-      makeServices(casterStats('2024'), ARMED),
-    );
-
-    expect(fetch.mock.calls.map((c) => c[0])).toEqual(['/data/2024/spells.json']);
-    const rows = spellRows();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      type: 'spell', characterName: CASTER, targetName: WOLF,
-      spellName: 'Cure Wounds', spellLevel: 1,
-    });
-    expect(consoleError).toHaveBeenCalledTimes(0);
   });
 });

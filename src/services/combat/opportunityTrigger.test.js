@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // L5-003 §8.4 — opportunity-attack trigger engine tests.
 // Lane: trigger predicate + per-defender reaction consumption. Defender-detection internals are
 // OWNED HERE — consumer hooks (usePlayerDragging/useSelectMove/useItemDragging) mock this module
@@ -9,20 +9,31 @@
 // baseCombatActions.test.js #985 — cited here, never re-pinned. The `reachFeet` param is
 // default-only (no production caller overrides), so no override leg is authored.
 // Reach edge math (from the cited 5 ft default): 1 cell of separation is the inside edge
-// (5 <= 5), 2 cells is the just-outside edge (10 > 5) — both legs exercised, hand-derived once.
-// Coverage map: away-triggers · within/never-in-reach(it.each) · NPC-mover(adjacent NPC never
-// provokes) · player↔player legacy split · enforcement-off(it.each, fast-path read census) ·
-// cell guards(it.each) · enforced-charge + actionEconomy-off(it.each, exact bytes) ·
-// spent-reaction(exact bytes, no joined advisory) · cannot_make_opportunity_attacks(it.each
-// incl. default reason — the W-COND-OA #33 defender-side key) + mover-side
-// no_opportunity_attacks non-block(the split's core: the Disengage family self-row never
-// blocks the holder's own trigger) · noOpportunityAttacks boolean-field block +
-// false/other-creature negatives(owner ruling 4.7c — the rider-lane defender-side
-// denial enforces beside the registry key) · te-other-creature falsifier · multi-defender loop +
-// joined toast · join phrasing(3-name / economy-off / mixed-denials) · pendingOAs arm seam ·
-// betrayal ally-list flip. Trimmed 2026-11-28: all-denied leg (its no-join branch is pinned by
-// the spent-reaction test, per-defender denial popups by mixed-faces) and the marker-preservation
-// leg (spread-clone merge is owned by pendingOpportunityAttacks.test.js) as cross-covered.
+// (5 <= 5), 2 cells is the just-outside edge (10 > 5) — both legs exercised, hand-derived
+// once, PLUS the Chebyshev-vs-Manhattan diagonal leg (a corner-adjacent defender stepped
+// away diagonally stays at 5 ft — pins the metric, not just the axis edges).
+// Coverage map: away-triggers · within/never-in-reach(it.each) · Chebyshev diagonal ·
+// NPC-mover(adjacent NPC never provokes) · player↔player legacy split · enforcement-off
+// (it.each, fast-path read census) · cell guards(it.each) · enforced-charge +
+// actionEconomy-off(it.each, exact bytes) · spent-reaction(exact bytes, no joined
+// advisory) · cannot_make_opportunity_attacks(it.each incl. default reason — the
+// W-COND-OA #33 defender-side key) + mover-side no_opportunity_attacks non-block(the
+// split's core: the Disengage family self-row never blocks the holder's own trigger) ·
+// noOpportunityAttacks boolean-field block(owner ruling 4.7c — the rider-lane
+// defender-side denial enforces beside the registry key) + block-predicate negatives
+// (one it.each: false-field / other-creature rider / other-creature te) · multi-defender
+// loop + joined toast · join phrasing(3-name / mixed-denials) · pendingOAs arm seam
+// (marker shape + merge/evict owned by pendingOpportunityAttacks.test.js) · betrayal
+// ally-list flip. Trimmed 2026-11-28: all-denied leg (its no-join branch is pinned by
+// the spent-reaction test, per-defender denial popups by mixed-faces) and the
+// marker-preservation leg (spread-clone merge is owned by pendingOpportunityAttacks.test.js)
+// as cross-covered. Trimmed 2026-12-24: economy-off joined-advisory leg (the spend-note
+// toggle is pinned byte-exact by the enforced-trigger it.each, the plural join by the
+// two-/three-defender tests — the cross-product exercises no new branch); single
+// blocked-defender no-marker leg (the multi-defender marker test already excludes the
+// blocked defender from the keys, and the sibling pins the empty-arm zero-write); the
+// three block-predicate negatives and the marker-arm economy on/off legs each
+// consolidated into one it.each.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -97,6 +108,21 @@ describe('findOpportunityDefenders (pure)', () => {
             moverIsPlayer: true,
             fromCell,
             toCell,
+        });
+        expect(defenders).toEqual([]);
+    });
+
+    it('reach is Chebyshev, not Manhattan — a diagonally stepped-away corner defender stays at 5 ft and never provokes', () => {
+        const mapData = {
+            players: [{ name: 'Hero', gridX: 4, gridY: 4 }],
+            placedItems: [{ name: 'Goblin 1', gridX: 5, gridY: 4, type: 'npc' }],
+        };
+        const defenders = findOpportunityDefenders({
+            mapData,
+            moverName: 'Hero',
+            moverIsPlayer: true,
+            fromCell: { gridX: 4, gridY: 4 },
+            toCell: { gridX: 6, gridY: 5 }, // diagonal step: the corner stays 1 Chebyshev cell (5 ft) away — a Manhattan metric would wrongly call 10 ft and trigger
         });
         expect(defenders).toEqual([]);
     });
@@ -282,24 +308,14 @@ describe('onTokenMoveLanded', () => {
         });
     });
 
-    it('a noOpportunityAttacks:false rider row never blocks (strict-predicate negative face)', async () => {
-        mockCampaignStore(ON, [{ target: 'Goblin 1', effect: 'addled', noOpportunityAttacks: false }]);
-        await onTokenMoveLanded(base);
-        expect(chargeSlot).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(loggedEntries()[0].type).toBe('enforcement_triggered');
-    });
-
-    it('a noOpportunityAttacks:true rider row on ANOTHER creature does not block the defender', async () => {
-        mockCampaignStore(ON, [{ target: 'Somebody Else', effect: 'addled', noOpportunityAttacks: true }]);
-        await onTokenMoveLanded(base);
-        expect(chargeSlot).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(loggedEntries()[0].type).toBe('enforcement_triggered');
-    });
-
-    it('cannot_make_opportunity_attacks on ANOTHER creature does not block the defender', async () => {
-        mockCampaignStore(ON, [{ target: 'Somebody Else', effect: 'cannot_make_opportunity_attacks', reason: 'Not them.' }]);
+    // Negative faces of the block predicates (owner ruling 4.7c strictness +
+    // target-scoping): none of these may block the defender.
+    it.each([
+        ['a noOpportunityAttacks:false rider row on the defender', [{ target: 'Goblin 1', effect: 'addled', noOpportunityAttacks: false }]],
+        ['a noOpportunityAttacks:true rider row on ANOTHER creature', [{ target: 'Somebody Else', effect: 'addled', noOpportunityAttacks: true }]],
+        ['cannot_make_opportunity_attacks on ANOTHER creature', [{ target: 'Somebody Else', effect: 'cannot_make_opportunity_attacks', reason: 'Not them.' }]],
+    ])('block-predicate negative — %s ⇒ trigger proceeds unblocked', async (_desc, targetEffects) => {
+        mockCampaignStore(ON, targetEffects);
         await onTokenMoveLanded(base);
         expect(chargeSlot).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledTimes(1);
@@ -357,22 +373,10 @@ describe('onTokenMoveLanded', () => {
             expect(loggedEntries()).toHaveLength(3); // one row per defender, unchanged
         });
 
-        it('actionEconomy off ⇒ joined advisory drops the "Reaction spent" note', async () => {
-            mockCampaignStore({ ...ON, actionEconomy: false });
-            const setPopupHtml = vi.fn();
-            await onTokenMoveLanded({
-                ...base,
-                mapData: {
-                    players: [{ name: 'Hero', gridX: 4, gridY: 4 }],
-                    placedItems: [npc('Goblin 1', 5, 4), npc('Ogre', 4, 5)],
-                },
-                setPopupHtml,
-            });
-            expect(setPopupHtml).toHaveBeenCalledWith(
-                'Goblin 1 and Ogre react — Hero left their reach. Resolve the Opportunity Attack on their sheets.',
-                { sticky: true }
-            );
-        });
+        // The economy-off joined-advisory leg is deliberately NOT re-pinned: the
+        // spend-note toggle is byte-exact in the enforced-trigger it.each above and
+        // the plural join in the two-/three-defender tests — the cross-product
+        // exercises no new branch.
 
         it('mixed faces ⇒ denials keep their per-defender popup; the FINAL toast names every TRIGGERED defender only', async () => {
             // Goblin 1 blocked (cannot_make_opportunity_attacks) · Ogre spent reaction
@@ -412,40 +416,30 @@ describe('onTokenMoveLanded', () => {
         const npc = (name, gridX, gridY) => ({ name, gridX, gridY, type: 'npc' });
         const oaWrites = () => setRuntimeValue.mock.calls.filter(c => c[0] === 'campaign' && c[1] === 'pendingOAs');
 
-        it('triggered defender ⇒ ONE marker {defender, mover, promptId} written to the campaign store', async () => {
-            mockCampaignStore();
+        // Marker SHAPE {defender, mover, promptId}, merge/preservation and the
+        // empty-arm zero-write are owned by pendingOpportunityAttacks.test.js —
+        // the seam pins only that the RIGHT defenders/mover flow into the arm.
+        it.each([
+            ['actionEconomy on', ON],
+            ['actionEconomy off (advisory trigger)', { ...ON, actionEconomy: false }],
+        ])('triggered defender ⇒ exactly ONE marker write, keyed by the defender, naming the mover (%s)', async (_desc, enforcement) => {
+            mockCampaignStore(enforcement);
             await onTokenMoveLanded(base);
             const writes = oaWrites();
             expect(writes).toHaveLength(1);
             expect(writes[0][3]).toBe('test-campaign');
             expect(Object.keys(writes[0][2])).toEqual(['Goblin 1']);
-            expect(writes[0][2]['Goblin 1']).toEqual({
-                defender: 'Goblin 1',
-                mover: 'Hero',
-                promptId: expect.any(String),
-            });
+            expect(writes[0][2]['Goblin 1'].mover).toBe('Hero');
         });
 
-        it('actionEconomy off (advisory trigger) still arms the marker', async () => {
-            mockCampaignStore({ ...ON, actionEconomy: false });
-            await onTokenMoveLanded(base);
-            expect(oaWrites()).toHaveLength(1);
-            expect(oaWrites()[0][2]['Goblin 1'].mover).toBe('Hero');
-        });
-
-        it.each([
-            ['spent reaction (chargeSlot false)', () => { chargeSlot.mockReturnValue(false); }],
-            ['cannot_make_opportunity_attacks blocker', () => {
-                mockCampaignStore(ON, [{ target: 'Goblin 1', effect: 'cannot_make_opportunity_attacks', reason: 'Watched.' }]);
-            }],
-        ])('denied defender (%s) ⇒ zero marker writes', async (_desc, setup) => {
+        it('spent-reaction denial ⇒ zero marker writes', async () => {
             mockCampaignStore();
-            setup();
+            chargeSlot.mockReturnValue(false);
             await onTokenMoveLanded(base);
             expect(oaWrites()).toHaveLength(0);
         });
 
-        it('multi-defender ⇒ one independent marker per triggered defender (blocker denial arms only the clean defenders)', async () => {
+        it('multi-defender ⇒ one marker per CLEAN defender; a blocked defender is excluded', async () => {
             mockCampaignStore(ON, [
                 { target: 'Goblin 1', effect: 'cannot_make_opportunity_attacks', reason: 'Watched by a spell.' },
             ]);
@@ -459,15 +453,10 @@ describe('onTokenMoveLanded', () => {
             const writes = oaWrites();
             expect(writes).toHaveLength(1); // single merged bucket write
             const map = writes[0][2];
-            expect(Object.keys(map).sort()).toEqual(['Bugbear', 'Ogre']);
-            expect(map.Ogre).toEqual({ defender: 'Ogre', mover: 'Hero', promptId: expect.any(String) });
-            expect(map.Bugbear).toEqual({ defender: 'Bugbear', mover: 'Hero', promptId: expect.any(String) });
-            expect(map.Ogre.promptId).not.toBe(map.Bugbear.promptId);
+            expect(Object.keys(map).sort()).toEqual(['Bugbear', 'Ogre']); // blocked Goblin 1 excluded
+            expect(map.Ogre.mover).toBe('Hero');
+            expect(map.Bugbear.mover).toBe('Hero');
         });
-
-        // Marker MERGE/preservation (spread-clone over existing rows) is
-        // armPendingOas's own write semantics — owned and pinned by
-        // pendingOpportunityAttacks.test.js; not re-pinned at the seam.
     });
 });
 

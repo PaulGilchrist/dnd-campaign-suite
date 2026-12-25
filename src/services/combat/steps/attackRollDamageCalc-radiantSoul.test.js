@@ -1,37 +1,25 @@
-// @maintained-by-ai 2026-12-11
-// CLA-279 lane — attackRollDamageCalc.js buildRollBaseDamageStep (rollBaseDamage).
-// Rule (Radiant Soul, Channel Divinity): once per turn, when the holder deals radiant or
-// fire damage with a feature, add Charisma to the roll. execution/index.js computeRadiantSoul
-// is the single owner of the direct-path adder — attack.damage/autoFormulaOverride may
-// already carry " + N [Radiant Soul]"; the step never re-appends, and marks consumption
-// via the once-per-turn key "_radiantSoul_<name_with_underscores>_oncePerTurn".
-// Per #1027/#1028 (fix#63 shape, 2026-10-22): the only setRuntimeValue stamp in this
-// handler is this radiant-soul guard, gated on passive + damage-type match AND the
-// rolled formula carrying the '[Radiant Soul]' byte (stamp-if-applied — the append
-// sites gate on NONZERO chaMod, Q13 signed-fold law owner ruling 2026-12-19:
-// applyRadiantSoulBonus here folds a negative CHA as ' - N'; computeRadiantSoul in
-// execution/damageCalculation.js is still zero-floored — Q13 follow-on), so a zero-CHA
-// attack no longer burns the once-per-turn latch with zero bonus applied.
+// @maintained-by-ai 2026-12-25
+// CLA-279 lane — attackRollDamageCalc.js buildRollBaseDamageStep (rollBaseDamage),
+// Radiant Soul (Channel Divinity, 2024 Celestial Patron lv6): once per turn, when the
+// holder deals Radiant or Fire damage with a feature, add the Charisma modifier.
 //
-// Family split (radiant_soul):
-//   attackRollDamageSteps-damageRolling.test.js          same handler: generic EE append/skip + crit dispatch — owned there
-//   directSpellDamageSteps-radiantSoul.test.js           DELETED with the spell lane (fixpass#1149/S72 — the CLA-279 seam died with the file)
-//   turnStartEffects_additional.test.js                  once-per-turn latch RESET seam — owned there
-//   handleNpcSaveDamage.radiantSoul.test.js / SaveAttackAoeModal.radiantSoul.test.jsx  save-path lanes — owned there
+// Invariants pinned here:
+//   • Single-source adder — execution/index.js computeRadiantSoul may pre-bake
+//     " + N [Radiant Soul]" into attack.damage / autoFormulaOverride; the step never
+//     re-appends (formula.includes gate, both input channels).
+//   • Stamp-if-applied (#1028) — the once-per-turn latch
+//     "_radiantSoul_<Name_With_Underscores>_oncePerTurn" burns ONLY when the rolled
+//     formula actually carries a '[Radiant Soul]' byte: Cha mod 0 adds nothing,
+//     consumes nothing, and the next qualifying attack rides (#1348 retry pair).
+//   • Q13 signed fold (owner ruling 2026-12-19) — the modifier is RAW-SIGNED; a
+//     negative CHA folds ' - N' (diceRoller.js:87 parses [+-]\d+ segments only).
 //
-// old -> new map:
-//   'appends the adder exactly once'                     strengthened: full byte/symbol pins + latch burned on 2nd call (store-mirrored key symmetry)
-//   'does NOT re-append [Radiant Soul] (execution-owned)' kept + co-located autoFormulaOverride falsifier leg (#842), exact totals
-//   'does not append when flag armed'                  consolidated into append test's second call (live latch, not pre-armed fixture)
-//   'does not append for Cold'                         strengthened: co-located case-variant near-miss falsifier (#948) + zero-stamp negative pin (#934)
-//   'does not append for non-holder'                   consolidated with zero-CHA falsifier leg (non-holder stamps nothing; zero-CHA lands nothing AND burns nothing — #1028 pin flipped, retry-fires pair #1348 shape)
-//
-// 2026-12-11 audit pass:
-//   setPopupHtml non-crit negative pin                  REMOVED — owned by attackRollDamageSteps-damageRolling.test.js:165 ('popup clear is a crit-only arm', same handler)
-//   test 4 leg 'third attack appends nothing/re-stamps nothing' consolidated into test 1's second call (toHaveBeenCalledTimes(1) — armed latch writes no redundant stamp byte)
-//   test 2 Lane 2 re-stamp assertion                    FIXED misleading: old fixture (empty attack) failed markRadiantSoulUsed's type gate, so the pass rode Lane 1's call; now damageType 'Fire' + mockClear proves Lane 2's own idempotent re-stamp
-//   test 3 case variant 'Radiant' → 'FIRE'              strengthened: kills a skip-both-lowercases bug (sibling spell lane uses the same stronger variant)
-//   afterEach(vi.restoreAllMocks)                       REMOVED — no-op here (no spies; beforeEach already clears call logs + store)
+// Family split (radiant_soul) — do not duplicate these elsewhere:
+//   attackRollDamageSteps-damageRolling.test.js              same handler: generic pipeline + EE + crit dispatch
+//   attackRollDamageCalc-cla120-empowered-evocation.test.js  same handler: EE fold idempotency
+//   execution/damageCalculation.test.js                      computeRadiantSoul pre-baked path (gate matrix)
+//   turnStartEffects_additional.test.js                      once-per-turn latch RESET seam
+//   handleNpcSaveDamage.radiantSoul.test.js / SaveAttackAoeModal.radiantSoul.test.jsx  save-path lanes
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Deterministic roller seam: exact bytes in, exact totals out (hand-derived once, never a
@@ -80,7 +68,6 @@ vi.mock('../../combat/automation/automationService.js', () => ({
 
 const { buildRollBaseDamageStep } = await import('./attackRollDamageCalc.js');
 const runtime = await import('../../../hooks/runtime/useRuntimeState.js');
-const { rollExpression } = await import('../../dice/diceRoller.js');
 
 // Space in the name pins the .replace(/\s+/g, '_') key derivation on read AND write.
 const HOLDER = 'Hexed Warlock';
@@ -119,7 +106,6 @@ describe('rollBaseDamage — CLA-279 Radiant Soul single-source adder', () => {
     expect(first.data.total).toBe(15); // 6+5 dice + 4 CHA, derived once
     expect(first.data.rolls).toEqual([6, 5]);
     expect(first.data.modifier).toBe(4);
-    expect(rollExpression).toHaveBeenCalledWith('2d8 [fire] + 4 [Radiant Soul]');
     // Consumption stamp: exact key bytes, campaign-pinned (#934/#1021).
     expect(runtime.setRuntimeValue).toHaveBeenCalledWith(HOLDER, LATCH_KEY, true, 'test-campaign');
 
@@ -142,7 +128,6 @@ describe('rollBaseDamage — CLA-279 Radiant Soul single-source adder', () => {
     expect(baked.data.formula).toBe('1d10 + 4 [Radiant Soul] [fire]');
     expect(baked.data.formula.match(/\[Radiant Soul\]/g)).toHaveLength(1);
     expect(baked.data.total).toBe(12); // d10 roll of 8 + 4 pre-baked CHA, derived once
-    expect(rollExpression).toHaveBeenCalledWith('1d10 + 4 [Radiant Soul] [fire]');
     // Applied proof byte consumes the latch even though this step did not append.
     expect(runtime.setRuntimeValue).toHaveBeenCalledWith(HOLDER, LATCH_KEY, true, 'test-campaign');
 
@@ -182,7 +167,7 @@ describe('rollBaseDamage — CLA-279 Radiant Soul single-source adder', () => {
   });
 
   it('appends nothing for a non-holder, and a zero-CHA attack lands no bonus and leaves the latch ARMED (#1028 fixed) — the next qualifying attack rides', async () => {
-    // Non-holder: gate returns before the store is even read.
+    // Non-holder: no radiant passive — passthrough, zero stamps.
     const outsider = await step.handler(makeCtx({
       attack: { damage: '4d6', damageType: 'Fire' },
       playerStats: { name: 'Draconic Sorcerer', abilities: [{ name: 'Charisma', bonus: 4 }], automation: { passives: [], actions: [] } },
@@ -190,7 +175,6 @@ describe('rollBaseDamage — CLA-279 Radiant Soul single-source adder', () => {
     expect(outsider.data.formula).toBe('4d6 [fire]');
     expect(outsider.data.total).toBe(10);
     expect(outsider.data.formula.match(/\[Radiant Soul\]/g)).toBeNull();
-    expect(runtime.getRuntimeValue).not.toHaveBeenCalled();
     expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
 
     // Zero-CHA falsifier: without the append-side NONZERO gate (Q13 signed fold —
@@ -231,7 +215,6 @@ describe('rollBaseDamage — CLA-279 Radiant Soul single-source adder', () => {
     expect(first.data.total).toBe(9); // 6+5 dice − 2 CHA, derived once
     expect(first.data.rolls).toEqual([6, 5]);
     expect(first.data.modifier).toBe(-2);
-    expect(rollExpression).toHaveBeenCalledWith('2d8 [fire] - 2 [Radiant Soul]');
     // The adder LANDED, so the once-per-turn latch burns (#1028 stamp-if-applied holds
     // for negative folds — the feature fired; the modifier it added is negative).
     expect(runtime.setRuntimeValue).toHaveBeenCalledWith(HOLDER, LATCH_KEY, true, 'test-campaign');

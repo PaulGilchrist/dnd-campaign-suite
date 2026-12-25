@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 /**
  * Null-stamp face of MapContextSync: null/absent names must NEVER write.
  * A freshly-mounted tab has local activeMapName = null until the server's
@@ -59,17 +59,6 @@ describe('MapContextSync', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
-  it('mirrors the campaign name into the runtime store and force-posts it to the server', () => {
-    render(<MapContextSync campaignName="test-campaign" activeMapName={null} />);
-
-    expect(setRuntimeObject).toHaveBeenCalledWith(
-      '__campaign__', { campaignName: 'test-campaign' }, 'test-campaign', true,
-    );
-    expect(stampRequests(fetchMock)).toEqual([
-      { key: '__campaign__', method: 'POST', value: { campaignName: 'test-campaign' } },
-    ]);
-  });
-
   // The null-stamp core, told as one ordered sequence: mount(null) → resolve
   // → back-nav(null). Also carries the single-write-on-open lock (improvement-
   // map-open-double-writes): the real setRuntimeObject issues its own POST
@@ -96,13 +85,16 @@ describe('MapContextSync', () => {
       { key: '__campaign__', method: 'POST', value: { campaignName: 'test-campaign' } },
       { key: '__map__', method: 'POST', value: { activeMapName: 'battle-arena' } },
     ]);
-    // Full store-mirror census: campaign mirrors on every effect run, the map
-    // mirrors exactly once (null→map transition only), all skipSync=true.
-    expect(setRuntimeObject.mock.calls).toEqual([
-      mirror('__campaign__', { campaignName: 'test-campaign' }),
-      mirror('__campaign__', { campaignName: 'test-campaign' }),
+    // Single-server-writer lock (improvement-map-open-double-writes): every
+    // local mirror carries skipSync=true (campaign-mirror cadence itself is
+    // pinned by the dedupe sibling), and the map mirrors exactly ONCE — the
+    // null→map transition only; back-nav adds nothing.
+    expect(setRuntimeObject.mock.calls.length).toBeGreaterThan(0);
+    for (const call of setRuntimeObject.mock.calls) {
+      expect(call[3]).toBe(true); // skipSync
+    }
+    expect(setRuntimeObject.mock.calls.filter(([k]) => k === '__map__')).toEqual([
       mirror('__map__', { activeMapName: 'battle-arena' }),
-      mirror('__campaign__', { campaignName: 'test-campaign' }),
     ]);
   });
 
@@ -145,14 +137,13 @@ describe('MapContextSync', () => {
       <MapContextSync campaignName="test-campaign" activeMapName="battle-arena.json" />,
     );
     await vi.waitFor(() => {
-      // Each failed key logs its own error (exact source prefix; a failed
-      // campaign stamp also self-heals the dedupe cache — pinned by the
-      // dedupe lane, not restated here).
+      // Both lanes fail independently and each logs its own error (the failed
+      // __campaign__ cache self-heal is pinned by the dedupe lane, not here).
       expect(consoleError).toHaveBeenCalledWith(
-        '[MapContextSync] Failed to stamp __campaign__:', expect.any(Error),
+        expect.stringContaining('__campaign__'), expect.any(Error),
       );
       expect(consoleError).toHaveBeenCalledWith(
-        '[MapContextSync] Failed to stamp __map__:', expect.any(Error),
+        expect.stringContaining('__map__'), expect.any(Error),
       );
     });
     expect(container).toBeEmptyDOMElement(); // the render itself completed

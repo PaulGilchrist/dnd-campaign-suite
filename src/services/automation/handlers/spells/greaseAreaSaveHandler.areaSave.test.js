@@ -1,68 +1,48 @@
-// @maintained-by-ai 2026-11-27 — IMPROVE-AND-TRIM pass (#1921): 17→13 cases; full-sequence commit/log censuses merged per outcome; real addCondition meta-stamp + gate-order + key-normalisation pins added; resetAllMocks-safe factories; header claims re-verified vs current bytes
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-
+// @maintained-by-ai 2026-12-24 — IMPROVE-AND-TRIM pass: 13→10 cases. Dropped the in-area REJECT leg (same single try/catch channel as the save-promise-reject test, which pins it with richer partial-log assertions); dropped the undefined-stats immunity leg (same rationale as webAreaSaveHandler.areaSave's 2026-12-13 pass — the gate is MOCKED, pass-through is already pinned by the roster-stats leg's exact toHaveBeenCalledWith); dropped 'immunity leg is player-only' as REDUNDANT (the prone-skip test's explicit not-consulted census pins the monster type short-circuit on the same code line). setupInAreaMonsterSave now takes runtime opts (single setup per test); header compressed, all line refs re-verified vs current bytes.
 // ── PAIR seam map (greaseAreaSaveHandler.js — this file + handle.test.js) ─
-// THIS file (#1921) — processGreaseAreaSave lane, area-save CONTENT:
-//   tracking guards (exact-key `_grease_<caster>` lookup incl. whitespace
-//   normalisation), in-area check (isWithinRange at tracking.radius), gate
-//   ORDER (area → immunity → prone), player-immunity + already-prone skip
-//   gates, per-creature DEX save via createSaveListener, prone-on-fail via
-//   REAL addCondition (conditionSaveService owns its internals: key dedupe,
-//   lowercase map, activeConditionMeta dc/ability stamp), rollback ledger
-//   write (addTargetResult), ability_use/save_result log census, popup prose.
-// SIBLING greaseAreaSaveHandler.handle.test.js (#1922) — handle()
-//   orchestration: buildSaveDc, caster map position (loadMapData), cast log,
-//   _grease_<caster> tracking STORE, addExpiration(remove_grease_area),
-//   cast-time save face (S263 — per-target prompts + condition commit + summary).
-// Liveness (re-verified 2026-12-23 against current bytes; WIRED 2026-11-19
-//   per owner "WIRE IT" — reader side then, DISPATCH side closed by S136
-//   2026-12-23 on the #1170 S105 trace; see the handle.test.js header for
-//   the full census): handle() is REGISTRY-LIVE (index.js:547 registers
-//   'grease_area_save' — both rulesets' spells.json after the 2024 parity
-//   entry; trio discrimination is owned by index.webDispatch.test.js, not
-//   re-pinned here) AND DISPATCH-LIVE since S136: gateGrease (spellGates.js)
-//   + the SIMPLE_SPELL_SPECS grease spec → areaExecute('grease_area_save',
-//   'DEX') → executeHandler → handle() (the web/stinkingCloud/sleet
-//   areaExecute shape; pin: useSpellMetamagicFlow.greaseStamp.test.js). The
-//   READER side below is live AND ARMED — handle() (now production-reachable)
-//   is the sole writer of the `_grease_` tracking key the recurring lane
-//   consumes.
-//   processGreaseAreaSave is dispatched by expireStaleEffects.js Phase 6
-//   (:8 import, :131 processZoneTurnStartSaves effectKey 'grease',
-//   trackingPrefix 'grease') at each grease-te carrier's turn start
-//   (SP-111/SP-126 zone pattern, pinned by expireStaleEffects.grease.test.js),
-//   and 'remove_grease_area' has a clearExpirationEffects.js EXPIRATION_HANDLERS
-//   consumer (:590) that nulls the tracking key and strips the caster's grease
+// THIS file — processGreaseAreaSave lane (recurring turn-start re-saves),
+//   area-save CONTENT: exact-key tracking guards (`_grease_<caster>` lookup
+//   incl. whitespace normalisation), in-area check (isWithinRange at
+//   tracking.radius), gate ORDER (area → immunity → prone), player-immunity +
+//   already-prone skip gates, per-creature DEX save via createSaveListener,
+//   condition-on-fail via REAL addCondition (conditionSaveService owns its
+//   internals: lowercase key dedupe, activeConditionMeta dc/ability stamp),
+//   rollback-ledger write (addTargetResult), ability_use/save_result log
+//   census, popup prose.
+// SIBLING greaseAreaSaveHandler.handle.test.js — handle() ORCHESTRATION (the
+//   tracking WRITER): buildSaveDc, caster map position, cast log, `_grease_`
+//   tracking STORE, addExpiration(remove_grease_area), cast-time save face,
+//   duration recipe ('1_minute'→10 + 'combat' class). Do NOT re-pin process*
+//   internals there; this lane stores NO durations/expirations.
+// Liveness (re-verified 2026-12-24): handle() is REGISTRY-LIVE (index.js
+//   registers 'grease_area_save' in both rulesets' spells.json) AND
+//   DISPATCH-LIVE (gateGrease → SIMPLE_SPELL_SPECS → areaExecute; dispatch
+//   pin: useSpellMetamagicFlow.greaseStamp.test.js) and is the SOLE writer of
+//   the `_grease_` key this lane reads. processGreaseAreaSave is dispatched by
+//   expireStaleEffects.js Phase 6 (:8 import, :133 processZoneTurnStartSaves
+//   effectKey 'grease') at each grease-te carrier's turn start — that test
+//   MOCKS this handler, so the CONTENT behind the seam is owned here.
+//   'remove_grease_area' has a clearExpirationEffects.js EXPIRATION_HANDLERS
+//   consumer (:703) that nulls the tracking key and strips the caster's grease
 //   tes (pinned by clearExpirationEffects.grease-sleet-zone-expiry.test.js).
-//   RAW SP-056 enter/turn re-saves are served by the turn-start seam; these
-//   tests own the recurring-save CONTENT behind that seam.
-// Family twins (areaSave .areaSave lanes): sleet/web/stinkingCloud share the
-//   guard skeleton (tracking → map → in-area → immunity → already-condition →
-//   save). Every assertion below pins grease-DISTINCT bytes ('_grease_<caster>'
-//   key, 'save-grease' rollType, Grease popup/log prose, condition word
-//   tracking-derived — fixpass#441).
-//   Where a sibling's assertion is identical except the handler name, a
-//   family-wide it.each consolidation is a REPORT-ONLY recommendation
-//   (cross-file, never implemented here).
-// Arity (per #1878): every getRuntimeValue CALL this lane makes is 3-arg in
-//   source bytes (:211 tracking, :158 activeConditions) while the real
-//   getRuntimeValue is 2-param (read-side campaignName is inert) — pins match
-//   the source call, not the signature. setRuntimeValue writes ARE 4-arg with
-//   campaignName threaded (write-side threading is real); the real addCondition
-//   callee's 2-arg activeConditions read routes through the same mocked getter.
-// Duration policy: this lane stores NO durations/expirations (handle-lane
-//   owns those). Cross-file note (superseded — no divergence remains):
-//   handle's '1_minute'→10 encoding (greaseAreaSaveHandler.js:31-37) IS the
-//   2026-11-29 owner-law shape (minutes×10 + the ladder's 'combat' class at
-//   10 rounds); the old #1822 'predates canon' framing died with the Q7 disk
-//   fix (both Grease rows now author '1_minute').
-// Notes: processGreaseAreaSave never touches placedItems/players or loadMapData
-//   (position lives behind isWithinRange); the mapsService/expirations mocks
-//   remain only to isolate module-import side effects of the paired handle()
-//   graph. savePrompt.buildSaveDc is import-graph-only (process lane never
-//   calls it). Mock factories carry BASE implementations inline (vi.fn(async…))
-//   so they survive vi.resetAllMocks() — no *Once chains, no mid-test
-//   re-harness beyond the exact-key runtime router.
+// Family twins (sleet/web/stinkingCloud .areaSave files) share the guard
+//   skeleton (tracking → map → in-area → immunity → already-condition → save);
+//   every assertion here pins grease-DISTINCT bytes ('_grease_<caster>' key,
+//   'save-grease' rollType, Grease prose, condition word derived from
+//   tracking — fixpass#441). Cross-file family-wide consolidations are
+//   REPORT-ONLY recommendations (never implemented here).
+// Arity: every getRuntimeValue CALL in this lane is 3-arg in source bytes
+//   (:405 tracking, :341 activeConditions) while the real getter is 2-param
+//   (read-side campaignName is inert) — pins match the source call, not the
+//   signature. setRuntimeValue writes ARE 4-arg with campaignName threaded.
+//   The real addCondition callee's 2-arg activeConditions read routes through
+//   the same mocked getter.
+// Mocks: processGreaseAreaSave never touches placedItems/players or
+//   loadMapData (position lives behind isWithinRange); the mapsService/
+//   expirations mocks isolate import-graph side effects of the paired handle()
+//   graph only. savePrompt.buildSaveDc is import-graph-only (process lane
+//   never calls it). Mock factories carry BASE implementations inline
+//   (vi.fn(async…)) so they survive the vi.resetAllMocks() in beforeEach.
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
 
@@ -169,8 +149,10 @@ function mockSaveOutcome(success, { promptId, ...rollExtras } = {}) {
 }
 
 // Happy-path base: in-area monster, valid tracking, save resolves `success`.
-function setupInAreaMonsterSave(success, rollExtras = {}) {
-  setupRuntime();
+// runtimeOpts forwards to setupRuntime (e.g. a rollType:'spell-save' lastAttack
+// stamp so addTargetResult commits its ledger entry).
+function setupInAreaMonsterSave(success, rollExtras = {}, runtimeOpts = {}) {
+  setupRuntime(runtimeOpts);
   setMonsterContext();
   mockSaveOutcome(success, rollExtras);
 }
@@ -214,12 +196,9 @@ describe('greaseAreaSaveHandler.processGreaseAreaSave', () => {
   });
 
   describe('area membership', () => {
-    it.each([
-      ['resolves false (target left the area)', async () => false],
-      ['rejects (area lookup failed)', async () => { throw new Error('range lookup failed'); }],
-    ])('skips the save entirely when the in-area check %s — gate-order pins: immunity context never fetched, zero spends', async (_case, impl) => {
+    it('skips the save entirely when the in-area check resolves false (target left the area) — gate-order pins: immunity context never fetched, zero spends', async () => {
       setupRuntime();
-      rangeCheck.isWithinRange.mockImplementation(impl);
+      rangeCheck.isWithinRange.mockImplementation(async () => false);
 
       expect(await processGreaseAreaSave(casterName, 'Goblin', campaignName, mapName)).toBeNull();
       expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(casterName, 'Goblin', 10);
@@ -242,9 +221,12 @@ describe('greaseAreaSaveHandler.processGreaseAreaSave', () => {
       setupRuntime({ conditions: ['PrOnE'] });
       expect(await processGreaseAreaSave(casterName, 'Goblin', campaignName, mapName)).toBeNull();
 
-      // prone check reads the exact 3-arg key source uses (:158)
+      // prone check reads the exact 3-arg key source uses (:341)
       expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', campaignName);
-      // monster row → immunity gate short-circuits on type, never consults the rule
+      // monster row → immunity gate short-circuits on type, never consults the
+      // rule — this NOT-consulted census IS the player-only immunity pin (a
+      // monster with immunity-carrying stats cannot be skipped via the rule,
+      // because the rule is never asked for one)
       expect(automationImmunities.playerIsImmuneToCondition).not.toHaveBeenCalled();
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
       expect(logService.addEntry).not.toHaveBeenCalled();
@@ -258,9 +240,9 @@ describe('greaseAreaSaveHandler.processGreaseAreaSave', () => {
       // targetStats PARAMETER the expireStaleEffects sweep threads from the caller's
       // roster (`characters.find(...) → computedStats || character`) — never a
       // runtime `computedStats` bucket (which has NO producer). The exact-array
-      // read census below pins BOTH: no computedStats key read AND the immune
-      // return pre-empts the later activeConditions (prone) read — a re-ordered
-      // gate fails the census.
+      // read census pins BOTH: no computedStats key read AND the immune return
+      // pre-empts the later activeConditions (prone) read — a re-ordered gate
+      // fails the census.
       const rosterStats = { name: 'Goblin', immunities: ['prone'] };
       setupRuntime();
       setPlayerContext();
@@ -281,44 +263,37 @@ describe('greaseAreaSaveHandler.processGreaseAreaSave', () => {
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ['roster-resolved stats', { name: 'Goblin', immunities: [] }],
-      ['absent roster target (undefined stats → the rule guard answers false)', undefined],
-    ])('non-immune player with %s proceeds to the save — gate receives the param verbatim, success applies nothing', async (_case, stats) => {
+    it('non-immune player proceeds to the save — gate receives the roster param verbatim, success applies nothing', async () => {
+      // (The undefined-stats leg was REMOVED in the 2026-12-24 pass — same
+      // rationale as webAreaSaveHandler.areaSave's 2026-12-13 pass: the gate is
+      // MOCKED, so the real guard's undefined answer is not this file's
+      // contract, and bare pass-through is already pinned by this leg's exact
+      // toHaveBeenCalledWith.)
+      const rosterStats = { name: 'Goblin', immunities: [] };
       setupRuntime();
       setPlayerContext();
       automationImmunities.playerIsImmuneToCondition.mockReturnValue(false);
       mockSaveOutcome(true);
 
-      const result = await processGreaseAreaSave(casterName, 'Goblin', campaignName, mapName, stats);
+      const result = await processGreaseAreaSave(casterName, 'Goblin', campaignName, mapName, rosterStats);
 
       expect(result.type).toBe('popup');
       expect(automationImmunities.playerIsImmuneToCondition).toHaveBeenCalledWith({
         conditionKey: 'prone',
-        playerStats: stats,
+        playerStats: rosterStats,
         getRuntimeValue: expect.any(Function),
         campaignName,
       });
       expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
+      // success leg + rollType:null lastAttack stamp → addTargetResult no-ops:
+      // the handler commits NOTHING on this path
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('immunity leg is player-only: monster row with an immunity-carrying stats arg still saves', async () => {
-      setupRuntime();
-      setMonsterContext();
-      automationImmunities.playerIsImmuneToCondition.mockReturnValue(true);
-      mockSaveOutcome(true);
-
-      const result = await processGreaseAreaSave(casterName, 'Goblin', campaignName, mapName, { name: 'Goblin', immunities: ['prone'] });
-      expect(result.type).toBe('popup');
-      expect(automationImmunities.playerIsImmuneToCondition).not.toHaveBeenCalled();
     });
   });
 
   describe('save outcome sequences', () => {
     it('failed save — exact request, ordered log census (promptId-paired), popup, and ordered write census condition→meta→ledger', async () => {
-      setupInAreaMonsterSave(false, { roll: 4, total: 7, promptId: 'p-fail' });
-      setupRuntime({ lastAttack: { rollType: 'spell-save', targetResults: [] } });
+      setupInAreaMonsterSave(false, { roll: 4, total: 7, promptId: 'p-fail' }, { lastAttack: { rollType: 'spell-save', targetResults: [] } });
 
       const result = await processGreaseAreaSave(casterName, 'Goblin', campaignName, mapName);
 
@@ -377,8 +352,7 @@ describe('greaseAreaSaveHandler.processGreaseAreaSave', () => {
     });
 
     it('successful save — popup + logs only; condition/meta write census is EXACTLY the ledger entry (empty conditions)', async () => {
-      setupInAreaMonsterSave(true, { roll: 15, total: 18, promptId: 'p-ok' });
-      setupRuntime({ lastAttack: { rollType: 'spell-save', targetResults: [] } });
+      setupInAreaMonsterSave(true, { roll: 15, total: 18, promptId: 'p-ok' }, { lastAttack: { rollType: 'spell-save', targetResults: [] } });
 
       const result = await processGreaseAreaSave(casterName, 'Goblin', campaignName, mapName);
 
@@ -440,15 +414,13 @@ describe('greaseAreaSaveHandler.processGreaseAreaSave', () => {
         saveType: 'CON',
         saveDc: 15,
       });
-      // fixpass#441 — the old HONEST BYTE pin ('prose hardcodes Becomes Prone.
-      // regardless of tracking.condition … latent-only quirk') FLIPPED WITH the
-      // fix: every prose surface DERIVES the condition word from
-      // tracking.condition — the same token the behavior applies — so the
-      // divergent-token leg reads 'Blinded' here while the shipped-'Prone' leg
-      // (the full-sequence census above) stays byte-identical. The #416-#418
-      // registry-label idiom resolves to its UNREGISTERED branch (condition
-      // names are absent from the te.effect registry): the raw token IS the
-      // data truth — no lookup, no fabricated prose.
+      // fixpass#441 — every prose surface DERIVES the condition word from
+      // tracking.condition (the SAME token the behavior applies — the
+      // addCondition key, the immunity conditionKey), so the divergent-token
+      // leg reads 'Blinded' here while the shipped-'Prone' legs (the full-
+      // sequence censuses above) stay byte-identical. Condition names live
+      // OUTSIDE the te.effect registry: the raw token IS the data truth — no
+      // lookup, no fabricated prose.
       expect(result.payload.description).toBe('Goblin failed the CON save (DC 15). Becomes Blinded.');
 
       // the OTHER two prose surfaces under the same divergent token — full

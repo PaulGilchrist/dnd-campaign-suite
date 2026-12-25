@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 //
 // Coverage ownership: the three SUMMARY_BADGE_SPECS badges driven by runtime combat state
 // that no other CharSummary-* sibling asserts:
@@ -240,7 +240,6 @@ describe('CharSummary — Barkskin summary badge (edition-pair tooltip)', () => 
             characters: [{ name: 'Caster5e', rules: '5e' }],
             expectedLabel: 'Barkskin (AC 16)',
             expectedTooltip: 'Barkskin: AC set to 16. Concentration, up to 1 hour.',
-            claimsNoConcentration: false,
         },
         {
             name: "a 2024 caster claims NO concentration (2024 disk row: concentration:false, duration '1 hour')",
@@ -248,28 +247,24 @@ describe('CharSummary — Barkskin summary badge (edition-pair tooltip)', () => 
             characters: [{ name: 'Caster2024', rules: '2024' }],
             expectedLabel: 'Barkskin (AC 17)',
             expectedTooltip: 'Barkskin: AC set to 17. Lasts 1 hour.',
-            claimsNoConcentration: true,
         },
         {
-            name: 'a rules-absent caster resolves to the 5e arm (rulesFactory.js:27 canonical, mirroring barkskinAcFloor)',
+            name: "a rules-absent caster resolves to the 5e arm (rulesFactory rules || '5e' canonical, mirroring barkskinAcFloor)",
             buff: { name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'CasterNoRules' },
             characters: [{ name: 'CasterNoRules' }],
             expectedLabel: 'Barkskin (AC 16)',
             expectedTooltip: 'Barkskin: AC set to 16. Concentration, up to 1 hour.',
-            claimsNoConcentration: false,
         },
-    ])('$name', ({ buff, characters, expectedLabel, expectedTooltip, claimsNoConcentration }) => {
+    ])('$name', ({ buff, characters, expectedLabel, expectedTooltip }) => {
         mockRuntime({ 'Thorin.activeBuffs': [buff] });
 
         renderSummary(characters);
 
         const badge = screen.getByText(expectedLabel);
         expect(badge).toHaveClass('creature-badge', 'effect-buff');
-        // Exact title pin: the byte-exact tooltip IS the contract (a stray
-        // concentration claim or duration drift fails here, not by omission).
+        // Exact title pin: the byte-exact tooltip IS the contract — a stray
+        // concentration claim or duration drift fails the equality itself, so
+        // the 2024 arm's missing 'Concentration' needs no separate negative.
         expect(badge).toHaveAttribute('title', expectedTooltip);
-        if (claimsNoConcentration) {
-            expect(badge).not.toHaveAttribute('title', /Concentration/);
-        }
     });
 });

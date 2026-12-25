@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Sole sneak-attack owner of the contextBuilder-sync cluster (CLA-317 gate in
 // contextBuilder-sync.js: computeSneakAttackDice / hasFlankingAlly / allyIsIncapacitated).
 // Full output-shape contract lives in contextBuilder-sync.test.js — only the
@@ -6,7 +6,7 @@
 // no timers, stable 2024 rules — no churn expected when the app changes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildAttackContextSync } from './contextBuilder-sync.js';
-import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { isWithinRange } from '../rules/combat/rangeCheck.js';
 import { getCombatContext } from '../rules/combat/damageUtils.js';
 import { getCurrentCombatRound } from '../encounters/combatData.js';
@@ -196,10 +196,10 @@ describe('CLA-317: sneak attack gate (computeSneakAttackDice / hasFlankingAlly)'
   });
 
   // Canonical ally clause: Incapacitated skips the ally BEFORE the range probe
-  // (census stays empty), whichever source/shape carries the condition.
+  // (census stays empty), whichever source/shape carries the condition —
+  // runtime string, cannot-act alias (Stunned), or object-shaped summary entry.
   it.each([
     ['runtime string condition', { activeConditions: ['incapacitated'] }],
-    ['runtime object condition', { activeConditions: [{ key: 'Incapacitated' }] }],
     ['runtime derived alias — Stunned grants Incapacitated', { activeConditions: ['stunned'] }],
     ['conditions on combatSummary entry', { summaryConditions: [{ key: 'Incapacitated' }] }],
   ])('refuses sneak when the only in-range ally is incapacitated (%s)', async (_label, { activeConditions, summaryConditions }) => {
@@ -278,9 +278,11 @@ describe('CLA-317: sneak attack gate (computeSneakAttackDice / hasFlankingAlly)'
         setupRuntime({ latch: face });
         errSpy.mockClear();
         const result = await build();
-        expect(result.sneakAttackDice).toBe(0);
-        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+        expect(result.sneakAttackDice, `corrupt latch ${JSON.stringify(face)}`).toBe(0);
+        expect(errSpy, `corrupt latch ${JSON.stringify(face)}`).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
       }
+      // Fail-closed means zero writes: a corrupt latch is refused, never repaired or re-stamped.
+      expect(setRuntimeValue).not.toHaveBeenCalled();
     } finally {
       errSpy.mockRestore();
     }

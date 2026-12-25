@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Campaign-meta hook (Item 1): loads the type + toolbelt on campaign enter,
 // converges LIVE by re-reading on the existing campaigns-list 'updated' SSE
 // event (no new lane), keeps the all-visible default on a failed FIRST load
 // (nav must never brick) but holds the LAST-KNOWN set on a failed live
-// refresh, and saveHiddenViews writes through PUT /meta then settles
-// optimistic local state.
+// refresh, and saveHiddenViews settles local state only AFTER the PUT /meta
+// write succeeds (a rejected save changes nothing).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import useCampaignMeta, { useHiddenViewFallback } from './useCampaignMeta.js';
@@ -50,11 +50,12 @@ describe('useCampaignMeta — load + defaults', () => {
     expect(result.current.campaignType).toBe('starter');
   });
 
-  it('a FAILED first load keeps the all-visible default (a blip never bricks the nav)', async () => {
+  it('a FAILED first load keeps the all-visible default and logs loudly (a blip never bricks the nav, never fails silently)', async () => {
     loadMeta.mockRejectedValue(new Error('offline'));
     const { result } = renderHook(() => useCampaignMeta('test-campaign'));
     await waitFor(() => expect(loadMeta).toHaveBeenCalled());
     expect(result.current).toMatchObject({ campaignType: 'standard', hiddenViews: [] });
+    await waitFor(() => expect(console.error).toHaveBeenCalled());
   });
 
   it('with no campaign open: all-visible default, no reads, no SSE, and a save refuses', async () => {
@@ -83,17 +84,18 @@ describe('useCampaignMeta — live convergence via the campaigns-list event', ()
     const { result } = renderHook(() => useCampaignMeta('test-campaign'));
     await waitFor(() => expect(loadMeta).toHaveBeenCalledTimes(1));
     // Everything arrives on THIS tab's handler — the hook's own filters must
-    // reject off-target campaigns, other actions, and other event keys.
+    // reject off-target campaigns, other actions, and other event keys. The
+    // handler invokes the read SYNCHRONOUSLY, so the call-count check below
+    // needs no async flush to be conclusive.
     const handler = sseHandlers.get('test-campaign');
     handler({ key: 'change-test-campaign-combatSummary', data: {} });
     handler({ key: 'campaigns-list', data: { action: 'updated', campaign: 'other-campaign' } });
     handler({ key: 'campaigns-list', data: { action: 'deleted', campaign: 'test-campaign' } });
-    await new Promise((r) => setTimeout(r, 0));
     expect(loadMeta).toHaveBeenCalledTimes(1);
     expect(result.current.hiddenViews).toEqual([]);
   });
 
-  it('a FAILED live refresh keeps the last-known set (never pastes defaults over a working nav)', async () => {
+  it('a FAILED live refresh keeps the last-known set and logs loudly (never pastes defaults over a working nav)', async () => {
     loadMeta.mockResolvedValue({ type: 'standard', hiddenViews: ['music'] });
     const { result } = renderHook(() => useCampaignMeta('test-campaign'));
     await waitFor(() => expect(result.current.hiddenViews).toEqual(['music']));
@@ -102,6 +104,7 @@ describe('useCampaignMeta — live convergence via the campaigns-list event', ()
     fireCampaignsList('test-campaign');
     await waitFor(() => expect(loadMeta).toHaveBeenCalledTimes(2));
     expect(result.current.hiddenViews).toEqual(['music']);
+    await waitFor(() => expect(console.error).toHaveBeenCalled());
   });
 
   it('on campaign switch: unsubscribes the old lane and a late response from the campaign you LEFT never paints over the new one', async () => {
@@ -127,38 +130,18 @@ describe('useCampaignMeta — live convergence via the campaigns-list event', ()
   // Same-campaign overlap (SESSION 21 addendum 9 ruling — the request-
   // generation counter): campaignRef discriminates campaign IDENTITY, but
   // two overlapping reads for the SAME campaign (back-to-back 'updated'
-  // events) share the name — the earlier-issued, slower response can still
-  // win by resolution order. The LATEST ISSUED read wins.
-  it('two overlapping same-campaign refreshes: the earlier-issued slower read never lands after the latest', async () => {
+  // events) share the name — only the LATEST ISSUED read may set the meta,
+  // in EITHER resolution order. One test, both orders: stale-first must be
+  // refused while the latest is pending; stale-last must never overwrite
+  // the latest once it has painted.
+  it('two overlapping same-campaign refreshes: the stale read is discarded whether it lands before or after the latest', async () => {
     loadMeta.mockResolvedValueOnce({ type: 'standard', hiddenViews: ['music'] });
     const { result } = renderHook(() => useCampaignMeta('test-campaign'));
     await waitFor(() => expect(result.current.hiddenViews).toEqual(['music']));
 
-    // Back-to-back 'updated' events → two overlapping reads. The LATEST
-    // read resolves normally; the earlier-issued read is still in flight.
-    let resolveFirst;
-    loadMeta
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
-      .mockResolvedValueOnce({ type: 'standard', hiddenViews: ['second'] });
-    act(() => { fireCampaignsList('test-campaign'); });
-    act(() => { fireCampaignsList('test-campaign'); });
-    await waitFor(() => expect(result.current.hiddenViews).toEqual(['second']));
-    expect(loadMeta).toHaveBeenCalledTimes(3);
-
-    // The earlier-issued read lands LAST with its older value: the
-    // generation guard discards it — stale meta must never overwrite.
-    await act(async () => { resolveFirst({ type: 'standard', hiddenViews: ['first-stale'] }); });
-    expect(result.current.hiddenViews).toEqual(['second']);
-  });
-
-  it('an earlier-issued refresh that resolves FIRST is still superseded — the stale set never paints', async () => {
-    loadMeta.mockResolvedValueOnce({ type: 'standard', hiddenViews: ['music'] });
-    const { result } = renderHook(() => useCampaignMeta('test-campaign'));
-    await waitFor(() => expect(result.current.hiddenViews).toEqual(['music']));
-
-    // Two overlapping reads, BOTH controlled: the earlier-issued one
-    // resolves first — the generation guard must still refuse it (the
-    // latest read is already current).
+    // Overlap pair 1 — the earlier-issued read resolves FIRST: still
+    // superseded (the latest read is already current), and the latest then
+    // lands and applies.
     let resolveFirst;
     let resolveSecond;
     loadMeta
@@ -172,11 +155,32 @@ describe('useCampaignMeta — live convergence via the campaigns-list event', ()
     });
     expect(result.current.hiddenViews).toEqual(['music']);
 
-    // The latest read then lands and applies.
     await act(async () => {
       resolveSecond({ type: 'standard', hiddenViews: ['second'] });
     });
     expect(result.current.hiddenViews).toEqual(['second']);
+    expect(loadMeta).toHaveBeenCalledTimes(3);
+
+    // Overlap pair 2 — the earlier-issued read resolves LAST: after the
+    // latest already painted, the stale set must never overwrite it back.
+    let resolveThird;
+    let resolveFourth;
+    loadMeta
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveThird = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFourth = resolve; }));
+    act(() => { fireCampaignsList('test-campaign'); });
+    act(() => { fireCampaignsList('test-campaign'); });
+
+    await act(async () => {
+      resolveFourth({ type: 'standard', hiddenViews: ['fourth'] });
+    });
+    expect(result.current.hiddenViews).toEqual(['fourth']);
+
+    await act(async () => {
+      resolveThird({ type: 'standard', hiddenViews: ['third-stale'] });
+    });
+    expect(result.current.hiddenViews).toEqual(['fourth']);
+    expect(loadMeta).toHaveBeenCalledTimes(5);
   });
 });
 

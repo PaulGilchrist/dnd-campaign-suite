@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi } from 'vitest';
 import { getAbilities, getHitPoints, getCarryingCapacity } from './abilityCalc2024.js';
 import { getCarryingCapacity as baseGetCarryingCapacity } from './carryingCapacity.js';
@@ -55,8 +55,9 @@ describe('abilityCalc2024', () => {
         level,
         // THEME 2.5 unification (owner ruling 2026-12-21): getAbilities reads
         // the TRUNK proficiency (playerStats.proficiency). The fixture mirrors
-        // the trunk's level-derived PB so it IS a trunk-shaped playerStats.
-        proficiency: Math.floor((level - 1) / 4 + 2),
+        // the trunk's level-derived PB so it IS a trunk-shaped playerStats;
+        // tests may override it with an explicit value.
+        proficiency: overrides.proficiency ?? Math.floor((level - 1) / 4 + 2),
         abilities: overrides.abilities || fullScores(),
         class: {
           saving_throw_proficiencies: [],
@@ -141,15 +142,17 @@ describe('abilityCalc2024', () => {
       expect(r2.every(a => !a.proficient)).toBe(true);
     });
 
-    it('scales proficiency bonus at literal 2024 breakpoints (prof 2/3/4/5/6)', async () => {
-      // STR 10 = +0, so each save equals the proficiency bonus exactly
-      const breakpoints = [[1, 2], [4, 2], [5, 3], [8, 3], [9, 4], [12, 4], [13, 5], [16, 5], [17, 6], [20, 6]];
-      for (const [level, expectedSave] of breakpoints) {
+    it('adds the GIVEN trunk proficiency to every proficient save (save = bonus + proficiency, prof 2-6)', async () => {
+      // STR 10 = +0, so each save equals the proficiency bonus exactly. The
+      // level→PB ladder is TRUNK territory (rules.js:463), not this module's —
+      // what getAbilities owes is faithful pass-through of whatever
+      // playerStats.proficiency it is handed.
+      for (const proficiency of [2, 3, 4, 5, 6]) {
         const result = await getAbilities(makeStats({
-          level,
+          proficiency,
           class: { saving_throw_proficiencies: ['Strength'] },
         }));
-        expect(result[0].save, `level ${level}`).toBe(expectedSave);
+        expect(result[0].save, `proficiency ${proficiency}`).toBe(proficiency);
       }
     });
 
@@ -314,7 +317,9 @@ describe('abilityCalc2024', () => {
           class: { hit_point_die: 'd8' },
           race: {},
         })).toBe(8);
-        expect(spy).toHaveBeenCalledWith('getHitPoints: Constitution ability missing from playerStats.abilities — data defect; bonus defaulted to 0 (5e twin parity, abilityCalc.js:43)');
+        // Substring, not the full byte string: the message embeds a cross-file
+        // line reference (abilityCalc.js:43) that would drift on twin edits.
+        expect(spy.mock.calls.map(c => c[0]).join(' ')).toContain('Constitution ability missing');
 
         spy.mockClear();
         // present CON at bonus 0, level 2 d10: 10 + (10/2+1)*1 + 0*2 = 16 — silent

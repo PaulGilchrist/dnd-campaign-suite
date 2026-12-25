@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // ── webAreaSaveHandler.errors — cast-lane log-rejection swallowing ─────────
-// Sole owner of the FOUR `[web] Error:` catch sites reachable from handle():
-//   ability_use log (handle loop), condition log + save_result-fail log
-//   (restrainWebTarget), save_result-success log (saveSuccess).
+// Sole owner of the FIVE `[web] Error:` catch sites reachable from handle():
+//   ability_use log (handle loop), ability_use log (immune-skip branch),
+//   condition log + save_result-fail log (restrainWebTarget), save_result-
+//   success log (saveSuccess).
 // Sibling lanes own everything else: recurring-lane `[webAreaSave] Error:`
 // sites (.areaSave), zone persistence + expirations (.zone), guard shapes and
 // ZERO-console.error census (.edgeCases), happy-path content (.test.js).
@@ -12,10 +13,14 @@
 // [web] pins). Single deterministic target (Goblin) — ordinal census:
 //   fail path:    #1 ability_use → #2 condition → #3 save_result-fail
 //   success path: #1 ability_use → #2 save_result-success (terminal)
+//   immune-skip path: exactly one addEntry (the skip row) → one catch
 // Swallowed rejections never advance or stall game state: catches only
 // console.error; the save resolves via the captured createSaveListener
-// promise (no timers). Liveness: handle() is dispatched — automation/index.js
-// 'web_area_save' slot (pinned by index.webDispatch.test.js).
+// promise (no timers). Lane separation ("[web]" here vs the recurring
+// lane's "[webAreaSave]") is implied by the exact call-count + Nth-identity
+// pins — no separate containment helper needed.
+// Liveness: handle() is dispatched — automation/index.js 'web_area_save'
+// slot (pinned by index.webDispatch.test.js).
 // ──────────────────────────────────────────────────────────────────────────────
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -77,6 +82,7 @@ import * as logService from '../../../ui/logService.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as combatData from '../../../encounters/combatData.js';
 import * as damageRollback from '../../common/damageRollback.js';
+import { playerIsImmuneToCondition } from '../../../combat/automation/automationImmunities.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -119,13 +125,6 @@ function stubSave({ success, roll }) {
     promptId: `web-save-${success ? 'ok' : 'fail'}`,
     promise: Promise.resolve({ success, roll, total: roll }),
   });
-}
-
-// Lane-exclusive prefix containment: cast-lane catches emit ONLY
-// "[web] Error:" — never the recurring lane's "[webAreaSave] Error:".
-function expectWebOnlyErrors(consoleSpy) {
-  expect(consoleSpy.mock.calls.every(([msg]) => msg === '[web] Error:')).toBe(true);
-  expect(consoleSpy).not.toHaveBeenCalledWith('[webAreaSave] Error:', expect.any(Error));
 }
 
 const baseCombatContext = {
@@ -174,7 +173,6 @@ describe('webAreaSaveHandler.handle - error handling', () => {
     expect(consoleSpy).toHaveBeenNthCalledWith(1, '[web] Error:', errAbilityUse);
     expect(consoleSpy).toHaveBeenNthCalledWith(2, '[web] Error:', errCondition);
     expect(consoleSpy).toHaveBeenNthCalledWith(3, '[web] Error:', errSaveFail);
-    expectWebOnlyErrors(consoleSpy);
 
     // State-write survival: total log failure must not stop the cast.
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
@@ -198,7 +196,6 @@ describe('webAreaSaveHandler.handle - error handling', () => {
 
     expect(consoleSpy).toHaveBeenCalledTimes(1);
     expect(consoleSpy).toHaveBeenCalledWith('[web] Error:', errSaveOkLog);
-    expectWebOnlyErrors(consoleSpy);
 
     // Success ledger is awaited BEFORE the rejected log — must be exact.
     expect(damageRollback.addTargetResult).toHaveBeenCalledWith(
@@ -209,6 +206,32 @@ describe('webAreaSaveHandler.handle - error handling', () => {
     expect(logService.addEntry).toHaveBeenCalledTimes(2);
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
       'Goblin', 'activeConditions', expect.anything(), campaignName,
+    );
+    expect(result.type).toBe('popup');
+  });
+
+  it('immune-skip path: the skip row log rejection is swallowed — no save prompt, no restraint, saved tallied', async () => {
+    const errSkipLog = new Error('immune skip log down');
+    playerIsImmuneToCondition.mockReturnValue(true);
+    logService.addEntry.mockRejectedValueOnce(errSkipLog); // #1 ability_use (immune-skip branch)
+
+    const result = await handle(
+      { ...makeAction(), metaCtx: { targets: ['TestCaster'] } },
+      makePlayerStats(),
+      campaignName,
+      null,
+      [{ name: 'TestCaster', computedStats: {} }],
+    );
+
+    // Exactly the one skip row is attempted; its rejection is caught in-branch.
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(consoleSpy).toHaveBeenCalledTimes(1);
+    expect(consoleSpy).toHaveBeenCalledWith('[web] Error:', errSkipLog);
+
+    // An immune creature never goes through the save: no prompt, no restraint.
+    expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+      'TestCaster', 'activeConditions', expect.anything(), campaignName,
     );
     expect(result.type).toBe('popup');
   });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/rules/features/viciousMockeryService.js', () => ({
@@ -342,9 +342,17 @@ describe('handleNpcSaveDamage - core save damage flow', () => {
     // floor → the number 0/false with NO loud refusal (distinguishable),
     // applied → the number.
     describe('engine refusal honesty (#613/#646)', () => {
-        it('refusal: lastAttack stamps 0/false (never the raw total) and the popup claims no damage', async () => {
+        // One contract, two faces, pinned side by side: the claims must be
+        // DISTINGUISHABLE. Refusal (engine null) → loud contract + honest null
+        // popup; resolved floor (processed immunity leg) → quiet number 0.
+        // Both stamp lastAttack actualDamage 0 / damageApplied false and claim
+        // NO hp_change (totalDamageDealt 0 — never the raw total).
+        it.each([
+            ['refusal (engine null)', null, { popupFinalDamage: null, loud: true }],
+            ['resolved floor (processed immunity)', { finalDamage: 0, newHp: 13, damageReduced: false }, { popupFinalDamage: 0, loud: false }],
+        ])('%s: lastAttack stamps 0/false and the popup makes the honest claim', async (_label, applyResult, expected) => {
             const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            applyDamageToTarget.mockResolvedValue(null);
+            applyDamageToTarget.mockResolvedValue(applyResult);
 
             await callHandler(createFn(), { attackerName: 'TestWizard' });
 
@@ -354,33 +362,18 @@ describe('handleNpcSaveDamage - core save damage flow', () => {
             expect(lastAttack.actualDamage).toBe(0);
             expect(lastAttack.damageApplied).toBe(false);
             const popupData = deps.setPopupHtml.mock.calls[0][0];
-            expect(popupData.finalDamage).toBeNull();
-            expect(popupData.damageApplied).toBe(false);
-            // #613's contract fires loudly — refusal is never a silent claim.
-            expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
-            // totalDamageDealt 0 → no hp_change fabrication.
-            expect(addEntry).not.toHaveBeenCalled();
-            errSpy.mockRestore();
-        });
-
-        it('resolved floor: the number 0 with damageApplied false — and NO loud refusal (distinguishable)', async () => {
-            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            applyDamageToTarget.mockResolvedValue({ finalDamage: 0, newHp: 13, damageReduced: false });
-
-            await callHandler(createFn(), { attackerName: 'TestWizard' });
-
-            const lastAttack = setRuntimeValue.mock.calls.find(
-                (call) => call[1] === 'lastAttack'
-            )[2];
-            expect(lastAttack.actualDamage).toBe(0);
-            expect(lastAttack.damageApplied).toBe(false);
-            const popupData = deps.setPopupHtml.mock.calls[0][0];
-            expect(popupData.finalDamage).toBe(0);
+            expect(popupData.finalDamage).toBe(expected.popupFinalDamage);
             // The adjudicated >0 popup gate marks the processed floor honestly.
             expect(popupData.damageApplied).toBe(false);
-            // The engine PROCESSED this leg (immunity floor) — resolveAppliedDamage
-            // stays quiet; the refusal test above is the loud face.
-            expect(errSpy).not.toHaveBeenCalled();
+            if (expected.loud) {
+                // #613's contract fires loudly — refusal is never a silent claim.
+                expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+            } else {
+                // The engine PROCESSED this leg (immunity floor) —
+                // resolveAppliedDamage stays quiet; the refusal face is the loud one.
+                expect(errSpy).not.toHaveBeenCalled();
+            }
+            expect(addEntry).not.toHaveBeenCalled();
             errSpy.mockRestore();
         });
 
@@ -523,30 +516,21 @@ describe('handleNpcSaveDamage - core save damage flow', () => {
             return setRuntimeValue.mock.calls.find((call) => call[1] === 'lastAttack')[2];
         }
 
-        it('leveled save cast stamps the spell name + slot level — the Counterspell resolver faces', async () => {
-            await castSave({ name: 'Fireball', context: { overchannelSpellLevel: 3 } });
+        // Three faces of the same stamp contract, pinned side by side:
+        // authored 3 rides, the authored cantrip 0 rides (a `|| null` tail would
+        // collapse it — #495 law on the level face), and a missing level stays
+        // the honest null (the resolver falls to the attackName lookup, never a
+        // fabricated 0 — the #1211 boundary stays armed).
+        it.each([
+            ['leveled save cast', 'Fireball', { overchannelSpellLevel: 3 }, 'Fireball', 3],
+            ['cantrip save cast', 'Fire Bolt', { overchannelSpellLevel: 0, isCantrip: true }, 'Fire Bolt', 0],
+            ['cast without a level stamp', 'Fire Bolt', {}, 'Fire Bolt', null],
+        ])('%s stamps the spell name + slot level the Counterspell resolver reads', async (_label, spellName, contextOverride, expectedName, expectedLevel) => {
+            await castSave({ name: spellName, context: contextOverride });
 
             const lastAttack = stampedLastAttack();
-            expect(lastAttack.attackName).toBe('Fireball');
-            expect(lastAttack.overchannelSpellLevel).toBe(3);
-        });
-
-        it('cantrip save cast stamps level 0 — the authored zero rides, never collapses (#495 law on the level face)', async () => {
-            // MUTANT: a `|| null` tail on overchannelSpellLevel collapses the
-            // authored 0 → the resolver falls past the stamped face → redden.
-            await castSave({ name: 'Fire Bolt', context: { overchannelSpellLevel: 0, isCantrip: true } });
-
-            const lastAttack = stampedLastAttack();
-            expect(lastAttack.attackName).toBe('Fire Bolt');
-            expect(lastAttack.overchannelSpellLevel).toBe(0);
-        });
-
-        it('context without a level stamp carries the honest null — the resolver falls to the attackName lookup, never a fabricated 0', async () => {
-            await castSave();
-
-            const lastAttack = stampedLastAttack();
-            expect(lastAttack.attackName).toBe('Fire Bolt');
-            expect(lastAttack.overchannelSpellLevel).toBeNull();
+            expect(lastAttack.attackName).toBe(expectedName);
+            expect(lastAttack.overchannelSpellLevel).toBe(expectedLevel);
         });
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Generic buff lane contract for buffHandler.handle: willing-target resolution,
 // toggle popup copy, temp-HP side effects, and the invisible/see_invisibility/
 // haste branches. Fully mocked and deterministic.
@@ -94,6 +94,10 @@ describe('buffHandler.handle - advanced effects', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
+    // Explicit empty-store default: vi.clearAllMocks does NOT clear
+    // mockReturnValue, so without this a prior test's store stub would leak
+    // into the next (the activation-only tests read no store keys).
+    runtimeState.getRuntimeValue.mockReturnValue(undefined);
   });
 
   describe('Target resolution', () => {
@@ -301,7 +305,6 @@ describe('buffHandler.handle - advanced effects', () => {
       );
       expect(buffCalls).toHaveLength(1);
       expect(buffCalls[0][2]).toEqual([{ name: 'Test Buff', effect: 'invisible' }]);
-      expect(buffCalls[0][2].some(b => b.name === 'Hide')).toBe(false);
 
       // The grant still lands whole: condition stamped + latch armed.
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
@@ -326,37 +329,18 @@ describe('buffHandler.handle - advanced effects', () => {
       }));
     });
 
-    it('inert control: no marker → no activeBuffs write and no release row', async () => {
+    // Inert release: the SAME releasedHideMarker===false branch for both
+    // no-marker and non-marker faces — a grant that finds no exact
+    // name+effect marker writes NO activeBuffs row and fabricates NO release
+    // row. (hiddenRevealService.js:42 keys on BOTH name AND effect, so a
+    // Trickster's-Blessing-style row must never be released by this grant.)
+    it.each([
+      ['no marker present', [{ name: 'Test Buff', effect: 'invisible' }]],
+      ['a differently-named advantage_on_stealth row', [{ name: 'Blessing of the Trickster', effect: 'advantage_on_stealth' }]],
+    ])('inert control: %s → no activeBuffs write and no release row', async (_label, buffs) => {
       const ps = makePlayerStats();
       const action = makeAction({ effect: 'invisible' });
-      stubBuffStore({ buffs: [{ name: 'Test Buff', effect: 'invisible' }] });
-
-      await handle(action, ps, campaignName, null);
-
-      const buffCalls = runtimeState.setRuntimeValue.mock.calls.filter(
-        call => call[1] === 'activeBuffs'
-      );
-      expect(buffCalls).toHaveLength(0);
-      // The grant lands as before; the inert release fabricates no row.
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-        ps.name,
-        'activeConditions',
-        ['invisible'],
-        campaignName
-      );
-      expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        description: expect.stringContaining('Hide reveal marker was released'),
-      }));
-    });
-
-    it('marker identity is exact: a differently-named advantage_on_stealth row is NOT the marker (no release)', async () => {
-      // hiddenRevealService.js:42 keys on BOTH name AND effect — a
-      // Trickster's-Blessing-style row must never be released by this grant.
-      const ps = makePlayerStats();
-      const action = makeAction({ effect: 'invisible' });
-      stubBuffStore({
-        buffs: [{ name: 'Blessing of the Trickster', effect: 'advantage_on_stealth' }],
-      });
+      stubBuffStore({ buffs });
 
       await handle(action, ps, campaignName, null);
 

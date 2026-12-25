@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Lane: the STANDALONE (no-hook) path of useAttackDamageResolution.js — the only
 // entry point exercised here is resolveAttackDamageStandalone;
 // every assertion is a pure function call through the pipeline seam, no React render.
 // Owned here (unique to this path, distinct from the hook twin):
-//   • byte-exact run-ctx default + override spread and the exact callable
-//     ctx surface pipeline steps consume;
+//   • byte-exact run-ctx DEFAULT full-set pin + the override-spread leg (subset
+//     check — the defaults are row 1's job, so a mutation reddens exactly one)
+//     and the exact callable ctx surface pipeline steps consume;
 //   • the per-call resumeRef armed with the pipelineStash BEFORE the run
 //     (#819 follow-on, owner ruling 2026-12-19 BATCH 4 — the standalone lane
 //     hosts the cantrip temp-HP picker pause; the pre-fix throwaway
@@ -17,10 +18,10 @@
 //     STANDALONE path has and the hook twin omits: attackName, overridable
 //     attackerName (o.attackerName || attack.name), doubledRolls, playerStats,
 //     metamagicTwinTarget/metamagicHeighten.
-// Split rationale (two describes, no merge): the two it.each bodies differ beyond
-// parameters — inert pipeline.run vs a run() that invokes proceedWithDamage pin
-// different seams (run-ctx snapshot vs rollDamage payload); merging would branch
-// assertions and blur attribution.
+// Split rationale (two describes, no merge): the pipeline.run stubs differ beyond
+// parameters — inert run vs a run() that invokes proceedWithDamage pin different
+// seams (run-ctx snapshot vs rollDamage payload); merging would branch assertions
+// and blur attribution.
 // Not owned here: normalizeAutoDamage full-shape/crit/registry/EE -> normalizeAutoDamage.test.js;
 // hook-seam ctx matrix + ...ctxOverrides trailing-spread precedence -> .ctxOverrides.test.js;
 // OA-true transport at both gates + hook-path parity -> .opportunity-transport.test.js.
@@ -80,61 +81,25 @@ describe('resolveAttackDamageStandalone — pipeline seam', () => {
         buildPipelineForAction.mockReturnValue({ run: vi.fn().mockResolvedValue(undefined) });
     });
 
-    it.each([
-        {
-            label: 'empty ctxOverrides → every default pinned byte-exact',
-            ctxOverrides: {},
-            expected: (attack, playerStats) => ({
-                attack, playerStats, campaignName: CAMPAIGN,
-                mapName: null, popupHtml: null,
-                hit: true, isCrit: false, isNatural20: false, targetName: null,
-                isBonusActionAttack: false,
-                formula: null, total: 0, rolls: [], modifier: 0,
-                sneakDice: 0, effectiveSneakDice: 0, isMeleeOrUnarmed: false,
-                buildCtxResult: null, autoFormulaOverride: null,
-                overchannelActive: false, overchannelUseCount: 0, overchannelSpellLevel: 1,
-                autoDamageSaveDc: null, empoweredEvocationModifier: 0,
-                buildCtx: null, buildCtxSync: null,
-            }),
-        },
-        {
-            label: 'ctxOverrides values (including arbitrary spread fields) ride into the run ctx',
-            ctxOverrides: {
-                hit: false, isCrit: true, isNatural20: true, targetName: 'Goblin',
-                isBonusActionAttack: true, overchannelActive: true,
-                overchannelUseCount: 2, overchannelSpellLevel: 3,
-                sneakDice: 4, effectiveSneakDice: 4, isMeleeOrUnarmed: true,
-                autoFormulaOverride: 'custom formula', autoDamageSaveDc: 12,
-                empoweredEvocationModifier: 2, attackerName: 'Custom Attacker',
-            },
-            expected: (attack, playerStats) => ({
-                attack, playerStats, campaignName: CAMPAIGN,
-                mapName: null, popupHtml: null,
-                hit: false, isCrit: true, isNatural20: true, targetName: 'Goblin',
-                isBonusActionAttack: true,
-                formula: null, total: 0, rolls: [], modifier: 0,
-                sneakDice: 4, effectiveSneakDice: 4, isMeleeOrUnarmed: true,
-                buildCtxResult: null, autoFormulaOverride: 'custom formula',
-                overchannelActive: true, overchannelUseCount: 2, overchannelSpellLevel: 3,
-                autoDamageSaveDc: 12, empoweredEvocationModifier: 2,
-                buildCtx: null, buildCtxSync: null,
-                attackerName: 'Custom Attacker',
-            }),
-        },
-    ])('$label', async ({ ctxOverrides, expected }) => {
+    // Runs the seam once against the inert mocked pipeline and returns the
+    // single pipeline.run call plus the identity-verified build args.
+    async function lastRun(ctxOverrides) {
         const attack = makeAttack();
         const playerStats = makePlayerStats();
-
         await expect(
             resolveAttackDamageStandalone(attack, ctxOverrides, {
                 playerStats, campaignName: CAMPAIGN, setPopupHtml, rollDamage,
             })
         ).resolves.toBeUndefined();
-
         expect(buildPipelineForAction).toHaveBeenCalledWith(attack, playerStats);
         const pipeline = buildPipelineForAction.mock.results[0].value;
         expect(pipeline.run).toHaveBeenCalledTimes(1);
-        const [event, ctx, resumeArg] = pipeline.run.mock.calls[0];
+        return { pipeline, attack, playerStats, call: pipeline.run.mock.calls[0] };
+    }
+
+    it('empty ctxOverrides → every default pinned byte-exact; resumeRef armed with the stash BEFORE the run', async () => {
+        const { pipeline, attack, playerStats, call } = await lastRun({});
+        const [event, ctx, resumeArg] = call;
         expect(event).toBe('housekeeping:do');
         // #819 follow-on: the run arg is the seam's per-call resumeRef, armed
         // with the pipelineStash BEFORE the run (the hook twin :793 shape) — the
@@ -144,7 +109,18 @@ describe('resolveAttackDamageStandalone — pipeline seam', () => {
         expect(typeof resumeArg.current?.pipelineStash?.ctx?.resumeAttackPipeline).toBe('function');
 
         const { data, fnKeys } = splitCtx(ctx);
-        expect(data).toEqual(expected(attack, playerStats));
+        expect(data).toEqual({
+            attack, playerStats, campaignName: CAMPAIGN,
+            mapName: null, popupHtml: null,
+            hit: true, isCrit: false, isNatural20: false, targetName: null,
+            isBonusActionAttack: false,
+            formula: null, total: 0, rolls: [], modifier: 0,
+            sneakDice: 0, effectiveSneakDice: 0, isMeleeOrUnarmed: false,
+            buildCtxResult: null, autoFormulaOverride: null,
+            overchannelActive: false, overchannelUseCount: 0, overchannelSpellLevel: 1,
+            autoDamageSaveDc: null, empoweredEvocationModifier: 0,
+            buildCtx: null, buildCtxSync: null,
+        });
         expect(fnKeys).toEqual(CTX_FN_KEYS);
         // Injected deps reach ctx by identity; pipeline never rolls or pops here —
         // only the mocked pipeline seam runs.
@@ -152,6 +128,19 @@ describe('resolveAttackDamageStandalone — pipeline seam', () => {
         expect(ctx.setPopupHtml).toBe(setPopupHtml);
         expect(rollDamage).not.toHaveBeenCalled();
         expect(setPopupHtml).not.toHaveBeenCalled();
+    });
+
+    it('ctxOverrides ride into the run ctx verbatim — including fields with no default (attackerName)', async () => {
+        const overrides = {
+            hit: false, isCrit: true, isNatural20: true, targetName: 'Goblin',
+            isBonusActionAttack: true, overchannelActive: true,
+            overchannelUseCount: 2, overchannelSpellLevel: 3,
+            sneakDice: 4, effectiveSneakDice: 4, isMeleeOrUnarmed: true,
+            autoFormulaOverride: 'custom formula', autoDamageSaveDc: 12,
+            empoweredEvocationModifier: 2, attackerName: 'Custom Attacker',
+        };
+        const { call } = await lastRun(overrides);
+        expect(call[1]).toMatchObject(overrides);
     });
 
     it('modal setters forward to the lane setModalState dep — the hook twin shape (the pre-fix absorbed-silently no-op is retired with the #819 follow-on migration)', async () => {
@@ -174,11 +163,11 @@ describe('resolveAttackDamageStandalone — pipeline seam', () => {
 
         const ctx = buildPipelineForAction.mock.results[0].value.run.mock.calls[0][1];
         for (const [setter, key] of Object.entries(SETTER_TO_KEY)) {
-            expect(() => ctx[setter]('choice')).not.toThrow();
+            // A missing/non-function setter throws here and reddens the row —
+            // no separate not.toThrow leg needed.
+            ctx[setter]('choice');
             expect(setModalState).toHaveBeenCalledWith({ [key]: 'choice' });
         }
-        expect(rollDamage).not.toHaveBeenCalled();
-        expect(setPopupHtml).not.toHaveBeenCalled();
     });
 });
 

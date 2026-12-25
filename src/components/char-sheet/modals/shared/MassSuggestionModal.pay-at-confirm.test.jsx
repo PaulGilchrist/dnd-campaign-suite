@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // SP-079 pay-at-confirm lane of MassSuggestionModal: the chooser opens UNPAID and
 // the lv6 slot is spent + the spell cast log produced ONLY at Confirm (exactly one
 // each); a second confirm click never re-spends (re-entry latch); a refused payment
-// (no slot) closes with the refusal row as its only log and no conditions; Skip
-// spends nothing. Sibling lanes (do not re-grow here): base render/NPC-dispatch →
+// (no slot) closes with the refusal row as its only log and no conditions — while a
+// FREE CAST (freeCastUsed) is a completed payment and proceeds; Skip spends nothing. Sibling lanes (do not re-grow here): base render/NPC-dispatch →
 // MassSuggestionModal.test.jsx; save-result events → MassSuggestionModal.saveResults
 // .test.jsx; dismiss → MassSuggestionModal.save-dismissed.test.jsx; open-lane gate →
 // useSpellMetamagicGates.sp079-*.test.js; payload producer →
@@ -258,6 +258,30 @@ describe('SP-079 MassSuggestionModal pay-at-confirm', () => {
             characterName: 'DivinationWizard',
         }));
         expect(addExpiration).not.toHaveBeenCalled();
+    });
+
+    // The refusal boundary's other face: a free cast IS a completed payment.
+    // prepareSpellCast returning { slotConsumed: false, freeCastUsed: true } must
+    // PROCEED (spell log + saves) — NOT take the no_slot refusal. Falsifier:
+    // tightening the gate to !slotConsumed alone would fail this test.
+    it('FREE CAST (no slot, freeCastUsed): the cast PROCEEDS — spell log + saves, no refusal row', async () => {
+        vi.spyOn(Math, 'random').mockReturnValue(0.26); // save roll fails → charmed lane runs
+        prepareSpellCast.mockResolvedValue({ modifiedSpell: { level: 6 }, metaCtx: {}, slotConsumed: false, freeCastUsed: true });
+        render(<MassSuggestionModal {...makeProps()} />);
+        await selectAndConfirm();
+
+        await waitFor(() => {
+            expect(spellLogs()).toHaveLength(1);
+        });
+        await waitFor(() => {
+            expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+                targetName: 'Bandit 1',
+                effects: [{ type: 'charmed', condition: 'charmed' }],
+            }));
+        });
+        // The ONLY log the cast produces beyond the spell row + ability_use is never
+        // a refusal: no_slot never fires when a free cast paid.
+        expect(addEntry.mock.calls.some(c => c[1].automationType === 'mass_suggestion_refused')).toBe(false);
     });
 
     // fixpass#1254 (B5-13 S207 batch 4 — #1248 §8.3(b), the consumer-side twin

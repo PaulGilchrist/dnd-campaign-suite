@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Deterministic contract tests for gloriousDefenseHandler: guard popups, the
 // CHA-adjusted hit/miss verdict, counterattack side effects (rollback, uses
 // decrement, log), and the hasGloriousDefenseActive predicate.
@@ -159,28 +159,17 @@ describe('gloriousDefenseHandler.handle — guards', () => {
         }
     });
 
-    it('denies when there is no recent attack — missing record or null attackEvent', async () => {
+    // ONE guard, ONE popup: `!attackEvent || rollType !== 'attack'` refuses
+    // every non-attack face. Faces: no record at all; record without an
+    // attackEvent; records carrying every field that would make them look like
+    // a valid attack (hit, target, damage) — only the Q14 rollType gate can
+    // refuse them (fail-closed on a missing rollType, #689 canonical shape).
+    it('denies with the no-attack popup — missing record, null attackEvent, or non-attack rollType stamp; zero rollback, zero writes', async () => {
         const action = makeAction();
-        for (const record of [
+        const records = [
             undefined,
             { attackEvent: null, attackerName: null, targetName: null, primaryDamage: 0, secondaryDamage: 0, totalDamage: 0, damageTypes: [] },
-        ]) {
-            findLastAttack.mockResolvedValue(record);
-
-            const result = await handle(action, makePlayerStats(), campaignName, null);
-
-            expect(result).toEqual(popupFor('Glorious Defense', 'Glorious Defense: No recent attack roll found. This reaction must be used in response to an attack.', action.automation));
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-        }
-    });
-
-    it('denies non-attack lastAttack records — the Q14 rollType gate refuses save/spell-save/check stamps and is fail-closed on a missing rollType', async () => {
-        const action = makeAction();
-        // Each record carries every field that would make it look like a valid
-        // attack (hit, target, damage) — only the rollType gate can refuse it.
-        // Exact refusal popup, zero rollback, zero writes on every face.
-        for (const rollType of ['save', 'spell-save', 'check', undefined]) {
-            findLastAttack.mockResolvedValue({
+            ...['save', 'spell-save', 'check', undefined].map(rollType => ({
                 attackEvent: { timestamp: 1700000000000, rollType, d20: 9, bonus: 7, targetAc: 16, effectiveAc: undefined, hit: true },
                 attackerName: 'Goblin',
                 targetName: playerName,
@@ -188,7 +177,10 @@ describe('gloriousDefenseHandler.handle — guards', () => {
                 secondaryDamage: 0,
                 totalDamage: 10,
                 damageTypes: ['slashing'],
-            });
+            })),
+        ];
+        for (const record of records) {
+            findLastAttack.mockResolvedValue(record);
 
             const result = await handle(action, makePlayerStats(), campaignName, null);
 
@@ -321,9 +313,12 @@ describe('gloriousDefenseHandler.handle — block and counterattack', () => {
 
         expect(result.type).toBe('attack_roll');
         expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'gloriousDefenseUses', 3, campaignName);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            description: expect.not.stringContaining('negated'),
-        }));
+        const [entryCampaign, entry] = addEntry.mock.calls[0];
+        expect(entryCampaign).toBe(campaignName);
+        // Positive presence: the row still claims the counterattack; only the
+        // negation sentence is omitted on the 0-damage face.
+        expect(entry.description).toContain('makes a melee counterattack');
+        expect(entry.description).not.toContain('negated');
     });
 
     it('falls back to the first attack when no melee attacks are available', async () => {
@@ -421,7 +416,7 @@ describe('gloriousDefenseHandler.handle — custom action name', () => {
 });
 
 describe('hasGloriousDefenseActive', () => {
-    it('is true only for Paladin + Oath of Glory (major or subclass); other combos are false', () => {
+    it('is true only for Paladin + Oath of Glory (major or subclass); false for every other or incomplete shape', () => {
         const cases = [
             [{ class: { name: 'Paladin', major: { name: 'Oath of Glory' } } }, true],
             [{ class: { name: 'Paladin', subclass: { name: 'Oath of Glory' } } }, true],
@@ -431,15 +426,15 @@ describe('hasGloriousDefenseActive', () => {
             // class guard fires even when the subclass name matches
             [{ class: { name: 'Cleric', major: { name: 'Oath of Glory' } } }, false],
             [{ class: { name: 'Cleric', major: { name: 'Life Domain' } } }, false],
+            // nullish or incomplete class data
+            [null, false],
+            [undefined, false],
+            [{}, false],
+            [{ class: {} }, false],
+            [{ class: { name: 'Paladin' } }, false],
         ];
         for (const [stats, expected] of cases) {
             expect(hasGloriousDefenseActive(stats)).toBe(expected);
-        }
-    });
-
-    it('returns false for nullish or incomplete class data', () => {
-        for (const stats of [null, undefined, {}, { class: {} }, { class: { name: 'Paladin' } }]) {
-            expect(hasGloriousDefenseActive(stats)).toBe(false);
         }
     });
 });

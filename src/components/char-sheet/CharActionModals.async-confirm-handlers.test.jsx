@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Async confirm-handler wiring in CharActionModals (host 1) and
 // CharActionModals.SecondaryModals: modal confirm click → source modal
 // cleared → handler awaited with the documented args → setPopupHtml/
@@ -603,7 +603,6 @@ describe('CharActionModals — async confirm handlers with setPopupHtml', () => 
       });
       expect(applyResistanceChoice).not.toHaveBeenCalled();
     });
-
   });
 
   // ── handleDestructiveStrideConfirm ──
@@ -634,18 +633,20 @@ describe('CharActionModals — async confirm handlers with setPopupHtml', () => 
       expect(applyDamageTypeChoice).not.toHaveBeenCalled();
     });
 
-    it('sets popupHtml when the self-applied result is a popup', async () => {
+    it('closes the source modal and sets popupHtml when the self-applied result is a popup', async () => {
       const setPopupHtml = vi.fn();
+      const setModalState = vi.fn();
 
       render(<CharActionModals
         {...createBaseProps({ setPopupHtml })}
         modalState={{ destructiveStrideModal: { action: {}, playerStats: {}, campaignName: 'test-campaign' } }}
-        setModalState={vi.fn()}
+        setModalState={setModalState}
       />);
 
       fireEvent.click(screen.getByTestId('stride-confirm-popup'));
 
       await waitFor(() => {
+        expect(setModalState).toHaveBeenCalledWith({ destructiveStrideModal: null });
         expect(setPopupHtml).toHaveBeenCalledWith({ description: 'done' });
       });
     });

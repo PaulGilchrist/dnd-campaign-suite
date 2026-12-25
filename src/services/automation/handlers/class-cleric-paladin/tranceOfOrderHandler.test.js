@@ -1,16 +1,18 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Deterministic unit coverage for the Trance of Order handler (CLA-364): the
-// runtime-store state machine (free press → uses 0 + active true + refresh
-// event, 5 SP restore at the exact >= 5 boundary, refusals with a zero-spend
-// census). Every popup and log row is
-// pinned full-shape (activation payloads carry NO automationType; refusals do)
-// with a frozen Date.now on the two refusal rows. Adjacent seams live in
+// runtime-store state machine — free press (uses 0 + active true + refresh
+// event, no SP spent even with a wealthy pool), the 5 SP restore at the exact
+// >= 5 boundary (spend pinned at 5, never the whole pool; null uses =
+// available, BUG-A; already-active gate, BUG-B), and refusals with a
+// zero-spend census. Every popup and log row is pinned full-shape (activation
+// payloads carry NO automationType; refusals do) with a frozen Date.now on the
+// refusal rows, plus the three addEntry catch guards. Adjacent seams live in
 // sibling suites and are NOT duplicated here: modifier rows
-// (automationModifiers.test.js), the info-builder card (automationInfoBuilder/
-// sorcery.test.js), the never-seeded uses latch (trackedResourcesAdditional),
-// Long-Rest null re-arm (restRules-longRest), and initiative clear-down
-// (useInitiativeEffects.activeStateClearing). No timers or
-// wall-clock coupling — durations here are static popup text only.
+// (automationModifiers.test.js), the info-builder card
+// (automationInfoBuilder/sorcery.test.js), the never-seeded uses latch
+// (trackedResourcesAdditional), Long-Rest null re-arm (restRules-longRest),
+// and initiative clear-down (useInitiativeEffects.activeStateClearing). No
+// timers or wall-clock coupling — durations here are static popup text only.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handle } from './tranceOfOrderHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -51,18 +53,10 @@ function makeAction(name = 'Trance of Order') {
     return { name, automation: AUTO };
 }
 
-// Strip action.name entirely (exercises the `|| 'Trance of Order'` default).
-function makeUnnamedAction() {
-    return { automation: AUTO };
-}
-
+// The handler consumes only playerStats.name — class data arrives via the
+// mocked getClassFeatures, SP via the mocked metamagic reads.
 function makePlayerStats() {
-    return {
-        name: playerName,
-        level: 14,
-        class: { name: 'Sorcerer', class_levels: [{ level: 14 }] },
-        resources: { sorcery_points: { current: 10 } },
-    };
+    return { name: playerName };
 }
 
 // Runtime-store router over the two trance keys.
@@ -122,15 +116,14 @@ describe('tranceOfOrderHandler', () => {
     describe('handle() — free press', () => {
         // The stored-uses state machine, CLA-364 BUG-A (null/unset means the
         // once-per-Long-Rest free use is still available — warpingImplosion
-        // null-as-available pattern; even with 20 SP affordable the press is
-        // free) — and name derivation in one family. SP stays wealthy in
-        // every case so `spendSorceryPoints` never called proves the press
-        // cost nothing.
+        // null-as-available pattern) — and name derivation in one family. SP
+        // stays wealthy in every case so `spendSorceryPoints` never called
+        // proves the press cost nothing.
         it.each([
             { title: 'consumes the stored use', uses: 1, action: makeAction(), featureName: 'Trance of Order' },
             { title: 'treats null/unset uses as the free press (first press or Long-Rest re-arm, CLA-364 BUG-A)', uses: null, action: makeAction(), featureName: 'Trance of Order' },
             { title: 'frames popup and log with a custom action name', uses: 1, action: makeAction('Custom Feature'), featureName: 'Custom Feature' },
-            { title: "defaults the name to 'Trance of Order' when action.name is absent", uses: 1, action: makeUnnamedAction(), featureName: 'Trance of Order' },
+            { title: "defaults the name to 'Trance of Order' when action.name is absent", uses: 1, action: { automation: AUTO }, featureName: 'Trance of Order' },
         ])('$title', async (tc) => {
             mockStore({ active: false, uses: tc.uses });
             metamagic.getCurrentSorceryPoints.mockReturnValue(20);
@@ -155,22 +148,26 @@ describe('tranceOfOrderHandler', () => {
     });
 
     describe('handle() — 5 SP restore', () => {
-        // currentSP sits on the exact boundary (=== 5 must spend). The class
-        // max flows into both the affordability read and the spend clamp;
-        // null class features defend down to 0 (`?.maxSorceryPoints || 0`).
+        // uses=0 with currentSP at/above the boundary must spend EXACTLY 5 —
+        // never the whole pool — and activate. The class max flows into both
+        // the affordability read and the spend clamp; null class features
+        // defend down to 0 (`?.maxSorceryPoints || 0`).
         it.each([
-            { title: 'clamps the spend to the class max', features: { maxSorceryPoints: 10 }, maxSP: 10 },
-            { title: 'defaults maxSP to 0 on null class features', features: null, maxSP: 0 },
-        ])('restores and activates at exactly 5 SP: $title', async (tc) => {
+            { title: 'at the exact boundary (currentSP === 5), clamped to the class max', currentSP: 5, features: { maxSorceryPoints: 10 }, maxSP: 10 },
+            { title: 'defaults maxSP to 0 on null class features', currentSP: 5, features: null, maxSP: 0 },
+            { title: 'spends exactly 5 even when the pool is wealthy (currentSP 20)', currentSP: 20, features: { maxSorceryPoints: 10 }, maxSP: 10 },
+            { title: 'frames popup and log with a custom action name, not a hardcoded one (run2#1748)', currentSP: 5, features: { maxSorceryPoints: 10 }, maxSP: 10, actionName: 'Custom Feature' },
+        ])('5 SP restore: $title', async (tc) => {
             mockStore({ active: false, uses: 0 });
-            metamagic.getCurrentSorceryPoints.mockReturnValue(5);
+            metamagic.getCurrentSorceryPoints.mockReturnValue(tc.currentSP);
             classFeatures.getClassFeatures.mockReturnValue(tc.features);
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+            const featureName = tc.actionName || 'Trance of Order';
+            const result = await handle(makeAction(tc.actionName), makePlayerStats(), campaignName, null);
 
             expect(result).toEqual(activationPopup(
-                'Trance of Order',
-                'Trance of Order activated (5 SP spent). Attack rolls against you can\'t benefit from Advantage. D20 tests treat 9 or lower as 10.',
+                featureName,
+                `${featureName} activated (5 SP spent). Attack rolls against you can't benefit from Advantage. D20 tests treat 9 or lower as 10.`,
             ));
             expect(metamagic.getCurrentSorceryPoints).toHaveBeenCalledWith(playerName, tc.maxSP);
             expect(metamagic.spendSorceryPoints).toHaveBeenCalledTimes(1);
@@ -180,31 +177,8 @@ describe('tranceOfOrderHandler', () => {
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
                 type: 'ability_use',
                 characterName: playerName,
-                abilityName: 'Trance of Order',
-                description: `${playerName} restored and activated Trance of Order by spending 5 Sorcery Points.`,
-            });
-        });
-
-        // Regression pin (run2#1748): the restore-path log interpolates the
-        // feature's own name — the disk-row name pinned above passes with or
-        // without the interpolation, so the pin exercises a CUSTOM name.
-        it('restore-path log frames a custom action name, not a hardcoded one', async () => {
-            mockStore({ active: false, uses: 0 });
-            metamagic.getCurrentSorceryPoints.mockReturnValue(5);
-            classFeatures.getClassFeatures.mockReturnValue({ maxSorceryPoints: 10 });
-
-            const result = await handle(makeAction('Custom Feature'), makePlayerStats(), campaignName, null);
-
-            expect(result).toEqual(activationPopup(
-                'Custom Feature',
-                'Custom Feature activated (5 SP spent). Attack rolls against you can\'t benefit from Advantage. D20 tests treat 9 or lower as 10.',
-            ));
-            expect(logService.addEntry).toHaveBeenCalledTimes(1);
-            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-                type: 'ability_use',
-                characterName: playerName,
-                abilityName: 'Custom Feature',
-                description: `${playerName} restored and activated Custom Feature by spending 5 Sorcery Points.`,
+                abilityName: featureName,
+                description: `${playerName} restored and activated ${featureName} by spending 5 Sorcery Points.`,
             });
         });
     });
@@ -213,19 +187,31 @@ describe('tranceOfOrderHandler', () => {
         // Each refusal face: exact full-shape popup, one full refusal log row
         // (frozen timestamp), and a zero-spend census — no SP consumed, no
         // runtime write, no refresh event.
-        it('refuses no_uses below the 5 SP restore boundary (currentSP 4)', async () => {
-            mockStore({ active: false, uses: 0 });
-            metamagic.getCurrentSorceryPoints.mockReturnValue(4);
+        it.each([
+            {
+                title: 'no uses left and currentSP below the 5 SP restore boundary (currentSP 4)',
+                store: { active: false, uses: 0 },
+                currentSP: 4,
+                popupDescription: 'Trance of Order has no uses remaining. Recharges on a Long Rest, or you can spend 5 Sorcery Points to restore.',
+                logDescription: 'Trance of Order refused: trance_of_order_refused no_uses — not enough Sorcery Points to restore (needs 5). Nothing spent.',
+            },
+            {
+                title: 'already active even with a stored use and 20 SP affordable (CLA-364 BUG-B)',
+                store: { active: true, uses: 1 },
+                currentSP: 20,
+                popupDescription: 'Trance of Order is already active. It lasts 1 minute.',
+                logDescription: 'Trance of Order refused: trance_of_order_refused already_active. It lasts 1 minute. Nothing spent.',
+            },
+        ])('refuses with zero spend: $title', async (tc) => {
+            mockStore(tc.store);
+            metamagic.getCurrentSorceryPoints.mockReturnValue(tc.currentSP);
             classFeatures.getClassFeatures.mockReturnValue({ maxSorceryPoints: 10 });
             const now = Date.now();
             const dateSpy = vi.spyOn(Date, 'now').mockReturnValue(now);
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-            expect(result).toEqual(refusalPopup(
-                'Trance of Order',
-                'Trance of Order has no uses remaining. Recharges on a Long Rest, or you can spend 5 Sorcery Points to restore.',
-            ));
+            expect(result).toEqual(refusalPopup('Trance of Order', tc.popupDescription));
             expect(metamagic.spendSorceryPoints).not.toHaveBeenCalled();
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
             expect(dispatchSpy).not.toHaveBeenCalled();
@@ -235,38 +221,7 @@ describe('tranceOfOrderHandler', () => {
                 characterName: playerName,
                 abilityName: 'Trance of Order',
                 automationType: AUTO.type,
-                description: 'Trance of Order refused: trance_of_order_refused no_uses — not enough Sorcery Points to restore (needs 5). Nothing spent.',
-                timestamp: now,
-            });
-            dateSpy.mockRestore();
-        });
-
-        // CLA-364 BUG-B: the already-active gate fires BEFORE any uses/SP
-        // read matters — uses=1 available and 20 SP affordable must still
-        // refuse with zero writes (mirrors sorceryHandler already_active).
-        it('refuses re-press while already active with zero spend (CLA-364 BUG-B)', async () => {
-            mockStore({ active: true, uses: 1 });
-            metamagic.getCurrentSorceryPoints.mockReturnValue(20);
-            classFeatures.getClassFeatures.mockReturnValue({ maxSorceryPoints: 20 });
-            const now = Date.now();
-            const dateSpy = vi.spyOn(Date, 'now').mockReturnValue(now);
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-            expect(result).toEqual(refusalPopup(
-                'Trance of Order',
-                'Trance of Order is already active. It lasts 1 minute.',
-            ));
-            expect(metamagic.spendSorceryPoints).not.toHaveBeenCalled();
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(dispatchSpy).not.toHaveBeenCalled();
-            expect(logService.addEntry).toHaveBeenCalledTimes(1);
-            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-                type: 'automation',
-                characterName: playerName,
-                abilityName: 'Trance of Order',
-                automationType: AUTO.type,
-                description: 'Trance of Order refused: trance_of_order_refused already_active. It lasts 1 minute. Nothing spent.',
+                description: tc.logDescription,
                 timestamp: now,
             });
             dateSpy.mockRestore();

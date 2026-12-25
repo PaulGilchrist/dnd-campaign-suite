@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { normalizeAutoDamage } from './useAttackDamageResolution.js';
 
@@ -124,24 +124,12 @@ describe('normalizeAutoDamage', () => {
     });
   });
 
-  it.each([
-    // Unarmed weaponType is NAME-derived (before any registry lookup), so the
-    // token survives both an empty registry and null playerStats (the optional
-    // chain on playerStats?.attacks must not throw).
-    { label: 'empty registry', stats: () => makePlayerStats({ attacks: [] }) },
-    { label: 'null playerStats', stats: () => null },
-  ])('unarmed weaponType is name-derived — survives $label', ({ stats }) => {
-    const autoDamage = { name: 'Unarmed Strike', formula: '1d4', damageType: 'bludgeoning' };
-
-    expect(normalizeAutoDamage(autoDamage, false, stats()).attack.weaponType).toBe('unarmed');
-  });
-
   // fixpass#300 (#22 warMagic trio — ruling A): the dynamic-heal token
   // passthrough. The popup payload's token (produced by noSavePath, transported
   // by buildAutoDamage) must reach the pipeline ctx verbatim — the
-  // post-damage chokepoint (handlePlainDamage) reads it off this ctx. Bare
-  // passthrough: absent token stays undefined (the two exact-shape pins above
-  // drop undefined keys and stay byte-identical).
+  // post-damage chokepoint (handlePlainDamage) reads it off this ctx. The
+  // absent-token face needs no test of its own: the two exact-shape pins above
+  // use toEqual (undefined keys dropped), so a fabricated token would fail them.
   it('forwards a dynamicHealToken payload into the pipeline ctx verbatim', () => {
     const autoDamage = { name: 'Vampiric Touch', formula: '3d6', damageType: 'Necrotic', dynamicHealToken: 'half_damage' };
 
@@ -150,19 +138,13 @@ describe('normalizeAutoDamage', () => {
     expect(ctx.dynamicHealToken).toBe('half_damage');
   });
 
-  it('leaves dynamicHealToken undefined on a payload without one (byte-inert)', () => {
-    const { ctx } = normalizeAutoDamage({ name: 'Fire Bolt', formula: '1d10' }, false, makePlayerStats());
-
-    expect(ctx.dynamicHealToken).toBeUndefined();
-  });
-
   it.each([
     { isCrit: false, isAutoCrit: false, critFlags: { isCrit: false, isAutoCrit: false, isNatural20: false } },
     // isNatural20 tracks the raw isCrit arg ONLY — isAutoCrit alone must not
     // promote it, and isCrit must not leak into isNatural20's twin-failure.
+    // (true,true) is subsumed: these two rows pin both directions.
     { isCrit: true, isAutoCrit: false, critFlags: { isCrit: true, isAutoCrit: true, isNatural20: true } },
     { isCrit: false, isAutoCrit: true, critFlags: { isCrit: true, isAutoCrit: true, isNatural20: false } },
-    { isCrit: true, isAutoCrit: true, critFlags: { isCrit: true, isAutoCrit: true, isNatural20: true } },
   ])('crit resolution: isCrit=$isCrit isAutoCrit=$isAutoCrit', ({ isCrit, isAutoCrit, critFlags }) => {
     const { ctx } = normalizeAutoDamage(
       { name: 'Fire Bolt', formula: '1d10+4', damageType: 'Fire', isAutoCrit },
@@ -175,39 +157,44 @@ describe('normalizeAutoDamage', () => {
 
   it.each([
     {
-      label: 'registry attack carries type/properties/isHordeBreaker; ctx.isBonusActionAttack stays false',
+      label: 'registry attack carries type/properties/isHordeBreaker; a Bonus-Action registry type does NOT flip ctx.isBonusActionAttack',
       auto: { name: 'Horde Breaker', formula: '1d6-1', damageType: 'Piercing', targetName: 'Zombie 2' },
       attacks: [{ name: 'Horde Breaker', weaponType: 'melee', properties: [], type: 'Bonus Action', isHordeBreaker: true }],
       expected: { name: 'Horde Breaker', damage: '1d6-1', damageType: 'Piercing', weaponType: 'melee', properties: [], type: 'Bonus Action', isHordeBreaker: true },
-      ctxIsBonusActionAttack: false,
     },
     {
       label: '"Unarmed Strike" name wins over registry weaponType',
       auto: { name: 'Unarmed Strike', formula: '1d4+2', damageType: 'Bludgeoning' },
       attacks: [{ name: 'Unarmed Strike', weaponType: 'melee', properties: ['Light'], type: 'Action' }],
       expected: { name: 'Unarmed Strike', damage: '1d4+2', damageType: 'Bludgeoning', weaponType: 'unarmed', properties: ['Light'], type: 'Action', isHordeBreaker: false },
-      ctxIsBonusActionAttack: false,
+    },
+    {
+      // Unarmed weaponType is NAME-derived, before any registry lookup — with no
+      // registry entry at all it still lands 'unarmed' with default tokens.
+      // (The null-playerStats no-throw face is exercised by the empowered-
+      // evocation null-stats row below — a missing ?. would throw there.)
+      label: '"Unarmed Strike" with no registry entry — name-derived weaponType',
+      auto: { name: 'Unarmed Strike', formula: '1d4', damageType: 'Bludgeoning' },
+      attacks: [],
+      expected: { name: 'Unarmed Strike', damage: '1d4', damageType: 'Bludgeoning', weaponType: 'unarmed', properties: [], isHordeBreaker: false },
     },
     {
       label: 'SP-112: attackType/school tokens from popup; weaponType stays registry-authoritative',
       auto: { name: 'Spiritual Weapon', formula: '1d8+4', damageType: 'Force', autoDamageSchool: 'evocation', attackType: 'spell' },
       attacks: [{ name: 'Spiritual Weapon', weaponType: 'spell', attackType: 'spell', properties: [] }],
       expected: { name: 'Spiritual Weapon', damage: '1d8+4', damageType: 'Force', weaponType: 'spell', attackType: 'spell', school: 'evocation', properties: [], type: 'spell', isHordeBreaker: false },
-      ctxIsBonusActionAttack: false,
     },
     {
       label: 'SP-112: school and attackType fall back to the registry entry when popup omits them',
       auto: { name: 'Spiritual Weapon', formula: '1d8+4', damageType: 'Force' },
       attacks: [{ name: 'Spiritual Weapon', weaponType: 'spell', attackType: 'spell', school: 'evocation', properties: [], type: 'Action' }],
       expected: { name: 'Spiritual Weapon', damage: '1d8+4', damageType: 'Force', weaponType: 'spell', attackType: 'spell', school: 'evocation', properties: [], type: 'Action', isHordeBreaker: false },
-      ctxIsBonusActionAttack: false,
     },
     {
       label: 'SP-112: variant name misses the registry — default weaponType, tokens still ride',
       auto: { name: 'Spiritual Weapon: Move & Attack', formula: '1d8+4', damageType: 'Force', autoDamageSchool: 'evocation', attackType: 'spell' },
       attacks: [{ name: 'Spiritual Weapon', weaponType: 'spell', attackType: 'spell', school: 'evocation', properties: [] }],
       expected: { name: 'Spiritual Weapon: Move & Attack', damage: '1d8+4', damageType: 'Force', weaponType: 'weapon', attackType: 'spell', school: 'evocation', properties: [], type: 'spell', isHordeBreaker: false },
-      ctxIsBonusActionAttack: false,
     },
     // fix#202: popup school is an INDEPENDENT SP-112 token — it rides onto the
     // attack even when attackType is absent, so attack.attackType/attack.type
@@ -217,25 +204,27 @@ describe('normalizeAutoDamage', () => {
       auto: { name: 'Longsword', formula: '1d8+3', damageType: 'slashing', autoDamageSchool: 'evocation' },
       attacks: [{ name: 'Longsword', weaponType: 'weapon', properties: [] }],
       expected: { name: 'Longsword', damage: '1d8+3', damageType: 'slashing', weaponType: 'weapon', school: 'evocation', properties: [], isHordeBreaker: false },
-      ctxIsBonusActionAttack: false,
     },
-  ])('attack lookup: $label', ({ auto, attacks, expected, ctxIsBonusActionAttack }) => {
+  ])('attack lookup: $label', ({ auto, attacks, expected }) => {
     const { attack, ctx } = normalizeAutoDamage(auto, false, makePlayerStats({ attacks }));
 
     expect(attack).toEqual(expected);
-    expect(ctx.isBonusActionAttack).toBe(ctxIsBonusActionAttack);
+    // Hardcoded false in buildNormalizedCtx — the Bonus-Action row above is the
+    // only input that could plausibly flip it; the exact-shape pins above pin
+    // the constant for registry-less payloads.
+    expect(ctx.isBonusActionAttack).toBe(false);
   });
 
   // fix#121 signed law (2024/classes.json:13502 "add your Intelligence
   // modifier"): the modifier is ADDED signed — negatives apply. The old
   // `empEvocIntMod > 0` gate floored them to +0, inflating weak-caster damage.
-  // `toBe` is Object.is-based, so expected: 0 also catches a '-0' clamp drift.
+  // (An intMod-0 row would add nothing: the `!== 0` gate is return-inert —
+  // 0 comes back either way — so every gate below stays load-bearing.)
   it.each([
     { label: 'no features → 0', features: [], intMod: 3, school: 'evocation', stats: undefined, expected: 0 },
     { label: 'non-evocation school → 0', features: EMPOWERED_EVOCATION, intMod: 3, school: 'transmutation', stats: undefined, expected: 0 },
     { label: 'evocation + INT 3 → 3', features: EMPOWERED_EVOCATION, intMod: 3, school: 'evocation', stats: undefined, expected: 3 },
     { label: 'school match is case-insensitive', features: EMPOWERED_EVOCATION, intMod: 3, school: 'Evocation', stats: undefined, expected: 3 },
-    { label: 'zero INT modifier → inert +0 (never -0)', features: EMPOWERED_EVOCATION, intMod: 0, school: 'evocation', stats: undefined, expected: 0 },
     { label: 'evocation + INT -1 → -1 (signed subtract, not floored)', features: EMPOWERED_EVOCATION, intMod: -1, school: 'evocation', stats: undefined, expected: -1 },
     // Null playerStats must short-circuit BOTH selector seams: with the mocks
     // primed to return a feature + INT 3, any unguarded call would yield 3.

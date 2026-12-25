@@ -1,21 +1,21 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Owns the combined veer→homing→graze WIRING seam of createLogAndShow:
-// hitResolution.js and attackPostProcessing.js are mocked so the resolved
-// verdict (veer redirect / homing-strike conversion, owned live by the
-// living-legend-veer sibling) can be driven, and the seam asserted to thread
-// the FINAL verdict into the graze guard's EXACT predicate — the real guard
-// (attackPostProcessing.js:60) reads finalHit/finalAutoMiss from `state` and
-// grazeDamage from `context`, not the top-level hit/isAutoMiss args; a
-// homing-converted hit, veer-decline hit, or auto-miss verdict disarms it.
+// hitResolution.js and attackPostProcessing.js are mocked so a resolved
+// verdict can be driven, and the seam asserted to thread the FINAL verdict
+// into the graze guard's EXACT predicate — the real guard
+// (attackPostProcessing.js:65) reads finalHit/finalAutoMiss from `state` and
+// grazeDamage from `context`, not the top-level hit/isAutoMiss args. The
+// AUTO-MISS face is the unique one pinned here (no sibling drives an
+// auto-miss verdict against a graze context); the miss-engages and
+// hit-disarms faces are owned end-to-end by the graze sibling, and the
+// homing verdict's field threading by potent-cantrip's lastAttackRoll stamp.
 // Also uniquely owned here: homing popup flag normalization (homingStrikesUsed
 // === true / homingStrikesBonus || 0 — the only family file pinning it), the
-// save-prompt popup skip (player target + saveDc), and BI-offense threading
-// through the ATTACK hook (popup-data sibling covers the damage hook only).
-// Real graze consumption lives in the graze sibling; blocker aborts are owned
-// live by blocked-attacks (real BLOCKERS table, zero-write census) so the
-// blocked half of the pre-phase echo is dropped here — only the
-// sanctuary-save refusal (the one other runAttackPrePhase `return true`)
-// keeps its stop-the-roll-before-any-resolve echo.
+// sanctuary-save refusal abort (the only file driving handleSanctuarySave →
+// false; blocker aborts are owned live by blocked-attacks with the real
+// BLOCKERS table), the save-prompt popup skip (player target + saveDc), and
+// BI-offense threading through the ATTACK hook (popup-data sibling covers the
+// damage hook only). Real graze consumption lives in the graze sibling.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -133,7 +133,7 @@ vi.mock('./saveProcessing.js', () => ({
     processSaveRoll: vi.fn(async () => {}),
 }));
 
-vi.mock('./initiativeProcessing.js' , () => ({
+vi.mock('./initiativeProcessing.js', () => ({
     processInitiativeRoll: vi.fn(async () => {}),
 }));
 
@@ -146,6 +146,7 @@ import { computeD20Roll } from './d20RollComputation.js';
 import { resolveTarget } from './targetResolution.js';
 import { resolveHit } from './hitResolution.js';
 import { processAttackAfterResult } from './attackPostProcessing.js';
+import { processSaveRoll } from './saveProcessing.js';
 import { handleSanctuarySave } from './handlers/sanctuarySave.js';
 import { createLogAndShow } from './useLoggedDiceRollAttack.js';
 
@@ -199,34 +200,16 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('createLogAndShow — veer→homing→graze seam wiring', () => {
-    // The three verdict shapes the seam can receive, and whether the REAL
-    // graze guard (attackPostProcessing.js: grazeDamage && !state.hit &&
-    // !state.isAutoMiss) engages for each. The guard reads `state`/`context`
-    // (finalHit/finalAutoMiss are destructured from state), so the pin lands
-    // on those carriers — not just the top-level args it never consults.
-    it.each([
-        {
-            label: 'a homing-converted miss→hit (disarms the graze lane)',
-            verdict: { hit: true, homingStrikesAttempted: true, homingStrikesUsed: true, homingStrikesBonus: 4 },
-            expect: { hit: true, isAutoMiss: false },
-        },
-        {
-            label: 'a genuine miss (engages the graze lane)',
-            verdict: { hit: false, isAutoMiss: false, homingStrikesAttempted: true },
-            expect: { hit: false, isAutoMiss: false },
-        },
-        {
-            label: 'an auto-miss verdict (keeps graze suppressed)',
-            // Auto-miss family (e.g. a failed Unbreakable Majesty save sets
-            // hit:false + isAutoMiss:true) — the auto-miss half must reach
-            // the guard's finalAutoMiss read. A DECLINED veer is no longer
-            // this shape: post-fix it leaves the landed hit (hit:true,
-            // pinned live by the living-legend-veer sibling).
-            verdict: { hit: false, isAutoMiss: true },
-            expect: { hit: false, isAutoMiss: true },
-        },
-    ])('threads $label — guard sees state.hit/$expect.hit, state.isAutoMiss/$expect.isAutoMiss', async ({ verdict, expect: expected }) => {
-        resolveHit.mockResolvedValue(resolved(verdict));
+    // The auto-miss face of the graze guard (attackPostProcessing.js:65 —
+    // grazeDamage && targetName && !finalHit && !finalAutoMiss, with
+    // finalHit/finalAutoMiss destructured from `state`): an auto-miss verdict
+    // (e.g. a failed Unbreakable Majesty save sets hit:false + isAutoMiss:
+    // true) must keep graze suppressed, which only works if the verdict's
+    // isAutoMiss reaches the guard's state read. Nothing else pins this
+    // carrier — the miss-engages and hit-disarms faces are owned end-to-end
+    // by the graze sibling, the homing verdict fields by potent-cantrip.
+    it('threads an auto-miss verdict into the graze guard state, keeping graze suppressed', async () => {
+        resolveHit.mockResolvedValue(resolved({ hit: false, isAutoMiss: true }));
 
         await createLogAndShow(deps)('Longsword', 5, 'attack', grazeContext());
 
@@ -238,11 +221,11 @@ describe('createLogAndShow — veer→homing→graze seam wiring', () => {
             grazeDamage: true,
             grazeAbilityMod: 3,
         });
-        expect(postArgs.state).toMatchObject(expected);
+        expect(postArgs.state).toMatchObject({ hit: false, isAutoMiss: true });
         expect(postArgs.targetName).toBe('Goblin');
     });
 
-    it('surfaces a homing-converted hit on the popup and threads the graze context into resolveHit', async () => {
+    it('surfaces a homing-converted hit on the popup with the converted bonus', async () => {
         resolveHit.mockResolvedValue(resolved({
             hit: true, homingStrikesAttempted: true,
             homingStrikesUsed: true, homingStrikesBonus: 4,
@@ -250,13 +233,8 @@ describe('createLogAndShow — veer→homing→graze seam wiring', () => {
 
         await createLogAndShow(deps)('Psychic Blade', 5, 'attack', grazeContext());
 
-        // The graze context rides the ctx into resolveHit, where veer and
-        // homing strikes resolve (verdict internals owned live by
-        // hitResolution.soul-blades / living-legend-veer).
-        expect(resolveHit).toHaveBeenCalledWith(expect.objectContaining({
-            context: expect.objectContaining({ grazeDamage: true, grazeAbilityMod: 3 }),
-        }));
-        // Popup normalization: homingStrikesUsed === true, bonus || 0.
+        // Popup normalization: homingStrikesUsed === true, bonus || 0 — the
+        // GM-facing popup must show the conversion (hit + psionic bonus).
         expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
             type: 'd20',
             hit: true,
@@ -279,6 +257,12 @@ describe('createLogAndShow — attack pre-phase abort wiring', () => {
 
         await createLogAndShow(deps)('Longsword', 5, 'attack', { targetName: 'Goblin' });
 
+        // The refusal gate was actually consulted with the attacker/target
+        // pair (the unarmed refusal and blocker lanes are inert here).
+        expect(handleSanctuarySave).toHaveBeenCalledWith(
+            'TestFighter', 'Goblin', 'test-campaign', deps.setPopupHtml, deps.logEntry
+        );
+        // …and the refusal stopped the roll before any resolve or write.
         expect(resolveTarget).not.toHaveBeenCalled();
         expect(computeD20Roll).not.toHaveBeenCalled();
         expect(resolveHit).not.toHaveBeenCalled();
@@ -307,7 +291,7 @@ describe('createLogAndShow — non-attack rolls', () => {
         }));
     });
 
-    it('skips the popup for player-targeted saves with a saveDc (save-prompt seam owns those)', async () => {
+    it('skips the d20 popup for player-targeted saves with a saveDc, but still resolves the save', async () => {
         resolveTarget.mockResolvedValue({
             target: { name: 'Goblin', type: 'player', ac: 12 },
             availableSuperiorityManeuvers: [],
@@ -320,7 +304,11 @@ describe('createLogAndShow — non-attack rolls', () => {
             attackerName: 'TestFighter',
         });
 
+        // The save-prompt seam owns the popup for these rows …
         expect(deps.setPopupHtml).not.toHaveBeenCalled();
+        // … but the save itself still resolves through its own lane — the
+        // skip is popup-only, not an abort.
+        expect(processSaveRoll).toHaveBeenCalledWith(expect.objectContaining({ rollType: 'save' }));
     });
 
     it('threads bardic inspiration offense flags from playerStats into the popup', async () => {
@@ -328,15 +316,20 @@ describe('createLogAndShow — non-attack rolls', () => {
         // useLoggedDiceRollDamage.popup-data.
         hasBardicInspirationOffense.mockReturnValue(true);
         getBardicInspirationDieSize.mockReturnValue('d6');
+        const playerStats = { automation: { features: [{ type: 'bardic_inspiration_offense' }] } };
 
         await createLogAndShow(deps)('Fire Bolt', 3, 'attack', {
             targetName: 'Goblin',
-            playerStats: { automation: { features: [{ type: 'bardic_inspiration_offense' }] } },
+            playerStats,
         });
 
         expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
             bardicInspirationOffense: true,
             bardicInspirationOffenseDieSize: 'd6',
         }));
+        // The flags derive from the services with the right keys — the
+        // playerStats-keyed offense probe and the character-keyed die lookup.
+        expect(hasBardicInspirationOffense).toHaveBeenCalledWith(playerStats, 'test-campaign');
+        expect(getBardicInspirationDieSize).toHaveBeenCalledWith('TestFighter', 'test-campaign');
     });
 });

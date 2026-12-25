@@ -1,14 +1,15 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Main lane for darkOnesLuckHandler: owns popup/log description formatting
-// (full-string own-composition pins), the ruleset-split maxUses seed (fix#346:
-// 5e constant 1 / 2024 max(1, chaMod), pinned through the log denominator),
-// rollType branches (check/skill alias, save with uppercased saveType, null-
-// saveType fallback), and the guard refusals
-// (uses-zero with the per-ruleset rest-name copy — gated addendum 6 ruling,
-// foreign attacker, non-check/save rollType) with their
-// no-side-effect pins. The real-store seams (absent-key ?? maxUses default,
-// store write-back, 0-roundtrip no-fallback, absent lastAttack) are owned by
-// darkOnesLuckHandler.integration.test.js — do not duplicate them here.
+// (full-string own-composition pins), the rollType branches (check/skill
+// alias, save with uppercased saveType, null-saveType fallback), the 2024
+// min-one CHA clamp (fix#346), and the guard refusals — uses-zero with the
+// per-ruleset rest-name copy (gated addendum 6 ruling), the corrupt uses
+// bucket (NaN-GATE family), and the stale roll (foreign attacker / non-
+// check-save rollType) — each with its no-side-effect pin. The real-store
+// seams (absent-key ?? maxUses default, store write-back, 0-roundtrip
+// no-fallback, absent lastAttack) and the positive 2024 CHA denominator leg
+// (real evaluator) are owned by darkOnesLuckHandler.integration.test.js —
+// do not duplicate them here.
 // Deterministic: runtime, log, and dice are all mocked; turn-based only, no timers.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -157,42 +158,15 @@ describe('darkOnesLuckHandler.handle', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    // fix#346 ruleset-split (Q14 convergence): the 5e row carries NO CHA pool —
-    // maxUses is the constant 1 and evaluateAutoExpression is never consulted;
-    // the 2024 row scales by CHA with the min-1 clamp. The log denominator IS
-    // the seed.
-    it.each([
-        ['5e', -4],
-        ['5e', 3],
-        ['2024', -4],
-    ])('seeds the rules-true max — %s ruleset, CHA mod %i → denominator 0/1', async (rules, chaMod) => {
-        mockRuntime(1, makeCheck(), chaMod);
-        mockDieRoll(5);
-
-        await handle(makeAction(), makePlayerStats({ rules }), campaignName);
-
-        expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'darkOnesLuckUses', 0, campaignName);
-        // The log denominator IS the seed: an unclamped 2024 leg would read
-        // "Uses remaining: 0/-4."; 5e never consults CHA at all.
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            description: expect.stringContaining('Uses remaining: 0/1.'),
-        }));
-        if (rules === '5e') {
-            expect(evaluateAutoExpression).not.toHaveBeenCalled();
-        } else {
-            expect(evaluateAutoExpression).toHaveBeenCalledWith('CHA modifier', expect.objectContaining({ name: playerName }));
-        }
-    });
-
+    // W13=A (fixpass#501): the recency guard is a player-facing refusal — the
+    // pin FLIPPED from the old addEntry-not-called shape; now exactly one
+    // fleet-shaped refusal row, zero game-state writes.
     const staleRollCases = [
         { label: 'was made by another character', overrides: { attackerName: 'Goblin', checkName: 'Stealth' } },
         { label: 'was not a check, skill, or save', overrides: { rollType: 'attack' } },
     ];
-    // W13=A (fixpass#501): the recency guard is a player-facing refusal — the
-    // pin FLIPPED from the old addEntry-not-called shape; now exactly one
-    // fleet-shaped refusal row, zero game-state writes.
     it.each(staleRollCases)('refuses with a refusal log row and no side effects when the last roll $label', async ({ overrides }) => {
-        mockRuntime(1, makeCheck(overrides), 3);
+        mockRuntime(1, makeCheck(overrides));
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
@@ -212,57 +186,80 @@ describe('darkOnesLuckHandler.handle', () => {
         }));
     });
 
-    // fix#346 ruleset-split: the denominator leg is the rules-true seed —
-    // 5e = constant 1 (NO CHA pool), 2024 = max(1, CHA mod) (here 3).
-    it.each([
-        ['check', '5e', '0/1'],
-        ['skill', '5e', '0/1'],
-        ['check', '2024', '0/3'],
-    ])('enhances a recent %s: spends one use, shows the +1d10, logs the %s denominator %s', async (rollType, rules, denominator) => {
-        mockRuntime(1, makeCheck({ rollType, checkName: 'Stealth check' }), 3);
-        mockDieRoll(10);
+    // ── Enhancement lane: one parameterized sweep over every rollType branch ──
+    // check/skill share the checkName branch; save labels with the uppercased
+    // saveType, falling back to "Save" when null. All cases are the 5e arm:
+    // the denominator is the constant 1 and evaluateAutoExpression is NEVER
+    // consulted (fix#346 — the 5e row carries no CHA pool). The positive 2024
+    // denominator leg rides through the real evaluator in
+    // darkOnesLuckHandler.integration.test.js; only the min-one clamp is left
+    // for the dedicated test below.
+    const enhanceCases = [
+        {
+            label: 'ability check',
+            lastAttack: makeCheck(),
+            dieRoll: 10,
+            description: "<b>Dark One's Own Luck</b><br/>Stealth check: d20(8) + 5 = 13" +
+                ' → Modified: d20(8) + 5 + 1d10(10) = <b>23</b>',
+        },
+        {
+            label: 'skill check (the check-branch alias)',
+            lastAttack: makeCheck({ rollType: 'skill' }),
+            dieRoll: 10,
+            description: "<b>Dark One's Own Luck</b><br/>Stealth check: d20(8) + 5 = 13" +
+                ' → Modified: d20(8) + 5 + 1d10(10) = <b>23</b>',
+        },
+        {
+            label: 'saving throw labeled with the uppercased save type',
+            lastAttack: makeSave(),
+            dieRoll: 3,
+            description: "<b>Dark One's Own Luck</b><br/>WISDOM: d20(12) + 3 = 15" +
+                ' → Modified: d20(12) + 3 + 1d10(3) = <b>18</b>',
+        },
+        {
+            label: 'saving throw falling back to the "Save" label when saveType is null',
+            lastAttack: makeSave({ saveType: null }),
+            dieRoll: 5,
+            description: "<b>Dark One's Own Luck</b><br/>Save: d20(12) + 3 = 15" +
+                ' → Modified: d20(12) + 3 + 1d10(5) = <b>20</b>',
+        },
+    ];
+    it.each(enhanceCases)('enhances a recent $label: spends one use, shows the +1d10, and logs the 5e denominator 0/1 without consulting CHA', async ({ lastAttack, dieRoll, description }) => {
+        mockRuntime(1, lastAttack);
+        mockDieRoll(dieRoll);
 
-        const result = await handle(makeAction(), makePlayerStats({ rules }), campaignName);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
         expect(result.type).toBe('popup');
         // Full-string pin of the popup description template (own composition)
-        expect(result.payload.description).toBe(
-            "<b>Dark One's Own Luck</b><br/>Stealth check: d20(8) + 5 = 13" +
-            ' → Modified: d20(8) + 5 + 1d10(10) = <b>23</b>'
-        );
+        expect(result.payload.description).toBe(description);
         expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'darkOnesLuckUses', 0, campaignName);
-        // Full-string pin of the log description; the denominator pins the
-        // rules-true seed (the fix#346 split)
+        // Full-string pin of the log row; the 5e denominator is the constant 1
+        // and the 5e arm never consults CHA at all.
+        expect(evaluateAutoExpression).not.toHaveBeenCalled();
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'ability_use',
             characterName: playerName,
             abilityName: "Dark One's Own Luck",
-            description: `TestWarlock used Dark One's Own Luck: +1d10(10) to ability check/saving throw. Uses remaining: ${denominator}.`,
+            description: `TestWarlock used Dark One's Own Luck: +1d10(${dieRoll}) to ability check/saving throw. Uses remaining: 0/1.`,
             timestamp: expect.any(Number),
         }));
     });
 
-    it('enhances a save and labels it with the uppercased save type', async () => {
-        mockRuntime(1, makeSave({ d20: 12, bonus: 3, saveType: 'wisdom' }), 3);
-        mockDieRoll(3);
-
-        const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
-        expect(result.payload.description).toBe(
-            "<b>Dark One's Own Luck</b><br/>WISDOM: d20(12) + 3 = 15" +
-            ' → Modified: d20(12) + 3 + 1d10(3) = <b>18</b>'
-        );
-    });
-
-    it('falls back to the "Save" label when saveType is null', async () => {
-        mockRuntime(1, makeSave({ saveType: null }), 3);
+    // fix#346: the 2024 arm scales max uses by CHA with a minimum of one —
+    // a negative CHA modifier must clamp to 1, never produce a 0/-4 or
+    // negative denominator. (The positive 2024 leg — denominator = the real
+    // CHA modifier — is pinned through the real evaluator in
+    // darkOnesLuckHandler.integration.test.js.)
+    it('clamps the 2024 max uses to a minimum of one when the CHA modifier is negative', async () => {
+        mockRuntime(1, makeCheck(), -4);
         mockDieRoll(5);
 
-        const result = await handle(makeAction(), makePlayerStats(), campaignName);
+        await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName);
 
-        expect(result.payload.description).toBe(
-            "<b>Dark One's Own Luck</b><br/>Save: d20(12) + 3 = 15" +
-            ' → Modified: d20(12) + 3 + 1d10(5) = <b>20</b>'
-        );
+        expect(evaluateAutoExpression).toHaveBeenCalledWith('CHA modifier', expect.objectContaining({ name: playerName }));
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            description: expect.stringContaining('Uses remaining: 0/1.'),
+        }));
     });
 });

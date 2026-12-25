@@ -1,12 +1,14 @@
-// @maintained-by-ai 2026-11-27
-// Versatile Trickster lane only — base selection/apply payload/result and
-// Stalker's Flurry flows live in AttackRiderModal.test.jsx (its lines 165-176
-// already pin the applyRiderOption dispatch shape, so this lane never
-// restates it); handler internals live in
-// services/automation/handlers/class-fighter-rogue/versatileTricksterHandler.test.js.
-// Unlike the base file's parity VT mock, the dynamic import here IS reached —
-// the full-flow test drives applyVersatileTrickster through the real
-// component path and pins its forwarding.
+// @maintained-by-ai 2026-12-24
+// Versatile Trickster PICKER-FLOW lane only. Owned elsewhere — do not restate
+// here: base chooser rendering / apply payloads / result overlay and the
+// applyRiderOption dispatch shape (AttackRiderModal.test.jsx "applies a single
+// selection…"); the null-result auto-close leg (its committed-cost test's
+// resolve(null) tail, CLA-376) and the result-overlay-without-picker leg (its
+// "single-select non-CS chooser" test); handler internals
+// (class-fighter-rogue/versatileTricksterHandler.test.js); primary-save
+// stamping (attackRiderHandler.vt-primary-save.test.js). Unlike the base
+// file's parity VT mock, the dynamic import here IS reached — the full-flow
+// test drives applyVersatileTrickster through the real component path.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import AttackRiderModal from './AttackRiderModal.jsx';
@@ -93,12 +95,16 @@ describe('AttackRiderModal - Versatile Trickster', () => {
     applyVersatileTrickster.mockResolvedValue(null);
   });
 
-  it('full VT flow: opens the chooser for scanned targets, forwards the persisted Trip action + picked target + characters roster exactly once, shows the handler result, closes on Done', async () => {
+  // The full PRODUCTION face: a Trip cast's save legs return NULL from
+  // applyRiderOption (CLA-376), yet the picker must still open off the freshly
+  // persisted scan keys — the gate is `applied` alone, never result truthiness.
+  // fixpass#1064: the roster threads through as the 5th arg (the #34(i)
+  // condition-immunity gate consults it inside the handler).
+  it('full VT flow on the null save-leg result: opens the chooser for scanned targets, forwards the persisted Trip action + picked target + roster exactly once, shows the handler result, closes on Done', async () => {
     const onClose = vi.fn();
-    // fixpass#1064: the roster threads through as the 5th arg (the #34(i)
-    // condition-immunity gate consults it inside the handler).
-    const roster = makeCharacters([{ name: 'Orc A', rules: '2024', immunities: ['prone'] }]);
+    applyRiderOption.mockResolvedValue(null);
     applyVersatileTrickster.mockResolvedValue(vtTripResult);
+    const roster = makeCharacters([{ name: 'Orc A', rules: '2024', immunities: ['prone'] }]);
     mockFreshTripScan([
       { name: 'Orc A', size: 'Medium' },
       { name: 'Orc B', size: 'Medium' },
@@ -106,6 +112,8 @@ describe('AttackRiderModal - Versatile Trickster', () => {
 
     render(<AttackRiderModal {...makeProps({ onClose, characters: roster })} />);
     await openChooser();
+    // The null result did NOT hide the chooser (CLA-376): both scanned targets
+    // render and the modal stays open.
     expect(screen.getByRole('radio', { name: 'Select Orc A' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Select Orc B' })).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
@@ -174,31 +182,6 @@ describe('AttackRiderModal - Versatile Trickster', () => {
     errorSpy.mockRestore();
   });
 
-  it('CLA-376: Trip save legs return null from applyRiderOption — chooser still opens off the freshly persisted keys', async () => {
-    const onClose = vi.fn();
-    applyRiderOption.mockResolvedValue(null);
-    mockFreshTripScan([{ name: 'Orc A', size: 'Medium' }]);
-
-    render(<AttackRiderModal {...makeProps({ onClose })} />);
-    await openChooser();
-    expect(screen.getByRole('radio', { name: 'Select Orc A' })).toBeInTheDocument();
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it('CLA-376: a null-result apply whose VT keys were cleared closes immediately without replaying the chooser', async () => {
-    const onClose = vi.fn();
-    applyRiderOption.mockResolvedValue(null);
-
-    render(<AttackRiderModal {...makeProps({ onClose })} />);
-    selectSingleOption('Burning Hands');
-    clickApplySingle();
-
-    await waitFor(() => {
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
-    expect(screen.queryByText('Versatile Trickster')).not.toBeInTheDocument();
-  });
-
   it('Skip closes the chooser without applying the trickster trip', async () => {
     const onClose = vi.fn();
     mockFreshTripScan([{ name: 'Orc A', size: 'Medium' }]);
@@ -209,21 +192,6 @@ describe('AttackRiderModal - Versatile Trickster', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(applyVersatileTrickster).not.toHaveBeenCalled();
-  });
-
-  it('shows the normal result overlay, not the chooser, when the Trip scan found no secondary targets', async () => {
-    const onClose = vi.fn();
-    mockFreshTripScan([]);
-
-    render(<AttackRiderModal {...makeProps({ onClose })} />);
-    selectSingleOption('Burning Hands');
-    clickApplySingle();
-
-    await waitFor(() => {
-      expect(screen.getByText('Effect applied successfully.')).toBeInTheDocument();
-    });
-    expect(screen.queryByText('Versatile Trickster')).not.toBeInTheDocument();
-    expect(onClose).not.toHaveBeenCalled();
   });
 
   // bug-vt-picker-header-claims-trip-after-save-success: the picker header must

@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Overchannel channel of SpellDetailPopup: checkbox eligibility, the live
 // necrotic-damage notice driven by the REAL damage table in overchannelHandler
-// (un-mocked on purpose — it is pure given the mocked runtime store), and the
-// overchannel flag carried through the cast payload.
+// (un-mocked on purpose — it is pure given the mocked runtime store), the
+// run2#2373 stray-"0" regression on the first-use faces, and the overchannel
+// flag carried through the cast payload.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SpellDetailPopup from './SpellDetailPopup.jsx';
@@ -132,20 +133,30 @@ describe('SpellDetailPopup - Overchannel', () => {
   });
 
   describe('necrotic damage notices', () => {
-    it('shows the first-use notice only while ticked, with no warning on the first use', () => {
+    // run2#2373 regression: the producer's first-use face is the NUMBER 0
+    // (getOverchannelNecroticDamage returns 0 for use #1), and the old warning
+    // gate `{overchannelDamage && overchannelDamage.expression && (...)}`
+    // short-circuited to that 0 — React rendered a literal "0" text node beside
+    // the Overchannel checkbox on first use. The gate must render NOTHING on the
+    // 0/null faces; the zero-branch info owns the checked-first-use face.
+    it('shows the first-use notice only while ticked, with no warning and no stray "0" on the first use', () => {
       mockOverchannelUseCount(0);
       renderPopup();
 
-      // Silent until the checkbox is ticked.
+      // Silent until the checkbox is ticked — and never a stray text node
+      // (unticked face: overchannelDamage is null).
       expect(overchannelCheckbox()).toBeInTheDocument();
       expect(screen.queryByText(/Warning: Using Overchannel/)).not.toBeInTheDocument();
       expect(screen.queryByText('First use: no necrotic damage')).not.toBeInTheDocument();
+      expect(strayTextNodes(overchannelSection())).toEqual([]);
 
-      // Tick: reassurance appears; untick: it disappears again.
+      // Tick: reassurance appears; the 0-face must not leak the literal 0.
       fireEvent.click(overchannelCheckbox());
       expect(screen.getByText('First use: no necrotic damage')).toBeInTheDocument();
       expect(screen.queryByText(/Warning: Using Overchannel/)).not.toBeInTheDocument();
+      expect(strayTextNodes(overchannelSection())).toEqual([]);
 
+      // Untick: it disappears again.
       fireEvent.click(overchannelCheckbox());
       expect(overchannelCheckbox()).not.toBeChecked();
       expect(screen.queryByText('First use: no necrotic damage')).not.toBeInTheDocument();
@@ -168,50 +179,6 @@ describe('SpellDetailPopup - Overchannel', () => {
       expect(warning).toHaveTextContent(expectedDamage);
       expect(warning).toHaveTextContent('Necrotic');
       expect(screen.queryByText('First use: no necrotic damage')).not.toBeInTheDocument();
-    });
-  });
-
-  // run2#2373 regression: the producer's first-use face is the NUMBER 0
-  // (getOverchannelNecroticDamage returns 0 for use #1), and the old warning
-  // gate `{overchannelDamage && overchannelDamage.expression && (...)}`
-  // short-circuited to that 0 — React rendered a literal "0" text node beside
-  // the Overchannel checkbox on first use. The gate must render NOTHING on the
-  // 0/null faces; the zero-branch info owns the checked-first-use face.
-  describe('stray-zero warning gate (run2#2373)', () => {
-    it('renders no stray "0" on the first use — checkbox unticked (null face) or ticked (0 face)', () => {
-      mockOverchannelUseCount(0);
-      renderPopup();
-
-      // Unticked face: overchannelDamage is null.
-      expect(strayTextNodes(overchannelSection())).toEqual([]);
-
-      fireEvent.click(overchannelCheckbox());
-      // Ticked first-use face: overchannelDamage is the number 0 — the defect face.
-      expect(strayTextNodes(overchannelSection())).toEqual([]);
-    });
-
-    it('still renders the full warning text on the object face (use #2, no stray text)', () => {
-      mockOverchannelUseCount(1);
-      renderPopup({ spell: damageSpell(2) });
-
-      fireEvent.click(overchannelCheckbox());
-
-      expect(screen.getByText(/Warning: Using Overchannel/)).toHaveTextContent(
-        'Warning: Using Overchannel this time (use #2) will deal 4d12 Necrotic damage to you (ignores resistance/immunity). First use deals no damage.',
-      );
-      expect(strayTextNodes(overchannelSection())).toEqual([]);
-    });
-
-    it('keeps the zero-branch info face unchanged: hidden unticked, exact copy ticked', () => {
-      mockOverchannelUseCount(0);
-      renderPopup();
-
-      expect(screen.queryByText('First use: no necrotic damage')).not.toBeInTheDocument();
-
-      fireEvent.click(overchannelCheckbox());
-      const info = screen.getByText('First use: no necrotic damage');
-      expect(info.closest('.spell-detail-overchannel-info')).toBeInTheDocument();
-      expect(info).toHaveTextContent('First use: no necrotic damage');
     });
   });
 

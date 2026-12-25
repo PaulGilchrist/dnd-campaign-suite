@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -326,6 +326,9 @@ describe('createLogAndShow - Living Legend & Veer', () => {
                 abilityName: 'Veer',
                 description: expect.stringContaining('declined to use Veer. Attack hits Mount.'),
             }));
+            // The use is spent BEFORE the prompt is raised (hitResolution.js
+            // runVeerRedirect) — declining does NOT refund it.
+            expect(setRuntimeValue).toHaveBeenCalledWith('Rider', 'veerActive', null, 'test-campaign');
             // 2024 feats.json "Veer": "you can FORCE an attack that hits your
             // mount to hit you instead" — the redirect is the rider's choice,
             // so declining leaves the rolled hit on the mount intact

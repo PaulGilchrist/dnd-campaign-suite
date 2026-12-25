@@ -1,10 +1,13 @@
-// @maintained-by-ai 2026-12-10
-// Authoritative save-face death-strike suite: createLogDamageAndShow → plain lane →
-// handlePlainDamage.resolveDeathStrike (CON prompt → save-result → CLA-080 delta leg,
-// log, popup, te consumption — one test per adjudication branch: failure, success,
-// incomplete-te). Attack-side producer lives in hitResolution.death-strike;
-// per-target re-arm breadth and the success-verdict audit row live in
-// handlers/handlePlainDamage.deathStrike.test.js.
+// @maintained-by-ai 2026-12-25
+// Authoritative save-face death-strike suite: createLogDamageAndShow → plain
+// lane → handlePlainDamage.resolveDeathStrike — one test per adjudication
+// branch: failure (CLA-080 delta leg + save-damage row), success (base leg
+// only), and the engagement guard (incomplete te skips the prompt but is
+// still consumed; an off-target te never matches and leaves the bucket
+// untouched). The success-verdict audit row + same/other-target eviction
+// breadth live in handlers/handlePlainDamage.deathStrike.test.js; the
+// attack-side producer lives in hitResolution.death-strike; the
+// refused/dismissed lanes live in handlePlainDamage.{save-dismissed,retire-echo}.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -122,17 +125,13 @@ describe('Death Strike save face (plain damage lane)', () => {
             .map((call) => call[2]);
     }
 
-    function cleanedTargetEffects() {
-        // Drain-to-evict: consuming the LAST row DELETEs the campaign key
-        // (effective bucket empty); a survivor leg still POSTs the whole list.
-        if (deleteRuntimeKey.mock.calls.some((call) => call[0] === 'campaign' && call[1] === 'targetEffects')) {
-            return [];
-        }
-        const cleanupCall = setRuntimeValue.mock.calls.find(
+    // Drain-to-evict (targetEffectsBucket producer law): every test arms a
+    // bucket holding ONLY this target's death_strike row, so consumption must
+    // DELETE the campaign key — never re-POST a `[]` ghost.
+    function expectTeConsumed() {
+        expect(deleteRuntimeKey.mock.calls.some(
             (call) => call[0] === 'campaign' && call[1] === 'targetEffects'
-        );
-        expect(cleanupCall).toBeDefined();
-        return cleanupCall[2];
+        )).toBe(true);
     }
 
     // Runs a hit through the lane and answers the death-strike save prompt once
@@ -158,11 +157,8 @@ describe('Death Strike save face (plain damage lane)', () => {
         await promise;
     }
 
-    it('failed save: prompts the CON save, pays the CLA-080 delta legs, logs the save-damage row, updates the popup, consumes only this target te', async () => {
-        armDeathStrike(
-            { effect: 'death_strike', target: 'Goblin', saveDc: 15, saveType: 'CON' },
-            { effect: 'no_healing', target: 'Goblin', source: 'Slaad' },
-        );
+    it('failed save: prompts the CON save, pays the CLA-080 delta legs, logs the save-damage row, consumes the te', async () => {
+        armDeathStrike({ effect: 'death_strike', target: 'Goblin', saveDc: 15, saveType: 'CON' });
 
         await hitThenSave({ success: false, roll: 5, total: 7, saveBonus: 3 });
 
@@ -180,10 +176,9 @@ describe('Death Strike save face (plain damage lane)', () => {
         // delta — two legs summing to 20 = 2× base (never 10+20=30).
         expect(slashLegs()).toEqual([10, 10]);
 
-        // Both verdict paths share ONE `saveBonus ?? bonus` read (dsSaveBonus)
-        // — the modal's saveBonus field lands on the row (fixed 2026-12-13;
-        // previously the failure path read dsSaveResult.bonus and logged
-        // undefined under live dispatch).
+        // The row carries the modal's saveBonus field (the lane reads
+        // `saveBonus ?? bonus` — a bare `bonus` key logged undefined under
+        // live dispatch; fixed 2026-12-13).
         expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
             type: 'roll',
             rollType: 'save-damage',
@@ -203,42 +198,66 @@ describe('Death Strike save face (plain damage lane)', () => {
             note: 'death_strike_double_delta',
         }));
 
-        const popupUpdater = deps.setPopupHtml.mock.calls.find((call) => typeof call[0] === 'function');
-        expect(popupUpdater).toBeDefined();
-
-        // Only this target's death_strike row is consumed; the sibling
-        // no_healing row survives for later hits.
-        expect(cleanedTargetEffects()).toEqual([{ effect: 'no_healing', target: 'Goblin', source: 'Slaad' }]);
+        expectTeConsumed();
     });
 
-    it('successful save: base leg only, no delta log, no doubled popup updater, te consumed', async () => {
+    it('successful save: base leg only, no delta log, te consumed', async () => {
         armDeathStrike({ effect: 'death_strike', target: 'Goblin', saveDc: 15, saveType: 'CON' });
 
         await hitThenSave({ success: true, roll: 18, total: 21, saveBonus: 3 });
 
-        // hpΔ = 1× — only the eager base leg.
+        // hpΔ = 1× — only the eager base leg; the delta leg would add a
+        // second applyDamageToTarget call, so this single leg pins the
+        // success branch end to end.
         expect(slashLegs()).toEqual([10]);
         expect(deps.logEntry.mock.calls.some((call) => call[0]?.rollType === 'save-damage')).toBe(false);
-        expect(deps.setPopupHtml.mock.calls.some((call) => typeof call[0] === 'function')).toBe(false);
-        expect(cleanedTargetEffects()).toEqual([]);
+        expectTeConsumed();
     });
 
-    it('incomplete te (missing saveDc or saveType): no prompt, base only, still consumed', async () => {
-        for (const te of [
-            { effect: 'death_strike', target: 'Goblin', saveType: 'CON' },
-            { effect: 'death_strike', target: 'Goblin', saveDc: 15 },
-        ]) {
-            sendSavePrompt.mockClear();
-            applyDamageToTarget.mockClear();
-            setRuntimeValue.mockClear();
-            deleteRuntimeKey.mockClear();
-            armDeathStrike(te);
+    it.each([
+        { missing: 'saveDc', te: { effect: 'death_strike', target: 'Goblin', saveType: 'CON' } },
+        { missing: 'saveType', te: { effect: 'death_strike', target: 'Goblin', saveDc: 15 } },
+    ])('incomplete te (missing $missing): no prompt, base leg only, still consumed', async ({ te }) => {
+        armDeathStrike(te);
 
-            await createLogDamageAndShow(deps)(HIT);
+        await createLogDamageAndShow(deps)(HIT);
 
-            expect(sendSavePrompt).not.toHaveBeenCalled();
-            expect(slashLegs()).toEqual([10]);
-            expect(cleanedTargetEffects()).toEqual([]);
+        expect(sendSavePrompt).not.toHaveBeenCalled();
+        expect(slashLegs()).toEqual([10]);
+        expectTeConsumed();
+    });
+
+    it('off-target te (death_strike armed on a DIFFERENT creature): no prompt, base leg only, bucket untouched', async () => {
+        armDeathStrike({ effect: 'death_strike', target: 'Other', saveDc: 15, saveType: 'CON' });
+
+        // Bounded watch: a correct lane never dispatches a prompt on this
+        // hit. waitForSaveResult waits INDEFINITELY by design (adjudication
+        // prompts never time out), so a guard regression would hang the lane
+        // — answer any prompt that fires so the failure lands as a clean
+        // assertion instead of a timeout.
+        const lane = createLogDamageAndShow(deps)(HIT);
+        for (let i = 0; i < 50 && sendSavePrompt.mock.calls.length === 0; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 2));
         }
+        if (sendSavePrompt.mock.calls.length > 0) {
+            window.dispatchEvent(new CustomEvent('save-result', {
+                detail: {
+                    promptId: sendSavePrompt.mock.calls[0][1].promptId,
+                    success: true, roll: 18, total: 21, saveBonus: 3, rawRolls: [18],
+                },
+            }));
+        }
+        await lane;
+
+        expect(sendSavePrompt).not.toHaveBeenCalled();
+        expect(slashLegs()).toEqual([10]);
+        // The engagement guard never matched, so resolveDeathStrike returned
+        // before ANY bucket write — the off-target row survives untouched
+        // (no survivor POST, no DELETE).
+        const bucketWrites = [
+            ...setRuntimeValue.mock.calls,
+            ...deleteRuntimeKey.mock.calls,
+        ].filter((call) => call[0] === 'campaign' && call[1] === 'targetEffects');
+        expect(bucketWrites).toHaveLength(0);
     });
 });

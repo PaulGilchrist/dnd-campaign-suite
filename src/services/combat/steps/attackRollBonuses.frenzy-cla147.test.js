@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // CLA-147: Frenzy must roll exactly ONE rage_damage_d6 group on the triggering
 // hit. contextBuilder-sync no longer bakes the rider into autoDamageFormula —
 // attackRollBonuses.applyFrenzyBonuses is the single owner of roll + application
@@ -23,6 +23,19 @@
 //   token-resolved arm, strictly weaker input flavor. The two multi-action #1026 arms
 //   CONSOLIDATED into one [null, land, land] test falsifying continue-past-null AND
 //   append-past-success AND once-per-turn (not per-action) stamping in a single pass.
+// 2026-12-25 pass: re-audited against the sibling coverage map —
+//   attackRollDamageSteps-automationBonuses.test.js (generic-guard CANON: 5 frenzy clause
+//   guards + flat-decline — ALL ride the flat '2' fixture, which the dice-shape gate
+//   independently zeros, so they cannot falsify a guard REMOVAL) ·
+//   useAttackDamageResolution.automationDamage.test.js (hook-level gate faces end-to-end)
+//   · contextBuilder-sync.frenzy-cla147.test.js (no-bake side). All 7 arms KEPT — each
+//   falsifies a distinct mutant (fire/skip pair, typeless-label loud refusal,
+//   write-only-if-applied + re-arm, loop continue/append/once-stamp, corrupt-latch
+//   fail-closed ×5 faces, token-table flat refusal naming the resolved bytes). The
+//   armed-latch arm below (dice fixture) is the ONLY unmasked step-level falsifier of
+//   the latch gate. TRIMMED: the tautological getRuntimeValue oracle in the corrupt-latch
+//   loop — a mock store cannot observe a 'repair'; setRuntimeValue-not-called already
+//   pins the face untouched (it is the only write lane).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../dice/diceRoller.js', () => ({
@@ -286,7 +299,8 @@ describe('CLA-147 Frenzy — single rider owner (attackRollBonuses)', () => {
           expect(rollExpression).not.toHaveBeenCalled(); // no dice
           expect(setRuntimeValue).not.toHaveBeenCalled(); // no stamp
           expect(addExpiration).not.toHaveBeenCalled();
-          expect(getRuntimeValue('DraconicDragon', '_frenzyUsedRound')).toBe(face); // never repaired or overwritten
+          // 'face untouched' is fully pinned by setRuntimeValue-not-called above —
+          // setRuntimeValue is the only write lane (the mock store cannot observe a repair).
           expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
           expect(errSpy).toHaveBeenCalledWith('[attackRollBonuses] Refusing frenzy bonus — stored round latch is not a finite number:', 'DraconicDragon', '_frenzyUsedRound');
         }

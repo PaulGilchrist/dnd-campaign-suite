@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Seam map for the quiveringPalm cluster: THIS file owns the applyShockwave()
 // error lanes — both addEntry(...).catch() sites (the '[quiveringPalm] Error:'
 // tag on the save-damage prompt and final-result logs) and the
@@ -9,7 +9,7 @@
 // handle() log catches → catchCoverage.test.js / successCatch.test.js;
 // shockwave edge cases + the resistance-adjust console.error →
 // shockwave.test.js; DC resolution → saveDc.test.js; happy popup copy → .test.js.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks ──────────────────────────────────────────────────────
 
@@ -103,6 +103,13 @@ describe('quiveringPalmHandler.applyShockwave — error paths', () => {
     applyDamageToTarget.mockResolvedValue({ finalDamage: 55 });
   });
 
+  // Spy hygiene: restoreAllMocks undoes vi.spyOn spies even when an assertion
+  // fails mid-test (no spy leakage into later cases). It only touches spies —
+  // the vi.fn() module mocks keep their beforeEach baseline.
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   // applyShockwave logs twice (save-damage prompt, then final result).
   // Whichever log rejects, the rejection must be swallowed, reported to
   // console, and must not break the shockwave popup.
@@ -118,13 +125,12 @@ describe('quiveringPalmHandler.applyShockwave — error paths', () => {
 
     const result = await applyShockwave(makeAction(), makePlayerStats(), campaignName, 'Goblin');
 
+    expect(consoleSpy).toHaveBeenCalledTimes(1);
     expect(consoleSpy).toHaveBeenCalledWith('[quiveringPalm] Error:', logError);
     // Both log sites are still attempted despite the rejection.
     expect(addEntry).toHaveBeenCalledTimes(2);
     expect(result.type).toBe('popup');
     expect(result.payload.finalDamage).toBe(55);
-
-    consoleSpy.mockRestore();
   });
 
   // resolveAppliedDamage detector (fixpass#630 async read + fixpass#660
@@ -144,8 +150,6 @@ describe('quiveringPalmHandler.applyShockwave — error paths', () => {
     expect(applyDamageToTarget).toHaveBeenCalled();
     expect(consoleSpy).not.toHaveBeenCalled();
     expect(result.payload.finalDamage).toBe(55);
-
-    consoleSpy.mockRestore();
   });
 
   // fixpass#660 (??-raw face — the #628/#646/#652 family law): the
@@ -162,10 +166,10 @@ describe('quiveringPalmHandler.applyShockwave — error paths', () => {
     const result = await applyShockwave(makeAction(), makePlayerStats(), campaignName, 'Goblin');
 
     expect(applyDamageToTarget).toHaveBeenCalled();
+    // Exactly ONE loud error: the fleet refusal contract — nothing else speaks.
+    expect(consoleSpy).toHaveBeenCalledTimes(1);
     expect(consoleSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
     expect(consoleSpy).not.toHaveBeenCalledWith(expect.stringContaining('Damage adjusted by resistances'));
     expect(result.payload.finalDamage).toBe(55);
-
-    consoleSpy.mockRestore();
   });
 });

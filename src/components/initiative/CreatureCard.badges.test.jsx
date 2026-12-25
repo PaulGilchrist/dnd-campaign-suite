@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // CreatureCard's OWN badge render census — WHICH badges appear (exact ordered
 // label list), HOW MANY, and the tone-tier assignment law (semantic tier
 // clauses + partition counts, never full-byte className serialization, per

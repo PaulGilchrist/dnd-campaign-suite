@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-06: 2026-12-06
+// @maintained-by-ai 2026-12-25
 // SP-127 SWEEP (bug-simple-spell-specs-missing-confirm-targets-cast-log-misstamp):
 // every picker-gated SIMPLE_SPELL_SPECS entry must carry a confirmTargets clause,
 // or createConfirmHandler's allTargets default stamps targets = pending.creatureTargets
@@ -8,8 +8,17 @@
 // picker chose the LAST candidate, the cast row stamped 'AasimarTest' + all 15.
 // Table-driven pins over the factory-captured getTargets selectors (the
 // useSimpleSpellHandlers.auraOfVitality-cast-log.test.js seam — the confirm-payloads
-// suite structurally cannot catch cast-row mis-stamps).
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// suite structurally cannot catch cast-row mis-stamps). Bucket = the selector's
+// transport contract:
+// - 'array': toArray(sel) — CreatureSelectionModal multi-select arrays,
+//   SecondaryTargetModal [targetName] wrappers, and the raw-string sanctuary/hex
+//   pickers must ALL report exactly toArray(sel) (single, multi, bare-string).
+// - 'object': [sel.targetName] — the heal family's {targetName} payloads and the
+//   two-stage restorations' {targetName, condition|selections} payloads; the loop
+//   feeds a SUPERSET payload so extra keys must not leak into the report.
+// - 'custom': self-target clause (protectionFromEvilAndGood SP-093 shape).
+// - 'execution': castLogOwnedByExecution lanes stamp NO seam row at all.
+import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../../../services/automation/index.js');
 vi.mock('../../../services/rules/features/faerieFireService.js');
@@ -81,15 +90,6 @@ function makePending() {
     };
 }
 
-// Transport shape per picker (verified against the mount files):
-// - 'array': CreatureSelectionModal multi-select (onConfirm(selected) array),
-//   SecondaryTargetModal [targetName] wrappers, and the raw-string hex/sanctuary
-//   pickers — all must report exactly toArray(sel).
-// - 'object': SecondaryTargetModal {targetName} wrappers (the heal family and
-//   the two-stage restorations' { targetName, condition|selections } payloads)
-//   — must report [sel.targetName]; toArray(sel) would wrap the whole object.
-// - 'custom': self-target clause (protectionFromEvilAndGood SP-093 shape).
-// - 'execution': castLogOwnedByExecution lanes stamp NO seam row at all.
 const ARRAY_TRANSPORT = [
     'aid', 'bane', 'bless', 'faerieFire', 'holyAura', 'slow', 'haste', 'invisibility',
     'greaterInvisibility', 'feignDeath', 'longstrider', 'trueSeeing', 'windWalk',
@@ -106,8 +106,6 @@ const CUSTOM = ['protectionFromEvilAndGood'];
 const EXECUTION_OWNED = ['cureWounds', 'animalFriendship', 'prismatic_spray'];
 
 describe('SP-127 sweep — every picker-gated SIMPLE_SPELL_SPEC stamps the selection', () => {
-    beforeEach(() => vi.clearAllMocks());
-
     it('registry census: every spec is classified (a new spec must pick a bucket here)', () => {
         const { confirmTargets } = setup();
         const known = new Set([...ARRAY_TRANSPORT, ...OBJECT_TRANSPORT, ...CUSTOM, ...EXECUTION_OWNED]);
@@ -115,44 +113,45 @@ describe('SP-127 sweep — every picker-gated SIMPLE_SPELL_SPEC stamps the selec
     });
 
     for (const name of ARRAY_TRANSPORT) {
-        it(`${name}: single pick and multi pick report ONLY the selection`, () => {
+        it(`${name}: single, multi, and raw-string picks report ONLY the selection`, () => {
             const { confirmTargets } = setup();
             const pending = makePending();
             // Single-pick lanes wrap [targetName]; multi-select lanes hand the
-            // selected array through unchanged.
+            // selected array through unchanged; the sanctuary/hex pickers hand a
+            // bare string. All must report exactly toArray(sel) — the allTargets
+            // default would return the WHOLE candidate list.
             expect(confirmTargets[name](pending, [CHOSEN])).toEqual([CHOSEN]);
             const multi = [CHOSEN, 'Wild_Sage_Druid'];
             expect(confirmTargets[name](pending, multi)).toEqual(multi);
-            // The allTargets default would return the WHOLE candidate list.
-            expect(confirmTargets[name](pending, [CHOSEN])).not.toEqual(pending.creatureTargets);
+            expect(confirmTargets[name](pending, CHOSEN)).toEqual([CHOSEN]);
         });
     }
 
     for (const name of OBJECT_TRANSPORT) {
-        it(`${name}: { targetName } payload reports ONLY the selection`, () => {
+        it(`${name}: { targetName } payload (plus two-stage extras) reports ONLY the selection`, () => {
             const { confirmTargets } = setup();
             const pending = makePending();
-            expect(confirmTargets[name](pending, { targetName: CHOSEN })).toEqual([CHOSEN]);
-            expect(confirmTargets[name](pending, { targetName: CHOSEN })).not.toEqual(pending.creatureTargets);
+            // Superset of BOTH production payloads: the heal family's
+            // { targetName } and the two-stage restorations' { targetName,
+            // condition|selections } — extra keys must not leak into the report.
+            const sel = { targetName: CHOSEN, condition: 'poisoned', selections: [{ type: 'condition', condition: 'charmed' }] };
+            expect(confirmTargets[name](pending, sel)).toEqual([CHOSEN]);
         });
     }
 
-    it('two-stage restoration payloads ({ targetName, condition|selections }) still report the creature', () => {
-        const { confirmTargets } = setup();
-        const pending = makePending();
-        expect(confirmTargets.lesserRestoration(pending, { targetName: CHOSEN, condition: 'poisoned' })).toEqual([CHOSEN]);
-        expect(confirmTargets.greaterRestoration(pending, { targetName: CHOSEN, selections: [{ type: 'condition', condition: 'charmed' }] })).toEqual([CHOSEN]);
-    });
-
-    it('protectionFromEvilAndGood keeps its SP-093 self-target clause', () => {
+    it('protectionFromEvilAndGood reports the caster, not the picker selection (SP-093 self-target clause)', () => {
         const { confirmTargets } = setup();
         expect(confirmTargets.protectionFromEvilAndGood(makePending(), [CHOSEN])).toEqual(['ElderPaladin']);
     });
 
-    it('castLogOwnedByExecution lanes still carry the seam suppression flag (no row to mis-stamp)', () => {
+    it('castLogOwnedByExecution is set ONLY on the execution-owned lanes', () => {
         const { confirmOptions } = setup();
         for (const name of EXECUTION_OWNED) {
-            expect(confirmOptions[name].castLogOwnedByExecution).toBe(true);
+            expect(confirmOptions[name].castLogOwnedByExecution, `${name} must suppress the seam row`).toBe(true);
+        }
+        for (const [name, options] of Object.entries(confirmOptions)) {
+            if (EXECUTION_OWNED.includes(name)) continue;
+            expect(options.castLogOwnedByExecution, `${name} must not silently lose its seam row`).toBe(false);
         }
     });
 });

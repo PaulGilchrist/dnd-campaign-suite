@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 // Lane: usePlayerDragging — mapData.players token-drag contract (Map.jsx).
 //   down  → stop/prevent + setPointerCapture + drag-ghost state bytes (offset/start cell/unconstrained)
 //   move  → snapped, clamped ghost-cell bytes via setMapData; runtime writes deferred to commit
@@ -7,9 +7,11 @@
 //           opportunityTrigger.test.js; items-lane parity #905) + capture release
 // #905/#910 capture discipline (FIXED this lane, mirrors the #883 fix in useItemDragging.js):
 // down validates through every guard then captures as its LAST statement before state —
-// pinned behaviorally on the down guard rows (failed arms capture NOTHING); up releases
-// BEFORE its own guards — pinned on the guard rows + the 'pointer capture discipline
-// (#910)' block (release-first under a tripped ctm guard).
+// pinned behaviorally on the down guard rows (failed arms capture NOTHING; the failed-down
+// rows also run a terminal up that releases NOTHING); up releases BEFORE its own guards —
+// pinned on the 'pointer capture discipline (#910)' block (release-first under a tripped
+// ctm guard; the single release site at usePlayerDragging.js:350 precedes every up guard,
+// so one pinned guard trip pins the release-first contract for all of them).
 // Do NOT duplicate here: useItemDragging.test.js — placedItems lane (commit contract #905);
 // useMapDrops.test.js — external drop-target lane; Map*.test.jsx — consume this hook fully mocked;
 // movementBudget.test.js / chargeEconomy.test.js — budget clamp math (every drop here runs with
@@ -333,16 +335,24 @@ describe('usePlayerDragging', () => {
       expect(helpers.result.current.dragging).toBeNull();
     });
 
-    it('snaps an occupied drop target to the nearest free reachable cell', () => {
-      const helpers = press();
-      moveTo(helpers, 220, 200); // (5,5) is reachable and walk-over during drag (ghost only)
-      const mapAtUp = mapDataHolder.current;
-      setMapData.mockClear();
+    // Item 6 #1 (feedback honesty): the redirect must NAME the landing cell —
+    // the silent snap read as a swallowed drag. Both redirect legs share the
+    // one contract: constrained findNearestValid (reachable + free) and GM
+    // Shift unconstrained findFreeSquare (free only) both land on the nearest
+    // free cell and toast it with the landing bytes.
+    it.each([
+      ['constrained player', {}, false],
+      ['GM Shift unconstrained drag', { hook: { isLocalhost: true }, event: { shiftKey: true } }, true],
+    ])('redirects an occupied drop to the nearest free cell and toasts it (%s)', (_, pressOpts, unconstrained) => {
+      const helpers = press('p1', pressOpts);
+      expect(helpers.result.current.dragging.unconstrained).toBe(unconstrained);
+      moveTo(helpers, 220, 200); // ghost walks over (5,5) — occupancy is policed at commit only
+      setMapData.mockClear(); // isolate the commit write from the ghost write
 
       dropAt(helpers, 220, 200); // (5,5) is p2's cell
 
       expect(setMapData).toHaveBeenCalledTimes(1);
-      expect(setMapData.mock.calls[0][0](mapAtUp).players).toEqual([
+      expect(mapDataHolder.current.players).toEqual([
         playerBytes('p1', 'Player1', 6, 5), // BFS ring order: first free neighbour
         playerBytes('p2', 'Player2', 5, 5),
         playerBytes('p3', 'Player3', 10, 10),
@@ -350,21 +360,6 @@ describe('usePlayerDragging', () => {
       expect(mocks.onTokenMoveLanded).toHaveBeenCalledWith(
         expect.objectContaining({ toCell: { gridX: 6, gridY: 5 } })
       );
-      // Item 6 #1 (feedback honesty): the redirect must NAME the landing
-      // cell — the silent snap read as a swallowed drag (the budget-clamp
-      // branch has toasted forever; the occupied branch never did).
-      expect(helpers.result.current.snapToast).toMatchObject({
-        message: 'Cell occupied — Player1 moved to (6,5).',
-      });
-    });
-
-    it('toast-pins the GM Shift unconstrained occupied-drop redirect with the landing cell', () => {
-      const helpers = press('p1', { hook: { isLocalhost: true }, event: { shiftKey: true } });
-      expect(helpers.result.current.dragging.unconstrained).toBe(true);
-      dropAt(helpers, 220, 200); // (5,5) is p2's cell — findFreeSquare redirects it
-
-      // Drop math unchanged: BFS nearest free cell from the drop point.
-      expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 6, gridY: 5 });
       expect(helpers.result.current.snapToast).toMatchObject({
         message: 'Cell occupied — Player1 moved to (6,5).',
       });
@@ -413,37 +408,6 @@ describe('usePlayerDragging', () => {
       expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 3, gridY: 4 });
       expect(setRuntimeValueSpy).not.toHaveBeenCalled();
       expect(mocks.onTokenMoveLanded).not.toHaveBeenCalled();
-    });
-
-    // #910 capture discipline (this row honest-pinned the #905-class SOURCE BUG of
-    // releasePointerCapture running AFTER the ctm/player guards, so a guarded up
-    // cleared the drag but stranded the capture). Flipped: up releases the held
-    // capture FIRST — every arm that started a drag (and thus captured) releases
-    // exactly once even when its own guards trip; the no-drag arm never captured.
-    // (The ctm-lost-mid-drag up leg is pinned by the dedicated release-first test
-    // in the 'pointer capture discipline (#910)' block below.)
-    it.each([
-      ['no drag is active', false, () => {}],
-      ['the dragged player is removed mid-drag', true, () => { mapDataHolder.current = { players: [] }; }],
-    ])('up releases the held capture, clears the drag, and writes nothing when %s', (_, startDrag, mutate) => {
-      if (!startDrag) svgRef.current = svgAt(150, 150);
-      const helpers = startDrag ? press() : getHook();
-      mutate();
-      if (startDrag) act(() => helpers.rerender());
-      const upEvent = mockEvent({ clientX: 150, clientY: 150 });
-      act(() => {
-        helpers.result.current.handlePointerUp(upEvent);
-      });
-      expect(setMapData).not.toHaveBeenCalled();
-      expect(setRuntimeValueSpy).not.toHaveBeenCalled();
-      expect(mocks.onTokenMoveLanded).not.toHaveBeenCalled();
-      if (startDrag) {
-        expect(svgRef.current.releasePointerCapture).toHaveBeenCalledTimes(1);
-        expect(svgRef.current.releasePointerCapture).toHaveBeenCalledWith(1);
-      } else {
-        expect(svgRef.current.releasePointerCapture).not.toHaveBeenCalled();
-      }
-      expect(helpers.result.current.dragging).toBeNull();
     });
   });
 
@@ -589,7 +553,7 @@ describe('usePlayerDragging', () => {
       );
     });
 
-    it('keeps a player pinned when its own cell is blocked (legacy data)', () => {
+    it('keeps a player pinned when its own cell is walled in', () => {
       mapDataHolder.current = { players: [playerBytes('p1', 'Player1', 5, 5)] };
       const helpers = press('p1', { hook: { walls: new Set(['5,5']) } });
       dropAt(helpers, 500, 500); // no reachable cell besides the start

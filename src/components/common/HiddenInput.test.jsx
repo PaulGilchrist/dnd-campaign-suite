@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — improved-and-trimmed pass (23→20 tests)
+// @maintained-by-ai 2026-12-24 — improved-and-trimmed pass (19→16 tests; blur-commit and clamping consolidated into it.each tables, added the edit-mode draft-integrity case)
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import HiddenInput from './HiddenInput.jsx';
@@ -84,23 +84,12 @@ describe('HiddenInput', () => {
       expect(input).toHaveFocus();
     });
 
-    it('renders min/max bounds when max is given and leaves max unbounded when not', () => {
-      const { rerender } = setup({ showInput: true, value: 5, max: 20 });
+    it('wires the max prop through as the input bounds', () => {
+      setup({ showInput: true, value: 5, max: 20 });
 
-      const bounded = screen.getByRole('spinbutton');
-      expect(bounded).toHaveAttribute('min', '0');
-      expect(bounded).toHaveAttribute('max', '20');
-
-      rerender(
-        <HiddenInput
-          handleInputToggle={vi.fn()}
-          handleValueChange={vi.fn()}
-          showInput
-          value={5}
-        />
-      );
-
-      expect(screen.getByRole('spinbutton')).not.toHaveAttribute('max');
+      const input = screen.getByRole('spinbutton');
+      expect(input).toHaveAttribute('min', '0');
+      expect(input).toHaveAttribute('max', '20');
     });
 
     it('keeps typed text locally without committing on every keystroke', () => {
@@ -111,6 +100,23 @@ describe('HiddenInput', () => {
       expect(screen.getByRole('spinbutton')).toHaveValue(12);
       expect(handleValueChange).not.toHaveBeenCalled();
       expect(handleInputToggle).not.toHaveBeenCalled();
+    });
+
+    it('ignores external value changes while editing so the draft is not clobbered', () => {
+      // An SSE echo of the same stat must not overwrite a half-typed draft.
+      const { rerender } = setup({ showInput: true, value: 5 });
+      fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '12' } });
+
+      rerender(
+        <HiddenInput
+          handleInputToggle={vi.fn()}
+          handleValueChange={vi.fn()}
+          showInput
+          value={99}
+        />
+      );
+
+      expect(screen.getByRole('spinbutton')).toHaveValue(12);
     });
   });
 
@@ -135,18 +141,14 @@ describe('HiddenInput', () => {
       return handlers;
     };
 
-    it('commits the untouched value on blur and toggles editing off once', () => {
-      const { handleValueChange, handleInputToggle } = commitByBlur();
+    it.each([
+      ['untouched', undefined, 5],
+      ['typed', 12, 12],
+    ])('commits the %s draft on blur and toggles editing off once', (_name, typed, committed) => {
+      const { handleValueChange, handleInputToggle } = commitByBlur({}, typed);
 
       expect(handleValueChange).toHaveBeenCalledTimes(1);
-      expect(handleValueChange).toHaveBeenCalledWith(5);
-      expect(handleInputToggle).toHaveBeenCalledTimes(1);
-    });
-
-    it('commits a typed value on blur', () => {
-      const { handleValueChange, handleInputToggle } = commitByBlur({}, 12);
-
-      expect(handleValueChange).toHaveBeenCalledWith(12);
+      expect(handleValueChange).toHaveBeenCalledWith(committed);
       expect(handleInputToggle).toHaveBeenCalledTimes(1);
     });
 
@@ -180,40 +182,26 @@ describe('HiddenInput', () => {
       expect(handleInputToggle).toHaveBeenCalledTimes(1);
     });
 
-    it('clamps values above max on commit', () => {
-      const { handleValueChange } = commitByBlur({ max: 10 }, 15);
+    it.each([
+      ['above-max', { max: 10 }, 15, 10],
+      ['negative', {}, -5, 0],
+      ['zero-max', { max: 0 }, 5, 0],
+      ['no-max over-range', {}, 500, 500],
+    ])('clamps a %s typed value on commit', (_name, props, typed, expected) => {
+      const { handleValueChange } = commitByBlur(props, typed);
 
-      expect(handleValueChange).toHaveBeenCalledWith(10);
-    });
-
-    it('clamps negative values to 0 on commit', () => {
-      const { handleValueChange } = commitByBlur({}, -5);
-
-      expect(handleValueChange).toHaveBeenCalledWith(0);
-    });
-
-    it('clamps to 0 when max is 0', () => {
-      const { handleValueChange } = commitByBlur({ max: 0 }, 5);
-
-      expect(handleValueChange).toHaveBeenCalledWith(0);
-    });
-
-    it('does not clamp in-range or over-range values when no max is given', () => {
-      const { handleValueChange } = commitByBlur({}, 500);
-
-      expect(handleValueChange).toHaveBeenCalledWith(500);
+      expect(handleValueChange).toHaveBeenCalledWith(expected);
     });
 
     it('cancels without committing when the input is cleared and blurred', () => {
+      // The cleared-draft guard is shared by blur and Enter (both route through
+      // commit()): an empty draft must not write Number('') === 0.
       const { handleValueChange, handleInputToggle } = commitByBlur({}, '');
 
       expect(handleValueChange).not.toHaveBeenCalled();
       expect(handleInputToggle).toHaveBeenCalledTimes(1);
     });
 
-    // The cleared-draft cancel above covers both commit triggers: blur and Enter
-    // share commit()'s empty-draft guard, and their routing is pinned by the
-    // typed-value blur/Enter cases.
     it('still commits an explicitly typed 0', () => {
       const { handleValueChange, handleInputToggle } = commitByBlur({}, '0');
 

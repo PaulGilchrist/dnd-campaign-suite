@@ -1,14 +1,25 @@
-// @maintained-by-ai 2026-12-11 — canonical lane for the Inspiring Movement seam of
-// reactionBonusHandler.js (handleInspiringMovement / applyInspiringMovement /
-// resolveInspiringMovementUses / appendAgileStrikes). Fully mocked, deterministic, no
-// timers. Bend Fate / applyD20Modifier / AC bonus / Leap Aside / Veer are canonical in
-// reactionBonusHandler.test.js (main lane); Unbreakable Majesty lives in its own lane;
-// UI lanes (useCharActionsModalHandlers.inspiration, CharReactions.*) pin delegation only.
-// @maintained-by-ai 2026-12-18 — fixpass#597: the applyInspiringMovement addEntry log's
-// no-provocation claim is gated on noOAs like the stamps/popup (the pre-fix log hardcoded
-// it in BOTH ally-ternary branches — a noOAs:false use logged a claim the stamped gate
-// never granted). The noOAs:true log pin strengthened to the joined ally+claim copy;
-// the noOAs:false test gained the claim-absence + ally-mention log pins (mutant pair).
+// @maintained-by-ai 2026-12-25
+// Canonical lane for the Inspiring Movement seam of reactionBonusHandler.js
+// (handleInspiringMovement / applyInspiringMovement / resolveInspiringMovementUses /
+// appendAgileStrikes). Fully mocked, deterministic, no timers. Bend Fate /
+// applyD20Modifier / AC bonus / Leap Aside / Veer are canonical in
+// reactionBonusHandler.test.js (main lane); Unbreakable Majesty lives in its own
+// lane; UI lanes (useCharActionsModalHandlers.inspiration, CharReactions.*) pin
+// delegation only.
+//
+// Invariants pinned here (history):
+// - fixpass#597: the addEntry log's no-provocation claim is gated on noOAs like the
+//   stamps/popup (pre-fix it was hardcoded in BOTH ally-ternary branches). The
+//   noOAs:false test pins the claim-absence + ally-mention log pair (mutant pair).
+// - fixpass#842 / SESSION 29 wave-77 (digest #25): readInspiringMovementUses is a
+//   SINGLE-operand finitude guard — corrupt stored bucket AND absent-stored +
+//   corrupt usesMax are both refused with a defect-naming popup, zero writes, no
+//   refusal row. The corrupt-value rows span the guard's mutant-minimal set
+//   only: the NaN literal kills a `??`→`||` substitution, Infinity kills an
+//   isNaN-only guard ('abc'/{} coerce to the same NaN path as the literal).
+// - Owner ruling 1.5 (2026-12-21): the Agile Strikes Bardic die is DATA — an
+//   absent/zero/corrupt/fractional die skips the chain with a loud console.error,
+//   never a fabricated d6.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle, applyInspiringMovement } from './reactionBonusHandler.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -127,9 +138,20 @@ describe('handleInspiringMovement — no map, no creatures', () => {
     expect(result.payload.description).toContain('does not provoke Opportunity Attacks');
   });
 
+  it('omits the no-provocation claim from the info popup when noOAs is false', async () => {
+    const result = await handle(makeAction({ noOAs: false }), makePlayerStats(), campaignName, null);
+
+    expect(result.type).toBe('popup');
+    expect(result.payload.description).toContain('You may move up to 15 ft');
+    expect(result.payload.description).not.toContain('does not provoke');
+  });
+
+  // 30→15 is pinned by the ally-picker modal test (halfSpeed: 15 at default
+  // speed); an ODD speed pins the Math.floor (35→17, never '17.5 ft'), 40
+  // pins the division itself, and the falsy row pins the `|| 30` default.
   it.each([
-    ['speed 30', 30, '15 ft'],
     ['speed 40', 40, '20 ft'],
+    ['odd speed 35 floors to 17', 35, '17 ft'],
     ['falsy speed defaults to 30', undefined, '15 ft'],
   ])('derives half-speed from player speed (%s)', async (_label, speed, expected) => {
     const result = await handle(makeAction(), makePlayerStats({ speed }), campaignName, null);
@@ -244,9 +266,10 @@ describe('handleInspiringMovement — NaN-GATE corrupt uses bucket (entry leg)',
     vi.clearAllMocks();
   });
 
+  // Mutant-minimal rows: the NaN literal kills a `??`→`||` substitution
+  // (NaN || 3 → 3 would slip past the gate); Infinity kills an isNaN-only
+  // guard. 'abc'/{} coerce to the SAME NaN path as the literal — dropped.
   it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
     ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('refuses (%s) before the modal with a defect-naming popup, zero writes and no refusal row', async (_label, stored) => {
@@ -333,8 +356,11 @@ describe('applyInspiringMovement — grants', () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(3);
   });
 
-  it('stamps self and ally with movement + no-OA grants and matching expirations', async () => {
-    await applyInspiringMovement({
+  // One consolidated happy-path contract for the noOAs:true commit (grants +
+  // expirations, log honesty, returned popup) — a single invocation, all
+  // observable surfaces asserted.
+  it('stamps self and ally with the grants, logs the use with the ally and the claim, and returns the usage popup', async () => {
+    const result = await applyInspiringMovement({
       action: makeAction({ noOAs: true }),
       playerStats: makePlayerStats({ name: 'Bard' }),
       campaignName,
@@ -358,28 +384,20 @@ describe('applyInspiringMovement — grants', () => {
     );
     expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'inspiring_movement_no_oa' }], campaignName, rounds: undefined, expireOnCreatureName: 'Bard' });
     expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'inspiring_movement_granted' }], campaignName, rounds: undefined, expireOnCreatureName: 'Bard' });
-  });
 
-  it('logs the ability use with the ally and the no-provocation claim, and returns the usage popup', async () => {
-    const result = await applyInspiringMovement({
-      action: makeAction({ noOAs: true }),
-      playerStats: makePlayerStats({ name: 'Bard' }),
-      campaignName,
-      allyName: 'Fighter',
-      halfSpeed: 15,
-      noOAs: true,
-    });
-
+    // The log names the ally and carries the no-provocation claim — present
+    // and backed by the stamped no-OA state (noOAs:true).
     expect(logService.addEntry).toHaveBeenCalledWith(
       campaignName,
       expect.objectContaining({
         type: 'ability_use',
         characterName: 'Bard',
         abilityName: 'Inspiring Movement',
-        // noOAs:true — the claim is present and backed by the stamped no-OA state.
         description: expect.stringContaining('Ally: Fighter. Movement does not provoke Opportunity Attacks.'),
       })
     );
+
+    // The usage popup reports the full move.
     expect(result.type).toBe('popup');
     expect(result.payload.type).toBe('automation_info');
     expect(result.payload.name).toBe('Inspiring Movement');
@@ -486,8 +504,10 @@ describe('applyInspiringMovement — Bardic Inspiration consumption', () => {
   });
 
   it('does not consume when the action carries no uses metadata', async () => {
+    // Bare makeAction(): no resourceCost, no uses metadata — a tracked pool
+    // exists but must NOT be touched (spend is gated on the 2024 data shape).
     await applyInspiringMovement({
-      action: makeAction({ usesMax: null, uses: 0 }),
+      action: makeAction(),
       playerStats: trackedBard(5),
       campaignName,
       allyName: 'HexWarlock',
@@ -515,9 +535,10 @@ describe('applyInspiringMovement — NaN-GATE corrupt tracked bucket (commit leg
     damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([]));
   });
 
+  // Mutant-minimal rows (same rationale as the entry leg): the NaN literal
+  // kills a `??`→`||` substitution; Infinity kills an isNaN-only guard.
+  // 'abc'/{} coerce to the SAME NaN path as the literal — dropped.
   it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
     ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('refuses (%s) the whole commit — no stamps, no spend, no log row', async (_label, stored) => {

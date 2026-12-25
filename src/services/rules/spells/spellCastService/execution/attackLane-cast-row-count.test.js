@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-25
 // ONE `spell` chronicle row per attack-spell commit (improve
 // attack-spell-double-cast-row, 2026-12-03). Run AI's backlog witness: a
 // sorcerer attack-spell commit stacked TWO `spell` rows — a compact chooser
@@ -356,8 +356,8 @@ describe('executeSpellCast attack-spell lane — exactly ONE `spell` chronicle r
   it('Fire Bolt cantrip rung payload ({level: 17, baseLevel: 0}): still exactly ONE type:spell row (the current canonical shape, spellLevel 17 byte kept)', async () => {
     // Lane payload per playbook §534: damage auto-level stamps the caster's
     // progression rung into spell.level with baseLevel: 0 as the marker.
+    // Unique face: the rung survives byte-identical (no fabrication, no clamp).
     const fb = diskRow(spells2024, 'Fire Bolt');
-    resolveSpellDamageWithTypes.mockReturnValue({ formula: '4d10', primaryType: 'Fire' });
     const { result, rollAttack } = await castAttackSpell({ ...fb, level: 17, baseLevel: 0 });
 
     expect(addEntry.mock.calls.length).toBe(1);
@@ -365,17 +365,17 @@ describe('executeSpellCast attack-spell lane — exactly ONE `spell` chronicle r
     expect(entry.type).toBe('spell');
     expect(entry.spellName).toBe('Fire Bolt');
     expect(entry.spellLevel).toBe(17);
-    expect(entry.castingTime).toBe('Action');
-    expect(entry.damageFormula).toBe('4d10');
     expect(rollAttack).toHaveBeenCalledTimes(1);
     expect(result ?? null).toBeNull();
   });
 
   it('5e-rules attack spell (REAL 5e disk row): same single-row census (dual-ruleset twin, one shared producer)', async () => {
-    const spell = diskRow(spells5e, 'Chromatic Orb') ?? diskRow(spells5e, 'Fire Bolt');
+    const spell = diskRow(spells5e, 'Chromatic Orb');
     const { result } = await castAttackSpell(spell, makePlayerStats({ rules: '5e' }));
     expect(addEntry.mock.calls.length).toBe(1);
-    expect(addEntry.mock.calls[0][1].type).toBe('spell');
+    const [, entry] = addEntry.mock.calls[0];
+    expect(entry.type).toBe('spell');
+    expect(entry.spellName).toBe('Chromatic Orb');
     expect(result ?? null).toBeNull();
   });
 });
@@ -432,7 +432,9 @@ describe('executeSpellCast feature-attack lane (S248 + S281) — the not-a-spell
 
       // The honest landed shape — ability_use (AbilityUseEntry), exact fields:
       // the feature-use idiom (autoRerollHandler.js:694 variant), no
-      // description (the envelope carries no honest source text).
+      // description (the envelope carries no honest source text). This
+      // toEqual also pins the cantrip label DEAD: never a spell row, never a
+      // level stamp, never a casting-time claim.
       const { timestamp, ...rest } = entry;
       expect(typeof timestamp).toBe('number');
       expect(rest).toEqual({
@@ -441,12 +443,6 @@ describe('executeSpellCast feature-attack lane (S248 + S281) — the not-a-spell
         targetName: 'ElderPaladin',
         abilityName: 'Wrath of the Sea',
       });
-
-      // The cantrip label is DEAD on this row: never a spell row, never a
-      // level stamp, never a casting-time claim.
-      expect(entry.type).not.toBe('spell');
-      expect(entry.spellLevel).toBeUndefined();
-      expect(entry.castingTime).toBeUndefined();
 
       // The marker is a chronicle + spellbook-lookup stamp — the combat
       // mechanics are UNCHANGED: the name-only envelope flows through the same

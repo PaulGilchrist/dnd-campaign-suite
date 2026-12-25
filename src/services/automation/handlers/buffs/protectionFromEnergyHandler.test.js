@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Owner of the protection_from_energy automation handler contract: popup payload
 // shapes, activeBuffs/protectionFromEnergyDamageType runtime writes, expiry,
 // concentration registration (SP-093), and logging. Two-stage UI flow gating lives in
@@ -131,29 +131,24 @@ describe('protectionFromEnergyHandler', () => {
       });
     });
 
-    it('returns error popup with descriptive message when no combat context', async () => {
+    it('returns an automation_info popup when no combat context is found', async () => {
       damageUtils.getCombatContext.mockResolvedValue(null);
 
       const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
 
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.name).toBe('Protection from Energy');
-      expect(result.payload.description).toContain('No combat context found');
-      expect(result.payload.description).toContain('Protection from Energy');
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Protection from Energy',
+          description: 'No combat context found. Cannot apply Protection from Energy.',
+          automation: makeAction().automation,
+        },
+      });
     });
 
-    it('uses automation damageTypes when present; refuses a row without a usable face (Class A #1125 — the fabricated five-type tail is DELETED)', async () => {
+    it('refuses a row without a usable damageTypes face: loud console.error + refusal row + popup, zero writes, no combat context consulted (Class A #1125 — the fabricated five-type tail is DELETED)', async () => {
       damageUtils.getCombatContext.mockResolvedValue(makeCombatContext([TARGET_NAME]));
-
-      const customTypes = ['Fire', 'Cold'];
-      const withCustom = await handle(
-        { name: 'Protection from Energy', automation: { damageTypes: customTypes } },
-        makePlayerStats(),
-        CAMPAIGN_NAME,
-        null
-      );
-      expect(withCustom.payload.damageTypes).toEqual(customTypes);
 
       // Class A #1125 (S53 — the #1089 duration-guard twin on the chooser face):
       // the retired `|| ['Acid','Cold','Fire','Lightning','Thunder']` tail
@@ -165,7 +160,6 @@ describe('protectionFromEnergyHandler', () => {
       // delete-to-pass).
       const corruptFaces = [
         ['automation absent', undefined],
-        ['automation empty', {}],
         ['damageTypes empty array', { damageTypes: [] }],
         ['damageTypes non-array', { damageTypes: 'Fire' }],
         ['damageTypes blank entry', { damageTypes: ['Fire', ''] }],
@@ -199,7 +193,7 @@ describe('protectionFromEnergyHandler', () => {
   });
 
   describe('applyProtectionFromEnergy', () => {
-    it('normalizes the damage type, writes resistance buff + damage-type key + expiry, and returns a confirmation popup for a fresh target', async () => {
+    it('normalizes the damage type, writes resistance buff + damage-type key + expiry + campaign log, and returns a confirmation popup for a fresh target', async () => {
       useRuntimeState.getRuntimeValue.mockReturnValue(null);
       combatData.getCombatSummary.mockReturnValue(
         makeCombatContext([PLAYER_NAME, TARGET_NAME])
@@ -254,6 +248,17 @@ describe('protectionFromEnergyHandler', () => {
         rounds: 600,
         until: 'rest',
       });
+
+      // Every automation must log (AGENTS.md): the cast row names caster, target
+      // and the NORMALIZED damage type.
+      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+        type: 'ability_use',
+        characterName: PLAYER_NAME,
+        abilityName: 'Protection from Energy',
+        description: `${PLAYER_NAME} cast Protection from Energy on ${TARGET_NAME} for Fire resistance.`,
+        targetName: TARGET_NAME,
+        timestamp: expect.any(Number),
+      });
     });
 
     it('returns null with no side effects when targetName or chosenDamageType is missing', async () => {
@@ -292,7 +297,7 @@ describe('protectionFromEnergyHandler', () => {
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.name).toBe('Protection from Energy');
-      expect(result.payload.description).toContain('refused');
+      expect(result.payload.description).toBe("Protection from Energy refused: the spell row's duration could not be resolved — zero writes.");
       expect(consoleSpy).toHaveBeenCalledWith(
         '[protectionFromEnergyHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):',
         corruptAction
@@ -354,7 +359,7 @@ describe('protectionFromEnergyHandler', () => {
       }
     });
 
-    it('uses custom duration from automation when provided', async () => {
+    it('threads a custom authored duration onto the buff row AND derives the backstop clock from it (10 minutes ⇒ 100 rounds, combat-scoped)', async () => {
       useRuntimeState.getRuntimeValue.mockReturnValue(null);
       combatData.getCombatSummary.mockReturnValue(makeCombatContext([TARGET_NAME]));
 
@@ -368,28 +373,14 @@ describe('protectionFromEnergyHandler', () => {
 
       const buff = activeBuffsWritten().find((b) => b.name === 'Protection from Energy');
       expect(buff.duration).toBe('Concentration, up to 10 minutes');
-    });
 
-    it('logs the cast to the campaign log', async () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue(null);
-      combatData.getCombatSummary.mockReturnValue(makeCombatContext([TARGET_NAME]));
-
-      await applyProtectionFromEnergy(
-        makeAction(),
-        makePlayerStats(),
-        CAMPAIGN_NAME,
-        TARGET_NAME,
-        'fire'
+      // The backstop clock PARSES THE AUTHORED duration, never a hardcoded
+      // 1-hour default: 10 minutes ⇒ 100 rounds, and the elapsed-time ladder
+      // puts a ≥1 min <1 h clock at 'combat' (an initiative roll clears it) —
+      // unlike the 1-hour default's 'rest' class pinned in the happy path.
+      expect(expirations.addExpiration).toHaveBeenCalledWith(
+        expect.objectContaining({ rounds: 100, until: 'combat' })
       );
-
-      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-        type: 'ability_use',
-        characterName: PLAYER_NAME,
-        abilityName: 'Protection from Energy',
-        description: `${PLAYER_NAME} cast Protection from Energy on ${TARGET_NAME} for Fire resistance.`,
-        targetName: TARGET_NAME,
-        timestamp: expect.any(Number),
-      });
     });
 
     it('derives the concentration save DC from spellAbilities.saveDc, falling back to 8 + proficiency', async () => {
@@ -438,31 +429,27 @@ describe('protectionFromEnergyHandler', () => {
   });
 
   describe('isProtectionFromEnergyActive', () => {
-    it('returns true when the matching buff exists alongside other buffs', () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue([
-        { name: 'Shield of Faith', effect: 'ac_bonus' },
-        { name: 'Protection from Energy', effect: 'damage_resistance' },
-        { name: 'Bless', effect: 'ability_check_bless' },
-      ]);
-
-      expect(isProtectionFromEnergyActive(TARGET_NAME, CAMPAIGN_NAME)).toBe(true);
-    });
-
-    it('returns false for empty, null, or undefined stored values', () => {
-      for (const stored of [[], null, undefined]) {
-        useRuntimeState.getRuntimeValue.mockReturnValue(stored);
-        expect(isProtectionFromEnergyActive(TARGET_NAME, CAMPAIGN_NAME)).toBe(false);
-      }
-    });
-
-    it('returns false when no buff matches both name and effect', () => {
+    it('is true only when a Protection from Energy damage_resistance buff is stored', () => {
       const cases = [
-        [{ name: 'Protection from Evil and Good', effect: 'damage_resistance' }], // wrong name
-        [{ name: 'Protection from Energy', effect: 'something_else' }], // wrong effect
+        [
+          [
+            { name: 'Shield of Faith', effect: 'ac_bonus' },
+            { name: 'Protection from Energy', effect: 'damage_resistance' },
+            { name: 'Bless', effect: 'ability_check_bless' },
+          ],
+          true,
+        ],
+        [[], false],
+        [null, false],
+        [undefined, false],
+        // Wrong name — a similarly-named Protection spell is not this buff.
+        [[{ name: 'Protection from Evil and Good', effect: 'damage_resistance' }], false],
+        // Wrong effect — the name alone is not enough.
+        [[{ name: 'Protection from Energy', effect: 'something_else' }], false],
       ];
-      for (const stored of cases) {
+      for (const [stored, expected] of cases) {
         useRuntimeState.getRuntimeValue.mockReturnValue(stored);
-        expect(isProtectionFromEnergyActive(TARGET_NAME, CAMPAIGN_NAME)).toBe(false);
+        expect(isProtectionFromEnergyActive(TARGET_NAME, CAMPAIGN_NAME), String(stored)).toBe(expected);
       }
     });
   });

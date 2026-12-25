@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // MA-0115 ac-penalty lane: Adult Green Dragon Noxious Miasma sphere picker
-// (CON DC 17, 2d6 Poison, dcSuccess none) grants the authored "−2 penalty to
+// (CON DC 17, 2d6 Poison, dcSuccess none) grants the authored "−N penalty to
 // AC until the end of its next turn" clause as the registered ac_penalty te
 // (MA-0073/MA-0087 shape: until_end_of_next_turn + rounds:2 expiry clock)
-// with one named AC Penalty condition log per failed NPC save. Successful
-// saves and a null acPenaltyClause (every other row) grant nothing.
+// with one named AC Penalty condition log per failed NPC save. The clause
+// value RIDES to the te and the log (never a hardcoded −2). Successful
+// saves and a null acPenaltyClause (every other row) grant nothing; a
+// valueless (corrupt) clause refuses loudly with zero writes (B5-13).
 // Renders the REAL CreatureSelectionModal (no mock copy) — the real component
 // makes the picker's confirm button disabled until a target is checked.
 import { render, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -83,7 +85,7 @@ afterEach(() => randomSpy?.mockRestore());
 // the parse). Derived from helper law MonsterCardHelpers.js:228 applied to the
 // disk save_effect data-locked at owner lane MonsterCardHelpers.ac-penalty.test.js:19,41
 // ("−2 penalty to AC" → value:2). Living truth-table: that owner lane.
-function renderMiasma(acPenaltyClause = { effect: 'ac_penalty', value: 2 }) {
+function renderMiasma(acPenaltyClause) {
   return render(
     <SaveAttackAoeModal
       action={MIASMA}
@@ -123,9 +125,16 @@ beforeEach(() => {
 });
 
 describe('MA-0115 Noxious Miasma ac_penalty grant', () => {
-  it('failed NPC CON save grants ac_penalty te (value 2, until_end_of_next_turn) + rounds:2 expiry + named AC Penalty log', async () => {
+  // Value-riding rows mirror the proven shape of the twin-impl sibling lane
+  // saveProcessing.ac-penalty.test.js: the clause value RIDES to the te and
+  // the log — never a hardcoded −2. Row 1 pins the disk-fixture book bytes
+  // (Adult Green Dragon: "−2 penalty to AC").
+  it.each([
+    ['disk-fixture −2 (book text)', 2],
+    ['clause −3 rides through (not hardcoded)', 3],
+  ])('failed NPC CON save with clause value %i grants ac_penalty te (value %i, until_end_of_next_turn) + rounds:2 expiry + named AC Penalty log (%s)', async (_label, value) => {
     spyRandom([0.01, 0.01, 0.01, 0.01]);
-    renderMiasma();
+    renderMiasma({ effect: 'ac_penalty', value });
     await confirmThugTarget();
 
     const grants = (runtime.store['campaign.targetEffects'] || []).filter(t => t.effect === 'ac_penalty' && t.target === 'Thug 1');
@@ -134,7 +143,7 @@ describe('MA-0115 Noxious Miasma ac_penalty grant', () => {
     expect(te).toMatchObject({
       source: 'Adult Green Dragon 1',
       duration: 'until_end_of_next_turn',
-      value: 2,
+      value,
       actionName: 'Noxious Miasma',
     });
 
@@ -146,7 +155,7 @@ describe('MA-0115 Noxious Miasma ac_penalty grant', () => {
 
     const log = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'condition' && e.condition === 'AC Penalty');
     expect(log).toMatchObject({ characterName: 'Thug 1', sourceName: 'Adult Green Dragon 1' });
-    expect(log.description).toMatch(/Thug 1 failed the Constitution save \(DC 17\).*−2 AC until the end of Thug 1's next turn/s);
+    expect(log.description).toMatch(new RegExp(`Thug 1 failed the Constitution save \\(DC 17\\).*−${value} AC until the end of Thug 1's next turn`, 's'));
   });
 
   it.each([

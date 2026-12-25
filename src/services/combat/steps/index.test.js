@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // Lane: ROUTING DECISIONS of buildPipelineForAction (index.js) ONLY — which builder is
 // assembled for which action shape, and the no-write pin for the removed SSE
 // milestone lane.
@@ -48,32 +48,16 @@
 //            removed with the module — re-adding a generic lane requires re-adding a
 //            routed producer plus fresh falsifiable rows here, not a resurrected empty arm.
 //
-// old→new map (old 9 tests → new 2):
-//   :5-11 toHaveProperty smoke + :13-16/:18-21/:23-26/:75-81 expect(run).toBeDefined()
-//   (assert nothing about registration #1048) + :28-31/:83-90/:92-98 (toBeDefined proves
-//   nothing) → routing table test below (each old weapon-shape fixture is a distinct
-//   falsifiable row) + the zero-fetch pin for the removed SSE lane below.
-//   :33-36 spell fixture → spell row of the routing table.
-//   :38-47 'spell pipeline includes featureRiders step' weak toContain + one lessThan →
-//   REMOVED per applied rec #1048: strictly subsumed by the golden census in
-//   directSpellDamageSteps-structure.test.js (exact ordered [name, subscribe, emit] for
-//   all 6 spell steps, spellFeatureRiders idx 3 before spellOverchannel idx 4) — that
-//   file was deleted 2026-12-22 with the spell lane itself (S72/#1149).
-//   :67-73 'runs through weapon damage steps without error' → REMOVED: it executed REAL
-//   step bodies (illegal here #744); the sentinel-chain run below proves wiring instead.
-//   2026-11-28 pass: audit confirms 12 routing rows map 1:1 to selectStepBuilders
-//   branches (no drop); zero-fetch test's observer pin upgraded from
-//   toHaveBeenCalledWith(ctx, expect.anything(), …) to the full literal call list
-//   (both steps, exact (ctx, result, event) bytes) — registration now proven LIVE,
-//   not just invoked.
-//   2026-12-22 pass (S72/#1149): the direct-spell lane was DELETED (owner ruling,
-//   Class E — production-dead: never assembled + never run; full record in index.js
-//   and .opencode/plans/fixpass-1149-spell-lane-dead-code-delete.md). The four
-//   spell routing rows are NOT deleted-to-pass — they are the falsifiers of the
-//   removal: each former spell shape now assembles ZERO steps (rows flipped to 'none'
-//   below, exact same action bytes), and the spellBuilder spy/mock went with the
-//   module. Re-adding a spell lane requires re-adding a routed producer plus fresh
-//   falsifiable rows here.
+// Pass history (condensed; full records live in index.js:37-71 and
+// .opencode/plans/fixpass-1149-spell-lane-dead-code-delete.md):
+//   2026-11-28: old 9 tests → these 2 (toBeDefined/toHaveProperty smoke replaced by
+//   falsifiable routing rows + full-literal observer call pin).
+//   2026-12-22 (S72/#1149): the direct-spell lane was DELETED (owner ruling, Class E —
+//   production-dead). The four spell routing rows are NOT deleted-to-pass — they are
+//   the falsifiers of the removal: each former spell shape now assembles ZERO steps
+//   (rows flipped to 'none', exact same action bytes). Re-adding a spell lane requires
+//   a routed producer plus fresh falsifiable rows here.
+//   12 routing rows map 1:1 to selectStepBuilders branches (no drop).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 

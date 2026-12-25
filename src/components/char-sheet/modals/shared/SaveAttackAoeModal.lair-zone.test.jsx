@@ -1,16 +1,17 @@
-// @maintained-by-ai 2026-11-28
-// MA-0042: area picker persisting-zone arm seam — with a zoneTe payload
-// (byte-inert when null) the confirm writes a zone te per covered creature
+// @maintained-by-ai 2026-12-24
+// MA-0042: area picker persisting-zone arm seam — the save+damage zone lane.
+// With a zoneTe payload the confirm writes a zone te per covered creature
 // (`lair_insect_cloud`, source=caster, repeatTurnEnd) + caster tracking
 // `_lair_insect_cloud_<caster>` {saveDc, saveType, radiusFt, repeatTurnEnd,
-// damage, duration, affectedNames}, plus a GM-enforced ability_use log. The
+// damage, duration, affectedNames}, plus a GM-enforced ability_use log whose
 // RAW "repeat 3d6 at turn end" clause stays advisory copy while zones
-// enforcement is off — the log says so. Ordinary save math is unchanged by
-// the arm (fail full / success half). Non-zone rows write zero zone state.
-// Family map (#216): save-less pure arm → lair-darkness (#215); damageless
-// save+zone composite → lair-sand-cloud; zoneTe data-pins → MonsterCardModal.
-// MA-0610 #217 clobber-fix: pinned here — repeat-row arms must carry the
-// H3 damage-derived recurringDie on every armed te (full-set + absent pins).
+// enforcement is off — the log says so. zoneTe null ⇒ byte-inert: zero zone
+// state. Ordinary save math is unchanged by the arm (fail full / success
+// half). MA-0610 #217 clobber-fix pinned both ways: repeat-row arms carry the
+// H3 damage-derived recurringDie when authored, and NEVER fabricate it when
+// not. Family map (#216): save-less pure arm → lair-darkness (#215);
+// damageless save+zone composite → lair-sand-cloud; zoneTe data-pins →
+// MonsterCardModal.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -110,8 +111,8 @@ function renderCloud({ zoneTe = ZONE_TE } = {}) {
   );
 }
 
-async function openAndConfirm() {
-  const utils = renderCloud();
+async function openAndConfirm({ zoneTe = ZONE_TE } = {}) {
+  const utils = renderCloud({ zoneTe });
   await waitFor(() => expect(seenTargets.current.map(t => t.name)).toEqual(['Thug 1', 'Thug 2']));
   // Pre-confirm inertness: picker open, zero writes.
   expect(runtime.store['campaign.targetEffects']).toBeFalsy();
@@ -125,17 +126,17 @@ describe('MA-0042 area picker persisting-zone arm', () => {
   it('mixed confirm arms the zone: te per creature + caster tracking + honest arm log; save math halves damage only', async () => {
     await openAndConfirm();
 
-    // Zone te: one per covered creature. MA-0610 #217 clobber-fix, strongest
-    // form: exact full-set on EVERY armed te — source=caster, DC/radius
-    // carried, persistent (until_end_of_zone) with the Constitution
-    // repeat-save descriptor riding on the te for the turn-end consumer, and
-    // the H3 damage-derived recurringDie '3d6' (from zoneTe.damage, insect-
-    // cloud's ONLY authored die) SURVIVING the ma0610TeDescriptors spread.
-    // Pre-fix the unconditional `recurringDie: zoneTe.recurringDie ||
-    // undefined` key spread AFTER h3TeRepeatDescriptors clobbered it to
-    // undefined, so zoneRepeatTurnEndService.resolveZoneDice saw nothing on
-    // the te. toEqual treats the still-inert undefined recurringType/
-    // repeatSave/noun keys as absent — identical to the on-disk JSON shape.
+    // Zone te: one per covered creature, exact FULL-set pinned on EVERY armed
+    // te — source=caster, DC/radius carried, persistent (until_end_of_zone)
+    // with the Constitution repeat-save descriptor riding on the te for the
+    // turn-end consumer, and the H3 damage-derived recurringDie '3d6' (from
+    // zoneTe.damage, insect-cloud's ONLY authored die) SURVIVING the
+    // ma0610TeDescriptors spread. Pre-fix the unconditional `recurringDie:
+    // zoneTe.recurringDie || undefined` key spread AFTER h3TeRepeatDescriptors
+    // clobbered it to undefined, so zoneRepeatTurnEndService.resolveZoneDice
+    // saw nothing on the te. toEqual treats the still-inert undefined
+    // recurringType/repeatSave/noun keys as absent — identical to the on-disk
+    // JSON shape.
     const tes = runtime.store['campaign.targetEffects'].filter(t => t.effect === 'lair_insect_cloud');
     expect(tes.map(t => t.target).sort()).toEqual(['Thug 1', 'Thug 2']);
     const expectedTe = {
@@ -188,10 +189,7 @@ describe('MA-0042 area picker persisting-zone arm', () => {
   // back to the caster tracking stamp and, unresolvable there too, skips
   // with a loud console.error — never invents a die.
   it('repeat zoneTe with no damage and no recurringDie → recurringDie stays absent, repeat contract keys still ride', async () => {
-    const { getByText } = renderCloud({ zoneTe: { ...ZONE_TE, damage: null } });
-    await waitFor(() => expect(seenTargets.current.length).toBe(2));
-    fireEvent.click(getByText('Confirm'));
-    await waitFor(() => expect(applyDamageToTarget).toHaveBeenCalledTimes(2));
+    await openAndConfirm({ zoneTe: { ...ZONE_TE, damage: null } });
     const tes = runtime.store['campaign.targetEffects'].filter(t => t.effect === 'lair_insect_cloud');
     expect(tes).toHaveLength(2);
     tes.forEach(t => {
@@ -203,10 +201,7 @@ describe('MA-0042 area picker persisting-zone arm', () => {
   });
 
   it('zoneTe null (all other consumers) → zero zone state written, ordinary save/damage flow intact', async () => {
-    const { getByText } = renderCloud({ zoneTe: null });
-    await waitFor(() => expect(seenTargets.current.length).toBe(2));
-    fireEvent.click(getByText('Confirm'));
-    await waitFor(() => expect(applyDamageToTarget).toHaveBeenCalledTimes(2));
+    await openAndConfirm({ zoneTe: null });
     expect(runtime.store['campaign.targetEffects'] || []).toEqual([]);
     expect(Object.keys(runtime.store).some(k => k.includes('lair_insect_cloud'))).toBe(false);
     expect(addEntry.mock.calls.map(c => c[1]).some(e => (e.description || '').includes('lair_insect_cloud'))).toBe(false);

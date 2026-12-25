@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Enhance Ability handler internals for useTwoStageHandlers (per-handler owner).
 // Owns: the SP-039/CLA-113 call shape — handleEnhanceAbilityConfirm passes a SINGLE
 // object keyed to enhanceAbilityHandler.applyEnhanceAbility({action, playerStats,
@@ -241,6 +241,9 @@ describe('handleEnhanceAbilityConfirm — single-object call shape into applyEnh
       result.current.handleEnhanceAbilitySkip()
     })
 
+    // EXACTLY ONE refund — a double rollback would credit the slot above max
+    // (the inflation face the 2026-11-15 unpaid-skip law retired).
+    expect(rollbackSpellSlot).toHaveBeenCalledTimes(1)
     expect(rollbackSpellSlot).toHaveBeenCalledWith(CASTER, 'Enhance Ability', 2, playerStats, CAMPAIGN)
     expect(addEntry).not.toHaveBeenCalled()
     expect(applyEnhanceAbilityEffect).not.toHaveBeenCalled()

@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-12-02
-// Canonical lane for BonusActionChoiceModal UI: selection gating, handler seam args,
-// applied-state swap, close paths (Cancel/Done only), the modal's own CLA-067
-// per-option log suffixes (sole ability_use writer — one-row-per-use), and its
-// internal-skill-check dispatch for Sleight of Hand / Thieves' Tools. Handler-side
-// grants and the ZERO-log-row handler pin are owned by
-// bonusActionChoiceHandler.test.js; event CONSUMER routing is owned by
-// CharAbilities.event-context.test.jsx — not duplicated here.
+// @maintained-by-ai 2026-12-25
+// Canonical lane for BonusActionChoiceModal UI: selection gating, handler seam
+// args, applied-state swap + PLAIN-ESCAPE render, close paths (Cancel/Done only),
+// the committed-latch faces (no-result settle + same-tick double-press), options
+// prop / empty-options sources, and the modal's internal-skill-check dispatch for
+// Sleight of Hand / Thieves' Tools plus the generic-suffix fallback. Per-option
+// suffix rows (Dash/Disengage/Hide) and the one-row-per-use cross-lane total are
+// owned by BonusActionChoiceModal.one-row-per-use.test.jsx; economy charge by
+// BonusActionChoiceModal.economy-charge.test.jsx; handler-side grants and the
+// ZERO-log-row handler pin by bonusActionChoiceHandler.test.js — not duplicated here.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import BonusActionChoiceModal from './BonusActionChoiceModal.jsx';
@@ -94,23 +96,22 @@ describe('BonusActionChoiceModal', () => {
       expect(apply).toBeDisabled();
 
       selectOption(0);
-      expect(document.querySelectorAll('input[type="radio"]')[0].checked).toBe(true);
+      // Apply enabled is the observable proof the selection registered —
+      // its disabled prop reads the selected state directly.
       expect(apply).toBeEnabled();
     });
 
-    it.each([
-      { option: 'Dash', index: 0 },
-      { option: 'Disengage', index: 1 },
-    ])('sends selected option ($option) to the handler, swaps to result view, and Done closes', async ({ option, index }) => {
+    it('sends the selected option to the handler, swaps to the result view, and Done closes', async () => {
       const onClose = vi.fn();
-      bonusActionHandler.applyBonusActionChoice.mockResolvedValue(popupResult(`${option} selected.`));
+      bonusActionHandler.applyBonusActionChoice.mockResolvedValue(popupResult('Dash selected.'));
       render(<BonusActionChoiceModal {...makeProps({ onClose })} />);
-      await applyBonusAction(index);
+      await applyBonusAction(0);
 
       expect(bonusActionHandler.applyBonusActionChoice).toHaveBeenCalledWith(
-        baseAction, baseProps.playerStats, 'test-campaign', option
+        baseAction, baseProps.playerStats, 'test-campaign', 'Dash'
       );
-      expect(document.querySelector('.sp-body').textContent).toContain(`${option} selected`);
+      expect(document.querySelector('.sp-body').textContent).toContain('Dash selected');
+      // Result face replaces the chooser entirely.
       expect(screen.queryByText('Choose a Bonus Action:')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Use Bonus Action/ })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
@@ -119,6 +120,44 @@ describe('BonusActionChoiceModal', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
+    it('renders an empty result body when the result has no payload', async () => {
+      bonusActionHandler.applyBonusActionChoice.mockResolvedValue({ type: 'popup' });
+      render(<BonusActionChoiceModal {...makeProps()} />);
+      await applyBonusAction(0);
+      expect(document.querySelector('.sp-body').textContent).toBe('');
+    });
+
+    // Escaped-render regression (Wave D2 #41, injection-audit PLAIN-ESCAPE):
+    // the result face renders result.payload.description as JSX text — a
+    // markup-laden description must render LITERALLY, never as injected
+    // elements. Mutant-discriminating against a dangerouslySetInnerHTML sink
+    // regression on both legs (literal-copy getByText + element census).
+    it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
+      const hostile = 'Dash selected: You take the Dash bonus action. Speed doubled <strong>30</strong> → <em>60</em> ft <img src=x>.';
+      bonusActionHandler.applyBonusActionChoice.mockResolvedValueOnce(popupResult(hostile));
+      const { container } = render(<BonusActionChoiceModal {...makeProps()} />);
+      await applyBonusAction(0);
+      // Literal render: the RAW markup string is one text node's content.
+      expect(screen.getByText(hostile)).toBeInTheDocument();
+      // Escaped bytes present, and NO element was injected into the body.
+      const body = container.querySelector('.sp-body');
+      expect(body.innerHTML).toContain('&lt;');
+      expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
+    });
+
+    it('closes only via Cancel — overlay and inner-modal clicks never close', () => {
+      const onClose = vi.fn();
+      render(<BonusActionChoiceModal {...makeProps({ onClose })} />);
+      fireEvent.click(document.querySelector('.sp-overlay'));
+      fireEvent.click(document.querySelector('.sp-modal'));
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('committed latch', () => {
     // Null-result settle under the committed latch (fixpass#SUB-BATCH-C
     // B4-FAMILY SELF-APPLY FLEET): the null arm is unreachable from this face
     // (every applyBonusActionChoice leg returns a popup object) and a no-result
@@ -143,17 +182,15 @@ describe('BonusActionChoiceModal', () => {
       expect(bonusActionHandler.applyBonusActionChoice).toHaveBeenCalledTimes(1);
     });
 
-    // ── Latch / committed-face legs (fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY
-    // FLEET — ShieldBash #481 / #510 / #511 / #519 / #521 / #524 / #528 / #551
-    // idiom) ──
-    // Raw-dispatchEvent same-tick shape (#511/#521 mutant-discriminating): jsdom
-    // fires onClick on programmatically disabled buttons, so the ref latch is
-    // the only guard in the window; WITHOUT it the second dispatch re-fires the
-    // whole commit (times(2): double grant write + double ability_use row +
-    // double bonusAction charge). The latch HOLDS (#519 release assessment):
-    // the chain cannot reject and no retry face exists — the result view
-    // replaces the chooser on settle.
-    it('same-tick double-press on Use Bonus Action commits once, charges once, commits both footer faces inert, and swaps to the result view', async () => {
+    // Same-tick double-press guard (ShieldBash #481 family idiom —
+    // fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY FLEET): jsdom fires onClick on
+    // programmatically disabled buttons, so the ref latch is the only guard in
+    // the window; WITHOUT it the second dispatch re-fires the whole commit
+    // (double grant write + double ability_use row + double bonusAction
+    // charge). The latch HOLDS (#519 release assessment): the chain cannot
+    // reject and no retry face exists — the result view replaces the chooser
+    // on settle.
+    it('same-tick double-press on Use Bonus Action commits once, commits both footer faces inert, and swaps to the result view', async () => {
       let resolveApply;
       bonusActionHandler.applyBonusActionChoice.mockReturnValueOnce(
         new Promise(r => { resolveApply = r; })
@@ -188,57 +225,12 @@ describe('BonusActionChoiceModal', () => {
       // ONE ability_use row for the whole commit (one-row-per-use invariant).
       expect(logService.addEntry).toHaveBeenCalledTimes(1);
     });
-
-    it('renders an empty result body when the result has no payload', async () => {
-      bonusActionHandler.applyBonusActionChoice.mockResolvedValue({ type: 'popup' });
-      render(<BonusActionChoiceModal {...makeProps()} />);
-      await applyBonusAction(0);
-      expect(document.querySelector('.sp-body').textContent).toBe('');
-    });
-
-    // ── Escaped-render regression (Wave D2 #41, injection-audit PLAIN-ESCAPE):
-    // the result face renders result.payload.description as JSX text — a
-    // markup-laden description (chosen option + grant detail, rules-data face
-    // via bonusActionChoiceHandler.js:171 ← grant() legs :37/:53/:80/:82 +
-    // option.description data plain both disks) must render LITERALLY, never
-    // as injected elements. The old dangerouslySetInnerHTML sink parsed
-    // description markup as raw HTML. Both legs are mutant-discriminating
-    // against a sink regression: under the old sink getByText(full literal
-    // copy) fails (text split across injected elements) AND the element
-    // census bites independently.
-    it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
-      const hostile = 'Dash selected: You take the Dash bonus action. Speed doubled <strong>30</strong> → <em>60</em> ft <img src=x>.';
-      bonusActionHandler.applyBonusActionChoice.mockResolvedValueOnce(popupResult(hostile));
-      const { container } = render(<BonusActionChoiceModal {...makeProps()} />);
-      await applyBonusAction(0);
-      // Literal render: the RAW markup string is one text node's content.
-      expect(screen.getByText(hostile)).toBeInTheDocument();
-      // Escaped bytes present, and NO element was injected into the body.
-      const body = container.querySelector('.sp-body');
-      expect(body.innerHTML).toContain('&lt;');
-      expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
-    });
-
-    it('closes only via Cancel — overlay and inner-modal clicks never close', () => {
-      const onClose = vi.fn();
-      render(<BonusActionChoiceModal {...makeProps({ onClose })} />);
-      fireEvent.click(document.querySelector('.sp-overlay'));
-      fireEvent.click(document.querySelector('.sp-modal'));
-      expect(onClose).not.toHaveBeenCalled();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
   });
 
   describe('option sources', () => {
-    it.each([
-      { label: 'no automation', action: { name: 'Empty Action' } },
-      { label: 'null automation', action: { name: 'Null Automation', automation: null } },
-      { label: 'empty options array', action: { name: 'Empty Options', automation: { options: [] } } },
-    ])('renders disabled Apply with no radios when $label', ({ action }) => {
-      render(<BonusActionChoiceModal {...makeProps({ action })} />);
-      expect(screen.getByText(action.name)).toBeInTheDocument();
+    it('renders disabled Apply with no radios when the action has no automation options', () => {
+      render(<BonusActionChoiceModal {...makeProps({ action: { name: 'Empty Action' } })} />);
+      expect(screen.getByText('Empty Action')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Use Bonus Action/ })).toBeDisabled();
       expect(document.querySelectorAll('input[type="radio"]')).toHaveLength(0);
     });
@@ -255,30 +247,11 @@ describe('BonusActionChoiceModal', () => {
     });
   });
 
-  describe('campaign logging and skill-check events', () => {
-    // CLA-067: the old fallback mislabeled every Cunning Action option as "Object use".
-    // One-row-per-use (backlog 2026-12-02 run AB): the modal confirm row is the SOLE
-    // ability_use writer — cross-lane total == 1 is pinned end-to-end by
-    // BonusActionChoiceModal.one-row-per-use.test.jsx.
-    it.each([
-      { index: 0, option: 'Dash', suffix: 'Speed doubled until the end of the turn' },
-      { index: 1, option: 'Disengage', suffix: 'No Opportunity Attacks until the end of the turn' },
-      { index: 2, option: 'Hide', suffix: 'Dexterity (Stealth) check initiated' },
-    ])('logs exactly one per-option suffix row for $option', async ({ index, option, suffix }) => {
-      bonusActionHandler.applyBonusActionChoice.mockResolvedValue(popupResult(`${option} selected.`));
-      render(<BonusActionChoiceModal {...makeProps()} />);
-      await applyBonusAction(index);
-      await waitFor(() => {
-        expect(logService.addEntry).toHaveBeenCalledTimes(1);
-      });
-      expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
-        type: 'ability_use',
-        characterName: 'Rogue1',
-        abilityName: 'Cunning Action',
-        description: `${option} selected — ${suffix}`,
-      });
-    });
-
+  describe('skill-check dispatch and log suffixes', () => {
+    // The modal's OWN dispatch lanes for Fast Hands options (the handler-side
+    // Hide stealth lane is pinned in bonusActionChoiceHandler.test.js). The
+    // per-option suffix rows for Dash/Disengage/Hide are pinned end-to-end by
+    // BonusActionChoiceModal.one-row-per-use.test.jsx — not re-pinned here.
     it.each([
       { index: 0, option: 'Sleight of Hand', suffix: 'Dexterity (Sleight of Hand) check initiated', detail: { skillName: 'Sleight of Hand', checkType: 'skill' } },
       { index: 1, option: "Thieves' Tools", suffix: "Thieves' Tools check initiated", detail: { skillName: "Thieves' Tools", checkType: 'check' } },

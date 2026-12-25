@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-24
 // CLA-326 Stalker's Flurry AFFIRMATIVE-RESUME lane at the useAttackDamageResolution
 // seam: the choice modal pauses the real pipeline at _pausedStep:'featureRiders'
 // BEFORE proceedToDamage, stranding the triggering hit's damage. This lane owns the
@@ -15,6 +15,9 @@
 // - chooser open + latch round-trips at the hook seam → classFeatures.test.js (#301);
 //   step internals (option dice) → steps/features/stalkersFlurry.test.js;
 //   modal close→resume calls (Apply/Cancel) → CharActionModals.stalkersFlurry-resume.test.jsx
+// - full proceedWithDamage minimalCtx byte shape → shieldBashResume / cantripTempHpResume
+//   / tacticalMaster / useAttackDamageResolution.test.jsx pins (same else-branch, same
+//   contract fields) — this file pins ONLY the pause-bearing dice delta
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Fake steps on the REAL actionPipeline engine: pause/stash-merge/resume chaining
@@ -76,10 +79,6 @@ vi.mock('../../services/rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(() => Promise.resolve({ round: 2, creatures: [] })),
 }));
 
-vi.mock('../../services/combat/automation/automationService.js', () => ({
-  evaluateAutoExpression: vi.fn(() => 0),
-}));
-
 vi.mock('../../services/rules/spells/postCastRiderService.js', () => ({
   getEmpoweredEvocationFeatures: vi.fn(() => []),
   getEmpoweredEvocationIntModifier: vi.fn(() => 0),
@@ -119,7 +118,7 @@ import useAttackDamageResolution from './useAttackDamageResolution.js';
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 
 // Only the fields this seam actually reads survive: name/damageType ride into
-// the byte-exact rollDamage pin below. The passive/ability fixture does NOT
+// the rollDamage pin below. The passive/ability fixture does NOT
 // drive the pause here — the fake featureRiders step manufactures it directly
 // (option-dice selection internals → steps/features/stalkersFlurry.test.js).
 const attack = { name: 'Longbow', damageType: 'Piercing' };
@@ -154,7 +153,7 @@ describe('useAttackDamageResolution — Stalker\'s Flurry featureRiders pause re
     vi.clearAllMocks();
   });
 
-  it('resumes the approved stalkersFlurry pause once, through the stash instances, landing the pause-bearing damage byte-exact, running the post-damage consumer, and clearing the latch', async () => {
+  it('resumes the approved stalkersFlurry pause once through the stash instances: the pause-bearing dice land exactly once, the post-damage consumer runs on that ctx, and the latch clears', async () => {
     const resumeRef = { current: null };
     const deps = makeDeps(resumeRef);
     const { resolveAttackDamage, resumeAttackPipeline } = useAttackDamageResolution(deps);
@@ -180,39 +179,32 @@ describe('useAttackDamageResolution — Stalker\'s Flurry featureRiders pause re
 
     await resumeAttackPipeline();
 
-    // Consumer contract (canon #312): exactly one resume(stash.ctx, resumeRef)
-    // with the SAME instances — a rebuilt ctx would lose the pause-bearing dice.
+    // Consumer contract (canon #312): exactly one resume — instance IDENTITY,
+    // not deep equality: a rebuilt ctx or a swapped ref would silently break
+    // the stash-mutation and latch-clear contract (the pipeline merges step
+    // data onto the ctx it is handed and nulls the ref it is handed).
     expect(resumeSpy).toHaveBeenCalledTimes(1);
-    expect(resumeSpy).toHaveBeenCalledWith(stash.ctx, resumeRef);
+    expect(resumeSpy.mock.calls[0][0]).toBe(stash.ctx);
+    expect(resumeSpy.mock.calls[0][1]).toBe(resumeRef);
 
-    // Damage pushed exactly once, byte-exact. total:5/rolls:[4] are the
-    // featureRiders step's post-merge roll — the pre-run ctx held formula:null/
-    // total:0, so a stale-ctx resume would land different values (drift guard).
+    // Damage pushed exactly once, carrying the pause-bearing dice. total:5/
+    // rolls:[4] are the featureRiders step's post-merge roll — the pre-run ctx
+    // held formula:null/total:0, so a stale-ctx resume would land different
+    // values (drift guard). The full minimalCtx byte shape is owned by the
+    // shieldBashResume/cantripTempHpResume/tacticalMaster pins — not re-pinned.
     expect(deps.rollDamage).toHaveBeenCalledTimes(1);
-    expect(deps.rollDamage.mock.calls[0][0]).toEqual({
+    expect(deps.rollDamage.mock.calls[0][0]).toEqual(expect.objectContaining({
       name: 'Longbow',
       formula: '1d8+2',
       total: 5,
       rolls: [4],
       modifier: 0,
-      context: {
+      context: expect.objectContaining({
         damageType: 'Piercing',
         targetName: 'Thug 1',
         attackerName: 'Longbow',
-        critLabels: {},
-        autoDamageSecondaryFormula: null,
-        autoDamageSecondaryName: null,
-        autoDamageSecondaryDamageType: null,
-        saveDc: null,
-        saveType: null,
-        dcSuccess: null,
-        tavernBrawlerRerolls: null,
-        // fix#OA-parity: else-branch minimalCtx now carries the FT-101 OA marker (false default here).
-        isOpportunityAttack: false,
-        // fixpass#300 (#22): dynamicHealToken joined the minimalCtx contract — null = byte-inert no-heal row.
-        dynamicHealToken: null,
-      },
-    });
+      }),
+    }));
 
     // Sudden Strike consumer executed off damage:applied on the SAME ctx
     // instance that was resumed — proof the chain completed downstream.

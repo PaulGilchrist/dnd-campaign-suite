@@ -1,27 +1,30 @@
-// @maintained-by-ai 2026-11-28
-// MA-2059: Ymir "Glacier Wave" picker-lane consumer unit — the two-field fix
-// (recharge:"5-6" + save_effect Restrained) on the LIVE Line picker seam
-// (SaveAttackAoeModal, MA-2033 lane: press opens "120-ft Line (GM positions
-// tokens; selection advisory)"). Pre-fix the row carried no save_effect →
-// extractConditionsFromSaveEffect [] → applySaveFailConditions early-return
-// (:654) → Restrained NEVER landed after failed saves (§567 bait). Post-fix,
-// driven from the disk row's OWN bytes through the picker props, in ONE
-// family-canon mixed-confirm run (ma2063 Frost Geyser twin):
+// @maintained-by-ai 2026-12-25
+// MA-2059: Ymir "Glacier Wave (Recharge 5-6)" picker-lane consumer unit — the
+// two-field fix (recharge:"5-6" + save_effect Restrained) on the LIVE Line
+// picker seam (SaveAttackAoeModal, MA-2033 lane: press opens "120-ft Line (GM
+// positions tokens; selection advisory)"). Pre-fix the row carried no
+// save_effect → extractConditionsFromSaveEffect [] → Restrained NEVER landed
+// after failed saves (§567 bait). Post-fix, driven from the disk row's OWN
+// bytes (save_effect → saveConditions/conditionDurationNote extraction) through
+// the picker props, in ONE family-canon mixed-confirm run. Twin: ma2063 Frost
+// Geyser pins the NO-authored-duration default-copy face; the unique seam HERE
+// is the row's AUTHORED until-clause surviving into the grant log (MA-0084):
 //   armed picker: both bandits listed (Ymir excluded), honest Line + Str
 //     DC 26 + half-default copy — fully inert until confirm (no roll, no
 //     damage, no grant).
-//   FAIL (full-word saveBonuses.strength:-19 → any nat ≤20-19 < DC 26):
+//   FAIL (full-word saveBonuses.strength:-19 → any nat − 19 < DC 26):
 //     full 14d10 damage AND Restrained granted (activeConditions + meta +
 //     `condition applied` log carrying the AUTHORED until-clause, not the
-//     MA-0063 1-minute boilerplate — MA-0084 seam).
-//   SUCCESS (+30 → any nat ≥1+30 ≥ DC 26): half damage floor(Σ/2), NO
+//     MA-0063 1-minute boilerplate).
+//   SUCCESS (+30 → any nat + 30 ≥ DC 26): half damage floor(Σ/2)=40, NO
 //     Restrained (fail-only grant lane, MA-1921 twin). The ±19/+30 fold pins
 //     make both faces deterministic regardless of RNG draw order; the
-//     [0.01,0.01,0.99,0.99] seam (2 raw d20s per save, :59-60) is the belt.
+//     Math.random spy (2 raw d20s per save, SaveAttackAoeModal.jsx d20 seam)
+//     is the belt.
 // dc_success transported 'half' (row authors none — the half-default IS the
 // RAW "Success: Half damage"; copy pinned in the armed-picker phase). Row
 // data pins live on their owning lanes (monsterRecharge.ma2059 name/desc/
-// recharge; ma2063 sibling WAVE save_effect/dc/dice twin) — not re-pinned here.
+// recharge) — not re-pinned here.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -88,7 +91,9 @@ import { rollExpression } from '../../../../services/dice/diceRoller.js';
 import { applyDamageToTarget } from '../../../../services/rules/combat/applyDamage.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 
-const WAVE = monstersData.find(m => m.index === 'ymir').actions[3];
+// Name-based row find (thunderclap-sphere pattern): reordering ymir.actions can
+// never silently retarget this lane; a missing/renamed row fails loudly below.
+const WAVE = monstersData.find(m => m.index === 'ymir').actions.find(a => /Glacier Wave/.test(a.name));
 
 let randomSpy;
 function spyRandom(seq) {

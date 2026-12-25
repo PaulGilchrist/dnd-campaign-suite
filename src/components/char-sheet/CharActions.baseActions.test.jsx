@@ -1,17 +1,19 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // Lane: BASE ACTIONS ROW rendering/wiring only (CharActions.jsx base-actions map).
 // - Row structure: comma-joined text, clickable spans exactly Hide/Disengage/
 //   Dodge/Grapple (PP173/#402: the base Disengage span gained its click
 //   handler — the 2024 Sentinel Guardian disjunct's event source), every
 //   other action a plain info span (the Grapple-clickable contract that
 //   CharActions.grapple.test.jsx defers to this file).
-// - Tooltip wiring: each span's title resolves via getBaseActionTooltip(name, rules);
-//   the copy itself is pinned in baseActionDescriptions.test.js, ruleset branch for
-//   Dodge covered here at component level (proves playerStats.rules reaches the registry).
+// - Tooltip wiring: each span's title resolves via getBaseActionTooltip(name, rules)
+//   with the CHARACTER's ruleset — the copy itself is pinned in
+//   baseActionDescriptions.test.js; what is unique here is the wiring: that
+//   playerStats.rules (not a hardcoded '5e') reaches the registry (the 2024
+//   Dodge title must differ from the 5e one).
 // Click-handler behaviour is owned by CharActions.baseActionsHide.test.jsx (Hide/Dodge),
 // CharActions.grapple.test.jsx (Grapple) and useCharActionsDisengageAction.test.js
 // (Disengage — PP173/#402) — not re-pinned here.
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharActions from './CharActions.jsx';
 import { getBaseActionTooltip } from './baseActionDescriptions.js';
@@ -239,7 +241,7 @@ describe('CharActions base actions row', () => {
       .toEqual(['Dash']);
   });
 
-  it('wires every base action title to the description registry for the character ruleset', async () => {
+  it('wires every base action title through the registry using the character ruleset', async () => {
     await renderWithActions(['Hide', 'Dash', 'Disengage', 'Dodge', 'Grapple']);
 
     const spans = Array.from(getBaseActionsRow().querySelectorAll('span'));
@@ -249,13 +251,14 @@ describe('CharActions base actions row', () => {
       expect(tooltip).toBeTruthy();
       expect(el.getAttribute('title')).toBe(tooltip);
     }
-  });
 
-  it('uses the 2024 Dodge wording (no Dex-save clause) for 2024 characters', async () => {
+    // Ruleset sensitivity: a 2024 character's Dodge title must resolve via the
+    // 2024 registry entry — fails if the component hardcodes '5e'. The copy
+    // difference itself is pinned in baseActionDescriptions.test.js.
+    cleanup();
     await renderWithActions(['Dodge'], { rules: '2024' });
-
-    const tooltip = getBaseActionsRow().querySelector('.base-action-clickable').getAttribute('title');
-    expect(tooltip).toContain('disadvantage');
-    expect(tooltip).not.toContain('Dexterity saving throws');
+    const dodgeTitle = getBaseActionsRow().querySelector('.base-action-clickable').getAttribute('title');
+    expect(dodgeTitle).toBe(getBaseActionTooltip('Dodge', '2024'));
+    expect(dodgeTitle).not.toBe(getBaseActionTooltip('Dodge', '5e'));
   });
 });

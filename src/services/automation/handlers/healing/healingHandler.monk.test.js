@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 //
 // ── #1811 monk lane — healingHandler.js self_healing dispatch ─────────────
 // SUBJECT: handleMonkHealing's isSelf=true routing (self_healing monk actions
@@ -29,7 +29,8 @@
 //     (fixpass#935 THEME 1.3: the d4 default is DELETED — a null/0/corrupt die
 //     refuses with ZERO Focus spent)
 //   - resolveHealingBonusesWithDetails weaving into formula/bonus/healAmount
-//   - Fortified Health mark delegation (mocked; internals owned upstream)
+//   - Fortified Health mark delegation incl. the actualHeal<=0 no-mark gate
+//     (markFortifiedHealthIfApplied; the marking internals owned upstream)
 //   - Physician's Touch presence/absence in payload
 //
 // NOT owned here (do NOT re-absorb — lane map in
@@ -46,6 +47,9 @@
 //   - handleSelfHealing generic self branch → healingHandler.secondWind.test.js,
 //     healingHandler.test.js (#1815 gates/uses/hit_die_roll, self
 //     reroll/maximize on the generic path)
+//   - rollHeal maximized/reroll-ones branch selection → healingHandler.test.js
+//     (#1815 — the SAME shared rollHeal wiring; this lane never flips maximize,
+//     so no maximized rollExpression face is pinned or mocked here)
 //   - triggerTacticalShift → healingHandler.tacticalShift.test.js
 //   - handleUsesHealing / handleFlatHeal → healingHandler.targeted.test.js
 //
@@ -170,7 +174,8 @@ describe('healingHandler monk lane (self_healing martial_arts_die + WIS)', () =>
     setRuntimeValue.mockResolvedValue(undefined);
     combatData.getCombatSummary.mockReturnValue(null);
     diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
-    diceRoller.rollExpressionMaximized.mockReturnValue({ total: 8, rolls: [8], modifier: 0 });
+    // No rollExpressionMaximized face: maximize is false on every face here
+    // (the rollHeal branch selection is owned by healingHandler.test.js #1815).
     classFeatures.getClassFeatures.mockReturnValue({ martialArtsDie: 6 });
     automationService.resolveHealingBonusesWithDetails.mockReturnValue({ totalBonus: 0, details: [] });
     automationService.hasHealingMaximizationForTarget.mockReturnValue(false);
@@ -292,17 +297,29 @@ describe('healingHandler monk lane (self_healing martial_arts_die + WIS)', () =>
     expect(result.payload.healAmount).toBe(8); // roll 5 + WIS 3 — the fabricated +2 is stripped
   });
 
-  it('delegates Fortified Health marking when details carry it, and only then', async () => {
+  // The monk lane's delegation gate is markFortifiedHealthIfApplied (the
+  // actualHeal<=0 early-return + the Fortified Health detail probe) — the
+  // targeted lane pins its OWN twin (markFortifiedIfHealed); this file owns
+  // this function's three faces.
+  it('delegates Fortified Health marking only for a landed heal whose details carry it', async () => {
     const ps = makePlayerStats();
+    const fhDetails = { totalBonus: 0, details: [{ name: 'Fortified Health' }] };
 
+    // (1) no Fortified Health in the bonus details → never marked
     await handle(makeMonkAction(), ps, campaignName, null);
     expect(automationService.markFortifiedHealthUsed).not.toHaveBeenCalled();
 
-    automationService.resolveHealingBonusesWithDetails.mockReturnValue({
-      totalBonus: 0,
-      details: [{ name: 'Fortified Health' }],
-    });
+    // (2) Fortified Health details but a ZERO-delta heal (the applied heal
+    // restores nothing — the monk-actual-heal-payload actualHeal 0 face) →
+    // NOT marked: the actualHeal<=0 gate.
+    automationService.resolveHealingBonusesWithDetails.mockReturnValue(fhDetails);
+    healingRoll.applyHealingDirectly.mockReturnValueOnce({ newHp: 20, maxHp: 20, actualHeal: 0 });
     await handle(makeMonkAction(), ps, campaignName, null);
+    expect(automationService.markFortifiedHealthUsed).not.toHaveBeenCalled();
+
+    // (3) Fortified Health details + a landed heal (actualHeal > 0) → marked once.
+    await handle(makeMonkAction(), ps, campaignName, null);
+    expect(automationService.markFortifiedHealthUsed).toHaveBeenCalledTimes(1);
     expect(automationService.markFortifiedHealthUsed).toHaveBeenCalledWith(ps, campaignName);
   });
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // Integration lane: renders the real CharActions (real useCharActionsAttackHandlers)
 // and presses the real attack row to verify the Reckless Attack / Brutal Strike
 // chooser is reached through the component's own wiring (props → hook deps →
@@ -399,6 +399,11 @@ describe('CharActions — Reckless Attack / Brutal Strike chooser wiring', () =>
     await renderAndClickLongsword();
 
     expect(recklessModalOpens()).toHaveLength(0);
-    await waitFor(() => expect(_rollAttack).toHaveBeenCalledTimes(1));
+    // The bypassed press rolls the PRESSED attack at its own hit bonus
+    // (fixture hitBonus 7, exhaustionPenalty 0, mocked buildAttackContext {}).
+    await waitFor(() => {
+      expect(_rollAttack).toHaveBeenCalledTimes(1);
+      expect(_rollAttack).toHaveBeenCalledWith('Longsword', 7, expect.anything());
+    });
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // combatStanceHandler sextet — lane: MAIN (per the seam map in
 // combatStanceHandler.activation.test.js). Owns: handle() deactivation
 // (wasActive) — the full popup envelope + '${action.name} ended' template
@@ -7,8 +7,9 @@
 // extended flag), the create_illusion+enhanced-passive healingIllusion modal
 // handoff; the options > 0 chooser modal; zero-write refusals for the
 // consumeStanceResource gates (tracked uses / rage-point pool / channel
-// divinity — each with its W13=A refusal-log row since the unlogged-refusal
-// fix 2026-12-15); null activeBuffs coalescing;
+// divinity — incl. the authored-0 ?? face — each with its W13=A refusal-log
+// row since the unlogged-refusal fix 2026-12-15) + the NaN-GATE corrupt-bucket
+// family; null activeBuffs coalescing;
 // and applyStanceOption invalid-option refusal. Rage-END buff/THP/anchor
 // strip writes are cla378's; option-derived buff shapes and Rage of the
 // Wilds flows are the applyStanceOption lane's; successful resource
@@ -197,6 +198,19 @@ describe('combatStanceHandler - resource exhaustion', () => {
         vi.clearAllMocks();
     });
 
+    // Shared refusal face for the two channel-divinity cases below.
+    const channelDivinityRefusal = {
+        refusal: 'No Channel Divinity charges remaining.',
+        refusalLog: {
+            type: 'automation',
+            automationType: 'rage_refused',
+            reason: 'no_channel_divinity_charges',
+            characterName: 'TestBarbarian',
+            abilityName: 'Rage',
+            description: 'Rage refused: no Channel Divinity charges remaining. Nothing spent.',
+        },
+    };
+
     it.each([
         {
             gate: 'tracked uses are exhausted',
@@ -233,62 +247,39 @@ describe('combatStanceHandler - resource exhaustion', () => {
                 description: 'Rage refused: no Rage uses remaining. Nothing spent.',
             },
         },
-    ])('blocks activation when $gate — zero writes, one refusal row', async ({ mocks, automation, refusal, refusalLog }) => {
+        {
+            gate: 'channel-divinity charges are 0 in the store',
+            mocks: {
+                'TestBarbarian:activeBuffs:TestCampaign': [],
+                'TestBarbarian:channelDivinityCharges:TestCampaign': 0,
+            },
+            automation: { effect: 'stance', options: [], resourceCost: 'channel_divinity' },
+            ...channelDivinityRefusal,
+        },
+        {
+            // ?? not || (fixpass#1259 B5-13): authored channel_divinity: 0 is real
+            // authorship, not absence → max 0 → refusal. A `||` chain would
+            // fabricate the terminal 2 and spend 1.
+            gate: 'channel divinity is AUTHORED 0 (?? not ||, never fabricates the terminal 2)',
+            mocks: {
+                'TestBarbarian:activeBuffs:TestCampaign': [],
+            },
+            stats: { class: { class_levels: [{ level: 5, channel_divinity: 0 }] } },
+            automation: { effect: 'stance', options: [], resourceCost: 'channel_divinity' },
+            ...channelDivinityRefusal,
+        },
+    ])('blocks activation when $gate — zero writes, one refusal row', async ({ mocks, automation, refusal, refusalLog, stats }) => {
         setupRuntimeMocks(mocks);
 
-        const result = await handle(makeAction(automation), makePlayerStats(), campaignName);
+        const result = await handle(makeAction(automation), makePlayerStats(stats), campaignName);
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toBe(refusal);
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-        // W13=A (unlogged-refusal fix 2026-12-15): each refusal face now leaves
-        // its row, like the channel-divinity face below already did.
+        // W13=A (unlogged-refusal fix 2026-12-15): every refusal face leaves its
+        // row, zero spend.
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining(refusalLog));
-    });
-
-    it('blocks activation when channel divinity charges are 0', async () => {
-        setupRuntimeMocks({
-            'TestBarbarian:activeBuffs:TestCampaign': [],
-            'TestBarbarian:channelDivinityCharges:TestCampaign': 0,
-        });
-
-        const action = makeAction({ effect: 'stance', options: [], resourceCost: 'channel_divinity' });
-        const result = await handle(action, makePlayerStats(), campaignName);
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-        // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'automation',
-            automationType: 'rage_refused',
-            reason: 'no_channel_divinity_charges',
-            characterName: 'TestBarbarian',
-            abilityName: 'Rage',
-            description: 'Rage refused: no Channel Divinity charges remaining. Nothing spent.',
-        }));
-    });
-
-    it('respects an AUTHORED channel_divinity: 0 (?? not ||) — refuses with zero writes, never falls through to the terminal 2', async () => {
-        // The `||` falsy quirk is FIXED: authored 0 is no longer absent → max 0 →
-        // refusal (a `||` chain would fall to the terminal 2 and spend 1).
-        setupRuntimeMocks({
-            'TestBarbarian:activeBuffs:TestCampaign': [],
-        });
-
-        const ps = makePlayerStats({ class: { class_levels: [{ level: 5, channel_divinity: 0 }] } });
-        const action = makeAction({ effect: 'stance', options: [], resourceCost: 'channel_divinity' });
-        const result = await handle(action, ps, campaignName);
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            reason: 'no_channel_divinity_charges',
-        }));
     });
 
     // ── Corrupt buckets (validate-first, NaN-GATE family face) ───
@@ -385,7 +376,10 @@ describe('combatStanceHandler - activeBuffs null handling', () => {
             'TestBarbarian:ragePoints:TestCampaign': 4,
         });
 
-        // Non-Rage stance: stays a pure null-coalesce probe, no rage machinery.
+        // Non-Rage stance with no uses/resourceKey authored: the rage-point
+        // pool gate still runs on the default 'ragePoints' (success decrement
+        // is activation's lane); only the activeBuffs null-coalesce is pinned
+        // here.
         const action = makeAction({ effect: 'stance', options: [] }, 'Invocations');
         const result = await handle(action, makePlayerStats(), campaignName);
 

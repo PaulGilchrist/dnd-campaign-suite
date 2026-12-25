@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // §9.3 — confirmed director-intent apply: target stamp via existing lane,
 // move advisory only, audit log shape, refusals. Pure dispatcher with an
 // injected stamp lane and mocked log service — deterministic contract.
@@ -116,6 +116,19 @@ describe('applyDirectorIntent', () => {
         });
         expect(broken.applied).toBe(false);
         expect(broken.detail).toContain('modal busy');
+    });
+
+    it('a failing audit write never breaks the apply result', async () => {
+        addEntry.mockRejectedValueOnce(new Error('log service down'));
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const r = await applyDirectorIntent({
+            campaignName: CN,
+            intent: { intent: 'attack', creatureName: 'Goblin 1', actionName: 'Scimitar', targetName: 'Rakan' },
+            onStampTarget: vi.fn(),
+        });
+        consoleSpy.mockRestore();
+        expect(r.applied).toBe(true); // the stamp happened; only the log row failed
+        expect(addEntry).toHaveBeenCalledTimes(1);
     });
 });
 

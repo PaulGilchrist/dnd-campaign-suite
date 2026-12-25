@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-25
 // Main-lane contract for quiveringPalmHandler: handle() happy path (exact popup copy +
 // targetEffects vibration-card write — the card shape pinned nowhere else in the
 // cluster; the write runs through the REAL writeTargetEffectsBucket, deliberately
@@ -243,6 +243,9 @@ describe('quiveringPalmHandler.applyShockwave', () => {
     expect(result.payload.description).toContain('Full damage');
     expect(result.payload.description).toContain('Force');
     expect(result.payload.success).toBe(false);
+    // Failure pays FULL damage: finalDamage stays the rolled total — the
+    // 'Full damage' wording label is independent of the number, so pin it.
+    expect(result.payload.finalDamage).toBe(55);
     // Vibration marker must be cleared when the shockwave fires.
     expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'quivering_palm', null, campaignName);
   });
@@ -257,7 +260,9 @@ describe('quiveringPalmHandler.applyShockwave', () => {
         success: true,
       }),
     });
-    rollExpression.mockReturnValue({ total: 50, rolls: [5, 5, 5, 5, 5, 5, 5, 5, 5, 5], modifier: 0 });
+    // ODD total pins the Math.floor rounding: 55 → 27 (an even 50 → 25 would
+    // also pass with a plain raw/2 or Math.round — floor is the contract).
+    rollExpression.mockReturnValue({ total: 55, rolls: [6, 6, 6, 6, 6, 6, 6, 6, 6, 1], modifier: 0 });
 
     const result = await applyShockwave(makeAction({
       damageExpression: '10d12',
@@ -268,8 +273,8 @@ describe('quiveringPalmHandler.applyShockwave', () => {
     expect(result.payload.description).toContain('<strong>Success</strong>');
     expect(result.payload.description).toContain('Half damage');
     expect(result.payload.success).toBe(true);
-    expect(result.payload.rawDamage).toBe(50);
-    expect(result.payload.finalDamage).toBe(25);
+    expect(result.payload.rawDamage).toBe(55);
+    expect(result.payload.finalDamage).toBe(27);
   });
 });
 

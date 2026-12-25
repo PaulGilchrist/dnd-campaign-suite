@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // CharSpecialActions feature-choice lane — REAL FeatureChoiceModal on the sheet:
 // - FEATURE_CHOICE_PROMPTS lane (defensive_tactics / hunter_prey): prompt lists hardcoded
 //   options, suppressed once a _<Name>_choice runtime value exists (the click then routes
@@ -68,8 +68,8 @@ function renderAndClick(playerStats, actionName, props = {}) {
 
 // FEATURE_CHOICE_PROMPTS lane: one row per automation type, options straight from the table.
 const rangerChoiceCases = [
-  { type: 'defensive_tactics', actionName: 'Defensive Tactics', storeKey: '_Defensive_Tactics_choice', handler: applyChoice, options: ['Escape the Horde', 'Multiattack Defense'], chosen: 'Escape the Horde', restCopy: 'Short Rest or Long Rest' },
-  { type: 'hunter_prey', actionName: "Hunter's Prey", storeKey: "_Hunter's_Prey_choice", handler: applyHunterPreyChoice, options: ['Colossus Slayer', 'Horde Breaker'], chosen: 'Colossus Slayer', restCopy: 'Short or Long Rest' },
+  { type: 'defensive_tactics', actionName: 'Defensive Tactics', handler: applyChoice, options: ['Escape the Horde', 'Multiattack Defense'], chosen: 'Escape the Horde', restCopy: 'Short Rest or Long Rest' },
+  { type: 'hunter_prey', actionName: "Hunter's Prey", handler: applyHunterPreyChoice, options: ['Colossus Slayer', 'Horde Breaker'], chosen: 'Colossus Slayer', restCopy: 'Short or Long Rest' },
 ];
 
 // damage_bonus string-options fixture (CLA-116 Elemental Fury) — shared by the
@@ -142,28 +142,29 @@ describe('CharSpecialActions - Feature Choice Modal', () => {
     }
   );
 
-  it.each(rangerChoiceCases)(
-    '$type: stored $storeKey choice suppresses the prompt and routes the click to the normal grid lane',
-    async ({ type, actionName, storeKey }) => {
-      mockRuntimeStore[storeKey] = 'Already Chosen';
+  // One case pins the whole suppression lane: the read key derivation and the
+  // grid-lane routing are type-agnostic code in openChoicePromptIfNeeded, and the
+  // handlers' own tests pin the write keys (defensiveTacticsHandler.test.js,
+  // hunterPreyHandler.test.js).
+  it('a stored _Defensive_Tactics_choice suppresses the prompt and routes the click to the normal grid lane', async () => {
+    mockRuntimeStore['_Defensive_Tactics_choice'] = 'Already Chosen';
 
-      const specialAction = { name: actionName, description: `Choose with ${type}.`, automation: { type } };
-      const playerStats = createPlayerStats({ specialActions: [specialAction] });
-      renderAndClick(playerStats, actionName);
+    const specialAction = { name: 'Defensive Tactics', description: 'Choose with defensive_tactics.', automation: { type: 'defensive_tactics' } };
+    const playerStats = createPlayerStats({ specialActions: [specialAction] });
+    renderAndClick(playerStats, 'Defensive Tactics');
 
-      // Suppression is not dead-clicking: the feature runs through executeHandler with
-      // the same row object and props the sheet component holds.
-      await waitFor(() => {
-        expect(executeHandler).toHaveBeenCalledTimes(1);
-        expect(executeHandler).toHaveBeenCalledWith(specialAction, playerStats, 'test', undefined, undefined);
-      });
-      expect(screen.queryByText('Choose your option:')).not.toBeInTheDocument();
-      expect(applyChoice).not.toHaveBeenCalled();
-      expect(applyHunterPreyChoice).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(capturedPopup).toBeNull();
-    }
-  );
+    // Suppression is not dead-clicking: the feature runs through executeHandler with
+    // the same row object and props the sheet component holds.
+    await waitFor(() => {
+      expect(executeHandler).toHaveBeenCalledTimes(1);
+      expect(executeHandler).toHaveBeenCalledWith(specialAction, playerStats, 'test', undefined, undefined);
+    });
+    expect(screen.queryByText('Choose your option:')).not.toBeInTheDocument();
+    expect(applyChoice).not.toHaveBeenCalled();
+    expect(applyHunterPreyChoice).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(capturedPopup).toBeNull();
+  });
 
   it('Cancel closes the feature-choice prompt with zero spend and the next click re-prompts', async () => {
     const playerStats = createPlayerStats({
@@ -301,56 +302,61 @@ describe('CharSpecialActions - Feature Choice Modal', () => {
       return { promise, resolve };
     }
 
-    it.each(rangerChoiceCases)(
-      '$type: same-tick double-press dispatches the handler once, commits every face inert, and holds through the settle',
-      async ({ type, actionName, options, handler, chosen }) => {
-        const specialAction = { name: actionName, description: `Choose with ${type}.`, automation: { type } };
-        const playerStats = createPlayerStats({ specialActions: [specialAction] });
-        renderAndClick(playerStats, actionName);
+    // One case pins the latch: the guard lives in the type-agnostic
+    // FeatureChoiceModal, and both host handler branches are already pinned once
+    // each by the prompt/confirm test above.
+    it('defensive_tactics: same-tick double-press dispatches the handler once, commits every face inert, and holds through the settle', async () => {
+      const type = 'defensive_tactics';
+      const actionName = 'Defensive Tactics';
+      const options = ['Escape the Horde', 'Multiattack Defense'];
+      const chosen = 'Escape the Horde';
+      const specialAction = { name: actionName, description: `Choose with ${type}.`, automation: { type } };
+      const handler = vi.mocked(applyChoice);
+      const playerStats = createPlayerStats({ specialActions: [specialAction] });
+      renderAndClick(playerStats, actionName);
 
-        await waitFor(() => {
-          expect(screen.getByText('Choose your option:')).toBeInTheDocument();
-        });
+      await waitFor(() => {
+        expect(screen.getByText('Choose your option:')).toBeInTheDocument();
+      });
 
-        const { promise, resolve } = deferred();
-        handler.mockReturnValueOnce(promise);
+      const { promise, resolve } = deferred();
+      handler.mockReturnValueOnce(promise);
 
-        // Same-tick double-press: both clicks dispatch BEFORE React can re-render
-        // the committed state — the ref latch is the only guard in this window.
-        // Mutant-discriminating against a disabled-attribute-only fix: without
-        // the ref guard the second click re-dispatches (times(2) = DOUBLE apply
-        // + DOUBLE popup).
-        await act(async () => {
-          const btn = screen.getByRole('button', { name: chosen });
-          btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-          btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        });
-        expect(handler).toHaveBeenCalledTimes(1);
+      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+      // the committed state — the ref latch is the only guard in this window.
+      // Mutant-discriminating against a disabled-attribute-only fix: without
+      // the ref guard the second click re-dispatches (times(2) = DOUBLE apply
+      // + DOUBLE popup).
+      await act(async () => {
+        const btn = screen.getByRole('button', { name: chosen });
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(handler).toHaveBeenCalledTimes(1);
 
-        // Committed face: every option + Cancel inert + the family committed-note.
-        options.forEach(opt => {
-          expect(screen.getByRole('button', { name: opt })).toBeDisabled();
-        });
-        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+      // Committed face: every option + Cancel inert + the family committed-note.
+      options.forEach(opt => {
+        expect(screen.getByRole('button', { name: opt })).toBeDisabled();
+      });
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
 
-        // User-face re-click during the apply window — jsdom fires click even on
-        // the disabled button (#528 harness nuance), so this leg bites the ref
-        // latch itself: still no second dispatch.
-        fireEvent.click(screen.getByRole('button', { name: options[1] }));
-        expect(handler).toHaveBeenCalledTimes(1);
+      // User-face re-click during the apply window — jsdom fires click even on
+      // the disabled button (#528 harness nuance), so this leg bites the ref
+      // latch itself: still no second dispatch.
+      fireEvent.click(screen.getByRole('button', { name: options[1] }));
+      expect(handler).toHaveBeenCalledTimes(1);
 
-        // The apply settles: the host forwards the popup payload verbatim and
-        // unmounts the prompt (setFeatureChoiceModal(null) after the branch).
-        const payload = { type: 'automation_info', name: actionName, description: 'Latch settle payload.' };
-        await act(async () => {
-          resolve({ type: 'popup', payload });
-        });
-        expect(handler).toHaveBeenCalledTimes(1);
-        expect(capturedPopup).toEqual(payload);
-        expect(screen.queryByText('Choose your option:')).not.toBeInTheDocument();
-      }
-    );
+      // The apply settles: the host forwards the popup payload verbatim and
+      // unmounts the prompt (setFeatureChoiceModal(null) after the branch).
+      const payload = { type: 'automation_info', name: actionName, description: 'Latch settle payload.' };
+      await act(async () => {
+        resolve({ type: 'popup', payload });
+      });
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(capturedPopup).toEqual(payload);
+      expect(screen.queryByText('Choose your option:')).not.toBeInTheDocument();
+    });
 
     it('damage_bonus fall-through: same-tick double-press keeps the synchronous write/log/popup census single', async () => {
       renderAndClick(createPlayerStats({ specialActions: [elementalFuryAction] }), 'Elemental Fury');

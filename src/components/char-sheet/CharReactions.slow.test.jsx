@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 SP-109 slow-gate lane: every reaction click site (feature row, spell name cell, hit chip, damage chip) refuses with the byte-exact 'Reaction Blocked' popup + one full-shape Slow log, zero spend. Pre-refresh harness purged: 7 modal mocks + MetamagicPopup (gateMetamagic/hasAutomation stubs — none can ever mount here), baseCombatActions + formatUtils mirror mocks (ride the REAL constants/signFormatter), useSpellCastExecutor mock, phantom hasTacticalShift key. Un-slowed controls pin chip-arg threading incl. gateMetamagic reference identity (#1890); un-slowed OA-press positive lives in CharReactions.opportunityAttack.test.jsx #1931 (exact oaOptions, 7 observed), detail-popup-open control in CharReactions.spells.test.jsx #1911 (8 observed), Stand-row dispatch + feature-row RB-1115 denial in CharReactions.handlers.test.jsx #1910 (2 observed).
+// @maintained-by-ai 2026-12-24 SP-109 slow-gate lane: every reaction click site (feature row — BOTH the OA lane and the automation branch, spell name cell, hit chip, damage chip) refuses with the byte-exact 'Reaction Blocked' popup + one full-shape Slow log, zero spend. 2026-12-24 trim: ADDED the slow-gate-precedence pin (slowed + automated feature → executeHandler never dispatches — the isSlowed-before-hasAutomation order swap was unpinned; fixture carries a truthy `automation` so the gate-removed mutant actually reaches executeHandler); REMOVED the un-slowed hit-chip control — redundant with CharReactions.spells.test.jsx:308 (same lane, stronger accessible-name pins); KEPT the un-slowed damage-chip control (unique gateMetamagic reference-identity pin, delegated here by the spells file). Un-slowed OA-press positive in CharReactions.opportunityAttack.test.jsx, detail-popup-open control in CharReactions.spells.test.jsx, Stand-row dispatch + feature-row RB-1115 denial in CharReactions.handlers.test.jsx, triggered-OA slow re-refusal in CharReactions.opportunityAttackTriggered.test.jsx.
 // SP-109: a slowed creature can't take Reactions. Every reaction row click
 // (feature rows AND reaction-spell rows/cells) is refused with one exact
 // 'Reaction Blocked' popup and one 'automation' log entry, with zero
@@ -117,6 +117,8 @@ vi.mock('../../services/rules/core/spellDamageUtils.js', async (importOriginal) 
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { getReactionSpellNames } from '../../services/ui/spellSectionUtils.js';
+import { hasAutomation } from '../../services/combat/automation/automationService.js';
+import { executeHandler } from '../../services/automation/index.js';
 import useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
 import { resolveSpellDamageAtLevel } from '../../services/rules/core/spellDamageUtils.js';
 
@@ -152,6 +154,9 @@ beforeEach(() => {
     getRuntimeValue.mockReturnValue(null);
     getReactionSpellNames.mockReturnValue(new Set());
     resolveSpellDamageAtLevel.mockReturnValue(null);
+    // The precedence test overrides hasAutomation to true; clearAllMocks keeps
+    // implementations, so this is the fresh false floor for every other test.
+    vi.mocked(hasAutomation).mockReturnValue(false);
 });
 
 function setConditions(conditions) {
@@ -179,6 +184,26 @@ describe('CharReactions — SP-109 slow reaction gate', () => {
         // lane — flush microtasks so the not-called pin cannot race past it.
         await act(async () => {});
         expect(rollAttack).not.toHaveBeenCalled();
+    });
+
+    // Gate PRECEDENCE: isSlowed runs BEFORE the hasAutomation dispatch, so a
+    // slowed creature's AUTOMATED reaction is refused too — the order swap
+    // (automation first) would fire it. The fixture carries a truthy
+    // `automation` object on purpose: without one handleAutomationReaction
+    // returns before executeHandler and the gate-removed mutant slips past.
+    it('slowed + an automated reaction feature: the slow gate wins — one exact refusal, executeHandler never dispatches', async () => {
+        setConditions(['slow']);
+        vi.mocked(hasAutomation).mockReturnValue(true);
+        renderReactions({ ...playerStats, reactions: [{ name: 'Parry', description: 'Roll with the blow.', automation: { type: 'custom' } }] });
+
+        fireEvent.click(screen.getByText('Parry:'));
+
+        expect(mockSetPopupHtml).toHaveBeenCalledTimes(1);
+        expect(mockSetPopupHtml).toHaveBeenCalledWith(SLOW_POPUP);
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, slowLog('Parry'));
+        await act(async () => {});
+        expect(executeHandler).not.toHaveBeenCalled();
     });
 
     it('refuses a reaction-spell name-cell click while slowed: exact popup + Slow log naming the spell, detail popup never opens', () => {
@@ -229,26 +254,16 @@ describe('CharReactions — SP-109 slow reaction gate', () => {
         expect(mockGateMetamagic).not.toHaveBeenCalled();
     });
 
-    // Falsifiability pair (#1911 split): the un-slowed controls pin that the
-    // SAME chips thread exact args — a mutant that always-refuses, or one that
-    // swaps the option object, fails here. The un-slowed feature-row/OA
-    // positive is covered stronger in CharReactions.opportunityAttack.test.jsx
-    // (#1931 exact oaOptions) and the name-cell detail-open control in
-    // CharReactions.spells.test.jsx (#1911), so they are not duplicated here.
-    it('control: un-slowed hit-chip click rolls the spell attack with exact args — no popup at all, no log', () => {
-        setConditions([]);
-        const rollAttack = vi.fn();
-        vi.mocked(useLoggedDiceRoll).mockReturnValue({ rollAttack, rollDamage: vi.fn() });
-        renderRebukeRow();
-
-        fireEvent.click(screen.getByText('+9'));
-
-        expect(rollAttack).toHaveBeenCalledTimes(1);
-        expect(rollAttack).toHaveBeenCalledWith('Hellish Rebuke', 9, { forcedMode: undefined });
-        expect(mockSetPopupHtml).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
+    // Falsifiability control: the un-slowed counterpart proves the SAME chip
+    // lanes still dispatch when the gate is honest — a mutant that always-
+    // refuses fails here. The reference-identity pin is the unique increment
+    // (the spells file pins deep-equal cast args only, and delegates this
+    // stronger pin here). The un-slowed hit-chip control was trimmed as
+    // redundant: CharReactions.spells.test.jsx pins that lane stronger
+    // (accessible-named chip, exact rollAttack args, no cast, no popup), and
+    // the un-slowed OA-press positive lives in CharReactions.opportunityAttack
+    // .test.jsx (exact oaOptions), the name-cell detail-open control in
+    // CharReactions.spells.test.jsx.
     it('control: un-slowed damage-chip click casts the SAME spell object via gateMetamagic — no popup at all, no log', () => {
         setConditions([]);
         renderRebukeRow();

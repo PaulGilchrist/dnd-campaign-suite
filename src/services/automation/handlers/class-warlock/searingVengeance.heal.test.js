@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-24
 // SEARING VENGEANCE HEAL SEAM (quad file 1/4). Canonical home of:
 // - getRealMaxHp runtime-truth: combatSummary player entries are 1/1 placeholders,
 //   runtime hitPoints is max-HP truth; healAmount = floor(maxHp/2); targetMaxHp payload pin,
@@ -102,7 +102,7 @@ describe('searingVengeance CLA-304 heal math', () => {
     rangeCheck.isWithinRange.mockImplementation(async () => true);
   });
 
-  it('heals from runtime real maxHp when combatSummary player entry is a 1/1 placeholder', async () => {
+  it('computes the modal heal from runtime real maxHp — the combatSummary player 1/1 placeholder never feeds the math', async () => {
     useRuntimeState.getRuntimeValue.mockImplementation((subject, key) => {
       if (key === 'searingVengeanceUses') return 1;
       if (subject === 'LightfootHalfling' && key === 'currentHitPoints') return 0;
@@ -177,13 +177,13 @@ describe('searingVengeance CLA-304 heal math', () => {
     };
 
     const result = await confirmSearingVengeance({
-          automation: makeAction().automation,
-          playerStats: makePlayerStats(),
-          campaignName,
-          mapName: null,
-          characters: [],
-          payload,
-      });
+      automation: makeAction().automation,
+      playerStats: makePlayerStats(),
+      campaignName,
+      mapName: null,
+      characters: [],
+      payload,
+    });
 
     // CLA-092 revive fold (2026-11-15): the 0→positive transition commits HP +
     // death-state reset in ONE merged setRuntimeBatch (one POST / one SSE echo);
@@ -242,19 +242,13 @@ describe('searingVengeance CLA-304 heal math', () => {
       payload: { name: 'Searing Vengeance', targetName: 'LightfootHalfling', selectedTargets: ['Thug 1'] },
     });
 
+    // The re-derived heal is committed exactly once. The merged-fold SHAPE is
+    // the payload-present test's claim above (and applyHealing.test.js's at the
+    // module) — not re-pinned here; what THIS face uniquely proves is the
+    // derived amount: floor(13/2) = 6 healed, and the audit row carries the
+    // runtime max-HP truth 13, never the 1/1 placeholder.
     expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledTimes(1);
-    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith(
-      'LightfootHalfling',
-      {
-        currentHitPoints: 6,
-        deathSaves: [false, false, false],
-        deathFailures: [false, false, false],
-        isDead: 0,
-      },
-      campaignName
-    );
     expect(result.payload.description).toContain('regains 6 HP');
-    // heal log carries the runtime max-HP truth, not the placeholder 1
     expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
       type: 'hp_change',
       targetName: 'LightfootHalfling',

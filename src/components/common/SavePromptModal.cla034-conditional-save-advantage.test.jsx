@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — CLA-034 conditional save advantage, trimmed to six with full-string pins
+// @maintained-by-ai 2026-12-24 — CLA-034 conditional save advantage; AVOID/END halves consolidated into one it.each (five blocks, six cases), full-string pins kept
 // CLA-034: conditional_advantage saveModifiers whose `condition` matches the
 // SAVE's own condition (Beguiling Twist / Brave / Fey Ancestry: "advantage on
 // saving throws to avoid/end Charmed or Frightened") key on the prompt's
@@ -195,26 +195,17 @@ describe('SavePromptModal — CLA-034 conditional save advantage', () => {
   });
   afterEach(cleanupDefaults);
 
-  it('AVOID half: a fresh frightened save rolls with advantage even when not yet frightened', async () => {
-    // max(8, 13) + 3 = 16 vs DC 12. Normal (8 + 3 = 11) and disadvantage
-    // (min 8 + 3 = 11) both fail — only correct advantage succeeds.
+  // AVOID half + END half consolidated: identical dice and full pins, the
+  // ONLY difference is the target's active conditions. max(8, 13) + 3 = 16 vs
+  // DC 12 — normal (8 + 3 = 11) and disadvantage (min 8 + 3 = 11) both fail,
+  // so only correct advantage succeeds in BOTH cases: the grant must key on
+  // the prompt's condition payload and be blind to activeConditions.
+  it.each([
+    { face: 'AVOID half: a fresh save while not yet frightened', activeConditions: [] },
+    { face: 'END half: a re-save while already frightened', activeConditions: ['frightened'] },
+  ])('advantage applies — $face', async ({ activeConditions }) => {
     rollD20.mockReturnValueOnce(8).mockReturnValueOnce(13);
-    renderModal([beguilingHolder()], []);
-    await triggerPrompt('prompt-frightened-save');
-    const { total, breakdown } = await rollSave();
-
-    expect(rollD20).toHaveBeenCalledTimes(2);
-    expect(breakdown).toBe('d20 (8, 13) + 3 (Advantage)');
-    expect(total).toBe('Total: 16 vs DC 12');
-    expect(screen.getByText('SAVE SUCCESS')).toBeInTheDocument();
-  });
-
-  it('END half: advantage remains when re-saving against frightened while already frightened', async () => {
-    // The active condition must NOT suppress the END half: identical dice and
-    // identical full pins to the AVOID test — the modifier read is blind to
-    // activeConditions in both directions.
-    rollD20.mockReturnValueOnce(8).mockReturnValueOnce(13);
-    renderModal([beguilingHolder()], ['frightened']);
+    renderModal([beguilingHolder()], activeConditions);
     await triggerPrompt('prompt-frightened-save');
     const { total, breakdown } = await rollSave();
 

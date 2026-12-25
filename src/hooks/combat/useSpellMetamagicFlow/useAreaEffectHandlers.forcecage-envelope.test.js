@@ -1,25 +1,19 @@
-// @maintained-by-ai 2026-12-04
-// Envelope authority for the RAW area-helper Forcecage confirm lane — the live
-// regression pin for bug-5e-forcecage-stamps-2024-concentration-envelope.
-// The gate flow (sheet cast → spellGates.gateForcecage → CreatureSelectionModal
-// area helper → handleForcecageConfirm) is the ONLY lane a real sheet cast
-// rides; it previously HARDCODED the 2024 diskRow (duration 'Concentration, up
-// to 1 hour', concentration true, ruleset '2024') straight against
-// executeHandler, so a caster whose rules field is '5e' persisted the 2024
-// concentration envelope: te row {duration:'concentration', concentration:true}
-// + a board-row addConcentration object — while disk (public/data/spells.json
-// Forcecage: '1 hour', concentration FALSE, SRD non-concentrated), the served
-// file, and the sheet's own popup all said 5e. Per-ruleset divergence is law
-// (#1365 / owner ruling D3=B-then-A): the 5e branch writes ZERO concentration.
-// The lane now delegates to forcecageService.triggerForcecage (the sole branch
-// producer, sibling idiom useComplexSpellHandlers.js:183 handleBanishmentConfirm
-// → triggerBanishment); this file pins the END-TO-END action bytes the
-// handler-lane consumer receives per host ruleset — the exact shape that was
-// broken. forcecageService is NOT mocked here: the bug lived at the
-// lane×service seam, so the real forwarder runs and its mocked executeHandler
-// terminal captures the committed action. Payment/material/log ownership is
-// pinned by the sibling useAreaEffectHandlers.slot-payment.test.js; the service
-// internals by forcecageService.test.js.
+// @maintained-by-ai 2026-12-25
+// End-to-end regression pin for bug-5e-forcecage-stamps-2024-concentration-envelope:
+// the ONLY lane a real sheet Forcecage cast rides is gateMetamagic →
+// pendingForcecage → handleForcecageConfirm → forcecageService.triggerForcecage.
+// The lane once HARDCODED the 2024 diskRow against executeHandler, so a '5e'
+// host persisted the 2024 concentration envelope while disk (public/data/
+// spells.json Forcecage: '1 hour', concentration FALSE) said 5e. Per-ruleset
+// divergence is law (#1365): the 5e branch writes ZERO concentration.
+// forcecageService is NOT mocked here — the bug lived at the lane×service
+// seam, so the real forwarder runs and its mocked executeHandler terminal
+// captures the committed action per host ruleset. Covered elsewhere, NOT here:
+// service internals + disk canon (divergent disk rows, rules-absent default,
+// name gate, slotLevel chain) by forcecageService.test.js; dispatch + popup by
+// confirm-payloads.test.js; second-press no-op by useAreaEffectHandlers.
+// slot-payment.test.js; unpaid refusal by useAreaEffectHandlers.unpaid-confirm
+// .test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
@@ -107,10 +101,6 @@ const CAMPAIGN = 'test-campaign';
 const SPELL_ROWS = Object.fromEntries(
   JSON.parse(readFileSync('public/data/spells.json', 'utf8')).map((s) => [s.name, s])
 );
-const SPELL_ROWS_2024 = (() => {
-  const data = JSON.parse(readFileSync('public/data/2024/spells.json', 'utf8'));
-  return Object.fromEntries((data.spells || data).map((s) => [s.name, s]));
-})();
 
 function makePlayerStats(overrides = {}) {
   return { name: 'TestSorcerer', class: { name: 'Sorcerer' }, level: 20, proficiency: 6, spellAbilities: { saveDc: 14 }, ...overrides };
@@ -138,38 +128,18 @@ describe('useAreaEffectHandlers — Forcecage confirm-lane ruleset envelope (bug
     vi.clearAllMocks();
   });
 
-  // Disk canon re-read (never trusted from literals): the rows DIVERGE.
-  it('disk precondition: 5e row is NON-concentrated, 2024 row concentrated', () => {
-    expect(SPELL_ROWS['Forcecage'].automation).toMatchObject({ duration: '1 hour', concentration: false });
-    expect(SPELL_ROWS_2024['Forcecage'].automation).toMatchObject({ duration: 'Concentration, up to 1 hour', concentration: true });
-  });
-
-  // The committed envelope is the SERVICE's literal (forcecageService.js:32-38
-  // hardcodes saveDc 'ability' + saveAbility 'CHA' — never read from disk).
-  // Since S138 (#1233, 2026-12-23) these literals DIVERGE from the disk rows on
-  // the saveDc face: disk carries the book-true 'spell_save_dc' token (the
-  // book's general rule grants the CASTER's spellcasting ability; 'CHA' fits
-  // only Bard/Warlock, never Wizard/INT), while the service keeps the pre-S117
-  // literal — forcecageHandler's resolveForcecageDc overrides it to
-  // spellAbilities.saveDc, so the player-lane DC resolves book-true on both
-  // shapes (see forcecageService.test.js's AUTO comment). The ruleset-DIVERGENT
-  // fields (duration/concentration/ruleset) below still mirror disk byte-for-
-  // byte — that is the face this file's bug-pin owns.
-  // S213 #1240 face (b) adds a THIRD divergent face: the disk rows now author
-  // saveType 'CHA' (the book's target save — "must first make a Charisma saving
-  // throw", both editions; the live lane hardcodes it at forcecageHandler.js
-  // :235 save listener + :370 te stamp) while the SERVICE envelope carries no
-  // saveType field at all (the disk block stays consumer-dead; service
-  // alignment = the same filed owner follow-on as the saveDc face).
+  // The committed envelope is the SERVICE's literal (forcecageService.js
+  // hardcodes saveDc 'ability' + saveAbility 'CHA' — never read from disk;
+  // those two faces intentionally diverge from the disk rows, documented in
+  // forcecageService.test.js). The ruleset-DIVERGENT fields pinned here are
+  // the bug's face: 5e ⇒ concentration false / '1 hour'; only a 2024 host may
+  // carry the concentrated row. The rules-absent default arm is pinned at the
+  // service seam (forcecageService.test.js) — the hook forwards playerStats
+  // untouched, so it exercises no branch of its own.
   const ENVELOPE_ROWS = [
     {
       label: "rules:'5e' host",
       stats: makePlayerStats({ rules: '5e' }),
-      auto: { type: 'forcecage', saveDc: 'ability', saveAbility: 'CHA', duration: '1 hour', concentration: false, ruleset: '5e', range: '100 feet' },
-    },
-    {
-      label: 'rules-absent host defaults to the 5e branch (rulesFactory.js:27 idiom)',
-      stats: makePlayerStats(),
       auto: { type: 'forcecage', saveDc: 'ability', saveAbility: 'CHA', duration: '1 hour', concentration: false, ruleset: '5e', range: '100 feet' },
     },
     {
@@ -180,7 +150,7 @@ describe('useAreaEffectHandlers — Forcecage confirm-lane ruleset envelope (bug
   ];
 
   for (const row of ENVELOPE_ROWS) {
-    it(`${row.label}: committed action.automation is byte-equal to the ruleset's SERVICE envelope (edition fields mirror disk; the saveDc face diverged at S138 #1233 and the saveType face at S213 #1240 — see the ENVELOPE_ROWS comment)`, async () => {
+    it(`${row.label}: committed action.automation is byte-equal to the host ruleset's envelope`, async () => {
       const result = await renderGated(SPELL_ROWS['Forcecage'], row.stats);
       expect(result.current.pendingForcecage).not.toBeNull();
 
@@ -190,13 +160,11 @@ describe('useAreaEffectHandlers — Forcecage confirm-lane ruleset envelope (bug
 
       expect(executeHandler).toHaveBeenCalledTimes(1);
       const [action, stats, campaign, mapName] = executeHandler.mock.calls[0];
-      // THE BROKEN FACE: pre-fix this block was the hardcoded 2024 envelope for
-      // every host. 5e ⇒ concentration false / '1 hour'; only 2024 may carry true.
+      // THE BROKEN FACE: pre-fix this block was the hardcoded 2024 envelope
+      // for every host. Note the gate is armed with the 5e disk row even for
+      // the 2024 host — the edition fields must come from the SERVICE's rules
+      // branch, never from the spell row passed in.
       expect(action.automation).toEqual(row.auto);
-      if (row.auto.ruleset === '5e') {
-        expect(action.automation.concentration).toBe(false);
-        expect('concentration' in action.automation).toBe(true); // false byte, not absent
-      }
       expect(action.name).toBe('Forcecage');
       expect(action.spell).toBe(SPELL_ROWS['Forcecage']);
       expect(action.spellSlotLevel).toBe(7);

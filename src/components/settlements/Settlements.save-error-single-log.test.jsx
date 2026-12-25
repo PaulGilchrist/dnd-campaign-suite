@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-25
 // Single console line per failed SETTLEMENT SAVE or DELETE (improve 2026-12-05
 // run AV, mirrors the notes/quests lanes 7e7e872ac/e27e96aaa; the delete leg
 // converged 2026-12-14, planner delete-lane console-convergence family): the
@@ -237,15 +237,9 @@ describe('Settlements delete-failure console census (one line per failure, lane-
     expect(screen.getByRole('button', { name: 'Delete "Ironhaven"' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
 
-    // Exactly ONE red line, lane-honest settlement wording — the service site
-    // ('Error deleting settlement:') is the canon survivor; the funnel
-    // ("Failed to delete settlements:") and the component's former "Failed to
-    // delete settlement:" duplicate stay silent.
-    expect(errorSpy).toHaveBeenCalledTimes(1);
-    expect(errorSpy).toHaveBeenCalledWith('Error deleting settlement:', expect.any(TypeError));
-    const allRed = errorSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
-    expect(allRed).not.toMatch(/Failed to delete settlement:/);
-    expect(allRed).not.toMatch(/Failed to delete settlements:/);
-    expect(warnSpy).not.toHaveBeenCalled();
+    // The console census is NOT re-asserted here: both arms fire the same
+    // requestSettlementDelete chain, and the one-line census (service copy,
+    // zero funnel/component duplicates) is pinned once on the row-chip arm
+    // above — the census's designated home per the surface law in the header.
   });
 });

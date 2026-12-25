@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // CharBonusActions host: pending-popup DISPLAY + routing contract.
 // When useSpellMetamagicFlow arms a pending state, this host must surface the
 // right popup/modal with the right display data (spell identity, sorcery
@@ -8,8 +8,13 @@
 // Action/spell-row click lanes live in CharBonusActions.interactive.test.jsx;
 // the Hex/upcast detail-popup host is covered in
 // CharBonusActions.spellCastFlow.test.jsx; Lesser Restoration/Hex target
-// popups in CharBonusActions.lesserRestoration.test.jsx.
-import { render, screen, fireEvent } from '@testing-library/react';
+// popups in CharBonusActions.lesserRestoration.test.jsx. The per-lane
+// Barkskin/Healing Word/Sanctuary confirm arg shapes are additionally
+// re-pinned end-to-end through the REAL modal in
+// CharBonusActions.wrapperPromise.test.jsx (and Healing Word in
+// CharBonusActions.healingWordVacancyCue.test.jsx) — this file pins the
+// host wiring itself (display mapping + press routing) at the unit level.
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharBonusActions from './CharBonusActions.jsx';
 
@@ -230,74 +235,79 @@ describe('CharBonusActions - pending popup display', () => {
     }
   });
 
-  it.each([
-    {
-      pending: 'pendingBarkskin',
-      title: 'Barkskin',
-      confirm: 'handleBarkskinConfirm',
-      skip: 'handleBarkskinSkip',
-      // Host wraps the chosen name in an array for Barkskin.
-      confirmArg: ['Ally 2'],
-    },
-    {
-      pending: 'pendingHealingWord',
-      title: 'Healing Word',
-      confirm: 'handleHealingWordConfirm',
-      skip: 'handleHealingWordSkip',
-      // Host wraps it in a { targetName } object for Healing Word.
-      confirmArg: { targetName: 'Ally 2' },
-    },
-    {
-      pending: 'pendingSanctuary',
-      title: 'Sanctuary',
-      confirm: 'handleSanctuaryConfirm',
-      skip: 'handleSanctuarySkip',
-      // Host passes the raw name for Sanctuary.
-      confirmArg: 'Ally 2',
-    },
-  ])('arms the $title chooser and routes its presses to the $title handlers', ({ pending, title, confirm, skip, confirmArg }) => {
+  // One chooser per armed pending lane, armed simultaneously so cross-lane
+  // isolation is pinned too: the host maps each lane's raw creatureTargets
+  // onto { name, type } rows under the lane's title, and a press reaches
+  // ONLY the chooser it was made in, wrapped in that lane's arg shape
+  // (Barkskin array, Healing Word { targetName }, Sanctuary raw name).
+  it('routes each armed chooser\'s target/skip presses to only that lane\'s handler with the per-spell arg shape', () => {
     const handlers = {
       handleBarkskinConfirm: vi.fn(), handleBarkskinSkip: vi.fn(),
       handleHealingWordConfirm: vi.fn(), handleHealingWordSkip: vi.fn(),
       handleSanctuaryConfirm: vi.fn(), handleSanctuarySkip: vi.fn(),
     };
-    mockFlow({ [pending]: { creatureTargets: ['Ally 1', 'Ally 2'] }, ...handlers });
-    renderWithSpells([bonusSpell({ name: title, level: 1, range: '60 ft.' })]);
+    mockFlow({
+      pendingBarkskin: { creatureTargets: ['BarkAlly'] },
+      pendingHealingWord: { creatureTargets: ['HealAlly'] },
+      pendingSanctuary: { creatureTargets: ['SancAlly'] },
+      ...handlers,
+    });
+    renderWithSpells([bonusSpell({ name: 'Shocking Grasp', level: 0, range: 'Touch' })]);
 
-    // Display: the host maps raw string creatureTargets onto { name, type }
-    // rows (the mock renders t.name) under the right title.
-    const modal = screen.getByTestId('secondary-target-modal');
-    expect(modal).toHaveTextContent(title);
-    expect(screen.getByTestId('target-Ally 1')).toBeInTheDocument();
-    expect(screen.getByTestId('target-Ally 2')).toBeInTheDocument();
+    const chooserFor = (title) => {
+      const modal = screen.getAllByTestId('secondary-target-modal').find(m => m.textContent.includes(title));
+      expect(modal, `no chooser titled ${title}`).toBeTruthy();
+      return within(modal);
+    };
 
-    // Routing: a target press reaches only this chooser's confirm handler,
-    // with the per-spell arg shape.
-    fireEvent.click(screen.getByTestId('target-Ally 2'));
-    expect(handlers[confirm]).toHaveBeenCalledTimes(1);
-    expect(handlers[confirm]).toHaveBeenCalledWith(confirmArg);
-    expect(handlers[skip]).not.toHaveBeenCalled();
+    // Display: each lane's target renders under its own title.
+    expect(chooserFor('Barkskin').getByRole('button', { name: 'BarkAlly' })).toBeInTheDocument();
+    expect(chooserFor('Healing Word').getByRole('button', { name: 'HealAlly' })).toBeInTheDocument();
+    expect(chooserFor('Sanctuary').getByRole('button', { name: 'SancAlly' })).toBeInTheDocument();
 
-    // Skip press reaches only this chooser's skip handler (confirm stays at 1).
-    fireEvent.click(screen.getByTestId('modal-skip'));
-    expect(handlers[skip]).toHaveBeenCalledTimes(1);
-    expect(handlers[confirm]).toHaveBeenCalledTimes(1);
+    // Target presses: each reaches only its lane's confirm handler, with the
+    // per-spell arg shape; no skip fires.
+    fireEvent.click(chooserFor('Barkskin').getByRole('button', { name: 'BarkAlly' }));
+    fireEvent.click(chooserFor('Healing Word').getByRole('button', { name: 'HealAlly' }));
+    fireEvent.click(chooserFor('Sanctuary').getByRole('button', { name: 'SancAlly' }));
+    expect(handlers.handleBarkskinConfirm).toHaveBeenCalledTimes(1);
+    expect(handlers.handleBarkskinConfirm).toHaveBeenCalledWith(['BarkAlly']);
+    expect(handlers.handleHealingWordConfirm).toHaveBeenCalledTimes(1);
+    expect(handlers.handleHealingWordConfirm).toHaveBeenCalledWith({ targetName: 'HealAlly' });
+    expect(handlers.handleSanctuaryConfirm).toHaveBeenCalledTimes(1);
+    expect(handlers.handleSanctuaryConfirm).toHaveBeenCalledWith('SancAlly');
+    expect(handlers.handleBarkskinSkip).not.toHaveBeenCalled();
+    expect(handlers.handleHealingWordSkip).not.toHaveBeenCalled();
+    expect(handlers.handleSanctuarySkip).not.toHaveBeenCalled();
+
+    // Skip presses: each reaches only its lane's skip handler; the confirms
+    // from above stay at exactly 1.
+    fireEvent.click(chooserFor('Barkskin').getByRole('button', { name: 'Skip' }));
+    fireEvent.click(chooserFor('Healing Word').getByRole('button', { name: 'Skip' }));
+    fireEvent.click(chooserFor('Sanctuary').getByRole('button', { name: 'Skip' }));
+    expect(handlers.handleBarkskinSkip).toHaveBeenCalledTimes(1);
+    expect(handlers.handleHealingWordSkip).toHaveBeenCalledTimes(1);
+    expect(handlers.handleSanctuarySkip).toHaveBeenCalledTimes(1);
+    expect(handlers.handleBarkskinConfirm).toHaveBeenCalledTimes(1);
+    expect(handlers.handleHealingWordConfirm).toHaveBeenCalledTimes(1);
+    expect(handlers.handleSanctuaryConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    { spellName: 'Healing Word', spell: bonusSpell({ name: 'Healing Word', level: 1, range: '60 ft.', heal_at_slot_level: true }), label: 'Healing' },
-    {
-      spellName: 'Flaming Sphere',
-      spell: bonusSpell({ name: 'Flaming Sphere', level: 1, range: '60 ft.', dc: { dc_type: 'DEX' }, damage: { damage_at_slot_level: { 1: '8d6' }, damage_type: 'Fire' } }),
-      label: 'Fire',
-    },
-    { spellName: 'Misty Step', spell: bonusSpell({ name: 'Misty Step', level: 2, range: 'Self' }), label: 'Utility' },
-  ])('$spellName shows $label in the Type column', ({ spell, label }) => {
-    renderWithSpells([spell]);
-    // Row rendered on the bonus lane, then its own type label — the healing
-    // spell must not fall through to the default 'Utility' label.
-    expect(screen.getByText(spell.name)).toBeInTheDocument();
-    expect(screen.getByText(label)).toBeInTheDocument();
+  // One render, three rows: the Type column branch family (heal face →
+  // 'Healing', damage face → its damage type, neither → 'Utility'). The
+  // healing spell must not fall through to the default 'Utility' label.
+  it('labels each bonus spell row by its damage/heal face — Healing, damage type, or Utility', () => {
+    renderWithSpells([
+      bonusSpell({ name: 'Healing Word', level: 1, range: '60 ft.', heal_at_slot_level: true }),
+      bonusSpell({ name: 'Flaming Sphere', level: 1, range: '60 ft.', dc: { dc_type: 'DEX' }, damage: { damage_at_slot_level: { 1: '8d6' }, damage_type: 'Fire' } }),
+      bonusSpell({ name: 'Misty Step', level: 2, range: 'Self' }),
+    ]);
+    expect(screen.getByText('Healing Word')).toBeInTheDocument();
+    expect(screen.getByText('Healing')).toBeInTheDocument();
+    expect(screen.getByText('Flaming Sphere')).toBeInTheDocument();
+    expect(screen.getByText('Fire')).toBeInTheDocument();
+    expect(screen.getByText('Misty Step')).toBeInTheDocument();
+    expect(screen.getByText('Utility')).toBeInTheDocument();
   });
 
   // fixpass#300 (#22 warMagic trio — ruling A): consumer alignment. The

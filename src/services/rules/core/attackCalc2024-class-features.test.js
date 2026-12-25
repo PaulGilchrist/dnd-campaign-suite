@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // 2024 class-feature axes of getAttacks: Tavern Brawler, College of Dance,
 // Soulknife Psychic Blade, Blessed/Druidic Warrior folding (weapon rows +
 // fallback unarmed strikes).
@@ -146,11 +146,14 @@ describe('attackCalc2024 - class features', () => {
     it.each([
       ['the level-matching entry has no die key', [{ level: 3 }], undefined],
       ['the flat bardic_die is a corrupt 0', [{ level: 3, bardic_die: 0 }], 0],
-      ['the die is a non-numeric string', [{ level: 3, bardic_die: 'abc' }], 'abc'],
       // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): the
       // finite-and-positive contract ADMITTED FRACTIONAL dice (1.5 → '1d1.5'
       // junk). isInteger subsumes isFinite — a fractional die is refused here too.
       ['the flat bardic_die is a FRACTIONAL 1.5', [{ level: 3, bardic_die: 1.5 }], 1.5],
+      // Trimmed 2026-12-25: a non-numeric-string die ('abc') was dropped —
+      // Number('abc') is NaN, the SAME !Number.isInteger branch as the absent-key
+      // row above; the 0 and 1.5 rows own the <=0 and fractional faces. No unique
+      // behavioral coverage.
     ])('Dazzling Footwork refuses loudly when %s', async (_label, classLevels, rawDie) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {

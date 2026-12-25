@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-25
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -10,15 +10,11 @@ import * as automation from '../../../services/automation/index.js';
 import WeaponKindMasteryModal from './WeaponKindMasteryModal.jsx';
 import { resetWeaponsCache } from './weapon-kind-mastery-cache.js';
 
-// XSS posture of the sp-body result face (WeaponKindMasteryModal.jsx):
-// payload.description is built by weaponKindMasteryHandler.applySelections (:46)
-// from a hard-coded template interpolating checkbox-picked weapon names sourced
-// from /data/equipment.json — plain text, no markup. The face renders it as JSX
-// text (injection-audit Wave D2 #33, PLAIN-ESCAPE shape — migrated from the old
-// "sanctioned trusted-content-from-disk HTML" dangerouslySetInnerHTML sink, the
-// same weapon-mastery family as Wave C #23 / Wave D1 #26). The escaped-render
-// regression below pins the contract: markup-bearing descriptions render
-// LITERALLY, never as injected elements.
+// XSS posture of the sp-body result face (WeaponKindMasteryModal.jsx): the face
+// renders result.payload.description as JSX text, never via
+// dangerouslySetInnerHTML (injection-audit Wave D2 #33, PLAIN-ESCAPE shape).
+// The escaped-render regression below pins the contract: a markup-bearing
+// description renders LITERALLY, with zero element injection.
 
 const mockPlayerStats = {
   name: 'Fighter1',
@@ -84,21 +80,18 @@ describe('WeaponKindMasteryModal — result state', () => {
     });
   });
 
-  it('applies the selection, shows the exact result copy in place of the selection UI, and Done closes', async () => {
+  it('applies the selection once, shows the exact result copy in place of the selection UI, and Done closes', async () => {
     const onClose = vi.fn();
     renderWithWeapons({ onClose });
     await waitForWeapons();
 
     await selectAndApply();
 
-    // The result copy renders as JSX text in the modal body (WeaponKindMasteryModal
-    // result face — Wave D2 #33 PLAIN-ESCAPE) — pin the raw innerHTML of that exact
-    // container, not just that the words appear somewhere in the document. A plain
-    // string renders byte-identically through either shape, so this leg is
-    // shape-agnostic; the markup census below is the discriminating pin.
-    const body = document.querySelector('.sp-modal .sp-body');
-    expect(body).not.toBeNull();
-    expect(body.innerHTML).toBe(RESULT_DESCRIPTION);
+    expect(automation.applyWeaponKindMastery).toHaveBeenCalledTimes(1);
+    // User-visible contract: the handler's exact copy replaces the chooser in the
+    // modal body. The markup-injection regression below is the discriminating pin
+    // for the PLAIN-ESCAPE render shape (Wave D2 #33).
+    expect(screen.getByText(RESULT_DESCRIPTION)).toBeInTheDocument();
     // selection UI is gone, replaced by Done
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Select' })).not.toBeInTheDocument();
@@ -109,16 +102,13 @@ describe('WeaponKindMasteryModal — result state', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  // ── Escaped-render regression (Wave D2 #33, injection-audit PLAIN-ESCAPE;
-  // MIGRATED from the old fixture-markup pin that asserted <b> injection into
-  // the result body as "live HTML"): the result face renders
-  // result.payload.description as JSX text — a markup-laden description
-  // (weapon names, rules-data face via weaponKindMasteryHandler.applySelections)
-  // must render LITERALLY, never as injected elements. The old
-  // dangerouslySetInnerHTML sink parsed description markup as raw HTML. Both
-  // legs are mutant-discriminating against a sink regression: under the old sink
-  // getByText(full literal copy) fails (text split across injected elements)
-  // AND the element census bites independently.
+  // Escaped-render regression (Wave D2 #33, injection-audit PLAIN-ESCAPE; migrated
+  // from the old fixture-markup pin that asserted <b> injection as "live HTML"):
+  // the result face renders result.payload.description as JSX text, so a
+  // markup-laden description must render LITERALLY, never as injected elements.
+  // Under a dangerouslySetInnerHTML-sink regression, getByText(full literal copy)
+  // fails (text split across injected elements) AND the single-text-node census
+  // bites independently for ANY injected tag.
   it('renders markup in the result description as literal escaped text, zero element injection', async () => {
     const hostile = 'Weapon kinds set to: <b>Battleaxe, Club</b>. <img src=x> Mastery properties will be available when attacking with these weapons.';
     automation.applyWeaponKindMastery.mockResolvedValue({
@@ -136,10 +126,11 @@ describe('WeaponKindMasteryModal — result state', () => {
 
     // Literal render: the RAW markup string is one text node's content.
     expect(screen.getByText(hostile)).toBeInTheDocument();
-    // Escaped bytes present, and NO element was injected into the body.
+    // Zero element injection — any tag, not just a fixed list.
     const body = document.querySelector('.sp-modal .sp-body');
-    expect(body.innerHTML).toContain('&lt;');
-    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
+    expect(body.childNodes).toHaveLength(1);
+    expect(body.firstChild.nodeType).toBe(Node.TEXT_NODE);
+    expect(body.firstChild.textContent).toBe(hostile);
   });
 
   it('closes without applying when Skip is clicked, even with a selection made', async () => {

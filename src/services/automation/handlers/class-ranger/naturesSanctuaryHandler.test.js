@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Nature's Sanctuary handler unit tests (activation handle, move handleMove,
 // activateNaturesSanctuary, moveNaturesSanctuary). Fully deterministic: every
 // external dependency (runtime store, expiration queue, log, combat context,
-// range parsing) is mocked; assertions are exact-key / full-args pins on the
+// range parsing) is mocked — the shared refusalLog helper runs REAL on top of
+// the mocked logService; assertions are exact-key / full-args pins on the
 // handler's stable contract.
 // Lanes owned elsewhere: refusal-row byte shape (common/refusalLog.test.js),
 // resistance notices + cover application
@@ -156,11 +157,12 @@ describe("Nature's Sanctuary Handler", () => {
     // write + expiration clock and opened the modal. The guard refuses with the
     // gate's own popup: loud console.error, ZERO writes, NO refusal-log row (a
     // corrupt store is NOT a uses-exhausted row — contrast the test above, which
-    // logs one). Finiteness, not typeof.
+    // logs one). Two representative non-finite classes cover the single
+    // Number.isFinite branch: a corrupt string (coerces to NaN, like an object
+    // bucket or a NaN literal would) and Infinity (a genuine number that is not
+    // finite — finiteness, not typeof).
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when wildShapeUses is %s', async (_label, uses) => {
       useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
@@ -263,41 +265,28 @@ describe("Nature's Sanctuary Handler", () => {
       expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
-    it('arms the disk "1_minute" duration as a finite 10-round combat-scoped clock (CLA-235 / owner duration law)', async () => {
+    // Owner duration law (2026-11-29) + CLA-235: every authored duration arms
+    // a FINITE round count — ≥1 minute converts at 1 round = 6 seconds (the
+    // disk '1_minute' from 2024 classes.json Circle of the Land 14, "Lasts 1
+    // minute" → 10 rounds + until:'combat' sweep marker; a no-rounds entry
+    // WITHOUT the marker is designed-immortal), while a genuinely sub-minute
+    // N_rounds passes through with NO sweep marker (until: null). The exact
+    // full-object match pins rounds AND the marker verdict together.
+    it.each([
+      ['the disk "1_minute" duration', '1_minute', 10, 'combat'],
+      ['a finite sub-minute N_rounds duration', '3_rounds', 3, null],
+    ])('arms %s as the finite clock the duration law dictates', async (_label, duration, rounds, until) => {
       mockWildShapeAvailable();
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction({ automation: { duration } }), makePlayerStats(), campaignName, null);
 
-      // Disk RAW (2024 classes.json Circle of the Land 14): "Lasts 1
-      // minute" / duration '1_minute' — ≥1 minute ⇒ FINITE minutes×10 =
-      // 10 rounds at 1 round = 6 seconds + until:'combat' (owner duration
-      // law 2026-11-29; a new initiative roll / short rest / long rest
-      // sweeps it earlier). A no-rounds entry WITHOUT the until marker
-      // would be designed-immortal — both are pinned.
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: 'Druid',
         targetName: 'Druid',
         effects: [{ type: 'remove_natures_sanctuary' }],
         campaignName,
-        rounds: 10,
-        until: 'combat',
-      });
-    });
-
-    it('passes a genuinely finite sub-minute N_rounds duration through as a finite clock', async () => {
-      mockWildShapeAvailable();
-
-      await handle(makeAction({ automation: { duration: '3_rounds' } }), makePlayerStats(), campaignName, null);
-
-      // Plain finite clocks never carry the sweep marker — the exact
-      // full-object match pins rounds AND the absent marker (until: null).
-      expect(expirations.addExpiration).toHaveBeenCalledWith({
-        attackerName: 'Druid',
-        targetName: 'Druid',
-        effects: [{ type: 'remove_natures_sanctuary' }],
-        campaignName,
-        rounds: 3,
-        until: null,
+        rounds,
+        until,
       });
     });
   });
@@ -342,18 +331,6 @@ describe("Nature's Sanctuary Handler", () => {
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('No sanctuary moves remaining (1/1 used');
-    });
-
-    it('move leg never re-enqueues or strips the expiration (CLA-235)', async () => {
-      useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
-        if (key === 'naturesSanctuaryActive') return true;
-        return null;
-      });
-
-      await handleMove(makeMoveAction(), makePlayerStats(), campaignName, null);
-      await moveNaturesSanctuary(makeMoveAction(), makePlayerStats(), campaignName, ['Goblin']);
-
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
   });
 
@@ -436,11 +413,11 @@ describe("Nature's Sanctuary Handler", () => {
     // re-reads the store fresh. A corrupt wildShapeUses bucket would write NaN−1
     // (this write has NO gate of its own — the handle() prescreen above is a
     // different call at a different time). The guard refuses loudly, ZERO
-    // writes, NO refusal-log row. Finiteness, not typeof.
+    // writes, NO refusal-log row. Same two representative non-finite classes as
+    // the handle() leg: a corrupt string (→ NaN) and Infinity (finite typeof,
+    // non-finite value).
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when wildShapeUses is %s on the confirm leg', async (_label, uses) => {
       useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
@@ -474,14 +451,18 @@ describe("Nature's Sanctuary Handler", () => {
   });
 
   describe('moveNaturesSanctuary', () => {
+    // One row per delta branch: added-only, removed-only, no-change. (A
+    // both-directions row is subsumed — each fragment is pinned in isolation
+    // here and the handler appends both unconditionally when present.) Each
+    // row also pins the NEGATIVE fragments (no phantom Added/Removed copy)
+    // and that a successful move never re-enqueues the expiration clock.
     it.each([
-      ['added creatures', ['Goblin', 'Wolf'], ['Goblin', 'Wolf', 'Ally', 'Orc'], ['Added: Ally, Orc']],
-      ['removed creatures', ['Goblin', 'Wolf', 'Ally'], ['Goblin'], ['Removed: Wolf, Ally']],
-      ['added and removed creatures', ['Goblin', 'Wolf'], ['Ally', 'Orc'], ['Added: Ally, Orc', 'Removed: Goblin, Wolf']],
-      ['no changes', ['Goblin', 'Wolf'], ['Goblin', 'Wolf'], ['No creatures added or removed']],
+      ['added creatures', ['Goblin', 'Wolf'], ['Goblin', 'Wolf', 'Ally', 'Orc'], ['Added: Ally, Orc'], ['Removed:']],
+      ['removed creatures', ['Goblin', 'Wolf', 'Ally'], ['Goblin'], ['Removed: Wolf, Ally'], ['Added:']],
+      ['no changes', ['Goblin', 'Wolf'], ['Goblin', 'Wolf'], ['No creatures added or removed'], ['Added:', 'Removed:']],
     ])(
       'updates the creature list and logs delta with %s, consuming one move (CLA-235)',
-      async (_label, existing, finalTargets, expectedFragments) => {
+      async (_label, existing, finalTargets, expectedFragments, forbiddenFragments) => {
         useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
           if (key === 'naturesSanctuaryCreatures') return existing;
           if (key === 'naturesSanctuaryMoves') return 0;
@@ -513,6 +494,9 @@ describe("Nature's Sanctuary Handler", () => {
         });
         const logged = logService.addEntry.mock.calls[0][1].description;
         expectedFragments.forEach(fragment => expect(logged).toContain(fragment));
+        forbiddenFragments.forEach(fragment => expect(logged).not.toContain(fragment));
+        // The move leg never re-enqueues or re-arms the expiration clock.
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
       },
     );
 
@@ -572,7 +556,7 @@ describe("Nature's Sanctuary Handler", () => {
       }));
     });
 
-    it('uses custom move range from automation config', async () => {
+    it('uses the custom move range from the automation config, not a hardcoded 60', async () => {
       const action = makeMoveAction({
         automation: { moveRange: 30 },
       });
@@ -585,6 +569,7 @@ describe("Nature's Sanctuary Handler", () => {
       const result = await moveNaturesSanctuary(action, makePlayerStats(), campaignName, ['Goblin']);
 
       expect(result.payload.description).toContain('30 feet');
+      expect(logService.addEntry.mock.calls[0][1].description).toContain('up to 30 feet');
     });
   });
 });

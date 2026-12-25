@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-24
 // CharBonusActions edge-cases lane: Nick mastery Light-row filtering (WM-003),
 // cannotAct damage-cell/delegation contract on bonus attack rows, and the Horde
 // Breaker conditional row (display predicate + secondary-target modal flow).
@@ -371,14 +371,15 @@ describe('CharBonusActions - Edge Cases', () => {
       { label: 'the ready state is from a previous round', ready: { round: 99, targetName: 'Zombie 1', attackName: 'Shortsword' }, visible: [], hidden: ['Horde Breaker'] },
       { label: 'the Hunter\'s Prey choice is Colossus Slayer', choice: 'Colossus Slayer', ready: { round: 4, targetName: 'Zombie 1', attackName: 'Shortsword' }, visible: [], hidden: ['Horde Breaker'] },
       { label: 'a melee weapon hit this round readied it', ready: { round: 4, targetName: 'Zombie 1', attackName: 'Shortsword' }, visible: ['Horde Breaker', '1d6-1'], hidden: ['1d4'] },
-    ])('hides/shows the row when $label', ({ choice, ready, usedRound, visible, hidden }) => {
+      { label: 'cannotAct hides the row (arming must not spend a blocked bonus-action budget)', ready: { round: 4, targetName: 'Zombie 1', attackName: 'Shortsword' }, cannotAct: true, visible: [], hidden: ['Horde Breaker', '1d6-1'] },
+    ])('hides/shows the row when $label', ({ choice, ready, usedRound, cannotAct = false, visible, hidden }) => {
       mockHbRuntime({ choice, ready, usedRound });
       // B5-11 flip: the row gate compares against the CAMPAIGN-threaded round —
       // the mock returns 4 only when campaignName is threaded; an unthreaded read
       // gets the falsy-campaign default (1), the round-4 ready states would not
       // match, and this lane would fail honestly.
       vi.mocked(getCurrentCombatRound).mockImplementation((campaignName) => (campaignName ? 4 : 1));
-      renderBonusActions();
+      renderBonusActions({ cannotAct });
       visible.forEach((text) => expect(screen.getByText(text)).toBeInTheDocument());
       hidden.forEach((text) => expect(screen.queryByText(text)).not.toBeInTheDocument());
     });
@@ -426,13 +427,15 @@ describe('CharBonusActions - Edge Cases', () => {
     // W-COND-OA #30 sibling (owner ruling 2026-12-20 — the #884/#891/#894
     // family): the player's OWN Horde Breaker extra attack carries the
     // attacker-own condition face into forcedMode (RAW: blinded = disadvantage
-    // on ALL attack rolls, including bonus-action extras). 'normal'/absent fold
-    // to undefined — byte-identical to the pre-fix shape. Shape reference:
-    // useCombatSuperiorityModal.confirm-basic.test.js's fold rows.
+    // on ALL attack rolls, including bonus-action extras). 'normal' folds to
+    // undefined — byte-identical to the pre-fix shape; the absent-prop path is
+    // exercised by the modal-flow tests above (they render without
+    // conditionAttackMode). Shape reference: useCombatSuperiorityModal.confirm-basic.test.js's
+    // fold rows; the pure helper's semantics are pinned at
+    // contextBuilder-sync.test.js:249.
     it.each([
       { mode: 'disadvantage', label: 'blinded attacker folds to disadvantage', expected: 'disadvantage' },
       { mode: 'normal', label: "'normal' folds to undefined (byte-identical to the pre-fix shape)", expected: undefined },
-      { mode: undefined, label: 'absent mode folds to undefined (byte-identical to the pre-fix shape)', expected: undefined },
     ])('Horde Breaker roll — $label', async ({ mode, expected }) => {
       mockHbRuntime();
       vi.mocked(getCombatContext).mockResolvedValue({
