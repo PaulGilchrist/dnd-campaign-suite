@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // ── temp.test.js — automationInfoBuilder temp slice (lane #952 template) ──
 // Unit home for the EXACT emitted info bytes of tempHandlers (temp.js):
 // temporary-buff / temporary-hit-point feature automation rows → handler-input
@@ -68,6 +68,21 @@
 //     and ../automationInfoBuilder.test.js pins it; handler-level toThrow is
 //     unreachable via the only supported call path (psionic.test.js
 //     precedent) and pins throw-instead-of-guard as an implementation detail.
+//
+// 2026-12-25 pass (structure kept — 4 tests, already minimum): re-verified all
+//   14 default/custom envelopes byte-for-byte against temp.js (no drift) and
+//   cross-checked disk data (hover always boolean; temp_buff `uses` on disk is
+//   only 'proficiency_bonus'/'1'; all '_level' tokens lowercase — no source
+//   defects). ONE STRENGTHEN: the usesMax resolver's name-match branch
+//   (temp.js:5) was UNPINNED — a matching class without `levels` returns the
+//   same value via the levels ladder, so deleting the branch kept the suite
+//   green; the match case now carries levels:7 so the branch is load-bearing.
+//   Fixed the resolver comment (only the class-name side is lowercased; the
+//   old "case-insensitive" claim overstated the contract). Sibling scan:
+//   automationInfoBuilder.test.js is delegation-only (pins no temp values),
+//   rules-helpers.ft046-featname-threading.test.js covers the DOWNSTREAM
+//   featName merge, automationCollector.sacredWeapon.test.js covers collector
+//   routing — no duplicate coverage here to remove.
 
 import { describe, it, expect } from 'vitest'
 import { tempHandlers } from './temp.js'
@@ -407,10 +422,15 @@ describe('tempHandlers', () => {
 
         // 'proficiency_bonus' → proficiency 3; the token itself survives || verbatim.
         expect(buff('proficiency_bonus'), 'proficiency_bonus').toMatchObject({ uses: 'proficiency_bonus', usesMax: 3 })
-        // '<class>_level' match is case-insensitive → playerStats.level.
-        expect(buff('barbarian_level', { ...BASE_STATS, class: { name: 'Barbarian' } }), 'name match').toMatchObject({ uses: 'barbarian_level', usesMax: 5 })
-        // Mismatch reads class.levels FIRST — 2 ≠ level 5 (the old lane tested
-        // 5-vs-5 and could not distinguish the two branches).
+        // Name match BEATS class.levels: matching class WITH levels:7 → level 5,
+        // not 7. This is the only shape that makes the name-match branch
+        // (temp.js:5) load-bearing — a matching class WITHOUT `levels` returns
+        // the same 5 via the levels ladder, so the old 5-vs-5 case stayed green
+        // even with the branch deleted (2026-12-25 pass). Only the class-name
+        // side is lowercased; every disk '_level' token is lowercase (verified
+        // against public/data).
+        expect(buff('barbarian_level', { ...BASE_STATS, class: { name: 'Barbarian', levels: 7 } }), 'name match beats levels').toMatchObject({ uses: 'barbarian_level', usesMax: 5 })
+        // Mismatch reads class.levels FIRST — 2 ≠ level 5.
         expect(buff('barbarian_level', { ...BASE_STATS, class: { name: 'Wizard', levels: 2 } }), 'levels precedence').toMatchObject({ usesMax: 2 })
         // ...then falls back to level, then 0.
         expect(buff('barbarian_level', { ...BASE_STATS, class: { name: 'Wizard' } }), 'level fallback').toMatchObject({ usesMax: 5 })

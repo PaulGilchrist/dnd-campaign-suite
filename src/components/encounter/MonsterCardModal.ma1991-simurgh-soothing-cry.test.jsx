@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-1991 regression: Simurgh "Soothing Cry (Costs 2 Actions)"
 // (legendary_actions[3]) shipped {name, delegates_to:null, description} only —
 // the MA-1936/MA-1990 twin: the generic MA-0021 Expend chip SPENT TWO
@@ -41,6 +41,13 @@
 // byte-exact record pin (buildLegendaryAdvisoryLog interpolates the row copy).
 // The ma1990 twin (live, green) owns the Healing-Breath row fingerprint
 // byte-exact, so the header test no longer re-checks heal.advisory.
+//
+// Re-maintain 2026-12-25: full audit — 3 tests verified MINIMAL and STRONG.
+// Disk fingerprint row pin and header-economy sole-home are unique (no sibling
+// coverage; ma1990/legendary-uses/ma1883/pounce own only the shared refusal
+// gates and the healing-breath twin). Press test is the only behavioral pin of
+// the advisory transport (spend arithmetic, popup, record, zero-roll/no-grant
+// negatives) — nothing to prune or consolidate. No changes beyond the marker.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';

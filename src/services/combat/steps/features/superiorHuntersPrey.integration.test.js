@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * Integration lane — superiorHuntersPrey.js spread-damage wiring with REAL collaborators.
  *
@@ -7,7 +7,7 @@
  * damageUtils.getCombatContext + mapsService.loadMapData over the network seam,
  * rangeCheck.js + rangeValidation.js (real grid math). Only true external seams
  * are mocked: diceRoller (dice), applyDamage (owned by its own applyDamage.*
- * lane — 27 sibling suites), logService (own lane; log asserted exact here per
+ * sibling-suite lane), logService (own lane; log asserted exact here per
  * app mandate), and fetch (network). Mirrors the darkOnesLuck integration-store
  * precedent (getStore seeds, inert-fetch override).
  *
@@ -21,21 +21,17 @@
  *
  * Pins: latch key '_Superior_Hunters_Prey_UsedRound' (no apostrophe) verbatim;
  * spread radiates from the MARKED target, not the attacker; campaign-scoped
- * round flows through real combatData (source passes campaignName at :43 —
+ * round flows through real combatData (source passes campaignName at :44 —
  * unlike colossusSlayer's no-arg defect; other-campaign cache decoy proves
  * non-leak, #1050); server-first POST persistence of the latch. Turn-based —
  * no wall-clock timers anywhere; deterministic dice from the mock table.
  *
- * Old→new: map-filter ×3 (some/all/none in range, all hand-mocked) → 1 map
- * test with REAL grid math, two legs (exactly-30ft near-miss + beyond/unplaced
- * excluded; nobody-in-range → prevData no modal); resolveHp ×3 → 1 exact HP
- * ladder through the REAL store; full selection chain (roll→applyDamage with
- * store characters→exact log→popup→real latch stamp + PATCH). The former
- * separate denial/re-fire test is CONSOLIDATED into the chain — same round-4
- * state, latch stamped by the chain itself is strictly more realistic — and
- * the chain's applyDamage opts pin relaxes to objectContaining (the exact
- * opts bytes are unit-lane owned; integration keeps the real-store characters
- * flow). 4 tests → 3.
+ * History: map-filter ×3 (hand-mocked some/all/none) + resolveHp ×3 + full
+ * selection chain + separate denial test → the 3 tests here. The denial /
+ * round-5 re-fire legs live INSIDE the chain test on purpose — the chain's own
+ * round-4 latch stamp is strictly more realistic than a hand-seeded one. The
+ * chain's applyDamage opts pin relaxes to objectContaining: exact opts bytes
+ * are unit-lane owned; integration keeps the real-store characters flow.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -50,7 +46,7 @@ vi.mock('../../../dice/diceRoller.js', () => ({
 }));
 
 // Async mock — real applyDamageToTarget is async (applyDamage.js:991); a
-// sync mock masked the source's missing await at :72 (exact pins below are
+// sync mock masked the source's missing await at :103 (exact pins below are
 // the regression guard: finalDamage/spread bytes go undefined without await).
 vi.mock('../../../rules/combat/applyDamage.js', () => ({
   applyDamageToTarget: vi.fn(async () => ({ finalDamage: 4, newHp: 1 })),
@@ -204,7 +200,7 @@ describe('superiorHuntersPrey — integration', () => {
     expect(off.setSecondaryTargetModal).not.toHaveBeenCalled();
   });
 
-  it('selection chain at round 4 → once-per-turn enforcement: rolls 1d6, damages with store-sourced characters, logs exactly, updates popup, stamps the REAL latch + scoped PATCH; same-round demand refuses, round 5 re-offers without burning', async () => {
+  it('round-4 selection chain through the REAL store: exact roll/damage/log/popup bytes, campaign-scoped refetch (decoy cannot leak), latch stamp + scoped PATCH; same-round refuses, round 5 re-offers', async () => {
     network.cs = { round: 4, creatures: [ranger(), { name: 'Orc1' }, { name: 'Goblin1', currentHp: 5, maxHp: 10 }] };
     setCombatSummaryCache({ round: 4, creatures: network.cs.creatures }, CAMPAIGN);
     setCombatSummaryCache({ round: 9, creatures: [] }, 'other-campaign'); // planted decoy — must not leak (#1050)

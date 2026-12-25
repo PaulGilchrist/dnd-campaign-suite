@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Deterministic unit tests for the Oceanic Gift automation handler: pure control
 // flow over fully-mocked runtime/log/combat boundaries. Pins the exact server-first
 // runtime keys and full popup/log strings that form the stable contract consumed by
@@ -6,7 +6,10 @@
 // in useCharActionsModalHandlers.oceanicGift.test.js / SecondaryTargetModals —
 // both mock this module, so behavior is owned HERE only). refusalLog.js is
 // deliberately NOT mocked: refusal rows run through the real helper into the
-// mocked logService, pinning the W13=A fleet pattern end to end.
+// mocked logService, pinning the W13=A fleet pattern end to end. The NaN-gate
+// tables keep only the two discriminating faces per seam ('abc' for the
+// NaN-coercion family, Infinity for isFinite-vs-typeof); the confirm-seam
+// refusal is one it.each over both cost faces.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -237,10 +240,11 @@ describe('oceanicGiftHandler', () => {
         // a uses-exhausted row — contrast the refusal test above, which logs
         // one). Finiteness, not typeof. Mutant-discriminating: removing the
         // guard lands the NaN modal payload and swaps the popup away.
+        // Two faces suffice: 'abc' covers the NaN-coercion family ('{}' and the
+        // NaN literal coerce identically through Number() — same branch, same
+        // result); Infinity catches a typeof-based guard that isFinite catches.
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
             ['an infinite number', Infinity],
         ])('refuses loudly with the cost-gate popup when wildShapeUses is %s', async (_label, uses) => {
             mockRuntime({ [`${playerName}.wildShapeUses`]: uses });
@@ -337,28 +341,33 @@ describe('oceanicGiftHandler', () => {
             expect(setRuntimeValue.mock.calls[0]).toEqual([playerName, 'wildShapeUses', 1, campaignName]);
         });
 
-        // run2#2449 face (b) fix (2026-12-17): the SINGLE variant now re-checks
-        // cost at the confirm seam, mirroring the double variant's existing
-        // check. A counter that dropped below cost between handle and confirm
-        // (a concurrent spend lane on this character's key) is refused with
-        // popup + W13=A row and spends nothing — pre-fix this spent 0-1 = -1.
+        // run2#2449 face (b) fix (2026-12-17): BOTH variants re-check cost at the
+        // confirm seam. A counter that dropped below cost between handle and
+        // confirm (a concurrent spend lane on this character's key) is refused
+        // with popup + W13=A row and spends nothing — pre-fix the single variant
+        // spent 0-1 = -1. Parameterized over both cost faces (mirroring the
+        // handle-seam refusal it.each), covering the pluralization seam too.
         // Mutant-discriminating: removing the re-check makes the spend -1 and
         // skips the refusal popup + row.
-        it('single variant: refuses with popup + refusal row and spends nothing when the counter dropped below cost at confirm', async () => {
-            mockRuntime({ [`${playerName}.wildShapeUses`]: 0 });
+        it.each([
+            { doubleEmanation: false, uses: 0, required: 1, unit: 'use' },
+            { doubleEmanation: true, uses: 1, required: 2, unit: 'uses' },
+        ])('confirm re-checks cost: refuses with popup + refusal row, spends nothing (double=$doubleEmanation, $required $unit required)', async ({ doubleEmanation, uses, required, unit }) => {
+            mockRuntime({ [`${playerName}.wildShapeUses`]: uses });
 
-            const result = await confirmOceanicGift(confirmArgs());
+            const result = await confirmOceanicGift(confirmArgs({ doubleEmanation }));
 
             expect(result).toEqual({
                 type: 'popup',
                 payload: {
                     type: 'automation_info',
                     name: 'Oceanic Gift',
-                    description: 'Oceanic Gift: Not enough Wild Shape uses remaining. 1 use required.',
+                    description: `Oceanic Gift: Not enough Wild Shape uses remaining. ${required} ${unit} required.`,
                     automation: { type: 'oceanic_gift' },
                 },
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // W13=A: the confirm-seam block also lands its refusal row.
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 type: 'automation',
@@ -366,7 +375,7 @@ describe('oceanicGiftHandler', () => {
                 reason: 'not_enough_wild_shape_uses',
                 characterName: playerName,
                 abilityName: 'Oceanic Gift',
-                description: 'Oceanic Gift refused: not enough Wild Shape uses remaining (1 use required). Nothing spent.',
+                description: `Oceanic Gift refused: not enough Wild Shape uses remaining (${required} ${unit} required). Nothing spent.`,
             }));
         });
 
@@ -381,10 +390,11 @@ describe('oceanicGiftHandler', () => {
         // contrast the refusal tests above, which log one). Finiteness, not
         // typeof. Mutant-discriminating: removing the guard lands the NaN
         // write and swaps the popup for the grant message.
+        // Two faces suffice: 'abc' covers the NaN-coercion family ('{}' and the
+        // NaN literal coerce identically through Number() — same branch, same
+        // result); Infinity catches a typeof-based guard that isFinite catches.
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
             ['an infinite number', Infinity],
         ])('refuses loudly with zero writes when wildShapeUses is %s', async (_label, uses) => {
             mockRuntime({ [`${playerName}.wildShapeUses`]: uses });
@@ -423,10 +433,12 @@ describe('oceanicGiftHandler', () => {
             expect(setRuntimeValue.mock.calls[0]).toEqual([playerName, 'wildShapeUses', 1, campaignName]);
         });
 
-        it.each([null, ''])('skips ally grants and the log when selectedAllyName is %s', async (selectedAllyName) => {
+        // null is the only production skip face — the modal wiring delegates
+        // null for skip (SecondaryTargetModals → handleOceanicGiftConfirm).
+        it('skips ally grants and the log when selectedAllyName is null', async () => {
             mockRuntime({ [`${playerName}.wildShapeUses`]: 2 });
 
-            const result = await confirmOceanicGift(confirmArgs({ selectedAllyName }));
+            const result = await confirmOceanicGift(confirmArgs({ selectedAllyName: null }));
 
             expect(setRuntimeValue.mock.calls).toEqual([
                 [playerName, 'wildShapeUses', 1, campaignName],
@@ -443,33 +455,6 @@ describe('oceanicGiftHandler', () => {
 
             expect(result.payload.description).toContain('Wrath of the Sea granted to AllyOne');
             expect(setRuntimeValue).toHaveBeenCalledWith('AllyOne', 'wrathOfTheSeaActive', true, campaignName);
-        });
-
-        it('double variant (CLA-240): blocks with popup + refusal row and spends nothing when only 1 use remains', async () => {
-            mockRuntime({ [`${playerName}.wildShapeUses`]: 1 });
-
-            const result = await confirmOceanicGift(confirmArgs({ doubleEmanation: true, spellSaveDc: 17, wisMod: 3 }));
-
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Oceanic Gift',
-                    description: 'Oceanic Gift: Not enough Wild Shape uses remaining. 2 uses required.',
-                    automation: { type: 'oceanic_gift' },
-                },
-            });
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            // W13=A: the confirm-seam block also lands its refusal row.
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'automation',
-                automationType: 'oceanic_gift_refused',
-                reason: 'not_enough_wild_shape_uses',
-                characterName: playerName,
-                abilityName: 'Oceanic Gift',
-                description: 'Oceanic Gift refused: not enough Wild Shape uses remaining (2 uses required). Nothing spent.',
-            }));
         });
 
         it('double variant (CLA-240): spends 2 uses, grants druid and ally in full, and logs both entries', async () => {

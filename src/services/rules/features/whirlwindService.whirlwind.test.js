@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // MA-0610: whirlwindService — SOLE owner of the REAL applyWhirlwindTurnStart
 // body: the Djinni Create Whirlwind turn-START recurring tick. Lane boundary:
 //   - Arming/registration is NOT here: zone dict → te transport bytes live in
@@ -297,9 +297,11 @@ describe('whirlwindService — MA-0610 turn-START tick consumer (Djinni whirlwin
         await applyWhirlwindTurnStart(BANDIT, CAMPAIGN);
 
         // Phase B: bare transport te — no recurringDie (Class A #1060 refusal).
-        // No roll armed and cs left un-armed: ANY roll/load attempt THROWS
-        // loudly — the refusal must precede both.
+        // Dice queue is drained by Phase A and cs is explicitly un-armed here,
+        // so ANY roll OR load attempt THROWS loudly — the refusal must precede
+        // both (a fabricated die that slipped past the guard cannot pay).
         seed('campaign', 'targetEffects', [{ target: BANDIT, effect: WHIRLWIND_TE, duration: 'until_end_of_zone' }]);
+        csArmed = false;
 
         await applyWhirlwindTurnStart(BANDIT, CAMPAIGN);
 

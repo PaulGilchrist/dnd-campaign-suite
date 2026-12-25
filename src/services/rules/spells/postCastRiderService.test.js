@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // SERVICE lane (CLA-037 family): rules/spells/postCastRiderService.js — saves/spreads
 // and school/casting-time gates, NOT heals (postCastHeal twin owns heals, #1452).
 // Split vs automation/handlers/combat/postCastRiderService.test.js (declared in its
@@ -318,6 +318,18 @@ describe('postCastRiderService', () => {
       }
       executeHandler.mockResolvedValue(null)
       expect(await triggerSculptSpells(evocationSpell(), {}, sculptStats(), CAMP, MAP)).toBeNull()
+    })
+
+    it('refuses a level-less row before executeHandler — Class A no-fallback guard (metaCtx.slotLevel AND spell.level both missing)', async () => {
+      // The retired `|| 0` tail fabricated a cantrip level onto a corrupt cast
+      // row; resolveSculptSpellsSlotLevel now validates first: loud log + throw,
+      // zero handler calls, zero writes. (== null — a LEGAL level 0 cantrip cast
+      // flows through; pinned in the dispatch test's slotLevel-0 case above.)
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const corrupt = { name: 'Fireball', school: 'evocation', dc: { dc_type: 'CON' } }
+      await expect(triggerSculptSpells(corrupt, {}, sculptStats(), CAMP, MAP)).rejects.toThrow('slot level is required for Sculpt Spells')
+      expect(executeHandler).not.toHaveBeenCalled()
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('triggerSculptSpells: refusing the Sculpt Spells trigger'))
     })
 
     it('modal result bridges to soulstitch-modal-show and resolves with selection, decline, or [] for non-array (CLA-321)', async () => {

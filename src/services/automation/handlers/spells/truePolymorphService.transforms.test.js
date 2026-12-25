@@ -1,5 +1,8 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // truePolymorph lane #1986 — .transforms (FINAL lane, closes the family).
+// 2026-12-25 pass: trimmed a trivially-true loadMonsters assertion (summon
+// branch unreachable when mode is absent — noise, not behavior), consolidated
+// the case-insensitive incapacitated phases into one it.each. Coverage unchanged.
 // Subject: truePolymorphService.js. Seam map: truePolymorphHandleModes.test.js header.
 //
 // OWNERSHIP:
@@ -105,7 +108,6 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
-import { loadMonsters } from '../../../ui/dataLoader.js';
 
 const campaignName = 'TestCampaign';
 const casterName = 'TestCaster';
@@ -173,7 +175,7 @@ describe('truePolymorphService.confirmTruePolymorphTransform — guards + unpinn
     defaultRuntimeImpl();
   });
 
-  it('no_target: exact refusal + ZERO writes + summon seam untouched — only pin family-wide', async () => {
+  it('no_target: exact refusal + ZERO writes (loud console.error, no persist/conc/log) — only pin family-wide', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     getCombatContext.mockResolvedValue({ creatures: [{ name: casterName, type: 'player' }] });
 
@@ -192,8 +194,6 @@ describe('truePolymorphService.confirmTruePolymorphTransform — guards + unpinn
     expect(storage.set).not.toHaveBeenCalled();
     expect(addConcentration).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
-    // no summon-branch leak: non-summon confirm must never reach the dataLoader
-    expect(loadMonsters).not.toHaveBeenCalled();
     errorSpy.mockRestore();
   });
 
@@ -334,21 +334,16 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     expect(deleteRuntimeKey).not.toHaveBeenCalled();
   });
 
-  it('PIN: incapacitated suppression is CASE-INSENSITIVE (fixpass#503) — lowercase OR mixed-case stored → zero writes, no duplicate append (matches #1985 revert-leg normalization)', async () => {
-    // Phase A: exact lowercase hit → no condition write at all.
+  // Face-2 regression (fixpass#503): the #1985 revert leg strips conditions
+  // case-INSENSITIVELY, so the forward check normalizes identically — a stored
+  // 'Incapacitated' in ANY casing suppresses with ZERO writes (never the old
+  // duplicate append ['Incapacitated', 'incapacitated']).
+  it.each([
+    ['lowercase', 'incapacitated'],
+    ['mixed-case', 'Incapacitated'],
+  ])('PIN: incapacitated suppression is CASE-INSENSITIVE — stored %s → zero writes, no duplicate append', async (_label, stored) => {
     getRuntimeValue.mockImplementation((key, subKey) => {
-      if (key === targetName && subKey === 'activeConditions') return ['incapacitated'];
-      return undefined;
-    });
-    await applyObjectTransform(objectArgs());
-    expect(callsFor('activeConditions')).toHaveLength(0);
-
-    // Phase B (face-2 regression): the revert leg strips case-INSENSITIVELY
-    // (#1985), so the forward check normalizes identically — a stored
-    // mixed-case 'Incapacitated' suppresses with ZERO writes (never the old
-    // duplicate append ['Incapacitated', 'incapacitated']).
-    getRuntimeValue.mockImplementation((key, subKey) => {
-      if (key === targetName && subKey === 'activeConditions') return ['Incapacitated'];
+      if (key === targetName && subKey === 'activeConditions') return [stored];
       return undefined;
     });
     await applyObjectTransform(objectArgs());

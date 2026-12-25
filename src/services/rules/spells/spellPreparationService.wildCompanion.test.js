@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // ---------------------------------------------------------------------------
 // spellPreparationService.wildCompanion.test.js — CLA-388 lane: the WILD
 // COMPANION paid-grant shared-key auth + consume face of spellPreparationService
@@ -20,13 +20,19 @@
 // and the consume some()/includes() gates refuse them (sibling-isolation arm).
 //
 // Auth gate: shared-array branch authorizes on `stored && Array.isArray(stored)
-// && stored.includes(spellName)` — exact-case, campaign-tier arity-3 read.
+// && stored.includes(spellName)` — exact-case, campaign-tier arity-3 read. The
+// GENERIC store-shape deny matrix (absent/REAL-null/string/non-array/off-name)
+// is pinned on the same lane-independent branch by the Struct-Lane synthetics
+// (uncovered.isFreeCastAuthorized L5) — NOT re-pinned here; this file keeps the
+// REAL-row membership + both-directions case-flip arms only.
 // Consume: the wildcard resourceCost fingerprint — auth NEVER reads
 // resourceCost, but consume only fires for entries with resourceCost
 // 'wild_companion', so a renamed cost authorizes-but-never-consumes (the
 // unpaid-unlimited fingerprint). A force-trusted freeCastAuthorized:true flag
 // that NO list authorizes is REFUTED loudly and consumed normally (fail-safe
-// toward the slot bank, never toward free-casting).
+// toward the slot bank, never toward free-casting) — the REFUTED law itself is
+// owned by resource-flow.test.js (fix#341(a)); the store-faithful spent-null
+// sequel lives HERE as the consume ledger's natural second act.
 //
 // Mock census — boundary mocks of the service's I/O imports: useRuntimeState
 // (mem-backed + __mem handle), combatData (null), concentrationService,
@@ -171,22 +177,15 @@ beforeEach(() => {
 });
 
 describe('CLA-388 Wild Companion — paid-grant shared-key auth + consume in spellPreparationService (2024 Druid lv2)', () => {
-  it('auth gate: an armed shared array grants via the campaign-tier probe; absent, REAL-null, non-array, off-name and case-flipped stores all deny read-only', () => {
+  it('auth gate on the REAL row: an armed shared array grants Find Familiar via the campaign-tier probe; case-flipped names deny in BOTH directions', () => {
     mem.set(GRANT, ['Find Familiar']);
     const allow = auth('Find Familiar', 1, druidStats());
     expect(allow.verdict).toBe(true);
     expect(allow.reads[allow.reads.length - 1]).toEqual([CASTER, GRANT, CAMPAIGN]); // the shared-array probe decides and HALTS the scan
 
-    // Every falsy/off-list store denies with the probe still made, read-only, never re-armed.
-    for (const spent of [undefined, null, 'Find Familiar', ['Speak with Animals']]) {
-      mem.clear();
-      if (spent !== undefined) mem.set(GRANT, spent);
-      const deny = auth('Find Familiar', 1, druidStats());
-      expect(deny.verdict, JSON.stringify(spent)).toBe(false);
-      expect(deny.keys).toContain(GRANT); // default-deny, but the probe always ran
-    }
     // Exact-case name matching both directions: lowercase in an armed store denies,
     // and a lowercase CAST against the armed proper-name store denies too.
+    // (Generic falsy/off-list store denies: Struct-Lane synthetics L5 — not re-pinned.)
     mem.clear();
     mem.set(GRANT, ['find familiar']);
     expect(auth('Find Familiar', 1, druidStats()).verdict).toBe(false);
@@ -195,7 +194,8 @@ describe('CLA-388 Wild Companion — paid-grant shared-key auth + consume in spe
     expect(auth('find familiar', 1, druidStats()).verdict).toBe(false);
   });
 
-  it('consumes the paid grant exactly once: full-clear to null (read before write), byte-exact FEY summons row, zero slot ledger, concentration untouched', async () => {
+  it('consumes the paid grant exactly once: full-clear to null (read before write), byte-exact FEY summons row, zero slot ledger, concentration untouched — then the store-faithful spent-null sequel REFUTES a forced re-cast and pays the slot', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     mem.set(GRANT, ['Find Familiar']);
     mem.set('spell_slots_level_1', 4);
     const result = await prepareSpellCast(ff2024, {}, {
@@ -225,44 +225,47 @@ describe('CLA-388 Wild Companion — paid-grant shared-key auth + consume in spe
     expect(mem.get('spell_slots_level_1')).toBe(4);
     // Disk byte concentration:false -> the concentration channel never opens.
     expect(getCombatSummary).not.toHaveBeenCalled();
-  });
 
-  it('a forced freeCastAuthorized no list grants is REFUTED loudly and the slot bank pays — spent-null stays spent, the off-name sibling cannot steal, and the armed latch survives for Find Familiar', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    // (a) The REAL post-consume byte: null. Auth denies; even a force-trusted cast
-    // cannot re-stamp, re-log, or drain — it REFUTES the flag and pays the lv1 bank.
-    mem.set(GRANT, null);
-    expect(auth('Find Familiar', 1, druidStats()).verdict).toBe(false);
+    // Store-faithful sequel on the REAL spent byte: even a force-trusted re-cast
+    // REFUTES loudly (fix#341(a) law — owned by resource-flow) and pays the lv1
+    // bank; the grant is NEVER re-armed and nothing extra is logged.
     const spent = await prepareSpellCast(ff2024, {}, {
       playerName: CASTER, playerStats: druidStats(), campaignName: CAMPAIGN,
       isUpcast: false, freeCastAuthorized: true,
     });
-    expect(setRuntimeValue.mock.calls).toEqual([[CASTER, 'spell_slots_level_1', 3, CAMPAIGN]]);
-    expect(addEntry).not.toHaveBeenCalled();
     expect(spent.freeCastUsed).toBe(false);
     expect(spent.slotConsumed).toBe(true); // fails SAFE toward consumption
-    expect(mem.get(GRANT)).toBe(null); // nothing re-arms
+    expect(setRuntimeValue.mock.calls).toEqual([
+      [CASTER, GRANT, null, CAMPAIGN], // act one: the grant clear
+      [CASTER, 'spell_slots_level_1', 3, CAMPAIGN], // act two: the slot pays 4->3
+    ]);
+    expect(mem.get(GRANT)).toBe(null); // nothing re-arms the spent byte
+    expect(addEntry).toHaveBeenCalledTimes(1); // the refuted cast logs NO summons row
     expect(errSpy.mock.calls.filter(c => String(c[0]).includes('freeCastAuthorized flag REFUTED'))).toHaveLength(1);
+    errSpy.mockRestore();
+  });
 
-    // (b) Off-name siblings are disk-absent from the entry: both deny at auth, and
-    // a force-paid sibling cast REFUTES the same loud way while the shared grant is
-    // left untouched — isolation is the rule, the paid cast steals nothing.
-    mem.delete('spell_slots_level_1'); // arm (b) starts from the stats max face (4)
+  it('off-name siblings are disk-absent from the entry and cannot steal: a force-paid sibling cast REFUTES and pays the slot while the armed latch survives for Find Familiar', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // Both siblings deny at auth on the REAL row: the family sharing this latch is
+    // EXACTLY {Find Familiar} — Speak with Animals/Plants are disk-absent. A
+    // force-paid sibling cast REFUTES the same loud way (resource-flow law) while
+    // the shared grant is left untouched — isolation is the rule, the paid cast
+    // steals nothing. (The spent-null refutation sequel lives in the consume test.)
     mem.set(GRANT, ['Find Familiar']);
     expect(auth('Speak with Animals', 1, druidStats()).verdict).toBe(false);
     expect(auth('Speak with Plants', 3, druidStats()).verdict).toBe(false);
-    const writesBeforeB = setRuntimeValue.mock.calls.length;
     const sibling = await prepareSpellCast(swa2024, {}, {
       playerName: CASTER, playerStats: druidStats(), campaignName: CAMPAIGN,
       isUpcast: false, freeCastAuthorized: true,
     });
-    expect(setRuntimeValue.mock.calls.slice(writesBeforeB)).toEqual([[CASTER, 'spell_slots_level_1', 3, CAMPAIGN]]);
+    expect(setRuntimeValue.mock.calls).toEqual([[CASTER, 'spell_slots_level_1', 3, CAMPAIGN]]); // only the slot pays; the grant is never written
     expect(addEntry).not.toHaveBeenCalled();
     expect(sibling.freeCastUsed).toBe(false);
     expect(mem.get(GRANT)).toEqual(['Find Familiar']); // latch survived the refusal
-    expect(errSpy.mock.calls.filter(c => String(c[0]).includes('freeCastAuthorized flag REFUTED'))).toHaveLength(2); // one per refuted arm, never silent
-    // The latch is still spendable for Find Familiar after both refusals.
+    expect(errSpy.mock.calls.filter(c => String(c[0]).includes('freeCastAuthorized flag REFUTED'))).toHaveLength(1); // never silent
+    // The latch is still spendable for Find Familiar after the refusal.
     expect(auth('Find Familiar', 1, druidStats()).verdict).toBe(true);
     errSpy.mockRestore();
   });

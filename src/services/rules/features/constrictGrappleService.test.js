@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // MA-1842: constrict_grapple turn-start tick consumer — whirlwindService /
 // infernalWoundService seam twin. te-keyed + Grappled-gated recurring
 // start-of-turn HP loss at the ACTIVE creature's turn start; release choke
@@ -203,7 +203,8 @@ describe('MA-1842 constrict_grapple turn-start tick', () => {
     // hit_points face — the tick paid on the fabrication (roll + HP loss +
     // logs). Now validate-first: unresolved ⇒ loud console.error + SKIP the
     // tick with ZERO writes — no release (a corrupt row is not a release),
-    // the marker survives for GM repair.
+    // the marker survives for GM repair. Error-pin is the lane tag + the
+    // grappler/row args (the contract), not the prose tail.
     it('Class C #1081: grappler row with NO currentHp face skips the tick LOUDLY — no release, no roll, no HP write, no logs', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
@@ -218,9 +219,10 @@ describe('MA-1842 constrict_grapple turn-start tick', () => {
             await applyConstrictGrappleTurnStart(VICTIM, CAMPAIGN);
 
             expect(errSpy).toHaveBeenCalledWith(
-                '[constrictGrappleService] Skipping constrict tick — grappler HP face unresolved (HP truth §2: PC = runtime currentHitPoints, monster = combat-summary currentHp; never fabricate an alive verdict):',
+                expect.stringContaining('[constrictGrappleService] Skipping constrict tick'),
                 GRAPPLER, { name: GRAPPLER, type: 'npc' },
             );
+            expect(errSpy.mock.calls[0][0]).toContain('grappler HP face unresolved');
             expect(rollExpression).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled(); // no release log — the marker SURVIVES for GM repair
             expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -272,13 +274,19 @@ describe('MA-1842 constrict_grapple turn-start tick', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    // No-fallback law (charter Class A — fixpass#1055, the #1052 follow-on #3
-    // sibling face): a constrict te carrying no damageType is a corrupt store
-    // row (the MA-0010 producer stamps it verbatim from the disk clause).
-    // Validate-first LOUD refusal BEFORE the roll — zero writes, marker
-    // survives (a corrupt row is not a release). Never fabricated Bludgeoning.
-    it('Class A #1055: te with no damageType refuses loudly — no roll, no HP write, no logs, marker survives', async () => {
-        store({ targetEffects: [{ ...TE, damageType: undefined }] });
+    // No-fallback law (charter Class A — fixpass#1055 damageType face +
+    // fixpass#1057 die face, the #1052 follow-on #3 sibling family): a
+    // constrict te carrying neither field is a corrupt store row (the
+    // MA-0010 producer stamps both verbatim from the disk clause —
+    // monsters.json Apep grapple_ongoing_damage; parseGrappleOngoingDamage
+    // returns null for a row without a non-empty dice). Validate-first LOUD
+    // refusal BEFORE the roll — zero writes, marker survives (a corrupt row
+    // is not a release). Never fabricated Bludgeoning / 4d8.
+    it.each([
+        { face: 'no damageType', corrupt: { damageType: undefined }, refusal: 'carries no damageType' },
+        { face: 'no die', corrupt: { die: undefined }, refusal: 'carries no die' },
+    ])('Class A corrupt te row ($face) refuses loudly — no roll, no HP write, no logs, marker survives', async ({ corrupt, refusal }) => {
+        store({ targetEffects: [{ ...TE, ...corrupt }] });
         loadCombatSummary.mockResolvedValue(pcCombatSummary());
         const err = vi.spyOn(console, 'error').mockImplementation(() => { });
         try {
@@ -289,35 +297,10 @@ describe('MA-1842 constrict_grapple turn-start tick', () => {
             expect(setCombatSummaryCache).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
             expect(err).toHaveBeenCalledWith(
-                '[constrictGrappleService] Refusing constrict tick — te row carries no damageType (a fabricated damage type is forbidden):',
+                expect.stringContaining('[constrictGrappleService] Refusing constrict tick'),
                 expect.objectContaining({ effect: CONSTRICT_GRAPPLE_TE, target: VICTIM }),
             );
-        } finally {
-            err.mockRestore();
-        }
-    });
-
-    // No-fallback law (charter Class A — fixpass#1057, the #1055 damageType
-    // sibling face): a constrict te carrying no die is a corrupt store row
-    // (the MA-0010 producer stamps it verbatim from the disk clause —
-    // parseGrappleOngoingDamage returns null for a row without a non-empty
-    // dice). Validate-first LOUD refusal BEFORE the roll — zero writes,
-    // marker survives (a corrupt row is not a release). Never fabricated 4d8.
-    it('Class A #1057: te with no die refuses loudly — no roll, no HP write, no logs, marker survives', async () => {
-        store({ targetEffects: [{ ...TE, die: undefined }] });
-        loadCombatSummary.mockResolvedValue(pcCombatSummary());
-        const err = vi.spyOn(console, 'error').mockImplementation(() => { });
-        try {
-            await applyConstrictGrappleTurnStart(VICTIM, CAMPAIGN);
-
-            expect(rollExpression).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(setCombatSummaryCache).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-            expect(err).toHaveBeenCalledWith(
-                '[constrictGrappleService] Refusing constrict tick — te row carries no die (a fabricated damage die is forbidden):',
-                expect.objectContaining({ effect: CONSTRICT_GRAPPLE_TE, target: VICTIM }),
-            );
+            expect(err.mock.calls[0][0]).toContain(refusal);
         } finally {
             err.mockRestore();
         }

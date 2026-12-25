@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  CAST-SEAM FEATURE SUBSCRIBER LANE — execution/index.js +          */
 /*  execution/helpers.js + execution/triggerSpells.js run REAL behind */
@@ -29,7 +29,10 @@
 /*     damageCalculation.test.js; the ward-twin guard by              */
 /*     helpers.test.js; the block-level rider .catch by               */
 /*     execution-post-cast.test.js. This file keeps ONLY the          */
-/*     corrupt-activeConditions branch (index.js — unique here).      */
+/*     corrupt-activeConditions branch (index.js — unique here); the  */
+/*     lastSpellCast record SHAPE + round source is owned by          */
+/*     castEventSource.test.js — the degrade test pins only the       */
+/*     zero-extra-writes census, never the record content.            */
 /*   - dispel magic internals: helpers-dispelMagic.test.js.           */
 /*   - save/no-save/modal lanes: savePath-*.test.js,                  */
 /*     noSavePath.test.js — savePath.js/noSavePath.js MOCKED here     */
@@ -352,14 +355,18 @@ describe('executeSpellCast feature subscribers — REAL helpers.js/triggerSpells
     await executeSpellCast(glyph, { slotLevel: 1 }, makeServices(makePlayerStats(savantPassive)))
     expect(arcWardHandler.onAbjurationSpellCast).not.toHaveBeenCalled()
 
-    // r4 - not granted: empty passives (2024 wizard without the Abjurer major):
+    // r4 - not granted, ISOLATED: an ABJURATION slot cast (school + slot gates
+    // both pass — the same Glyph as r3) whose ONLY missing arm is the passive
+    // itself: an EMPTY passives array must stay SILENT no-fire (the == null
+    // guard :91-95 throws for null/absent — pinned helpers.test.js A1; [] is
+    // the legal empty state, never loud).
     vi.clearAllMocks()
-    await executeSpellCast(diskRow(spells2024, 'Armor of Agathys'), { slotLevel: 1 }, makeServices(makePlayerStats([])))
+    await executeSpellCast(glyph, { slotLevel: 1 }, makeServices(makePlayerStats([])))
     expect(arcWardHandler.onAbjurationSpellCast).not.toHaveBeenCalled()
     expect(consoleError).not.toHaveBeenCalled()
   })
 
-  it('Expert Divination subscriber (seam-side consumer cited by automationCollector.expertDivination.test.js:5): divination lv3 slot fires executeHandler once with the exact envelope+4-tuple; school/depth/name gates fire zero', async () => {
+  it('Expert Divination subscriber (seam-side consumer cited by automationCollector.expertDivination.test.js:5): divination lv3 slot fires executeHandler once with the exact envelope+4-tuple over REAL collector passives (gate table owned by helpers-expertDivination.test.js — not re-pinned here)', async () => {
     const playerStats = makePlayerStats(expertDivPassive)
     const spell = diskRow(spells2024, 'Clairvoyance')
     const metaCtx = { slotLevel: 3 }
@@ -382,17 +389,6 @@ describe('executeSpellCast feature subscribers — REAL helpers.js/triggerSpells
     expect(ps).toBe(playerStats)
     expect(campaign).toBe(CAMPAIGN)
     expect(map).toBe('testMap')
-
-    // Gate table over REAL disk rows: wrong school / slot depth below 2 /
-    // cross-feature collector bytes (the ABJURER ward row must not satisfy
-    // the diviner name+type gate) all fire zero dispatches.
-    vi.clearAllMocks()
-    await executeSpellCast(diskRow(spells2024, 'Fireball'), { slotLevel: 3 }, makeServices(makePlayerStats(expertDivPassive)))
-    expect(automationBarrel.executeHandler).not.toHaveBeenCalled()
-    await executeSpellCast(diskRow(spells2024, 'Detect Magic'), { slotLevel: 1 }, makeServices(makePlayerStats(expertDivPassive)))
-    expect(automationBarrel.executeHandler).not.toHaveBeenCalled()
-    await executeSpellCast(spell, { slotLevel: 3 }, makeServices(makePlayerStats(arcaneWardPassive)))
-    expect(automationBarrel.executeHandler).not.toHaveBeenCalled()
     expect(consoleError).not.toHaveBeenCalled()
     expect(cloneDeep({ spell, metaCtx, playerStats })).toEqual(snap)
   })
@@ -433,13 +429,14 @@ describe('executeSpellCast feature subscribers — REAL helpers.js/triggerSpells
     // Riders alive: the post-cast block ran — surge + rider saves once each.
     expect(wildSurge.triggerWildMagicSurge).toHaveBeenCalledTimes(1)
     expect(postCastRider.triggerPostCastRiderSaves).toHaveBeenCalledTimes(1)
-    // The cast is real: cast log written; the degrade adds zero writes beyond
-    // the cast-event record (PP169/#398 Wave 19 — executeSpellCast stamps the
-    // campaign lastSpellCast at the central cast seam) — Glyph's '1 hour'
-    // casting_time keeps the CLA-399 stamp gate shut.
+    // The cast is real: cast log written; the degrade adds ZERO writes beyond
+    // the single cast-event stamp (PP169/#398 Wave 19 — executeSpellCast stamps
+    // the campaign lastSpellCast at the central cast seam; Glyph's '1 hour'
+    // casting_time keeps the CLA-399 stamp gate shut). The record SHAPE + round
+    // source are owned by castEventSource.test.js — pinned HERE only as the
+    // zero-extra-writes census (exactly one write, and it is the cast event).
     expect(addEntry).toHaveBeenCalledTimes(1)
-    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
-      ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: 'Seher', spellName: 'Glyph of Warding', round: 1 }), CAMPAIGN],
-    ])
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1)
+    expect(runtimeState.setRuntimeValue.mock.calls[0][1]).toBe('lastSpellCast')
   })
 })

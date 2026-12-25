@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Canonical lane for src/services/rules/trackedResources.js — the seed-registry
 // face of the resource system. Registry shape: key -> { current, max }, seeded
 // once per character load (App.jsx -> applyServerOverride ->
@@ -47,6 +47,20 @@
 // Mock census: trackedResources.js imports exactly 1 of 1 exports from
 // ../character/classFeatures.js (getClassFeatures) — mocked completely, 1 of 1.
 // Unit under test (trackedResources.js) is NEVER mocked. No dead module mocks.
+//
+// 2026-12-25 maintain pass (15 -> 15 its, names + trims only — every lane
+//   re-verified against the source and the sibling charters):
+//   RENAMED two stale names whose assertions already said ABSENT: the
+//   feature-driven test ('absent features seed 0' -> owned-only ABSENT) and
+//   the superiority test ('non-fighter 0' -> ABSENT).
+//   TRIMMED the warlockPactMagic bare-warlock arm — subsumed by the Venn
+//   test's not.toHaveProperty('warlockPactMagic') on its Warlock fixture
+//   (both fixtures carry empty class_levels, so the row-read resurrection
+//   arms are the only unique killers and they stay).
+//   KEPT the superiority lane's disk-law pins (lv3/lv10 prose quotes, 2024
+//   ladder census, S264 'd1Os' typo guard): they are the ONLY pins of those
+//   data corrections repo-wide (sibling charter check 2026-12-25) — flagged
+//   for a future data-census lane, not removed here.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -241,7 +255,7 @@ describe('computeTrackedResources', () => {
     expect(result.darkOnesLuckUses).toEqual({ current: 1, max: 1 });
   });
 
-  it('feature-driven seeds (incl. sorceryPoints :120 anchor) map 1:1 from getClassFeatures; absent features seed 0', () => {
+  it('feature-driven seeds (incl. sorceryPoints :120 anchor) map 1:1 from getClassFeatures; absent features seed ABSENT keys (owned-only)', () => {
     getClassFeatures.mockReturnValue({
       maxSorceryPoints: 5,
       maxInnateSorcery: 3,
@@ -331,7 +345,7 @@ describe('computeTrackedResources', () => {
     expect(result).not.toHaveProperty('ragePoints'); // non-Barbarian ABSENT
   });
 
-  it('superiorityDice: FS-010 single source — Battle Master 5e ladder / 2024 dice field / Superior Technique style 1 / non-fighter 0', () => {
+  it('superiorityDice: FS-010 single source — Battle Master 5e ladder / 2024 dice field / Superior Technique style 1 / non-Battle-Master ABSENT', () => {
     const bm = (rules, level, cl = {}) => basePlayerStats({
       rules, level, class: wizardClass({ name: 'Fighter', major: { name: 'Battle Master' }, class_levels: [{ level, ...cl }] }),
     });
@@ -390,18 +404,17 @@ describe('computeTrackedResources', () => {
 
   it('warlockPactMagic is RETIRED (S267): never seeded even WITH the old 5e pact_slots / 2024 pact_slot_levels inputs — the spell-slot ladder is the canonical Pact Magic pool', () => {
     // The phantom counter's former seed inputs are present and WOULD have
-    // seeded {2,2} / {3,3} / {0,0} pre-retirement — the key must now be
-    // absent for EVERY warlock, owner or not. The registry/override faces
-    // are pinned by the golden + the two-way Venn (this file); this pins
-    // the SEED face at the exact inputs the retired seed read.
+    // seeded {2,2} / {3,3} pre-retirement — the key must now be absent for
+    // EVERY warlock. (The bare-warlock arm is subsumed by the Venn test's
+    // not.toHaveProperty('warlockPactMagic') on its Warlock fixture.) The
+    // registry/override faces are pinned by the golden + the two-way Venn
+    // (this file); this pins the SEED face at the exact inputs the retired
+    // seed read.
     expect(computeTrackedResources(basePlayerStats({
       rules: '5e', class: wizardClass({ name: 'Warlock', class_levels: [{ level: 5, class_specific: { pact_slots: 2 } }] }),
     }))).not.toHaveProperty('warlockPactMagic');
     expect(computeTrackedResources(basePlayerStats({
       rules: '2024', class: wizardClass({ name: 'Warlock', class_levels: [{ level: 5, pact_slot_levels: 3 }] }),
-    }))).not.toHaveProperty('warlockPactMagic');
-    expect(computeTrackedResources(basePlayerStats({
-      class: wizardClass({ name: 'Warlock' }),
     }))).not.toHaveProperty('warlockPactMagic');
   });
 

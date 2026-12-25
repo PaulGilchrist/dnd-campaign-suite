@@ -1,12 +1,14 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 //
 // ERRORS lane: the failure faces of checkRelentlessRage's collaborator seams —
 // every addEntry .catch site (trigger, success, failure, death_save), the
 // handleSaveResult try/catch around the awaited store writes (heal + uses),
-// and the slot machine's fire-and-forget store writes (HP/deathSaves/
-// deathFailures). House shape pinned throughout: a failure surfaces EXACTLY
-// ONCE as console.error('[relentlessRage] Error:', sameError) and never blocks
-// the surviving work (interception, commit chain, HP gate, slot writes, log).
+// the slot machine's fire-and-forget store writes (HP/deathSaves/
+// deathFailures), and the success leg's absent-hitPoints-bucket refusal
+// (loud reject, zero writes, no latch bump). House shape pinned throughout:
+// a failure surfaces EXACTLY ONCE as console.error('[relentlessRage] Error:',
+// sameError) and never blocks the surviving work (interception, commit chain,
+// HP gate, slot writes, log).
 //
 // EAGER-CONSUME law (#1400/#1401): handleSaveResult deregisters at the
 // promptId match BEFORE its first await, so a stalled or rejecting store
@@ -219,13 +221,15 @@ describe('relentlessRageService - error paths', () => {
 
   it('trigger-log rejection is caught once and the interception stands', async () => {
     const rejected = rejectLogsWhen(() => true, 'trigger-log-down');
-    makeStore({ activeBuffs: [{ name: 'Rage', effect: 'stance' }], relentlessRageUses: 0 });
+    const store = makeStore({ activeBuffs: [{ name: 'Rage', effect: 'stance' }], relentlessRageUses: 0 });
 
     const ret = checkRelentlessRage(makeCreature(), makePlayerComputed(), CAMPAIGN);
     // The prompt is created BEFORE the log — a log failure cannot undo the
-    // interception contract (bytes pinned by the check lane).
+    // interception contract (bytes pinned by the check lane), and nothing
+    // writes on the trigger leg.
     expect(ret).toEqual({ intercepted: true, awaitingSave: true });
     expect(createSaveListener).toHaveBeenCalledTimes(1);
+    expect(store.writes).toEqual([]);
 
     await flush();
     expect(consoleError.mock.calls).toHaveLength(1);
@@ -266,6 +270,38 @@ describe('relentlessRageService - error paths', () => {
     expect(consoleError.mock.calls).toHaveLength(1);
     expect(consoleError.mock.calls[0][0]).toBe(PREFIX);
     expect(consoleError.mock.calls[0][1]).toBe(rejected[0]);
+  });
+
+  it('success leg with an absent hitPoints bucket refuses the resurrection commit loudly: zero writes, no latch bump, no hp_change row, inert replay', async () => {
+    // Validate-first guard (source :222-226): the maxHp bucket is the
+    // authority for the hp_change row; an absent (null/undefined) bucket
+    // refuses BEFORE any write — no resurrection commit, no phantom latch
+    // bump, no combat event. The eager-consumed listener keeps replay inert.
+    const store = makeStore({
+      activeBuffs: [{ name: 'Rage', effect: 'stance' }],
+      relentlessRageUses: 0,
+      // no hitPoints key — corrupt/absent maxHp bucket
+    });
+
+    checkRelentlessRage(makeCreature(), makePlayerComputed(), CAMPAIGN);
+    const promptId = lastPromptId();
+    dispatchSaveResult(promptId, true);
+    await flush();
+
+    expect(store.writes).toEqual([]);
+    expect(store.state.relentlessRageUses).toBe(0);
+    expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, TRIGGER_LOG(promptId)]]);
+    expect(combatSpy).not.toHaveBeenCalled();
+    expect(consoleError.mock.calls).toHaveLength(1);
+    expect(consoleError.mock.calls[0][0]).toBe(
+      `[relentlessRage] Refusing resurrection commit — hitPoints not found for ${NAME} in ${CAMPAIGN}`,
+    );
+
+    // Eager-consumed: a replay cannot re-run the refused commit.
+    dispatchSaveResult(promptId, true);
+    await flush();
+    expect(store.writes).toEqual([]);
+    expect(consoleError.mock.calls).toHaveLength(1);
   });
 
   it('failure-log rejection is caught and never moves the HP gate: HP>0 spawns nothing, HP<=0 spawns the death prompt', async () => {

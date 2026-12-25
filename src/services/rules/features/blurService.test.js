@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // blurService lane contract — triggerBlur is an ENVELOPE PRODUCER, not a
 // miss-chance calculator: the disadvantage mechanic is consumed elsewhere
 // (contextBuilder-sync.js te.effect === 'blur lookup, ConditionEffectBadges.jsx,
@@ -9,8 +9,9 @@
 // discipline), the log row (fix#353: ACTUAL cast level — Class A B5-13:
 // metaCtx.slotLevel > spell.level, both-nullish is a LOUD refusal, no
 // disk-base fabrication), the self-clamp
-// (disk range 'Self' on BOTH rulesets — metaCtx.targetName is IGNORED),
-// replace semantics, non-array store tolerance, and log-failure swallow.
+// (disk range 'Self' on BOTH rulesets — metaCtx.targetName is IGNORED; pinned
+// as a metaCtx case of the envelope test), replace semantics, non-array store
+// tolerance, and log-failure swallow.
 // Fixtures are disk-derived (#1339) against the Blur disk rows. Siblings:
 // invisibilityService/seeInvisibilityService own the REMOVE side of the
 // invisibility-adjacent family (no overlap — blur has no removal export);
@@ -47,7 +48,7 @@ const BLUR_KEY = getEffectDefinition('blur').effect;
 // The buff duration literal mirrors the 2024 disk row verbatim.
 const BUFF_DURATION = DISK_BLUR_2024.duration;
 
-const buffRow = (target, source = CASTER.name) => ({
+const buffRow = (source = CASTER.name) => ({
     name: 'Blur',
     effect: 'blur',
     duration: BUFF_DURATION,
@@ -112,24 +113,29 @@ describe('triggerBlur — name gate', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('matches "BLUR" case-insensitively and stamps canonical rows', async () => {
+    // Positive gate counterpart: uppercase passes and runs the full lane.
+    // (Write-envelope details are pinned once by the self-cast envelope test.)
+    it('matches "BLUR" case-insensitively and runs the full lane', async () => {
         emptyStores();
 
         const result = await cast({}, CASTER, { name: 'BLUR', level: DISK_BLUR.level });
 
         expect(result).toEqual(POPUP(CASTER.name));
-        expect(setRuntimeValue).toHaveBeenNthCalledWith(1, CASTER.name, 'activeBuffs', [buffRow(CASTER.name)], CAMPAIGN);
-        expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'campaign', 'targetEffects', [teRow(CASTER.name)], CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenCalledTimes(2);
     });
 });
 
 describe('triggerBlur — self cast pins the full write/log/popup envelopes', () => {
-    // The three metaCtx shapes all resolve the target to the caster: `{}`
-    // exercises the happy path, null/undefined the `metaCtx?.` guard.
+    // The four metaCtx shapes all resolve the target to the caster: `{}`
+    // exercises the happy path, null/undefined the `metaCtx?.` guard, and
+    // fix#353 (#1341) — disk range 'Self' on BOTH rulesets — a
+    // pipeline-carried targetName is CLAMPED in every surface (writes, log,
+    // popup); non-caster landing is structurally impossible.
     it.each([
         ['empty metaCtx', {}],
         ['null metaCtx', null],
         ['undefined metaCtx', undefined],
+        ['metaCtx.targetName is IGNORED (self-clamp)', { targetName: 'Fighter' }],
     ])('reads both stores, writes buff + targetEffect positionally, logs, returns popup (%s)', async (_label, metaCtx) => {
         emptyStores();
 
@@ -147,19 +153,6 @@ describe('triggerBlur — self cast pins the full write/log/popup envelopes', ()
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, LOG_ROW);
         expect(result).toEqual(POPUP(CASTER.name));
     });
-
-    // fix#353 (#1341): disk range 'Self' on BOTH rulesets — a pipeline-carried
-    // metaCtx.targetName is CLAMPED; non-caster landing is structurally impossible.
-    it('fix#353 self-clamp: metaCtx.targetName is IGNORED — writes, log and popup all resolve the caster', async () => {
-        emptyStores();
-
-        const result = await cast({ targetName: 'Fighter' });
-
-        expect(setRuntimeValue).toHaveBeenNthCalledWith(1, CASTER.name, 'activeBuffs', [buffRow(CASTER.name)], CAMPAIGN);
-        expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'campaign', 'targetEffects', [teRow(CASTER.name)], CAMPAIGN);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, LOG_ROW);
-        expect(result).toEqual(POPUP(CASTER.name));
-    });
 });
 
 describe('triggerBlur — fix#353 upcast level ladder (log reads the ACTUAL cast level)', () => {
@@ -172,12 +165,11 @@ describe('triggerBlur — fix#353 upcast level ladder (log reads the ACTUAL cast
         return entry.spellLevel;
     };
 
-    it('metaCtx.slotLevel wins over an envelope spell.level', async () => {
-        expect(await loggedLevel({ slotLevel: 3 }, { name: DISK_BLUR.name, level: 6 })).toBe(3);
-    });
-
-    it('spell.level passes through when metaCtx carries no slotLevel', async () => {
-        expect(await loggedLevel({}, { name: DISK_BLUR.name, level: 5 })).toBe(5);
+    it.each([
+        ['metaCtx.slotLevel wins over an envelope spell.level', { slotLevel: 3 }, 6, 3],
+        ['spell.level passes through when metaCtx carries no slotLevel', {}, 5, 5],
+    ])('%s', async (_label, metaCtx, spellLevel, expected) => {
+        expect(await loggedLevel(metaCtx, { name: DISK_BLUR.name, level: spellLevel })).toBe(expected);
     });
 
     // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, ZERO writes
@@ -221,13 +213,11 @@ describe('triggerBlur — replace semantics (one Blur row per spell)', () => {
 });
 
 describe('triggerBlur — non-array storage is treated as empty', () => {
-    // Both rows of the Array.isArray guard: SP-019 clean-change-data null and
-    // a wrong-typed value (any non-array takes the identical branch).
-    it.each([
-        ['null', null],
-        ['non-array', 'oops'],
-    ])('writes exactly one buff and one targetEffect when both stores hold %s', async (_label, stored) => {
-        getRuntimeValue.mockReturnValue(stored);
+    // SP-019 clean-change-data null takes the Array.isArray guard's empty
+    // branch; any other non-array value takes the identical branch, so one
+    // realistic case pins the guard.
+    it('writes exactly one buff and one targetEffect when both stores hold null', async () => {
+        getRuntimeValue.mockReturnValue(null);
 
         const result = await cast({});
 

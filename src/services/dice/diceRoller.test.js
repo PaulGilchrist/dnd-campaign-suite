@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // ── diceRoller ENGINE lane ───────────────────────────────────────────
 // This file owns the real dice engine: grammar (parse / can-roll / roll),
 // exact RNG consumption, keep-highest/lowest selection core (#938),
@@ -30,7 +30,8 @@
 //     modifier only (#1072).
 //   • sides===0 ('d0','1d0','2d0+5','0d0','-d0') is refused at the regex to
 //     null — pre-fix a phantom die always rolled 1 (#1072). The parse table
-//     pins the full class; every roll surface below pins one representative.
+//     pins the class representative ('d0'); rollExpression's null table pins
+//     the roll-surface representative ('2d0+5').
 //
 // Trim map (2026-12-11 audit, ~152 → 104 cases): removed rows that re-hit
 // an already-pinned source line — duplicate d0-class members, case/space/
@@ -41,6 +42,19 @@
 // parseConstant table — exported and production-used (handlePlainDamage,
 // attackRollBonuses, MonsterCardModal) but previously only seam-proven at
 // MonsterCardModal.flat-hit-damage.test.jsx, never pinned at the engine.
+//
+// Trim map (2026-12-25 audit, 104 → 95 cases): removed cross-layer
+// duplicates where one source branch was pinned at three surfaces —
+// rollDice(3, d20) (faces pinned in rollD20, loop in 2d6), parse
+// '[Damage] 1d8+3' (tag strip pinned by '2d6[fire]'), parse '2d0+5'
+// (d0 class pinned by 'd0'; roll-surface rep '2d0+5' stays in
+// rollExpression's null table), canRoll '2d' (plain-mismatch arm pinned
+// by 'junk'), rollExpression null '2d6kh1' (parse-null arm pinned by
+// '4'), rerollOnes 'reroll stays 1' (no behavior beyond 'one reroll'),
+// doubled '2D6 plus 3' (uppercase die pinned in parse, constant leg in
+// '1d8+7 plus 4', /i split in '1d8 PLUS 2d6'), format '2d6' (multi-roll
+// join pinned by '1d8+3 (5, 6)'), healing 'single die' (same map path
+// as 'two of three are 1s').
 // ──────────────────────────────────────────────────────────────────────
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
@@ -104,7 +118,6 @@ describe('rollDie', () => {
 describe('rollDice', () => {
   it.each([
     { count: 2, sides: 6, seq: [0.1, 0.9], rolls: [1, 6], total: 7 },
-    { count: 3, sides: 20, seq: [0.999999, 0.999999, 0.999999], rolls: [20, 20, 20], total: 60 },
     { count: 0, sides: 6, seq: [], rolls: [], total: 0 },
   ])('rollDice($count, d$sides) → total $total, consuming exactly $seq.length randoms', ({ count, sides, seq, rolls, total }) => {
     const rng = pinRandom(seq);
@@ -147,7 +160,6 @@ describe('parseExpression', () => {
     { formula: '1d10-2', count: 1, sides: 10, modifier: -2 },
     { formula: '1d10+5-3', count: 1, sides: 10, modifier: 2 },
     { formula: '2d6[fire]', count: 2, sides: 6, modifier: 0 },
-    { formula: '[Damage] 1d8+3', count: 1, sides: 8, modifier: 3 },
     { formula: '2D6', count: 2, sides: 6, modifier: 0 },
     { formula: '2 d 6', count: 2, sides: 6, modifier: 0 },
     // Zero-count dice are disk-honest zero-contribution (True Strike 2024
@@ -167,10 +179,12 @@ describe('parseExpression', () => {
   // kh/kl keep notation is NOT authored here — selection core lives in
   // rollAdvantage/rollDisadvantage; junk keep-formulas parse to null.
   // d0-shaped dice are refused at the regex (#1072): no d0 exists in RAW
-  // and sides:0 previously birthed a phantom die always rolling 1.
+  // and sides:0 previously birthed a phantom die always rolling 1. 'd0' is
+  // the class representative here; rollExpression's null table keeps the
+  // roll-surface representative ('2d0+5').
   it.each([
     '', '[tag]', 'abc', '2d', '4', '-2d6', '2d6kh1', 'invalid or nonsense',
-    'd0', '2d0+5',
+    'd0',
   ])('returns null for $formula', (formula) => {
     expect(parseExpression(formula)).toBeNull();
   });
@@ -205,7 +219,6 @@ describe('canRollExpression', () => {
     ['junk', false],
     ['junk plus junk', false], // all-junk plus-chain: can false ⇒ roll null (#945)
     ['4', false], // bare constant: parseConstant yes, canRoll no
-    ['2d', false],
     ['d0', false], // refused: no d0 in RAW — phantom-immune (#1072)
     ['2d6kh1', false],
   ])('canRollExpression($formula) === $expected', (formula, expected) => {
@@ -244,7 +257,7 @@ describe('rollExpression', () => {
   // fabricated {total: 0} while canRoll said false / d0 phantom immunity)
   // plus the 0-RNG contract — pre-fix '2d0+5' fabricated total 7 from a
   // phantom die (#1072).
-  it.each(['', '[tag]', '4', '2d6kh1', 'junk or nonsense', 'junk plus junk', '2d0+5'])('returns null for $formula (consuming 0)', (formula) => {
+  it.each(['', '[tag]', '4', 'junk or nonsense', 'junk plus junk', '2d0+5'])('returns null for $formula (consuming 0)', (formula) => {
     const rng = pinRandom([]);
     expect(rollExpression(formula)).toBeNull();
     expect(rng).toHaveReturnedTimes(0);
@@ -256,7 +269,6 @@ describe('rollExpression', () => {
     { formula: '1d6', label: 'no ones', seq: [0.5], rolls: [4], total: 4 },
     { formula: '3d6', label: 'one reroll', seq: [0, 0.5, 0.9, 0.7], rolls: [5, 4, 6], total: 15 },
     { formula: '2d6+3', label: 'all rerolled, modifier kept', seq: [0, 0, 0.999999, 0.5], rolls: [6, 4], modifier: 3, total: 13 },
-    { formula: '1d6', label: 'reroll stays a 1', seq: [0, 0], rolls: [1], total: 1 },
   ])('rerollOnes $formula ($label) → rolls $rolls, consuming exactly $seq.length', ({ formula, seq, rolls, modifier = 0, total }) => {
     const rng = pinRandom(seq);
     expect(rollExpression(formula, { rerollOnes: true })).toEqual({ total, rolls, modifier, formula });
@@ -275,7 +287,6 @@ describe('rollExpressionDoubled', () => {
     // 2d6') true + rollExpression rolls it, so the doubled gate/split must be
     // /i too (pre-fix the case-sensitive gate returned null here).
     { formula: '1d8 PLUS 2d6', seq: [0.5, 0.5, 0.5], rolls: [5, 4, 4], doubledRolls: [5, 5, 4, 4, 4, 4], modifier: 0, total: 26, echo: '1d8 PLUS 2d6' },
-    { formula: '2D6 plus 3', seq: [0.5, 0.5], rolls: [4, 4], doubledRolls: [4, 4, 4, 4], modifier: 3, total: 19, echo: '2D6 plus 3' }, // uppercase die + constant leg
     { formula: '2d6 plus STRENGTH', seq: [0.5, 0.5], rolls: [4, 4], doubledRolls: [4, 4, 4, 4], modifier: 0, total: 16, echo: '2d6 plus STRENGTH' }, // junk leg skipped while a leg contributes
     { formula: '1d8+3 or 2d6', seq: [0.5], rolls: [5], doubledRolls: [5, 5], modifier: 3, total: 13, echo: '1d8+3' },
   ])('doubles $formula → total $total (modifier flat), consuming exactly $seq.length', ({ formula, seq, rolls, doubledRolls, modifier, total, echo }) => {
@@ -324,7 +335,6 @@ describe('formatDamageFormula', () => {
     { formula: '1d8-2', rolls: [5], isCrit: false, expected: '1d8-2 (5)' },
     { formula: '1d8+3', rolls: [5, 6], isCrit: false, expected: '1d8+3 (5, 6)' },
     { formula: '1d8+3', rolls: [5, 6], isCrit: true, expected: '1d8*2+3 (5, 6)' },
-    { formula: '2d6', rolls: [3, 4], isCrit: false, expected: '2d6 (3, 4)' },
     { formula: '1d8+3[fire]', rolls: [5], isCrit: false, expected: '1d8+3 (5)' },
     { formula: '1d8+4+2', rolls: [3], isCrit: false, expected: '1d8+6 (3)' },
     { formula: '1d8+3', rolls: null, isCrit: false, expected: '1d8+3' },
@@ -342,7 +352,6 @@ describe('formatDamageFormula', () => {
 describe('applyHealingRerollOnes', () => {
   it.each([
     { label: 'two of three are 1s', formula: '3d6', seq: [0.5, 0.9], rolls: [1, 4, 1], displayRolls: [4, 4, 6], originalRolls: [1, 4, 1] },
-    { label: 'single die', formula: '1d6', seq: [0.9], rolls: [1], displayRolls: [6], originalRolls: [1] },
     // Reroll consumed the RNG but landed on a 1 again — honest pass-through.
     { label: 'reroll stays 1', formula: '2d6', seq: [0, 0], rolls: [1, 1], displayRolls: [1, 1], originalRolls: null },
   ])('rerolls 1s in $rolls for $formula ($label), consuming exactly $seq.length', ({ formula, seq, rolls, displayRolls, originalRolls }) => {

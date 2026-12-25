@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-1878: Demogorgon Gaze choose-one variant row — the unique contract
 // locked HERE (gaze generics live in the other gaze lanes:
 // frightening-gaze, chilling-gaze-immunity, ma1877-tentacle; the picker-
@@ -29,9 +29,9 @@
 // Q3 LADDER (AGENTS.md 'Duration policy', owner ruling 2026-11-29): the
 // emitted marker is sweepClassForRounds(variant.rounds) — Demogorgon
 // rounds:2 is SUB-MINUTE class 1 ⇒ NO marker; Satyr rounds:10 = 1 minute
-// ⇒ until:'combat' (the truthy-marker branch leg below). The mock mirror
-// keeps the dispatcher SEAM observable; the exhaustive ladder, sweep-drain
-// and maturity proofs live in
+// ⇒ until:'combat' (the truthy-marker branch leg below). The dispatcher SEAM
+// is observed with the REAL pure-leaf ladder (durationLadder.js, no mirror);
+// the exhaustive ladder, sweep-drain and maturity proofs live in
 // src/services/rules/effects/expirationQueue.test.js.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -88,25 +88,18 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 }));
 
 const addExpiration = vi.fn();
-// Mirror of the real universal-ladder classifier so the dispatcher SEAM is
-// observable at the emission point; the exhaustive ladder proofs live in
-// expirationQueue.test.js.
-vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
-    addExpiration: (...args) => addExpiration(...args),
-    sweepClassForRounds: (rounds) => {
-        if (!Number.isFinite(rounds)) return undefined;
-        if (rounds < 10) return undefined;
-        if (rounds < 600) return 'combat';
-        if (rounds < 14400) return 'rest';
-        return 'longRest';
-    },
-    sweepClassEarlyEndCopy: (until) => {
-        if (until === 'combat') return 'a new combat or a rest ends it earlier';
-        if (until === 'rest') return 'a rest ends it earlier';
-        if (until === 'longRest') return 'a long rest ends it earlier';
-        return null;
-    },
-}));
+// The ladder classifier is the REAL pure leaf (expirationQueue.js merely
+// re-exports it; zero-import module, no engine graph, no mirror drift) so the
+// dispatcher SEAM is observable at the emission point; the exhaustive ladder
+// proofs live in expirationQueue.test.js.
+vi.mock('../../services/rules/effects/expirationQueue.js', async () => {
+    const { sweepClassForRounds, sweepClassEarlyEndCopy } = await vi.importActual('../../services/rules/effects/durationLadder.js');
+    return {
+        addExpiration: (...args) => addExpiration(...args),
+        sweepClassForRounds,
+        sweepClassEarlyEndCopy,
+    };
+});
 
 // Transitive-import shield: frightfulPresenceService (imported by
 // saveProcessing.js) registers an expiry-leg handler at module load; the

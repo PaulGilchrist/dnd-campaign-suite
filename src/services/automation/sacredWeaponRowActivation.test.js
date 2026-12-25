@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // CLA-301 regression — fingerprint-delegation row-activation lane at the service level
 // (row-activation pair #2001, paired with inspiringSmiteRowActivation.test.js #2000).
 //
@@ -231,13 +231,17 @@ describe('Sacred Weapon row activation → fingerprint delegation (CLA-301, pair
     });
 
     it('picker cancel refunds the pre-spent charge against the real lv3 max and touches no buff/expiry state', async () => {
-        mockRuntime({ channelDivinityCharges: 1 });
+        // Stored 2 = one charge spent from the disk max 3. The refund MUST land on 3
+        // (the level-matched find() entry); a fabricated `?? 2` terminal max would
+        // cap it at 2 — this fixture is the discriminator. (Stored 1 → 2 would pass
+        // under BOTH maxes and prove nothing about the max derivation.)
+        mockRuntime({ channelDivinityCharges: 2 });
         const playerStats = makePlayerStats();
 
         await cancelSacredWeapon(makeRowEntry(playerStats), playerStats, campaignName);
 
         // max = the level-matched find() entry's channel_divinity = 3 (real data, not the ?? 2 terminal)
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, 'channelDivinityCharges', 2, campaignName);
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, 'channelDivinityCharges', 3, campaignName);
         // Zero-write guard on the rest of the state: cancel refunds the CD only.
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(addExpiration).not.toHaveBeenCalled();

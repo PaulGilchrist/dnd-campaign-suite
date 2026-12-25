@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // beaconOfHopeService lane — envelope builder + gate only (no healing mechanics here).
 // Live dispatch: spellCastService/execution/triggerSpells.js:163 calls
 // triggerBeaconOfHope(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName).
@@ -69,13 +69,14 @@ describe('triggerBeaconOfHope', () => {
     });
 
     // One row per distinct envelope branch: baseline disk cast (level/range read
-    // off the spell), metaCtx.slotLevel precedence (upcast sentinel), the
-    // case-insensitive gate, and the range fallback. The retired `|| 3` slot
-    // fallback is a Class A B5-13 LOUD refusal (pinned separately below).
+    // off the spell — the mixed-case name already pins the case-insensitive
+    // gate, since 'Beacon of Hope' only passes via .toLowerCase()),
+    // metaCtx.slotLevel precedence (upcast sentinel), and the range fallback.
+    // The retired `|| 3` slot fallback is a Class A B5-13 LOUD refusal
+    // (pinned separately below).
     it.each([
         ['disk canon level-3 cast', DISK_SPELL, {}, { slot: 3, range: '30 feet' }],
         ['metamagic upcast forwards sentinel slot', DISK_SPELL, { slotLevel: 5 }, { slot: 5, range: '30 feet' }],
-        ['uppercase name passes case-insensitive gate', { ...DISK_SPELL, name: 'BEACON OF HOPE' }, {}, { slot: 3, range: '30 feet' }],
         ['missing range falls back to 30 feet', { name: 'Beacon of Hope', level: 3 }, {}, { slot: 3, range: '30 feet' }],
     ])('builds exact envelope and forwards args — %s', async (_label, spell, metaCtx, expected) => {
         const result = await triggerBeaconOfHope(

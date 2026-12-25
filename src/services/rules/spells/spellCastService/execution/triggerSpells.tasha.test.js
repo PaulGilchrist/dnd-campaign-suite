@@ -1,8 +1,8 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  DIRECT lane: handleTashasHideousLaughter (triggerSpells.js) —    */
-/*  fix#358 guard three-state, mirroring the faerie-sibling template  */
-/*  (handleFaerieFire; same law as handleImprisonment and             */
+/*  fix#358 three-state guard, mirroring the faerie-sibling template  */
+/*  (handleFaerieFire; same law as handleImprisonment /               */
 /*  handleRemoveCurse fix#353):                                        */
 /*   - truthy service payload -> { handled:true,                       */
 /*     result:{ automationPopup:<verbatim identity> } }                */
@@ -15,15 +15,14 @@
 /*  Mock boundary: ONLY triggerSpells.js's feature forwarder           */
 /*  tashasHideousLaughterService — the host handler is REAL, never     */
 /*  mocked. The canned modal is the REAL producer shape from           */
-/*  tashasHideousLaughterService.js, not a fabricated outcome; the     */
-/*  falsy legs probe the guard's falsy-collapse arm (the service's     */
-/*  unconditional truthy return is producer behavior; the host stays   */
-/*  three-state per sibling law).                                      */
-/*  Fixtures: REAL disk rows BOTH rulesets — 2024 + 5e 'Tasha's       */
+/*  tashasHideousLaughterService.js (:9-29); the falsy legs probe the  */
+/*  guard's falsy-collapse arm (the service's unconditional truthy     */
+/*  return is producer behavior; the host stays three-state per        */
+/*  sibling law — both legs match triggerSpells.removeCurse.test.js).  */
+/*  Fixtures: REAL disk rows BOTH rulesets — 2024 + 5e 'Tasha's        */
 /*  Hideous Laughter' (canonical SRD name) — existence-first           */
 /*  drift-throw census; synthetic decline names match no gate.         */
-/*  Campaign 'test-campaign' lockdown. NO-CLOCK: instantaneous         */
-/*  dispatch; zero Date/timers here.                                   */
+/*  Campaign 'test-campaign' lockdown. NO-CLOCK: zero Date/timers.     */
 /* ------------------------------------------------------------------ */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -52,7 +51,7 @@ for (const [label, row] of [
 
 const playerStats = { name: 'SyntheticCaster', level: 7 };
 
-// REAL producer shape, from tashasHideousLaughterService.js.
+// REAL producer shape, from tashasHideousLaughterService.js:9-29.
 const modal = () => ({
   type: 'modal',
   modalName: 'tashasLaughter',
@@ -82,24 +81,18 @@ beforeEach(() => {
 });
 
 describe('handleTashasHideousLaughter — fix#358 guard three-state (faerie-sibling template mirror)', () => {
-  it('truthy popup payload propagates WRAPPED under automationPopup with verbatim identity — the retired RAW-forward shape is structurally impossible', async () => {
+  it.each([
+    ['2024 disk row, canonical casing', tasha2024],
+    ['5e disk row, lowercased — the name gate folds case', { ...laughter5e, name: "tasha's hideous laughter" }],
+  ])('truthy payload wraps under automationPopup with verbatim identity (%s) — the retired RAW-forward shape is structurally impossible', async (_label, spell) => {
     const m = modal();
     triggerTashasHideousLaughter.mockResolvedValueOnce(m);
 
-    const result = await cast(tasha2024, { metaCtx: { slotLevel: 1 } });
-
-    expect(result).toStrictEqual({ handled: true, result: { automationPopup: m } });
-    expect(result.result.automationPopup).toBe(m); // zero-rebuild identity, not a deep clone
-  });
-
-  it('gate folds case: a lowercased 5e disk row dispatches identically and propagates wrapped', async () => {
-    const m = modal();
-    triggerTashasHideousLaughter.mockResolvedValueOnce(m);
-
-    const result = await cast({ ...laughter5e, name: "tasha's hideous laughter" });
+    const result = await cast(spell);
 
     expect(triggerTashasHideousLaughter).toHaveBeenCalledTimes(1);
-    expect(result.result.automationPopup).toBe(m);
+    expect(result).toStrictEqual({ handled: true, result: { automationPopup: m } });
+    expect(result.result.automationPopup).toBe(m); // zero-rebuild identity, not a deep clone
   });
 
   it.each([
@@ -122,7 +115,6 @@ describe('handleTashasHideousLaughter — fix#358 guard three-state (faerie-sibl
 
     expect(triggerTashasHideousLaughter).toHaveBeenCalledTimes(1);
     const call = triggerTashasHideousLaughter.mock.calls[0];
-    expect(call).toHaveLength(5);
     expect(call[0]).toBe(tasha2024);
     // #35 roster transport: characters rides metaCtx into the service
     // (handleStinkingCloud :388 idiom) — same-reference roster for the

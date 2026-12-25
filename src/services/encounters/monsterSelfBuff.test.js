@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-0655/0658 self-buff BASE seam canon — Duergar "Enlarge" + "Invisibility".
 // One chip click: already-active latch → MA-0020 uses gate → spend FIRST
 // (double-spend guard) → register te ON SELF → ONE merged addExpiration
@@ -15,13 +15,16 @@
 //     processExpirationList maturity — this file only pins the STAMPS the
 //     seam writes, exact toEqual inside the triple press)
 //   registry te shape (label/icon/cls/group/exactly-once) → golden
-//     targetEffectDefinitions.test.js #1012 (:110 enlarged / :113 invisible);
-//     only the consumer-quoted description clauses stay here.
+//     targetEffectDefinitions.test.js #1012 (:119 enlarged / :122 invisible);
+//     only the consumer-quoted description clauses stay here (the registry
+//     descriptions render as badge tooltips — ConditionEffectBadges :823 /
+//     StatusBadges :36 — so the copy guards are consumer-facing).
 //   enlarged damage-doubling consumer (canonical 1d8+2 / 1d6+2 / flat
 //     pass-through legs + the strength_based disk guard) →
 //     MonsterCardModal.enlarged-damage.test.jsx
-//   per-monster lanes (imp/green-hag/quasit/sprite/wisp/ziz/ghost/succubus/
-//     sea-hag/bolster) cite the ender consumer below and hold their own rows.
+//   per-monster lanes (imp/green-hag/quasit/sprite/wisp/ziz/ghost/sea-hag)
+//     cite the ender consumer below and hold their own rows; succubus/
+//     bolster hold their own rows without citing the ender consumer.
 //
 // Maintainer trim 2026-12-11: lane-D ladder-flip describe REMOVED — stamp
 // contract (rounds:10→until:combat, rounds:600→until:rest, rounds:2→no key)
@@ -35,6 +38,17 @@
 // builders keep the duration-note branches, refusal slugs + popup shape.
 // Ender it.each cast leg folded into the attack leg (pure parameter
 // pass-through; the 'enlarge' trigger is owned by the grant-seam ender test).
+//
+// Maintainer pass 2026-12-25: citation drift corrected — golden registry
+// pins re-located (:119/:122, was :110/:113); ender-consumer citation
+// census re-counted at 8 citing lanes (imp/green-hag/quasit/sprite/wisp/
+// ziz/ghost/sea-hag) — succubus/bolster never cited it, so the describe
+// title's "x7" is stale → "x8 by the per-monster lanes". Triple press
+// strengthened: exact cumulative log-count pins after each phase (the log
+// SEQUENCE spend→grant→refusal→ender→refusal is the seam contract; a silent
+// extra log on any refusal/ender path now fails). NOTE for the orchestrator:
+// sibling citations imp/sprite/wisp ":355-392" are stale (consumer now
+// :365-402) — other-file edits, reported not implemented.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   isMonsterSelfBuffRow,
@@ -260,6 +274,7 @@ describe('MA-0655/0658 honest triple press — store-faithful: grant → already
     const second = await press();
     expect(second).toEqual({ resolved: false, reason: 'already-active' });
     expect(snapshot()).toEqual(afterFirst); // zero-write census (#1026)
+    expect(logs).toHaveLength(3); // refusal path emits EXACTLY ONE log — spend + grant + this
     expect(logs[2].automationDetail).toBe(`already_${effect}`);
     expect(logs[2].description).toBe(`Duergar 1 is already ${effect} — ${row.name} refused, zero use spent. Refusal reason: already_${effect}.`);
     expect(setPopupHtml).toHaveBeenLastCalledWith(expect.stringContaining(`Already ${effect.charAt(0).toUpperCase()}${effect.slice(1)}`));
@@ -268,11 +283,13 @@ describe('MA-0655/0658 honest triple press — store-faithful: grant → already
     const dropped = await endSelfBuffOnTrigger({ campaignName: 'test-campaign', monsterName: monster, effectKey: effect, trigger: 'attack', actionName: 'War Pick', deps: {} });
     expect(dropped).toBe(true);
     expect(store[TE_KEY]).toEqual([{ target: 'PC 1', effect, source: 'Archfey', duration: 'minute' }]);
+    expect(logs).toHaveLength(4); // the ender adds EXACTLY ONE `_ended` log
 
     // Press 3 — te gone, uses spent: exhausted gate refusal carries the
     // DISTINCT MA-0020 token (no already_X detail, "has already used … today").
     const third = await press();
     expect(third).toEqual({ resolved: false, reason: 'exhausted' });
+    expect(logs).toHaveLength(5); // exhausted refusal adds EXACTLY ONE log — no re-spend, no grant
     const exhaustedLog = logs[logs.length - 1];
     expect(exhaustedLog.automationType).toBe(`${effect === 'enlarged' ? 'enlarge' : 'invisibility'}_refused`);
     expect(exhaustedLog.automationDetail).toBeUndefined();
@@ -362,7 +379,7 @@ describe('MA-0658 enlarge ender inside the grant seam', () => {
   });
 });
 
-describe('MA-0658 endSelfBuffOnTrigger ender consumer (sole owner — cited x7 by the invisibility/ethereality lanes)', () => {
+describe('MA-0658 endSelfBuffOnTrigger ender consumer (sole owner — cited x8 by the per-monster lanes)', () => {
   it('attack trigger: drops the self te, cancels the merged clock entry, decoys survive, ONE exact byte log (the "enlarge" trigger is owned by the grant-seam ender test)', async () => {
     const monster = 'Duergar 1';
     store[TE_KEY] = [

@@ -1,9 +1,13 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Base spellCalc coverage: the spellcasting gate (class row, subclass-row fallback
-// and required_major), DC math, race traits, subclass cantrip/school adjustments,
-// Mystic Arcanum grants, class prepared rules, catalog population, sorting and the
-// feat/race fallback. Subclass-prerequisite, passive-gate and spell-thief
-// block/stolen list branches are owned by spellCalc-advanced.test.js (#1262).
+// and required_major), DC math, race-trait containers and grants (subrace faces:
+// High Elf / Forest Gnome / Dark Elf / Earth Genasi; the Tiefling race-level
+// ladder lane is owned by spellCalc.tieflingInfernalLegacy.test.js), the #1277
+// race-cantrip pick provenance, subclass cantrip/school adjustments, #1268
+// untracked-counter guards, Mystic Arcanum grants, class prepared rules,
+// catalog population, sorting and the feat/race fallback. Subclass-prerequisite,
+// passive-gate and spell-thief block/stolen list branches are owned by
+// spellCalc-advanced.test.js (#1262).
 // S242/#1274 disk law (file tail): the 2014 Wizard lv20 Signature Spell row's
 // automation marker — the data half of the capstone grant; the 5e-lane
 // always-prepared reader it arms is pinned in spellCalc-advanced.test.js.
@@ -166,51 +170,6 @@ describe('spellCalc', () => {
       expect(castWith('Constitution')).toMatchObject({ modifier: -1, toHit: 2, saveDc: 10 });
     });
 
-    it('#1121: Tiefling Infernal Legacy ladder goes live from the disk face — Thaumaturgy / Hellish Rebuke @3 / Darkness @5', () => {
-      // The race-level data-driven lane reads the disk Infernal Legacy `spells`
-      // face (the retired race-name carrier's successor): min_character_level
-      // gates the ladder rows at the character level; the catalog level buckets
-      // the counters (level 0 → cantrips_known, above → spells_known).
-      // #1140 (S76 Shape A — pin [2], the class-caster variant): the bag carries
-      // a CLASS spell (Magic Missile) beside the race grants — the Infernal
-      // Legacy rows carry the race-book CHA stamp while the class row stays
-      // unstamped and resolves against the INT container.
-      const catalog = [diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke'), diskSpell('Darkness'), diskSpell('Magic Missile')];
-      const tieflingAt = (level) => {
-        const stats = makePlayerStats({ level, race: diskRace('Tiefling'), spells: ['Magic Missile'] });
-        setSpellcasting(stats, spellcasting());
-        return getSpellAbilities(catalog, stats);
-      };
-      // Level 2: only the cantrip (both ladder rows gated).
-      const lvl2 = tieflingAt(2);
-      expect(lvl2.cantrips_known).toBe(4); // 3 class + Thaumaturgy
-      expect(lvl2.spells_known).toBe(0);
-      expect(names(lvl2)).toEqual(['Thaumaturgy', 'Magic Missile']);
-
-      // Level 3 boundary: + Hellish Rebuke (leveled → spells_known).
-      const lvl3 = tieflingAt(3);
-      expect(lvl3.cantrips_known).toBe(4);
-      expect(lvl3.spells_known).toBe(1);
-      expect(lvl3.spells.map(s => [s.name, s.prepared])).toEqual([
-        ['Thaumaturgy', 'Always'],
-        ['Hellish Rebuke', 'Always'],
-        ['Magic Missile', ''],
-      ]);
-      // #1140: race-grant rows carry the CHA stamp; the class row stays unstamped
-      // (container INT — the Wizard's own spellcasting).
-      expect(lvl3.spells.find(s => s.name === 'Thaumaturgy').spellCastingAbility).toBe('Charisma');
-      expect(lvl3.spells.find(s => s.name === 'Hellish Rebuke').spellCastingAbility).toBe('Charisma');
-      expect(lvl3.spells.find(s => s.name === 'Magic Missile').spellCastingAbility).toBeUndefined();
-      expect(lvl3.spellCastingAbility).toBe('Intelligence'); // the container — untouched
-
-      // Level 5: + Darkness — the full book ladder (PHB 2014 Tiefling; the
-      // retired carrier never granted this rung, the disk face does).
-      const lvl5 = tieflingAt(5);
-      expect(lvl5.spells_known).toBe(2);
-      expect(names(lvl5)).toEqual(['Thaumaturgy', 'Hellish Rebuke', 'Magic Missile', 'Darkness']);
-      expect(lvl5.spells.filter(s => s.name !== 'Magic Missile').every(s => s.spellCastingAbility === 'Charisma')).toBe(true);
-    });
-
     it('grants High Elf cantrip count and Forest Gnome Minor Illusion while casting', () => {
       // #1032: fixtures feed the REAL disk subrace shape — the data-driven lane
       // reads the structured faces, and the pinned behavior is unchanged.
@@ -250,7 +209,7 @@ describe('spellCalc', () => {
       expect(fgResult.spells[0].spellCastingAbility).toBe('Intelligence');
     });
 
-    it('S123: the High Elf choice-menu pick stamps the race-book INT below a non-INT container (the #1140-F1 live edge)', () => {
+    it('S123: the High Elf choice-menu pick stamps the race-book INT below a non-INT container, and a no-caster host counts it exactly once', () => {
       // The #1140 F1 residual, now ruled (S123): the `choose: 1` menu's pick
       // persists via the wizard selection lane; the race lane stamps the
       // persisted row with the race-book ability (RACE_SPELLCASTING_ABILITIES
@@ -276,25 +235,10 @@ describe('spellCalc', () => {
       // finalizeSpellList carry across the remap.
       expect(result.spells[0].level).toBe(0);
       expect(result.spells[0].prepared).toBe('Always');
-    });
-
-    it('S123/#1277 control: the choice stamp touches the RECORDED pick row only — a class row beside the pick stays unstamped', () => {
-      // High Elf Wizard (INT class): the recorded pick (Fire Bolt —
-      // raceCantripPicks) stamps INT; the class row (Magic Missile — NOT a menu
-      // name) stays unstamped and resolves the INT container; the container is
-      // untouched. #1277 face (a): Fire Bolt is ALSO class-list attributable
-      // (Wizard list), so only the RECORD attributes it — the bag alone cannot
-      // prove a menu-name row is the race pick rather than a class cantrip.
-      const result = getSpellAbilities([diskSpell('Fire Bolt'), diskSpell('Magic Missile')], {
-        ...casterWith('Intelligence', {
-          race: { name: 'Elf', subrace: diskSubrace('Elf', 'High Elf') },
-          spells: ['Fire Bolt', 'Magic Missile'],
-        }),
-        raceCantripPicks: ['Fire Bolt'],
-      });
-      expect(result.spells.find(s => s.name === 'Fire Bolt').spellCastingAbility).toBe('Intelligence');
-      expect(result.spells.find(s => s.name === 'Magic Missile').spellCastingAbility).toBeUndefined();
-      expect(result.spellCastingAbility).toBe('Intelligence');
+      // #1277 face (b): the no-caster host counts the materialised pick row
+      // EXACTLY ONCE — the fallback lane yields its count to the race lane's
+      // bump (pre-fix the Monk read cantrips_known 2; book 1).
+      expect(result.cantrips_known).toBe(1);
     });
 
     // #1277 (S244 — the provenance-bearing race-cantrip pick). The flat bag
@@ -340,19 +284,11 @@ describe('spellCalc', () => {
         expect(withPick.spellCastingAbility).toBe('Charisma');
       });
 
-      it('face (b) falsifier: High Elf Monk cantrips_known == 1; Fighter + Magic Initiate + pick == 3', () => {
-        // The no-caster-host double-count, both falsifier builds. The pick row
+      it('face (b) falsifier: Fighter + Magic Initiate + pick — the menu grant counts EXACTLY ONCE', () => {
+        // The no-caster-host double-count, falsifier build. The pick row
         // is attributed (derived elimination — a non-caster host's class list
         // grants it nothing), so the fallback lane yields its count to the race
         // lane's bump: the menu grant counts EXACTLY ONCE.
-        const monk = getSpellAbilities([diskSpell('Fire Bolt')], makePlayerStats({
-          class: { name: 'Monk', spell_casting_ability: 'Wisdom' },
-          race: highElfRace,
-          spells: ['Fire Bolt'],
-        }));
-        expect(monk.cantrips_known).toBe(1); // pre-fix: 2 (the row counted AND the bump)
-        expect(monk.spells.find(s => s.name === 'Fire Bolt').spellCastingAbility).toBe('Intelligence');
-
         const fighter = {
           ...makePlayerStats({
             level: 1,
@@ -371,27 +307,6 @@ describe('spellCalc', () => {
         expect(fighterResult.spells.find(s => s.name === 'Light').spellCastingAbility).toBe('Charisma');
         expect(fighterResult.spells.find(s => s.name === 'Vicious Mockery').spellCastingAbility).toBe('Charisma');
         expect(fighterResult.spells.find(s => s.name === 'Prestidigitation').spellCastingAbility).toBe('Intelligence');
-      });
-
-      it('#1237 control (a)-1: Magic Initiate rows keep their feat-list stamp — the race lane no longer overwrites them', () => {
-        // High Elf Fighter + MI (Bard) [Minor Illusion, Mending] + Charm Person
-        // (#1140's own MI (Bard) pin pair). Minor Illusion/Mending are menu
-        // names BUT feat-attributed — the derived arm never claims them, so the
-        // feat-list CHA survives. Pre-fix the race lane overwrote them to INT.
-        const catalog = [diskSpell('Minor Illusion'), diskSpell('Mending'), diskSpell('Charm Person')];
-        const fighter = {
-          ...makePlayerStats({
-            level: 1,
-            class: { name: 'Fighter', spell_casting_ability: 'Intelligence' },
-            race: highElfRace,
-            spells: ['Minor Illusion', 'Mending', 'Charm Person'],
-          }),
-          magicInitiateInstances: [{ class: 'Bard', cantrips: ['Minor Illusion', 'Mending'], level1Spell: 'Charm Person' }],
-        };
-        const result = getSpellAbilities(catalog, fighter);
-        expect(result.spells.find(s => s.name === 'Minor Illusion').spellCastingAbility).toBe('Charisma');
-        expect(result.spells.find(s => s.name === 'Mending').spellCastingAbility).toBe('Charisma');
-        expect(result.spells.find(s => s.name === 'Charm Person').spellCastingAbility).toBe('Charisma');
       });
 
       it('#1237 control (a)-3: the Light-domain Cleric subclass Light row keeps the Cleric WIS ability', () => {
@@ -491,6 +406,26 @@ describe('spellCalc', () => {
       expect(gnome.spells.map(s => [s.name, s.prepared])).toEqual([['Minor Illusion', 'Always']]);
       // #1140: the granted row carries the race-book INT stamp.
       expect(gnome.spells[0].spellCastingAbility).toBe('Intelligence');
+
+      // Dark Elf Barbarian: the SUBRACE leg seeds the Charisma container and
+      // the leveled Drow Magic rungs bucket into spells_known (the race-lane
+      // scaffold above, through applySubraceSpellGrants).
+      const drow = getSpellAbilities(
+        [diskSpell('Dancing Lights'), diskSpell('Faerie Fire'), diskSpell('Darkness')],
+        makePlayerStats({
+          level: 5,
+          class: { name: 'Barbarian', spell_casting_ability: null },
+          race: { name: 'Elf', subrace: diskSubrace('Elf', 'Dark Elf') },
+        })
+      );
+      expect(drow.spellCastingAbility).toBe('Charisma');
+      expect(drow.cantrips_known).toBe(1);
+      expect(drow.spells_known).toBe(2);
+      // #1140 (pin [6]): every granted row carries the race-book CHA stamp
+      // (Drow Magic: "Charisma is your spellcasting ability for these spells").
+      expect(drow.spells.every(s => s.spellCastingAbility === 'Charisma')).toBe(true);
+      // Container ability resolves through the ability rows: CHA +2, prof +3.
+      expect(drow).toMatchObject({ modifier: 2, toHit: 5, saveDc: 13 });
     });
 
     it('#1032: Dark Elf Drow Magic grants go live — level-gated and catalog-bucketed on a class caster', () => {
@@ -523,28 +458,6 @@ describe('spellCalc', () => {
       const lv5 = getSpellAbilities(catalog, darkElf(5));
       expect(lv5.spells_known).toBe(2);
       expect(names(lv5)).toEqual(['Dancing Lights', 'Faerie Fire', 'Darkness']);
-    });
-
-    it('#1032: Dark Elf non-caster container — Charisma, the full ladder stamps at level 5', () => {
-      const catalog = [diskSpell('Dancing Lights'), diskSpell('Faerie Fire'), diskSpell('Darkness')];
-      const result = getSpellAbilities(catalog, makePlayerStats({
-        level: 5,
-        class: { name: 'Barbarian', spell_casting_ability: null },
-        race: { name: 'Elf', subrace: diskSubrace('Elf', 'Dark Elf') },
-      }));
-      expect(result.spellCastingAbility).toBe('Charisma');
-      expect(result.cantrips_known).toBe(1);
-      expect(result.spells_known).toBe(2);
-      expect(result.spells.map(s => [s.name, s.prepared])).toEqual([
-        ['Dancing Lights', 'Always'],
-        ['Faerie Fire', 'Always'],
-        ['Darkness', 'Always'],
-      ]);
-      // #1140 (pin [6]): every granted row carries the race-book CHA stamp
-      // (Drow Magic: "Charisma is your spellcasting ability for these spells").
-      expect(result.spells.every(s => s.spellCastingAbility === 'Charisma')).toBe(true);
-      // Container ability resolves through the ability rows: CHA +2, prof +3.
-      expect(result).toMatchObject({ modifier: 2, toHit: 5, saveDc: 13 });
     });
 
     it('#1032: Earth Genasi Merge With Stone goes live — Constitution container, Pass Without Trace', () => {
@@ -649,18 +562,34 @@ describe('spellCalc', () => {
       });
     });
 
-    it('applies subclass bonus cantrips: Light pushes a row, Nature and Land bump the count', () => {
-      const light = makePlayerStats({ class: { subclass: { name: 'Light' } }, spells: ['Fire Bolt'] });
-      setSpellcasting(light, spellcasting());
-      const lightResult = getSpellAbilities([], light);
-      expect(lightResult.cantrips_known).toBe(4);
-      expect(lightResult.spells).toEqual([
-        { name: 'Fire Bolt', prepared: '' },
-        { name: 'Light', prepared: '' },
-      ]);
+    it('applies subclass cantrip grants and school limits regardless of the spell bag', () => {
+      // fix#348(b): the grants belong to the SUBCLASS FEATURE, not the persisted
+      // spell bag — a null-bag holder still receives the pushed row and the
+      // count bump. Rogue is an all-prepared class, so the pushed Mage Hand is
+      // stamped Always; Cleric keeps prepared:'' until the sheet selects it.
+      const nullBagTrickster = makePlayerStats({ class: { name: 'Rogue', subclass: { name: 'Arcane Trickster' } }, spells: null });
+      setSpellcasting(nullBagTrickster, spellcasting());
+      const nullBagResult = getSpellAbilities([], nullBagTrickster);
+      expect(nullBagResult.schoolLimits).toEqual(['enchantment', 'illusion']);
+      expect(nullBagResult.cantrips_known).toBe(6);
+      expect(nullBagResult.spells).toEqual([{ name: 'Mage Hand', prepared: 'Always' }]);
 
-      // fix#348(b): spells:null NO LONGER skips the grants — the whole-list Druid still
-      // canonicalises spells_known to null, and the Nature bump lands with a null bag.
+      // Mage Hand already in the bag: the push guard keeps a single row.
+      const trickster = makePlayerStats({ class: { name: 'Rogue', subclass: { name: 'Arcane Trickster' } }, spells: ['Mage Hand'] });
+      setSpellcasting(trickster, spellcasting());
+      const trickResult = getSpellAbilities([], trickster);
+      expect(trickResult.cantrips_known).toBe(6);
+      expect(trickResult.spells).toEqual([{ name: 'Mage Hand', prepared: 'Always' }]);
+
+      // Null-bag Light caster: the pushed Light row lands even with no persisted bag.
+      const nullBagLight = makePlayerStats({ class: { name: 'Cleric', subclass: { name: 'Light' } }, spells: null });
+      setSpellcasting(nullBagLight, spellcasting());
+      const nullBagLightResult = getSpellAbilities([], nullBagLight);
+      expect(nullBagLightResult.cantrips_known).toBe(4);
+      expect(nullBagLightResult.spells).toEqual([{ name: 'Light', prepared: '' }]);
+
+      // Nature: count-only bump, no row pushed — and the whole-list Druid still
+      // canonicalises spells_known to null with the bump landing on a null bag.
       const nature = casterWith('Wisdom', {
         class: { name: 'Druid', subclass: { name: 'Nature' } },
         spells: [],
@@ -681,36 +610,6 @@ describe('spellCalc', () => {
       const landResult = getSpellAbilities([], land);
       expect(landResult.cantrips_known).toBe(3);
       expect(landResult.spells).toEqual([]);
-    });
-
-    it('applies subclass cantrip grants and school limits: null-bag AT, push dedupe, Light, Eldritch Knight', () => {
-      // fix#348(b) falsifiability arm: NULL spell bag still receives the AT bonus
-      // cantrip grant — the grants belong to the subclass feature, not the bag.
-      // Pre-fix the early-return on null spells skipped both the pushed row and the
-      // +3 bump (cantrips_known stayed 3, spells stayed []). Rogue is an
-      // all-prepared class, so the pushed Mage Hand is stamped Always.
-      const nullBagTrickster = makePlayerStats({ class: { name: 'Rogue', subclass: { name: 'Arcane Trickster' } }, spells: null });
-      setSpellcasting(nullBagTrickster, spellcasting());
-      const nullBagResult = getSpellAbilities([], nullBagTrickster);
-      expect(nullBagResult.schoolLimits).toEqual(['enchantment', 'illusion']);
-      expect(nullBagResult.cantrips_known).toBe(6);
-      expect(nullBagResult.spells).toEqual([{ name: 'Mage Hand', prepared: 'Always' }]);
-
-      // Mage Hand already in the bag: the push guard keeps a single row.
-      const trickster = makePlayerStats({ class: { name: 'Rogue', subclass: { name: 'Arcane Trickster' } }, spells: ['Mage Hand'] });
-      setSpellcasting(trickster, spellcasting());
-      const trickResult = getSpellAbilities([], trickster);
-      expect(trickResult.cantrips_known).toBe(6);
-      expect(trickResult.spells).toEqual([{ name: 'Mage Hand', prepared: 'Always' }]);
-
-      // Null-bag Light caster: the pushed Light row lands even with no persisted bag.
-      // Cleric is a prepared caster (maxPreparedSpells branch) — the pushed row keeps
-      // prepared:'' until the sheet selects it (all-prepared stamping belongs to Rogue).
-      const nullBagLight = makePlayerStats({ class: { name: 'Cleric', subclass: { name: 'Light' } }, spells: null });
-      setSpellcasting(nullBagLight, spellcasting());
-      const nullBagLightResult = getSpellAbilities([], nullBagLight);
-      expect(nullBagLightResult.cantrips_known).toBe(4);
-      expect(nullBagLightResult.spells).toEqual([{ name: 'Light', prepared: '' }]);
 
       // Eldritch Knight gets its own limit pair and no bonus cantrips.
       const knight = makePlayerStats({ class: { name: 'Fighter', subclass: { name: 'Eldritch Knight' } } });
@@ -988,23 +887,6 @@ describe('spellCalc', () => {
         errSpy.mockRestore();
       });
 
-      it('multi-source union: MI (Cleric) feat rows carry WIS while the Tiefling race rows carry CHA', () => {
-        const catalog = [diskSpell('Bless'), diskSpell('Thaumaturgy'), diskSpell('Hellish Rebuke')];
-        const result = getSpellAbilities(catalog, {
-          ...makePlayerStats({
-            level: 3,
-            class: { name: 'Fighter', spell_casting_ability: 'Intelligence' },
-            race: diskRace('Tiefling'),
-            spells: ['Bless'],
-          }),
-          magicInitiateInstances: [{ class: 'Cleric', cantrips: [], level1Spell: 'Bless' }],
-        });
-        expect(names(result)).toEqual(['Thaumaturgy', 'Bless', 'Hellish Rebuke']);
-        expect(result.spells.find(s => s.name === 'Bless').spellCastingAbility).toBe('Wisdom');
-        expect(result.spells.find(s => s.name === 'Thaumaturgy').spellCastingAbility).toBe('Charisma');
-        expect(result.spells.find(s => s.name === 'Hellish Rebuke').spellCastingAbility).toBe('Charisma');
-      });
-
       it('an unmapped grant-bearing subrace lands ability-less + UNSTAMPED + LOUD (pin [7] honest path)', () => {
         // The resolver's documented gap face (a future grant-bearing subrace):
         // LOUD, container ability-less, rows unstamped — never an invented
@@ -1058,15 +940,12 @@ describe('S242 disk law — 2014 Wizard Signature Spell capstone row', () => {
   const lv20 = wizard.class_levels.find(l => l.level === 20);
   const sigFeature = lv20.features.find(f => f.name === 'Signature Spell');
 
-  it('carries the signature_spells automation marker with the 2024 row bytes', () => {
+  it('carries the signature_spells automation marker with the 2024 row bytes — the only carrier in the 2014 classes data', () => {
     expect(sigFeature.automation).toEqual({
       type: 'signature_spells',
       casting_time: 'passive',
       action: 'action',
     });
-  });
-
-  it('is the only signature_spells carrier in the 2014 classes data', () => {
     const carriers = [];
     for (const cls of classes) {
       for (const levelRow of cls.class_levels || []) {

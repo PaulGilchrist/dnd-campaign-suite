@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-1551: Succubus/Incubus "Etherealness" — rides the MA-0655/0780
 // monster_self_buff seam: automation:{type:"monster_self_buff",
 // effect:"ethereal", rounds:4800} (8 hours RAW sustain, §37 hours×600 —
@@ -17,7 +17,7 @@
 // te stamp bytes, merged rounds:4800 clock (until:'rest'), zero-write
 // census, PC decoy, popup copy, ability_use-absence. The ghost lane owns
 // only the ghost-legit border prose + its own slug. te `ethereal` registry
-// bytes → golden owner targetEffectDefinitions.test.js:111. Chip arming →
+// bytes → golden owner targetEffectDefinitions.test.js:120. Chip arming →
 // MonsterAction.self-buff.test.jsx. Draining Kiss twin save bytes
 // (save_dc/save_type/rider) are re-pinned here per delegation from
 // MonsterCardHelpers.ma1547-draining-kiss.test.js — they stay intact (§543).
@@ -32,7 +32,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   isMonsterSelfBuffRow,
   resolveMonsterSelfBuffRow,
-  selfBuffRounds,
 } from './monsterSelfBuff.js';
 import monstersData from '../../../public/data/monsters.json';
 
@@ -89,8 +88,10 @@ describe('MA-1551 Succubus/Incubus Etherealness disk row (by name) — At Will, 
       description: ETHEREALNESS_DESC,
       automation: { type: 'monster_self_buff', effect: 'ethereal', rounds: 4800 },
     });
-    expect(isMonsterSelfBuffRow(ETHEREALNESS_ROW)).toBe(true);
-    expect(selfBuffRounds(ETHEREALNESS_ROW)).toBe(4800);
+    // The row predicate + rounds read are NOT re-asserted here: the verbatim
+    // pin + the exactly-once filter below own the predicate (press 1's
+    // rounds:4800 return + te/clock stamps own the read; base + imp lanes
+    // pin the predicate/reader semantics on synthetic rows).
     // Discriminator exactly-once PER CARD (#1086): automation rides
     // Etherealness only — sibling rows (Claw/Charm/Draining Kiss) stay inert.
     expect(succubus.actions.filter(isMonsterSelfBuffRow).map(a => a.name)).toEqual(['Etherealness']);
@@ -139,12 +140,15 @@ describe('MA-1551 honest double press — real te store latch, one merged rounds
       effects: [{ type: 'remove_target_effect', effectKey: 'ethereal', source: 'Succubus/Incubus 1', target: 'Succubus/Incubus 1' }],
     }]);
     expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatchObject({ type: 'automation', automationType: 'ethereal_granted', characterName: 'Succubus/Incubus 1', abilityName: 'Etherealness' });
     // Monster-correct grant prose (#1145): the shared branch derives subject
     // ("the fiend"), boundary ("Ethereal Plane from the Material Plane, or
     // vice versa") and latch slug (`etherealness_refused`, matching press 2
     // below) from THIS row's own name/description — not the ghost's border
-    // copy. §70 residual unchanged.
+    // copy. §70 residual unchanged. (The row-class stamps type/
+    // characterName/abilityName are NOT re-asserted: automationType → the
+    // census below; the name fields → this description's prefix, built from
+    // the same builder params; type:'automation' → imp/base pins on the
+    // shared buildSelfBuffGrantLog.)
     expect(logs[0].description).toBe("Succubus/Incubus 1 Etherealness: te `ethereal` armed on itself for 4800 rounds (8 hours) — the fiend enters the Ethereal Plane from the Material Plane, or vice versa — plane interaction (can't affect or be affected by anything on the other plane) is GM-enforced. At Will, no uses limit; a re-cast while ethereal refuses zero-cost via the `etherealness_refused` / already_ethereal latch.");
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('is Ethereal'));
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Border Ethereal'));

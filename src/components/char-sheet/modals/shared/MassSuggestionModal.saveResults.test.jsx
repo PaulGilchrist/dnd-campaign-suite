@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Save-result event lane of MassSuggestionModal: how the modal resolves the
 // save-result events answering player save prompts — charmed on fail (day-scale
 // ladder), recorded via addTargetResult + a save_result log row, persisted to the
@@ -41,7 +41,6 @@ vi.mock('./AreaEffectTargetModalBase.utils.jsx', () => ({
     persistAndNotify: vi.fn(),
 }));
 
-// Need to import after mocking
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { sendSavePrompt } from '../../../../services/combat/conditions/savePromptService.js';
 import { addEntry } from '../../../../services/ui/logService.js';
@@ -262,10 +261,7 @@ describe('MassSuggestionModal - save-result event resolution', () => {
             window.dispatchEvent(new CustomEvent('save-result', { detail }));
         });
 
-        // Resolved EXACTLY once — the duplicate died at the claimed-promptId
-        // guard before the first await (the tail drain alone cannot stop a
-        // same-flush duplicate: both handlers share the stale pendingPrompts
-        // closure until React re-renders).
+        // Resolved EXACTLY once — a same-flush duplicate must not double-resolve.
         expect(charmedConditionWrites('PlayerAlly')).toHaveLength(1);
         expect(charmedConditionWrites('PlayerAlly')[0][2]).toEqual(['charmed']);
         expect(addExpiration).toHaveBeenCalledTimes(1);
@@ -275,11 +271,10 @@ describe('MassSuggestionModal - save-result event resolution', () => {
         // would have stacked a third.
         expect(persistAndNotify).toHaveBeenCalledTimes(2);
 
-        // Drain ran once → one deferred close (the pre-fix double drained
-        // twice → two scheduled onClose calls).
+        // One deferred close (a double-resolve would schedule two).
         await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 1500 });
 
-        // The tail ran: a late dispatch after the drain is inert.
+        // A late dispatch after the drain is inert.
         const rowsAfter = addEntry.mock.calls.length;
         await act(async () => {
             window.dispatchEvent(new CustomEvent('save-result', { detail }));

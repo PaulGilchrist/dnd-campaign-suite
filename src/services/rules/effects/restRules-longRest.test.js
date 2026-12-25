@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // LONG-REST BASE LANE: atomic batch reset (HP/slots/hit dice + the generic
 // null-everything batch over every registered LONG_REST_RESOURCES key — this file's
 // full-set proof subsumes all single-key echo lanes, #1301/#1306/#1311), exhaustion
@@ -384,7 +384,7 @@ describe('applyLongRest', () => {
       })
     }
 
-    it('#1348 form: spent pre-rest tracking lands as exact null reset bytes inside the flushed payload, batch fired once BEFORE the log', async () => {
+    it('#1348 form: spent pre-rest tracking lands as exact null reset bytes inside the flushed payload, batch fired once BEFORE the log, and the resource log line is holder-only', async () => {
       // Pre-rest non-null spent state on the store (registration path must overwrite it).
       vi.mocked(getRuntimeValue).mockImplementation((_name, key) => {
         if (key === 'naturalRecoveryFreeCast') return ['Fireball']
@@ -415,10 +415,7 @@ describe('applyLongRest', () => {
       // Dead-call regression guard (#1312): the flushed payload object is byte-stable
       // after applyLongRest resolves — nothing mutates charData post-flush anymore.
       expect(setRuntimeBatch.mock.calls[0][1]).toEqual(flushed)
-    })
-
-    it('logs the Natural Recovery resource line for holders only', async () => {
-      await applyLongRest(nrDruidStats(), CAMPAIGN)
+      // Holder log line: the hasNaturalRecovery flag drives the resource line.
       expect(addEntry).toHaveBeenCalledWith(
         CAMPAIGN,
         expect.objectContaining({
@@ -427,17 +424,18 @@ describe('applyLongRest', () => {
         }),
       )
 
+      // Non-holder: the basic rest line still logs, WITHOUT the NR resource line.
+      // (Batch membership for the NR keys — null re-arm for the unseeded handler
+      // latches, gated naturalRecoverySlots absence for non-owners — is subsumed
+      // by the atomic-batch full-set proof and the gated-keys lane above.)
       vi.clearAllMocks()
       // clearAllMocks keeps implementations — re-seed the empty-store baseline
       vi.mocked(getRuntimeValue).mockImplementation(() => undefined)
       vi.mocked(addEntry).mockReturnValue(Promise.resolve({}))
       await applyLongRest(makeStats(), CAMPAIGN)
-      const msg = addEntry.mock.calls.find(c => c[1]?.type === 'long_rest')?.[1]?.message ?? ''
-      expect(msg).not.toContain('Natural Recovery (spell slots)')
-      // (Batch membership for the NR keys — null re-arm for the unseeded
-      // handler latches, gated naturalRecoverySlots absence for non-owners —
-      // is subsumed by the atomic-batch full-set proof and the gated-keys
-      // lane above; the no-standalone-write guard by the #1348 test above.)
+      const longRestCall = addEntry.mock.calls.find(c => c[1]?.type === 'long_rest')
+      expect(longRestCall, 'a non-holder rest must still log the basic long_rest line').toBeTruthy()
+      expect(longRestCall[1].message).not.toContain('Natural Recovery (spell slots)')
     })
   })
 

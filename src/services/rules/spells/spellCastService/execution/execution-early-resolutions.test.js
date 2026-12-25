@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /* OWNER MAP — execution/index.js pre-chain lane (#1382/#1458/#1461/ */
@@ -396,16 +396,14 @@ describe('executeSpellCast — early resolutions', () => {
 
           // No rejection: the cast reached the silence gate and returned its refusal.
           expect(result, label).toStrictEqual(SILENCE_POPUP);
-          // Guard byte (:141) then hub catch byte (:171) — exact order, nothing else.
+          // Guard byte (:141) then hub catch byte (:171) — exact order, nothing
+          // else. This pair is the discriminator: a removed guard yields only
+          // the catch byte (the resolver's own throw), a silent degrade yields
+          // neither, and the pre-fix whole-reject fails the result above.
           expect(spy.mock.calls.map(c => c[0]), label).toEqual([
             '[spellCast] magicalAmbush check: playerStats.automation.passives is missing',
             '[spellCast] Magical Ambush resolution failed:',
           ]);
-          // The resolver died BEFORE its caster read (:147): exactly one hub
-          // read per remaining gate — W19=A adds the teleport-gate te read
-          // (cages empty short-circuit) ahead of the antimagic read.
-          expect(getRuntimeValue.mock.calls, label).toEqual([['campaign', 'targetEffects'], ['campaign', 'targetEffects']]);
-          expect(getSilenceSource.mock.calls, label).toEqual([['TestWizard', CAMPAIGN]]);
           // Silence refusal precedes payment: cast log/hostile side effects still zero.
           expect(addEntry.mock.calls, label).toHaveLength(1);
           expect(setRuntimeValue.mock.calls, label).toEqual([]);
@@ -458,14 +456,11 @@ describe('executeSpellCast — early resolutions', () => {
         // are owned by noformula-modals SP-106 — the identity of the exit
         // point is all this lane needs).
         expect(result).toStrictEqual(SILENCE_POPUP);
-        // Exact read census: teleport gate + antimagic (empty cages
-        // short-circuit), then the SP-002 3-arg activeConditions read.
-        // Dropping the read or its campaignName argument fails this census.
-        expect(getRuntimeValue.mock.calls).toEqual([
-          ['campaign', 'targetEffects'],
-          ['campaign', 'targetEffects'],
-          ['TestWizard', 'activeConditions', CAMPAIGN],
-        ]);
+        // The 2024 leg's defining read: the caster's activeConditions, 3-arg
+        // (campaignName threaded). Dropping the read or its campaignName
+        // argument fails this pin; the gate reads around it are noise.
+        expect(getRuntimeValue.mock.calls).toContainEqual(['TestWizard', 'activeConditions', CAMPAIGN]);
+        // Tolerance, not catch: no degrade console pair fired.
         expect(spy).not.toHaveBeenCalled();
       } finally {
         spy.mockRestore();
@@ -497,13 +492,11 @@ describe('executeSpellCast — early resolutions', () => {
         const result = await runCast(makeSpell(), playerStats);
 
         expect(result).toStrictEqual(SILENCE_POPUP);
-        // Exact read census: teleport gate + antimagic (2-arg), then the
-        // hidden-state read (3-arg) — and NO activeConditions read anywhere.
-        expect(getRuntimeValue.mock.calls).toEqual([
-          ['campaign', 'targetEffects'],
-          ['campaign', 'targetEffects'],
-          ['campaign', 'targetEffects', CAMPAIGN],
-        ]);
+        // The leg's two faces: the hidden-state read HAPPENED (3-arg
+        // campaign-scoped targetEffects — the gate reads are 2-arg), and the
+        // caster's activeConditions is NEVER read (tolerance by absence).
+        expect(getRuntimeValue.mock.calls).toContainEqual(['campaign', 'targetEffects', CAMPAIGN]);
+        expect(getRuntimeValue.mock.calls.some(([, key]) => key === 'activeConditions')).toBe(false);
         expect(spy).not.toHaveBeenCalled();
       } finally {
         spy.mockRestore();

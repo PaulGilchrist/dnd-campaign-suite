@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import { executeSpellCast } from './spellCastService.js'
@@ -51,6 +51,21 @@ import * as healRider from './postCastHealService.js'
 /*                                                                   */
 /*  No-clock policy: this lane stores no expiry - the hub stamps     */
 /*  Date.now() only as log timestamps (benign, never a game clock).  */
+/*                                                                   */
+/*  2026-12-25 audit pass: 2 tests re-verified — keep both, add      */
+/*  nothing. Both remain the SOLE hub-side owners their siblings     */
+/*  cite (aoeSpells.test.js:12 delegates the saveAttackAoe envelope  */
+/*  here; noSavePath.test.js:4-7 + damageCalculation-cla120.test.js  */
+/*  :14 delegate the fix#121(e) bake-vs-roll convergence here;       */
+/*  spellStats.test.js:17-19 delegates the stale-sentinel TRANSPORT  */
+/*  proof here). Non-vacuity re-checked against disk: the Fireball   */
+/*  row carries index:"fireball" + dc_type "DEX" vs the payload's    */
+/*  "dex", so the index-strip and dc-precedence assertions are real; */
+/*  the toHit 99 sentinel is stale-vs-computed 9 in production.      */
+/*  Log bytes stay out (logGenericSpellCast saveDC seam owned by     */
+/*  spellStats.test.js, casing table by execution-early-             */
+/*  resolutions.test.js); slot payment is the caller lane, so the    */
+/*  CLA-389 observable here is only the post-cast block firing.      */
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */

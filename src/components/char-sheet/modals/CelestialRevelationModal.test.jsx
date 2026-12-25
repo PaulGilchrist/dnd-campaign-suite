@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import CelestialRevelationModal from './CelestialRevelationModal.jsx';
@@ -32,7 +32,10 @@ import CelestialRevelationModal from './CelestialRevelationModal.jsx';
 //
 // Styling: rows ride the shared .choice-list/.choice-option/.choice-selected classes
 // from ../CharSheet.css plus co-located CelestialRevelationModal.css (zero-inline-style
-// migration, run AB 2026-12-02); the class-census test below pins that shape.
+// migration, run AB 2026-12-02); the chooser-render test pins zero inline-style
+// attributes and the selection test pins the shared choice-selected class shape.
+// (The old standalone class-census test was trimmed 2026-12-25: exact internal
+// class names are brittle structure, not behavior.)
 //
 // Conventions: makeProps returns fresh onClose/onSetConditionModal vi.fn per call;
 // afterEach mockReset on the module mock (clearAllMocks does NOT strip mockResolvedValue);
@@ -92,7 +95,7 @@ afterEach(() => {
 
 describe('CelestialRevelationModal - chooser rendering', () => {
     it('renders header, instruction, three unchecked radios, a dash damage hint, disabled Transform, and Cancel', () => {
-        renderModal();
+        const { container } = renderModal();
         expect(screen.getByText('Celestial Revelation')).toBeInTheDocument();
         expect(screen.getByText(/Choose a transformation option \(Bonus Action, once per Long Rest\)/)).toBeInTheDocument();
         const radios = screen.getAllByRole('radio');
@@ -101,6 +104,11 @@ describe('CelestialRevelationModal - chooser rendering', () => {
         expect(screen.getByText(/of — type per turn/)).toBeInTheDocument();
         expect(transformButton()).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+        // Zero-inline-style convention (run AB 2026-12-02): nothing carries a
+        // style attribute; rows ride the shared choice-* classes instead.
+        expect(container.querySelectorAll('[style]')).toHaveLength(0);
+        expect(container.querySelector('.choice-list')).toBeInTheDocument();
+        expect(container.querySelectorAll('label.choice-option')).toHaveLength(3);
     });
 
     it('selecting and re-selecting options keeps exactly one checked radio, one selected row, and the matching damage hint', () => {
@@ -123,24 +131,6 @@ describe('CelestialRevelationModal - chooser rendering', () => {
     ])('%s', (_label, playerStats, shown) => {
         renderModal({ playerStats });
         expect(screen.getByText(new RegExp(`Proficiency Bonus \\(${shown}\\)`))).toBeInTheDocument();
-    });
-});
-
-// ── Scoped-class census (zero-inline-style migration, run AB 2026-12-02) ──
-
-describe('CelestialRevelationModal - scoped-class styling', () => {
-    it('chooser carries zero inline-style attributes and the shared choice-* classes', () => {
-        const { container } = renderModal();
-        // Grep-equivalent DOM proof: nothing carries a style attribute at all.
-        expect(container.querySelectorAll('[style]')).toHaveLength(0);
-        expect(container.querySelector('.choice-list')).toBeInTheDocument();
-        const rows = container.querySelectorAll('label.choice-option');
-        expect(rows).toHaveLength(3);
-        rows.forEach((row) => {
-            expect(row.querySelector('input.celestial-revelation-radio')).toBeInTheDocument();
-            expect(row.querySelector('span.choice-description')).toBeInTheDocument();
-        });
-        expect(container.querySelector('p.celestial-revelation-hint')).toBeInTheDocument();
     });
 });
 

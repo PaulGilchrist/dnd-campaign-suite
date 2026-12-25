@@ -1,22 +1,23 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // CLA-405: Fleet Step grant service — producer-lane tests. Gate opens on the REAL
-// disk row public/data/2024/classes.json:6900 ("Fleet Step", Warrior of the Open
+// disk row public/data/2024/classes.json:6830 ("Fleet Step", Warrior of the Open
 // Hand, level 11, prose-only, no automation key): "When you take a Bonus Action
 // other than Step of the Wind, you can also use Step of the Wind immediately after
-// that Bonus Action." Near-miss rows kept distinct: Step of the Wind :5798 and
-// Heightened Step of the Wind :6139 (both automation.type step_of_the_wind) are the
-// EXCLUDED triggers; raceTraits canMoveThroughCreatureSpace (#1254) and the
-// speedUtils speed_bonus arithmetic fold (cla118/cla201 #1260/#1261) are DISTINCT
-// traits owned elsewhere — this service composes no speed values, so only the
-// trigger envelope + round latch are pinned here.
+// that Bonus Action." Near-miss rows kept distinct: Step of the Wind :5814 and
+// Heightened Step of the Wind :6157 (both automation.type step_of_the_wind) are the
+// EXCLUDED triggers; raceTraits canMoveThroughCreatureSpace (Halfling Nimbleness,
+// src/services/rules/core/raceTraits.js) and the speedUtils speed_bonus arithmetic
+// fold are DISTINCT traits owned elsewhere — this service composes no speed values,
+// so only the trigger envelope + round latch are pinned here.
 //
 // Lane: holder-keyed round latch (_Fleet_Step_grantRound) — writer grantFleetStep
 // stamps getCurrentCombatRound; reader consumeFleetStep spends on round equality;
 // refusal writes NOTHING (no fabricated clear). Round-wrap / new-initiative clears
-// are owned by the PLAYER_ROUND_LATCH_KEYS family (navigationHandlers.js:54 +
-// Initiative.jsx:80), NOT this service — refusal of a stale-round grant is the
-// in-service enforcement leg. This is a round counter, never a clock: no timers,
-// no wall-clock expiry in this module (Date.now() appears only inside log payloads).
+// are owned by the PLAYER_ROUND_LATCH_KEYS family
+// (src/components/initiative/navigationHandlers.js:37/:164), NOT this service —
+// refusal of a stale-round grant is the in-service enforcement leg. This is a
+// round counter, never a clock: no timers, no wall-clock expiry in this module
+// (Date.now() appears only inside log payloads).
 //
 // Owned elsewhere (siblings, cited): caller seam envelope on the BA-row automation
 // lane → useCharActionsAutomation.fleetStep.test.js; attack-row grant wiring →
@@ -87,6 +88,10 @@ describe('fleetStepService (CLA-405)', () => {
             delete stats.class.major;
             stats.bonusActions = [{ name: 'Fleet Step' }];
             expect(isFleetStepEligible(stats)).toBe(true);
+            // subclass surface (wizard form data names the 2024 major under class.subclass)
+            expect(isFleetStepEligible(openHandMonk({
+                class: { name: 'Monk', subclass: { features: [{ name: 'Fleet Step', level: 11 }] } },
+            }))).toBe(true);
         });
 
         it('rejects lv<11, 5e, non-Monk, missing/lv-gated feature, and falsy stats', () => {

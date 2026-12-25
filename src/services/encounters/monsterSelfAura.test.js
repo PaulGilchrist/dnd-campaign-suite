@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-0554 base CANON: Darkmantle Darkness Aura (actions[1], 15-ft self
 // emanation, 1/Day) — self-origin zone rows arm the authored te ON SELF via
 // resolveSelfAuraRow, spend the row's 1/Day through the MA-0020
@@ -7,47 +7,41 @@
 // on the arm log + popup.
 //
 // selfAura family split (cite-owner convention, per #1134 family map):
-//   this file          MA-0554 base CANON — isSelfAuraRow truth table,
-//     first-click/refusal machinery, double-spend guard, inert-row tolerance,
-//     light-advisory fallback builders + advisory precedence, darkmantle disk bytes.
+//   this file          MA-0554 base CANON — isSelfAuraRow truth table (SOLE
+//     owner; both ticket lanes defer generic false-negatives here), gated
+//     arm/spend/refusal machinery, double-spend guard + its reason-distinct
+//     'Already Armed' popup (owned ONLY here), inert-row tolerance, string-
+//     radius coercion, light-advisory fallback builders + advisory
+//     precedence, darkmantle disk bytes.
 //   monsterSelfAura.ink-cloud.test.js  MA-0813/MA-1251 — ink_cloud te
 //     golden, giant-octopus + octopus disk bytes, ungated zero-spend leg.
 //   monsterSelfAura.giant-squid-ink-cloud.test.js  MA-0830 CLOSED #1134 —
 //     giant-squid disk bytes + squid day-economy lifecycle.
-//   monsterAbilityUses.test.js         CANON #1082 — gate truth table
-//     (:105-126), refusal wording pinned ONCE exact (#829), spend arithmetic.
+//   monsterAbilityUses.test.js         CANON #1082 — gate truth table,
+//     refusal wording pinned ONCE exact (#829), spend arithmetic, and the
+//     double-spend guard at the spendMonsterAbilityUse level (this file
+//     covers it at the RESOLVER level: stale snapshot → 'Already Armed').
 //   MonsterCardModal.darkmantle-aura.test.jsx      MA-0554 modal chip seam
 //     only — routes clicks here, never re-proves the math.
 //
-// PRESERVED-CITED-BY:
-//  - refusal machinery (was :100-117) — cited LIVE by ink-cloud #1135 fold;
-//    kept as the store-faithful exhausted leg of the lifecycle below (#1091):
-//    exhausted press → darkness_aura_refused bytes + zero extra te/spend +
-//    'Uses Exhausted' popup (wording shape cited to #1082, never re-pinned).
-//  - isSelfAuraRow truth table, double-spend guard, inert-row tolerance,
-//    light-advisory fallback builder — cited by BOTH ticket-lane headers (#1134 squid
-//    :13-15, ink-cloud :17-19 "Never re-driven here"). Both lanes defer
-//    generic false-negatives to this truth table — it is the sole owner.
-//  - :77 te stamp — duration:'concentration' is stamped generically on every
-//    self-aura arm (honest-metadata note #1134); matches RAW on darkmantle
-//    (authored Concentration). Pinned as the exact te-meta tuple.
-// #903: it.each tables dominate. Builder legs run SYNTHETIC rows only —
-// monster bytes are never re-locked here (squid #1134, ink-cloud/octopus
-// #1135; darkmantle bytes are owned by this MA-0554 base lane).
-// No wall-clock seams (#app MANDATORY): expiry-clock prose reaches the
-// builders only via injected armedRounds (enforcement is off in the unit
-// env ⇒ 'GM-enforced' prose on live presses); Date.now() lives in log
-// timestamps and is never asserted.
-// 2026-12-11 drift pass: darkmantle zone.advisory pin updated to the
-// current disk bytes (c8e8ee73c stripped engine vocabulary from rendered
-// prose; rules meaning intact). Trimmed predicate/length re-proves already
-// owned by the truth table + inert lane; merged the two duration-kind
-// builder legs (same branch; note copy owned by zoneDurationClock.test.js).
-// 2026-12-18 head #6 (fixpass#588): SELF_AURA_LIGHT_ADVISORY rewritten
-// player-facing per the c8e8ee73c data-strip precedent (§70/in-engine
-// dropped, GM-enforced register kept — all four disk self-aura rows carry
-// authored advisories, so the fallback is engine-side insurance only);
-// mutant-discriminating fallback-copy pin added in the builder-legs lane.
+// #903: it.each tables dominate. Builder/coercion legs run SYNTHETIC rows
+// only — monster bytes are never re-locked here (squid/ink-cloud/octopus
+// bytes are owned by their ticket lanes; darkmantle bytes by this lane).
+// No wall-clock seams (#app MANDATORY): enforcement is off in the unit env
+// ⇒ 'GM-enforced' prose on live presses; the expiry-clock leg reaches the
+// builders only via injected armedRounds (class-note copy owned by
+// zoneDurationClock.test.js; this file pins the COMPOSITION). Date.now()
+// lives in log timestamps and is never asserted.
+//
+// 2026-12-25 pass: truth table dropped its `undefined row` line (same
+// `!!row` short-circuit branch as the null line — no mutation separates
+// them); ADDED the resolver-level string-radius coercion leg the truth
+// table defers Number() to (#959 class — previously unproven anywhere in
+// the family; all disk rows are numeric). Header condensed to the
+// ownership map; every remaining leg re-verified against current disk
+// bytes and source. Prior passes: 2026-12-11 drift (advisory pins =
+// current disk bytes), 2026-12-18 head #6 (SELF_AURA_LIGHT_ADVISORY
+// player-facing byte-lock + vocabulary falsifier).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   isSelfAuraRow,
@@ -108,8 +102,7 @@ describe('isSelfAuraRow truth table (sole owner — both sibling lanes cite here
     ['junk keys tolerated (#1085-class)', { name: 'X', junk: 1, attack_bonus: 7, zone: { self: true, radius_ft: 12, no_save: true, junk_key: true } }, true],
     ['string radius admits — Number() coercion deferred to resolve (#959 class)', { zone: { self: true, radius_ft: '20', no_save: true } }, true],
     ['explicit save_dc:null still admits', { save_dc: null, zone: { self: true, radius_ft: 15 } }, true],
-    ['null row', null, false],
-    ['undefined row', undefined, false],
+    ['null row — undefined rides the same !!row short-circuit, never re-driven', null, false],
     ['empty row', {}, false],
     ['zone without self flag — lair MA-0043 rows never arm the self-grant path', { zone: { radius_ft: 15, no_save: true, effect_key: 'lair_darkness' } }, false],
     ['self:false', { zone: { self: false, radius_ft: 15, no_save: true } }, false],
@@ -238,6 +231,28 @@ describe('inert rows — resolve answers not-self-aura with ZERO writes (#934/#1
     expect(deps.setRuntimeValue).not.toHaveBeenCalled();
     expect(deps.addEntry).not.toHaveBeenCalled();
     expect(setPopupHtml).not.toHaveBeenCalled();
+  });
+});
+
+describe('string radius coerced at resolve (#959 class — the truth table admits string radius_ft and defers Number() HERE; no family disk row is numeric-free)', () => {
+  it('radius_ft "20" arms radiusFt 20 as a NUMBER in the result tuple and the te meta', async () => {
+    const deps = makeDeps();
+    const result = await resolveSelfAuraRow({
+      action: { name: 'Mist Vortex', zone: { self: true, radius_ft: '20', no_save: true, effect_key: 'lair_darkness', noun: 'fog' } },
+      monsterName: 'M 1',
+      campaignName: 'test-campaign',
+      setPopupHtml: vi.fn(),
+      storedUses: {},
+      deps,
+    });
+    expect(result).toEqual({ resolved: true, effectKey: 'lair_darkness', radiusFt: 20, remaining: null });
+    expect(deps.registerTargetEffect).toHaveBeenCalledWith(
+      'test-campaign',
+      'M 1',
+      'lair_darkness',
+      'M 1',
+      { radiusFt: 20, noun: 'fog', duration: 'concentration' },
+    );
   });
 });
 

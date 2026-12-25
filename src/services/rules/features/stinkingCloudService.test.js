@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { triggerStinkingCloud } from './stinkingCloudService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -11,16 +11,29 @@ vi.mock('../../automation/index.js', () => ({
 // Composes the stinking_cloud action envelope (saveType 'CON' is a constant of
 // this lane), resolves saveDc (metaCtx.spellSaveDc → playerStats.
 // spellAbilities.saveDc → 8 + proficiency → 8 + 2) and spellSlotLevel
-// (metaCtx.slotLevel → spell.level → 3), and forwards metaCtx.characters as
-// executeHandler's 5th arg — the cast-time immunity gate roster (charm-person
-// transport precedent). No clock, no dice, no store writes: zone maturation is
-// round-counter owned by stinkingCloudHandler/zoneDurationClock, and recurring
-// turn-start CON saves ride expireStaleEffects — NOT this lane. Drift note:
+// (metaCtx.slotLevel → spell.level; both nullish = loud refusal, zero
+// dispatch), and forwards metaCtx.characters as executeHandler's 5th arg —
+// the cast-time immunity gate roster (charm-person transport precedent). No
+// clock, no dice, no store writes: zone maturation is round-counter owned by
+// stinkingCloudHandler/zoneDurationClock, and recurring turn-start CON saves
+// ride expireStaleEffects — NOT this lane. Drift note:
 // handleStinkingCloudConfirm (useAreaEffectHandlers.js) composes a
 // byte-identical envelope inline; the full-envelope pin below is the drift
 // detector for this producer.
+//
+// 2026-12-25 IMPROVE-AND-TRIM pass: 9→8 tests (16→11 cases). Dropped the
+// pass-through identity test — the envelope pin already asserts
+// returned === result by identity, and its null leg pinned nothing (a bare
+// `return result` cannot wrap). The saveDc "prefers metaCtx" row and the
+// slotLevel "falls back to spell.level" row left their ladders: both paths
+// are already pinned by the frozen-input envelope test. The malformed-stats
+// test no longer pins the TypeError class (incidental detail of which
+// property access throws first) — the contract is reject + zero dispatch.
+// Spy hygiene centralized in beforeEach: the slot-guard test used to leak a
+// mocked console.error into later tests (no auto-restore in vitest config).
 describe('stinkingCloudService', () => {
     beforeEach(() => {
+        vi.restoreAllMocks();
         vi.resetAllMocks();
         // Explicit re-seed: vitest clearAllMocks retains implementations;
         // reset clears them, so re-arm the default dispatch outcome here.
@@ -29,9 +42,10 @@ describe('stinkingCloudService', () => {
 
     const campaignName = 'test-campaign';
     const mapName = 'testMap';
+    // Only the fields this lane reads: spellAbilities.saveDc + proficiency.
     const playerStats = {
         name: 'Wizard',
-        spellAbilities: { saveDc: 15, modifier: 4, spellCastingAbility: 'Intelligence', toHit: 9 },
+        spellAbilities: { saveDc: 15 },
         proficiency: 4,
     };
 
@@ -62,6 +76,7 @@ describe('stinkingCloudService', () => {
         expect(forwardedMap).toBe(mapName);
         // No roster in metaCtx → no fabricated 5th arg.
         expect(forwardedCharacters).toBeUndefined();
+        // Handler outcome passes through by identity.
         expect(returned).toBe(result);
     });
 
@@ -75,29 +90,34 @@ describe('stinkingCloudService', () => {
     });
 
     it.each([
-        { label: 'prefers metaCtx.spellSaveDc over playerStats', metaCtx: { spellSaveDc: 18 }, stats: playerStats, expected: 18 },
         { label: 'falls back to playerStats.spellAbilities.saveDc', metaCtx: {}, stats: playerStats, expected: 15 },
         { label: 'null metaCtx falls back to playerStats (?. guard)', metaCtx: null, stats: playerStats, expected: 15 },
         { label: 'computes 8 + proficiency when spellAbilities missing', metaCtx: {}, stats: { name: 'Wizard', proficiency: 3 }, expected: 11 },
         { label: 'defaults to 8 + 2 on empty stats', metaCtx: {}, stats: {}, expected: 10 },
-    ])('saveDc resolution: $label', async ({ metaCtx, stats, expected }) => {
+    ])('saveDc fallback ladder: $label', async ({ metaCtx, stats, expected }) => {
         await triggerStinkingCloud({ name: 'Stinking Cloud', level: 3 }, metaCtx, stats, campaignName, mapName);
 
         expect(executeHandler).toHaveBeenCalledTimes(1);
         const [action] = executeHandler.mock.calls[0];
-        // Full-set automation object: type and saveType are constants of this lane.
+        // Full-set automation object: type and saveType are constants of this
+        // lane. (The metaCtx.spellSaveDc preference leg is pinned by the
+        // envelope test above.)
         expect(action.automation).toEqual({ type: 'stinking_cloud', saveDc: expected, saveType: 'CON' });
     });
 
-    it.each([
-        { label: 'prefers metaCtx.slotLevel', metaCtx: { slotLevel: 6 }, spell: { name: 'Stinking Cloud', level: 3 }, expected: 6 },
-        { label: 'falls back to spell.level', metaCtx: {}, spell: { name: 'Stinking Cloud', level: 5 }, expected: 5 },
-    ])('spellSlotLevel resolution: $label', async ({ metaCtx, spell, expected }) => {
-        await triggerStinkingCloud(spell, metaCtx, playerStats, campaignName, mapName);
+    it('prefers metaCtx.slotLevel over spell.level', async () => {
+        // (The spell.level fallback leg is pinned by the envelope test above.)
+        await triggerStinkingCloud(
+            { name: 'Stinking Cloud', level: 3 },
+            { slotLevel: 6 },
+            playerStats,
+            campaignName,
+            mapName,
+        );
 
         expect(executeHandler).toHaveBeenCalledTimes(1);
         const [action] = executeHandler.mock.calls[0];
-        expect(action.spellSlotLevel).toBe(expected);
+        expect(action.spellSlotLevel).toBe(6);
     });
 
     // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
@@ -110,20 +130,6 @@ describe('stinkingCloudService', () => {
         expect(executeHandler).not.toHaveBeenCalled();
     });
 
-    it('returns the handler result by identity (pass-through, incl. null)', async () => {
-        const expectedResult = {
-            type: 'popup',
-            payload: { type: 'automation_info', name: 'Stinking Cloud', description: '...' },
-        };
-        executeHandler.mockResolvedValue(expectedResult);
-
-        const result = await triggerStinkingCloud({ name: 'Stinking Cloud', level: 3 }, {}, playerStats, campaignName, mapName);
-        expect(result).toBe(expectedResult);
-
-        executeHandler.mockResolvedValue(null);
-        expect(await triggerStinkingCloud({ name: 'Stinking Cloud', level: 3 }, {}, playerStats, campaignName, mapName)).toBeNull();
-    });
-
     it('swallows a handler rejection: logs exact bytes, returns null', async () => {
         const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
         const err = new Error('dispatch failure');
@@ -134,7 +140,6 @@ describe('stinkingCloudService', () => {
         expect(result).toBeNull();
         expect(consoleSpy).toHaveBeenCalledWith('[stinkingCloudService] Failed to execute Stinking Cloud handler:', err);
         expect(consoleSpy).toHaveBeenCalledTimes(1);
-        consoleSpy.mockRestore();
     });
 
     it('threads metaCtx.characters to executeHandler as the 5th arg (cast-time immunity gate roster)', async () => {
@@ -149,12 +154,13 @@ describe('stinkingCloudService', () => {
         expect(action).not.toHaveProperty('characters');
     });
 
-    it('fails fast on malformed caller input: rejects with TypeError before dispatching', async () => {
+    it('fails fast on malformed caller input: rejects before dispatching', async () => {
         // playerStats is unguarded by contract — triggerSpells.js always
-        // supplies a real sheet; a malformed call must never reach the handler.
+        // supplies a real sheet; a malformed call must never reach the
+        // handler (and must never be papered over with a fabricated DC).
         await expect(
             triggerStinkingCloud({ name: 'Stinking Cloud', level: 3 }, {}, undefined, campaignName, mapName),
-        ).rejects.toThrow(TypeError);
+        ).rejects.toThrow();
 
         expect(executeHandler).not.toHaveBeenCalled();
     });

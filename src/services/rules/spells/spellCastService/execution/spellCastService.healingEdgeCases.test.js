@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  executeSpellCast HEALING-LADDER EDGES — the arms                  */
 /*  index.genericHealFortified.test.js declares out-of-span at its     */
 /*  heal gate (heal_at_slot_level -> runGenericHealPath): the          */
 /*  resolveGenericHeal slot guard + spell.level fallback (index.js     */
-/*  :640-:644), resolveHealExpression (:485-:491) below-min /          */
+/*  :944-:948), resolveHealExpression (:747-:753) below-min /          */
 /*  highestBelow / null-expression edges, and runGenericHealPath's     */
 /*  rider behavior on a null heal.                                      */
 /*                                                                     */
@@ -15,21 +15,33 @@
 /*  is index.js's own.                                                  */
 /*                                                                     */
 /*  OWNERSHIP (cite, do not re-grow): generic-heal lane bytes, FT-012  */
-/*  latch, clamps, 'max' branch, rider merges —                        */
-/*  index.genericHealFortified.test.js; highestBelow ABOVE ladder max  */
-/*  — aoeSpells.test.js (REAL 2024 Goodberry at slot 2);               */
-/*  cantripSpellAbility-absent LOUD coalesce — spellStats.test.js      */
-/*  Row E (this file's former row 4 was that duplicate — removed).     */
+/*  latch, clamps, 'max' branch, rider merges, landed-heal envelope /  */
+/*  log / order census — index.genericHealFortified.test.js;           */
+/*  highestBelow ABOVE ladder max — aoeSpells.test.js (REAL 2024       */
+/*  Goodberry at slot 2); cantripSpellAbility-absent LOUD coalesce —   */
+/*  spellStats.test.js Row E (this file's former row 4 was that        */
+/*  duplicate — removed).                                              */
+/*                                                                     */
+/*  2026-12-25 TRIM: the slotLevel-fallback and gap-ladder tests had   */
+/*  re-grown that sibling-owned census (full envelope/log/latch/read/  */
+/*  write/order tuples) — narrowed to the unique bytes each: the       */
+/*  falsy-slot fallback resolution and the mid-gap rung selection.     */
+/*  The probe's disk-miss console tuple stays as provenance (the tuple */
+/*  itself is also pinned in aoeHealingSpecial /                       */
+/*  attackLane-cast-row-count / earlyReturns-modal /                   */
+/*  execution-post-cast).                                              */
 /*                                                                     */
 /*  FIXTURE INTEGRITY: REAL disk rows (spells.json, both catalogs      */
 /*  existence-censused at load) drive rows 1-2 and the below-min arm   */
 /*  of row 3. Row 3's synthetic gap-ladder probe is REQUIRED: no disk  */
-/*  heal ladder is sparse (byte-verified at load below), so disk bytes */
-/*  alone cannot reach highestBelow. The probe does not impersonate    */
-/*  ("Probe Gap-Ladder Heal" is not a disk spell) and its disk MISS is */
-/*  pinned live as the provenance console tuple. Campaign lockdown:    */
-/*  "test-campaign" only. fetch is URL-aware: serves both REAL         */
-/*  catalogs by URL substring.                                         */
+/*  heal ladder is sparse (byte-verified at load below), so the        */
+/*  MID-GAP rung pick — a slot between two rungs, the case that        */
+/*  distinguishes highestBelow's pop() from a first-key pick, which    */
+/*  aoeSpells' single-key Goodberry cannot — is disk-unreachable.      */
+/*  The probe does not impersonate ("Probe Gap-Ladder Heal" is not a   */
+/*  disk spell) and its disk MISS is pinned live as the provenance     */
+/*  console tuple. Campaign lockdown: "test-campaign" only. fetch is   */
+/*  URL-aware: serves both REAL catalogs by URL substring.             */
 /*                                                                     */
 /*  NO-CLOCK POLICY: every spell here is instantaneous; Date.now()     */
 /*  appears only as log timestamps (benign category).                  */
@@ -276,7 +288,7 @@ if (DISK_HEAL.level !== 6 || DISK_HEAL.heal_at_slot_level['6'] !== '70') {
   throw new Error('disk bytes moved: Heal must stay level 6 with {6:"70"}');
 }
 // Byte-verified fixture premise (header): no disk heal ladder is sparse, so
-// highestBelow requires the synthetic probe in row 3.
+// the mid-gap rung pick requires the synthetic probe in row 3.
 for (const s of [...spells5e, ...spells2024]) {
   const h = s.heal_at_slot_level;
   if (!h) continue;
@@ -335,12 +347,6 @@ function loggedEntries() {
   });
 }
 
-function expectAscending(mocks) {
-  const orders = mocks.map((m) => m.mock.invocationCallOrder[0]);
-  expect(orders).toEqual([...orders].sort((a, b) => a - b));
-  expect(new Set(orders).size).toBe(orders.length);
-}
-
 const castLogOf = (spell, spellLevel) => ({
   type: 'spell',
   characterName: CASTER,
@@ -353,31 +359,6 @@ const castLogOf = (spell, spellLevel) => ({
   saveDC: null,
   concentration: !!spell.concentration,
   description: (spell.description || []).join(' ') || null,
-});
-
-const diceEnvelope = (formula, rolls, healAmount, rawTotal) => ({
-  targetName: TARGET,
-  healAmount,
-  formula,
-  rolls,
-  rawTotal,
-  bonusHeal: 0,
-  bonusDetails: [],
-  healingRerollOriginalRolls: null,
-  healingRerollDisplayRolls: rolls,
-});
-
-const hpLogOf = (spell, { delta, currentHp, maxHp, formula }) => ({
-  type: 'hp_change',
-  targetName: TARGET,
-  delta,
-  currentHp,
-  maxHp,
-  isHealing: true,
-  sourceName: CASTER,
-  note: spell.name,
-  formula,
-  bonusDetails: undefined,
 });
 
 let consoleError;
@@ -442,24 +423,18 @@ describe('executeSpellCast heal-ladder edges — the arms index.genericHealForti
     // Zero after the throw: bonus oracle, dice, HP bounds, combat producer,
     // latch, the path riders (the throw precedes runGenericHealPath's tail),
     // healing word, and every post-cast rider/merge byte.
-    expect(resolveHealingBonusesWithDetails).not.toHaveBeenCalled();
-    expect(rollExpression).not.toHaveBeenCalled();
-    expect(rollExpressionMaximized).not.toHaveBeenCalled();
-    expect(getCombatContext).not.toHaveBeenCalled();
-    expect(applyHealingToTarget).not.toHaveBeenCalled();
-    expect(markFortifiedHealthUsedIfGranted).not.toHaveBeenCalled();
-    expect(triggerHealingWord).not.toHaveBeenCalled();
-    expect(triggerPostCastSelfHeals).not.toHaveBeenCalled();
-    expect(triggerPostCastAllyHeals).not.toHaveBeenCalled();
-    expect(triggerWildMagicSurge).not.toHaveBeenCalled();
-    expect(computeRange).not.toHaveBeenCalled();
-    expect(handleSavePath).not.toHaveBeenCalled();
-    expect(handleNoSavePath).not.toHaveBeenCalled();
-    expect(services.rollAttack).not.toHaveBeenCalled();
-    expect(services.rollDamage).not.toHaveBeenCalled();
+    for (const collaborator of [
+      resolveHealingBonusesWithDetails, rollExpression, rollExpressionMaximized,
+      getCombatContext, applyHealingToTarget, markFortifiedHealthUsedIfGranted,
+      triggerHealingWord, triggerPostCastSelfHeals, triggerPostCastAllyHeals,
+      triggerWildMagicSurge, computeRange, handleSavePath, handleNoSavePath,
+      services.rollAttack, services.rollDamage,
+    ]) {
+      expect(collaborator).not.toHaveBeenCalled();
+    }
   });
 
-  it('slotLevel fallback (metaCtx.slotLevel || spell.level): disk Heal {6:"70"} with slotLevel null AND falsy-0 both resolve to spell.level 6 — rolls byte-faithful "70" through the full exact write/log/order census', async () => {
+  it('slotLevel fallback (metaCtx.slotLevel || spell.level): disk Heal {6:"70"} with slotLevel null AND falsy-0 both resolve to spell.level 6 — rolls byte-faithful "70" and lands the unclamped 70 heal end-to-end (landed envelope/log/latch/order census: index.genericHealFortified.test.js, owned there)', async () => {
     for (const slotArm of [null, 0]) {
       vi.clearAllMocks();
       getRuntimeValue.mockImplementation(runtimeReads());
@@ -467,40 +442,12 @@ describe('executeSpellCast heal-ladder edges — the arms index.genericHealForti
 
       const result = await executeSpellCast(DISK_HEAL, { slotLevel: slotArm, targetName: TARGET }, services);
 
+      // The falsy slot falls through to spell.level 6: the {6:"70"} rung rolls once, byte-faithful.
       expect(rollExpression).toHaveBeenCalledTimes(1);
       expect(rollExpression).toHaveBeenCalledWith('70');
-      expect(rollExpressionMaximized).not.toHaveBeenCalled();
-      expect(resolveHealingBonusesWithDetails).toHaveBeenCalledWith(
-        services.playerStats,
-        { prof: 4, level: 15, slotLevel: 6, campaignName: CAMPAIGN, targetStats: services.characters[0] },
-      );
-      // gap = 100 - 20 = 80; heal 70 lands unclamped at 90.
-      expect(result).toStrictEqual(diceEnvelope('70', [70], 70, 70));
-      expect(getCombatContext).toHaveBeenCalledWith(CAMPAIGN);
+      // gap = 100 - 20 = 80; the 70 heal lands unclamped.
+      expect(result.healAmount).toBe(70);
       expect(applyHealingToTarget).toHaveBeenCalledWith(COMBAT_CTX, TARGET, 70, CAMPAIGN);
-      expect(markFortifiedHealthUsedIfGranted).toHaveBeenCalledWith([], services.playerStats, services.characters[0], CAMPAIGN);
-      expect(loggedEntries()).toEqual([
-        castLogOf(DISK_HEAL, 6),
-        hpLogOf(DISK_HEAL, { delta: 70, currentHp: 90, maxHp: 100, formula: '70' }),
-      ]);
-      // The generic-heal gate returns handled before the healing-word trigger
-      // ever fires — and the 2-arg target store reads inside
-      // resolveTargetHpBounds are pinned by the exact call sequence below.
-      expect(triggerHealingWord).not.toHaveBeenCalled();
-      expect(getRuntimeValue.mock.calls).toEqual([
-        ['campaign', 'targetEffects'],
-        ['campaign', 'targetEffects'],
-        [TARGET, 'hitPoints'],
-        [TARGET, 'currentHitPoints'],
-        ['campaign', 'targetEffects'],
-      ]);
-      // PP169/#398 Wave 19: the cast-event record (campaign lastSpellCast)
-      // rides the census after the CLA-399 action stamp.
-      expect(setRuntimeValue.mock.calls).toEqual([
-        [CASTER, 'lastActionSpellCast', 1, CAMPAIGN],
-        ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: CASTER, spellName: 'Heal', round: 1 }), CAMPAIGN],
-      ]);
-      expectAscending([rollExpression, getCombatContext, applyHealingToTarget, markFortifiedHealthUsedIfGranted]);
     }
   });
 
@@ -514,26 +461,29 @@ describe('executeSpellCast heal-ladder edges — the arms index.genericHealForti
     // both) and the lane value stays null.
     const nullResult = await executeSpellCast(DISK_HEAL, { slotLevel: 5, targetName: TARGET }, services);
     expect(nullResult).toBe(null);
-    expect(resolveHealingBonusesWithDetails).not.toHaveBeenCalled();
-    expect(rollExpression).not.toHaveBeenCalled();
-    expect(getCombatContext).not.toHaveBeenCalled();
-    expect(applyHealingToTarget).not.toHaveBeenCalled();
-    expect(markFortifiedHealthUsedIfGranted).not.toHaveBeenCalled();
-    expect(triggerHealingWord).not.toHaveBeenCalled();
+    for (const collaborator of [
+      resolveHealingBonusesWithDetails, rollExpression, getCombatContext,
+      applyHealingToTarget, markFortifiedHealthUsedIfGranted, triggerHealingWord,
+    ]) {
+      expect(collaborator).not.toHaveBeenCalled();
+    }
     expect(triggerPostCastSelfHeals).toHaveBeenCalledTimes(1);
     expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1);
     expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);
     expect(loggedEntries()).toEqual([castLogOf(DISK_HEAL, 6)]);
+    // The null return precedes target HP bounds — no target-store read rides it.
     expect(getRuntimeValue.mock.calls).toEqual([
       ['campaign', 'targetEffects'],
       ['campaign', 'targetEffects'],
       ['campaign', 'targetEffects'],
     ]);
 
-    // Arm 2 — synthetic probe, provenance in the header: required because
-    // every disk heal ladder is contiguous (load-time byte census above), so
-    // highestBelow is disk-unreachable. Non-impersonating name; its disk MISS
-    // is itself pinned as the provenance tuple.
+    // Arm 2 — synthetic probe, provenance in the header: every disk heal
+    // ladder is contiguous (load-time byte census above), so the MID-GAP rung
+    // pick is disk-unreachable — and it is the case that distinguishes
+    // highestBelow's pop() from a first-key pick, which aoeSpells'
+    // single-key Goodberry cannot. Non-impersonating name; its disk MISS is
+    // itself pinned as the provenance tuple.
     vi.clearAllMocks();
     getRuntimeValue.mockImplementation(runtimeReads({ maxHp: 100, currentHp: 45 }));
     const probe = {
@@ -544,17 +494,12 @@ describe('executeSpellCast heal-ladder edges — the arms index.genericHealForti
 
     const result = await executeSpellCast(probe, { slotLevel: 7, targetName: TARGET }, services);
 
+    // Slot 7 misses every key and takes the HIGHEST rung at or below — 6
+    // ("70"), never 5 ("55"). (Clamp machinery + landed envelope/log census:
+    // index.genericHealFortified.test.js, owned there.)
     expect(rollExpression).toHaveBeenCalledTimes(1);
     expect(rollExpression).toHaveBeenCalledWith('70');
-    // gap = 100 - 45 = 55 -> the 70-byte heal clamps to 55 (edge byte here;
-    // the clamp machinery is owned by the fortified sibling).
-    expect(result).toStrictEqual(diceEnvelope('70', [70], 55, 70));
-    expect(applyHealingToTarget).toHaveBeenCalledWith(COMBAT_CTX, TARGET, 55, CAMPAIGN);
-    expect(markFortifiedHealthUsedIfGranted).toHaveBeenCalledWith([], services.playerStats, services.characters[0], CAMPAIGN);
-    expect(loggedEntries()).toEqual([
-      castLogOf(probe, 6),
-      hpLogOf(probe, { delta: 55, currentHp: 100, maxHp: 100, formula: '70' }),
-    ]);
+    expect(result.formula).toBe('70');
     expect(consoleError.mock.calls).toEqual([
       ['[spellCast] Spell not found in spells.json:', probe.name],
     ]);

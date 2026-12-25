@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  fix#355 audit remainder — the lanes ONLY this file owns:          */
 /*                                                                     */
@@ -26,10 +26,13 @@
 /*                                                                     */
 /*  3. healRidersRun STAMP CHAIN (fix#355(c) verdict: chain INTACT —  */
 /*     the ONLY idempotency mechanism for generic-heal self/ally       */
-/*     rider double-fire), one cast per ownership class:               */
-/*       - generic heal (heal_at_slot_level gate) fires the PAIR       */
-/*         inside runGenericHealPath and flags 'pair' -> merged block  */
-/*         defers BOTH legs;                                           */
+/*     rider double-fire), one cast per flag ownership class:          */
+/*       - the generic-heal 'pair' single-fire cast was REMOVED as     */
+/*         subsumed: execution-post-cast-lanes.cla389.test.js T4 casts */
+/*         the same Cure Wounds 'pair' lane with the SAME counts PLUS  */
+/*         exact tuples, rider precedence, heal bytes, log census and */
+/*         provenance order; the per-call no-store invariant stays     */
+/*         pinned by the two 'self' casts below;                       */
 /*       - Mass Cure Wounds 5e (auto ABSENT) rides the mass-chain      */
 /*         forwarder leg, which flags 'self' (its service owns the     */
 /*         SELF leg) -> merged block defers SELF only;                 */
@@ -471,17 +474,6 @@ describe('fix#355(a) class D — REAL producer hub lanes: the hub executes the p
 
 describe('fix#355(c) healRidersRun stamp-chain — the ONLY idempotency mechanism, audited intact and now pinned', () => {
   const flagStoreReads = () => getRuntimeValue.mock.calls.map(c => c[1]);
-
-  it('generic heal (Cure Wounds disk, auto ABSENT -> heal_at_slot_level gate): runGenericHealPath fires the rider PAIR once and flags healRidersRun:"pair" — the merged block defers BOTH legs (each rider: exactly ONE call total); the flag is per-call, never read from the store', async () => {
-    declineAll();
-    const row = diskRow('Cure Wounds');
-    expect(row.heal_at_slot_level).toBeTruthy();
-    await executeSpellCast(cloneDeep(row), { slotLevel: 1, targetName: 'Goblin' }, services());
-    expect(triggerPostCastSelfHeals).toHaveBeenCalledTimes(1); // runGenericHealPath producer only
-    expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1); // runGenericHealPath producer only
-    expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);    // merged block still runs
-    expect(flagStoreReads(), 'the flag must never enter the runtime store').not.toContain('healRidersRun');
-  });
 
   it("Mass Cure Wounds 5e disk (auto ABSENT -> mass-chain forwarder leg): fires no rider at the host producer lane but flags healRidersRun:'self' (massCureWoundsService.js owns the SELF leg) — the merged block defers SELF, ALLY fires once; flag never persisted", async () => {
     const row = diskRow('Mass Cure Wounds', '5e');

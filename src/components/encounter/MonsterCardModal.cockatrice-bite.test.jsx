@@ -1,25 +1,31 @@
-// @maintained-by-ai 2026-12-11
-// MA-0501: Cockatrice Petrifying Bite transport + dc_success adjudication —
-// the attack+save combo rides buildSaveOptions to handleNpcSaveDamage (NPC
-// inline) / buildAbilitySaveRollContext to saveProcessing (PC prompt).
-// ADJUDICATED: damage rides the ATTACK HIT; the CON save gates only the
-// petrify rider → authored dc_success:"full" (MA-0367 mode). dc_success:
-// "none" would ZERO the bite on save success (computeDamageAfterSave returns
-// 0) — WRONG for this row; half-default MV-20 leak fixed by the same field.
-// Trimmed MA-0505: computeDamageAfterSave full/half/none math cite-skipped to
-// its owner applyDamage.save-full.test.js (MA-0367); buildSaveOptions 'half'
-// default owned by MonsterCard.ma1971-wing-defense.test.jsx; legacy/DC0 nulls
-// owned by cockatrice-regent-bite.test.jsx (MA-0503) + ma1071 pincer DC0.
-// Consolidated 2026-12-11: the two parseStagedPetrifyClause tests merged into
-// one all-branch verdict test (the `{}` loud-refusal case hit the same branch
-// as the petrified_hours case); the transport's ctx.dcSuccess assertion
-// (a passed-through argument, not builder-derived) dropped. parseStagedPetrify
-//Clause arming: the DC-14 regent row's arming assertion was trimmed out of
-// cockatrice-regent-bite.test.jsx on 2026-12-11 — it owns the disk-row lock +
-// Talons null shape ONLY (same branch/bytes as this file's verdicts test +
-// gorgon-breath's live-press seam); the armed {indefinite:true} transport
-// through BOTH builders is pinned ONLY here (secondary-save-transport owns
-// the null-byte shape; gorgon-breath owns the cone-picker prop seam).
+// @maintained-by-ai 2026-12-25
+// MA-0501: Cockatrice Petrifying Bite (DC-11) — transport + dc_success
+// adjudication. The attack+save combo rides buildSaveOptions (NPC inline →
+// handleNpcSaveDamage) and buildAbilitySaveRollContext (PC prompt →
+// saveProcessing). ADJUDICATED: damage rides the ATTACK HIT; the CON save
+// gates only the petrify rider → authored dc_success:"full" (MA-0367 mode);
+// dc_success:"none" would ZERO the bite on save success
+// (computeDamageAfterSave returns 0) — wrong for this row; the half-default
+// MV-20 leak is fixed by the same field.
+// This file's unique pins: the DC-11 disk-row lock (Lane-B 2026-11-29
+// migration — the invented petrified_hours:24 is GONE → indefinite class 5),
+// the parseStagedPetrifyClause branch verdicts (incl. the LOUD refusal on
+// unmigrated bytes), and the armed {indefinite:true} + dc_success 'full' +
+// extractor saveConditions transport through BOTH builders on the real row.
+// OWNERS ELSEWHERE (cite-skipped): computeDamageAfterSave full/half/none math
+// → applyDamage.save-full.test.js (MA-0367); buildSaveOptions 'half' default →
+// MonsterCard.ma1971-wing-defense.test.jsx; DC0 null collapse →
+// MonsterAction.ma1071-pincer-staff-dc0-gate.test.jsx; regent DC-14 row lock +
+// Talons null shape → cockatrice-regent-bite.test.jsx (MA-0503); staged ladder
+// adjudication → cockatricePetrifyService.test.js; picker internals →
+// SaveAttackAoeModal.staged-petrify.test.jsx; cone-picker live-press seam +
+// Gorgon row lock → gorgon-breath.test.jsx; null-byte transport shape +
+// composite-fork predicates → secondary-save-transport.test.js.
+// 2026-12-25 pass: strengthened the transport test with the real-row
+// save_effect → saveConditions extraction (['petrified','restrained'] — the
+// ladder words the extractor word-scan reads; no other file pins them for
+// this row). Test count unchanged (3): data-lock / parser-branches /
+// dual-builder transport are the minimum non-overlapping set.
 import { describe, it, expect, vi } from 'vitest';
 import { buildSaveOptions, parseStagedPetrifyClause, buildAbilitySaveRollContext } from './MonsterCardModal.jsx';
 import monstersData from '../../../public/data/monsters.json';
@@ -65,6 +71,10 @@ describe('MA-0501 cockatrice Petrifying Bite transport', () => {
     // 'none' would zero the bite on a successful save).
     expect(opts.dcSuccess).toBe('full');
     expect(opts.saveDc).toBe(11);
+    // The real row's ladder prose word-scans into the save-condition arm
+    // (CONDITIONS list order: petrified before restrained) — nothing else
+    // pins these bytes for the cockatrice row.
+    expect(opts.saveConditions).toEqual(['petrified', 'restrained']);
 
     const ctx = buildAbilitySaveRollContext({
       monsterName: 'Cockatrice 1', target: { name: 'Bandit 1' }, spellName: null, action: bite,

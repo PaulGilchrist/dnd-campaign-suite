@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // CLA-023 Avatar of Battle — disk-row-to-halving application lane.
 // Ticket contract: the 'Avatar of Battle' feature's verbatim automation envelope
 // (damageTypes B/P/S) halves matching damage at the compute seam
@@ -25,11 +25,13 @@
 // CreatureCard.magicalWeapons.test.jsx. Default-off keeps the ungated halving
 // pinned below byte-identical (the opt-in law): the flag only ever REMOVES
 // halving, never adds it.
-// This pass: 2 tests kept, arithmetic table 10 -> 5 rows. Dropped as owned by
-// applyDamage.helpers.test.js: odd-floor, mixed first-match, lowercase incoming,
-// Force/Radiant passthrough (same no-match branch as Fire). Zero-damage row
-// renamed honestly: 0 -> 0 cannot distinguish halved from passthrough — it is a
-// crash-guard (function must not throw on zero), not a halving proof.
+// This pass: arithmetic table consolidated 5 -> 2 cases. The three B/P/S halving
+// rows exercised ONE symmetric branch (applyDamage.js:60 resistances.some match ->
+// floor) — they collapse into a single loop over the disk row's damageTypes, same
+// per-type assertions in one test (self-maintaining if the disk array changes). The
+// zero-damage row is dropped: 0 -> 0 is indistinguishable from passthrough and the
+// pure-arithmetic seam has no zero-specific path to throw on (throw-guards and the
+// multi-type scan are owned by applyDamage.helpers.test.js).
 // Pure predicates: zero mocks, no timers, no network, no store (#791).
 import { describe, it, expect } from 'vitest'
 import classes5e from '../../../public/data/classes.json'
@@ -72,15 +74,13 @@ describe('CLA-023 Avatar of Battle — disk row drives halving', () => {
   // Resistances fed verbatim from the 5e disk row — the byte source the ticket owns.
   const resistances = findAutomationByName(classes5e, 'Avatar of Battle')[0].damageTypes
 
-  it.each([
-    ['Bludgeoning halved', 20, ['Bludgeoning'], 10],
-    ['Piercing halved', 20, ['Piercing'], 10],
-    ['Slashing halved', 20, ['Slashing'], 10],
-    ['non-matching type passes through untouched', 20, ['Fire'], 20],
-    // 0 -> 0 holds with or without halving; this row guards against a future
-    // throw/guard regression on zero damage, not against halving itself.
-    ['zero damage resolves without error', 0, ['Bludgeoning'], 0],
-  ])('%s: %i %j resolves to %i', (_label, rawDamage, damageTypes, expected) => {
-    expect(computeDamageAfterResistances(rawDamage, damageTypes, resistances, [])).toBe(expected)
+  it('every physical damage type on the disk row halves through the seam', () => {
+    for (const dt of resistances) {
+      expect(computeDamageAfterResistances(20, [dt], resistances, [])).toBe(10)
+    }
+  })
+
+  it('non-matching type passes through untouched', () => {
+    expect(computeDamageAfterResistances(20, ['Fire'], resistances, [])).toBe(20)
   })
 })

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // SP-107 Sleep spell face (BASE lane) of the DUAL-FACE sleepService. Per the
 // #1414 split recorded in the breath twin's header
 // (sleepService.staged-breath.test.js), THIS lane owns: triggerSleep,
@@ -34,6 +34,20 @@
 // UNCHANGED (the 2024 text carries no charm clause).
 // Strictly turn-based: no wall-clock in this service — seams only
 // (#1285/1332/1405), grep-canary below.
+//
+// Re-maintain 2026-12-25 (test-maintain pass): trimmed. Dropped the
+// sleepStageSpec demotion pin — the spell-face WIS default is already
+// byte-pinned by the staging test's spellTe(), the default==explicit
+// identity leg was tautological, and the garbage→WIS leg it exercised is a
+// silent value-fallback reported to the orchestrator as a no-fallbacks
+// charter-A candidate (sleepService.js saveTypeAbbr), not enshrined here.
+// Dropped triggerSleep's golden undefined-playerStats TypeError leg (pins
+// JS unguarded-deref semantics + an engine message string; a future loud
+// guard would fail it on improvement). Removed three pins already enforced
+// by stronger neighbors: the hasTranceTrait identity calls-census (the
+// identity mock already fails the behavioral assertion), the te
+// Object.keys census (toEqual against spellTe() fails on any extra/missing
+// key), and two redundant forwarder position re-checks.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 
@@ -321,14 +335,12 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
             [PS_FULL, campaignName, 'm', undefined],
             [PS_FULL, campaignName, 'm', undefined],
         ]);
-        expect(executeCalls[3][4]).toBeUndefined();
-        expect(executeCalls[0][4]).toBe(CHARS);
         expect(writes).toHaveLength(0); // forwarder: zero production store writes (#1357 class)
         expect(logs).toHaveLength(0);
         expect(consoleSpy).not.toHaveBeenCalled();
     });
 
-    it('triggerSleep guard rails throw with exact console bytes before any dispatch (missing proficiency, slot missing BOTH sides) and the playerStats undefined golden TypeError stays console-untouched (#1360); a rejecting handler swallows to null with the exact-prefix identical Error (#1385)', async () => {
+    it('triggerSleep guard rails throw with exact console bytes before any dispatch (missing proficiency, slot missing BOTH sides) (#1360); a rejecting handler swallows to null with the exact-prefix identical Error (#1385)', async () => {
         const spell = { name: 'Sleep', level: 1 };
 
         await expect(triggerSleep({ spell, metaCtx: {}, playerStats: { name: CASTER }, campaignName, mapName: 'm' }))
@@ -339,13 +351,6 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         await expect(triggerSleep({ spell: { name: 'Sleep' }, metaCtx: {}, playerStats: PS_FULL, campaignName, mapName: 'm' }))
             .rejects.toThrow('slot level is required for sleep spell');
         expect(consoleSpy.mock.calls).toEqual([['[sleepService] triggerSleep: slot level is missing (metaCtx.slotLevel and spell.level)']]);
-
-        consoleSpy.mockClear();
-        const err = await triggerSleep({ spell, metaCtx: {}, campaignName, mapName: 'm' })
-            .catch(e => e); // playerStats undefined → unguarded deref in triggerSleep
-        expect(err).toBeInstanceOf(TypeError);
-        expect(err.message).toContain("'spellAbilities'");
-        expect(consoleSpy).not.toHaveBeenCalled(); // golden: dies before any console line
 
         consoleSpy.mockClear();
         const boom = new Error('log-boom');
@@ -410,9 +415,8 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(await isSleepImmune(campaignName, { name: 'Not A Monster', type: 'npc' })).toBe(false);
 
         // Canonical single-shape: the sweep split Zombie's mixed `immunities`
-        // into damage_immunities + condition_immunities, so the exhaustion
-        // oracle answers from condition_immunities for every row.
-        expect(zombieRow.condition_immunities.map(s => s.toLowerCase())).toContain('exhaustion');
+        // into damage_immunities + condition_immunities (canopy above), so the
+        // exhaustion oracle answers from condition_immunities for every row.
         expect(await isSleepImmune(campaignName, { name: 'Zombie', type: 'npc' })).toBe(true);
         expect(await isSleepImmune(campaignName, null)).toBe(false);
         expect(consulted).toEqual(['Bard', 'Fey Spirit 1', 'Adult Blue Dracolich', 'Thug 1', 'Not A Monster', 'Zombie']);
@@ -421,9 +425,8 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
 
     it('isSleepImmune player face: Trance trait rides the EXACT computedStats identity into hasTranceTrait; computedStats/character-fallback immunities match case-insensitively; the 5e charm clause (W12(a)) gates charm-immune characters on the roster rules field — explicit 5e AND the absent-field default honor it, 2024 skips it (2024 behavior UNCHANGED); plain players and characters-list misses fall through false without ever consulting monsters.json (players never hit the bestiary lane)', async () => {
         const tranceStats = { name: PC, race: { traits: [{ name: 'Trance' }] } };
-        hasTranceTrait.mockImplementation((stats) => stats === tranceStats);
+        hasTranceTrait.mockImplementation((stats) => stats === tranceStats); // identity-gated: any other arg answers false
         expect(await isSleepImmune(campaignName, { name: PC, type: 'player', immunities: [] }, [{ name: PC, computedStats: tranceStats }])).toBe(true);
-        expect(hasTranceTrait.mock.calls).toEqual([[tranceStats]]); // identity arg
 
         hasTranceTrait.mockImplementation(() => false);
         expect(await isSleepImmune(campaignName, { name: PC, type: 'player', immunities: [] }, [{ name: PC, computedStats: { immunities: ['Magical Sleep'] } }])).toBe(true);
@@ -462,9 +465,8 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(store[T1].activeConditions).toEqual(['incapacitated']);
         expect(store[T2].activeConditions).toEqual(['poisoned', 'incapacitated']);
         expect(store.campaign.targetEffects).toEqual([HEX, spellTe(), spellTe({ target: T2 })]);
-        expect(Object.keys(store.campaign.targetEffects[1])).toEqual([
-            'target', 'effect', 'source', 'condition', 'stage', 'dc', 'saveType', 'duration', 'label', 'logLabel', 'unconsciousMinutes', 'until',
-        ]);
+        // (toEqual against spellTe() fails on ANY extra/missing key — the te's
+        // byte-exact key set is pinned by that deep-equality, no key census.)
         expect(tuples()).toEqual([
             [T1, 'activeConditions', ['incapacitated'], false], // the staging applyCondition call passes explicit false
             [T2, 'activeConditions', ['poisoned', 'incapacitated'], false],
@@ -635,23 +637,6 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(store.campaign.targetEffects).toBeUndefined(); // drain-to-evict: key gone
         expect(consoleSpy.mock.calls).toEqual([['[sleepService] Error logging sleep wake:', err]]);
         expect(consoleSpy.mock.calls[0][1]).toBe(err); // identical instance (#1385)
-    });
-
-    it('demoted sleepStageSpec (#1420 census — export keyword dropped, ZERO external importers) rides the PUBLIC stageSleepTargets surface: a garbage saveType falls back to the silent WIS default inside the byte-exact spell te, and the default 4-arg call equals an explicit saveType:"WIS" call (the word→abbrev branch is observable only off-WIS — the breath twin\'s Constitution→CON pin owns it; the spell-face defaults are byte-pinned by the staging test above; the old pure-envelope pin retired with the demotion)', async () => {
-        cs.creatures = [{ name: CASTER, type: 'player', concentration: null }];
-
-        const stageOnce = async (options) => {
-            store.campaign.targetEffects = [];
-            delete store[T1];
-            await stageSleepTargets(campaignName, CASTER, [T1], DC, options);
-            return store.campaign.targetEffects[0];
-        };
-
-        const garbageTe = await stageOnce({ saveType: 'garbage' }); // saveTypeAbbr silent-default, both sides
-        expect(garbageTe.saveType).toBe('WIS');
-        const defaultTe = await stageOnce();
-        const explicitTe = await stageOnce({ saveType: 'WIS' });
-        expect(explicitTe).toEqual(defaultTe); // coercion is identity on the spell byte
     });
 
     // Lane-1 no-fallbacks producer contract: an EXPLICIT bad clock byte on the

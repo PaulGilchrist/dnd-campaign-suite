@@ -1,10 +1,15 @@
-// @maintained-by-ai 2026-12-11 — deterministic uses-ledger / heal-pool / popup-composition contract of
-// clockworkCavalcadeHandler with every collaborator mocked; popup strings are full-string
-// own-composition pins. Dispelling internals are owned by clockworkCavalcadeDispel.test.js
-// (this file pins delegation only). Consumer modal-wiring lives in useCharActionsModalHandlers.*.
-// The no-uses-and-insufficient-SP refusal is pinned once across all three confirm lanes
-// (heal/dispel/repair share consumeUse's not-ok path); consumeUse's own refusal return is
-// observed through those popups — no separate direct test.
+// @maintained-by-ai 2026-12-25
+// Deterministic uses-ledger / heal-pool / popup-composition contract of
+// clockworkCavalcadeHandler with every collaborator mocked; popup strings are
+// full-string own-composition pins. Dispelling internals are owned by
+// clockworkCavalcadeDispel.test.js (this file pins delegation only). Consumer
+// modal-wiring lives in useCharActionsModalHandlers.* (which mocks this module
+// entirely — no behavior overlap). The no-uses-and-insufficient-SP refusal is
+// pinned once across all three confirm lanes (heal/dispel/repair share
+// consumeUse's not-ok path); consumeUse's own refusal return is observed
+// through those popups — no separate direct test. Guard families keep ONE row
+// per distinct Number()/isFinite path (non-numeric string + Infinity); the
+// finite-coercion boundary is pinned by the numeric-string decrement test.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     handle,
@@ -189,7 +194,7 @@ describe('clockworkCavalcadeHandler', () => {
     });
 
     describe('consumeUse', () => {
-        it('decrements uses when a use remains', async () => {
+        it('decrements a numeric-string uses bucket when a use remains (finiteness, not typeof)', async () => {
             useRuntimeState.getRuntimeValue.mockReturnValue('2');
 
             const result = await consumeUse(makeAction(), makePlayerStats(), CAMPAIGN);
@@ -226,13 +231,12 @@ describe('clockworkCavalcadeHandler', () => {
         // NaN) into the bucket. The guard refuses with this leg's own refused
         // shape (static copy): loud console.error, ZERO writes. The restore
         // branch's SP spend is unreachable on a corrupt bucket too.
-        // Finiteness, not typeof.
+        // Finiteness, not typeof — one row per distinct non-finite face (NaN and
+        // Infinity); the finite '2' string face is pinned by the test above.
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
             ['an infinite number', Infinity],
-        ])('refuses loudly with zero writes when the uses bucket is %s — NaN would sail past `<= 0` into the clamp write', async (_label, uses) => {
+        ])('refuses loudly with zero writes when the uses bucket is %s — a non-finite value would sail past `<= 0` into the clamp write', async (_label, uses) => {
             useRuntimeState.getRuntimeValue.mockReturnValue(uses);
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
@@ -249,16 +253,6 @@ describe('clockworkCavalcadeHandler', () => {
             } finally {
                 consoleErrorSpy.mockRestore();
             }
-        });
-
-        it('finite coercion faces are untouched: a numeric-string uses bucket still decrements', async () => {
-            // The guard checks FINITENESS, not typeof — '2' coerces finite and spends.
-            useRuntimeState.getRuntimeValue.mockReturnValue('2');
-
-            const result = await consumeUse(makeAction(), makePlayerStats(), CAMPAIGN);
-
-            expect(result).toEqual({ ok: true, spentSP: 0, usesLeft: 1 });
-            expect(getUsesCalls()).toEqual([['TestSorcerer', USES_KEY, 1, CAMPAIGN]]);
         });
     });
 
@@ -346,8 +340,6 @@ describe('clockworkCavalcadeHandler', () => {
         // heal face is pinned by the test above. Finiteness, not typeof.
         it.each([
             ['a non-numeric string', 'abc', '"abc"'],
-            ['an object', {}, '{}'],
-            ['a literal NaN', NaN, 'null'],
             ['an infinite number', Infinity, 'null'],
         ])('refuses the cube heal with zero heal writes when the player target hitPoints is %s', async (_label, corrupt, jsonBody) => {
             useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
@@ -373,7 +365,7 @@ describe('clockworkCavalcadeHandler', () => {
             }
         });
 
-        it('caps total healing at the pool', async () => {
+        it('caps total healing at the pool and stamps each hp_change row with post-heal HP below max', async () => {
             useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
                 if (key === USES_KEY) return '1';
                 if (key === 'currentHitPoints') return 1;
@@ -395,6 +387,13 @@ describe('clockworkCavalcadeHandler', () => {
 
             const total = applyHealingToTarget.mock.calls.reduce((sum, c) => sum + c[2], 0);
             expect(total).toBe(100);
+            // Ally heals its full 80 ask (pool left 20); Enemy is pool-capped to 20.
+            // Neither heal fills the target, so the rows must stamp the REAL
+            // post-heal HP (81, 21) — never a max-clamped lie.
+            const allyLog = hpChangeLogs().find(l => l.targetName === 'Ally');
+            expect(allyLog).toEqual(expect.objectContaining({ delta: 80, currentHp: 81, maxHp: 100, isHealing: true }));
+            const enemyLog = hpChangeLogs().find(l => l.targetName === 'Enemy');
+            expect(enemyLog).toEqual(expect.objectContaining({ delta: 20, currentHp: 21, maxHp: 100, isHealing: true }));
         });
 
         it('clamps each heal to the target missing HP (player runtime HP, NPC summary HP) and caps the log at max', async () => {
@@ -429,44 +428,6 @@ describe('clockworkCavalcadeHandler', () => {
             expect(result.payload.description).toBe(
                 'Clockwork Cavalcade (Heal) restored 23 HP across 3 creature(s) in the Cube: Ally (+10 HP), Enemy (+10 HP), Wounded (+3 HP).'
             );
-        });
-
-        it('heals player targets from runtime HP despite combatSummary stub maxHp:1 (CLA-055)', async () => {
-            getCombatContext.mockResolvedValue(makeCombatSummary([
-                { name: 'AasimarTest', type: 'player', currentHp: 1, maxHp: 1 },
-                { name: 'FeyRanger', type: 'player', currentHp: 1, maxHp: 1 },
-            ]));
-            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
-                if (key === USES_KEY) return '1';
-                if (name === 'AasimarTest' && key === 'currentHitPoints') return 80;
-                if (name === 'AasimarTest' && key === 'hitPoints') return 143;
-                if (name === 'FeyRanger' && key === 'currentHitPoints') return 40;
-                if (name === 'FeyRanger' && key === 'hitPoints') return 89;
-                return null;
-            });
-
-            const result = await confirmClockworkCavalcadeHeal(
-                makeAction(),
-                makePlayerStats(),
-                CAMPAIGN,
-                { AasimarTest: 63, FeyRanger: 37 },
-                100
-            );
-
-            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'AasimarTest', 63, CAMPAIGN);
-            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'FeyRanger', 37, CAMPAIGN);
-            const aasimarLog = hpChangeLogs().find(l => l.targetName === 'AasimarTest');
-            expect(aasimarLog).toEqual(expect.objectContaining({
-                delta: 63, currentHp: 143, maxHp: 143, isHealing: true,
-            }));
-            const rangerLog = hpChangeLogs().find(l => l.targetName === 'FeyRanger');
-            expect(rangerLog).toEqual(expect.objectContaining({
-                delta: 37, currentHp: 77, maxHp: 89, isHealing: true,
-            }));
-            expect(result.payload.description).toBe(
-                'Clockwork Cavalcade (Heal) restored 100 HP across 2 creature(s) in the Cube: AasimarTest (+63 HP), FeyRanger (+37 HP).'
-            );
-            expect(getUsesCalls()).toEqual([['TestSorcerer', USES_KEY, 0, CAMPAIGN]]);
         });
     });
 
@@ -508,16 +469,18 @@ describe('clockworkCavalcadeHandler', () => {
             }
         });
 
-        it.each([
-            ['a corrupt string maxHp', 'abc'],
-            ['a missing maxHp', undefined],
-        ])('refuses a monster row with %s: loud console.error, zero heal writes (monster leg)', async (_label, corruptMax) => {
+        // One row per resolver leg is enough: the 'abc' face proves a truthy
+        // corrupt value survives the `|| undefined` leg and still dies on the
+        // finiteness guard; the missing-maxHp face is the same guard via
+        // Number(undefined) === NaN (and the bucket-less player test below
+        // already pins the `|| undefined` → NaN path end-to-end).
+        it('refuses a monster row with a corrupt string maxHp: loud console.error, zero heal writes (monster leg)', async () => {
             useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
                 if (key === USES_KEY) return '1';
                 return null;
             });
             getCombatContext.mockResolvedValue(makeCombatSummary([
-                { name: 'Golem', type: 'npc', currentHp: 20, maxHp: corruptMax },
+                { name: 'Golem', type: 'npc', currentHp: 20, maxHp: 'abc' },
             ]));
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {

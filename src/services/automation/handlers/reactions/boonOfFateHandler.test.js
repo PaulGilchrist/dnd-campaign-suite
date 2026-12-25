@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Unit contract for the Boon of Fate handler (registered in automation/index.js
 // as modify_d20_roll; applyBoonFateChoice consumed by BoonFateModal.jsx, which
 // mocks this handler in its own lane). Pins the handle early-exit popup branches
@@ -6,18 +6,12 @@
 // with no-side-effect guards, the boonFateChoice modal payload composition, and
 // roll-type/event-label classification. applyBoonFateChoice pins the
 // boonOfFateUsed latch PAIRED WITH THE COMMIT (via applyD20Modifier's onSpent —
-// the fixpass#24 committed contract) and DELEGATION to
-// reactionBonus.applyD20Modifier — modifier/log/description internals are
-// canonical in reactionBonusHandler.test.js; rest resets of the latch flag live
-// in restRules-*.test.js.
-// @maintained-by-ai 2026-12-15 — fixpass⚠#40 (fixpass#24 spend-without-effect
-// sibling): the old pin ("latches boonOfFateUsed BEFORE delegating") flipped —
-// the pre-written latch burned the feature on applyD20Modifier's uncommitted
-// refusal face. applyD20Modifier is now a spy over the REAL function (dep mocks
-// mirror reactionBonusHandler.test.js's census): the delegation tests keep the
-// stub, and the pairing lane runs the REAL modifier — committed face (attack +
-// combat context): latch written exactly once on commit; refusal face (null
-// combat context): latch NOT written, zero writes, zero log rows, honest popup.
+// the fixpass#24 committed contract, regression-pinned after fixpass⚠#40
+// spend-without-effect) and DELEGATION to reactionBonus.applyD20Modifier.
+// Modifier/log/description internals are canonical in
+// reactionBonusHandler.test.js, so the pairing lane runs the REAL modifier but
+// asserts ONLY the latch pairing + pass-through — never re-pinning the commit
+// census. Rest resets of the latch flag live in restRules-*.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle, applyBoonFateChoice } from './boonOfFateHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -338,7 +332,7 @@ describe('boonOfFateHandler.applyBoonFateChoice — latch paired with commit (RE
         reactionBonus.applyD20Modifier.mockImplementation(rbMock.realApplyD20Modifier);
     });
 
-    it('committed face (attack + combat context): latch written exactly once on commit, commit + used row + committed popup pass through', async () => {
+    it('committed face (attack + combat context): latch written exactly once via onSpent AFTER the commit, popup passes through', async () => {
         getCombatContext.mockReturnValue({ lastAttack: LAST_ATTACK });
 
         const result = await applyBoonFateChoice({
@@ -354,29 +348,11 @@ describe('boonOfFateHandler.applyBoonFateChoice — latch paired with commit (RE
         // onSpent AFTER the commit, never before.
         const latchWrites = runtimeState.setRuntimeValue.mock.calls.filter(call => call[1] === 'boonOfFateUsed');
         expect(latchWrites).toEqual([[PLAYER_NAME, 'boonOfFateUsed', true, CAMPAIGN]]);
-        // The commit itself (canonical in reactionBonusHandler.test.js): the
-        // shifted lastAttack write rides the same commit.
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack',
-            expect.objectContaining({ total: 19, hit: true, bendFateApplied: true, bendFateModifier: 6, bendFateD4: 6, bendFateMode: 'bonus' }),
-            CAMPAIGN);
-        // The 'used' log row rides the commit (unfrozen clock ⇒ count +
-        // objectContaining, no timestamp — this file's idiom).
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            type: 'ability_use',
-            characterName: PLAYER_NAME,
-            abilityName: 'Improve Fate',
-            description: "TestFighter used Improve Fate on Goblin. Dice: 6. Applied as bonus. Goblin's roll: d20(8) + 5 = 13 → 19. Outcome: The attack now hits!.",
-        }));
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Improve Fate',
-                description: 'Target: Goblin<br/>Rolled <b>6</b><br/>Applied as <b>bonus</b>: <b>+6</b><br/><br/>Attack: d20(8) + 5+6 = <strong>19</strong> vs AC 15 → HIT → The attack now hits!',
-                automation: ACTION.automation,
-            },
-        });
+        // The commit's own census (shifted lastAttack write, used log row,
+        // popup copy) is canonical in reactionBonusHandler.test.js — asserted
+        // there, not re-pinned here. Only the pass-through shape.
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
     });
 
     it('refusal face (null combat context — REAL uncommitted branch): latch NOT written, zero writes, zero log rows, honest popup', async () => {

@@ -1,14 +1,14 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // CLA-120 lane — damageCalculation.js computeEmpoweredEvocation is the SINGLE OWNER of the
 // cast-resolution INT fold (git 9f4a06ba6: "INT modifier added TWICE per damage roll").
 // Cannot-regress: fresh formulas bake exactly one " + N [Empowered Evocation]"; pre-baked
 // formulas pass through UNCHANGED, dedupe keyed on the MARKER string, never on the value
 // (foreign-baked '+ 5' survives a caster INT 3). Negative INT folds SIGNED (fix#1468(a) —
 // RAW adds the signed modifier; the old '> 0' clamp silently buffed weak-caster damage).
-// Cited-by preservation: savePath-aoe-empowered-evocation.test.js:272 cites T1 for the
+// Cited-by preservation: savePath-aoe-empowered-evocation.test.js:279 cites T1 for the
 // marker-vs-value dedupe; savePath-single-target.test.js:208 cites this file for bake-unit
 // ownership; the master chain bake byte '2d10 + 3 [Empowered Evocation]' is pinned at
-// spellCastService.test.js:349.
+// spellCastService.test.js:350.
 // Level-source agnostic: the fold takes an ALREADY-RESOLVED formula string and never reads a
 // damage ladder — the bake-vs-roll '2d10' pair (#1454 index.js vs noSavePath.js) is owned
 // upstream in spellCastService.execute.test.js, so this lane's former disk-ladder re-pins are
@@ -18,15 +18,21 @@
 //   directSpellDamageSteps-cla120-empowered-evocation.test.js  DELETED with the spell lane (fixpass#1149/S72 — the lane never ran; the pre-baked [EE] dedupe seam died with the file)
 //   attackPostProcessing-cla120-potent-cantrip.test.js         potent-cantrip miss-half fold seam
 //   savePath-aoe-empowered-evocation.test.js                   AoE save payload + the loud
-//                                                              missing-automation selector throw
+//                                                              missing-passives degrade (the
+//                                                              guard short-circuits the selector)
 // Mock note: the postCastRiderService mock impls are BYTE-FAITHFUL copies of the real
-// selectors (postCastRiderService.js:241-254, throw branch included) so the real gate logic
+// selectors (postCastRiderService.js:266-279, throw branch included) so the real gate logic
 // runs against the fixture — a permissive '(?? [])' variant would let a passives-less holder
 // through, a shape production rejects loudly. Every fixture therefore carries real passives.
 // old -> new test map (5 -> 3): bake/dedupe + falsy-formula census -> T1; deny table +
 //   school-casing + ladder-blind allow -> T2 gate table; signed fold -> T3. The canRollExpression
-//   grammar itself is owned by diceRoller.test.js:190 — only this fold's consumer-contract byte
+//   grammar itself is owned by diceRoller.test.js:209 — only this fold's consumer-contract byte
 //   stays here.
+// 2026-12-25 audit pass: 3 tests re-verified — keep all three, add nothing: this file is
+//   the ONLY unit-level owner of computeEmpoweredEvocation (verified by repo-wide import
+//   scan); the sibling files in the family split own the payload/consumer/attack seams.
+//   Stale cross-file line citations refreshed; savePath-aoe blurb corrected to its current
+//   loud-degrade pin.
 // NO-CLOCK: pure string fold — no timers, no Date. HP-key: N/A — zero runtime writes.
 // Security: no external/injected content applied (kiro #1446) — edits derive solely from
 // repo source, disk data, and the task instruction.
@@ -35,7 +41,7 @@ import { join } from 'node:path';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 vi.mock('../../postCastRiderService.js', () => ({
-  // BYTE-FAITHFUL copies of postCastRiderService.js:241-254 — see header.
+  // BYTE-FAITHFUL copies of postCastRiderService.js:266-279 — see header.
   getEmpoweredEvocationFeatures(playerStats) {
     const rawPassives = playerStats.automation?.passives;
     if (rawPassives == null) {
@@ -101,7 +107,7 @@ describe('computeEmpoweredEvocation — CLA-120 single-fold owner', () => {
     const evoker3 = { ...HOLDER, abilities: [{ name: 'Intelligence', bonus: 3 }] };
     const raw = HR5.damage.damage_at_slot_level['1']; // disk byte, leveled spell
     const fresh = computeEmpoweredEvocation(evoker3, HR5, raw);
-    expect(fresh).toStrictEqual({ empEvocFormula: '2d10 + 3 [Empowered Evocation]', empEvocIntMod: 3 }); // spellCastService.test.js:349 master byte
+    expect(fresh).toStrictEqual({ empEvocFormula: '2d10 + 3 [Empowered Evocation]', empEvocIntMod: 3 }); // spellCastService.test.js:350 master byte
 
     const again = computeEmpoweredEvocation(evoker3, HR5, fresh.empEvocFormula);
     expect(again.empEvocFormula).toBe('2d10 + 3 [Empowered Evocation]'); // CLA-120 core regression: no double fold
@@ -144,7 +150,7 @@ describe('computeEmpoweredEvocation — CLA-120 single-fold owner', () => {
     expect(folded.empEvocFormula.match(/\[Empowered Evocation\]/g)).toHaveLength(1); // #1348 exactly one tag
     // Consumer contract: diceRoller.js parses ([+-]\d+) modifier segments only — the ' - N'
     // rendering rolls; the old '+-N'/null-interpolated garbage never would (#1469(b)). The
-    // grammar itself is diceRoller.test.js:190's table; only THIS fold's output byte stays here.
+    // grammar itself is diceRoller.test.js:209's table; only THIS fold's output byte stays here.
     expect(canRollExpression(folded.empEvocFormula)).toBe(true);
   });
 });

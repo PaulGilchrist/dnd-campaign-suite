@@ -1,11 +1,14 @@
-// @maintained-by-ai 2026-12-11 — sacredWeaponHandler.js internal contract.
-// Side-effect seams (runtime store, expirations, log service) are mocked, so the
-// suite is stable as the app moves. Seam split: row→dispatcher delegation, the
-// picker-modal open + pre-spend, zero-charge refusal and picker-cancel refund are
-// pinned STRONGER through the real executeHandler + verbatim disk row in
-// ../../sacredWeaponRowActivation.test.js — deliberately NOT duplicated here.
-// CLA-301 prose assertions pin the specified activation-log content by design
-// (disk row public/data/2024/classes.json: "minimum +1", 20-foot bright light).
+// @maintained-by-ai 2026-12-25
+// sacredWeaponHandler.js internal contract (handle / applyDamageTypeChoice /
+// cancelSacredWeapon). Side-effect seams (runtime store, expirations, log
+// service) are mocked, so the suite is stable as the app moves. Seam split:
+// row→dispatcher delegation, the picker-modal open + pre-spend, zero-charge
+// refusal and picker-cancel refund are pinned STRONGER through the real
+// executeHandler + verbatim disk row in ../../sacredWeaponRowActivation.test.js
+// — deliberately NOT duplicated here (that file also owns the buff duration
+// stamp and the ability_use row shape). CLA-301 prose assertions pin the
+// specified activation-log content by design (disk row
+// public/data/2024/classes.json: "minimum +1", 20-foot bright light).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -142,6 +145,32 @@ describe('sacredWeaponHandler', () => {
       }));
     });
 
+    // B5-13 no-fallback guard (fixpass#1259): a class row authoring NEITHER
+    // channel_divinity NOR class_specific charges is a corrupt row, not a grant —
+    // loud console.error + max 0 → the exhaustion gate refuses, zero writes.
+    // Per-handler family pin (peerlessAthleteHandler / conditionHandler /
+    // spellCastHandler / healingPoolHandler each pin their own copy).
+    it('a class row authors no channel_divinity at all: loud refusal guard, never a fabricated default', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        mockRuntime({ activeBuffs: [], channelDivinityCharges: null });
+
+        const playerStats = makePlayerStats({ level: 3, class: { class_levels: [{ level: 3 }] } });
+
+        const result = await handle(makeAction({ automation: { options: [] } }), playerStats, campaignName);
+
+        expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+        expect(consoleError).toHaveBeenCalledWith(
+          '[sacredWeaponHandler] Refusing Channel Divinity max — class row authors no channel_divinity charges:',
+          'TestHero',
+          3,
+        );
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
     it('activates immediately with NO damage type when the row has no options: charge spent, buff stamped damageTypeChoice null', async () => {
       mockRuntime({ activeBuffs: [], channelDivinityCharges: 3 });
 
@@ -167,7 +196,6 @@ describe('sacredWeaponHandler', () => {
     // a uses-exhausted row). Finiteness, not typeof.
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
       ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when stored channelDivinityCharges is %s — NaN would sail past `<= 0` into the spend', async (_label, charges) => {
@@ -263,44 +291,29 @@ describe('sacredWeaponHandler', () => {
       }
     });
 
-    it('present disk duration byte: stamped verbatim and silent; activation log prose carries CHA bonus + chosen damage type', async () => {
+    // CLA-301 activation-log prose: the computed Charisma modifier with the disk
+    // row's "minimum +1" floor and the chosen damage-type text. The buff shape,
+    // the duration stamp and the ability_use row shape are pinned in
+    // sacredWeaponRowActivation.test.js (picker-confirm leg) — not re-pinned here.
+    it.each([
+      ['Charisma +3 with Radiant chosen', 3, 'Radiant Damage', '+3 to attack rolls', 'hits deal Radiant damage'],
+      ['Charisma −1 floors to the rule minimum +1 with the normal-damage text', -1, 'Normal Damage Type', '+1 to attack rolls', "hits deal the weapon's normal damage type"],
+    ])('activation log carries the CHA-modifier floor(+1) and the chosen damage-type text: %s', async (_label, chaBonus, choiceName, attackText, damageText) => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
         mockRuntime({ activeBuffs: [], channelDivinityCharges: 2 });
 
-        await applyDamageTypeChoice(makeAction(), makePlayerStats(), campaignName, 'Radiant Damage');
+        const playerStats = makePlayerStats({ abilities: [{ name: 'Charisma', bonus: chaBonus }] });
+        await applyDamageTypeChoice(makeAction(), playerStats, campaignName, choiceName);
 
+        // Healthy disk row: the missing-duration guard stays silent.
         expect(consoleError).not.toHaveBeenCalled();
-        const buffWrite = setRuntimeValue.mock.calls.find(call => call[1] === 'activeBuffs');
-        expect(buffWrite[2][0].duration).toBe('10_minutes');
-        // CLA-301: the activation log carries the computed content — Charisma
-        // modifier (mock bonus 3) and the chosen damage type. (Picker-popup prose
-        // is pinned in sacredWeaponRowActivation.test.js.)
-        expect(addEntry).toHaveBeenCalledWith(
-          campaignName,
-          expect.objectContaining({
-            type: 'ability_use',
-            abilityName: 'Sacred Weapon',
-            description: expect.stringContaining('+3 to attack rolls'),
-          }),
-        );
-        expect(addEntry.mock.calls.at(-1)[1].description).toContain('Radiant');
+        const desc = addEntry.mock.calls.at(-1)[1].description;
+        expect(desc).toContain(attackText);
+        expect(desc).toContain(damageText);
       } finally {
         consoleError.mockRestore();
       }
-    });
-
-    it('Charisma bonus below +0 still logs the rule minimum +1 and the normal-damage-type text', async () => {
-      mockRuntime({ activeBuffs: [], channelDivinityCharges: 2 });
-
-      const playerStats = makePlayerStats({ abilities: [{ name: 'Charisma', bonus: -1 }] });
-      await applyDamageTypeChoice(makeAction(), playerStats, campaignName, 'Normal Damage Type');
-
-      // Disk row rule: "Add Charisma modifier to attack rolls (minimum +1)" — the
-      // Math.max(1, …) floor, and the non-Radiant damage text branch.
-      const desc = addEntry.mock.calls.at(-1)[1].description;
-      expect(desc).toContain('+1 to attack rolls');
-      expect(desc).toContain('normal damage type');
     });
   });
 
@@ -319,7 +332,6 @@ describe('sacredWeaponHandler', () => {
     // the refund loudly, ZERO writes. Finiteness, not typeof.
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
       ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses the refund loudly with zero writes when stored channelDivinityCharges is %s', async (_label, charges) => {
@@ -338,12 +350,17 @@ describe('sacredWeaponHandler', () => {
       }
     });
 
-    it('finite coercion faces are untouched: a numeric-string bucket still refunds +1 (capped at max)', async () => {
-      mockRuntime({ channelDivinityCharges: '1' });
+    // The guard checks FINITENESS, not typeof — '1' coerces finite and refunds;
+    // an at-max bucket pins the Math.min cap (uncapped it would write max+1).
+    it.each([
+      ['a numeric-string bucket coerces and refunds +1', '1', 2],
+      ['an at-max bucket stays at max — the refund is capped', 2, 2],
+    ])('finite coercion faces are untouched: %s', async (_label, stored, expected) => {
+      mockRuntime({ channelDivinityCharges: stored });
 
       await cancelSacredWeapon(makeAction(), makePlayerStats(), campaignName);
 
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'channelDivinityCharges', 2, campaignName);
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'channelDivinityCharges', expected, campaignName);
     });
   });
 });

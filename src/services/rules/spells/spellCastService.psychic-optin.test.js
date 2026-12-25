@@ -1,13 +1,19 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // CLA-268: Psychic Spells (2024 classes.json Warlock majors[3] Great Old One lv3,
 // automation {type:'psychic_spells', damageType:'Psychic', componentReduction:['V','S'],
 // spellSchools:['enchantment','illusion']}) damage-type swap is OPT-IN at execution.
-// Live gate = computePsychicDamageType (execution/index.js:52): swaps only when the
+// Live gate = computePsychicDamageType (execution/index.js:61): swaps only when the
 // caster holds the passive AND the cast-time checkbox flag is truthy —
 // _psychicSpellsOverride (prepareSpellCast lane) or usePsychicDamage (spell/cantrip
 // popup lane, always sent as an explicit boolean per SpellDetailPopup.castCantrip).
 // Gate-closed (missing / false — 0 is not a production shape, both lanes stamp
 // booleans) keeps RAW. Swap is type-only: formula + RAW log line stay untouched.
+//
+// Ownership (#1454 split): this file owns the opt-in GATE TABLE and the
+// type-only CONTRAST (ctx swapped vs spell row + cast log RAW). The attack-ctx
+// key contract / toHit transport / 5e hub-bake convergence are owned by
+// spellCastService.execute.test.js (full-ctx toEqual) and
+// execution/noSavePath.test.js (builder base keys) — not re-pinned here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import { executeSpellCast } from './spellCastService.js'
@@ -168,49 +174,14 @@ function makeServices(overrides = {}) {
   }
 }
 
-// Exact key set handed to rollAttack by noSavePath.buildNoSaveAttackContext
-// (spread of the cast metaCtx included). No fabricated keys.
-// fixpass#300 (#22): 'dynamicHealToken' joined the contract — the row's
-// dynamic-heal token at the cast slot level (null when the row carries no
-// heal ladder) rides the attack context to the post-damage chokepoint.
-const ATTACK_CTX_KEYS = [
-  'attackerName',
-  'attackName',
-  'autoDamageFormula',
-  'autoDamageName',
-  'autoDamageRollResult',
-  'autoDamageSchool',
-  'damageType',
-  'dynamicHealToken',
-  'featsOfChaosArmedAtCast',
-  'finalFormula',
-  'isCantrip',
-  'metamagicHeighten',
-  'overchannelActive',
-  'overchannelSpellLevel',
-  'overchannelUseCount',
-  'playerStats',
-  'slotLevel',
-  'spellName',
-  'targetName',
-].sort()
-
 async function castFireBoltAndCaptureCtx(services, spellOverrides = {}) {
   const spell = makeFireBolt(spellOverrides)
   await executeSpellCast(spell, { slotLevel: 0 }, services)
 
+  // Precondition only — the ctx key contract itself is owned by
+  // spellCastService.execute.test.js / noSavePath.test.js (#1454 split).
   expect(services.rollAttack).toHaveBeenCalledTimes(1)
-  const args = services.rollAttack.mock.calls[0]
-  expect(args).toHaveLength(3)
-  const [attackName, spellToHit, ctx] = args
-  expect(attackName).toBe('Fire Bolt')
-  expect(spellToHit).toBe(9)
-  expect(Object.keys(ctx).sort()).toEqual(ATTACK_CTX_KEYS)
-  expect(ctx.targetName).toBe('Ogre Zombie 1')
-  expect(ctx.attackerName).toBe('HexWarlock')
-  expect(ctx.isCantrip).toBe(true)
-  expect(ctx.playerStats).toBe(services.playerStats)
-  return { spell, ctx }
+  return { spell, ctx: services.rollAttack.mock.calls[0][2] }
 }
 
 describe('executeSpellCast — Psychic Spells opt-in damage type (CLA-268)', () => {
@@ -255,18 +226,18 @@ describe('executeSpellCast — Psychic Spells opt-in damage type (CLA-268)', () 
     expect(ctx.damageType).toBe(expected)
   })
 
-  it('swap is type-only: hub formula + caller spell pure, cast log keeps RAW Fire', async () => {
+  it('swap is type-only: attack ctx takes Psychic while the spell row and cast log keep RAW Fire', async () => {
     const services = makeServices()
     const { spell, ctx } = await castFireBoltAndCaptureCtx(services, { usePsychicDamage: true })
 
-    // The attack ctx took the swap (CLA-268) while everything else stayed RAW.
+    // Anchor: this cast's ctx took the swap (CLA-268) — the contrast below is
+    // only meaningful against a swapped ctx.
     expect(ctx.damageType).toBe('Psychic')
-    // fix#121(e): CL14 caster — the cantrip ladder resolves at CHARACTER level
-    // (disk damage_at_character_level tier '11'), so the hub bake is '3d10',
-    // not the retired level-1 '1d10' tier. This hub-side bake byte is pinned
-    // ONLY here — noSavePath.test.js owns the module-direct roll side.
+    // fix#121(e): CL14 caster — the 2024 hub bakes the cantrip ladder at
+    // CHARACTER level (disk damage_at_slot_level tier '11') = '3d10'. The
+    // 5e-side bake/roll convergence is owned by spellCastService.execute.test.js;
+    // this is the 2024-side hub-bake pin.
     expect(ctx.autoDamageFormula).toBe('3d10')
-    expect(ctx.autoDamageSchool).toBe('Evocation')
 
     // Purity: the executed spell object keeps its RAW damage type after swap
     // (component-reduction purity is pinned by execution-post-cast.test.js).
@@ -285,9 +256,5 @@ describe('executeSpellCast — Psychic Spells opt-in damage type (CLA-268)', () 
     }).toEqual({
       type: 'spell', spellName: 'Fire Bolt', damageType: 'Fire', damageFormula: '3d10',
     })
-
-    // Ruleset-aware lookup URL (2024 char -> /data/2024/spells.json).
-    expect(fetch).toHaveBeenCalledTimes(1)
-    expect(fetch).toHaveBeenCalledWith('/data/2024/spells.json')
   })
 })

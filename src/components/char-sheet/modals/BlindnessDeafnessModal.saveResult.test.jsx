@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import BlindnessDeafnessModal from './BlindnessDeafnessModal.jsx';
@@ -30,6 +30,9 @@ import BlindnessDeafnessModal from './BlindnessDeafnessModal.jsx';
 // run: bonus: 0 pins zero pass-through here, bonus: 1 is pinned by the failed-
 // save contract below. All inert cases arm an effect so a guard-reordering
 // bug that applies a condition before the pending check is caught.
+// 2026-12-25 pass: the missing-fields test re-scoped to its UNIQUE contract
+// (?? 0 zero-fill + the landed-guard-OFF marker branch); the apply/drain/
+// no-formula pins it repeated are carried by the failed-save contract above.
 
 const baseCombatSummary = {
     creatures: [
@@ -424,7 +427,7 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
 
     // ── fallbacks and honest save-row attribution ──
 
-    it('falls back to zeros for missing roll fields and still applies the condition on a failed save', () => {
+    it('zero-fills missing roll fields on the failed-save path and stamps no repeat-save marker when the condition did not land', () => {
         const saveResultFn = mountWithEffectSelected(BLENDED);
         const { ctx, state } = makeCtx();
 
@@ -435,20 +438,23 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
             }), ctx);
         });
 
+        // ?? 0 zero-fill into the result row. The failure-commit/drain half
+        // of this path (addCondition, expiration, condition+roll rows, prompt
+        // drain, no-formula relabel) is pinned in exact shape by the failed-
+        // save contract above — the same code path with fuller detail.
         expect(state.results).toEqual([
             { targetName: 'Elf Mage', success: false, roll: 0, total: 0, saveBonus: 0 },
         ]);
-        expect(state.pendingPrompts).toEqual([]);
-        expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(1);
-        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-        // The dead `blindnessDeafness_blinded` flag write is gone: the
-        // resolve seam writes no runtime key directly (2026-12-03).
+        // Landed guard (owner ruling 2026-12-18): the repeat-save marker is
+        // stamped ONLY when the condition actually landed. getRuntimeValue
+        // is stubbed to return no landed condition here (the immunity/aura-
+        // suppression shape), so the marker merge must stay OFF — a marker
+        // without a landed condition would be fabricated state. (The landed
+        // half is pinned by the failed-save contract above, which also
+        // carries the dead blindnessDeafness_* victim-flag fence.)
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expectNoDeadFlagWrites();
-        // The save row rides the honest save lane (actor = the saving target,
-        // rollType 'save'); the damage-formula string the old save-damage row
-        // carried is GONE with the relabel (bug-setconditionmodal-saves-
-        // logged-as-caster-damage-rolls) — nothing to derive, nothing to pin.
+        // The ?? 0 zero-fill reaches the honest save row too (actor/rollType
+        // shape is pinned by the failed-save contract above).
         const row = logService.addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'roll');
         expect(row).toEqual(expect.objectContaining({
             rollType: 'save',
@@ -459,7 +465,6 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
             rolls: [0],
             bonus: 0,
         }));
-        expect(row).not.toHaveProperty('formula');
     });
 
     it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): the duplicate dies at the claim guard before any write', () => {

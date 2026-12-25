@@ -1,7 +1,9 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Deterministic contract tests for coronaOfLightHandler: side-effect arguments,
 // returned popup payload shape, empty-selection copy, and log-failure resilience.
-// Downstream consumption of `coronaOfLightEnemies` is covered by the
+// 2026-12-25 pass: test 3 strengthened (full popup contract + buff/storage
+// side effects asserted under a rejected log); tests 1-2 kept as-is (strong,
+// unique). Downstream consumption of `coronaOfLightEnemies` is covered by the
 // coronaAuraUtils / aoeService / holyNimbus suites — this file pins the handler only.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -115,7 +117,7 @@ describe('coronaOfLightHandler.activateCoronaOfLight', () => {
         expect(result.payload.description).toContain('all other creatures');
     });
 
-    it('still returns the popup and logs the error when the log service fails', async () => {
+    it('survives a log-service failure: buff + enemy storage still land, error is console.error-ed, full popup still returns', async () => {
         const action = makeAction();
         const consoleErrorSpy = vi.spyOn(console, 'error').mockReturnValue();
 
@@ -123,9 +125,19 @@ describe('coronaOfLightHandler.activateCoronaOfLight', () => {
 
         const result = await activateCoronaOfLight(action, playerStats, campaignName, []);
 
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
+        expect(toggleBuff).toHaveBeenCalledWith('TestCleric', 'Corona of Light', action.automation, campaignName, 'TestCleric');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'coronaOfLightEnemies', [], campaignName);
         expect(consoleErrorSpy).toHaveBeenCalled();
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Corona of Light',
+                automationType: 'corona_of_light',
+                automation: action.automation,
+                description: 'Corona of Light activated! Enemies with disadvantage on saves vs Fire/Radiant: all other creatures.',
+            },
+        });
 
         consoleErrorSpy.mockRestore();
     });

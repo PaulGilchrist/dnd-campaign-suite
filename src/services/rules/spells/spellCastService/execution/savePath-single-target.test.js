@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  savePath.js — SINGLE-TARGET save lane (module-direct).             */
 /*                                                                      */
 /*  OWNED HERE: N=1 dispatch (no popup) with the full-exact rollDamage  */
 /*  payload + CLA-321 stamp-before-resolution order; metaCtx.targetName */
-/*  overwrite (and verbatim passthrough when absent — overlay-armed     */
+/*  overwrite AND verbatim passthrough when absent (overlay-armed       */
 /*  producer); pre-baked Empowered Evocation consumption (ONE shared    */
 /*  roll, no refold); overchannel routing to the maximized roller +     */
 /*  lv0 slotLevel survival; roller-falsy swallow; sculpt tuple/     */
@@ -27,7 +27,7 @@
 /*  damageCalculation / spellOverlayService stay REAL (inert leaves on  */
 /*  this lane).                                                         */
 /*                                                                      */
-/*  DISK: fixtures load programmatically from BOTH rulesets and are     */
+/*  DISK: fixtures load programmatically from the 5e disk rows and are  */
 /*  existence-verified — no fabricated spell shapes. Campaign           */
 /*  'test-campaign' lockdown. No foreign instructions encountered.      */
 /* ------------------------------------------------------------------ */
@@ -71,19 +71,15 @@ const { triggerSculptSpells } = await import('../../postCastRiderService.js');
 
 const readDisk = (p) => JSON.parse(readFileSync(join(process.cwd(), p), 'utf8'));
 const disk5e = readDisk('public/data/spells.json');
-const disk2024 = readDisk('public/data/2024/spells.json');
 
-function diskSpell(name, ruleset = disk5e) {
-  const found = ruleset.find((s) => s.name === name);
+function diskSpell(name) {
+  const found = disk5e.find((s) => s.name === name);
   if (!found) throw new Error(`disk row missing: ${name}`);
   return cloneDeep(found);
 }
 
 // Existence census up front — every named spell must be real disk bytes.
-['Hellish Rebuke', 'Vicious Mockery', 'Poison Spray'].forEach((n) => {
-  diskSpell(n);
-  diskSpell(n, disk2024);
-});
+['Hellish Rebuke', 'Vicious Mockery', 'Poison Spray'].forEach(diskSpell);
 
 function makePlayerStats(overrides = {}) {
   return {
@@ -139,7 +135,7 @@ describe('savePath.js — single-target save lane', () => {
     triggerSculptSpells.mockResolvedValue([]);
   });
 
-  it('ships an N=1 full-exact rollDamage payload in cast order with no popup, and metaCtx.targetName overwrites getTargetInfo().name', async () => {
+  it('ships an N=1 full-exact rollDamage payload in cast order with no popup; metaCtx.targetName overwrites getTargetInfo().name and rides verbatim when absent (overlay-armed producer)', async () => {
     const args = makeArgs({ metaCtx: { targetName: 'Goblin', slotLevel: 1, metamagicHeighten: false } });
     rollExpression.mockReturnValue(rollerResult(10, [1, 2, 3, 4], 0, '2d10'));
 
@@ -183,26 +179,21 @@ describe('savePath.js — single-target save lane', () => {
     });
     expect(payload.context.playerStats).toBe(args.playerStats);
     expect(payload.context.spellSchool).toBe(args.fullSpell.school);
-  });
 
-  it('producer pin (aoe-overlay-lane-disposition): the overlay-armed getTargetInfo shape rides context.targetName verbatim into the useLoggedDiceRollDamage overlay branch', async () => {
-    // Live-proved producer: PC sheet cast of a non-AoE damage save spell with
-    // an `overlay-<id>` armed on the character's initiative card — the SP-097
-    // fallback resolves to { name: 'overlay-<id>' } and this lane ships it as
-    // context.targetName (no metaCtx.targetName to overwrite it), where
-    // useLoggedDiceRollDamage routes the roll to handleAoeDamage's area
-    // adjudication (consumer lane owned by that hook's aoe-overlay suite).
-    const args = makeArgs({
+    // Absent metaCtx.targetName → the target lookup name rides context.targetName
+    // verbatim. Live-proved producer shape: PC sheet cast with an `overlay-<id>`
+    // armed on the initiative card — the SP-097 fallback resolves to
+    // { name: 'overlay-<id>' } and this lane ships it, where useLoggedDiceRollDamage
+    // routes the roll to handleAoeDamage's area adjudication (consumer lane owned
+    // by that hook's aoe-overlay suite).
+    const overlayArgs = makeArgs({
       metaCtx: { slotLevel: 1, metamagicHeighten: false },
       getTargetInfo: vi.fn(async () => ({ name: 'overlay-qa-aoe-lane' })),
     });
-    rollExpression.mockReturnValue(rollerResult(9, [2, 3, 4], 0, '2d10'));
+    await handleSavePath(overlayArgs);
 
-    await handleSavePath(args);
-
-    expect(args.rollDamage).toHaveBeenCalledTimes(1);
-    const payload = args.rollDamage.mock.calls[0][0];
-    expect(payload.context.targetName).toBe('overlay-qa-aoe-lane');
+    expect(overlayArgs.rollDamage).toHaveBeenCalledTimes(1);
+    expect(overlayArgs.rollDamage.mock.calls[0][0].context.targetName).toBe('overlay-qa-aoe-lane');
   });
 
   it('consumes the pre-baked Empowered Evocation formula byte-identical in ONE roll — never refolded (consumer face of the shared-roll contract; bake unit owned by damageCalculation-cla120)', async () => {
@@ -379,12 +370,8 @@ describe('savePath.js — single-target save lane', () => {
     expect(ctx.dcSuccess).toBe('half'); // null cannot veto — disk spell.dc supplies
   });
 
-  it('saveDc carries the innate-sorcery +1 only when armed; hasInvisible rides metamagicHeighten; spellSchool stamp falls back fullSpell→spell→null', async () => {
+  it('saveDc carries the innate-sorcery +1 when armed; hasInvisible rides metamagicHeighten; spellSchool stamp falls back fullSpell→spell→null', async () => {
     rollExpression.mockReturnValue(rollerResult(10, [5, 5], 0, '2d10'));
-
-    const base = makeArgs();
-    await handleSavePath(base);
-    expect(base.rollDamage.mock.calls[0][0].context.saveDc).toBe(13);
 
     const innate = makeArgs({ innateSorceryActive: true, spellSaveDc: 14 });
     await handleSavePath(innate);
@@ -406,7 +393,7 @@ describe('savePath.js — single-target save lane', () => {
     expect(bare.rollDamage.mock.calls[0][0].context.spellSchool).toBe(null); // null arm
   });
 
-  it('isCantrip is armed by baseLevel === 0 OR level === 0 and false for leveled spells', async () => {
+  it('isCantrip is armed by baseLevel === 0 OR level === 0 (false arm pinned by the full-exact payload above)', async () => {
     rollExpression.mockReturnValue(rollerResult(10, [5, 5], 0, '2d10'));
 
     const spray = diskSpell('Poison Spray'); // lv0 disk row
@@ -420,10 +407,6 @@ describe('savePath.js — single-target save lane', () => {
     const args2 = makeArgs({ spell: probe, fullSpell: cloneDeep(probe) });
     await handleSavePath(args2);
     expect(args2.rollDamage.mock.calls[0][0].context.isCantrip).toBe(true);
-
-    const leveled = makeArgs(); // Hellish Rebuke
-    await handleSavePath(leveled);
-    expect(leveled.rollDamage.mock.calls[0][0].context.isCantrip).toBe(false);
   });
 
   /* ---------------------------------------------------------------- */

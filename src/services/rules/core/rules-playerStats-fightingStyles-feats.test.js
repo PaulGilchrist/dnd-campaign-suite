@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Lane owner: rules.getPlayerStats TRUNK integration of fighting-style grants
 // (5e + 2024 builders — pure-module grant shapes are owned by
 // rules-fightingStyles.mn020.test.js), the sorted/deduped action-array output
@@ -300,10 +300,11 @@ describe('rules.getPlayerStats - action array sorting and dedupe', () => {
     expect(result.bonusActions.map((a) => a.name)).toEqual(['ABonus', 'ZBonus']);
     expect(result.specialActions.map((a) => a.name)).toEqual(['ASpecial', 'ZSpecial']);
     expect(result.characterAdvancement.map((a) => a.name)).toEqual(['AAdvancement', 'ZAdvancement']);
-    // No fighting styles on the class mock → nothing fighting-style-related injected.
+    // No fighting styles on the class mock → nothing fighting-style-related
+    // injected. The exact arrays above already subsume that check: an
+    // Interception/Protection row or a Blessed/Druidic/Combat Superiority row
+    // appearing would flip the toEqual pins, so no extra negatives needed.
     expect(result.reactions.map((r) => r.name)).toEqual(['AReaction', 'ZReaction']);
-    expect(result.reactions.some((r) => ['Interception', 'Protection'].includes(r.name))).toBe(false);
-    expect(result.specialActions.some((a) => ['Blessed Warrior', 'Druidic Warrior', 'Combat Superiority'].includes(a.name))).toBe(false);
   });
 });
 

@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // HypnoticPatternModal player-save lane: prompt dispatch for player targets
 // (issuePlayerSavePrompt payload + pending bookkeeping, no local resolution) and
 // window 'save-result' event resolution (fail: conditions/expiry/logs/record/close;
-// pass: log/record/close; malformed/foreign events: ignored). NPC local resolution
+// pass: log/record/close; malformed/foreign events: ignored AND non-destructive —
+// the live prompt stays routable). NPC local resolution
 // lives in .npc-saves.test.jsx, careful/heighten metamagic in .metamagic.test.jsx,
 // overlay/unmount guard in .advanced.test.jsx, SP-069 latch in .sp069.test.jsx.
 // No dice roll here — player saves arrive pre-rolled via the save-result event.
@@ -250,11 +251,12 @@ describe('HypnoticPatternModal - Player Saves', () => {
         await waitFor(() => { expect(onClose).toHaveBeenCalled(); }, { timeout: 1500 });
     });
 
-    it('ignores save-result events with missing or foreign promptId — nothing resolves or closes', async () => {
+    it('ignores save-result events with missing or foreign promptId — nothing resolves or closes, and the live prompt stays routable', async () => {
         const onClose = vi.fn();
         const promptId = await dispatchPlayerPrompt({ onClose });
-        expect(promptId).toBeTruthy();
 
+        // Two guard arms: a missing promptId (event-shape guard) and a foreign
+        // one (pending-queue guard). Both must be inert...
         await triggerSaveResult(undefined, { success: false });
         await triggerSaveResult('non-existent-prompt-id', { success: false, roll: 5, total: 6, saveBonus: 1 });
 
@@ -263,6 +265,17 @@ describe('HypnoticPatternModal - Player Saves', () => {
         expect(addTargetResult).not.toHaveBeenCalled();
         expect(saveResultLogs()).toHaveLength(0);
         expect(onClose).not.toHaveBeenCalled();
+
+        // ...AND non-destructive: the guards return before claiming, so the
+        // real reply still resolves (a guard that consumed or claimed the live
+        // prompt would strand the player here).
+        await triggerSaveResult(promptId, { success: true, roll: 16, total: 17, saveBonus: 1 });
+        await waitFor(() => {
+            expect(saveResultLogs('PlayerAlly', true)).toHaveLength(1);
+            expect(addTargetResult).toHaveBeenCalledTimes(1);
+            expect(conditionWritesFor('PlayerAlly')).toHaveLength(0);
+        });
+        await waitFor(() => { expect(onClose).toHaveBeenCalled(); }, { timeout: 1500 });
     });
 
     it('resolves save-result with missing roll fields using zero defaults', async () => {

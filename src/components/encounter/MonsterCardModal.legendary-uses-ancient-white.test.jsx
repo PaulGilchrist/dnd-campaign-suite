@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-0259 regression: Ancient White Dragon legendary header was display-only
 // prose ("Legendary Action Uses: 3 (4 in Lair)" with NO `uses` field) —
 // legendaryHeaderAction() returned null, the card rendered the UNGATED branch
@@ -30,6 +30,11 @@
 // Generic counter/latch/exhausted/own-turn/refusal-log/regain legs live with
 // their owners: services/encounters/monsterLegendaryUses.test.js and
 // encounter/MonsterCardModal.legendary-uses.test.jsx — not re-asserted here.
+// 2026-12-25 re-maintain audit: all six tests kept (three byte-exact data
+// locks + three distinct gated-click legs, no sibling-file overlap found);
+// the Freezing Burst saveType either-or ['CON','Constitution'] tightened to
+// the exact forwarded disk value 'Constitution' (picker forwards raw
+// action.save_type; verified against MonsterCardModal.jsx executeBlockSaveRoll).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -264,7 +269,11 @@ describe('MA-0259 MonsterCardModal ancient white dragon gated legendary economy'
     await waitFor(() => expect(runtime.store[COOLDOWNS_KEY]).toMatchObject({ freezing_burst: { round: 1 } }));
     await waitFor(() => expect(aoeProps.current).not.toBe(null));
     expect(aoeProps.current.saveDc).toBe(20);
-    expect(['CON', 'Constitution']).toContain(aoeProps.current.saveType);
+    // The picker forwards the raw authored save_type (MonsterCardModal.jsx
+    // executeBlockSaveRoll: spellInfo?.saveType || action.save_type — no
+    // spell mapping for this row), so pin the exact disk value, not an
+    // abbr-or-full either/or.
+    expect(aoeProps.current.saveType).toBe('Constitution');
     // The row authors dc_success "none" (RAW — SRD 5.2.1: a successful save
     // pays NOTHING; the book's "Failure or Success" tail is the dragon's own
     // cooldown, not half damage); a delegate row would have rolled instead
@@ -273,7 +282,7 @@ describe('MA-0259 MonsterCardModal ancient white dragon gated legendary economy'
     // dice/speed-zero honesty is MA-0260 scope (byte-exact owner:
     // SaveAttackAoeModal.freezing-burst-ancient-white.test.jsx) — the gate
     // and its inputs are judged here.
-    expect(String(aoeProps.current.titleOverride)).toContain('30-ft Radius');
+    expect(aoeProps.current.titleOverride).toContain('30-ft Radius');
   });
 
   it('Pounce gated click spends 1 and rolls the delegated +14 Rend attack, zero console dead-end', async () => {

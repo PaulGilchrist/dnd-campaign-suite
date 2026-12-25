@@ -1,28 +1,30 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /**
  * massCureWoundsService lane — AoE PRODUCER (multi-target, per-target dice).
  *
  * ARCHITECTURE: the service is a THIN CONFIG WRAPPER over the shared
- * massHealSpellFactory.js (createMassHealSpellTrigger), shared with the Mass
- * Healing Word twin. The twin's suite (massHealingWordService.test.js,
- * trimmed 2026-12-12) pins ONLY MHW lane config; ALL shared factory behavior
- * is pinned comprehensively HERE (per its pointer) — this file must stay
- * comprehensive.
+ * massHealSpellFactory.js (createMassHealSpellTrigger), authored for the
+ * Mass Cure Wounds / Mass Healing Word pair (#1384/#1385). The Mass Healing
+ * Word twin lane has since been REMOVED from the tree — this factory's SOLE
+ * consumer is now this lane, so this file is the comprehensive pin of ALL
+ * shared factory behavior (name gate, slot ladder, mod folding, max-face
+ * guards, selection law, logging, dispatch). Keep it comprehensive.
  *
  * Producer vs forwarder verdict (#1335): this lane computes its own heals via
  * the factory — resolveHealExpression ladder + MOD substitute, one dice roll
  * PER TARGET, clamped to (maxHp - storedHp) per target. It never calls
  * executeHandler. It OWNS its numbers; nothing here is opaque passthrough.
  *
- * LANE CONFIG (MCW side; the twin pins MHW's):
+ * LANE CONFIG (MCW side):
  *  - Gate string 'Mass Cure Wounds', case-folded BOTH sides (fix#349: the
  *    dispatcher triggerSpells.js:434 admits any casing via
  *    `spell.name.toLowerCase() === 'mass cure wounds'`).
- *  - defaultSlotLevel 5 (twin is 3): metaCtx > spell.level > 5.
- *  - CLA-038 postCastSelfHeal rider (maybeTriggerBlessedHealer) — the ONLY
- *    mass-heal lane that owns it; MHW omits the config key entirely. Fires
- *    when a non-caster healed > 0; the meta targetNames lists ALL results
- *    including zero-heal entries (quirk).
+ *  - defaultSlotLevel 5: metaCtx > spell.level > 5.
+ *  - CLA-038 postCastSelfHeal rider (maybeTriggerBlessedHealer) — lane config
+ *    passed through the factory's OPTIONAL postCastSelfHeal hook (the factory
+ *    resolves the missing key to a no-op). Fires when a non-caster healed
+ *    > 0; the meta targetNames lists ALL results including zero-heal entries
+ *    (quirk).
  *  - serviceTag '[massCureWoundsService]' (requireCreatures console pair),
  *    logTag '[massCureWounds]' (floating addEntry rejection catch).
  *
@@ -43,7 +45,9 @@
  *  slice). The 2024 rows carry NO clause (SRD 5.2.1 / PHB 2024 p.296), so a
  *  2024 caster's undead/construct targets are RAW-legal candidates — the
  *  caster-rules-field branch (`rules || '5e'` idiom) is pinned in the
- *  selection-law describe below (5e / 2024 / unset-default faces).
+ *  selection-law describe below (5e / 2024 faces; the unset-default predicate
+ *  arm is pinned directly in undeadConstructExclusion.test.js — one pin
+ *  suffices, fleet precedent).
  *  The disk row carries no automation.maxTargets, so the disk-text default 6
  *  ('up to six creatures') stands; a disk value would win (pinned). The
  *  sphere's point-of-origin selection stays upstream (SaveAttackAoeModal
@@ -53,8 +57,8 @@
  *  - Over-log: every processed creature logs hp_change even with delta 0, and
  *    negative actualHeal (storedHp > maxHp) reaches the log and the returned
  *    totals unclamped. The isHealing sign-stamp law (healingRoll.js:88 MM)
- *    stamps isHealing from the delta sign; this file pins the true arm, the
- *    twin pins the false arms.
+ *    stamps isHealing from the delta sign; this file pins BOTH arms (true on
+ *    the flagship cast, false on the negative-delta face).
  *  - fixpass#394 (PP159 face 1): the retired "unresolved-MOD leak" quirk
  *    (ability found but bonus undefined → the literal '...+ MOD' reaching the
  *    dice) is now a LOUD refusal at the factory's validate-first guard.
@@ -82,11 +86,12 @@
  * no queued entry or the wrong mode (unstubbed die throws, #1380).
  *
  * LIVE export: triggerMassCureWounds — sole export, live caller
- * triggerSpells.js:433 (handleMassCureWounds, imported :36). No dead
+ * triggerSpells.js:433 (handleMassCureWounds, imported :33). No dead
  * exports. Caller lanes (aoeHealingSpecial.test.js, aoeSpells, noformula-*)
  * mock this module and own caller-side routing — not re-pinned here.
- * PRESERVED-CITED-BY: massHealingWordService.test.js cites this file as the
- * comprehensive factory pin (test files only; no src citations).
+ * The undead/construct predicate contract itself is pinned directly in
+ * undeadConstructExclusion.test.js; this file pins the factory's WIRING of
+ * it through the lane (order vs range/cap, ruleset branch).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { triggerMassCureWounds } from './massCureWoundsService.js';
@@ -253,7 +258,7 @@ afterEach(() => {
 describe('massCureWoundsService.triggerMassCureWounds', () => {
     it.each([
         ['real-disk near-miss Cure Wounds (has heal tiers)', diskRow(spells5e, 'Cure Wounds')],
-        ['real-disk family twin Mass Healing Word', diskRow(spells5e, 'Mass Healing Word')],
+        ['real-disk family relative Mass Healing Word', diskRow(spells5e, 'Mass Healing Word')],
         ['real-disk near-miss Mass Heal', diskRow(spells5e, 'Mass Heal')],
         ['missing name', { level: 5, heal_at_slot_level: mcw5e.heal_at_slot_level }],
         ['null name', { name: null, level: 5 }],
@@ -271,8 +276,7 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
     // fix#349 #1384: the dispatcher at triggerSpells.js:434 admits any casing
     // (`spell.name.toLowerCase() === 'mass cure wounds'`); the gate folds case
     // on BOTH sides, so every casing the dispatcher admits must land the
-    // service. Lowercase + canonical pin the folded gate (same parity the twin
-    // pins for its own config string; the fold is one shared factory line).
+    // service. Lowercase + canonical pin the folded gate.
     it.each(['mass cure wounds', 'Mass Cure Wounds'])(
         'name %s reaches the engine and heals (folded gate parity with dispatcher)', async (name) => {
             getCombatContext.mockResolvedValue(cs([{ name: 'Ally', maxHp: 100 }]));
@@ -395,7 +399,7 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
         expect(diceQ).toEqual([]);
     });
 
-    it('spellcasting-mod sources: spell ability, negative sign-aware fold, spellAbilities ability, modifier fallback, zero, and the bonus-less refusal (fixpass#394)', async () => {
+    it('spellcasting-mod sources: spell ability, negative sign-aware fold, spellAbilities ability, modifier fallback, zero, and the bonus-less + NaN-bonus refusals (fixpass#394)', async () => {
         getCombatContext.mockResolvedValue(cs([{ name: 'Ally', maxHp: 100 }]));
         seedHp('Ally', 50);
         // mcw5e's lv5 tier is '3d8 + MOD'; non-negative MOD replaced by String(bonus),
@@ -426,30 +430,23 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
         // defect. The #388/#393 real-parser contract still holds — '3d8 + MOD'
         // is unrollable, which is exactly why the literal could never heal.
         const rollsBefore = rollExpression.mock.calls.length;
+        const entriesBefore = addEntry.mock.calls.length; // 4 successful faces above logged
         expect(await trigger(mcw5e, { slotLevel: 5 },
             stats({ abilities: [{ name: 'Wisdom' }] }))).toBeNull();
         expect(rollExpression.mock.calls.length).toBe(rollsBefore);
         expect(consoleSpy).toHaveBeenCalledWith(
             expect.stringContaining('spellCastingMod is not a finite number'));
-    });
-
-    // fixpass#394 (PP159 face 2) — NaN-bonus leak regression: a corrupt stored
-    // ability input coerces to a NaN bonus (getAbilities: Math.floor((NaN-10)/2));
-    // `NaN < 0` is FALSE and String(NaN) would build '3d8 + NaN' → parse NULL →
-    // the whole-lane silent skip. The validate-first guard refuses it LOUDLY —
-    // null result, NO roll, NO log row, console.error. Real-parser contract:
-    // '3d8 + NaN' is unrollable (the defect the guard now prevents).
-    it('refuses a NaN spellcasting mod loudly — no roll, no silent skip (PP159 face 2)', async () => {
-        const { rollExpression: realRollExpression } = await vi.importActual('../../dice/diceRoller.js');
-        expect(realRollExpression('3d8 + NaN')).toBeNull(); // the pre-fix concat — unrollable (the defect)
-        getCombatContext.mockResolvedValue(cs([{ name: 'Ally', maxHp: 100 }]));
-        seedHp('Ally', 50);
+        // fixpass#394 (PP159 face 2) — NaN-bonus leak regression: a corrupt
+        // stored ability input coerces to a NaN bonus (getAbilities:
+        // Math.floor((NaN-10)/2)); `NaN < 0` is FALSE and String(NaN) would
+        // build '3d8 + NaN' → parse NULL → the whole-lane silent skip. The
+        // same validate-first guard refuses it LOUDLY. ('3d8 + NaN' is the
+        // diceRoller parse-null class; the guard fires pre-roll regardless.)
         expect(await trigger(mcw5e, { slotLevel: 5 },
             stats({ abilities: [{ name: 'Wisdom', bonus: NaN }] }))).toBeNull();
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-        expect(consoleSpy).toHaveBeenCalledWith(
-            expect.stringContaining('spellCastingMod is not a finite number'));
+        expect(rollExpression.mock.calls.length).toBe(rollsBefore);
+        expect(addEntry.mock.calls.length).toBe(entriesBefore); // refusals add NO log rows
+        expect(consoleSpy).toHaveBeenCalledTimes(2); // one loud refusal per face
     });
 
     // fixpass#388 regression — the #387 probe AS CONTRACT: the mocked lane above
@@ -567,34 +564,53 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
     });
 
     // fixpass#470 (⚠ :398 — the fifth landing of the #378/#397 tail idiom):
-    // the healer-frame tail `|| playerStats.hitPoints || 0` is RETIRED — a
-    // maxHp-less row no longer borrows the caster's 50 as its ceiling. Armor
-    // (no row max, finite stored 40) refuses LOUDLY on the max face BEFORE any
-    // store read or roll — the finite-storedHp arm can no longer smuggle the
-    // frame past the #361 currentHp guard into wrong clamped writes. Titan's
-    // row-max negative-delta quirk stays byte-identical (the row leg is the
-    // canonical face); the old totalHealed 0 was the fabricated Armor +10
-    // cancelling the quirk — the honest sum now surfaces the -10 uncancelled.
-    it('maxHp-less row refuses loudly — no healer-frame borrow, zero writes/reads/rolls; row-max negative delta quirk untouched (fixpass#470)', async () => {
-        const combatCtx = cs([{ name: 'Armor' }, { name: 'Titan', maxHp: 50 }]);
+    // the healer-frame tail `|| playerStats.hitPoints || 0` is RETIRED — an
+    // unresolvable/corrupt max face refuses LOUDLY here, BEFORE any store
+    // read or roll. One row per filed face: Armor (no row max, FINITE stored
+    // 40 — the retired tail's smuggle path, now dead), Ghost (no row max,
+    // stored '' — the ''/null-currentHp arm can no longer route to the caster
+    // frame), Rotted (corrupt non-finite VALUE row max — 'abc' survives
+    // `|| undefined`, the Number() kills it), Nobody (player row stripped of
+    // BOTH sources — no placeholder-1 clamp, no runtime bucket). The guard
+    // demands a provably-finite ceiling; finiteness of the VALUE, not typeof.
+    // Titan (healthy row max, stored '60' > max) keeps the row-max
+    // NEGATIVE-DELTA quirk byte-identical: the honest -10 reaches log and
+    // totals unclamped (the old totalHealed 0 was the fabricated Armor +10
+    // cancelling the quirk).
+    it('max-face refusals: unresolvable/corrupt max refuses loudly per face — no reads past the guard, no rolls/writes/logs; negative-delta quirk untouched (fixpass#470)', async () => {
+        const combatCtx = cs([
+            { name: 'Armor' },                  // no row max, finite stored 40
+            { name: 'Ghost' },                  // no row max, stored '' — the filed ''/null arm
+            { name: 'Rotted', maxHp: 'abc' },   // corrupt (non-finite VALUE) row max
+            { name: 'Nobody', type: 'player' }, // placeholder row stripped of BOTH max sources
+            { name: 'Titan', maxHp: 50 },       // healthy row — stored '60' → -10 quirk face
+        ]);
         getCombatContext.mockResolvedValue(combatCtx);
         seedHp('Armor', 40);
+        seedHp('Ghost', '');
         seedHp('Titan', '60');
-        // ONE queued roll — Armor refuses before the dice; had it rolled, the
-        // queue would drift (Titan's roll finds it empty and throws).
+        // ONE queued roll — the four refusals die before the dice; Titan's roll
+        // finds it (drift-proof: a stray roll would throw past the queue).
         roll('normal', 10, [10]);
-        const q = await trigger(mcw5e, { slotLevel: 5 });
-        expect(consoleSpy).toHaveBeenCalledTimes(1);
+        const result = await trigger(mcw5e, { slotLevel: 5 });
+        expect(consoleSpy).toHaveBeenCalledTimes(4);
         expect(consoleSpy).toHaveBeenCalledWith('[massCureWoundsService] Skipping Armor: unresolvable target maxHp (row maxHp=undefined). No roll, no write, no log row.');
-        expect(reads).toEqual(['Titan|currentHitPoints']); // the max guard precedes the storedHp read
-        expect(q).toEqual({
+        expect(consoleSpy).toHaveBeenCalledWith('[massCureWoundsService] Skipping Ghost: unresolvable target maxHp (row maxHp=undefined). No roll, no write, no log row.');
+        expect(consoleSpy).toHaveBeenCalledWith('[massCureWoundsService] Skipping Rotted: unresolvable target maxHp (row maxHp="abc"). No roll, no write, no log row.');
+        expect(consoleSpy).toHaveBeenCalledWith('[massCureWoundsService] Skipping Nobody: unresolvable target maxHp (runtime \'hitPoints\'=undefined, row maxHp=undefined). No roll, no write, no log row.');
+        // only the player branch's hitPoints read + Titan's storedHp read happen —
+        // the max guard precedes the storedHp read for every refusing row
+        expect(reads).toEqual(['Nobody|hitPoints', 'Titan|currentHitPoints']);
+        expect(rollExpression).toHaveBeenCalledTimes(1); // Titan only
+        expect(diceQ).toEqual([]);
+        expect(result).toEqual({
             targets: [{ targetName: 'Titan', healAmount: -10, rolls: [10], rawTotal: 10 }],
             formula: '3d8 + 4',
             totalHealed: -10,
             rolls: [10],
             rawTotal: 10,
         });
-        expect(applyHealingToTarget).not.toHaveBeenCalled(); // Armor refused; Titan -10 fails the >0 gate
+        expect(applyHealingToTarget).not.toHaveBeenCalled(); // refusals never apply; Titan -10 fails the >0 gate
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry.mock.calls[0][1]).toEqual({
             type: 'hp_change',
@@ -609,32 +625,7 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
             bonusDetails: undefined,
             timestamp: 0,
         });
-    });
-
-    // Aggravator (a) as filed (⚠ :398): the #361 guard checks currentHp, and
-    // the ''/null-currentHp arm falls back to maxHp — pre-fix that fallback WAS
-    // the healer frame for a corrupt row (finite → the guard PASSED → delta-0
-    // lying hp_change row stamped with the caster's ceiling). Post-fix the max
-    // face validates FIRST, so the '' arm can no longer route anywhere. Second
-    // row: a corrupt (non-finite VALUE) row max — the free-write-lane corrupt
-    // face #397 proved reachable — dies in the same guard ('abc' survives
-    // `|| undefined`; the Number() kills it).
-    it('maxHp-less row with empty stored HP + corrupt row-max value: both refuse on the max face before any read or roll (fixpass#470)', async () => {
-        getCombatContext.mockResolvedValue(cs([
-            { name: 'Ghost' },                 // missing row max, stored '' — the filed ''/null arm
-            { name: 'Rotted', maxHp: 'abc' },   // corrupt (non-finite VALUE) row max
-        ]));
-        seedHp('Ghost', ''); // the face is pinned by reads=[] below: the storedHp read never happens
-        const result = await trigger(mcw5e, { slotLevel: 5 });
-        expect(consoleSpy).toHaveBeenCalledTimes(2);
-        expect(consoleSpy).toHaveBeenCalledWith('[massCureWoundsService] Skipping Ghost: unresolvable target maxHp (row maxHp=undefined). No roll, no write, no log row.');
-        expect(consoleSpy).toHaveBeenCalledWith('[massCureWoundsService] Skipping Rotted: unresolvable target maxHp (row maxHp="abc"). No roll, no write, no log row.');
-        expect(reads).toEqual([]); // the max guard precedes the storedHp read for BOTH rows
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(applyHealingToTarget).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-        expect(result).toEqual({ targets: [], formula: '3d8 + 4', totalHealed: 0, rolls: [], rawTotal: 0 });
-        expect(triggerPostCastSelfHeals).not.toHaveBeenCalled(); // CLA-038 gate stays closed
+        expect(triggerPostCastSelfHeals).not.toHaveBeenCalled(); // nothing healed > 0 — CLA-038 gate stays closed
     });
 
     // Aggravator (b) as filed (⚠ :398): selectLawfulTargets does NO
@@ -680,20 +671,6 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
             timestamp: 0,
         });
         expect(result.totalHealed).toBe(20);
-    });
-
-    it('player row with no max anywhere refuses loudly — no placeholder-1 clamp, no healer frame (fixpass#470)', async () => {
-        getCombatContext.mockResolvedValue(cs([
-            { name: 'Nobody', type: 'player' }, // placeholder row stripped of BOTH sources
-        ]));
-        // default strict fake: both reads return undefined (unseeded store)
-        const result = await trigger(mcw5e, { slotLevel: 5 });
-        expect(consoleSpy).toHaveBeenCalledWith('[massCureWoundsService] Skipping Nobody: unresolvable target maxHp (runtime \'hitPoints\'=undefined, row maxHp=undefined). No roll, no write, no log row.');
-        expect(reads).toEqual(['Nobody|hitPoints']); // the player branch reads hitPoints; the currentHp read never happens
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(applyHealingToTarget).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-        expect(result).toEqual({ targets: [], formula: '3d8 + 4', totalHealed: 0, rolls: [], rawTotal: 0 });
     });
 
     // NaN-GATE family PART 2(3) (log-accuracy dispatch 2026-12-16): a corrupt
@@ -951,9 +928,16 @@ describe('massCureWoundsService #1384 selection law', () => {
         expect(reads).toEqual(['Orc|currentHitPoints']);
     });
 
-    it('5e caster: excluded rows consume NO maxTargets slot — 6 lawful Humanoids + an undead still fills the cap-6 pool (filter precedes slice)', async () => {
-        const many = Array.from({ length: 6 }, (_, i) => ({ name: `Ally${i}`, type: 'npc', monsterType: 'Humanoid', maxHp: 100 }));
-        many.push({ name: 'Wraith', type: 'npc', monsterType: 'Undead', maxHp: 50 });
+    it('5e caster: excluded rows consume NO maxTargets slot — a LEADING undead leaves the 6 lawful Humanoids filling the cap-6 pool (filter precedes slice)', async () => {
+        // Wraith LEADS the array — the position is the falsifier: a
+        // slice-before-filter defect would cut slice(0,6) = Wraith + Ally0..4,
+        // then exclude Wraith → 5 targets; the correct filter-then-slice
+        // excludes Wraith FIRST and all six lawfully fill the cap. (With
+        // Wraith last, both orderings yield the same 6 and the pin is void.)
+        const many = [
+            { name: 'Wraith', type: 'npc', monsterType: 'Undead', maxHp: 50 },
+            ...Array.from({ length: 6 }, (_, i) => ({ name: `Ally${i}`, type: 'npc', monsterType: 'Humanoid', maxHp: 100 })),
+        ];
         getCombatContext.mockResolvedValue(cs(many));
         many.forEach(c => seedHp(c.name, 50));
         for (let i = 0; i < 6; i++) roll('normal', 10, [10]);
@@ -1005,24 +989,9 @@ describe('massCureWoundsService #1384 selection law', () => {
             'Orc|currentHitPoints',
         ]);
     });
-
-    // The rulesFactory.js:27 `rules || '5e'` idiom arm: an UNSET caster rules
-    // field defaults to 5e — the W15(a) exclusion stands (fleet precedent:
-    // combatSuperiorityHandler.test.js:484-485 pins its falsy-default arm;
-    // "one pin suffices").
-    it('unset caster rules defaults to 5e: the undead/construct exclusion stands', async () => {
-        getCombatContext.mockResolvedValue(cs([
-            { name: 'Wraith', type: 'npc', monsterType: 'Undead', maxHp: 50 },
-            { name: 'Orc', type: 'npc', monsterType: 'Humanoid', maxHp: 100 },
-        ]));
-        seedHp('Wraith', 10);
-        seedHp('Orc', 50);
-        roll('normal', 20, [4, 4, 4, 4, 4]);
-        const result = await trigger(mcw5e, { slotLevel: 5 }, stats()); // no rules field
-        expect(result.targets.map(t => t.targetName)).toEqual(['Orc']);
-        expect(rollExpression).toHaveBeenCalledTimes(1);
-        expect(isWithinRange).toHaveBeenCalledTimes(1);
-        expect(isWithinRange).toHaveBeenCalledWith('Cleric', 'Orc', 60);
-        expect(reads).toEqual(['Orc|currentHitPoints']);
-    });
+    // The unset caster-rules default arm (`rules || '5e'`) is NOT re-pinned
+    // here: the predicate's falsy faces ({}/undefined/null) are pinned
+    // directly in undeadConstructExclusion.test.js, and the factory's wiring
+    // of that predicate is pinned by the explicit '5e' + '2024' faces above —
+    // one pin suffices (fleet precedent).
 });

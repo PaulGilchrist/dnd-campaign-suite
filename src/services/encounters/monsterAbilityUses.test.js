@@ -1,45 +1,47 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-0020 framework lane (Aboleth "Dominate Mind (2/Day)", #976 exemplar):
 // owns ALL generic ability-save N/Day machinery — the rest of the family
-// cites here and holds only its ticket rows.
+// cites here and holds only its ticket rows. Describe titles are cited
+// verbatim by sibling lanes (MonsterCardModal.ability-save-uses, roar,
+// self-buff/aura/summon ticket lanes) — keep them stable.
 //
-// PRESERVED-CITED-BY:
-//  - banshee MA-0352 (#1080) + dretch MA-0633 (#1081): their real-row
-//    suffix-strip legs (banshee '(1/Day)' carried in the NAME; dretch
-//    no-suffix verbatim store key) and full spend cycles are ticket-distinct
-//    there; the mechanisms they cite — strip ladder, gate ladder,
-//    unlimited→null, refusal #829, spend cycle, double-spend guard — are
-//    pinned here;
-//  - vrock MA-1674: legacy uses-STRING → Number()=NaN → gate-null incident
-//    class — the honest-NaN parse legs live here;
-//  - succubus MA-1546 / imp lanes: consume monsterAbilitySaveUsesGate on
-//    their own rows; arithmetic cited here;
-//  - MonsterCardModal.ability-save-uses.test.jsx: cite-skips gate arithmetic,
-//    refusal wording (#829), and the spend-at-confirm cycle to this file.
+// Strongest-version pins owned HERE:
+//  - use-key strip ladder BRANCHES: (N/Day Each) + recharge-parenthetical
+//    survival. The real-row base strip ('(1/Day)' carried in the NAME →
+//    stripped store key) is owned by the banshee lane; verbatim no-suffix
+//    keys by dretch;
+//  - maxUses parse census (#959: ?? precedence, authored-0 preserved, absent
+//    action, honest non-numeric → null — the parse half of the vrock MA-1674
+//    NaN incident class);
+//  - gate ladder truth-table incl reach-branch clamp (#903/#936/#1035) and
+//    honest unlimited/NaN/≤0 → null with same-key stored data unable to
+//    resurrect;
+//  - refusal log + popup canonical shape pinned ONCE exact (#829);
+//  - spend cycle → double-spend guard as ONE lifecycle test: exact
+//    campaign-keyed store tuple (#932/#1019), targetName log interpolation,
+//    gate-reads-what-spend-wrote (#1080), guard loud + zero burn
+//    (#949/#1026/#1028); store FAITHFUL keyed per monster AND per ability
+//    (#1019);
+//  - NaN-GATE writer-side finiteness guard (corrupt ±Infinity faces refuse
+//    loud with zero writes and no log row; ||0-squash and numeric-string
+//    faces ride through to a finite rewrite, guard silent);
+//  - duration-note extractor semantics (CLA-325 advisory), incl the null legs.
+// At-will sentinel (AT_WILL_USES_SENTINEL/isAtWillUsesLimit) lives in
+// monsterAbilityUses.at-will-sentinel.test.js, not here. No wall-clock:
+// resets are dawn/seam-adjacent text only; Date.now() lives in log
+// timestamps, never asserted.
 //
-// Faces pinned here (strongest versions): suffix-strip ladder it.each (base
-// (N/Day) strip + (N/Day Each) branch + recharge-parenthetical survival —
-// the real-row strip legs are owned by the banshee/dretch lanes); maxUses
-// parse census (#959 — ?? precedence, zero-preserved, absent action); gate
-// ladder truth-table incl reach-branch clamp (#903/#936/#1035) and honest
-// unlimited/NaN/≤0 → null with same-key stored data unable to resurrect;
-// refusal log + popup canonical shape pinned ONCE exact (#829); spend
-// increment exact store tuple campaign-keyed (#932/#1019), use derived from
-// the gate — gate-reads-what-spend-wrote contract (#1080); double-spend
-// guard exact with zero burn (#949/#1026/#1028); store FAITHFUL keyed per
-// monster AND per ability (#1019). No wall-clock: resets are dawn/seam-
-// adjacent text only; Date.now() lives in log timestamps, never asserted.
-//
-// old→new (2026-12-11 trim): strip-ladder banshee/dretch rows removed (those
-// real-row pins live in their ticket lanes); MONSTER_SPELL_USES_KEY constant
-// test removed (the literal 'monsterSpellUses' is pinned by the spend-cycle
-// store keys here and in sibling/modal lanes); census unlimited row removed
-// (gate-null table owns unlimited→null); the census's duplicate gate call
-// removed; truth-table undefined-store row removed (the spend cycle's fresh
-// gate read already passes undefined); gate-null rows STRENGTHENED — stored
-// data now uses the row's OWN useKey (same-key counts cannot resurrect a
-// null gate); store-faithful tautological ['Other'] assertion replaced with
-// a real second-ability spend (the per-ability leg the test name claims).
+// old→new (2026-12-25 trim): strip-ladder aboleth base-strip row REMOVED —
+// identical regex path to the banshee lane's real-row pin, which owns the
+// base leg (only the Each/recharge branches unique here remain); maxUses
+// census's standalone non-numeric `it` FOLDED into the census table;
+// double-spend-guard test FOLDED into the 2/Day cycle test as its final
+// phase at natural exhaustion (every assertion kept: null, zero writes,
+// unchanged store, loud guard, exact #829 refusal via the guard, ability_use
+// count); NaN-GATE's standalone numeric-string test FOLDED into the
+// ride-through table as a fourth row, now ALSO asserting the guard stays
+// silent for a finite numeric-string face; redundant try/finally
+// mockRestore dropped (afterEach vi.restoreAllMocks already covers spies).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -75,8 +77,10 @@ function makeDeps(store) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('MA-0020 use-key strip ladder', () => {
+  // The real-row base strip ('Deathly Wail (1/Day)' → 'Deathly Wail') is
+  // owned by the banshee lane; these are the regex branches no sibling row
+  // reaches.
   it.each([
-    ['Dominate Mind (2/Day)', 'Dominate Mind', 'aboleth ground-truth row (#993) — base (N/Day) strip'],
     ['Charm (1/Day Each)', 'Charm', 'the (N/Day Each) regex branch the ladder supports (synthetic — no disk row authors it)'],
     ['Web (Recharge 5–6)', 'Web (Recharge 5–6)', 'ladder is /Day-anchored only — recharge parentheticals survive'],
   ])('abilitySaveUseKey(%s) → %s — %s', (name, expected) => {
@@ -90,14 +94,11 @@ describe('MA-0020 abilitySaveMaxUses parse census (no-legacy sweep 2026-11-16)',
     ['?? falls back to uses when maxUses absent', { uses: 2 }, 2],
     ['?? preserves authored 0 (|| would wrongly fall through to uses)', { maxUses: 0, uses: 2 }, 0],
     ['absent action → null', undefined, null],
+    ['non-numeric uses-string → null — no Number() coercion, no NaN (vrock MA-1674 incident class; string-uses disk rows migrated numeric)', { uses: '1/Day' }, null],
+    ['non-numeric maxUses → null', { maxUses: '2' }, null],
+    ['NaN maxUses → null', { maxUses: NaN }, null],
   ])('%s', (_title, action, expected) => {
     expect(abilitySaveMaxUses(action)).toBe(expected);
-  });
-
-  it('non-numeric bytes answer null — no Number() coercion, no NaN (string-uses disk rows migrated numeric)', () => {
-    expect(abilitySaveMaxUses({ uses: '1/Day' })).toBeNull();
-    expect(abilitySaveMaxUses({ maxUses: '2' })).toBeNull();
-    expect(abilitySaveMaxUses({ maxUses: NaN })).toBeNull();
   });
 });
 
@@ -144,9 +145,10 @@ describe('MA-0020 refusal notice canonical shape — pinned ONCE (#829)', () => 
 });
 
 describe('MA-0020 spend at prompt-confirm — gate-reads-what-spend-wrote cycle (#1080)', () => {
-  it('2/Day cycle: use derived from the gate; spends write the exact campaign-keyed store tuple (#932/#1019) and log ability_use; gate re-read sees exhaustion', async () => {
+  it('2/Day lifecycle: use derived from the gate; spends write the exact campaign-keyed store tuple (#932/#1019) and log ability_use; gate re-read sees exhaustion; then the double-spend guard at max refuses loud with zero burn (#949/#1026/#1028)', async () => {
     const store = {};
     const { deps, reads, writes, logs } = makeDeps(store);
+    const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
     const fresh = monsterAbilitySaveUsesGate(dominate, store[`Aboleth 1.${MONSTER_SPELL_USES_KEY}`]);
     const use = { useKey: fresh.useKey, maxUses: fresh.maxUses, actionName: dominate.name };
 
@@ -167,23 +169,17 @@ describe('MA-0020 spend at prompt-confirm — gate-reads-what-spend-wrote cycle 
 
     const spent = monsterAbilitySaveUsesGate(dominate, store['Aboleth 1.monsterSpellUses']); // gate reads what spend wrote
     expect(spent).toMatchObject({ useKey: 'Dominate Mind', remaining: 0, exhausted: true });
-  });
 
-  it('double-spend guard at max (#949): returns null, refuses with exact #829 bytes, zero burn — store and log counts unchanged (#1026/#1028)', async () => {
-    const store = { 'Aboleth 1.monsterSpellUses': { 'Dominate Mind': 2 } };
-    const { deps, writes, logs } = makeDeps(store);
-    const use = { useKey: 'Dominate Mind', maxUses: 2, actionName: 'Dominate Mind (2/Day)' };
-    const guard = vi.spyOn(console, 'error');
-
+    // Double-spend guard at natural exhaustion: loud, null refusal, zero burn.
+    const writesBeforeGuard = writes.length;
     const dup = await spendMonsterAbilityUse({ monsterName: 'Aboleth 1', use, targetName: 'AberrantSorcerer', campaignName: 'test-campaign', deps });
-
     expect(dup).toBeNull();
-    expect(writes).toHaveLength(0); // zero burn (#1026)
-    expect(store['Aboleth 1.monsterSpellUses']).toEqual({ 'Dominate Mind': 2 }); // byte-for-byte unchanged
     expect(guard).toHaveBeenCalledTimes(1); // guard stays loud
+    expect(writes).toHaveLength(writesBeforeGuard); // zero burn (#1026)
+    expect(store['Aboleth 1.monsterSpellUses']).toEqual({ 'Dominate Mind': 2 }); // byte-for-byte unchanged
     const refusal = logs.find(([, e]) => e.automationType === 'dominate_mind_refused');
     expect(refusal[1].description).toBe(REFUSAL_DESC); // refusal produced by the guard, never hand-built
-    expect(logs.filter(([, e]) => e.type === 'ability_use')).toHaveLength(0);
+    expect(logs.filter(([, e]) => e.type === 'ability_use')).toHaveLength(2); // the guard adds no spend row
   });
 
   it('store FAITHFUL keyed (#1019): counters independent per monster AND per ability', async () => {
@@ -224,50 +220,36 @@ describe('NaN-GATE corrupt stored uses face at spend (PART 2(5) — fixpass⚠#3
     const store = { 'Aboleth 1.monsterSpellUses': { 'Dominate Mind': corrupt } };
     const { deps, writes, logs } = makeDeps(store);
     const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const result = await spendMonsterAbilityUse({ monsterName: 'Aboleth 1', use, targetName: 'AberrantSorcerer', campaignName: 'test-campaign', deps });
-      expect(result).toBeNull();
-      expect(guard).toHaveBeenCalledWith(
-        '[monsterAbilityUses] Refusing spend — stored uses face is not a finite number:',
-        'Aboleth 1', 'Dominate Mind', corrupt,
-      );
-      expect(writes).toHaveLength(0);
-      expect(store['Aboleth 1.monsterSpellUses']).toEqual({ 'Dominate Mind': corrupt }); // corrupt face STAYS — no overwrite-repair
-      expect(logs).toHaveLength(0); // no W13=A row on a corrupt face
-    } finally {
-      guard.mockRestore();
-    }
+    const result = await spendMonsterAbilityUse({ monsterName: 'Aboleth 1', use, targetName: 'AberrantSorcerer', campaignName: 'test-campaign', deps });
+    expect(result).toBeNull();
+    expect(guard).toHaveBeenCalledWith(
+      '[monsterAbilityUses] Refusing spend — stored uses face is not a finite number:',
+      'Aboleth 1', 'Dominate Mind', corrupt,
+    );
+    expect(writes).toHaveLength(0);
+    expect(store['Aboleth 1.monsterSpellUses']).toEqual({ 'Dominate Mind': corrupt }); // corrupt face STAYS — no overwrite-repair
+    expect(logs).toHaveLength(0); // no W13=A row on a corrupt face
   });
 
   // The ||0 squash corner (PP142 obs 6 / PP146 — owner-ruling territory, NOT
   // fix territory): 'abc'/{} /NaN coerce to 0 through the fold — finite, ride
-  // through, the spend rewrites finite (per the #375 read). Pinned honestly.
+  // through, the spend rewrites finite (per the #375 read). The numeric-string
+  // row is the contrast: the guard is finiteness, not typeof. All four faces
+  // ride with the guard silent — pinned honestly.
   it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
-  ])('%s stored face rides the ||0 squash — finite rewrite, guard silent', async (_label, corrupt) => {
+    ['a non-numeric string', 'abc', 1, { 'Dominate Mind': 1 }],
+    ['an object', {}, 1, { 'Dominate Mind': 1 }],
+    ['a literal NaN', NaN, 1, { 'Dominate Mind': 1 }],
+    ['a numeric string', '1', 0, { 'Dominate Mind': 2 }],
+  ])('%s stored face rides through — finite rewrite, guard silent', async (_label, corrupt, remaining, expectedStore) => {
     const store = { 'Aboleth 1.monsterSpellUses': { 'Dominate Mind': corrupt } };
     const { deps, writes } = makeDeps(store);
     const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const remaining = await spendMonsterAbilityUse({ monsterName: 'Aboleth 1', use, targetName: 'AberrantSorcerer', campaignName: 'test-campaign', deps });
-      expect(remaining).toBe(1); // 2 maxUses − 0 − 1
-      expect(writes).toHaveLength(1);
-      expect(store['Aboleth 1.monsterSpellUses']).toEqual({ 'Dominate Mind': 1 });
-      expect(guard).not.toHaveBeenCalled();
-    } finally {
-      guard.mockRestore();
-    }
-  });
-
-  it('finite + numeric-string faces untouched — the guard is finiteness, not typeof', async () => {
-    const store = { 'Aboleth 1.monsterSpellUses': { 'Dominate Mind': '1' } };
-    const { deps, writes } = makeDeps(store);
-    const remaining = await spendMonsterAbilityUse({ monsterName: 'Aboleth 1', use, targetName: 'Other', campaignName: 'test-campaign', deps });
-    expect(remaining).toBe(0);
+    const result = await spendMonsterAbilityUse({ monsterName: 'Aboleth 1', use, targetName: 'AberrantSorcerer', campaignName: 'test-campaign', deps });
+    expect(result).toBe(remaining);
     expect(writes).toHaveLength(1);
-    expect(store['Aboleth 1.monsterSpellUses']).toEqual({ 'Dominate Mind': 2 });
+    expect(store['Aboleth 1.monsterSpellUses']).toEqual(expectedStore);
+    expect(guard).not.toHaveBeenCalled();
   });
 });
 

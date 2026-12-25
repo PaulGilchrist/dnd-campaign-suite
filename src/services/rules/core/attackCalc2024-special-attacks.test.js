@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Special-attack lanes of 2024 getAttacks (attackCalc2024.js): Swift Quiver
 // (findSwiftQuiverBow → buildSwiftQuiverAttacks) and Starry Form wiring
 // (buildStarryFormLuminousArrow push). Real builders end-to-end; only
@@ -244,79 +244,40 @@ describe('attackCalc2024 - Swift Quiver finder match-set (fix#340)', () => {
     }
   });
 
-  // No-fallback law (charter Class A — fixpass#1052): the corrupt-row leg of
-  // the retired `|| 'Piercing'` face — a bow the finder MATCHES but whose disk
-  // row carries no damage_type refuses loudly with ZERO fabricated SQ rows.
-  // The disk census (all five bows declare 'Piercing') makes this reachable
-  // only via a corrupt character file — the guard is the family law, not a
-  // reachability bet (#950 idiom).
-  it('a matched bow row with no damage_type refuses loudly — zero Swift Quiver rows, never fabricated Piercing (Class A #1052)', () => {
-    vi.mocked(getCombatSummary).mockReturnValue(concentrateOn('Swift Quiver'));
-    // A finder-eligible bow (name + weapon_range + Ammunition) with the
-    // damage_type face stripped — the corrupt shape the old face laundered
-    // into 'Piercing'.
-    const corruptBow = { ...LONGBOW, damage: { damage_dice: '1d8' } };
-    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    try {
-      const result = getAttacks([corruptBow], [], sqChar('Longbow'));
-
-      expect(result.filter(a => a.isSwiftQuiver)).toHaveLength(0);
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        '[attackCalc2024] Refusing Swift Quiver rows — equipped bow row carries no damage_type (a fabricated damage type is forbidden):',
-        corruptBow,
-      );
-    } finally {
-      consoleErrorSpy.mockRestore();
-    }
-  });
-
-  // No-fallback law (charter Class A — fixpass#1055, the #1052 follow-on #2
-  // sibling face): a bow the finder MATCHES whose row carries damage_type but
-  // NO damage_dice refuses loudly with ZERO fabricated SQ rows — the retired
-  // `|| '1d8'` tail. Reachable only via PARTIAL corruption (the bow-missing
-  // path refuses first, and the disk census has all five bows declaring
-  // damage_dice) — the guard is the family law, not a reachability bet
-  // (#950 idiom, #1052 damage_type twin).
-  it('a matched bow row with no damage_dice refuses loudly — zero Swift Quiver rows, never fabricated 1d8 (Class A #1055)', () => {
-    vi.mocked(getCombatSummary).mockReturnValue(concentrateOn('Swift Quiver'));
-    // damage_type declared, dice missing — the corrupt shape the old
-    // `|| '1d8'` tail laundered into a rolled 1d8 chip.
-    const corruptBow = { ...LONGBOW, damage: { damage_type: 'Piercing' } };
-    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    try {
-      const result = getAttacks([corruptBow], [], sqChar('Longbow'));
-
-      expect(result.filter(a => a.isSwiftQuiver)).toHaveLength(0);
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        '[attackCalc2024] Refusing Swift Quiver rows — equipped bow row carries no damage_dice (a fabricated damage die is forbidden):',
-        corruptBow,
-      );
-    } finally {
-      consoleErrorSpy.mockRestore();
-    }
-  });
-
-  // Class A #1055 sibling face: the retired `|| '80_ft'` tail. The range face
-  // stripped to an EMPTY object (not undefined — the weapon's own Action row
+  // No-fallback law (charter Class A — fixpass#1052/#1055): the three retired
+  // fabrication tails (`|| 'Piercing'`, `|| '1d8'`, `|| '80_ft'`) — a bow the
+  // finder MATCHES but whose row is missing one damage/range face refuses
+  // loudly with ZERO fabricated SQ rows. Reachable only via corrupt character
+  // files (disk census: all five bows declare every face) — the guard is the
+  // family law, not a reachability bet (#950 idiom). The range face is
+  // stripped to an EMPTY object, not undefined: the weapon's own Action row
   // builder derefs `weapon.range.normal` bare at attackCalc.js:143, so the
-  // fixture must stay non-throwing there; the SQ guard is the pinned face).
-  it('a matched bow row with no usable range refuses loudly — zero Swift Quiver rows, never fabricated 80_ft (Class A #1055)', () => {
+  // fixture must stay non-throwing there; the SQ guard is the pinned face.
+  it.each([
+    {
+      face: 'no damage_type — never fabricated Piercing',
+      corruptBow: { ...LONGBOW, damage: { damage_dice: '1d8' } },
+      message: '[attackCalc2024] Refusing Swift Quiver rows — equipped bow row carries no damage_type (a fabricated damage type is forbidden):',
+    },
+    {
+      face: 'no damage_dice — never fabricated 1d8',
+      corruptBow: { ...LONGBOW, damage: { damage_type: 'Piercing' } },
+      message: '[attackCalc2024] Refusing Swift Quiver rows — equipped bow row carries no damage_dice (a fabricated damage die is forbidden):',
+    },
+    {
+      face: 'no usable range — never fabricated 80_ft',
+      corruptBow: { ...LONGBOW, range: {} },
+      message: '[attackCalc2024] Refusing Swift Quiver rows — equipped bow row carries no usable range (a fabricated range is forbidden):',
+    },
+  ])('a matched bow row with $face refuses loudly — zero Swift Quiver rows (Class A #1052/#1055)', ({ corruptBow, message }) => {
     vi.mocked(getCombatSummary).mockReturnValue(concentrateOn('Swift Quiver'));
-    // Dice + type declared, range face empty — the corrupt shape the old
-    // `|| '80_ft'` tail laundered into an '80 ft' row range.
-    const corruptBow = { ...LONGBOW, range: {} };
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     try {
       const result = getAttacks([corruptBow], [], sqChar('Longbow'));
 
       expect(result.filter(a => a.isSwiftQuiver)).toHaveLength(0);
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        '[attackCalc2024] Refusing Swift Quiver rows — equipped bow row carries no usable range (a fabricated range is forbidden):',
-        corruptBow,
-      );
+      expect(consoleErrorSpy).toHaveBeenCalledWith(message, corruptBow);
     } finally {
       consoleErrorSpy.mockRestore();
     }

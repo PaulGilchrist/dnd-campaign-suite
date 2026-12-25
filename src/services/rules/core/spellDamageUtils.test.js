@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Damage-formula resolution lane owner (cited by spellCalc2024-circle-of-land.test.js and
 // useSpellUpcastFlow.cla050-fixed-level.test.js): this file is the ONLY unmocked coverage of
 // spellDamageUtils.js — CharActions/CharReactions/CharBonusActions and the spellCastService
@@ -173,25 +173,21 @@ describe('spellDamageUtils', () => {
   // heal-expression chip); a row that ALSO carries damage displays/rolls its
   // damage face. Every consumer + the War Magic lane read this predicate.
   describe('isHealOnlySpell', () => {
-    it('is true for heal-only disk rows and false for everything else', () => {
+    it('is true for heal-only disk rows, false for damage rows and the damage+heal row (Vampiric Touch)', () => {
       expect(isHealOnlySpell(disk5e('Cure Wounds'))).toBe(true);
       expect(isHealOnlySpell(disk5e('Healing Word'))).toBe(true);
       expect(isHealOnlySpell(disk2024('False Life'))).toBe(true);
       expect(isHealOnlySpell(disk5e('Fire Bolt'))).toBe(false);
       expect(isHealOnlySpell(disk5e('Magic Missile'))).toBe(false);
-    });
-
-    it('is false for the damage+heal row (Vampiric Touch) — the damage row wins the display/roll face', () => {
+      // fixpass#300 (#22): the damage+heal row is NOT heal-only — the damage
+      // row wins the display/roll face (VT rolls its authored melee attack).
       expect(isHealOnlySpell(disk2024('Vampiric Touch'))).toBe(false);
     });
 
-    it.each([
-      ['a null spell', null],
-      ['undefined', undefined],
-      ['a row with no heal ladder', { name: 'Shield' }],
-      ['a row with a falsy heal ladder', { name: 'Cure Wounds', heal_at_slot_level: null }],
-    ])('is false for %s', (_label, spell) => {
-      expect(isHealOnlySpell(spell)).toBe(false);
+    it('is false for a row with no heal ladder or a falsy heal ladder', () => {
+      // Null/undefined spell entries are pinned once by the family parity block below.
+      expect(isHealOnlySpell({ name: 'Shield' })).toBe(false);
+      expect(isHealOnlySpell({ name: 'Cure Wounds', heal_at_slot_level: null })).toBe(false);
     });
 
     it('treats the truthy-shape heal shorthand rows the consumers use (heal_at_slot_level: true, no damage)', () => {
@@ -275,24 +271,20 @@ describe('spellDamageUtils', () => {
       });
     });
 
-    it('the hub resolver rides the ladder at the cast level — base 2d10, 2nd 3d10, 3rd 4d10, 9th 10d10', () => {
+    it('the hub resolver rides the ladder at the cast level AND the S313 stamped shapes resolve their book rungs', () => {
       // resolveSpellDamageWithTypes is the hub's bake resolver (execution/index.js:79).
       const hr = disk5e('Hellish Rebuke');
       expect(resolveSpellDamageWithTypes(hr, 1).formula).toBe('2d10');
       expect(resolveSpellDamageWithTypes(hr, 2).formula).toBe('3d10');
       expect(resolveSpellDamageWithTypes(hr, 3).formula).toBe('4d10');
       expect(resolveSpellDamageWithTypes(hr, 9).formula).toBe('10d10');
-    });
-
-    it('the S313 stamped shapes resolve their book rungs — Tiefling free cast 3d10, slot upcast 4d10', () => {
       // The free-cast lane stamps {level, baseLevel} — raceGrantFreeCast.test.js:511
       // pins the 5e Tiefling instance at exactly this shape (PHB 2014 p.42 "as a
       // 2nd-level spell"); the upcast twin is :560. The stamp rides the ladder
-      // through the hub resolver — the 2024 sibling mechanism pin
-      // (raceGrantFreeCast.test.js:604-625) had no 5e rungs to ride until this landed.
-      const freeCast = { ...cloneDeep(disk5e('Hellish Rebuke')), level: 2, baseLevel: 1 };
+      // through the hub resolver.
+      const freeCast = { ...cloneDeep(hr), level: 2, baseLevel: 1 };
       expect(resolveSpellDamageWithTypes(freeCast, freeCast.level).formula).toBe('3d10');
-      const upcast3 = { ...cloneDeep(disk5e('Hellish Rebuke')), level: 3, baseLevel: 1 };
+      const upcast3 = { ...cloneDeep(hr), level: 3, baseLevel: 1 };
       expect(resolveSpellDamageWithTypes(upcast3, upcast3.level).formula).toBe('4d10');
     });
 
@@ -412,41 +404,24 @@ describe('spellDamageUtils', () => {
       expect(resolveDamageModToken('', 3)).toBe('');
     });
 
-    it('the three adjudicated disk rows resolve + fold to the book damage (resolveSpellDamageAtLevel → fold)', () => {
+    it.each([
       // BOOK: Flame Blade 2024 '3d6 + spellcasting mod'; Spiritual Weapon
-      // (2024 + 5e) '1d8 + spellcasting mod'. The disk rows author '+ MOD';
-      // the ladder resolver + fold produce the resolved damage byte.
-      const fb2024 = disk2024('Flame Blade');
-      const sw2024 = disk2024('Spiritual Weapon');
-      const sw5e = disk5e('Spiritual Weapon');
-      expect(resolveDamageModToken(resolveSpellDamageAtLevel(fb2024, 5), 3)).toBe('3d6 + 3');
-      expect(resolveDamageModToken(resolveSpellDamageAtLevel(sw2024, 5), 3)).toBe('1d8 + 3');
-      expect(resolveDamageModToken(resolveSpellDamageAtLevel(sw5e, 5), 4)).toBe('1d8 + 4');
-      // absence-guard: no fabricated '+ 3' survives on any of the three rows.
-      for (const row of [fb2024, sw2024, sw5e]) {
-        for (const formula of Object.values(row.damage.damage_at_slot_level)) {
-          expect(formula).not.toMatch(/\+\s*3\b/);
-          expect(formula).toContain('+ MOD');
-        }
-      }
-    });
-
-    it('the ledger #7 follow-on census families (Conjure Fey 2024, Mordenkainen\'s Sword 2024) resolve + fold like the three (fixpass #1038)', () => {
-      // BOOK (PHB 2024): Conjure Fey — 'Psychic damage equal to 3d12 plus your
-      // spellcasting ability modifier' (+1d12 per slot above 6); Mordenkainen's
-      // Sword — 'Force damage equal to 4d12 plus your spellcasting ability
-      // modifier' (no upcast section). The #1038 census authored '+ MOD' on
-      // both ladders (markers-only; the fold is the generic #1028 code).
-      const cf2024 = disk2024('Conjure Fey');
-      const ms2024 = disk2024("Mordenkainen's Sword");
-      expect(resolveDamageModToken(resolveSpellDamageAtLevel(cf2024, 11), 3)).toBe('3d12 + 3');
-      expect(resolveDamageModToken(resolveSpellDamageAtLevel(ms2024, 13), 4)).toBe('4d12 + 4');
-      // absence-guard: no fabricated flat addend survives on either ladder.
-      for (const row of [cf2024, ms2024]) {
-        for (const formula of Object.values(row.damage.damage_at_slot_level)) {
-          expect(formula).toContain('+ MOD');
-          expect(formula).not.toMatch(/\+\s*\d/);
-        }
+      // (2024 + 5e) '1d8 + spellcasting mod' (PHB 2024 p.275/p.318, 5e SRD);
+      // Conjure Fey 2024 '3d12 + mod' and Mordenkainen's Sword 2024 '4d12 +
+      // mod' (PHB 2024; the #1038 census authored '+ MOD' on both ladders).
+      // The disk rows author '+ MOD'; ladder resolver + fold = the book damage.
+      ['Flame Blade 2024', () => disk2024('Flame Blade'), 5, 3, '3d6 + 3'],
+      ['Spiritual Weapon 2024', () => disk2024('Spiritual Weapon'), 5, 3, '1d8 + 3'],
+      ['Spiritual Weapon 5e', () => disk5e('Spiritual Weapon'), 5, 4, '1d8 + 4'],
+      ['Conjure Fey 2024', () => disk2024('Conjure Fey'), 11, 3, '3d12 + 3'],
+      ["Mordenkainen's Sword 2024", () => disk2024("Mordenkainen's Sword"), 13, 4, '4d12 + 4'],
+    ])('%s resolves + folds to the book damage (resolveSpellDamageAtLevel → fold)', (_label, getRow, level, mod, expected) => {
+      const row = getRow();
+      expect(resolveDamageModToken(resolveSpellDamageAtLevel(row, level), mod)).toBe(expected);
+      // absence-guard: every authored rung carries '+ MOD' and NO fabricated flat addend.
+      for (const formula of Object.values(row.damage.damage_at_slot_level)) {
+        expect(formula).toContain('+ MOD');
+        expect(formula).not.toMatch(/\+\s*\d/);
       }
     });
   });

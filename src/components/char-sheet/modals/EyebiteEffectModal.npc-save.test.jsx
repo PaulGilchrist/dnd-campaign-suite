@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * EyebiteEffectModal — NPC SAVE lane (handleTargetSelected → resolveSave isNpc branch,
  * the immunity gate's aura arm, and the routing decision between them).
@@ -12,7 +12,10 @@
  *                             consequence (the gate runs BEFORE the lane split, so it is
  *                             pinned THERE — this file pins only its aura-logging arm).
  * - .save-dismissed.test.jsx — the save-dismissed drain lane (pending-prompt only).
+ * - .retire-echo.test.jsx    — the external-clear retire-echo honest exit (fixpass#871;
+ *                             it DRIVES the Subscriber SSE lane, which stays inert here).
  * This lane owns: NPC auto-save math (pinned d20, missing-bonus default, >= DC threshold),
+ * the shared resolveSave durationRounds loud guard (no-fallback contract, pinned HERE only),
  * LIVE store writes inspected via cells directly (append / never-duplicate / dedupe-by-replace
  * byte-exact, targetEffects written through the shared dedupe builder), the live damageRollback
  * recorder proving rollback state movement by identity, exact full byte-exact log rows with a
@@ -67,7 +70,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import EyebiteEffectModal from './EyebiteEffectModal.jsx';
 
 vi.mock('./shared/SecondaryTargetModal.jsx', () => {
+    // The commit promise is recorded so tests can OBSERVE an async refusal (the
+    // durationRounds guard rejects the commit). The instant no-op catch marks the
+    // rejection handled at once, so vitest never sees an unhandled rejection
+    // before a test attaches its own handler; the original promise is still
+    // pushed for `rejects` assertions.
+    const commits = [];
     return {
+        commits,
         default: vi.fn(({ title, targets, onTargetSelected, onSkip, description, confirmLabel, confirmIcon }) => {
             const firstTargetName = targets.length > 0 ? (targets[0].name || targets[0].value) : null;
             return (
@@ -78,7 +88,11 @@ vi.mock('./shared/SecondaryTargetModal.jsx', () => {
                     <span data-testid="stm-confirmLabel">{confirmLabel}</span>
                     <span data-testid="stm-targetCount">{targets.length}</span>
                     <button
-                        onClick={() => onTargetSelected(firstTargetName)}
+                        onClick={() => {
+                            const commit = onTargetSelected(firstTargetName);
+                            if (commit && typeof commit.catch === 'function') commit.catch(() => {});
+                            commits.push(commit);
+                        }}
                         data-testid="stm-confirm"
                         type="button"
                     >
@@ -165,6 +179,7 @@ import * as logService from '../../../services/ui/logService.js';
 import * as savePromptService from '../../../services/combat/conditions/savePromptService.js';
 import * as auraService from '../../../services/combat/auras/auraConditionImmunity.js';
 import utils from '../../../services/ui/utils.js';
+import * as stm from './shared/SecondaryTargetModal.jsx';
 
 const { cells, getRuntimeValue } = runtime;
 const { rollback } = damageRollback;
@@ -283,6 +298,7 @@ beforeEach(() => {
 afterEach(() => {
     cleanup();
     cells.clear();
+    stm.commits.length = 0;
     rollback.lastAttack = null;
     rollback.results.length = 0;
     vi.restoreAllMocks();
@@ -404,6 +420,34 @@ describe('EyebiteEffectModal — NPC save resolution', () => {
                 [CAMPAIGN, conditionRow('Unconscious')],
             ]);
         });
+
+        // The shared resolveSave no-fallback guard (owner duration law mirror,
+        // :214-217) — pinned HERE only (no sibling covers it): a missing authored
+        // clock byte must refuse LOUD before ANY state write, never fabricate one.
+        // The STM mock records the commit promise (with an instant no-op catch so
+        // vitest never sees an unhandled rejection) so the refusal is observable.
+        it('durationRounds guard: missing authored clock byte refuses LOUD — console.error, rejected commit, ZERO writes', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const props = makeProps({ durationRounds: undefined });
+            render(<EyebiteEffectModal {...props} />);
+            await selectAndConfirm('Asleep');
+
+            await expect(stm.commits.at(-1)).rejects.toThrow(/refusing to arm a fabricated clock/);
+            expect(errSpy).toHaveBeenCalledWith(
+                expect.stringContaining('refusing to fabricate one'),
+                undefined,
+            );
+
+            // Loud refusal = zero writes on every channel: no store cells, no log
+            // rows, no rollback store, no prompt or save-result dispatch.
+            expect(cells.size).toBe(0);
+            expect(logService.addEntry.mock.calls).toHaveLength(0);
+            expect(rollback.lastAttack).toBeNull();
+            expect(rollback.results).toHaveLength(0);
+            expect(damageRollback.storeSpellLastAttack).not.toHaveBeenCalled();
+            expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
+            expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
+        });
     });
 
     // Escaped-render regression (injection-audit Wave C #18, 2026-12-15): the
@@ -428,23 +472,19 @@ describe('EyebiteEffectModal — NPC save resolution', () => {
     });
 
     describe('LIVE store condition bookkeeping', () => {
-        it('appends unconscious AFTER existing conditions — others survive byte-exact', async () => {
-            const existing = ['frightened', 'poisoned'];
-            cells.set(`${NPC}|activeConditions`, existing);
+        // One seed proves BOTH faces of the filter+re-append idiom (:240-242):
+        // the OTHER conditions survive byte-exact in order AND a stale
+        // unconscious is replaced, never stacked. Mutant kills: plain-append →
+        // 4 entries; replace-whole → ['unconscious']; prepend → wrong order;
+        // no-write at all → the setRuntimeValue call pin fails. The fresh
+        // empty-cell write is pinned by the main table above.
+        it('activeConditions: existing conditions survive, a stale unconscious is replaced not stacked, exactly one lands last', async () => {
+            cells.set(`${NPC}|activeConditions`, ['frightened', 'poisoned', 'unconscious']);
             render(<EyebiteEffectModal {...makeProps()} />);
             await selectAndConfirm('Asleep');
 
             expect(runtime.setRuntimeValue).toHaveBeenCalledWith(NPC, 'activeConditions', ['frightened', 'poisoned', 'unconscious'], CAMPAIGN);
             expect(cells.get(`${NPC}|activeConditions`)).toEqual(['frightened', 'poisoned', 'unconscious']);
-        });
-
-        it('never duplicates an active unconscious: cell holds exactly one byte-exact entry', async () => {
-            cells.set(`${NPC}|activeConditions`, ['unconscious']);
-            render(<EyebiteEffectModal {...makeProps()} />);
-            await selectAndConfirm('Asleep');
-
-            expect(runtime.setRuntimeValue).toHaveBeenCalledWith(NPC, 'activeConditions', ['unconscious'], CAMPAIGN);
-            expect(cells.get(`${NPC}|activeConditions`)).toEqual(['unconscious']);
         });
 
         // fixpass#728 (W3(a) sibling batch): the append is now the shared
@@ -552,26 +592,17 @@ describe('EyebiteEffectModal — NPC save resolution', () => {
         render(<EyebiteEffectModal {...props} />);
         await selectAndConfirm('Asleep');
 
-        // The monster branch fired: one pinned d20, one auto save-result, NO prompt.
+        // The MONSTER-branch routing contract: one pinned d20, one exact auto
+        // save-result, NO player prompt, condition landed. The branch's downstream
+        // resolution (byte-exact rows, targetEffects, popup, Done/no-close) is
+        // byte-pinned by the main table above for this same isNpc branch — the
+        // routing decision is the only variable under test here, so it is not
+        // re-asserted (the selectAndConfirm act flush settles the whole chain).
         expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
         expect(savePromptService.sendSaveResult.mock.calls).toEqual([[CAMPAIGN, NPC, {
             promptId: PROMPT_ID, success: false, roll: ROLL, total: ROLL - 10, saveBonus: -10, rawRolls: [ROLL, ROLL],
         }]]);
         expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
-
-        // Full monster-branch resolution: condition + deduped targetEffects landed,
-        // exact rows (save_result stamps — fixpass#728), fail popup.
         expect(cells.get(`${NPC}|activeConditions`)).toEqual(['unconscious']);
-        expect(cells.get('campaign|targetEffects')).toEqual([{
-            target: NPC, effect: 'eyebite_asleep', source: CASTER, condition: 'unconscious', duration: 'concentration',
-        }]);
-        expect(logService.addEntry.mock.calls).toEqual([
-            [CAMPAIGN, abilityUseRow('Asleep', 'Unconscious')],
-            [CAMPAIGN, saveResultRow(false, 'Asleep')],
-            [CAMPAIGN, conditionRow('Unconscious')],
-        ]);
-        expect(await screen.findByText(failPopup('Unconscious'))).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-        expect(props.onClose).not.toHaveBeenCalled();
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * faerieFire TRIO lane #1908 — save-handling OUTCOMES (faerieFireHandler.js).
  * Canonical TRIO SEAM MAP lives in faerieFireHandler.handle.test.js header (#1907).
@@ -30,6 +30,14 @@
  * successful-save tests → one; concentration-DC + window-event → one. STRENGTHENED:
  * the invisible-absent no-touch test now seeds ['blinded'], so a strip-everything
  * bug fails here too (the old [] seed could not distinguish that bug).
+ *
+ * Re-maintained 2026-12-25 (count unchanged, 10): sibling seam maps verified
+ * (#1907 owns selection/gates/prompt-options; #1909 owns summary templates, DC
+ * fallbacks, .catch sites — no duplicate here). STRENGTHENED two strip-everything
+ * seed gaps: the re-cast test now seeds an unrelated target's te row + a 'Bless'
+ * buff and expects both spared (bucket merge, not bucket replace; buff filter is
+ * name-matched only), and the invisible-removal test seeds ['blinded','Invisible']
+ * and expects ['blinded'] written (case-insensitive match + other conditions kept).
  *
  * Caller liveness (verified at source 2026-12-11; line cites re-verified
  * 2026-12-18): rules/features/faerieFireService.js
@@ -202,23 +210,31 @@ describe('faerieFireHandler.save-handling', () => {
       });
     });
 
-    it('should replace an existing effect and buff in place on re-cast, retargeting the source to the new caster', async () => {
+    it('should replace an existing effect and buff in place on re-cast, retargeting the source to the new caster and sparing every other row', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(15);
-      // Stale rows from DIFFERENT casters: a length-1 write carrying the current
-      // caster's source proves replace-in-place + retarget on both lanes at once.
+      // Stale rows from DIFFERENT casters: the write must carry the current caster's
+      // source on the replaced row, keep the UNRELATED target's te row byte-identical
+      // (bucket merge, not bucket replace), and keep the UNRELATED buff (filter is
+      // name === 'Faerie Fire' only — a strip-everything bug fails here).
       mockGetRuntimeValue((playerName, key) => {
         if (key === 'targetEffects') {
-          return [{ target: 'Goblin', effect: 'faerie_fire', source: 'OldCaster', duration: 'concentration' }];
+          return [
+            { target: 'Goblin', effect: 'faerie_fire', source: 'OldCaster', duration: 'concentration' },
+            { target: 'Orc', effect: 'faerie_fire', source: 'OldCaster', duration: 'concentration' },
+          ];
         }
         if (key === 'activeBuffs') {
-          return [{
-            name: 'Faerie Fire',
-            effect: 'faerie_fire',
-            duration: 'Concentration, up to 1 minute',
-            source: 'AncientFaerie',
-            conditionImmunity: ['invisible'],
-          }];
+          return [
+            {
+              name: 'Faerie Fire',
+              effect: 'faerie_fire',
+              duration: 'Concentration, up to 1 minute',
+              source: 'AncientFaerie',
+              conditionImmunity: ['invisible'],
+            },
+            { name: 'Bless', effect: 'bless', source: 'Cleric' },
+          ];
         }
         if (key === 'activeConditions') return [];
         return null;
@@ -230,30 +246,38 @@ describe('faerieFireHandler.save-handling', () => {
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'campaign',
         'targetEffects',
-        [{ target: 'Goblin', effect: 'faerie_fire', source: 'TestCaster', duration: 'concentration' }],
+        [
+          { target: 'Goblin', effect: 'faerie_fire', source: 'TestCaster', duration: 'concentration' },
+          { target: 'Orc', effect: 'faerie_fire', source: 'OldCaster', duration: 'concentration' },
+        ],
         campaignName,
       );
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Goblin',
         'activeBuffs',
-        [{
-          name: 'Faerie Fire',
-          effect: 'faerie_fire',
-          duration: 'Concentration, up to 1 minute',
-          source: 'TestCaster',
-          conditionImmunity: ['invisible'],
-        }],
+        [
+          { name: 'Bless', effect: 'bless', source: 'Cleric' },
+          {
+            name: 'Faerie Fire',
+            effect: 'faerie_fire',
+            duration: 'Concentration, up to 1 minute',
+            source: 'TestCaster',
+            conditionImmunity: ['invisible'],
+          },
+        ],
         campaignName,
       );
     });
 
-    it('should remove the invisible condition and log the removal envelope', async () => {
+    it('should remove only the invisible condition (case-insensitive) and log the removal envelope', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(15);
+      // Mixed-case seed proves the toLowerCase match; the surviving 'blinded' proves
+      // the write keeps other conditions (a strip-everything bug fails here too).
       mockGetRuntimeValue((playerName, key) => {
         if (key === 'targetEffects') return [];
         if (key === 'activeBuffs') return [];
-        if (key === 'activeConditions') return ['invisible'];
+        if (key === 'activeConditions') return ['blinded', 'Invisible'];
         return null;
       });
       savePrompt.createSaveListener.mockReturnValue(makeSaveListener({ success: false }));
@@ -263,7 +287,7 @@ describe('faerieFireHandler.save-handling', () => {
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Goblin',
         'activeConditions',
-        [],
+        ['blinded'],
         campaignName,
       );
 

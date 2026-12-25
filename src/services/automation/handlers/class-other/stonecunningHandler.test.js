@@ -1,14 +1,15 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Stonecunning activation handler: uses resolution (proficiency_bonus /
 // numeric uses / usesMax / default 1), stored-uses tracking with the W13=A
 // refusal contract, the CLA-334 BUG-1/2/3 regression contracts (single merged
-// store write, already-active re-click gate, duration expiration registration
-// from the authored byte only — MA-1215 never-fabricate), and the ability_use
-// log row. Deterministic: module-boundary mocks over a pure handler.
+// store write — folded with the ability_use log row assertion, already-active
+// re-click gate, duration expiration registration from the authored byte only
+// — MA-1215 never-fabricate), and the popup's verbatim duration echo.
+// Deterministic: module-boundary mocks over a pure handler.
 // Cross-file coverage (not duplicated here): clauseDurationClock ladder math
-// (zoneDurationClock.test.js), refusal-row frame (refusalLog.test.js),
-// long-rest stonecunningUses reset (restRules-longRest.test.js — direct table
-// writes).
+// (zoneDurationClock.test.js), refusal-row frame incl. description wording
+// (refusalLog.test.js), long-rest stonecunningUses reset
+// (restRules-longRest.test.js — direct table writes).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './stonecunningHandler.js';
 import { isBuffActive } from '../../common/buffToggle.js';
@@ -94,6 +95,10 @@ describe('stonecunningHandler', () => {
 
             expectSuccessfulActivation(result);
             expect(result.payload.description).toContain(remaining);
+            // W6=A (2026-11-30): the retired `|| '10 min'` display default
+            // existed only for the deleted durationless 5e row — the popup
+            // echoes the authored duration byte verbatim.
+            expect(result.payload.description).toContain('10_minutes');
         });
     });
 
@@ -114,7 +119,9 @@ describe('stonecunningHandler', () => {
             expect(result.payload.description).toContain('Long Rest');
             // W13=A (owner ruling 2026-11-30): the block is TABLE VISIBLE —
             // exactly one stonecunning_refused row naming the character +
-            // reason, and zero writes to either store lane.
+            // reason, and zero writes to either store lane. The row FRAME
+            // (description wording/"Nothing spent." tail) is owned by
+            // refusalLog.test.js — asserted here only as stonecunning content.
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 type: 'automation',
@@ -122,7 +129,7 @@ describe('stonecunningHandler', () => {
                 reason: 'no_uses_remaining',
                 characterName: 'DwarfBoy',
                 abilityName: 'Stonecunning',
-                description: 'Stonecunning refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+                description: expect.stringContaining('no uses remaining'),
             }));
             expect(setRuntimeObject).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -157,6 +164,16 @@ describe('stonecunningHandler', () => {
             // the uses decrement — the success path must never touch
             // setRuntimeValue at all (blanket check subsumes any key).
             expect(setRuntimeValue).not.toHaveBeenCalled();
+
+            // Success lane logs the ability_use row (every automation must
+            // log; folded in here — this is the canonical success path).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'ability_use',
+                characterName: 'DwarfBoy',
+                abilityName: 'Stonecunning',
+                description: expect.stringContaining('Tremorsense 60 ft'),
+            }));
         });
 
         it('appends to existing activeBuffs without dropping them', async () => {
@@ -248,39 +265,6 @@ describe('stonecunningHandler', () => {
             expect(merged.activeBuffs[0].duration).toBeUndefined();
             expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[stonecunningHandler:duration-unparseable]'));
             errSpy.mockRestore();
-        });
-    });
-
-    describe('logging', () => {
-        it('logs ability_use on activation', async () => {
-            getRuntimeValue.mockImplementation(usesImpl(1));
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'ability_use',
-                characterName: 'DwarfBoy',
-                abilityName: 'Stonecunning',
-                description: expect.stringContaining('Tremorsense 60 ft'),
-            }));
-        });
-    });
-
-    describe('popup description', () => {
-        it('echoes the authored duration byte verbatim', async () => {
-            getRuntimeValue.mockImplementation(usesImpl(1));
-
-            const result = await handle(
-                makeAction({ automation: { duration: '1_hour' } }),
-                makePlayerStats(),
-                'test-campaign',
-                null
-            );
-
-            // W6=A (2026-11-30): the `|| '10 min'` display default existed
-            // only for the deleted durationless 5e row — every live producer
-            // authors its byte, so the popup echoes it verbatim.
-            expect(result.payload.description).toContain('1_hour');
         });
     });
 

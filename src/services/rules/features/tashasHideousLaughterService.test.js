@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // tashasHideousLaughterService lane — Enchantment MODAL-FRONT (Tasha's Hideous Laughter, disk level 1).
 // Single export: triggerTashasHideousLaughter(spell, metaCtx, playerStats, campaignName, _mapName) —
 // _mapName is inert (never read; the envelope carries no map key, pinned by the key-set array below).
@@ -24,7 +24,9 @@
 // degradation rides with it). At the
 // caller boundary the top tier always wins (a resolved spellSaveDc is always merged in), so lower
 // tiers are defensive — each distinct tier plus the no-throw floor is pinned exactly once below;
-// falsy re-variants of a pinned tier path are deliberately not re-pinned. metamagicHeighten is the
+// falsy re-variants of a pinned tier path are deliberately not re-pinned. The name echo (no gate
+// here — gate owner is triggerSpells.js) rides the envelope's toEqual, no separate test.
+// metamagicHeighten is the
 // sole NON-coerced field (false survives; its undefined default presence is pinned by the envelope
 // key-set). Defensive-only input shapes are intentionally NOT pinned (0/false coercion flavors,
 // undefined metaCtx/spell/playerStats throw pins): the sole caller structurally guarantees them.
@@ -32,7 +34,7 @@
 // Zero-store/zero-dice/zero-log/zero-clock copy: the source has NO imports at all, so no store
 // fakes, dice stubs, or log-byte pins apply; no mocks in this file. Input purity pinned via cloneDeep.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { cloneDeep } from 'lodash';
 import { triggerTashasHideousLaughter } from './tashasHideousLaughterService.js';
 
@@ -98,16 +100,6 @@ describe('tashasHideousLaughterService', () => {
 
             expect(result.payload.characters).toBe(roster); // same reference — the modal's gate consults the PLAYER face
             expect(metaCtx).toEqual(pristine); // caller purity: the service never mutates the caller's metaCtx
-        });
-    });
-
-    describe('name echo (no gate here — gate owner is triggerSpells.js handleTashasHideousLaughter)', () => {
-        it('echoes the disk name into action.name byte-identical (never lowercased, apostrophe intact)', async () => {
-            const result = await triggerTashasHideousLaughter(
-                { name: "Tasha's Hideous Laughter", level: 1 }, {}, playerStats, campaignName, mapName,
-            );
-
-            expect(result.payload.action.name).toBe("Tasha's Hideous Laughter");
         });
     });
 

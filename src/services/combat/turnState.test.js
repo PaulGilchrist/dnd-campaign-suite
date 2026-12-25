@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * LANE: turnState.js — the CANON pure per-creature turn-economy STATE MATH
  * (L5-001/002, §18 D1/D2). State only, no wall-clock: every seam is driven by
@@ -32,7 +32,9 @@
  * freshens at seams (#989 turnState:null); per-creature isolation co-located
  * survivor (#948); junk-input zero-mutate; honest titles (#910).
  *
- * CURRENT MAP (14 tests / 24 cases — 2026-12-11 trim from 32, +1 at #409):
+ * CURRENT MAP (14 tests / 23 cases — 2026-12-11 trim from 32, +1 at #409;
+ * 2026-12-25 pass: test 8 'legendary' row folded into the 'special'
+ * representative — same FREE_BUCKETS.has branch, bytes pinned at test 5):
  *  1  getTurnState fresh byte-set + fresh-copy + field-less-entry legs
  *  2  normalize table: junk numerics floor, forged-negative clamp (#1070
  *     over-grant close), flag truthiness, companionOf junk/real
@@ -156,9 +158,12 @@ describe('turnState canon math (L5-001, §18 D1/D2)', () => {
         expect(getTurnState(r.turnState, 'Rakan').movementUsedFeet).toBe(0);
     });
 
-    // special/legendary stay HERE by canTakeAction.test.js's delegation map;
-    // 'nonsense' pins the unknown-bucket lane (cap undefined → no invented enforcement).
-    it.each(['special', 'legendary', 'nonsense'])(
+    // One FREE_BUCKETS representative ('special') stands for the whole pinned
+    // vocabulary (test 5 pins the exact bytes; every member hits the same
+    // FREE_BUCKETS.has branch) — canTakeAction.test.js delegates these here.
+    // 'nonsense' pins the distinct unknown-bucket lane (cap undefined → no
+    // invented enforcement).
+    it.each(['special', 'nonsense'])(
         'bucket "%s" passes without ever charging (hasBudget/spend/refund)', (bucket) => {
             const ts = spend({}, 'Goblin', 'action').turnState;
             expect(hasBudget(ts, 'Goblin', bucket)).toBe(true);

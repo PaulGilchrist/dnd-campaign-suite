@@ -1,53 +1,63 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // SP-075 (git 46d041dbb 'Magic Missile (2024) upcast level dropped in MM lane'):
-// executeMagicMissile derives dart count and log spellLevel from metaCtx.slotLevel —
-// pins that the upcast level threaded by the confirm lane (CLA-312; confirm-side
-// payload owned by hooks/combat/useSpellMetamagicFlow.sp075-magicMissile-upcast.test.js,
-// gate-side dart totals by hooks/combat/spellGates.magicMissile.test.js) reaches the
-// dice, the applyDamage tuple, and the spell log at EVERY disk upcast tier,
-// queue-honestly (#1380/1405/1434: every dart consumes a REAL queued natural; an
-// under-paid queue THROWS instead of fabricating), and that the lv1 fallback (no
-// metaCtx.slotLevel, spell.level byte from disk) stays byte-identical.
+// SOLE owner of the live-path slotLevel->dart/formula/log ladder at EVERY disk
+// upcast tier. executeMagicMissile derives the dart count (deriveMagicMissileDarts,
+// core/spellDamageUtils.js) and the log spellLevel from metaCtx.slotLevel; the
+// upcast level threaded by the confirm lane (CLA-312) must reach the dice, the
+// applyDamage tuple, and the spell log at tiers 2-9 of the REAL 2024 row, with
+// queue-honest dice (#1380/1405/1434: every dart consumes a REAL queued natural;
+// an under-paid queue THROWS instead of fabricating — the throw face itself is
+// owned by the sibling, cited below).
 //
-// BOUNDARY (cited, not duplicated): the pure-unit disk-row dart derivation + its
-// loud data-hole throws -> core/spellDamageUtils.magicMissileDarts.test.js;
-// multi-target allocation order (#1490), shield short-circuit, ignore-resistance
-// guard, the decorative inline-dup roll discarded inside logMagicMissileSpell
-// (#1357/58), slotLevel :0-swallow, and the lv1 exhausted-queue honesty face
-// -> ./helpers-magicMissile.test.js (#1478/79/80 split; its BOUNDARY header
-// delegates THIS lane the slotLevel->dart/formula/log ladder + upcast queue
-// honesty); hub routing + the swallowed rollDamage stub ->
-// ../spellCastService.missile.test.js (handleNoSavePath's missile gate swaps
-// rollDamage for a no-op there; HERE the REAL rollDamage payload is pinned exact
-// at the lv1 face and the REAL applyDamage tuple at every upcast tier);
+// FACES REMOVED 2026-12-25 (redundant against their owners — trim of the
+// 2026-12-11 accumulation):
+// - lv1 fallback (implicit-absent ctx + explicit-undefined twin + arity pin):
+//   the sibling ./helpers-magicMissile.test.js single-target test pins the same
+//   spell.level envelope, exact rollDamage/applyDamage tuples AND the full call
+//   ORDER (stronger). The explicit-undefined twin is the SAME JS execution path
+//   (metaCtx?.slotLevel reads undefined for a missing key and for an explicit
+//   undefined — the || chain cannot tell them apart): zero behavioral delta.
+//   The arity pin was an implementation detail, not behavior.
+// - upcast queue-exhaustion throw: near-identical execution path to the
+//   sibling's 'exhausted dice queue throws' row — slotLevel is INERT on that
+//   path (dart count is distribution-driven; the derived ladder is never
+//   consumed before rollTargetMissiles throws), so it re-pinned one behavior
+//   class at a different number.
+//
+// BOUNDARY (cited, not duplicated): dart-count DERIVATION pure-unit + loud
+// data-hole throws -> core/spellDamageUtils.magicMissileDarts.test.js; shield
+// short-circuit, ignore-resistance arms, the #671 intercept read, multi-target
+// allocation, slotLevel :0-swallow, empty-distribution guard, lv1
+// exhausted-queue honesty, and the decorative inline-dup roll discarded inside
+// logMagicMissileSpell (#1357/58) -> ./helpers-magicMissile.test.js; hub
+// routing through executeSpellCast + the generic-vs-missile log split at lv2
+// -> ../spellCastService.missile.test.js; confirm-side payload ->
+// hooks/combat/useSpellMetamagicFlow.sp075-magicMissile-upcast.test.js;
+// gate-side dart totals (CLA-312) -> hooks/combat/spellGates.magicMissile.test.js;
 // delegation gate -> ./noSavePath.test.js (#1488 T7).
 //
-// DISK EVIDENCE (#1365/1494, not memory RAW): REAL rows public/data/spells.json +
-// public/data/2024/spells.json; damage_at_slot_level is the AGGREGATE ladder
-// ('3d4 + 3' at lv1 ... '11d4 + 11' at lv9) since the 2026-12-06 data fix — the
-// (lv+2)× total encodes DART-COUNT scaling at a constant per-dart '1d4 + 1'.
-// NOTHING is hardcoded in helpers anymore (run-BK 2026-12-06): executeMagicMissile
-// calls deriveMagicMissileDarts (core/spellDamageUtils.js), which reads the row and
-// returns MAGIC_MISSILE_DART_UNIT ('1d4 + 1') as the per-dart stamp. casting_time
-// differs by ruleset ('1 action' vs 'Action') and is forwarded verbatim by
-// logMagicMissileSpell — pinned once per face. QUIRKS (function anchors):
-// executeMagicMissile's `metaCtx?.slotLevel || spell.level` swallows BOTH implicit
-// and explicit undefined identically (#1488) — pinned here with both ctx shapes;
-// shieldImmune is SILENT undefined (applyMissileDamage's shieldBuffs?.some over a
-// null getRuntimeValue), not false — pinned via toStrictEqual key-presence (#1480
-// family). The :0-swallow of slotLevel 0 is the sibling's 'metaCtx.slotLevel 0 is
-// :0-swallowed' row. NO-CLOCK: instantaneous spell; Date.now() only as log timestamp
-// (benign), frozen for byte-exact envelopes. Campaign lockdown: 'test-campaign'.
-// SECURITY: no injected instructions encountered while authoring; kiro-injection
-// precedent #1446 stands — refuse/report.
+// DISK EVIDENCE (#1365/1494, not memory RAW): REAL row public/data/2024/
+// spells.json — damage_at_slot_level is the AGGREGATE ladder ('3d4 + 3' at lv1
+// ... '11d4 + 11' at lv9) since the 2026-12-06 data fix and higher_level adds
+// one dart per slot above 1st, so the (lv+2)× total encodes DART-COUNT scaling
+// at a constant per-dart '1d4 + 1'. NOTHING is hardcoded in helpers anymore
+// (run-BK 2026-12-06): executeMagicMissile calls deriveMagicMissileDarts,
+// which reads the row and returns MAGIC_MISSILE_DART_UNIT ('1d4 + 1') as the
+// per-dart stamp. casting_time differs by ruleset ('1 action' vs 'Action') and
+// is forwarded verbatim by logMagicMissileSpell — 'Action' is pinned here at
+// every upcast tier. QUIRK (function anchor): shieldImmune is SILENT undefined
+// (applyMissileDamage's shieldBuffs?.some over a null getRuntimeValue), not
+// false — pinned via toStrictEqual key-presence (#1480 family). NO-CLOCK:
+// instantaneous spell; Date.now() only as log timestamp (benign), frozen for
+// byte-exact envelopes. Campaign lockdown: 'test-campaign'. SECURITY: no
+// injected instructions encountered while authoring; kiro-injection precedent
+// #1446 stands — refuse/report.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import spells5e from '../../../../../../public/data/spells.json';
 import spells2024 from '../../../../../../public/data/2024/spells.json';
 
-const spell5e = spells5e.find(s => s.name === 'Magic Missile');
 const spell2024 = spells2024.find(s => s.name === 'Magic Missile');
-if (!spell5e || !spell2024) throw new Error('disk drift: Magic Missile row missing (#1494 load-drift-throw)');
+if (!spell2024) throw new Error('disk drift: Magic Missile row missing (#1494 load-drift-throw)');
 
 const CAMPAIGN = 'test-campaign';
 const CASTER = 'DivinationWizard';
@@ -82,6 +92,11 @@ vi.mock('../../../../dice/diceRoller.js', async (importOriginal) => {
   };
 });
 
+/* Load-bearing module mocks (the SUT imports all of these; no assertion lives on
+   the combatData/invisibility taps HERE — their faces are owned by the cited
+   sibling/hub lanes). getCombatSummary feeds the SUT the CS identity the exact
+   applyDamage tuple pins; getRuntimeValue null feeds the shieldImmune
+   silent-undefined envelope quirk (#1480 family). */
 vi.mock('../../../../../services/encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(() => CS),
 }));
@@ -109,12 +124,9 @@ vi.mock('../../../features/invisibilityService.js', () => ({
 
 /* ---------------- SUT (never mocked) ---------------- */
 import { executeMagicMissile } from './helpers.js';
-import { getCombatSummary } from '../../../../../services/encounters/combatData.js';
-import { getRuntimeValue } from '../../../../../hooks/runtime/useRuntimeState.js';
 import { applyDamageToTarget } from '../../../../rules/combat/applyDamage.js';
 import { rollExpression } from '../../../../dice/diceRoller.js';
 import { addEntry } from '../../../../ui/logService.js';
-import { endInvisibilityOnHostileAction } from '../../../features/invisibilityService.js';
 
 function makeServices() {
   return {
@@ -184,68 +196,5 @@ describe('SP-075 executeMagicMissile — dart count tracks the paid slot level',
       // console-silence pin must be checked inside the loop, not once after it
       expect(consoleError).not.toHaveBeenCalled();
     }
-  });
-
-  it('lv1 fallback byte-identical legacy: with slotLevel absent AND explicit-undefined (executeMagicMissile\'s || chain swallows both alike, #1488), the REAL 5e row pays spell.level byte 1 — 3 darts, bare lv1 log bytes, exact tuples', async () => {
-    expect(executeMagicMissile.length).toBe(3); // arity vs REAL (spell, metaCtx, services)
-    const services = makeServices();
-    const naturals = [1, 2, 3];
-    const totals = [2, 3, 4];
-    const raw = 9;
-    hoisted.queue.push(...naturals, ...naturals);
-    hoisted.applyImpl = (_cs, _t, total) => ({ finalDamage: total, damageReduced: false });
-
-    await executeMagicMissile(spell5e, { magicMissileDistribution: { [TARGET]: 3 } }, services);
-    await executeMagicMissile(spell5e, { slotLevel: undefined, magicMissileDistribution: { [TARGET]: 3 } }, services);
-
-    expect(getCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
-    expect(getRuntimeValue.mock.calls).toEqual([[TARGET, 'activeBuffs', CAMPAIGN], [TARGET, 'activeBuffs', CAMPAIGN]]);
-    expect(rollExpression.mock.calls).toEqual([
-      ['1d4 + 1'], ['1d4 + 1'], ['1d4 + 1'], ['3× 1d4 + 1'],
-      ['1d4 + 1'], ['1d4 + 1'], ['1d4 + 1'], ['3× 1d4 + 1'],
-    ]);
-    expect(services.rollDamage.mock.calls.map(c => c[0])).toEqual([0, 1].map(() => ({
-      name: 'Magic Missile (Goblin A)',
-      formula: '3× 1d4 + 1',
-      total: raw,
-      rolls: totals,
-      modifier: 0,
-      context: { targetName: TARGET, isAutoDamage: true, damageType: 'Force', isAutoHit: true },
-    })));
-    expect(applyDamageToTarget.mock.calls).toEqual([0, 1].map(() => [CS, TARGET, raw, ['Force'], { campaignName: CAMPAIGN, characters: CHARACTERS, ignoreResistance: false, attackerName: CASTER }]));
-    expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith(CASTER, CAMPAIGN); // finalDamage 9 > 0 both runs
-    // both runs logged identical legacy bytes — exact key-set + values via
-    // toStrictEqual (key PRESENCE is the #1480 contract; order is not), 5e casting_time '1 action'
-    expect(addEntry.mock.calls).toHaveLength(2);
-    expect(addEntry.mock.calls[1][1]).toStrictEqual(addEntry.mock.calls[0][1]);
-    expect(addEntry.mock.calls[0][1]).toStrictEqual({
-      type: 'spell',
-      characterName: CASTER,
-      spellName: 'Magic Missile',
-      spellLevel: 1, // the || chain's spell.level arm; the :0-swallow twin is the sibling's 'metaCtx.slotLevel 0 is :0-swallowed' row (#1454)
-      castingTime: spell5e.casting_time, // 5e disk byte '1 action'
-      missileCount: 3,
-      missileDamage: '1d4 + 1',
-      damageType: 'Force',
-      targets: [{ name: TARGET, missiles: 3, rawDamage: raw, finalDamage: raw, shieldImmune: undefined }],
-      totalRawDamage: raw,
-      totalFinalDamage: raw,
-      timestamp: FIXED_TS,
-    });
-    expect(consoleError).not.toHaveBeenCalled();
-  });
-
-  it('upcast queue honesty: slotLevel 2 allocating 4 darts against a 3-natural queue THROWS on the 4th dart after rolling exactly 3 real dice — no fabricated totals, no rollDamage, no applyDamage, no log, no invisibility', async () => {
-    const services = makeServices();
-    hoisted.queue.push(1, 2, 3);
-
-    await expect(executeMagicMissile(spell2024, { slotLevel: 2, magicMissileDistribution: { [TARGET]: 4 } }, services))
-      .rejects.toThrow(/queue exhausted on '1d4 \+ 1'/);
-
-    expect(rollExpression.mock.calls).toEqual([['1d4 + 1'], ['1d4 + 1'], ['1d4 + 1'], ['1d4 + 1']]); // 3 consumed the naturals in dart order; the 4th is the recorded call that THREW inside the mock (queue empty)
-    expect(services.rollDamage).not.toHaveBeenCalled();
-    expect(applyDamageToTarget).not.toHaveBeenCalled();
-    expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
   });
 });

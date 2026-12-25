@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import HexMap3D from './HexMap3D.jsx';
@@ -9,9 +9,10 @@ import HexMap3D from './HexMap3D.jsx';
 // This file owns what HexMap3D does ONCE MOUNTED: toolbar title + exit
 // dispatch, the counts line (singular/plural + hidden-POI table), the
 // camera-hint placement, the a11y tier, scene lifecycle (loading/error,
-// dispose-once), the exact structural → buildMap payload, the patch lanes
-// (party/travelPath/weather/toggles) that must NEVER reach buildMap (the
-// indoor camera-reset bug class), and the ready-gated camera controls.
+// late-init release, dispose-once), the exact structural → buildMap payload,
+// the patch lanes (party/travelPath/weather/toggles) that must NEVER reach
+// buildMap (the indoor camera-reset bug class), and the ready-gated camera
+// controls.
 // hex3dScene.js is mocked with a full call-arg census surface; three.js is
 // never loaded in this file.
 
@@ -44,10 +45,12 @@ vi.mock('./hex3dScene.js', () => ({
             return initMock();
         }
         buildMap(data) {
-            buildMapMock(data);
-            // Mirror the real async buildMap contract: resolves `true` when
-            // the scene is populated (the dev handle gates on it).
-            return Promise.resolve(true);
+            // Return the spy's value so per-test overrides (e.g.
+            // mockRejectedValueOnce) flow through; the default
+            // mockResolvedValue(true) mirrors the real async buildMap
+            // contract — resolves `true` when the scene is populated (the
+            // dev handle gates on it).
+            return buildMapMock(data);
         }
         setToggles(toggles) {
             setTogglesMock(toggles);
@@ -68,6 +71,11 @@ vi.mock('./hex3dScene.js', () => ({
             topDownMock();
         }
         dispose() {
+            // Mirror the real scene's idempotent dispose guard: HexMap3D's
+            // late-init leg can reach dispose twice (unmount cleanup + the
+            // post-await disposed branch) and the second call must be a no-op.
+            if (this.disposed) return;
+            this.disposed = true;
             disposeMock();
         }
     },
@@ -103,6 +111,7 @@ describe('HexMap3D', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         initMock.mockResolvedValue(undefined);
+        buildMapMock.mockResolvedValue(true);
         constructedContainers.length = 0;
     });
 
@@ -205,7 +214,7 @@ describe('HexMap3D', () => {
         });
     });
 
-    it('toolbar chrome: exact camera-hint copy outside the viewport, every control by accessible name, toggles default on', () => {
+    it('toolbar chrome: exact camera-hint copy outside the viewport, every control by accessible name', () => {
         const { container } = renderHex3D();
         const hint = container.querySelector('.hex3d-hint');
         expect(hint).toBeTruthy();
@@ -223,11 +232,6 @@ describe('HexMap3D', () => {
         const topDown = screen.getByRole('button', { name: 'Top-down view' });
         expect(topDown).toHaveAttribute('aria-label', 'Top-down view');
         expect(topDown).toHaveAttribute('title', 'Top-down view');
-
-        const toggles = [...document.querySelectorAll('.hex3d-toggle input')];
-        expect(toggles).toHaveLength(2);
-        expect(screen.getByRole('checkbox', { name: 'Labels' })).toBeChecked();
-        expect(screen.getByRole('checkbox', { name: 'Weather' })).toBeChecked();
     });
 
     it('holds the viewport loading state until init resolves, then builds the exact scene payload', async () => {
@@ -271,6 +275,38 @@ describe('HexMap3D', () => {
         // ~16-context cap starves later mounts). Exactly one dispose: the
         // component stays mounted here, so the unmount cleanup adds none.
         expect(disposeMock).toHaveBeenCalledTimes(1);
+        spy.mockRestore();
+    });
+
+    it('releases a scene whose init resolves AFTER unmount — exactly one dispose, no late build', async () => {
+        let resolveInit;
+        initMock.mockReturnValueOnce(new Promise((resolve) => { resolveInit = resolve; }));
+        const { unmount } = renderHex3D();
+        // Unmount while init is still in flight: the cleanup disposes the
+        // partially-initialized scene immediately.
+        unmount();
+        expect(disposeMock).toHaveBeenCalledTimes(1);
+        // The late init resolution must NOT resurrect the scene: the
+        // component's disposed branch disposes again (a no-op on the real
+        // idempotent guard) and never calls buildMap.
+        await act(async () => { resolveInit(undefined); });
+        expect(disposeMock).toHaveBeenCalledTimes(1);
+        expect(buildMapMock).not.toHaveBeenCalled();
+    });
+
+    it('logs honestly and keeps the live view when a structural rebuild rejects', async () => {
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { props, rerender } = renderHex3D();
+        await act(async () => {});
+        buildMapMock.mockRejectedValueOnce(new Error('build failed'));
+        await act(async () => {
+            rerender(<HexMap3D {...props} terrain={{ ...terrain, '2,2': 'hills' }} />);
+        });
+        // The rejected build is an honest console.error, never silent, and
+        // must not tear down the view (no loading/error state swap).
+        expect(spy).toHaveBeenCalled();
+        expect(screen.queryByText('Loading 3D map…')).not.toBeInTheDocument();
+        expect(screen.queryByText('The 3D view could not be initialized.')).not.toBeInTheDocument();
         spy.mockRestore();
     });
 

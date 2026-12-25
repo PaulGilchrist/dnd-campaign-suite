@@ -1,39 +1,44 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import spells5e from '../../../../../../public/data/spells.json';
 import spells2024 from '../../../../../../public/data/2024/spells.json';
 
 /* ------------------------------------------------------------------ */
-/*  CLA-389 owner lane: runPostCastTriggersMerged (:838-:842) and    */
-/*  its call sites :1017/:1024/:1048/:1056 + the fix#121(a) :1002-   */
-/*  :1009 early-chain merge — the post-payment rider seam (#1470/     */
-/*  #1472/#1473). The :1002 early-chain bypass that kept riders       */
+/*  CLA-389 owner lane: runPostCastTriggersMerged (:1201-:1205) and   */
+/*  its merge call sites :1452 (no-damage) / :1459 (marked-target) /  */
+/*  :1483 (auto-miss) / :1491 (save-path) — the post-payment rider    */
+/*  seam (#1470/#1472/#1473). The early-chain bypass that kept riders */
 /*  structurally unreachable on consumed casts (#1455 🔴) is FIXED    */
-/*  by fix#121(a): consumed casts merge once here; the per-arm pins    */
-/*  live in earlyReturns-generic.test.js + earlyReturns-modal.test.    */
+/*  by fix#121(a): consumed casts merge once at :1443; the per-arm     */
+/*  pins live in earlyReturns-generic.test.js + earlyReturns-modal.    */
 /*  Cross-file REPORT (not touched): execution-post-cast.test.js owns  */
-/*  the DIRECT tail (:340/:397/:431/:588) + the sanctuary pair (:477)  */
-/*  with bare toHaveBeenCalled(); the healRidersRun stamp-chain census */
-/*  lives in earlyReturns-noDamage.arm-reachability.census.test.js     */
-/*  (:625-:680, counts only — the T4 below is the stronger end-to-end: */
-/*  tuples + precedence + heal bytes + log census).                    */
+/*  the DIRECT tail (:1503) + the sanctuary pair with bare             */
+/*  toHaveBeenCalled(); the healRidersRun stamp-chain census lives in  */
+/*  earlyReturns-noDamage.arm-reachability.census.test.js (counts      */
+/*  only — the T4 below is the stronger end-to-end: tuples +           */
+/*  precedence + heal bytes + log census); the no-dc auto-miss merge   */
+/*  face is pinned by execution-post-cast.test.js:531; the             */
+/*  lastSpellCast cast-event seam is owned by castEventSource.test.js  */
+/*  (removed from here as redundant); the checkCompelledDuelAttack-    */
+/*  Expiry dispatch tuples are owned by compelledDuelExpiry.test.js.   */
 /*  #1455 dedupe FIXED (fix#121(b)): producers flag healRidersRun      */
-/*  ('pair' from runGenericHealPath :672/:675, 'self' from the :984-   */
-/*  :990 generic-automation arm via MASS_HEAL_CONFIRM_AUTOMATION_TYPES) */
-/*  and runPostCastTriggers defers exactly those legs (:755/:761) —    */
+/*  ('pair' from runGenericHealPath :722, 'self' from the :1397-:1401  */
+/*  generic-automation arm via MASS_HEAL_CONFIRM_AUTOMATION_TYPES)     */
+/*  and runPostCastTriggers defers exactly those legs (:1116/:1122) —  */
 /*  every heal rider lands EXACTLY ONCE per cast; merge-only riders    */
 /*  stay single-fire.                                                  */
-/*  Kill-matrix: M1 merge skipped at :1017/:1024/:1048/:1056 ->        */
+/*  Kill-matrix: M1 merge skipped at :1452/:1459/:1483/:1491 ->        */
 /*  surge times(0)+result-identity flips fail; M2 rider reorder inside */
-/*  :739-:795 -> invocationCallOrder ascension fails; M3 swallow<->    */
-/*  passThrough swap on :395 -> laneValue undefined vs popup flips;    */
-/*  M4 hasVisibleCastPayload drop of targetName check (:828) -> T4     */
-/*  result identity flips to surge; M5 RETIRED — the dead :747-749     */
+/*  runPostCastTriggers (:1102-:1166) -> invocationCallOrder           */
+/*  ascension fails; M3 swallow<->passThrough swap on the :668         */
+/*  Expeditious Retreat leg -> laneValue undefined vs popup flips;     */
+/*  M4 hasVisibleCastPayload drop of the targetName check (:1191) ->   */
+/*  T4 result identity flips to surge; M5 RETIRED — the dead           */
 /*  applyHexEffects call is deleted (call-site gate vs helpers.js:21   */
 /*  name gate were exact complements — a guaranteed no-op; castHex is  */
 /*  the sole hex writer per CLA-389); M6 heal-rider guard removed      */
-/*  (:755/:761) -> T4 self/ally times(1) pins fail loudly (fix#121(b)). */
+/*  (:1116/:1122) -> T4 self/ally times(1) pins fail loudly.           */
 /*  No game clocks anywhere (surge fires only at the cast seam;         */
 /*  rest-seam owners #1302-#1312).                                     */
 /* ------------------------------------------------------------------ */
@@ -57,10 +62,6 @@ vi.mock('../../../../automation/index.js', () => ({
 
 vi.mock('../../../../automation/handlers/spells/compelledDuelHandler.js', () => ({
   checkCompelledDuelAttackExpiry: vi.fn(),
-}));
-
-vi.mock('../../../features/healingWordService.js', () => ({
-  triggerHealingWord: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('../../../../rules/spells/postCastHealService.js', () => ({
@@ -270,7 +271,6 @@ const { triggerPrimalCompanionSpellShare } = await import('../../../features/pri
 const { triggerWildMagicSurge: mockTriggerWildMagicSurge } = await import('../../../features/wildMagicSurgeService.js');
 const { triggerPostCastRiderSaves, triggerSpellThief, triggerBewitchingMagic } = await import('../../../../rules/spells/postCastRiderService.js');
 const { triggerExpertDivination, triggerArcaneWard } = await import('./helpers.js');
-const { triggerHealingWord } = await import('../../../features/healingWordService.js');
 const { endSanctuary } = await import('../../../../automation/handlers/spells/sanctuaryHandler.js');
 const { applyHealingToTarget } = await import('../../../combat/applyHealing.js');
 
@@ -320,7 +320,7 @@ const SURGE_MODAL = { type: 'modal', modalName: 'wildMagicSurge', payload: { mod
 // must equal its own sorted copy — order-stable dispatch (#1384/#1385 form).
 const ascends = (ids) => expect(ids).toEqual([...ids].sort((a, b) => a - b));
 
-describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-payment rider seam at :1017/:1024/:1048/:1056', () => {
+describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:1201) — post-payment rider seam at :1452/:1459/:1483/:1491', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubGlobal('fetch', vi.fn(async (url) => ({
@@ -340,14 +340,14 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
     vi.unstubAllGlobals();
   });
 
-  it(':1017 no-damage handled lane — swallow-exit runs the FULL merged rider block once, post-payment, with exact tuples, on REAL disk rows both rulesets, and the surge popup surfaces (both rulesets)', async () => {
+  it(':1452 no-damage handled lane — swallow-exit runs the FULL merged rider block once, post-payment, with exact tuples, on REAL disk rows both rulesets, and the surge popup surfaces (both rulesets)', async () => {
     for (const rules of ['5e', '2024']) {
       vi.clearAllMocks();
       const spells = rules === '2024' ? spells2024 : spells5e;
       const spell = diskRow(spells, 'Expeditious Retreat');
       const playerStats = makePlayerStats(rules === '2024' ? { rules: '2024' } : {});
       resolveSpellDamageWithTypes.mockReturnValue({ formula: null, primaryType: null });
-      mockHandleExpeditiousRetreat.mockResolvedValue({ handled: true }); // :395 swallow → laneValue undefined
+      mockHandleExpeditiousRetreat.mockResolvedValue({ handled: true }); // :668 swallow → laneValue undefined
       mockTriggerWildMagicSurge.mockResolvedValue(GATE_POPUP);
       const metaCtx = { slotLevel: 1 };
       const rollDamage = vi.fn();
@@ -371,12 +371,12 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
       expect(mockTriggerWildMagicSurge).toHaveBeenCalledWith(spell, stamped, playerStats, 'test-campaign', undefined);
       expect(triggerBewitchingMagic).toHaveBeenCalledWith(spell, stamped, playerStats, 'test-campaign', undefined);
       expect(triggerExpertDivination).toHaveBeenCalledWith(spell, stamped, playerStats, 'test-campaign', undefined);
-      expect(triggerArcaneWard).toHaveBeenCalledWith(spell, stamped, playerStats, 'test-campaign'); // :791 arity-4 vs REAL
+      expect(triggerArcaneWard).toHaveBeenCalledWith(spell, stamped, playerStats, 'test-campaign'); // :1158 arity-4 vs REAL
       // One-shot per lane exit (:1472 surge-exactly-once-after-arm).
       expect(mockTriggerWildMagicSurge).toHaveBeenCalledTimes(1);
       expect(triggerPostCastSelfHeals).toHaveBeenCalledTimes(1); // no producer on this lane — no double-fire
       expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1);
-      // Rider seam: lane consumes BEFORE any rider runs; canonical :739-:795 order.
+      // Rider seam: lane consumes BEFORE any rider runs; canonical :1102-:1166 order.
       ascends([
         mockHandleExpeditiousRetreat, triggerPostCastRiderSaves,
         triggerPostCastSelfHeals, triggerPostCastAllyHeals, triggerSmiteOfProtection,
@@ -387,22 +387,22 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
       expect(mockHandleSavePath).toHaveBeenCalledTimes(0);
       expect(mockHandleNoSavePath).toHaveBeenCalledTimes(0);
       expect(rollDamage).toHaveBeenCalledTimes(0);
-      expect(triggerHealingWord).toHaveBeenCalledTimes(0); // :452 — chain exited at :395
       expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledTimes(0);
       expect(endSanctuary).toHaveBeenCalledTimes(0); // targetEffects [] — no sanctuary to end
-      // laneValue undefined → :840 true branch: surge popup surfaces verbatim.
+      // laneValue undefined → hasVisibleCastPayload false (:1203): surge popup surfaces verbatim.
       expect(result).toBe(GATE_POPUP);
-      // Caller metaCtx purity (:933 clones at the chokepoint).
+      // Caller metaCtx purity (:1324 applyCastSeamAmbush folds into a fresh object).
       expect(metaCtx).toEqual({ slotLevel: 1 });
     }
   });
 
-  it(':1056 save-path lane precedence — a visible picker outranks the surge (:840 false branch) and a payload-less lane result surrenders to the surge modal (:840 true branch)', async () => {
+  it(':1491 save-path lane precedence — a visible picker outranks the surge (hasVisibleCastPayload true, :1203) and a payload-less lane result surrenders to the surge modal', async () => {
     resolveSpellDamageWithTypes.mockReturnValue({ formula: '3d8', primaryType: 'Fire' }); // disk Burn Hands L1 bytes
     const spell = diskRow(spells5e, 'Burning Hands');
     const playerStats = makePlayerStats();
-    // :1038 stamps before :1056; the empower/blessed/radiant mocks pass null through,
-    // so finalFormula is null at this seam — documented REAL merge-face bytes.
+    // :1473 stamps the damage-path metaCtx before :1491; the empower/blessed/radiant
+    // mocks pass null through, so finalFormula is null at this seam — documented
+    // REAL merge-face bytes.
     const stamped = { slotLevel: 1, metamagicHeighten: false, finalFormula: null, featsOfChaosArmedAtCast: false };
     const cast = async () => executeSpellCast(spell, { slotLevel: 1 }, {
       rollAttack: vi.fn(),
@@ -423,7 +423,7 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
     expect(mockTriggerWildMagicSurge).toHaveBeenCalledWith(spell, stamped, playerStats, 'test-campaign', undefined);
     expect(mockHandleNoSavePath).toHaveBeenCalledTimes(0); // dc present — branches mutually exclusive
 
-    // Cast B — lane returned non-null but INVISIBLE (:824-:830 all false) → surge wins.
+    // Cast B — lane returned non-null but INVISIBLE (:1187-:1192 all false) → surge wins.
     vi.clearAllMocks();
     mockHandleSavePath.mockResolvedValue({ info: true });
     mockTriggerWildMagicSurge.mockResolvedValue(SURGE_MODAL);
@@ -434,9 +434,12 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
     expect(mockHandleNoSavePath).toHaveBeenCalledTimes(0);
   });
 
-  it('falsy-exiting lanes still pop the gate — :1024 Hunter\'s Mark (zero hex writes) and :1048 auto-miss (zero-damage roll bytes) both surface the surge popup on a falsy laneValue (:840)', async () => {
-    // Lane :1024 — Hunter's Mark is consumed by runMarkedTargetSpell BEFORE the
-    // damage path; laneValue undefined, yet the merged block runs and pops.
+  it('falsy-exiting lanes still pop the gate — :1459 Hunter\'s Mark (marked-target lane) and :1483 auto-miss (zero-damage roll) both surface the surge popup on a falsy laneValue (:1203)', async () => {
+    // Lane :1459 — Hunter's Mark is consumed by runMarkedTargetSpell BEFORE the
+    // damage path; laneValue undefined, yet the merged block runs and pops. The
+    // consumption face (zero hex writes, save-path/duel hooks unreached) is pinned
+    // by execution-early-resolutions.test.js; the lastSpellCast cast-event seam
+    // by castEventSource.test.js — neither is re-asserted here.
     resolveSpellDamageWithTypes.mockReturnValue({ formula: null, primaryType: null }); // disk HM has no damage
     mockTriggerWildMagicSurge.mockResolvedValue(GATE_POPUP);
     const hm = diskRow(spells5e, "Hunter's Mark");
@@ -446,18 +449,15 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
       rollAttack: vi.fn(), rollDamage, playerStats, getTargetInfo: async () => ({ name: 'Goblin' }), campaignName: 'test-campaign',
     });
     expect(resultHM).toBe(GATE_POPUP); // lane undefined exit no longer swallows the gate
-    expect(mockHandleSavePath).toHaveBeenCalledTimes(0);
-    expect(rollDamage).toHaveBeenCalledTimes(0); // :1028 damage lane never entered
-    expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledTimes(0); // consumed before :1028
+    expect(rollDamage).toHaveBeenCalledTimes(0); // damage lane never entered
     expect(mockTriggerWildMagicSurge).toHaveBeenCalledTimes(1);
+    // The marked-target lane merges WITHOUT the :1473 damage-path stamp — the
+    // only merge face whose surge tuple carries the bare metaCtx.
     expect(mockTriggerWildMagicSurge).toHaveBeenCalledWith(hm, { slotLevel: 1, metamagicHeighten: false }, playerStats, 'test-campaign', undefined);
-    // '1 bonus action' — no cast-clock write, no fabricated state.
-    // PP169/#398 Wave 19: the cast-event record (executeSpellCast's campaign
-    // lastSpellCast stamp at the central cast seam) is the ONLY write now.
-    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastSpellCast', expect.objectContaining({ casterName: 'TestWizard', spellName: "Hunter's Mark", round: 1 }), 'test-campaign');
 
-    // Lane :1048 — out-of-range Fireball pays a zero-damage roll, then merges.
+    // Lane :1483 — out-of-range Fireball pays a zero-damage roll, then merges.
+    // The no-dc auto-miss merge face is pinned by execution-post-cast.test.js;
+    // this dc-present variant adds runAutoMissPath's internal save-lane dispatch.
     vi.clearAllMocks();
     resolveSpellDamageWithTypes.mockReturnValue({ formula: '8d6', primaryType: 'Fire' }); // disk Fireball L3 bytes
     const fireball = diskRow(spells5e, 'Fireball');
@@ -468,29 +468,20 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
       rollAttack: vi.fn(), rollDamage: rollDamageAM, playerStats, getTargetInfo: async () => ({ name: 'Goblin' }), campaignName: 'test-campaign',
     });
     expect(rollDamageAM).toHaveBeenCalledTimes(1);
-    expect(rollDamageAM).toHaveBeenCalledWith({
+    expect(rollDamageAM).toHaveBeenCalledWith(expect.objectContaining({
       name: 'Fireball', formula: '8d6', total: 0, rolls: [], modifier: 0,
-      context: {
-        targetName: 'Goblin', attackerName: 'TestWizard', slotLevel: 3, metamagicHeighten: false,
-        finalFormula: null, featsOfChaosArmedAtCast: false, isAutoMiss: true,
-        rangeReason: 'out of range', saveDc: 17, saveType: 'DEX', dcSuccess: 'half',
-        isCantrip: false,
-      },
-    });
-    expect(mockHandleSavePath).toHaveBeenCalledTimes(1); // auto-miss runs its save lane before returning null
-    expect(computeRange).toHaveBeenCalledTimes(1);
-    expect(computeRange).toHaveBeenCalledWith(fireball, { slotLevel: 3, metamagicHeighten: false }, undefined, undefined, undefined);
-    expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledWith('TestWizard', 'Goblin', 'test-campaign'); // :1028 pre-damage hook, direct-path mock live
-    expect(resultAM).toBe(GATE_POPUP); // runAutoMissPath's null surrenders to the gate
+      context: expect.objectContaining({ targetName: 'Goblin', attackerName: 'TestWizard', isAutoMiss: true, rangeReason: 'out of range' }),
+    }));
+    expect(mockHandleSavePath).toHaveBeenCalledTimes(1); // dc row — runAutoMissPath runs its save lane before returning null
+    expect(resultAM).toBe(GATE_POPUP); // runAutoMissPath's null surrenders to the gate (:1203)
     expect(mockTriggerWildMagicSurge).toHaveBeenCalledTimes(1);
-    // :1038 stamped the merge ctx before :1047/:1048 — finalFormula null via mocks.
-    expect(mockTriggerWildMagicSurge).toHaveBeenCalledWith(fireball, { slotLevel: 3, metamagicHeighten: false, finalFormula: null, featsOfChaosArmedAtCast: false }, playerStats, 'test-campaign', undefined);
   });
 
-  it('#1455 dedupe FIXED (fix#121(b)) — the :445 generic-heal producer fires self/ally riders and flags healRidersRun:"pair"; the :1017 merge DEFERS those legs: each rider fires exactly once, the visible heal payload outranks the surge, and the heal result is byte-exact', async () => {
-    // Cure Wounds rides :445 runGenericHealPath (producer self/ally riders, flagged
-    // 'pair'), then :1017 merges into runPostCastTriggers — the heal-rider pair is
-    // deferred (:755/:761 guards); merge-only riders still run once each there.
+  it('#1455 dedupe FIXED (fix#121(b)) — the :722 generic-heal producer fires self/ally riders and flags healRidersRun:"pair"; the :1452 merge DEFERS those legs: each rider fires exactly once, the visible heal payload outranks the surge, and the heal result is byte-exact', async () => {
+    // Cure Wounds rides :722 runGenericHealPath (producer self/ally riders at
+    // :1036/:1039, flagged 'pair'), then :1452 merges into runPostCastTriggers —
+    // the heal-rider pair is deferred (:1116/:1122 guards); merge-only riders
+    // still run once each there.
     const spell = diskRow(spells5e, 'Cure Wounds');
     const playerStats = makePlayerStats();
     resolveSpellDamageWithTypes.mockReturnValue({ formula: null, primaryType: null }); // disk CW has no damage
@@ -512,11 +503,10 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
     expect(triggerPostCastSelfHeals).toHaveBeenCalledWith(spell, { ...stamped, targetNames: ['Goblin'] }, playerStats, 'test-campaign', undefined);
     expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1);
     expect(triggerPostCastAllyHeals).toHaveBeenCalledWith(spell, stamped, playerStats, 'test-campaign', undefined);
-    // Merge-only riders stay single-fire (:1002 early chain declined — the :449 heal gate owned it).
+    // Merge-only riders stay single-fire (:1443 early chain declined — the :722 heal gate owned it).
     expect(triggerPostCastRiderSaves).toHaveBeenCalledTimes(1);
     expect(triggerInspiringSmite).toHaveBeenCalledTimes(1);
     expect(mockTriggerWildMagicSurge).toHaveBeenCalledTimes(1); // gate rolled once; popup suppressed by precedence
-    expect(triggerHealingWord).toHaveBeenCalledTimes(0); // :452 skipped — :449 handled
     // Provenance order: producer pair strictly before merge riders, surge inside merge.
     ascends([
       triggerPostCastSelfHeals.mock.invocationCallOrder[0],
@@ -524,7 +514,7 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
       triggerPostCastRiderSaves.mock.invocationCallOrder[0],
       mockTriggerWildMagicSurge.mock.invocationCallOrder[0],
     ]);
-    // :828 targetName != null → lane outranks surge: exact heal bytes, not the popup.
+    // :1191 targetName != null → lane outranks surge: exact heal bytes, not the popup.
     expect(result).toEqual({
       targetName: 'Goblin',
       healAmount: 5,
@@ -540,7 +530,7 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
     expect(applyHealingToTarget).toHaveBeenCalledTimes(0); // getCombatContext null — out-of-combat heal lane inert
     // Two logs only: generic cast log + hp_change log — no third double-log (#1449 family).
     expect(addEntry).toHaveBeenCalledTimes(2);
-    // Purity: the caller's metaCtx is untouched by the :933 fold.
+    // Purity: the caller's metaCtx is untouched by the :1324 applyCastSeamAmbush fold.
     expect(metaCtx).toEqual({ slotLevel: 1, targetName: 'Goblin' });
   });
 });

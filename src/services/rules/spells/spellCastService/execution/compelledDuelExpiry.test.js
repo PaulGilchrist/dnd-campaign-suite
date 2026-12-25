@@ -1,6 +1,7 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // SP-026 lane: the Compelled Duel EXPIRY caller edge on executeSpellCast's damage lane
-// (execution/index.js:643/731 expireCompelledDuelOnHarmfulCast). Raw break rule (5e +
+// (execution/index.js — expireCompelledDuelOnHarmfulCast, called on the "--- Damage
+// path ---" seam just before computeRange). Raw break rule (5e +
 // 2024 spells.json, identical text): "The spell ends if ... you cast a spell on an enemy
 // other than the target". Expiry seam: cast-time break at the pre-range choke point —
 // NO wall-clock: duration is concentration/combat-scoped, and checkCompelledDuelAttackExpiry
@@ -294,8 +295,9 @@ describe('executeSpellCast — SP-026 Compelled Duel expiry hook on the damage l
 
   it('breaks the caster\'s duel on a harmful spell cast at a NON-duel enemy — in range and out-of-range auto-miss alike: exact tuple, skipSync te write preserving other casters\' duels, removed log keyed to the duel target', async () => {
     // Both arms cast at 'Bandit 2' (NOT the duel target 'Bandit 1'). The auto-miss arm
-    // proves the hook sits BEFORE computeRange: the isAutoMiss branch early-returns
-    // (index.js:1045), so the duel-break te write can only exist if expiry already ran.
+    // proves the hook sits BEFORE computeRange: the isAutoMiss branch early-returns to
+    // the post-cast merge, so the duel-break te write can only exist if expiry already
+    // ran at the pre-range seam.
     const arms = [
       ['in range', {}],
       ['out of range (auto-miss)', { isAutoMiss: true, rangeReason: 'out of range' }],
@@ -333,24 +335,25 @@ describe('executeSpellCast — SP-026 Compelled Duel expiry hook on the damage l
     }
   });
 
-  it('leaves the duel state untouched when the harmful spell targets the duel target itself, and when no duel is active', async () => {
+  it('leaves the duel state untouched when the caster attacks the duel target itself, or has no duel armed in the store', async () => {
     // Arm 1: duel active, spell hits the duel target itself — check fires, body no-ops.
-    await executeSpellCast(harmfulSpell(), { targetName: 'Bandit 1' }, services('Bandit 1'));
-
-    expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledTimes(1);
-    expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledWith('TestWizard', 'Bandit 1', CAMPAIGN);
-    expect(teWrites()).toEqual([]);
-    expect(removedLogs()).toEqual([]);
-
     // Arm 2: no compelled_duel te from this caster in the store — check fires, no-op.
-    vi.clearAllMocks();
-    teState = [OTHER_CASTER_DUEL_TE];
-    await executeSpellCast(harmfulSpell(), { targetName: 'Bandit 2' }, services('Bandit 2'));
+    const arms = [
+      ['hits the duel target itself', [OTHER_CASTER_DUEL_TE, DUEL_TE], 'Bandit 1'],
+      ['caster has no duel armed', [OTHER_CASTER_DUEL_TE], 'Bandit 2'],
+    ];
 
-    expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledTimes(1);
-    expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledWith('TestWizard', 'Bandit 2', CAMPAIGN);
-    expect(teWrites()).toEqual([]);
-    expect(removedLogs()).toEqual([]);
+    for (const [label, state, targetName] of arms) {
+      vi.clearAllMocks();
+      teState = state;
+
+      await executeSpellCast(harmfulSpell(), { targetName }, services(targetName));
+
+      expect(checkCompelledDuelAttackExpiry.mock.calls, label)
+        .toEqual([['TestWizard', targetName, CAMPAIGN]]);
+      expect(teWrites(), label).toEqual([]);
+      expect(removedLogs(), label).toEqual([]);
+    }
   });
 
   it('never reaches the expiry hook for a spell with no damage formula (no-damage lane keeps the duel intact)', async () => {

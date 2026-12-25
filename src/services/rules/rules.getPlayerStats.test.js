@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // rules.getPlayerStats TRUNK-ORCHESTRATION lane: owns the call-ORDER and
 // integration seams of rules.js getPlayerStats as observable bytes. The two
 // full-output goldens (T1 5e / T2 2024) pin every trunk writer, so deleting or
@@ -576,12 +576,16 @@ describe('rules.getPlayerStats trunk orchestration', () => {
       ? [2, ['Athletics']]
       : [4, ['Bagpipes', "Healer's Tools", '3 from: Musical Instruments', '1 from: Arcana, History']]))
 
-    const result = await getStats(makeSummary())
+    try {
+      const result = await getStats(makeSummary())
 
-    expect(result.proficiencies).toStrictEqual(['Bagpipes', "Healer's Tools"])
-    expect(result.skillProficiencies).toStrictEqual(['Athletics'])
-
-    getProficiencies.mockImplementation((_playerStats, skill) => (skill ? [2, ['Athletics']] : [4, ['Bagpipes']]))
+      expect(result.proficiencies).toStrictEqual(['Bagpipes', "Healer's Tools"])
+      expect(result.skillProficiencies).toStrictEqual(['Athletics'])
+    } finally {
+      // Restore the shared mock even if an assertion throws — the graph must
+      // stay pristine for every test appended after this one.
+      getProficiencies.mockImplementation((_playerStats, skill) => (skill ? [2, ['Athletics']] : [4, ['Bagpipes']]))
+    }
   })
 
   // T8 — B1-7 (test-maintain-adjudications.md): the magic-item
@@ -653,12 +657,20 @@ describe('rules.getPlayerStats trunk orchestration', () => {
       ])
 
       // Ioun Stone of Protection declares bonuses.ac_bonus only (disk-read) —
-      // the fold must skip it exactly like a non-declaring item.
-      const result = await getStats(makeSummary({
-        inventory: { magicItems: [{ name: 'Ioun Stone of Protection' }], equipped: [] },
-      }), { allMagicItems: [iounStone] })
+      // the fold must skip it SILENTLY (the undefined-declaration guard): the
+      // no-fallback loud refusal is reserved for a row that DECLARES a
+      // non-numeric bonus. Absence is the normal catalog shape, not an error.
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const result = await getStats(makeSummary({
+          inventory: { magicItems: [{ name: 'Ioun Stone of Protection' }], equipped: [] },
+        }), { allMagicItems: [iounStone] })
 
-      expect(result.abilities.map((ability) => ability.save)).toEqual([5, 6, 5, 4, 3, 3])
+        expect(result.abilities.map((ability) => ability.save)).toEqual([5, 6, 5, 4, 3, 3])
+        expect(errorSpy).not.toHaveBeenCalled()
+      } finally {
+        errorSpy.mockRestore()
+      }
     })
   })
 
@@ -750,13 +762,21 @@ describe('rules.getPlayerStats trunk orchestration', () => {
 
     it('control: a catalog row WITHOUT proficiency_bonus leaves proficiency at the level base', async () => {
       // Ioun Stone of Protection declares bonuses.ac_bonus only (disk-read) —
-      // the fold must skip it exactly like a non-declaring item.
-      const result = await getStats(makeSummary({
-        level: 5,
-        inventory: { magicItems: [{ name: 'Ioun Stone of Protection' }], equipped: [] },
-      }), { allMagicItems: [iounStoneProtection] })
+      // the fold must skip it SILENTLY (the undefined-declaration guard): the
+      // no-fallback loud refusal is reserved for a row that DECLARES a
+      // non-numeric bonus. Absence is the normal catalog shape, not an error.
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const result = await getStats(makeSummary({
+          level: 5,
+          inventory: { magicItems: [{ name: 'Ioun Stone of Protection' }], equipped: [] },
+        }), { allMagicItems: [iounStoneProtection] })
 
-      expect(result.proficiency).toBe(3)
+        expect(result.proficiency).toBe(3)
+        expect(errorSpy).not.toHaveBeenCalled()
+      } finally {
+        errorSpy.mockRestore()
+      }
     })
 
     it('no-fallback: a non-numeric proficiency_bonus is refused loudly with ZERO fold', async () => {

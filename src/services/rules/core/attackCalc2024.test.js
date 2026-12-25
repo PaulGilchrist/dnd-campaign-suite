@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Base lane of 2024 getAttacks: the unique orchestration seams and ability-select
 // byte contracts NOT owned by topic lanes. Real builders end-to-end — only
 // combatData is stubbed (SSE-backed, unavoidable: the Swift Quiver gate reads
@@ -7,32 +7,32 @@
 // (collectWeaponMastery / getRuntimeValue) is never entered, and every
 // character is a non-Monk, so classRules2024 and the CLA-225 Martial Arts lane
 // are never entered — no other mocks needed.
-// Fixtures transcribed verbatim from public/data/equipment.json
-// (Shortbow/Longsword/Rapier/Shortsword, verified against disk 2026-10-20).
-//
-// Lane splits (accumulated via light-ranged #1239, nick-dual-wielder #1240,
-// cla225 #1242): light-melee seams + TWF off-hand damage →
-// attackCalc2024-light-melee.test.js; Crossbow Expert → -light-ranged.test.js;
-// Dual Wielder → -nick-dual-wielder.test.js; proficiency ladder +
-// fallback-unarmed degenerate faces → -edge-cases.test.js; absent-ability
-// guards → -abilities-guard.test.js.
-// 2026-12-12 trim (5 → 4 tests): the fix#350(c) consumer-behavior test is
-// removed — it re-implemented six consumers' weaponType predicates inline
-// with rotting line refs (the same pattern retired from the 5e twin in
-// run2#2731), and every assertion collapsed to the weaponType stamps the
-// full-row toEqual below already pin byte-for-byte. The contract note now
-// lives on the DEX-ranged test.
-//
-// Incoming citations — test names preserved:
-// - attackCalc2024-edge-cases.test.js:20 & :108 cite the no-weapon baseline
-//   ('no weapons or spells...') below at :111-121.
-// - attackCalc2024-light-ranged.test.js:12 cites 'selects Dexterity for
-//   ranged weapon attacks' below at :123-142.
-// - attackCalc2024-edge-cases.test.js:21 cites
-//   'includes both ranged and melee weapon attacks when both are equipped'
-//   below at :193-215.
+// Fixtures are DISK-imported rows (never-retype law #1362, following
+// attackCalc2024-light-ranged.test.js) — the lane can no longer pin a stale
+// transcription of public/data/equipment.json.
+// 2026-12-12 trim history (do NOT re-add): the fix#350(c) consumer-behavior
+// test was removed because it re-implemented six consumers' weaponType
+// predicates inline with rotting line refs (same pattern retired from the 5e
+// twin in run2#2731); the weaponType contract note lives on the DEX-ranged
+// test below and the full-row toEqual pins the stamps byte-for-byte.
+// Lane splits (filename-level — line cites drift as siblings are maintained):
+// - light-melee seams + TWF off-hand damage → attackCalc2024-light-melee.test.js
+//   (cites this file's Light-Shortsword tie case as its single-weapon baseline)
+// - Crossbow Expert / light-ranged placement → attackCalc2024-light-ranged.test.js
+//   (cites 'selects Dexterity for ranged weapon attacks' below)
+// - Nick latches / Dual Wielder feat rows → attackCalc2024-nick-dual-wielder.test.js,
+//   attackCalc2024.wm003-nick.test.js (the finesse STR-high gate face lives
+//   there — SHORTSWORD_ACTION / daggerOffRow at STR+3 > DEX+0 — so this file's
+//   gate table pins the remaining faces only)
+// - proficiency ladder + fallback degenerate faces → attackCalc2024-edge-cases.test.js
+//   (cites the no-weapon positive-STR baseline and the ranged+melee combo below)
+// - absent/empty-abilities guards → attackCalc2024-abilities-guard.test.js
+//   (cites the W12(a) gate it.each below as the row-byte owner)
+// - fighting styles → attackCalc2024-fighting-styles.test.js; class features /
+//   Swift Quiver → -class-features / -special-attacks; MA gate → .cla225 lane
 import { describe, it, expect, vi } from 'vitest';
 import { getAttacks } from './attackCalc2024.js';
+import DISK_EQUIPMENT from '../../../../public/data/equipment.json';
 
 // Unavoidable mock only: SSE/runtime-backed combat summary.
 vi.mock('../../encounters/combatData.js', () => ({
@@ -41,56 +41,21 @@ vi.mock('../../encounters/combatData.js', () => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Fixtures — copied from public/data/equipment.json (verified 2026-10-20)
+// Fixtures — DISK-imported rows (never-retype law #1362). buildWeaponAttack
+// whitelists name/damage/range.normal/mastery/properties, so the disk rows'
+// extra fields (cost, weight, two_handed_damage) never reach the output rows.
 // ---------------------------------------------------------------------------
 
-const SHORTBOW = {
-  name: 'Shortbow',
-  equipment_category: 'Weapon',
-  weapon_category: 'Simple',
-  weapon_range: 'Ranged',
-  damage: { damage_dice: '1d6', damage_type: 'Piercing' },
-  range: { normal: 80, long: 320 },
-  properties: ['Ammunition', 'Two-Handed'],
-  mastery: 'Vex',
-};
+const diskRow = (name) => DISK_EQUIPMENT.find(e => e.name === name);
 
-const LONGSWORD = {
-  name: 'Longsword',
-  equipment_category: 'Weapon',
-  weapon_category: 'Martial',
-  weapon_range: 'Melee',
-  damage: { damage_dice: '1d8', damage_type: 'Slashing' },
-  range: { normal: 5, long: null },
-  properties: ['Versatile'],
-  mastery: 'Sap',
-};
-
-const RAPIER = {
-  name: 'Rapier',
-  equipment_category: 'Weapon',
-  weapon_category: 'Martial',
-  weapon_range: 'Melee',
-  damage: { damage_dice: '1d8', damage_type: 'Piercing' },
-  range: { normal: 5, long: null },
-  properties: ['Finesse'],
-  mastery: 'Vex',
-};
-
-const SHORTSWORD = {
-  name: 'Shortsword',
-  equipment_category: 'Weapon',
-  weapon_category: 'Martial',
-  weapon_range: 'Melee',
-  damage: { damage_dice: '1d6', damage_type: 'Piercing' },
-  range: { normal: 5, long: null },
-  properties: ['Finesse', 'Light', 'Monk'],
-  mastery: 'Vex',
-};
+const SHORTBOW = diskRow('Shortbow');
+const LONGSWORD = diskRow('Longsword');
+const RAPIER = diskRow('Rapier');
+const SHORTSWORD = diskRow('Shortsword');
 
 const CATALOG = [SHORTBOW, LONGSWORD, RAPIER, SHORTSWORD];
 
-// lv1 Fighter, PB +2 (proficiency ladder owned by attackCalc2024-edge-cases.test.js:76-101).
+// lv1 Fighter, PB +2 (proficiency ladder owned by attackCalc2024-edge-cases.test.js).
 const char = ({ level = 1, str = 0, dex = 0, equipped = [] } = {}) => ({
   level,
   proficiency: Math.floor((level - 1) / 4 + 2), // THEME 2.5: trunk PB derived from level
@@ -109,7 +74,7 @@ const char = ({ level = 1, str = 0, dex = 0, equipped = [] } = {}) => ({
 // ---------------------------------------------------------------------------
 
 describe('attackCalc2024 - getAttacks base seams', () => {
-  it('no weapons or spells — positive-STR fallback Unarmed Strike baseline (cited by attackCalc2024-edge-cases.test.js:108)', () => {
+  it('no weapons or spells — positive-STR fallback Unarmed Strike baseline (cited by attackCalc2024-edge-cases.test.js)', () => {
     expect(getAttacks([], [], char({ str: 2 }))).toEqual([
       {
         name: 'Unarmed Strike', damage: '1d4+2', damageType: 'Bludgeoning',
@@ -121,7 +86,7 @@ describe('attackCalc2024 - getAttacks base seams', () => {
     ]);
   });
 
-  it('selects Dexterity for ranged weapon attacks (cited by attackCalc2024-light-ranged.test.js:12)', () => {
+  it('selects Dexterity for ranged weapon attacks (cited by attackCalc2024-light-ranged.test.js)', () => {
     // STR -1 falsifier: if the ranged lane ever used Strength the row would
     // read 1d6-1 / hitBonus 1 — buildRangedActionAttack forces Dexterity.
     // The weaponType:'ranged' stamp below is the fix#350(c) contract:
@@ -145,9 +110,11 @@ describe('attackCalc2024 - getAttacks base seams', () => {
   // Melee ability select (attackCalc2024.js resolveMeleeAbilityPair — W12(a)
   // FINESSE GATE, owner ruling run2#2731/#2732/#2733): only FINESSE weapons
   // take the STR-or-DEX choice (max, tie → Dexterity); non-finesse melee
-  // reads Strength only. This is the base lane's owned axis — light-melee
-  // covers the Finesse light-weapon seam, and the 5e twin's gate is pinned
-  // in attackCalc.test.js.
+  // reads Strength only. Each case falsifies a distinct wrong policy: case 1
+  // min/always-DEX, case 2 max (the pre-gate policy), case 3 always-STR,
+  // case 4 tie → Strength. The finesse STR-high face is owned by
+  // attackCalc2024-nick-dual-wielder.test.js (SHORTSWORD_ACTION at STR+3 >
+  // DEX+0) — not repeated here.
   it.each([
     {
       label: 'STR +4 > DEX +0 → Strength drives hit and damage',
@@ -206,9 +173,10 @@ describe('attackCalc2024 - getAttacks base seams', () => {
   });
 
   it('includes both ranged and melee weapon attacks when both are equipped', () => {
-    // Orchestration seam: ranged rows build first (attackCalc2024.js:649-650),
-    // and each lane picks its own ability — DEX (+3) for the bow, STR (+4) for
-    // the sword, in one pass.
+    // Orchestration seam: getAttacks spreads buildRangedAttacks before
+    // buildMeleeAttacks, and each lane picks its own ability — DEX (+3) for
+    // the bow, STR (+4) for the sword, in one pass (a shared-ability refactor
+    // would flip the Longsword row to DEX +3).
     expect(getAttacks(CATALOG, [], char({ str: 4, dex: 3, equipped: ['Shortbow', 'Longsword'] }))).toEqual([
       {
         name: 'Shortbow', damage: '1d6+3', damageType: 'Piercing',

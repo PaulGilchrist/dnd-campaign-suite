@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // SHORT-REST BASE LANE (mirror of restRules-longRest.test.js): the generic
 // null-everything batch — every SHORT_REST_RESOURCES key -> null in the ONE atomic
 // setRuntimeBatch, alongside the HP byte and buff/condition clears — is this file's
@@ -8,6 +8,19 @@
 // restRules-shortRest.js (applyShortRest options destructure) wraps ONLY Arcane
 // Recovery — one gate-discipline face
 // with bait inside (slots stay spent) and outside (Font of Inspiration still writes).
+// The crown also pins the unconditional per-rest seams the feature lanes never
+// see: the combat-scoped clock sweep (per-creature seam law — ONLY the resting
+// creature's clocks), the S316 Psychic Veil keyed ender, and the Boon of Fate
+// latch reset.
+// The three ruleset-gated re-arm latches (Dark One's Own Luck / Breath Weapon /
+// War Priest) carry ONE consolidated CLA-130 contract — all three stay registered
+// in LONG_REST_RESOURCES (a latch missing from every reset list dies permanently).
+// Their SR-EXCLUSION side (no ride on the unconditional SHORT_REST_RESOURCES
+// fan-out, which would re-arm the LR-only 2024 rows) is pinned BEHAVIORALLY by
+// the gated 2024/non-owner arms in their describes — a leak fails those loudly,
+// so no standalone static falsifiers remain. The War Priest TRIGGER disk-canon
+// pin (S303) was removed from here — the bonus-action lane
+// (bonusActionAttackHandler.test.js) owns that gate; reported for re-home.
 // CLA-226 memorizeSpellUsedSinceRest and FT-046 inspiringLeaderUsedSinceRest are
 // registered-generic null-flag twins folded INTO the full-set pattern's sibling lanes
 // (restRules-shortRest.cla226-memorize-spell.test.js /
@@ -27,7 +40,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { applyShortRest } from './restRules.js'
 import { getShortRestResources, LONG_REST_RESOURCES } from './restRules-constants.js'
-import { getRuntimeUsesKey } from '../../shared/usesKey.js'
+import { sweepRestClocks } from './zoneDurationClock.js'
 
 // Mock dependencies
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -72,6 +85,16 @@ vi.mock('../features/invisibilityService.js', () => ({
   endGreaterInvisibility: vi.fn(),
 }))
 
+vi.mock('./zoneDurationClock.js', () => ({
+  // restRules-shortRest.js + the restRules.js barrel's restRules-longRest.js
+  // both import ONLY sweepRestClocks — the full surface of this seam.
+  sweepRestClocks: vi.fn(() => Promise.resolve()),
+}))
+
+vi.mock('../features/psychicVeilService.js', () => ({
+  endPsychicVeil: vi.fn(),
+}))
+
 vi.mock('../../../services/ui/storage.js', () => ({
   default: { set: vi.fn() },
 }))
@@ -84,6 +107,7 @@ import { getCombatSummary, setCombatSummaryCache } from '../../../services/encou
 import { clearAllConcentrations } from '../../../services/combat/concentration/concentrationService.js'
 import { grantCelestialResilience } from '../../../services/automation/handlers/class-warlock/celestialResilienceHandler.js'
 import { endInvisibility, endGreaterInvisibility } from '../features/invisibilityService.js'
+import { endPsychicVeil } from '../features/psychicVeilService.js'
 import * as storageService from '../../../services/ui/storage.js'
 
 const CAMPAIGN = 'test-campaign'
@@ -109,6 +133,16 @@ function batchUpdates() {
   const call = vi.mocked(setRuntimeBatch).mock.calls.at(-1)
   expect(call, 'applyShortRest must fire one atomic setRuntimeBatch').toBeTruthy()
   return call[1]
+}
+
+// Batch-byte assertion: the exact value, or honest ABSENCE when `want` is
+// undefined — a fabricated undefined row would ride the SSE echo as a ghost key.
+function expectBatchByte(updates, key, want) {
+  if (want === undefined) {
+    expect(updates, `${key} must stay absent — no fabricated row`).not.toHaveProperty(key)
+  } else {
+    expect(updates[key], `${key} batch byte`).toBe(want)
+  }
 }
 
 function arcaneLogs() {
@@ -202,6 +236,10 @@ describe('applyShortRest', () => {
       expect(updates.activeBuffs).toEqual([])
       expect(updates.activeConditions).toEqual([])
       expect(updates.activeConditionMeta).toEqual({})
+      // Boon of Fate recharges on a short rest (boonOfFateHandler's refusal
+      // text: "recharges on Initiative or a Short or Long Rest") — the latch
+      // resets in the batch (the LR lane pins the same latch at long rest).
+      expect(updates.boonOfFateUsed).toBe(false)
 
       // Bait OUTSIDE the gate (CLA-145): CHA max restore rides every lane, and
       // the honest label reports the actual below-max write.
@@ -209,13 +247,16 @@ describe('applyShortRest', () => {
       expect(result.fontOfInspirationRestored).toBe(true)
 
       // Bait INSIDE the gate (CLA-011): slots/budget/logs only move when gate open.
-      expect(updates.spell_slots_level_1).toBe(wantSlot)
-      if (wantBudget === undefined) {
-        expect(updates).not.toHaveProperty('arcaneRecoveryLevels')
-      } else {
-        expect(updates.arcaneRecoveryLevels).toBe(wantBudget)
-      }
+      expectBatchByte(updates, 'spell_slots_level_1', wantSlot)
+      expectBatchByte(updates, 'arcaneRecoveryLevels', wantBudget)
       expect(arcaneLogs()).toHaveLength(wantArcaneLogs)
+
+      // Combat-scoped clock seam (owner ruling 2026-11-10 per-creature seam
+      // law): a rest sweeps ONLY the resting creature's clocks, pre-batch.
+      expect(sweepRestClocks).toHaveBeenCalledWith(CAMPAIGN, 'short', 'Test Hero')
+      // S316: Psychic Veil's rest-end rides its own keyed ender — the same
+      // not-expiration-managed family as the invisibility legs below.
+      expect(endPsychicVeil).toHaveBeenCalledWith('Test Hero', CAMPAIGN, 'target finished a rest')
 
       // Standalone post-batch housekeeping.
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'resistanceUsedThisTurn', null, CAMPAIGN)
@@ -249,7 +290,7 @@ describe('applyShortRest', () => {
     ])('%s', async (_desc, stats, stubKey, stubVal, byteKey, want) => {
       stubRuntime({ [stubKey]: stubVal })
       await applyShortRest(stats, CAMPAIGN)
-      expect(batchUpdates()[byteKey]).toBe(want)
+      expectBatchByte(batchUpdates(), byteKey, want)
     })
   })
 
@@ -258,8 +299,21 @@ describe('applyShortRest', () => {
   // short-rest re-arm — the ruleset-gated owned-only helper
   // (addDarkOnesLuckShortRestReArm), NOT SHORT_REST_RESOURCES (that fans out
   // unconditionally; the 2024 row is LR-only "Regain on Long Rest"). The 2024
-  // arm is the strongest-form proof: if the key ever leaks into the
+  // arm below is the strongest-form proof: if the key ever leaks into the
   // unconditional array, that arm fails.
+  //
+  // CLA-130 registration contract for ALL THREE gated re-arm latches below
+  // (Dark One's Own Luck / Breath Weapon / War Priest): the LONG_REST_RESOURCES
+  // superset must own each one — a latch missing from every reset list dies
+  // permanently. This replaces the three per-block static membership
+  // falsifiers: the SR-exclusion side is pinned behaviorally by the gated
+  // 2024/non-owner arms (a SHORT_REST_RESOURCES leak fails them loudly).
+  it('CLA-130: all three gated re-arm latches stay registered in LONG_REST_RESOURCES', () => {
+    expect(LONG_REST_RESOURCES).toContain('darkOnesLuckUses')
+    expect(LONG_REST_RESOURCES).toContain('breathWeaponUses')
+    expect(LONG_REST_RESOURCES).toContain('warPriestUses')
+  })
+
   describe('Dark One\'s Own Luck 5e short-rest re-arm', () => {
     function fiendWarlock(overrides = {}) {
       return makeStats({
@@ -271,10 +325,6 @@ describe('applyShortRest', () => {
       })
     }
 
-    it('the key stays OUT of SHORT_REST_RESOURCES (the unconditional fan-out would re-arm 2024 too)', () => {
-      expect(getShortRestResources()).not.toContain('darkOnesLuckUses')
-    })
-
     it.each([
       ['5e Fiend owner: spent uses null-re-arm in the atomic batch', fiendWarlock(), null],
       ['2024 Fiend owner: no short-rest re-arm (LR-only row)', fiendWarlock({ rules: '2024' }), undefined],
@@ -283,12 +333,7 @@ describe('applyShortRest', () => {
     ])('%s', async (_desc, stats, want) => {
       stubRuntime({ darkOnesLuckUses: 0 })
       await applyShortRest(stats, CAMPAIGN)
-      const updates = batchUpdates()
-      if (want === undefined) {
-        expect(updates).not.toHaveProperty('darkOnesLuckUses')
-      } else {
-        expect(updates.darkOnesLuckUses).toBeNull()
-      }
+      expectBatchByte(batchUpdates(), 'darkOnesLuckUses', want)
     })
   })
 
@@ -297,9 +342,10 @@ describe('applyShortRest', () => {
   // its latch was LONG_REST_RESOURCES-only, so a short rest left it spent.
   // The fix is the ruleset-gated owned-only helper (addBreathWeaponShortRest-
   // ReArm), NOT SHORT_REST_RESOURCES: both rulesets derive the SAME key
-  // ('breathWeaponUses') and that array fans out unconditionally, which would
-  // re-arm the 2024 LR-only row too. Same shape + same falsifier as the Dark
-  // One's Own Luck block above.
+  // ('breathWeaponUses' — pinned by the saveAttackHandler writer lane) and
+  // that array fans out unconditionally, which would re-arm the 2024 LR-only
+  // row too. Same shape + same falsifier as the Dark One's Own Luck block
+  // above (2024 arm + the consolidated CLA-130 contract).
   describe('S294 Dragonborn Breath Weapon 5e short-rest re-arm', () => {
     const LATCH = 'breathWeaponUses'
 
@@ -325,16 +371,6 @@ describe('applyShortRest', () => {
       expect(read('public/data/2024/races.json', 'Dragonborn').recharge).toBe('long_rest')
     })
 
-    it('both rulesets derive the SAME latch key — the reason the unconditional array cannot carry it', () => {
-      expect(getRuntimeUsesKey('Breath Weapon')).toBe(LATCH)
-      // Strongest-form falsifier: if the key ever leaks into SHORT_REST_
-      // RESOURCES, the 2024 LR-only row gets re-armED at a short rest.
-      expect(getShortRestResources()).not.toContain(LATCH)
-      // ...and the LR superset still owns it (CLA-130: an unregistered latch
-      // dies permanently after a long rest too).
-      expect(LONG_REST_RESOURCES).toContain(LATCH)
-    })
-
     it.each([
       ['5e Dragonborn: spent breath null-re-arms in the atomic batch', dragonborn('5e', 'short_rest'), null],
       ['2024 Dragonborn: NO short-rest re-arm (LR-only row)', dragonborn('2024', 'long_rest'), undefined],
@@ -343,12 +379,7 @@ describe('applyShortRest', () => {
     ])('%s', async (_desc, stats, want) => {
       stubRuntime({ [LATCH]: 0 })
       await applyShortRest(stats, CAMPAIGN)
-      const updates = batchUpdates()
-      if (want === undefined) {
-        expect(updates).not.toHaveProperty(LATCH)
-      } else {
-        expect(updates[LATCH]).toBeNull()
-      }
+      expectBatchByte(batchUpdates(), LATCH, want)
     })
   })
 
@@ -425,22 +456,10 @@ describe('applyShortRest', () => {
       expect(wp5e.automation.uses_expression).toBe('WIS modifier_min_1')
     })
 
-    it('disk canon: War Priest trigger — the 2014 row declares the book Attack-action prerequisite, the 2024 row declares none (S303)', () => {
-      const wp2024 = findFeature(classOf('public/data/2024/classes.json', 'Cleric'), 'War Priest')
-      const wp5e = findFeature(classOf('public/data/classes.json', 'Cleric'), 'War Priest')
-      // 2014 PHB p.63: "When you use the Attack action, you can make one
-      // weapon attack as a bonus action." The 2024 text ("As a Bonus Action,
-      // you can make one attack with a weapon or an Unarmed Strike") has no
-      // such prerequisite — the edition divergence the bonusActionAttackHandler
-      // after_attack_action gate keys on.
-      expect(wp5e.automation.trigger).toBe('after_attack_action')
-      expect(wp2024.automation.trigger).toBeUndefined()
-    })
-
-    it('membership falsifier: warPriestUses stays OUT of SHORT_REST_RESOURCES (unconditional fan-out would re-arm 2014) and stays IN LONG_REST_RESOURCES (both editions regain all at LR)', () => {
-      expect(getShortRestResources()).not.toContain('warPriestUses')
-      expect(LONG_REST_RESOURCES).toContain('warPriestUses')
-    })
+    // (The S303 War Priest TRIGGER disk-canon pin — 2014 row declares
+    // after_attack_action, 2024 row none — was removed from this file: the
+    // trigger is the bonus-action lane's gate, owned by
+    // bonusActionAttackHandler.test.js, not the rest seam.)
 
     function clericWithCD(overrides = {}) {
       return makeStats({
@@ -460,7 +479,7 @@ describe('applyShortRest', () => {
     ])('%s', async (_desc, stats, stub, want) => {
       stubRuntime(stub)
       await applyShortRest(stats, CAMPAIGN)
-      expect(batchUpdates()[CD]).toBe(want)
+      expectBatchByte(batchUpdates(), CD, want)
     })
 
     it('2024 Druid Wild Shape 0/2 → regains exactly ONE on a short rest', async () => {
@@ -490,12 +509,7 @@ describe('applyShortRest', () => {
     ])('%s', async (_desc, stats, want) => {
       stubRuntime({ warPriestUses: 0 })
       await applyShortRest(stats, CAMPAIGN)
-      const updates = batchUpdates()
-      if (want === undefined) {
-        expect(updates).not.toHaveProperty('warPriestUses')
-      } else {
-        expect(updates.warPriestUses).toBeNull()
-      }
+      expectBatchByte(batchUpdates(), 'warPriestUses', want)
     })
   })
 
@@ -514,13 +528,9 @@ describe('applyShortRest', () => {
       await applyShortRest(wizard(spellAbilities), CAMPAIGN)
 
       const updates = batchUpdates()
-      const slotByte = stored.spell_slots_level_2 != null ? updates.spell_slots_level_2 : updates.spell_slots_level_1
-      expect(slotByte).toBe(wantLv1or2)
-      if (wantBudget === undefined) {
-        expect(updates).not.toHaveProperty('arcaneRecoveryLevels')
-      } else {
-        expect(updates.arcaneRecoveryLevels).toBe(wantBudget)
-      }
+      const slotKey = stored.spell_slots_level_2 != null ? 'spell_slots_level_2' : 'spell_slots_level_1'
+      expectBatchByte(updates, slotKey, wantLv1or2)
+      expectBatchByte(updates, 'arcaneRecoveryLevels', wantBudget)
       const logs = arcaneLogs()
       expect(logs).toHaveLength(wantLogType ? 1 : 0)
       if (wantLogType) {
@@ -548,8 +558,8 @@ describe('applyShortRest', () => {
       await applyShortRest(stats, CAMPAIGN)
 
       const updates = batchUpdates()
-      expect(updates.spell_slots_level_1).toBe(wantLv1)
-      expect(updates.spell_slots_level_2).toBe(wantLv2)
+      expectBatchByte(updates, 'spell_slots_level_1', wantLv1)
+      expectBatchByte(updates, 'spell_slots_level_2', wantLv2)
     })
   })
 
@@ -925,7 +935,7 @@ describe('applyShortRest', () => {
     ])('%s', async (_desc, stats, stored, want) => {
       stubRuntime({ exhaustionLevel: stored })
       await applyShortRest(stats, CAMPAIGN)
-      expect(batchUpdates().exhaustionLevel).toBe(want)
+      expectBatchByte(batchUpdates(), 'exhaustionLevel', want)
     })
   })
 })

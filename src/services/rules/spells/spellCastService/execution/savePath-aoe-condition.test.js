@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /* ------------------------------------------------------------------ */
@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 /*  computeEmpoweredEvocation is inert for passives-less casters,      */
 /*  zero network), ../../maps/spellOverlayService (REAL leaf —         */
 /*  getCombatContext is stubbed to an async null here (production      */
-/*  export is async and savePath.js:180 awaits it), so                 */
+/*  export is async and savePath.js:239 awaits it), so                 */
 /*  overlayTargetId(null) returns null — the typeof gate at            */
 /*  spellOverlayService.js:11-14 — and no fetch ever fires; the        */
 /*  overlay/fetch lanes are OWNED by savePath-aoe-damage.test.js).     */
@@ -19,18 +19,21 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 /*  useRuntimeState is mocked for transitive load-safety only          */
 /*  (damageCalculation → setRuntimeValue, spellOverlayService/combat   */
 /*  Data/rangeCheck → getRuntimeValue).                                */
-/*  Collaborator behavior OWNED ELSEWHERE (cited, not re-grown):      */
+/*  Collaborator behavior OWNED ELSEWHERE (cited by test-title        */
+/*  fragment — position numbers go stale):                             */
 /*  soulstitch 5-arg tuple + resolution order → savePath-aoe-damage    */
-/*  T1 / savePath-aoe-overchannel / savePath-single-target:220;        */
+/*  T1 / savePath-aoe-overchannel / savePath-single-target;            */
 /*  no-dice-at-cast-time → savePath-aoe-damage T1 + savePath-aoe-meta  */
 /*  T1; aoeCondition-vs-saveAttackAoe gate routing +                   */
 /*  metamagicHeighten/careful discriminant → savePath-aoe-meta;        */
-/*  saveType fullSpell→spell rungs (shared :80 chain) + spell.dc       */
-/*  TypeError → savePath-aoe-damage T6/T7. THIS FILE owns: the         */
+/*  saveType fullSpell→spell rungs (shared resolveAoeSaveType :114) +  */
+/*  spell.dc TypeError → savePath-aoe-damage ("threads saveType…"/     */
+/*  "rejects with a raw TypeError…"). THIS FILE owns: the              */
 /*  aoeCondition popup schema, the two-entry array-automation find,    */
 /*  the grease-only includeCaster grant, the condition-arm innate +1   */
-/*  rung, the 'CON' default saveType byte, and the conditionLabel      */
-/*  join + raw fail-array pass-through (incl. junk entries).           */
+/*  rung, the 'CON' default saveType byte, the conditionLabel          */
+/*  join + raw fail-array pass-through (incl. junk entries), and the   */
+/*  S298 magicalAmbush by-reference leg.                               */
 /* ------------------------------------------------------------------ */
 
 vi.mock('../../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -121,7 +124,7 @@ const DISK_ENTANGLE_2024 = {
 /* Cast-row mirror (what execution/index.js threads beside fullSpell):
    deliberately range-mismatched vs fullSpell ('90 feet' against the
    disk's '60 feet') so payload.range === 60 proves the fullSpell.range
-   || spell.range precedence (savePath.js:184) through the REAL
+   || spell.range precedence (savePath.js:243) through the REAL
    rangeToFeet — no mock-call assertion needed. */
 function makeCastSpell(overrides = {}) {
   return {
@@ -135,16 +138,16 @@ function makeCastSpell(overrides = {}) {
 }
 
 /* Census: the condition arm reads NOTHING off playerStats — the attacker
-   name lookup (savePath.js:181) is gated on a non-null combat context
-   and the radiant-soul passive deref (:68) on hasDamage — the object
-   rides the payload by reference. name + automation.passives kept in
-   the savePath-aoe-damage census form. */
+   name lookup (savePath.js:240) is gated on a non-null combat context
+   and the radiant-soul passive deref (:103, reached only via hasDamage
+   at :255) — the object rides the payload by reference. name +
+   automation.passives kept in the savePath-aoe-damage census form. */
 function makePlayerStats() {
   return { name: 'TestWizard', automation: { passives: [] } };
 }
 
-// Args census vs the handleAoE destructure (savePath.js:176-178) plus
-// handleSavePath's mapName (:14) — rollAttack/rollDamage/formula/
+// Args census vs the handleAoE destructure (savePath.js:235-237) plus
+// handleSavePath's mapName (:15) — rollAttack/rollDamage/formula/
 // characters/getTargetInfo/overchannelFormula are single-target-only and
 // were dropped: the AoE lane must never touch them (savePath-aoe-meta
 // precedent).
@@ -199,18 +202,18 @@ describe('savePath.js — condition-only AoE save path → aoeCondition modal pa
           shape: 'square',
           range: 60, // fullSpell.range beats the mismatched cast-row '90 feet' — REAL rangeToFeet
           duration: '1 minute', // SP-024: top-level TEXT duration rides the payload
-          saveType: 'DEX', // disk uppercase byte, first rung of the shared :80 chain
-          saveDc: 18, // spellSaveDc 17 + innate-sorcery 1 (:107 — the condition-arm +1 cited by savePath-aoe-meta)
+          saveType: 'DEX', // disk uppercase byte, first rung of the shared resolveAoeSaveType (:114-116)
+          saveDc: 18, // spellSaveDc 17 + innate-sorcery 1 (:142 — the condition-arm +1 cited by savePath-aoe-meta)
           // Two-entry array automation: the .find(a => a && a.effects) at
-          // :192-193 picks the save_only half — the grease_area_save half
+          // :251-252 picks the save_only half — the grease_area_save half
           // carries no effects (it owns the recurring zone lane, tested in
           // greaseAreaSaveHandler).
           effects: DISK_GREASE_2024.automation[0].effects.fail,
           conditionLabel: 'prone',
           activeOverlay: null, // null combat context → overlayTargetId(null) → null, no fetch
           metamagicCareful: false,
-          metamagicHeighten: true, // hasInvisible ambush fold (:112)
-          includeCaster: true, // grease-only grant (:91)
+          metamagicHeighten: true, // hasInvisible ambush fold (:147)
+          includeCaster: true, // grease-only grant (:126)
         },
       },
     });
@@ -225,15 +228,15 @@ describe('savePath.js — condition-only AoE save path → aoeCondition modal pa
     const result = await handleSavePath(args);
 
     expect(result.automationPopup.modalName).toBe('aoeCondition');
-    expect(result.automationPopup.payload.includeCaster).toBe(false); // :91 — only 'grease' (lowercased) earns true
-    expect(result.automationPopup.payload.saveDc).toBe(17); // :107 innate-off rung on the condition arm
+    expect(result.automationPopup.payload.includeCaster).toBe(false); // :126 — only 'grease' (lowercased) earns true
+    expect(result.automationPopup.payload.saveDc).toBe(17); // :142 innate-off rung on the condition arm
   });
 
   it('joins condition-or-type bytes into conditionLabel — condition preferred over type, type-only and condition-only entries both join, junk excluded from the label — while the raw fail array rides through verbatim with no pre-filtering', async () => {
     // Synthetic multi-fail probe (kills-only): the disk census (this pass,
     // both rulesets) shows NO row ships >1 fail entry and every disk fail
     // entry is an IDENTICAL {type:X,condition:X} mirror — the asymmetric
-    // and junk entries below exist solely to discriminate the :90
+    // and junk entries below exist solely to discriminate the :125
     // `e.condition || e.type` fold and its filter(Boolean), and never
     // impersonate a real spell name. Condition keys are canonical
     // conditionUtils.js entries.
@@ -266,7 +269,7 @@ describe('savePath.js — condition-only AoE save path → aoeCondition modal pa
     expect(result.automationPopup.payload.effects).toStrictEqual(fail);
   });
 
-  it("falls back to the uppercase 'CON' default saveType when neither fullSpell.dc nor the cast row carries dc_type (:106 — the condition arm's default byte, asymmetric with the damage arm's 'DEX'; the shared fullSpell→spell rungs of the :80 chain are pinned on the damage arm, savePath-aoe-damage T6)", async () => {
+  it("falls back to the uppercase 'CON' default saveType when neither fullSpell.dc nor the cast row carries dc_type (:141 — the condition arm's default byte, asymmetric with the damage arm's 'DEX'; the shared fullSpell→spell rungs of resolveAoeSaveType :114-116 are pinned on the damage arm, savePath-aoe-damage 'threads saveType…')", async () => {
     const result = await handleSavePath(makeSavePathArgs({
       fullSpell: { ...DISK_GREASE_2024, dc: null },
       spell: makeCastSpell({ dc: {} }),
@@ -279,31 +282,19 @@ describe('savePath.js — condition-only AoE save path → aoeCondition modal pa
      the Magical Ambush cast-seam signal rides metaCtx into the aoeCondition
      payload — the modal lane's per-creature fold (resolveNpcTarget + the
      player prompt payload) needs it, mirroring the S296 saveAttackAoe
-     threading (savePath-aoe-damage T10) exactly. Both ruleset shapes pass
-     through BY REFERENCE; HONEST ABSENCE — a caster without the
-     magical_ambush passive ships NO key at all (the S287 metaCtx shape), so
-     the strict-schema pin above (default metaCtx, no key) stays exact for
-     every other condition-only row. */
-  it('S298: the magicalAmbush signal rides the condition payload by reference (2024 invisible + 2014 hidden shapes) and stays HONESTLY ABSENT for a caster without the passive', async () => {
-    // 2024 leg — the Invisible-condition signal (armed).
-    const invisibleSignal = { mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] };
-    const inv = await handleSavePath(makeSavePathArgs({
-      metaCtx: { targetName: 'Goblin', magicalAmbush: invisibleSignal },
+     threading (savePath-aoe-damage 'S296: the magicalAmbush signal…')
+     exactly, on THIS arm's own conditional spread (:159). ONE shape leg
+     suffices: the spread is shape-agnostic (any truthy object rides by
+     reference), so the 2024-invisible / 2014-hidden pair adds nothing.
+     HONEST ABSENCE needs no leg here either — the T1 strict toStrictEqual
+     key set (default metaCtx, NO magicalAmbush key) already fails on any
+     extra undefined-valued key. */
+  it('S298: the magicalAmbush signal rides the condition payload by reference', async () => {
+    const signal = { mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] };
+    const result = await handleSavePath(makeSavePathArgs({
+      metaCtx: { targetName: 'Goblin', magicalAmbush: signal },
     }));
-    expect(inv.automationPopup.modalName).toBe('aoeCondition');
-    expect(inv.automationPopup.payload.magicalAmbush).toBe(invisibleSignal); // by reference — the modal folds the SAME object
-
-    // 2014 leg — the per-observer hidden-state signal.
-    const hiddenSignal = { mode: 'hidden', armed: false, hiddenFromAll: true, hiddenFrom: [] };
-    const hid = await handleSavePath(makeSavePathArgs({
-      metaCtx: { targetName: 'Goblin', magicalAmbush: hiddenSignal },
-    }));
-    expect(hid.automationPopup.payload.magicalAmbush).toBe(hiddenSignal);
-
-    // Honest absence — no passive → no key (one canonical shape per concept;
-    // the strict-schema pin above keeps the full key-set exact for every
-    // other condition-only row).
-    const absent = await handleSavePath(makeSavePathArgs());
-    expect('magicalAmbush' in absent.automationPopup.payload).toBe(false);
+    expect(result.automationPopup.modalName).toBe('aoeCondition');
+    expect(result.automationPopup.payload.magicalAmbush).toBe(signal); // by reference — the modal folds the SAME object
   });
 });

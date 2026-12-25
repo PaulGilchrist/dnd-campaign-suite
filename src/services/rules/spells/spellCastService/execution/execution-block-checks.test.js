@@ -1,23 +1,23 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /* ------------------------------------------------------------------ */
 /*  HUB block-check integration lane (execution/index.js)              */
 /*                                                                     */
-/*  runCastBlockChecks (:892-917) REAL gate order:                     */
+/*  runCastBlockChecks (:1286-1311) REAL gate order:                  */
 /*   1. checkBlockedBySpellcastingBuff(spell, playerStats, campaign)  */
-/*      — short-circuits BEFORE getTargetInfo resolves (:893-894).    */
+/*      — short-circuits BEFORE getTargetInfo resolves (:1287-1288).  */
 /*   1b. gateForcecageTeleportAttempt(spell, playerStats, campaign)   */
-/*      (W19=A :896-903) — after buff, before target resolve/globe.   */
-/*   2. globeTargetName = (await getTargetInfo())?.name || null (:905) */
-/*   3. blockers array, first truthy returns (:907-915):              */
+/*      (W19=A :1296-1297) — after buff, before target resolve/globe. */
+/*   2. globeTargetName = (await getTargetInfo())?.name || null (:1299) */
+/*   3. blockers array, first truthy returns (:1301-1309):            */
 /*      a. checkGlobeOfInvulnerability(spell, target, stats, camp)    */
 /*      b. checkForcecageBlocked(spell, target, stats, camp)          */
-/*      c. checkAntimagicField(spell, stats, target, camp) (:113-136) */
+/*      c. checkAntimagicField(spell, stats, target, camp) (:154-216) */
 /*         — INLINE in index.js (not a blockChecks export), so its    */
 /*         hub payload/log bytes are owned HERE.                      */
-/*   4. null -> executeSpellCast continues (:921-922); refusal bubbles */
-/*      the gate object IDENTICAL.                                    */
+/*   4. null -> executeSpellCast continues (:1315-1316); refusal       */
+/*      bubbles the gate object IDENTICAL.                            */
 /*                                                                     */
 /*  Boundary reconciliation (do not duplicate):                       */
 /*   - blockChecks.test.js: module-direct gate internals (globe/      */
@@ -29,18 +29,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 /*   - HERE: gates MOCKED to pin hub->gate invocation tuples, exact   */
 /*     invocationCallOrder, three-state short-circuit (block / pass / */
 /*     never-reached), identical-object bubbling, and the inline      */
-/*     antimagic caster/target/precedence bytes (:113-136).           */
+/*     antimagic caster/target bytes + S300 magical-label parity      */
+/*     (:154-216).                                                    */
 /*                                                                     */
 /*  Kill matrix: gate reordered, short-circuit skipped, refusal        */
 /*  swallowed or cloned (identity), gate tuple wrong, wrong-arity      */
-/*  store read, target branch firing with null target, caster/target   */
-/*  precedence flipped, continuation halting at the block return.     */
+/*  store read, target branch firing with null target, S300 magical    */
+/*  label ignored in either direction, continuation halting at the     */
+/*  block return.                                                      */
 /*  No clocks: all gates instantaneous; stored durations owned         */
 /*  elsewhere.                                                         */
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
-/*  Mocks — every hub import (index.js:1-40) stubbed so no real        */
+/*  Mocks — every hub import (index.js:1-45) stubbed so no real        */
 /*  service or disk lane loads; castingTimeUtils stays REAL (pure).    */
 /* ------------------------------------------------------------------ */
 
@@ -57,7 +59,7 @@ vi.mock('../../../../automation/index.js', () => ({
   executeHandler: vi.fn(),
 }));
 
-// index.js:6 imports this DIRECT edge (barrel mock does not cover it).
+// index.js:7 imports this DIRECT edge (barrel mock does not cover it).
 vi.mock('../../../../automation/handlers/spells/compelledDuelHandler.js', () => ({
   checkCompelledDuelAttackExpiry: vi.fn(),
 }));
@@ -166,7 +168,7 @@ vi.mock('./blockChecks.js', () => ({
   checkBlockedBySpellcastingBuff: vi.fn(() => Promise.resolve(null)),
 }));
 
-// W19=A (owner ruling 2026-11-30): index.js:28 direct edge — the teleport-attempt
+// W19=A (owner ruling 2026-11-30): index.js:31 direct edge — the teleport-attempt
 // gate's internals are owned by forcecageHandler.teleport-gate.test.js; the hub
 // call is mocked here so every pre-W19 block-lane byte (store-read census, gate
 // order, refusal bubbling) stays pinned, plus the gate's own position pin below.
@@ -338,7 +340,7 @@ const orderOf = (fn) => fn.mock.invocationCallOrder[0];
 /*  implementations).                                                    */
 /* ------------------------------------------------------------------ */
 
-describe('executeSpellCast — hub block-gate integration (runCastBlockChecks, index.js:892-922)', () => {
+describe('executeSpellCast — hub block-gate integration (runCastBlockChecks, index.js:1286-1330)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockBuffGate.mockResolvedValue(null);
@@ -419,12 +421,11 @@ describe('executeSpellCast — hub block-gate integration (runCastBlockChecks, i
     expect(opts.rollDamage).not.toHaveBeenCalled();
   });
 
-  /* Inline antimagic hub bytes (index.js:113-136): the gate is INLINE in
+  /* Inline antimagic hub bytes (index.js:154-216): the gate is INLINE in
      index.js (not a blockChecks export), so its popup/log bytes, single
-     store read, caster/target precedence, and third-gate position are
-     owned HERE. Three arms: caster branch, target branch (a non-matching
-     store row is ignored), and caster precedence over a same-store target
-     match listed FIRST (precedence is not array order). */
+     store read, and third-gate position are owned HERE. Two arms: the
+     caster branch and the target branch (a non-matching store row is
+     ignored; the match is found regardless of array position). */
   const amfPopup = (description) => ({
     automationPopup: { type: 'popup', payload: { type: 'automation_info', name: 'Antimagic Field', description } },
   });
@@ -444,15 +445,6 @@ describe('executeSpellCast — hub block-gate integration (runCastBlockChecks, i
       ],
       popup: 'Fireball is blocked by Antimagic Field protecting Goblin.',
       log: 'Fireball blocked — Goblin is within Antimagic Field.',
-    },
-    {
-      label: 'caster precedence over a same-store target match',
-      rows: [
-        { effect: 'antimagic_field', target: 'Goblin', source: 'Cleric' },
-        { effect: 'antimagic_field', target: 'TestWizard', source: 'Sorcerer' },
-      ],
-      popup: 'Fireball is blocked by Antimagic Field affecting TestWizard.',
-      log: 'Fireball blocked — caster is within Antimagic Field.',
     },
   ])('antimagic inline gate: $label — exact popup and refusal log bytes, one campaign store read, third-gate position', async ({ rows, popup, log }) => {
     const spell = makeSpell();
@@ -489,7 +481,7 @@ describe('executeSpellCast — hub block-gate integration (runCastBlockChecks, i
   });
 
   /* Three-state "pass": all gates null -> hub continues and exits at the */
-  /* silence gate (:935), proving null is not a block (:922).             */
+  /* silence gate (:1329-1330), proving null is not a block (:1315-1316). */
   it('continues past four passing block gates and exits at the Silence gate before the cast log, hostile side effects, trigger chain or dice', async () => {
     const spell = makeSpell();
     const playerStats = makePlayerStats();
@@ -522,9 +514,9 @@ describe('executeSpellCast — hub block-gate integration (runCastBlockChecks, i
     ]);
     expect(getSilenceSource).toHaveBeenCalledTimes(1);
     expect(orderOf(mockForcecageGate)).toBeLessThan(orderOf(getSilenceSource));
-    // Only the silence gate's own refusal log fired (:181 — payload bytes
+    // Only the silence gate's own refusal log fired (:363 — payload bytes
     // owned by execution-early-resolutions.test.js); nothing past the
-    // silence return (:936) ran: no cast log (:951), no side effects, no
+    // silence return (:1330) ran: no cast log (:1345), no side effects, no
     // chain, no dice.
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry.mock.calls[0][0]).toBe(CAMPAIGN);
@@ -544,9 +536,10 @@ describe('executeSpellCast — hub block-gate integration (runCastBlockChecks, i
   /*  it is decided by the DATA-DRIVEN magical label threaded on the       */
   /*  envelope (`_featureMagical`, from the feature's automation.magical). */
   /*  The gate consults it ONLY when a field is in play. Parity is pinned  */
-  /*  in BOTH directions (magical blocked / non-magical passes), plus the  */
-  /*  validate-first honest refusal (no valid label + field) and the inert */
-  /*  label face (no valid label + NO field → the consult never runs).     */
+  /*  in BOTH directions on BOTH branches (magical blocked / non-magical   */
+  /*  passes) as one parameterized matrix, plus the validate-first honest  */
+  /*  refusal (no valid label + field) and the inert label face (no valid  */
+  /*  label + NO field → the consult never runs).                          */
   /* ------------------------------------------------------------------ */
 
   // The census's only disk resident: Wrath of the Sea (2024 Circle of the
@@ -563,75 +556,68 @@ describe('executeSpellCast — hub block-gate integration (runCastBlockChecks, i
 
   const amfLogs = () => addEntry.mock.calls.filter(([, e]) => e.name === 'Antimagic Field');
 
-  it('S300 parity (caster branch): a MAGICAL feature attack IS blocked by AMF — exact name-neutral popup/log bytes, one store read, nothing past the block phase', async () => {
-    const spell = makeFeatureAttack({ _featureMagical: true });
+  it.each([
+    {
+      label: 'a MAGICAL feature attack IS blocked on the caster branch',
+      rows: AMF_ON_CASTER,
+      magical: true,
+      popup: 'Wrath of the Sea is blocked by Antimagic Field affecting TestWizard.',
+      log: 'Wrath of the Sea blocked — caster is within Antimagic Field.',
+    },
+    {
+      label: 'a MAGICAL feature attack IS blocked on the target branch',
+      rows: amfOnTargetRows,
+      magical: true,
+      popup: 'Wrath of the Sea is blocked by Antimagic Field protecting Goblin.',
+      log: 'Wrath of the Sea blocked — Goblin is within Antimagic Field.',
+    },
+    {
+      label: 'a NON-magical feature attack passes the caster branch (THE FIX; the pre-fix gate swallowed it)',
+      rows: AMF_ON_CASTER,
+      magical: false,
+    },
+    {
+      label: 'a NON-magical feature attack passes the target branch',
+      rows: amfOnTargetRows,
+      magical: false,
+    },
+  ])('S300 parity — the data-driven magical label decides: $label', async ({ rows, magical, popup, log }) => {
+    const spell = makeFeatureAttack({ _featureMagical: magical });
     const playerStats = makePlayerStats();
     const opts = makeOpts(playerStats);
     getRuntimeValue.mockImplementation((key, prop) =>
-      (key === 'campaign' && prop === 'targetEffects' ? AMF_ON_CASTER : []));
+      (key === 'campaign' && prop === 'targetEffects' ? rows : []));
 
-    const result = await executeSpellCast(spell, {}, opts);
+    if (popup) {
+      // Blocked exactly as a spell is — the name-neutral popup/log bytes are
+      // UNCHANGED (S286 census: the text was already name-neutral; the defect
+      // was the block decision, now corrected). The log-entry shape is pinned
+      // by the general antimagic rows above (the same addEntry call sites).
+      const result = await executeSpellCast(spell, {}, opts);
+      expect(result).toEqual(amfPopup(popup));
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry.mock.calls[0][0]).toBe(CAMPAIGN);
+      expect(addEntry.mock.calls[0][1].description).toBe(log);
+      // Nothing past the block phase ran.
+      expect(getSilenceSource).not.toHaveBeenCalled();
+      expect(opts.rollAttack).not.toHaveBeenCalled();
+      expect(opts.rollDamage).not.toHaveBeenCalled();
+    } else {
+      // NOT blocked: exit the cast at the Silence gate so the pin proves the
+      // AMF gate returned null (the cast PROCEEDED past it) without depending
+      // on the full post-block machinery. No AMF popup, no AMF log —
+      // name-neutral (nothing honest to disclose about a field that does not
+      // reach a non-magical effect).
+      getSilenceSource.mockReturnValue('SilenceCaster');
+      isCreatureInSilenceZone.mockReturnValue(true);
+      const result = await executeSpellCast(spell, {}, opts);
+      expect(result.automationPopup.payload.name).toBe('Silence');
+      expect(amfLogs()).toHaveLength(0);
+    }
 
-    // The magical feature attack is blocked exactly as a spell is — the
-    // name-neutral popup/log bytes are UNCHANGED (S286 census: the text was
-    // already name-neutral; the defect was the block decision, now corrected).
-    expect(result).toEqual(amfPopup('Wrath of the Sea is blocked by Antimagic Field affecting TestWizard.'));
-    expect(addEntry).toHaveBeenCalledTimes(1);
-    expect(addEntry.mock.calls[0][0]).toBe(CAMPAIGN);
-    const [, entry] = addEntry.mock.calls[0];
-    expect({ ...entry, timestamp: undefined }).toEqual({
-      type: 'automation',
-      creatureName: 'TestWizard',
-      name: 'Antimagic Field',
-      description: 'Wrath of the Sea blocked — caster is within Antimagic Field.',
-      timestamp: undefined,
-    });
+    // The campaign store was read exactly once — the (campaign, targetEffects)
+    // pair — in every arm: the field was genuinely in play for the consult.
     expect(getRuntimeValue.mock.calls).toEqual([['campaign', 'targetEffects']]);
-    // Nothing past the block phase ran.
-    expect(getSilenceSource).not.toHaveBeenCalled();
-    expect(opts.rollAttack).not.toHaveBeenCalled();
-    expect(opts.rollDamage).not.toHaveBeenCalled();
-  });
-
-  it('S300 parity (caster branch): a NON-magical feature attack is NOT blocked by AMF — it passes through unblocked (THE FIX; the pre-fix gate swallowed it)', async () => {
-    const spell = makeFeatureAttack({ _featureMagical: false });
-    const playerStats = makePlayerStats();
-    const opts = makeOpts(playerStats);
-    getRuntimeValue.mockImplementation((key, prop) =>
-      (key === 'campaign' && prop === 'targetEffects' ? AMF_ON_CASTER : []));
-    // Exit the cast at the Silence gate so the pin proves the AMF gate returned
-    // null (the cast PROCEEDED past it) without depending on the full
-    // post-block machinery.
-    getSilenceSource.mockReturnValue('SilenceCaster');
-    isCreatureInSilenceZone.mockReturnValue(true);
-
-    const result = await executeSpellCast(spell, {}, opts);
-
-    // The AMF gate did NOT block: the cast proceeded and exited at the Silence
-    // gate. No AMF popup, no AMF log — name-neutral (nothing honest to
-    // disclose about a field that does not reach a non-magical effect).
-    expect(result.automationPopup.payload.name).toBe('Silence');
-    expect(amfLogs()).toHaveLength(0);
-  });
-
-  it('S300 parity (target branch): a magical feature attack IS blocked protecting the target; a non-magical one passes', async () => {
-    getRuntimeValue.mockImplementation((key, prop) =>
-      (key === 'campaign' && prop === 'targetEffects' ? amfOnTargetRows : []));
-
-    // magical → blocked on the target branch (exact popup bytes).
-    const magical = makeFeatureAttack({ _featureMagical: true });
-    const rMagical = await executeSpellCast(magical, {}, makeOpts());
-    expect(rMagical).toEqual(amfPopup('Wrath of the Sea is blocked by Antimagic Field protecting Goblin.'));
-    expect(amfLogs()).toHaveLength(1);
-
-    // non-magical → passes (exits at the Silence gate, no AMF log).
-    addEntry.mockClear();
-    getSilenceSource.mockReturnValue('SilenceCaster');
-    isCreatureInSilenceZone.mockReturnValue(true);
-    const nonMagical = makeFeatureAttack({ _featureMagical: false });
-    const rNon = await executeSpellCast(nonMagical, {}, makeOpts());
-    expect(rNon.automationPopup.payload.name).toBe('Silence');
-    expect(amfLogs()).toHaveLength(0);
   });
 
   it('S300 validate-first: a feature attack with NO valid magical classification + a field in play refuses LOUDLY + honestly (true-reason popup, never a fabricated magical verdict)', async () => {

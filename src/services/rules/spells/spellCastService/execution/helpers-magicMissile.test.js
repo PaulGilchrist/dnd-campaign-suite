@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  helpers.js magic-missile chain — module-direct sole-runner lane   */
 /*                                                                    */
@@ -34,6 +34,12 @@
 /*     ./helpers.sp075-magicMissile-upcast.test.js                    */
 /*   - delegation gate with mocked delegate (exact forward tuple) ... */
 /*     ./noSavePath.test.js (T7)                                      */
+/*   - dart-count DERIVATION from the disk damage_at_slot_level rows  */
+/*     + the ladder bytes + the loud data-hole throws ....             */
+/*     src/services/rules/core/spellDamageUtils.magicMissileDarts.     */
+/*     test.js + the sp075 live-path tier lane — a DISK-LAW byte-pin  */
+/*     test that lived HERE was REMOVED 2026-12-25 as redundant       */
+/*     against those two owners (same bytes, stronger semantic pins)   */
 /*   - the old healingEdgeCases MM zero-count row was DELETED per its */
 /*     disposition header; zeroes-skip-cleanly is owned by this file's */
 /*     multi-target test, zero-count-target-absent by the hub row.    */
@@ -50,16 +56,12 @@
 /*  below fails if a bake ever reaches the auto-hit path; the         */
 /*  explicit not-called battery lives at the hub.                     */
 /*                                                                    */
-/*  DISK EVIDENCE (re-verified 2026-12-11): REAL rows                */
-/*  public/data/spells.json + public/data/2024/spells.json, exact     */
-/*  name bytes 'Magic Missile', level 1, damage_at_slot_level the     */
-/*  AGGREGATE ladder ('3d4 + 3' at lv1 ... '11d4 + 11' at lv9,       */
-/*  2026-12-06 data fix) — the (lv+2)× total encodes DART-COUNT       */
-/*  scaling at a constant per-dart '1d4 + 1'. description 'three      */
-/*  glowing darts' + higher_level 'one more dart for each slot level  */
-/*  above 1st' -> ladder darts = 2 + level, verified against disk     */
-/*  programmatically, not RAW memory (#1365). No-crit/no-save: disk   */
-/*  row carries no dc and auto-hits by text. casting_time differs:    */
+/*  DISK EVIDENCE: REAL rows public/data/spells.json +                */
+/*  public/data/2024/spells.json, exact name bytes 'Magic Missile',   */
+/*  level 1, no dc (auto-hits by text). The aggregate ladder          */
+/*  ('3d4 + 3' … '11d4 + 11', 2026-12-06 fix) and its spell-text tie  */
+/*  are owned by the cited derivation/upcast lanes. casting_time      */
+/*  differs:    */
 /*  5e '1 action' vs 2024 'Action' — forwarded verbatim through the   */
 /*  SAME line; pinned once at 5e face. Shield immunity law: the       */
 /*  Shield SPELL disk row desc ("...you take no damage from magic     */
@@ -69,9 +71,10 @@
 /*  named triggering attack — NOT immunity (#1456).                   */
 /*                                                                    */
 /*  QUIRK CENSUS (function anchors):                                  */
-/*  - isMagicMissile '&&' chain returns undefined for {} and null     */
-/*    for {name:null} — falsy-not-false family, golden, console       */
-/*    untouched (#1360); a null spell is an unguarded-deref TypeError. */
+/*  - isMagicMissile '&&' chain is falsy for {} and {name:null} —    */
+/*    the behavioral contract is truthiness (asserted via toBeFalsy); */
+/*    the exact undefined/null SHAPE is an implementation detail.     */
+/*    A null spell is an unguarded-deref TypeError; console untouched.*/
 /*  - executeMagicMissile `metaCtx?.slotLevel || spell.level`         */
 /*    :0-swallow arm (defensive-not-bug twin #1454);                  */
 /*    `getCombatSummary(...) || { creatures: [] }` falsy fallback.    */
@@ -232,38 +235,14 @@ describe('helpers.js magic-missile chain — module-direct sole runner', () => {
       expect(isMagicMissile({ name: 'Magic Missile ' })).toBe(false);
       expect(isMagicMissile({ name: 'Magic Missiles' })).toBe(false);
       expect(isMagicMissile(fireball)).toBe(false);
-      // quirk face: the '&&' short-circuit yields undefined/null, never false;
-      // a null spell is an unguarded-deref TypeError — golden, console untouched.
-      expect(isMagicMissile({})).toBeUndefined();
-      expect(isMagicMissile({ name: null })).toBeNull();
+      // quirk face: the '&&' chain yields falsy (never truthy) for a nameless
+      // row — truthiness is the behavioral contract, the exact falsy shape is
+      // an implementation detail. A null spell is an unguarded-deref
+      // TypeError — golden, console untouched.
+      expect(isMagicMissile({})).toBeFalsy();
+      expect(isMagicMissile({ name: null })).toBeFalsy();
       expect(() => isMagicMissile(null)).toThrow(TypeError);
       expect(consoleError).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('Magic Missile dart ladder — DISK-LAW pin (run-BK 2026-12-06: count derived from disk damage_at_slot_level; hardcoded getMagicMissileCount DELETED)', () => {
-    it('both ruleset rows carry the (lv+2)d4 + (lv+2) aggregate ladder at tiers 1-9 — the spell TEXT ties dart count to slot level; live-path ladder proven by the cited owners', () => {
-      // Disk bytes are the AGGREGATE total ladder (2026-12-06 data fix): tier lv
-      // stores (lv+2)d4 + (lv+2) — dart-count scaling at a fixed per-dart '1d4 + 1'.
-      // Fixed tier list: a deleted or added disk row fails the byte check loudly.
-      for (const lv of ['1', '2', '3', '4', '5', '6', '7', '8', '9']) {
-        expect(spell5e.damage.damage_at_slot_level[lv]).toBe(`${Number(lv) + 2}d4 + ${Number(lv) + 2}`);
-        expect(spell2024.damage.damage_at_slot_level[lv]).toBe(`${Number(lv) + 2}d4 + ${Number(lv) + 2}`);
-      }
-      // The dart count is DERIVED from the row (deriveMagicMissileDarts,
-      // core/spellDamageUtils.js — pure-unit lane owns the derivation + its loud
-      // data-hole throws), and the spell TEXT says so: three darts at 1st level,
-      // one more per slot above.
-      expect(spell5e.description[0]).toContain('three glowing darts');
-      expect(spell2024.description[0]).toContain('three glowing darts');
-      expect(spell5e.higher_level[0]).toContain('one more dart for each slot level above 1st');
-      expect(spell2024.higher_level[0]).toContain('one more dart for each slot level above 1st');
-      // LIVE-PATH owners (cited, not duplicated): every disk tier through
-      // executeMagicMissile -> ./helpers.sp075-magicMissile-upcast.test.js
-      // (2024 tiers 2-9 full envelope + 5e lv1 fallback both ctx shapes);
-      // the hub 5e lv1 + 2024 lv2 rows -> ../spellCastService.missile.test.js;
-      // dart rolls inside THIS file (multi-target walks slotLevel 2 -> 4 derived
-      // darts live, single-target pins the per-dart '1d4 + 1' formula bytes).
     });
   });
 

@@ -1,7 +1,10 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Base unit lane for damageUtils.js: damage-type extraction/formatting, resistance
 // notices, change-data envelope handling (falsy campaign / not-ok / missing
 // summary / fetch error), creature+target lookup, and AC math.
+// 2026-12-25 pass: consolidated negative-path and sibling-lookup tests
+// (extractDamageTypes, getResistanceNotice, attacker→target) — same assertions,
+// fewer it-blocks; no coverage change.
 // NOT owned here (sibling lanes — do not re-drive):
 //   - URL construction: changeDataSnapshot.test.js (getCombatContext delegates
 //     the fetch to changeDataSnapshot.fetchCampaignChangeData);
@@ -65,10 +68,14 @@ function stubFetch(payload) {
 // ── extractDamageTypes ────────────────────────────────────────
 
 describe('extractDamageTypes', () => {
-  it('returns [] for missing, non-string, or type-free descriptions', () => {
+  it('returns [] for missing, non-string, type-free, or near-miss (word-boundary) descriptions', () => {
     for (const input of [null, undefined, 42, {}, [], 'The monster roars aggressively', 'The target takes no damage']) {
       expect(extractDamageTypes(input)).toEqual([]);
     }
+    // A prefix must be leading AND end on a word boundary — longer words are not partial matches.
+    expect(extractDamageTypes('Thundering noise')).toEqual([]);
+    expect(extractDamageTypes('Acidic')).toEqual([]);
+    expect(extractDamageTypes('Fireball')).toEqual([]);
   });
 
   it('finds every published damage type, case-insensitively, in fixed rules-table order', () => {
@@ -87,12 +94,6 @@ describe('extractDamageTypes', () => {
     expect(extractDamageTypes('Deals 2d6 fire and lightning damage')).toEqual(['Fire', 'Lightning']);
     // Output order is the fixed rules-table order, not mention order.
     expect(extractDamageTypes('fire damage and cold damage')).toEqual(['Cold', 'Fire']);
-  });
-
-  it('respects word boundaries so longer words are not partial matches', () => {
-    expect(extractDamageTypes('Thundering noise')).toEqual([]);
-    expect(extractDamageTypes('Acidic')).toEqual([]);
-    expect(extractDamageTypes('Fireball')).toEqual([]);
   });
 });
 
@@ -122,15 +123,14 @@ describe('getResistanceNotice', () => {
     expect(getResistanceNotice(['Fire'], ['cold'], ['lightning'], 'Orc')).toBeNull();
   });
 
-  it('reports IMMUNE / resists case-insensitively, preserving input casing and joining matches', () => {
+  it('composes IMMUNE / resists notices case-insensitively; immunity wins per type and suppresses the resist line', () => {
     expect(getResistanceNotice(['Fire'], [], ['fire'], 'Dragon')).toBe('Dragon is IMMUNE to Fire');
     expect(getResistanceNotice(['Cold'], ['Cold'], [], 'Ice Golem')).toBe('Ice Golem resists Cold');
     expect(getResistanceNotice(['NECROTIC'], [], ['necrotic'], 'Skeleton')).toBe('Skeleton is IMMUNE to NECROTIC');
     expect(getResistanceNotice(['Fire', 'Cold'], [], ['fire', 'cold'], 'Dragon')).toBe('Dragon is IMMUNE to Fire, Cold');
     expect(getResistanceNotice(['Fire', 'Cold'], ['fire', 'cold'], [], 'Orc')).toBe('Orc resists Fire, Cold');
-  });
 
-  it('immunity beats resistance per type, and any immunity suppresses the resist line', () => {
+    // Immunity beats resistance per type; any immunity suppresses the resist line entirely.
     expect(getResistanceNotice(['Fire'], ['fire'], ['fire'], 'Dragon')).toBe('Dragon is IMMUNE to Fire');
     // Mixed lists: immune types reported, resisted types dropped entirely.
     expect(getResistanceNotice(['Fire', 'Cold'], ['cold'], ['fire'], 'Dragon')).toBe('Dragon is IMMUNE to Fire');
@@ -213,8 +213,8 @@ describe('findCreatureByName', () => {
 
 // ── getTargetFromAttacker / getAttackerTargetName ─────────────
 
-describe('getTargetFromAttacker', () => {
-  it('resolves the attacker targetName to the target creature object; null when any link is unresolvable', () => {
+describe('attacker → target lookup', () => {
+  it('resolves the attacker targetName to the target creature object (getTargetFromAttacker) and the raw name (getAttackerTargetName); null when any link is unresolvable', () => {
     const fighter = { name: 'Fighter' };
     expect(getTargetFromAttacker(cs({ name: 'Goblin', targetName: 'Fighter' }, fighter), 'Goblin')).toBe(fighter);
 
@@ -224,11 +224,9 @@ describe('getTargetFromAttacker', () => {
     expect(getTargetFromAttacker(summary, 'Ghost')).toBeNull();
     expect(getTargetFromAttacker(summary, 'Orc')).toBeNull();
     expect(getTargetFromAttacker(summary, 'Goblin')).toBeNull();
-  });
-});
 
-describe('getAttackerTargetName', () => {
-  it('returns the attacker targetName when present, null otherwise', () => {
+    // getAttackerTargetName: the raw targetName when present, null otherwise
+    // (including empty-string and explicit-undefined).
     expect(getAttackerTargetName(cs({ name: 'Goblin', targetName: 'Fighter' }), 'Goblin')).toBe('Fighter');
     expect(getAttackerTargetName(null, 'Goblin')).toBeNull();
     expect(getAttackerTargetName(cs({ name: 'Orc' }), 'Ghost')).toBeNull();

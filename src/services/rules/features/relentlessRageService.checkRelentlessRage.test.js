@@ -1,4 +1,10 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
+//
+// 2026-12-25 pass: trimmed to the minimum strong set — removed the "absent
+// latch" test (undefined latch is the same `?? 0` leg as the [null,10] row
+// of the escalation ladder) and the falsy-automation `||` default bait row
+// (disk-canon proves real rows always carry saveType/saveDc/dcScaling; the
+// pass-through face is pinned instead).
 //
 // CHECK lane: pins ONLY the pre-prompt gate of checkRelentlessRage() — the
 // zero-HP interceptor registered in applyDamage.js ZERO_HP_INTERCEPTORS. The
@@ -202,32 +208,27 @@ describe('relentlessRageService.checkRelentlessRage', () => {
     }
   });
 
-  it('defaults falsy automation keys via || and honors custom saveType/saveDc overrides', () => {
-    const rows = [
-      // Falsy-triple bait: 0/null fall through the `||` guards to the
-      // defaults — NOT a 0-DC prompt; null dcScaling stays flat at uses=1.
-      [{ saveType: 'CON', saveDc: 10 }, { saveType: null, saveDc: 0, dcScaling: null }, 1],
-      // Custom values pass through untouched; absent dcScaling -> flat at uses=1.
-      [{ saveType: 'WIS', saveDc: 12 }, { saveType: 'WIS', saveDc: 12 }, 1],
-    ];
-    for (const [expected, automation, uses] of rows) {
-      reseed(automation, { uses });
-      checkRelentlessRage(CREATURE, makePlayerComputed(automation), campaignName);
-      expect(createSaveListener).toHaveBeenCalledTimes(1);
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
-        targetName: 'TestBarbarian',
-        saveType: expected.saveType,
-        saveDc: expected.saveDc,
-      });
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'ability_use',
-        characterName: 'TestBarbarian',
-        abilityName: 'Relentless Rage',
-        description: `Relentless Rage triggered — TestBarbarian must make ${expected.saveType} save (DC ${expected.saveDc})`,
-        source: 'Relentless Rage',
-        promptId: 'prompt-123',
-      });
-    }
+  it('passes a custom saveType/saveDc automation row through untouched (flat when dcScaling is absent)', () => {
+    // Disk-canon test below proves real rows always carry saveType/saveDc/
+    // dcScaling, so only the pass-through face is pinned here.
+    const automation = { saveType: 'WIS', saveDc: 12 };
+    reseed(automation, { uses: 1 });
+    checkRelentlessRage(CREATURE, makePlayerComputed(automation), campaignName);
+
+    expect(createSaveListener).toHaveBeenCalledTimes(1);
+    expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
+      targetName: 'TestBarbarian',
+      saveType: 'WIS',
+      saveDc: 12,
+    });
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+      type: 'ability_use',
+      characterName: 'TestBarbarian',
+      abilityName: 'Relentless Rage',
+      description: 'Relentless Rage triggered — TestBarbarian must make WIS save (DC 12)',
+      source: 'Relentless Rage',
+      promptId: 'prompt-123',
+    });
   });
 
   it('disk canon: both ruleset lv11 rows declare the ladder inputs (CON, DC 10, +5/use) and differ ONLY in healExpression — #1399 text↔expression pairing', () => {
@@ -291,25 +292,5 @@ describe('relentlessRageService.checkRelentlessRage', () => {
       expect(errSpy.mock.calls[0].slice(1)).toEqual(['TestBarbarian', uses]);
     }
     errSpy.mockRestore();
-  });
-
-  it('absent latch (fresh store, key never written) keeps the rules-true 0 baseline — base-DC prompt flows, reader-only (fence R)', () => {
-    // The ?? 0 default leg is provably finite — the bare guard must NOT
-    // brick the fresh path. seedRuntime directly (reseed()'s uses default
-    // would mask the absent-key face): undefined → Number(undefined ?? 0)
-    // = 0 → DC 10, prompt fires, latch untouched (reader-only contract;
-    // the writer pin lives in the saveResults lane).
-    reseed(CANON_AUTOMATION);
-    seedRuntime({ activeBuffs: [{ name: 'Rage' }], uses: undefined });
-    const result = checkRelentlessRage(CREATURE, makePlayerComputed(), campaignName);
-
-    expect(result).toEqual({ intercepted: true, awaitingSave: true });
-    expect(createSaveListener).toHaveBeenCalledTimes(1);
-    expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
-      targetName: 'TestBarbarian',
-      saveType: 'CON',
-      saveDc: 10, // the 0 baseline flows — NOT a NaN DC
-    });
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 });

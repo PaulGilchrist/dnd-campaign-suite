@@ -1,4 +1,10 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
+// Re-maintain pass 2026-12-25: both tests re-classified KEEP as-is — the disk
+// pin re-verified byte-exact against public/data/monsters.json, the fold claims
+// re-verified present in siblings (legendary-uses turn latch/exhausted,
+// ma1883 "economy refusals burn nothing", pounce-shadow-dragon own-turn,
+// ma1991 Soothing-Cry + header economy). No additions/removals needed.
+//
 // MA-1990 regression: Simurgh "Healing Breath (Costs 2 Actions)"
 // (legendary_actions[2]) shipped {name, description} only — the bare MA-0021
 // generic Expend chip SPENT TWO legendary uses (MA-1883 name-cost parse live)

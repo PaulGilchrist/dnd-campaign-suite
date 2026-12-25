@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // MA-0367 sole-real-body owner: every sibling lane either MOCKS this service
 // (dispatch pins) or delegates its internals here (saveProcessing.infernal-
 // wound.test.js) — THIS file runs the real body of every export. REAL,
@@ -15,6 +15,12 @@
 // FINITE 10 rounds = the authored 1 minute at 1 round = 6 seconds + the
 // until:'combat' sweep marker, maturity OR sweep whichever hits first) lives
 // in expirationQueue; the only Date.now() here is log metadata.
+// 2026-12-25 pass: audited all 10 tests — each owns a unique real-body path
+// (grant + missing-die refusal, re-fire refusal, PC tick + 0-floor, monster
+// cs-persist lane, te-match guard, corrupt-te #1057 guard, heal close,
+// unwounded inertness, reroll cancel, log-failure isolation); trimmed only
+// internal-wiring noise (cache/storage same-object identity in the monster
+// test). No tests added/removed — coverage map unchanged.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const CAMPAIGN = 'test-campaign';
@@ -252,8 +258,6 @@ describe('MA-0367 applyInfernalWoundBleedTurnStart', () => {
         const copies = storageWrites.map(([key0, copy, campaign]) => { expect(key0).toBe('combatSummary'); expect(campaign).toBe(CAMPAIGN); return copy; });
         expect(copies).toHaveLength(2);
         expect(copies[0]).not.toBe(loadedCombatSummary);
-        expect(copies[0]).toBe(cacheWrites[0][0]);
-        expect(cacheWrites[1][0]).toBe(copies[1]);
         const gob1 = copies[0].creatures.find((c) => c.name === 'Goblin');
         expect(gob1.currentHp).toBe(16);
         expect(gob1.hit_points.current).toBe(16);

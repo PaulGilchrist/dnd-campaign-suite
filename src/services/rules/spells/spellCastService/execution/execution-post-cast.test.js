@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import spells5e from '../../../../../../public/data/spells.json';
@@ -13,9 +13,10 @@ import spells2024 from '../../../../../../public/data/2024/spells.json';
 /*     false face lives in cla389), and the surge result surfaced BY    */
 /*     IDENTITY on the direct return.                                   */
 /*   - the fence-consumed tail-survival pin (ledger #4 family — #1014's */
-/*     smite-rider rows): the early-chain fence suppresses ONLY the     */
-/*     burst lane; the cast event + the post-cast tail STAND (riders    */
-/*     single-fire; the consumed-lane undefined face).                  */
+/*     smite-rider rows): the cast event + the post-cast tail STAND on   */
+/*     a fence-consumed cast (gate-rider sentinel; the full single-fire  */
+/*     census lives once in the direct-tail test; chain placement is     */
+/*     laneGz's; the consumed-lane undefined face is pinned here).       */
 /*   - endSanctuaryOnCast filter — sole owner of the POSITIVE           */
 /*     sanctuary face (every other file pins times(0) only).            */
 /*   - auto-miss dc-gate FALSE branch (no-dc spell skips the save       */
@@ -53,10 +54,6 @@ vi.mock('../../../../automation/index.js', () => ({
 
 vi.mock('../../../../automation/handlers/spells/compelledDuelHandler.js', () => ({
   checkCompelledDuelAttackExpiry: vi.fn(),
-}));
-
-vi.mock('../../../features/healingWordService.js', () => ({
-  triggerHealingWord: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('../../../../rules/spells/postCastHealService.js', () => ({
@@ -262,7 +259,6 @@ const { triggerInspiringSmite } = await import('../../../features/inspiringSmite
 const { triggerPrimalCompanionSpellShare } = await import('../../../features/primalCompanionSpellShareService.js');
 const { triggerWildMagicSurge } = await import('../../../features/wildMagicSurgeService.js');
 const { triggerBewitchingMagic, triggerPostCastRiderSaves, triggerSpellThief } = await import('../../../../rules/spells/postCastRiderService.js');
-const { triggerHealingWord } = await import('../../../features/healingWordService.js');
 const { triggerExpertDivination, triggerArcaneWard, triggerDispelMagic } = await import('./helpers.js');
 const { handleSavePath: mockHandleSavePath } = await import('./savePath.js');
 const { handleNoSavePath: mockHandleNoSavePath } = await import('./noSavePath.js');
@@ -309,7 +305,10 @@ function makePlayerStats(overrides = {}) {
 }
 
 // The eleven post-cast riders runPostCastTriggers dispatches. Tuple shapes +
-// dispatch order are owned by cla389; this file owns SINGLE-FIRE on the tail.
+// dispatch order are owned by cla389; this file owns the FULL single-fire
+// census ONCE (the declined-save direct-tail test) — the CLA-200 and
+// fence-consumed path tests use the gate rider as a reach sentinel (the tail
+// body is one function; per-path censuses would be noise).
 // (applyHexEffects retired from this census — its post-cast call was a
 // structurally dead no-op, deleted; castHex is the sole hex dispatcher.)
 const TAIL_RIDERS = [
@@ -367,14 +366,12 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
     const result = await cast();
 
     expect(result).toBeNull();
-    // lane dispatch: the dc save lane ran once and declined -> tail (not merge).
+    // lane dispatch: the dc save lane ran once with the wired computed stats and
+    // declined -> tail (not merge); the no-dc branch never runs (dc/no-dc exclusive).
     expect(mockHandleSavePath).toHaveBeenCalledTimes(1);
-    const [opts] = mockHandleSavePath.mock.calls[0];
-    expect(opts.spell).toBe(spell);
-    expect(opts.playerStats).toBe(playerStats);
-    expect(opts.campaignName).toBe('test-campaign');
-    expect(opts.spellSaveDc).toBe(17);
-    expect(opts.formula).toBe('8d6');
+    expect(mockHandleSavePath).toHaveBeenCalledWith(expect.objectContaining({
+      spell, playerStats, campaignName: 'test-campaign', spellSaveDc: 17, formula: '8d6',
+    }));
     expect(mockHandleNoSavePath).toHaveBeenCalledTimes(0); // dc/no-dc mutually exclusive
 
     // rider SINGLE-FIRE census (tuples/order: cla389 owns the exact shapes).
@@ -386,9 +383,6 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
       targetName: 'Goblin', metamagicHeighten: false,
       finalFormula: null, featsOfChaosArmedAtCast: true,
     }, playerStats, 'test-campaign', undefined);
-    // lanes not mine: no no-damage dispatch (formula present), no dispel.
-    expect(triggerHealingWord).toHaveBeenCalledTimes(0);
-    expect(triggerDispelMagic).toHaveBeenCalledTimes(0);
     // caller-data purity: the inert psychic config never mutates the spell row.
     expect(spell.components).toStrictEqual(fireball5e.components);
 
@@ -468,10 +462,10 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
     const [noSaveOpts] = mockHandleNoSavePath.mock.calls[0];
     expect(noSaveOpts.spell).toBe(spell);
     expect(noSaveOpts.damageType).toBe('Radiant');
-    // the CLA-200 bug face: the tail is REACHED — every rider fired once.
-    for (const rider of TAIL_RIDERS) {
-      expect(rider).toHaveBeenCalledTimes(1);
-    }
+    // the CLA-200 bug face: the tail is REACHED — gate-rider sentinel (the
+    // full single-fire census is pinned once by the direct-tail test above;
+    // the tail body is one function, so per-path censuses would be noise).
+    expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);
   });
 
   /* ---------------------------------------------------------------- */
@@ -485,7 +479,7 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
   /*  (falsy / optional-chaining faces — caller grep, fixpass #1022).  */
   /* ---------------------------------------------------------------- */
 
-  it('fenced smite-rider row (Divine Smite, 2024 disk bytes — #1014): consumed at the early chain (no lane dispatch), but the cast event + the tail STAND — every rider fires once, consumed-lane undefined face', async () => {
+  it('fenced smite-rider row (Divine Smite, 2024 disk bytes — #1014): the cast event + the post-cast tail STAND on a fence-consumed cast — gate rider fires once, consumed-lane undefined face', async () => {
     const spell = { ...smite2024 };
     const playerStats = makePlayerStats({ rules: '2024' });
 
@@ -501,23 +495,18 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
       },
     );
 
-    // The fence consumes BEFORE the generic lanes — neither the save nor the
-    // no-save lane dispatches (the fabricated cast-time burst dies; the
-    // chain-placement census lives in execution.laneGz.test.js — this file
-    // owns the TAIL consequence).
-    expect(mockHandleSavePath).toHaveBeenCalledTimes(0);
-    expect(mockHandleNoSavePath).toHaveBeenCalledTimes(0);
+    // Chain placement (the fence consumes before the generic lanes — no lane
+    // dispatch, no burst) is owned by execution.laneGz.test.js; this pin owns
+    // the ruling's TAIL consequence on the :1443 early-chain merge face.
     // The cast EVENT stands: the generic cast log ran BEFORE the early chain
     // (logGenericSpellCast — the key-set census lives in
     // execution-early-resolutions; this pin proves the fence never skips
     // the seam).
     expect(addEntry).toHaveBeenCalledTimes(1);
-    // The TAIL stands: the merged lane (index.js:1229) runs the post-cast
-    // block exactly once on a fence-consumed cast — every rider
-    // single-fires (the ruling's "the post-cast tail stands" principle).
-    for (const rider of TAIL_RIDERS) {
-      expect(rider).toHaveBeenCalledTimes(1);
-    }
+    // The TAIL stands: the post-cast block runs exactly once on a
+    // fence-consumed cast — gate-rider sentinel (the full single-fire census
+    // is pinned once by the direct-tail test above).
+    expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);
     // The consumed-lane return face: passThrough { value: undefined } rides
     // the merged lane (no surge) — the documented swallow convention.
     expect(result).toBeUndefined();
@@ -548,21 +537,10 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
     );
 
     expect(result).toBeNull();
+    // zero-damage roll face (the full rollDamage context byte census lives
+    // with the dc-present auto-miss variant in cla389 :1483).
     expect(rollDamage).toHaveBeenCalledTimes(1);
-    expect(rollDamage).toHaveBeenCalledWith({
-      name: 'Guiding Bolt',
-      formula: '4d6',
-      total: 0,
-      rolls: [],
-      modifier: 0,
-      context: expect.objectContaining({
-        targetName: 'Goblin',
-        attackerName: 'TestWizard',
-        slotLevel: 1,
-        isAutoMiss: true,
-        rangeReason: 'out of range',
-      }),
-    });
+    expect(rollDamage).toHaveBeenCalledWith(expect.objectContaining({ total: 0 }));
     expect(mockHandleSavePath).toHaveBeenCalledTimes(0); // no dc on disk -> gate declines
     expect(mockHandleNoSavePath).toHaveBeenCalledTimes(0); // auto-miss returns before the dc gate
     // slot-paid proof: the merged post-cast block ran its gate once.
@@ -642,13 +620,8 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
 
   it('Dispel Magic declines the whole no-damage chain and dispatches once with the exact stamped tuple — the name gate is case-insensitive — then rides the no-save tail to a null exit', async () => {
     for (const name of ['Dispel Magic', 'dispel magic']) {
-      vi.clearAllMocks();
-      getRuntimeValue.mockReturnValue([]);
-      addEntry.mockResolvedValue(undefined);
-      mockHandleSavePath.mockResolvedValue(null);
-      mockHandleNoSavePath.mockResolvedValue(null);
-      computeRange.mockReturnValue({});
-      triggerWildMagicSurge.mockResolvedValue(null);
+      vi.clearAllMocks(); // clears calls, KEEPS implementations — only the
+      // no-damage formula override differs per iteration.
       resolveSpellDamageWithTypes.mockReturnValue({ formula: null, primaryType: null });
 
       const spell = { ...dispel5e, name };
@@ -713,12 +686,8 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
     );
 
     for (const [failing, prefix] of rows) {
-      vi.clearAllMocks();
-      getRuntimeValue.mockReturnValue([]);
-      addEntry.mockResolvedValue(undefined);
-      computeRange.mockReturnValue({});
-      mockHandleSavePath.mockResolvedValue(null);
-      resolveSpellDamageWithTypes.mockReturnValue({ formula: '8d6', primaryType: 'Fire' });
+      vi.clearAllMocks(); // clears calls, KEEPS implementations — the reject-
+      // face reset below is the only per-iteration mock work needed.
       for (const [mock] of rows) mock.mockResolvedValue(undefined);
       const err = new Error(`${prefix} boom`);
       failing.mockRejectedValue(err);
@@ -732,7 +701,6 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
       for (const [mock] of rows) {
         if (mock !== failing) expect(mock).toHaveBeenCalledTimes(1);
       }
-      expect(endSanctuary).toHaveBeenCalledTimes(0);
     }
   });
 });

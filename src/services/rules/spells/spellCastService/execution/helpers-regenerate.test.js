@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,8 +12,8 @@ import { join } from 'node:path';
 /*  consumers mock ./helpers.js wholesale. Boundary vs siblings       */
 /*  (cited, never re-owned here): hub routing of disk rows            */
 /*  (SERVICE_HANDLED shield -> chain arm handleRegenerate) is pinned  */
-/*  by spellCastService.heal.test.js + triggerSpells.test.js; the     */
-/*  turn-start tick + stamp producer by regenerateHandler /           */
+/*  by spellCastService.heal.test.js; the turn-start tick + stamp     */
+/*  producer by regenerateHandler /                                   */
 /*  regenerateService tests; expiration drain semantics               */
 /*  (entryDrainsAtSweepSeam / processExpirationList /                */
 /*  sweepClassForRounds) by expirationQueue.test.js.                 */
@@ -35,6 +35,14 @@ import { join } from 'node:path';
 /*  'rest' — a short OR long rest drains it, a new initiative roll    */
 /*  never does). No wall clock: Date.now() appears only as benign     */
 /*  log timestamps (spied).                                           */
+/*                                                                    */
+/*  RE-AUDIT 2026-12-25: all 7 tests KEPT — each pins a distinct     */
+/*  kill-matrix mutant class (M1-M13) with exact write/log censuses; */
+/*  no sibling re-owns these module bytes (execution siblings mock   */
+/*  ./helpers.js wholesale; the hub lane lives in                     */
+/*  spellCastService.heal.test.js). Fixed: stale triggerSpells       */
+/*  citation removed; redundant consoleError.mockRestore dropped     */
+/*  (vi.restoreAllMocks already covers it).                          */
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
@@ -194,7 +202,6 @@ describe('helpers.js applyRegenerateSpell — module-direct lane (live for disk-
   });
 
   afterEach(() => {
-    consoleError.mockRestore();
     vi.restoreAllMocks();
   });
 

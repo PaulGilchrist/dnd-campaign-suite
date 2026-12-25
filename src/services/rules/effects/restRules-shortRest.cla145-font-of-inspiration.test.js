@@ -1,24 +1,25 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // CLA-145: Font of Inspiration SHORT-rest re-arm lane (restRules-shortRest.js).
-// Mechanism: disk canon (2024 classes.json Bard lv5) says "regain all expended
-// uses ... when you finish a Short or Long Rest". 'bardicInspirationUses' is NOT
-// in SHORT_REST_RESOURCES, so the short-rest re-arm is a gated-special:
+// Disk canon (2024 classes.json Bard lv5): "regain all expended uses ... when
+// you finish a Short or Long Rest". 'bardicInspirationUses' is NOT in
+// SHORT_REST_RESOURCES, so the SR re-arm is a gated-special:
 // addFontOfInspirationUpdates runs OUTSIDE the skipAutoRecovery gate and writes
-// the numeric CHA max into the same atomic batch ShortRestModal (skipAutoRecovery:
-// true) relies on (the CLA-145 bug: modal logged "Resources restored" with no
-// write). The honest label rides the return flag — fontOfInspirationRestored is
-// true only when a below-max numeric pool was actually restored, never on the
-// passive's presence or the null-key pin. LR contrast: LR DOES re-arm, but via
-// the generic LONG_REST_RESOURCES null-reset lane (restRules-longRest.test.js
-// null-fan-out proof), not this adder. Consume side (slot->use conversion) is
-// owned by fontOfInspirationHandler.test.js; the BELOW-MAX restore in both
-// lanes (stored 0 -> CHA max, restored:true) and the skipAutoRecovery gate
-// boundary are owned by the restRules-shortRest.test.js crown it.each — this
-// file keeps only the honest-label boundaries (at max / unset key), the
-// non-holder bait, the disk canon, and the W1(a) minimum-1 floor face (owner
-// ruling SESSION 20: a CHA≤10 holder re-seeds the FLOORED 1, never the raw
-// 0/-1 — the same un-floored read the B3-2 seed floor and the disk rows'
-// "CHA modifier_min_1" migration fix; both landed together).
+// the numeric CHA max into the same atomic batch ShortRestModal relies on (the
+// CLA-145 bug: modal logged "Resources restored" with no write). The honest
+// label rides the return flag — fontOfInspirationRestored is true only when a
+// below-max numeric pool was actually restored, never on the passive's presence
+// or the null-key pin.
+// OWNERSHIP MAP (no duplicates here): below-max restore in both lanes + the
+// skipAutoRecovery gate boundary -> restRules-shortRest.test.js crown it.each;
+// LR re-arm -> the generic LONG_REST_RESOURCES null-reset lane
+// (restRules-longRest.test.js); consume side (slot->use) ->
+// fontOfInspirationHandler.test.js. This file keeps only: the disk canon, the
+// two NO-RESTORE honest-label boundaries (at max / unset key), the non-holder
+// bait, and the W1(a) minimum-1 floor face (owner ruling SESSION 20: a CHA<=10
+// holder re-seeds the FLOORED 1, never the raw 0/-1). The at-max face UNDER the
+// floor is deliberately not re-pinned: stored 1 vs raw max -1 and vs floored
+// max 1 both yield "no write, restored:false", so it adds no discrimination —
+// the re-seed cases below are what pin the floor.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -140,7 +141,13 @@ describe('CLA-145 applyShortRest — Font of Inspiration restore lane', () => {
     // Restore must ride the ONE atomic batch, alongside the HP write.
     const updates = getBatchUpdates()
     expect(setRuntimeBatch).toHaveBeenCalledWith(BARD, expect.objectContaining({ currentHitPoints: 163 }), CAMPAIGN)
-    expect(updates.bardicInspirationUses).toBe(wantWrite)
+    // No-fabrication: an absent key must stay ABSENT (not a fabricated row),
+    // a restore must be the CHA max — mirroring the sibling expectBatchByte idiom.
+    if (wantWrite === undefined) {
+      expect(updates, 'bardicInspirationUses must stay absent — no fabricated row').not.toHaveProperty('bardicInspirationUses')
+    } else {
+      expect(updates.bardicInspirationUses).toBe(wantWrite)
+    }
     // Honest label: true only when a below-max pool was actually restored.
     expect(result.fontOfInspirationRestored).toBe(wantRestored)
   })
@@ -153,7 +160,7 @@ describe('CLA-145 applyShortRest — Font of Inspiration restore lane', () => {
     // Batch still lands (absence of the key is meaningful, not a missing write).
     const updates = getBatchUpdates()
     expect(updates.currentHitPoints).toBe(163)
-    expect(updates.bardicInspirationUses).toBeUndefined()
+    expect(updates, 'non-holder must not gain a fabricated BI row').not.toHaveProperty('bardicInspirationUses')
     expect(result.fontOfInspirationRestored).toBe(false)
   })
 
@@ -173,14 +180,5 @@ describe('CLA-145 applyShortRest — Font of Inspiration restore lane', () => {
     const updates = getBatchUpdates()
     expect(updates.bardicInspirationUses).toBe(1)
     expect(result.fontOfInspirationRestored).toBe(true)
-  })
-
-  it('CHA 8 (bonus -1) at the floored max (1) writes nothing — the at-max boundary holds with the floor', async () => {
-    stubRuntime({ bardicInspirationUses: 1 })
-    const result = await applyShortRest(makeBard({ abilities: [{ name: 'Charisma', bonus: -1 }] }), CAMPAIGN, { skipAutoRecovery: true })
-
-    const updates = getBatchUpdates()
-    expect(updates.bardicInspirationUses).toBeUndefined()
-    expect(result.fontOfInspirationRestored).toBe(false)
   })
 })

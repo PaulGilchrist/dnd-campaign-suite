@@ -1,4 +1,35 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
+/**
+ * Lanes owned by this file (all driven through the PUBLIC
+ * clearAllExpirationEffects entry, so the seam wiring is exercised by every
+ * assertion):
+ *   1. expiration-queue lanes — own outgoing drain/normalization, incoming
+ *      "to me" scan (case-insensitive match, foreign preservation, non-string
+ *      key guard, reload-merge late arrival),
+ *   2. self buffs + owned cover/majesty/sanctuary flags riding the ONE merged
+ *      self write (§5 MA-0809),
+ *   3. effect-type routing owned by this lane: remove_heroism_buff,
+ *      remove_target_effect (FT-082 scoping), max-HP buff reverts (the
+ *      revertHpBuff factory + both validate-first NaN gates), and
+ *      bait_and_switch_clear against a remote target,
+ *   4. the per-creature sweep-class ladder (owner duration law 2026-11-29) —
+ *      class × seam matrix on both queue lanes, drain-to-evict, and the
+ *      unmarked day-scale LIVE-DEFECT pin.
+ *
+ * Neighbouring ownership maps live in each describe header. Effect-type
+ * handler internals: clearExpirationEffects.test.js + the per-spell
+ * clearExpirationEffects.* files; rest-scene cleanup:
+ * clearAllExpirationEffects_rest_cleanup.test.js; queue-module law:
+ * expirationQueue.test.js; the §5 write-race harness:
+ * clearAllExpirationEffects.write-race.test.js.
+ *
+ * 2026-12-25 pass: removed 8 inert vi.mocks (the module graph loads without
+ * them — proved by the write-race file — and none are exercised here);
+ * trimmed the NaN-GATE faces 4→2 per guard ('abc'/'{}'/NaN all fold to NaN
+ * at the same guard branch; Infinity is the distinct historical face);
+ * consolidated the ladder's own+incoming seam pair into one test per seam.
+ * 33 → 26 cases, no assertion weakened.
+ */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -31,43 +62,6 @@ vi.mock('../../encounters/combatData.js', () => ({
 
 vi.mock('../../ui/logService.js', () => ({
   addEntry: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock('../../rules/combat/rangeValidation.js', () => ({
-  getDistanceFeet: vi.fn(() => 10),
-}));
-
-vi.mock('../../automation/handlers/spells/slowHandler.js', () => ({
-  processSlowRepeatSave: vi.fn().mockResolvedValue(undefined),
-  handle: vi.fn(),
-}));
-
-vi.mock('../../automation/handlers/spells/tashasLaughterHandler.js', () => ({
-  processTashasLaughterRepeatSave: vi.fn().mockResolvedValue(undefined),
-  handle: vi.fn(),
-}));
-
-vi.mock('../../automation/handlers/spells/polymorphService.js', () => ({
-  revertPolymorph: vi.fn(),
-}));
-
-vi.mock('../../automation/handlers/spells/animalShapesService.js', () => ({
-  revertAnimalShapes: vi.fn(),
-}));
-
-vi.mock('../../automation/handlers/spells/truePolymorphService.js', () => ({
-  revertTruePolymorph: vi.fn(),
-}));
-
-vi.mock('../../automation/handlers/spells/shapechangeService.js', () => ({
-  revertShapechange: vi.fn(),
-}));
-
-vi.mock('../../combat/automation/automationExpressions.js', () => ({
-  evaluateAutoExpression: vi.fn((expr) => {
-    if (typeof expr === 'number') return expr;
-    return 1;
-  }),
 }));
 
 import { clearAllExpirationEffects } from './expirations.js';
@@ -200,8 +194,8 @@ describe('clearAllExpirationEffects — expiration queues', () => {
     getAllStoreKeys.mockReturnValue(['Orc']);
     getRuntimeValue.mockImplementation((name, key) => {
       if (key === KEY && name === 'Orc') {
-        // Read 1 (:105 scan) sees only the doomed entry; the dispatch leg
-        // arms the late clock before the :129 reload-merge re-read.
+        // Read 1 (the incoming scan) sees only the doomed entry; the dispatch
+        // leg arms the late clock before the reload-merge re-read.
         orcReads++;
         return orcReads === 1 ? [doomedEntry] : [doomedEntry, lateArrival];
       }
@@ -235,7 +229,7 @@ describe('clearAllExpirationEffects — expiration queues', () => {
 // ---------------------------------------------------------------------------
 // clearAllExpirationEffects — self buffs and owned feature flags
 // (8-hour preservation is owned by
-// clearAllExpirationEffects_rest_cleanup.test.js:482)
+// clearAllExpirationEffects_rest_cleanup.test.js, activeBuffs preservation)
 // ---------------------------------------------------------------------------
 describe('clearAllExpirationEffects — self buffs and flags', () => {
   beforeEach(() => {
@@ -373,7 +367,7 @@ describe('clearExpirationEffects via queue — heroism and target-effect scoping
 
 // ---------------------------------------------------------------------------
 // HP-max reverts: remove_heroes_feast_buff / remove_aid_buff share the
-// revertHpBuff factory (clearExpirationEffects.js:402-405); pin both
+// revertHpBuff factory in clearExpirationEffects.js; pin both
 // registry keys plus the two guard branches once.
 // ---------------------------------------------------------------------------
 describe('clearExpirationEffects via queue — max-HP buff reverts', () => {
@@ -451,13 +445,12 @@ describe('clearExpirationEffects via queue — max-HP buff reverts', () => {
   // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the two
   // validate-first guards in revertHpMaxIncrease. FACE 1: a corrupt hpKey bucket —
   // pre-fix, Infinity survived the `|| 0` fold and `Infinity <= 0` is FALSE, so the
-  // revert ZEROED a finite currentHitPoints bucket (corrupt-driven HP write); the
-  // unfolded-coercion guard now refuses ALL FOUR faces loudly with zero writes (the
-  // buff-removal leg is independent and still lands).
+  // revert ZEROED a finite currentHitPoints bucket (corrupt-driven HP write). The
+  // guard checks the UNFOLDED coercion, so it refuses BOTH distinct coercion
+  // outcomes — the NaN family ('abc'/'{}'/NaN all fold to NaN) and Infinity —
+  // loudly with zero writes (the buff-removal leg is independent and still lands).
   it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
+    ['a non-numeric string (NaN family)', 'abc'],
     ['an infinite number', Infinity],
   ])('FACE 1: refuses the revert loudly with zero writes when the increase bucket is %s', (_label, corrupt) => {
     getRuntimeValue.mockImplementation((name, key) => {
@@ -492,11 +485,9 @@ describe('clearExpirationEffects via queue — max-HP buff reverts', () => {
   // FACE 2: a corrupt currentHitPoints bucket with a finite increase — pre-fix,
   // Math.max(0, NaN − increase) RETURNED NaN and wrote it to currentHitPoints; the
   // guard refuses the WHOLE revert (the hpKey reset rides the same leg — zero writes,
-  // no half-reverted state).
+  // no half-reverted state). Same two coercion outcomes as FACE 1.
   it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
+    ['a non-numeric string (NaN family)', 'abc'],
     ['an infinite number', Infinity],
   ])('FACE 2: refuses the revert loudly with zero writes when currentHitPoints is %s', (_label, corrupt) => {
     getRuntimeValue.mockImplementation((name, key) => {
@@ -553,7 +544,7 @@ describe('clearExpirationEffects via queue — max-HP buff reverts', () => {
 // ---------------------------------------------------------------------------
 // bait_and_switch_clear queue dispatch against ANOTHER character (the
 // self-lane pair above covers clearSelfBuffs; the turn-start producer is
-// owned by applyTurnStartEffects.test.js:270).
+// owned by applyTurnStartEffects.test.js, bait_and_switch trio).
 // ---------------------------------------------------------------------------
 describe('clearExpirationEffects via queue — bait_and_switch_clear on a remote target', () => {
   beforeEach(() => {
@@ -596,9 +587,10 @@ describe('clearExpirationEffects via queue — bait_and_switch_clear on a remote
 // OWNER DURATION LAW (AGENTS.md, restated 2026-11-29) — the per-creature
 // seam ladder. LIVE-DEFECT FIX: pre-ladder clearAllExpirationEffects wiped
 // EVERY queue entry (marker or not) at every initiative roll and every rest
-// — nukes that violated the law included the unmarked day-scale clocks (the
-// B2-keeper gaze-immunity 14400-round hold, the Frightful-Presence 24-hr
-// immunity). Now the seam drains ONLY its class set:
+// — nukes that violated the law included day-scale immunity clocks (the
+// B2-keeper gaze-immunity 14400-round hold — an unmarked legacy shape — and
+// the Frightful-Presence 24-hr immunity, whose producer now law-marks it
+// until:'longRest'). Now the seam drains ONLY its class set:
 //   initiative-per-creature ('newCombat') → 'combat' only
 //   short rest ('shortRest')              → 'combat' + 'rest'
 //   long rest ('longRest')                → 'combat' + 'rest' + 'longRest'
@@ -674,40 +666,39 @@ describe('clearAllExpirationEffects — per-creature sweep-class ladder (owner l
   ];
 
   for (const { label, seam, drains } of seams) {
-    it(`own queue @ ${label}: drains [${drains.join(', ')}] exactly once, survivors ride the merged write by identity`, () => {
-      const entries = CLASSES.map(ownEntry);
+    it(`@ ${label}: drains [${drains.join(', ')}] on BOTH lanes — own dispatched exactly once with identity survivors, incoming foreign/higher-class verbatim`, () => {
+      const ownEntries = CLASSES.map(ownEntry);
+      const incomingEntries = CLASSES.map(incomingEntry);
       const live = statefulRuntime({
-        own: entries,
-        teRows: CLASSES.map((c) => teRow('te_own', c)),
+        own: ownEntries,
+        foreign: { Ogre: incomingEntries },
+        teRows: [
+          ...CLASSES.map((c) => teRow('te_own', c)),
+          ...CLASSES.map((c) => teRow('te_in', c)),
+        ],
       });
 
       clearAllExpirationEffects('Goblin', 'MyCampaign', seam);
 
-      const survivors = entries.filter((e) => !drains.includes(e.until));
-      const teWrites = writesTo('campaign', 'targetEffects');
-      expect(teWrites.length).toBe(drains.length); // one dispatch per drained entry, exactly once
-      expect(live.targetEffects).toEqual(CLASSES.filter((c) => !drains.includes(c)).map((c) => teRow('te_own', c)));
+      // One dispatch per drained entry per lane, exactly once.
+      expect(writesTo('campaign', 'targetEffects').length).toBe(2 * drains.length);
+      expect(live.targetEffects).toEqual([
+        ...CLASSES.filter((c) => !drains.includes(c)).map((c) => teRow('te_own', c)),
+        ...CLASSES.filter((c) => !drains.includes(c)).map((c) => teRow('te_in', c)),
+      ]);
+      // Own lane: the class survivors ride the seam's ONE merged self write,
+      // by raw identity (no JSON flatten).
+      const ownSurvivors = ownEntries.filter((e) => !drains.includes(e.until));
       const selfWrites = objectWritesTo('Goblin');
       expect(selfWrites.length).toBe(1);
-      expect(selfWrites[0][1][KEY]).toEqual(survivors);
-      survivors.forEach((e) => expect(selfWrites[0][1][KEY].includes(e)).toBe(true)); // raw identity, no JSON flatten
-    });
-
-    it(`incoming queue @ ${label}: only the class set targeting me drains — foreign and higher-class entries survive verbatim`, () => {
-      const entries = CLASSES.map(incomingEntry);
-      const live = statefulRuntime({
-        own: [],
-        foreign: { Ogre: entries },
-        teRows: CLASSES.map((c) => teRow('te_in', c)),
-      });
-
-      clearAllExpirationEffects('Goblin', 'MyCampaign', seam);
-
+      expect(selfWrites[0][1][KEY]).toEqual(ownSurvivors);
+      ownSurvivors.forEach((e) => expect(selfWrites[0][1][KEY].includes(e)).toBe(true));
+      // Incoming lane: the foreign store is rewritten ONCE — only the class
+      // set targeting me drains; foreign-target and higher-class entries
+      // survive verbatim.
       const ogreWrites = writesTo('Ogre', KEY);
       expect(ogreWrites.length).toBe(1);
-      expect(ogreWrites[0][2]).toEqual(entries.filter((e) => !drains.includes(e.until)));
-      expect(writesTo('campaign', 'targetEffects').length).toBe(drains.length);
-      expect(live.targetEffects).toEqual(CLASSES.filter((c) => !drains.includes(c)).map((c) => teRow('te_in', c)));
+      expect(ogreWrites[0][2]).toEqual(incomingEntries.filter((e) => !drains.includes(e.until)));
     });
   }
 
@@ -728,9 +719,12 @@ describe('clearAllExpirationEffects — per-creature sweep-class ladder (owner l
     expect(objectWritesTo('Goblin').at(-1)[1][KEY]).toEqual([]);
   });
 
-  it('LIVE-DEFECT PIN (the B2 fix): the unmarked 14400-round gaze/Frightful-Presence immunity clock survives initiative, short AND long per-creature seams — manual GM action stays its only seam-adjacent drain', () => {
+  it('LIVE-DEFECT PIN (the B2 fix): an UNMARKED 14400-round day-scale immunity clock survives initiative, short AND long per-creature seams with zero writes — manual GM action stays its only drain', () => {
     const b2 = incomingEntry(null);
-    b2.expiryRounds = 14400; // day-scale RAW duration, NO marker by producer design (frightfulPresenceService:157-173)
+    // Day-scale RAW duration, UNMARKED — the law rung "unmarked ⇒ NEVER drain
+    // at any seam". (The FP producer's own clock now carries until:'longRest'
+    // — law-legal; that shape is pinned by the ladder's longRest rung above.)
+    b2.expiryRounds = 14400;
     const live = statefulRuntime({
       own: [],
       foreign: { Beholder: [b2] },

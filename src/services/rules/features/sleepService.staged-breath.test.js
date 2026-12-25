@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // MA-0068: Adult Brass Dragon Sleep Breath — the staged-breath face of the
 // DUAL-FACE sleepService (SP-107 Sleep spell owns the defaults; the breath
 // rides the SAME seams via options: CON repeat save, concentrate:false, no
@@ -261,13 +261,12 @@ const tuples = (from = 0) => writes.slice(from).map(w => [w.owner, w.key, w.valu
 
 describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Breath)', () => {
     it('stages a byte-exact disk-driven te per failed target (Constitution→CON live branch, concentrate:false short-circuits concentration + storage + combat-summary read); a same-target re-stage by ANOTHER dragon COEXISTS as its own ladder — Ancient Brass DC 21 no longer takes over the Adult ladder (fix#343 flips the #1295-class takeover pin)', async () => {
-        // Disk canon canaries — invented nothing (#1362): these are the REAL rows.
-        expect(adultBreath.save_dc).toBe(18);
-        expect(adultBreath.save_type).toBe('Constitution');
-        expect(DISK_MINUTES).toBe(10);
-        expect(ancientBreath.staged_sleep.unconscious_minutes).toBe(10);
+        // Near-miss roster rows never stage through this lane — the ONLY disk
+        // rows carrying staged_sleep. The Adult/Ancient row BYTES (dc/type/
+        // minutes/recharge) are locked full-row in MonsterCardModal.sleep-
+        // breath.test.jsx; not re-grown here.
         for (const nearMiss of ['Brass Dragon Wyrmling', 'Young Brass Dragon']) {
-            expect(breathOf(nearMiss).staged_sleep).toBeUndefined(); // never staged via this lane
+            expect(breathOf(nearMiss).staged_sleep).toBeUndefined();
         }
 
         store[T1] = { activeConditions: ['poisoned'] }; // pre-existing condition survives the append
@@ -342,7 +341,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         ]);
     });
 
-    it('NPC ladder walk COMPOSES on the live te across seams: CON consumes saveBonuses.con never wis; first fail escalates with ONE owner-law clock (rounds: 100 = authored 10 minutes × 10 + until:combat marker); later turn-ends are handled:false write-inert (no re-roll — rolls queue stays empty); damage 0 is read-inert, damage 4 wakes with the hardcoded "Sleep ends" reason (te label never surfaces)', async () => {
+    it('NPC ladder walk on the live te: CON consumes saveBonuses.con never wis; first fail escalates with ONE owner-law clock (rounds: 100 = authored 10 minutes × 10 + until:combat marker); damage 0 is read-inert, damage 4 wakes with the hardcoded "Sleep ends" reason (te label never surfaces)', async () => {
         cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { con: 1, wis: 9 } }];
         const otherLadder = breathTe({ target: T2, source: CASTER2 });
         const weakening = { target: T1, effect: 'weakening_breath', source: 'Adult Gold Dragon 1' };
@@ -386,18 +385,14 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
             },
         ]);
         expect(prompts).toHaveLength(0); // NPC auto-roll leg — never a player prompt
-
-        // Turn-end 2 — escalated te composed straight from the store: the strict
-        // stage gate sheds it handled:false BEFORE any cs read or roll — the
-        // empty dice queue above would THROW if the ladder re-rolled.
-        const w = writes.length, l = logs.length;
-        const r2 = await applySleepTurnEnd(campaignName, T1);
-        expect(r2).toEqual({ handled: false });
-        expect(writes).toHaveLength(w);
-        expect(logs).toHaveLength(l);
-        expect(expirations).toHaveLength(1); // still the single escalation clock
+        // (The escalated stage-'unconscious' te and the post-wake no-te te both
+        // shed handled:false at later turn-ends — the sibling sleepService.test
+        // .js handled:false matrix owns that path byte-for-byte (already-
+        // unconscious + no-te entries, one-pool-read + no-cs-consult pinned);
+        // not re-grown here.)
 
         // Damage 0 never wakes — returns before touching the store.
+        const w = writes.length;
         const rr = reads.length;
         expect(wakeSleepOnDamage(campaignName, T1, 0)).toBe(false);
         expect(reads).toHaveLength(rr);
@@ -416,19 +411,15 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
             type: 'condition', action: 'removed', characterName: T1, condition: 'Unconscious',
             reason: 'Sleep ends (target took damage)', sourceName: CASTER,
         });
-
-        // Post-wake the ladder is fully shed: handled:false, nothing left to do.
-        const r3 = await applySleepTurnEnd(campaignName, T1);
-        expect(r3).toEqual({ handled: false });
-        expect(expirations).toHaveLength(1);
     });
 
     // fixpass#380 law-false-marker regression (duration-ladder derivation
     // idiom): the escalation marker is DERIVED via sweepClassForRounds from
     // the authored minutes × 10 count, never a hand-written literal. SYNTHETIC
     // ≥1h / ≥24h authored faces — test-only fixtures; NO disk row exists at
-    // ≥1h (monsters.json authors unconscious_minutes:10 only, canaried in the
-    // staging test above), and both current faces pin until:'combat' through
+    // ≥1h (monsters.json authors unconscious_minutes:10 only — the ONLY two
+    // staged_sleep rows, locked full-row in MonsterCardModal.sleep-breath
+    // .test.jsx), and both current faces pin until:'combat' through
     // the SAME derivation (walk test :rounds 100, sparse test :rounds 10 —
     // they stay GREEN unchanged; the ladder-equivalence IS the contract).
     // Law ladder (durationLadder.js): 60 min ⇒ 600 rounds ⇒ 'rest' (a new

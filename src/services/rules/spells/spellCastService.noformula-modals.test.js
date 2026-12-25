@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import { executeSpellCast } from './spellCastService.js'
@@ -13,7 +13,6 @@ import * as log from '../../ui/logService.js'
 import * as silence from '../features/silenceService.js'
 import * as buff from '../../combat/buffs/buffService.js'
 import * as wms from '../features/wildMagicSurgeService.js'
-import * as rider from './postCastRiderService.js'
 
 /* ------------------------------------------------------------------ */
 /*  NO-FORMULA MODALS LANE (#1454 split table face)                   */
@@ -303,14 +302,24 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
   // automation-STRIPPED / dc-INJECTED disk envelope — a fabricated shape
   // (real disk Fear ships automation) existing only to reach the dead
   // arm; retired per the #1455 fabrication ban, pins FLIPPED to real
-  // production bytes below. The lightweight-envelope ({name, level,
-  // baseLevel}) fall-through is owned by
-  // earlyReturns-noDamage.test.js:630 (full-chain census, merged-dc save
-  // seam, deleted-twin tripwires) — not duplicated here.
+  // production bytes below — now ONE consolidated both-ruleset test
+  // (2026-12-25): the per-ruleset routing/log/rider faces are owned by
+  // earlyReturns-generic.test.js (all-row census :289, tuple :415,
+  // bypass :392) and execution-early-resolutions.test.js (log key-set
+  // + computed saveDC), so this lane keeps ONLY the un-owned fear face:
+  // disk bytes ride BY REFERENCE into the direct dispatch, NO fear modal
+  // ever (tombstone witness), the ruleset-aware lookup URL (cited owner:
+  // index.magicalAmbushTransport.test.js:28), and zero console noise.
+  // The lightweight-envelope ({name, level, baseLevel}) fall-through is
+  // owned by earlyReturns-noDamage.test.js:630 (full-chain census,
+  // merged-dc save seam, deleted-twin tripwires) — not duplicated here.
   // ------------------------------------------------------------------
   describe('fear — direct generic route (hub arm deleted fix#296, handler retired fix#308)', () => {
-    for (const rules of ['5e', '2024']) {
-      it(`${rules} disk bytes Fear is consumed at the :985 generic leg and dispatched DIRECT to fearHandler via executeHandler — the hub emits NO fear modal ever`, async () => {
+    it('BOTH rulesets: REAL disk Fear bytes are consumed at the :985 generic leg and dispatched DIRECT to fearHandler via executeHandler — the hub emits NO fear modal ever', async () => {
+      for (const rules of ['5e', '2024']) {
+        automation.executeHandler.mockClear()
+        consoleError.mockClear()
+        fetchCalls.length = 0
         const services = makeServices({ playerStats: makePlayerStats({ rules }) })
         const disk = { ...diskRow('Fear', rules) }
 
@@ -320,7 +329,7 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
         expect(automation.executeHandler).toHaveBeenCalledTimes(1)
         const [action, statsArg, campArg, mapArg] = automation.executeHandler.mock.calls[0]
         expect(action.name).toBe('Fear')
-        expect(action.automation).toStrictEqual(diskRow('Fear', rules).automation)
+        expect(action.automation).toBe(disk.automation)
         expect(action.spell).toBe(disk)
         expect(statsArg).toBe(services.playerStats)
         expect(campArg).toBe(CAMPAIGN)
@@ -330,25 +339,14 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
         // modal producer exists anymore (arm deleted fix#296, handleFear
         // retired fix#308).
         expect(result).toBeUndefined()
-        // Cast log ran once BEFORE the generic-leg consumption, carrying the disk bytes.
-        expect(log.addEntry).toHaveBeenCalledTimes(1)
-        const entry = { ...log.addEntry.mock.calls[0][1], timestamp: undefined }
-        expect(entry.type).toBe('spell')
-        expect(entry.characterName).toBe('TestWizard')
-        expect(entry.targetName).toBe('Goblin1')
-        expect(entry.spellName).toBe('Fear')
-        expect(entry.saveDC).toBe(17)
-        // CLA-389 merge: post-payment riders run exactly once on the
-        // generic-consumed cast (the rider-save seam the old lane pinned
-        // on the dead modal — ownership survives on the live route).
-        expect(rider.triggerPostCastRiderSaves).toHaveBeenCalledTimes(1)
-        // automation.type set + effects absent -> lookup ran (needsLookup).
+        // ruleset-aware lookupFullSpell URL routing (cited owner:
+        // index.magicalAmbushTransport.test.js:28) — automation.type set +
+        // effects absent -> lookup ran (needsLookup), the rules field picks
+        // the dataset exactly once.
         expect(fetchCalls).toStrictEqual([rules === '2024' ? '/data/2024/spells.json' : '/data/spells.json'])
-        expect(services.rollDamage).not.toHaveBeenCalled()
-        expect(services.rollAttack).not.toHaveBeenCalled()
         expect(consoleError).toHaveBeenCalledTimes(0)
-      })
-    }
+      }
+    })
 
     it('a Wild Magic Surge popup SURFACES on the generic-consumed Fear cast — the :1008 earlyResult leg RETURNS the merged post-cast outcome (fix#121(a) bare-return regression guard)', async () => {
       const SURGE = { automationPopup: { type: 'popup', payload: { type: 'automation_info', name: 'Wild Magic Surge', description: 'surge' } } }
@@ -386,16 +384,12 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
       })
       // rules==='2024' selects the 2024 data path exactly once (index.js:219).
       expect(fetchCalls).toStrictEqual(['/data/2024/spells.json'])
-      // The full cast-row shape is owned by the silence-modal test below
-      // (logGenericSpellCast is one function); this lane pins the
-      // volley-specific bytes: the REAL merged disk description reached
-      // the log, and a no-save row stamps a null DC.
-      expect(log.addEntry).toHaveBeenCalledTimes(1)
-      const entry = log.addEntry.mock.calls[0][1]
-      expect(entry.type).toBe('spell')
-      expect(entry.spellName).toBe('Conjure Volley')
-      expect(entry.description).toBe(diskVolley.description.join(' '))
-      expect(entry.saveDC).toBeNull()
+      // The cast-log key-set (one generic entry, null DC on a no-save row,
+      // merged description) is owned by the silence-modal test below and
+      // execution-early-resolutions.test.js — logGenericSpellCast is one
+      // function; this lane pins the volley-specific face: the merged
+      // description reached the POPUP and the cast ran zero-roll with no
+      // generic dispatch.
       expect(automation.executeHandler).not.toHaveBeenCalled()
       expect(services.rollDamage).not.toHaveBeenCalled()
       expect(dice.rollExpression).not.toHaveBeenCalled()

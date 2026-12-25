@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { applyLongRest } from './restRules.js'
 
@@ -164,7 +164,7 @@ describe('restRules - long rest special features', () => {
   })
 
   describe('Chef features on long rest', () => {
-    it('resets Replenishing Meals to 4+proficiency, clears the recipient treat, and logs both chef lines', async () => {
+    it('resets Replenishing Meals to 4+proficiency, clears the recipient treat, and logs the joined resource line', async () => {
       const chefStats = makeStats({
         proficiency: 5,
         automation: {
@@ -177,19 +177,12 @@ describe('restRules - long rest special features', () => {
       // craft-count write (chefBolsteringTreats) is owned by restRules-longRest.test.js
       // ('Chef Bolstering Treats' describe block)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'bolsteringTreat', null, CAMPAIGN, true)
-      expect(addEntry).toHaveBeenCalledWith(
-        CAMPAIGN,
-        expect.objectContaining({
-          type: 'long_rest',
-          message: expect.stringContaining('Replenishing Meals'),
-        }),
-      )
-      expect(addEntry).toHaveBeenCalledWith(
-        CAMPAIGN,
-        expect.objectContaining({
-          message: expect.stringContaining('Bolstering Treats'),
-        }),
-      )
+      // ONE joined long_rest log line carrying both chef resource entries
+      // (logLongRestSummary joins logEntries with ' | ')
+      const logged = addEntry.mock.calls.at(-1)[1]
+      expect(logged.type).toBe('long_rest')
+      expect(logged.message).toContain('Replenishing Meals')
+      expect(logged.message).toContain('Bolstering Treats')
     })
 
     it('skips chef resets but still clears bolsteringTreat for characters without chef features', async () => {
@@ -232,6 +225,10 @@ describe('restRules - long rest special features', () => {
         owned('circle_of_power'),
         owned('foresight'),
         owned('advantage_attacks'),
+        // exhaustive pin: all 13 LONG_REST_TARGET_EFFECT_CLEAR_KEYS entries —
+        // dropping any key from the constant fails the residue assertion
+        owned('advantage_saves'),
+        owned('advantage_abilities'),
         owned('starry_form'),
         { effect: 'blur', target: 'Other', source: 'Other' },
         { effect: 'bless' },

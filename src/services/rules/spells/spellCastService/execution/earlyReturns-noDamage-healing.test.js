@@ -1,70 +1,61 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
-/*  noDamage-chain HEAL/special face of executeSpellCast (index.js)   */
+/*  noDamage HEALING-SPAN lanes of executeSpellCast (index.js) — the   */
+/*  tail of the base first chain that earlyReturns-noDamage.test.js    */
+/*  delegates here: the five first-chain tail arms (Heroism, Holy      */
+/*  Aura, Longstrider, Spare the Dying, Enhance Ability), the mass-    */
+/*  heal chain (Mass Cure Wounds, False Life — consumed BEFORE the     */
+/*  generic-heal gate heal_at_slot_level), and the Remove Curse tail   */
+/*  arm (fix#358 forwards its popup; the inline dispel fallback stays  */
+/*  name-gated). Each row pins an ARM's existence / chain position /   */
+/*  tuple / envelope — the hub chain is NAME-BLIND (name gates live    */
+/*  inside the REAL triggerSpells handlers, owned by triggerSpells*.   */
+/*  test.js). The no-damage chain never reads playerStats.rules, so    */
+/*  one ruleset row pins the hub lane per arm.                         */
 /*                                                                     */
-/*  Anchors are CHAIN STRUCTURE, not line numbers (line refs rot):     */
-/*   - first-chain tail arms: Heroism (passThrough), Holy Aura        */
-/*     (swallow — the span's ONLY swallow arm), Longstrider           */
-/*     (passThrough), Spare the Dying (passThrough), Enhance Ability */
-/*     (passThrough).                                                  */
-/*   - mass-heal swallow chain: Mass Cure Wounds, False Life —         */
-/*     consumed BEFORE the generic-heal gate (heal_at_slot_level). The */
-/*     retired Mass Healing Word / Prayer of Healing legs (fix#121(c)  */
-/*     — both disk rows carry automation.type on BOTH rulesets and are */
-/*     consumed at the early generic-automation arm) stay mocked as    */
-/*     zero-dispatch landmines on EVERY row below, alongside the mock  */
-/*     of the deleted structurally dead Healing-Word execution leg.    */
-/*   - tail arm: Remove Curse (passThrough — fix#358 forwards its     */
-/*     popup; the inline dispel fallback stays name-gated). The        */
-/*     Protection From Energy + Protection from Poison + Resistance    */
-/*     tail legs were DELETED (#1266 F6 / fixpass#1278 Class C family */
-/*     extension — dead twins: disk rows consumed at the generic arm, */
-/*     lightweight shape a no-op) and stay times(0) landmines on      */
-/*     every row below.                                                */
-/*   - rider seam: every lane here exits via runPostCastTriggersMerged */
-/*     — riders RUN post-payment on this face (the FULL merged rider   */
-/*     block is owned by execution-post-cast-lanes.cla389.test.js).    */
+/*  Envelope law: passThrough arms forward the handler `result`        */
+/*  VERBATIM (the CLA-389 merge keeps it ahead of the surge); swallow  */
+/*  arms resolve undefined. Holy Aura is the span's ONLY swallow arm — */
+/*  a swallow<->passThrough swap flips its envelope pin.               */
 /*                                                                     */
-/*  Hijack disposition (disk facts verified against BOTH public/data   */
-/*  catalogs): SERVICE_HANDLED_SPELLS contains NO heal-family names,   */
-/*  so the early generic-automation arm consumes every REAL disk row    */
-/*  carrying automation.type — Holy Aura + Heroism (both rulesets),    */
-/*  Mass Cure Wounds (2024), Spare the Dying + Enhance Ability (2024), */
-/*  both Protections, Remove Curse, Resistance (both rulesets), and    */
-/*  Mass Healing Word / Prayer of Healing. The surviving dedicated     */
-/*  arms are reachable in production ONLY via automation-free          */
-/*  lightweight payloads (the useActionSpellMetamagic.js:163 second-   */
-/*  caller shape {name, level, baseLevel}); the retired Protections +  */
-/*  Resistance legs never are (buffs — CharActions.jsx gating, see     */
-/*  RETIRED_TAIL_LEGS below). Rows below use REAL disk rows where      */
-/*  disk automation is null (Mass Cure Wounds 5e, False Life both,     */
-/*  Longstrider both, Spare the Dying 5e, Enhance Ability 5e) and      */
-/*  documented lightweight rows otherwise.                             */
+/*  Route census: SERVICE_HANDLED_SPELLS holds NO heal-family names,   */
+/*  so the early generic-automation arm consumes every REAL disk row   */
+/*  carrying automation.type. Rows use REAL disk rows where disk       */
+/*  automation is null (Mass Cure Wounds 5e, False Life both,          */
+/*  Longstrider both, Spare the Dying 5e, Enhance Ability 5e) and the  */
+/*  documented lightweight second-caller shape {name, level,          */
+/*  baseLevel} (useActionSpellMetamagic.js:163) for the hijacked       */
+/*  names. Per-ruleset hijack reachability is owned by the arm-        */
+/*  reachability census; disk-hijack consumption by the generic/       */
+/*  aoeHealingSpecial files.                                           */
 /*                                                                     */
-/*  The hub chain is NAME-BLIND (name gates live inside the REAL       */
-/*  triggerSpells handlers — owned by triggerSpells*.test.js), so each */
-/*  row pins an ARM's existence/position/tuple/envelope, not a name's  */
-/*  routing. The no-damage chain never reads playerStats.rules, so     */
-/*  one ruleset row pins the hub lane per arm; ruleset-dependent       */
-/*  behavior (lookup URL selection, disk automation presence) is       */
-/*  owned by aoeHealingSpecial.test.js + the arm-reachability census.  */
+/*  Retired legs stay mocked as zero-dispatch LANDMINES on every row:  */
+/*  Mass Healing Word / Prayer of Healing (fix#121(c) #1463 — disk     */
+/*  rows carry automation.type on both rulesets, consumed at the       */
+/*  generic arm), Resistance (fixpass#1273 #1266 F6) and Protection    */
+/*  From Energy / Protection from Poison (fixpass#1278 Class C         */
+/*  family) — dead twins, legs DELETED from triggerSpells.js — plus    */
+/*  the structurally dead Healing-Word execution leg. Re-adding any    */
+/*  leg trips the times(0) pins; the factory keys keep the trip wire.  */
+/*                                                                     */
+/*  Rider seam: every lane exits via runPostCastTriggersMerged — the   */
+/*  FULL merged rider block is owned by execution-post-cast-lanes.     */
+/*  cla389.test.js.                                                    */
 /*                                                                     */
 /*  Cross-file owners (do NOT re-own here): forwarder contracts +      */
-/*  disk-hijack census — aoeHealingSpecial.test.js; generic-           */
-/*  automation consumption census — earlyReturns-generic.test.js;      */
-/*  arm reachability + healRidersRun stamp chain —                     */
-/*  earlyReturns-noDamage.arm-reachability.census.test.js; base first  */
-/*  chain — earlyReturns-noDamage.test.js; full rider block —          */
-/*  execution-post-cast-lanes.cla389.test.js.                          */
+/*  disk-hijack census — aoeHealingSpecial.test.js; generic-automation */
+/*  consumption — earlyReturns-generic.test.js; arm reachability +     */
+/*  healRidersRun stamp chain — earlyReturns-noDamage.arm-reachability.*/
+/*  census.test.js; base first chain — earlyReturns-noDamage.test.js.  */
 /*                                                                     */
-/*  Kill-matrix: M1 arm removed -> lane falls to the next arm /       */
-/*  generic-heal gate / damage lane: before/after counts + the         */
-/*  inert-lane assertions catch; M2 chain reorder -> invocationCall-   */
-/*  Order ascension fails; M3 swallow<->passThrough swap -> undefined  */
-/*  vs popup-identity envelope flips; M4 CLA-389 merge skip -> the     */
-/*  surge-called-exactly-once pin fails; M5 short-circuit removal ->   */
-/*  nextArms-count assertions fail. Disk name bytes are pinned via     */
-/*  diskRow() for the rulesets the rows use.                           */
+/*  Kill-matrix: M1 arm removed -> lane falls to the next arm /        */
+/*  generic-heal gate / damage lane (before/after counts + inert-lane  */
+/*  assertions catch); M2 chain reorder -> invocationCallOrder         */
+/*  ascension fails; M3 swallow<->passThrough swap -> undefined vs     */
+/*  popup-identity envelope flips; M4 CLA-389 merge skip -> surge-     */
+/*  called-exactly-once fails; M5 short-circuit removal -> inert-lane  */
+/*  assertions fail. Disk name bytes are pinned via diskRow(), which   */
+/*  throws on drift.                                                   */
 /* ------------------------------------------------------------------ */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -213,6 +204,10 @@ vi.mock('./modalSpells.js', () => ({
 // triggerSpellsGz.js is deliberately NOT mocked: its four handlers are
 // pure name gates that decline every row below (owner design — see the
 // index.js LANE GZ comment; the GZ lane is owned by execution.laneGz).
+// The retired-leg factory keys (handleMassHealingWord / handlePrayerOf-
+// Healing / handleResistance / handleProtectionFrom*) keep their trip
+// wires: if a leg is ever re-added to triggerSpells.js + index.js, the
+// hub receives these mocks and the times(0) landmines flip red.
 vi.mock('./triggerSpells.js', () => ({
   handleRegenerate: vi.fn(() => Promise.resolve({ handled: false })),
   handleSeeInvisibility: vi.fn(() => Promise.resolve({ handled: false })),
@@ -382,45 +377,41 @@ function expectAscending(mocks) {
   expect(new Set(orders).size).toBe(orders.length);
 }
 
+/* Arm groups (order = hub chain order). */
 const FIRST_TAIL = [mockHeroism, mockHolyAura, mockLongstrider, mockSpareTheDying, mockEnhanceAbility];
-// fix#121(c) (#1463, FIXED): the mass-heal chain shed its Mass Healing Word /
-// Prayer of Healing legs — disk rows carry automation.type on both rulesets and
-// are consumed EARLIER at the generic-automation arm; the only shape that ever
-// reached the legs (lightweight {name, level, baseLevel}) carries no heal
-// ladder, so the forwarded services resolved null and produced nothing
-// (massHealingWordService.js, prayerOfHealingService.js). LIVE chain arms:
-// massCure + falseLife. The retired legs stay mocked as landmines — pinned
-// times(0) by runRow below.
+// fix#121(c) (#1463): the mass-heal chain shed its Mass Healing Word /
+// Prayer of Healing legs (disk rows carry automation.type on both rulesets,
+// consumed EARLIER at the generic-automation arm; the lightweight shape that
+// alone reached them carries no heal ladder). LIVE arms: massCure + falseLife;
+// the retired legs stay mocked as landmines, pinned times(0) by runRow.
 const MASS_ARMS = [mockMassCureWounds, mockFalseLife];
 const RETIRED_HEAL_LEGS = [mockMassHealingWord, mockPrayerOfHealing];
-// fixpass#1273 (#1266 F6, Class E): the Resistance tail leg is DELETED — a
-// dead twin of the fix#121(c) retired heal legs above. Disk rows carry
-// automation.type on BOTH rulesets (5e resistance_save_bonus / 2024
-// damage_reduction) and 'resistance' is NOT in SERVICE_HANDLED_SPELLS, so
-// the early generic-automation arm consumes every REAL row; the only shape
-// that ever reached the leg (lightweight {name, level, baseLevel}) carries
-// no automation, and executeHandler dispatches by automation.type
-// (resolveHandler -> HANDLER_MAP[auto.type]) — {} resolves no handler, so
-// the forwarder produced nothing. The buff also never reaches the
-// lightweight producer in production (CharActions.jsx handleActionSpell-
-// DamageClick gates resolveSpellDamage on resolvedDamage || isSpellAtk&&
-// saveDc — Resistance has neither). The leg stays mocked as a landmine —
-// pinned times(0) by runRow below.
-// fixpass#1278 (#1273 F6 family note, Class C family extension): the
-// Protection From Energy + Protection from Poison tail legs are DELETED —
-// IDENTICAL dead twins of the Resistance leg (same `automation ?? {}`
-// no-op; all four disk rows — both Protections × both rulesets — carry
-// automation.type with NO effects, the names are NOT in SERVICE_HANDLED_
-// SPELLS, so the early generic arm consumes every REAL row; both are
-// Touch buffs with no damage/saveDc/attack_type, so the CharActions
-// lightweight gate above never reaches them either). They join the
-// landmine below. LIVE tail arm: Remove Curse only.
+// fixpass#1273/#1278 (#1266 F6 family, Class C): the Resistance + both
+// Protection tail legs are DELETED dead twins (disk rows carry
+// automation.type with no effects and the names are NOT in
+// SERVICE_HANDLED_SPELLS, so the generic arm consumes every REAL row; the
+// lightweight shape that alone reached them carries no automation, and
+// executeHandler dispatches by automation.type — {} resolves no handler).
+// LIVE tail arm: Remove Curse only. Landmine pins in runRow.
 const RETIRED_TAIL_LEGS = [mockResistance, mockProtectionFromEnergy, mockProtectionFromPoison];
 const TAIL_ARMS = [mockRemoveCurse];
 // Lanes that every handled no-damage arm must bypass (the generic-heal gate,
 // the save/damage tails).
 const HEAL_LANE_INERT = [rollExpression, resolveHealingBonusesWithDetails, applyHealingToTarget, markFortifiedHealthUsedIfGranted];
 const DAMAGE_LANE_INERT = [computeRange, handleSavePath, handleNoSavePath];
+
+/* Tuple builders — mirror the REAL triggerSpells.js handler signatures. */
+const posMeta = (spell, meta, stats) => [spell, meta, stats, CAMPAIGN, undefined];
+const posBuff = (spell, _meta, stats) => [spell, stats, CAMPAIGN, undefined, executeHandler];
+const objTuple = (keys) => (spell, meta, stats) => [{
+  ...(keys.includes('metaCtx') ? { metaCtx: meta } : {}),
+  spell,
+  playerStats: stats,
+  campaignName: CAMPAIGN,
+  mapName: undefined,
+  characters: undefined,
+  executeHandler,
+}];
 
 let consoleError;
 
@@ -436,7 +427,7 @@ function resetAllMocks() {
 }
 
 async function runRow(row) {
-  const playerStats = makePlayerStats(row.rules);
+  const playerStats = makePlayerStats();
   const services = makeServices(playerStats);
   const metaCtx = { targetName: 'TestWizard', slotLevel: row.spell.level };
   const puritySnapshot = { ...row.spell };
@@ -469,10 +460,9 @@ async function runRow(row) {
 
   for (const m of row.before) expect(m).toHaveBeenCalledTimes(1);
   for (const m of row.after) expect(m).toHaveBeenCalledTimes(0);
-  // fix#121(c) landmine: the retired mass-heal hub legs never dispatch, from any row.
-  for (const m of RETIRED_HEAL_LEGS) expect(m).toHaveBeenCalledTimes(0);
-  // #1266 F6 landmine: the retired Resistance tail leg never dispatches, from any row.
-  for (const m of RETIRED_TAIL_LEGS) expect(m).toHaveBeenCalledTimes(0);
+  // Landmines: retired mass-heal legs (fix#121(c)) and retired tail legs
+  // (fixpass#1273/#1278) never dispatch, from any row.
+  for (const m of [...RETIRED_HEAL_LEGS, ...RETIRED_TAIL_LEGS]) expect(m).toHaveBeenCalledTimes(0);
   expectAscending(row.order);
 
   // Healing-Word landmine: the structurally dead execution leg is deleted —
@@ -493,7 +483,7 @@ async function runRow(row) {
   expect(row.spell).toEqual(puritySnapshot);
 }
 
-describe('executeSpellCast — noDamage mass-heal chain: swallow arms consume before the generic-heal gate and resolve undefined; riders run post-payment', () => {
+describe('executeSpellCast — noDamage healing span: each arm intercepts at its chain position with the exact tuple; passThrough arms forward the lane popup verbatim and outrank the surge, swallow arms resolve undefined; retired legs and heal/damage lanes stay inert; riders run post-payment', () => {
   beforeEach(resetAllMocks);
   beforeEach(() => {
     // URL-aware fetch stub: REAL lookupFullSpell resolves both catalog
@@ -509,36 +499,96 @@ describe('executeSpellCast — noDamage mass-heal chain: swallow arms consume be
     consoleError.mockRestore();
   });
 
-  const posHeal = (spell, meta, stats) => [spell, meta, stats, CAMPAIGN, undefined];
-
   const rows = [
-    // REAL 5e disk row: automation null on disk, so the generic-automation
-    // arm misses for real and the massCure arm intercepts LIVE; row carries
-    // heal_at_slot_level 5-9, so it has teeth against the generic-heal-gate
-    // leak (M5).
+    /* ---- mass-heal chain: swallow arms consumed BEFORE the generic-heal gate ---- */
     {
-      spell: diskRow(spells5e, 'Mass Cure Wounds'), lane: 'swallow', arm: mockMassCureWounds, tuple: posHeal,
+      // REAL 5e disk row: automation null on disk, so the generic-automation
+      // arm misses for real and the massCure arm intercepts LIVE; row carries
+      // heal_at_slot_level 5-9, so it has teeth against a generic-heal-gate
+      // leak (M5).
+      spell: diskRow(spells5e, 'Mass Cure Wounds'), lane: 'swallow', arm: mockMassCureWounds, tuple: posMeta,
       before: FIRST_TAIL,
       after: [mockMassHealingWord, mockPrayerOfHealing, mockFalseLife, ...TAIL_ARMS],
       order: [mockGenericAutomation, ...FIRST_TAIL, mockMassCureWounds, triggerWildMagicSurge],
-
     },
-    // REAL disk bytes, automation null on BOTH rulesets (verified): the LIVE
-    // disk intercept at the chain's second position. The hub chain never
-    // reads rules, so one ruleset row pins the lane — the 2024 disk facts
-    // are owned by the arm-reachability census.
     {
-      spell: diskRow(spells5e, 'False Life'), lane: 'swallow', arm: mockFalseLife, tuple: posHeal,
+      // REAL disk bytes, automation null on BOTH rulesets (verified): the LIVE
+      // disk intercept at the chain's second position. The hub chain never
+      // reads rules, so one ruleset row pins the lane — the 2024 disk facts
+      // are owned by the arm-reachability census.
+      spell: diskRow(spells5e, 'False Life'), lane: 'swallow', arm: mockFalseLife, tuple: posMeta,
       before: [...FIRST_TAIL, mockMassCureWounds],
       after: [...TAIL_ARMS],
       order: [mockGenericAutomation, mockMassCureWounds, mockFalseLife, triggerWildMagicSurge],
+    },
 
+    /* ---- first-chain tail: heal-family arms ---- */
+    {
+      // Heroism stores automation.type='heroism' on BOTH rulesets -> the
+      // generic-automation arm consumes disk-byte casts (census-owned); the
+      // arm is reachable only via the documented lightweight shape.
+      spell: lightweight(diskRow(spells5e, 'Heroism')), lane: 'passThrough', arm: mockHeroism, tuple: objTuple([]),
+      before: [],
+      after: [mockHolyAura, mockLongstrider, mockSpareTheDying, mockEnhanceAbility, ...MASS_ARMS, ...TAIL_ARMS],
+      order: [mockGenericAutomation, mockHeroism, triggerWildMagicSurge],
+    },
+    {
+      // Holy Aura stores automation.type='holy_aura' on BOTH rulesets -> same
+      // hijack; lightweight-only arm. The span's ONLY swallow arm — its
+      // undefined envelope + metaCtx tuple are the unique pin (a swallow<->
+      // passThrough swap here was previously invisible to the whole suite).
+      spell: lightweight(diskRow(spells5e, 'Holy Aura')), lane: 'swallow', arm: mockHolyAura, tuple: posMeta,
+      before: [mockHeroism],
+      after: [mockLongstrider, mockSpareTheDying, mockEnhanceAbility, ...MASS_ARMS, ...TAIL_ARMS],
+      order: [mockGenericAutomation, mockHeroism, mockHolyAura, triggerWildMagicSurge],
+    },
+    {
+      // REAL disk row, automation null on BOTH rulesets -> LIVE disk intercept
+      // (the rules-blind hub chain needs only one ruleset row).
+      spell: diskRow(spells5e, 'Longstrider'), lane: 'passThrough', arm: mockLongstrider, tuple: posBuff,
+      before: [mockHeroism, mockHolyAura],
+      after: [mockSpareTheDying, mockEnhanceAbility, ...MASS_ARMS, ...TAIL_ARMS],
+      order: [mockGenericAutomation, mockHeroism, mockHolyAura, mockLongstrider, triggerWildMagicSurge],
+    },
+    {
+      // Spare the Dying automation-null 5e only (2024 hijacked — census-owned).
+      spell: diskRow(spells5e, 'Spare the Dying'), lane: 'passThrough', arm: mockSpareTheDying, tuple: objTuple([]),
+      before: [mockHeroism, mockHolyAura, mockLongstrider],
+      after: [mockEnhanceAbility, ...MASS_ARMS, ...TAIL_ARMS],
+      order: [mockGenericAutomation, mockHeroism, mockHolyAura, mockLongstrider, mockSpareTheDying, triggerWildMagicSurge],
+    },
+    {
+      // Enhance Ability automation-null 5e only (2024 hijacked — census-owned).
+      spell: diskRow(spells5e, 'Enhance Ability'), lane: 'passThrough', arm: mockEnhanceAbility, tuple: objTuple(['metaCtx']),
+      before: [mockHeroism, mockHolyAura, mockLongstrider, mockSpareTheDying],
+      after: [...MASS_ARMS, ...TAIL_ARMS],
+      order: [mockGenericAutomation, mockHeroism, mockHolyAura, mockLongstrider, mockSpareTheDying, mockEnhanceAbility, triggerWildMagicSurge],
+    },
+
+    /* ---- tail arm: Remove Curse ---- */
+    {
+      // fix#358 (#1459): the remove-curse leg FORWARDS the handler result —
+      // pre-fix this lane swallowed undefined (the bare { handled:true } half
+      // of the DOUBLE-DISCARD). The retired Resistance mock stays pinned
+      // times(0) by the RETIRED_TAIL_LEGS landmine in runRow (factory keys
+      // kept, so re-adding a leg trips it).
+      spell: lightweight(diskRow(spells5e, 'Remove Curse')), lane: 'passThrough', arm: mockRemoveCurse, tuple: posMeta,
+      before: [mockGenericAutomation, ...FIRST_TAIL, ...MASS_ARMS],
+      after: [mockResistance],
+      order: [mockGenericAutomation, ...MASS_ARMS, mockRemoveCurse, triggerWildMagicSurge],
+      extra: () => {
+        // REAL inline dispel-name gate (local function, not mocked): the
+        // dispel fallback runs but its name gate declines "Remove Curse",
+        // so triggerDispelMagic stays untouched.
+        expect(triggerDispelMagic).toHaveBeenCalledTimes(0);
+      },
     },
   ];
 
   for (const row of rows) {
-    it(`mass-heal swallow — ${row.rules ?? '5e'} "${row.spell.name}" intercepts at its chain position, skips the generic-heal gate, resolves undefined, riders run post-payment`, async () => {
+    it(`"${row.spell.name}" (${row.lane}) intercepts at its chain position, ${row.lane === 'passThrough' ? 'forwards the lane popup verbatim and outranks the surge' : 'resolves undefined'}, later arms + heal/damage lanes inert, riders run post-payment`, async () => {
       await runRow(row);
+      if (row.extra) row.extra();
     });
   }
 
@@ -570,134 +620,4 @@ describe('executeSpellCast — noDamage mass-heal chain: swallow arms consume be
       expect(consoleError).toHaveBeenCalledTimes(0);
     }
   });
-});
-
-describe('executeSpellCast — noDamage first-chain tail: each heal-family arm intercepts at its chain position; passThrough arms forward the lane popup verbatim and outrank the surge, the Holy Aura swallow resolves undefined', () => {
-  beforeEach(resetAllMocks);
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn(async (url) => ({
-      ok: true,
-      json: async () => (String(url).includes('/2024/') ? spells2024 : spells5e),
-    })));
-    consoleError = vi.spyOn(console, 'error');
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    consoleError.mockRestore();
-  });
-
-  const objTuple = (keys) => (spell, meta, stats) => [{
-    ...(keys.includes('metaCtx') ? { metaCtx: meta } : {}),
-    spell,
-    playerStats: stats,
-    campaignName: CAMPAIGN,
-    mapName: undefined,
-    characters: undefined,
-    executeHandler,
-  }];
-  const posBuff = (spell, _meta, stats) => [spell, stats, CAMPAIGN, undefined, executeHandler];
-  const posMeta = (spell, meta, stats) => [spell, meta, stats, CAMPAIGN, undefined];
-
-  const ALL_DOWNSTREAM = [...MASS_ARMS, ...TAIL_ARMS];
-
-  const rows = [
-    // Heroism stores automation.type='heroism' on BOTH rulesets -> the
-    // generic-automation arm consumes disk-byte casts (census-owned); the
-    // arm is reachable only via the documented lightweight shape.
-    {
-      spell: lightweight(diskRow(spells5e, 'Heroism')), lane: 'passThrough', arm: mockHeroism, tuple: objTuple([]),
-      before: [],
-      after: [mockHolyAura, mockLongstrider, mockSpareTheDying, mockEnhanceAbility, ...ALL_DOWNSTREAM],
-      order: [mockGenericAutomation, mockHeroism, triggerWildMagicSurge],
-
-    },
-    // Holy Aura stores automation.type='holy_aura' on BOTH rulesets -> same
-    // hijack; lightweight-only arm. The span's ONLY swallow arm — its
-    // undefined envelope + metaCtx tuple are the unique pin (a swallow<->
-    // passThrough swap here was previously invisible to the whole suite;
-    // the sibling files left this gap REPORTED, it is closed here).
-    {
-      spell: lightweight(diskRow(spells5e, 'Holy Aura')), lane: 'swallow', arm: mockHolyAura, tuple: posMeta,
-      before: [mockHeroism],
-      after: [mockLongstrider, mockSpareTheDying, mockEnhanceAbility, ...ALL_DOWNSTREAM],
-      order: [mockGenericAutomation, mockHeroism, mockHolyAura, triggerWildMagicSurge],
-
-    },
-    // REAL disk row, automation null on BOTH rulesets -> LIVE disk intercept
-    // (the rules-blind hub chain needs only one ruleset row).
-    {
-      spell: diskRow(spells5e, 'Longstrider'), lane: 'passThrough', arm: mockLongstrider, tuple: posBuff,
-      before: [mockHeroism, mockHolyAura],
-      after: [mockSpareTheDying, mockEnhanceAbility, ...ALL_DOWNSTREAM],
-      order: [mockHeroism, mockHolyAura, mockLongstrider, triggerWildMagicSurge],
-
-    },
-    // Spare the Dying automation-null 5e only (2024 hijacked — census-owned).
-    {
-      spell: diskRow(spells5e, 'Spare the Dying'), lane: 'passThrough', arm: mockSpareTheDying, tuple: objTuple([]),
-      before: [mockHeroism, mockHolyAura, mockLongstrider],
-      after: [mockEnhanceAbility, ...ALL_DOWNSTREAM],
-      order: [mockHeroism, mockHolyAura, mockLongstrider, mockSpareTheDying, triggerWildMagicSurge],
-
-    },
-    // Enhance Ability automation-null 5e only (2024 hijacked — census-owned).
-    {
-      spell: diskRow(spells5e, 'Enhance Ability'), lane: 'passThrough', arm: mockEnhanceAbility, tuple: objTuple(['metaCtx']),
-      before: [mockHeroism, mockHolyAura, mockLongstrider, mockSpareTheDying],
-      after: [...ALL_DOWNSTREAM],
-      order: [mockHeroism, mockHolyAura, mockLongstrider, mockSpareTheDying, mockEnhanceAbility, triggerWildMagicSurge],
-
-    },
-  ];
-
-  for (const row of rows) {
-    it(`first-chain tail — ${row.rules ?? '5e'} "${row.spell.name}" (${row.lane}) intercepts at its chain position, ${row.lane === 'passThrough' ? 'forwards the lane popup verbatim and outranks the surge' : 'resolves undefined (swallow)'}, never reaches the mass-heal chain or the generic-heal gate`, async () => {
-      await runRow(row);
-    });
-  }
-});
-
-describe('executeSpellCast — noDamage tail arm: Remove Curse FORWARDS its popup (fix#358); none reaches the damage lane', () => {
-  beforeEach(resetAllMocks);
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn(async (url) => ({
-      ok: true,
-      json: async () => (String(url).includes('/2024/') ? spells2024 : spells5e),
-    })));
-    consoleError = vi.spyOn(console, 'error');
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    consoleError.mockRestore();
-  });
-
-  const posHeal = (spell, meta, stats) => [spell, meta, stats, CAMPAIGN, undefined];
-
-  // fixpass#1278 (Class C, #1273 F6 family): the Protection From Energy +
-  // Protection from Poison tail rows are DELETED with their legs — the
-  // retired mocks stay pinned times(0) by the RETIRED_TAIL_LEGS landmine
-  // in runRow (factory keys kept, so re-adding a leg trips it). Remove
-  // Curse is the LIVE tail arm.
-  const rows = [
-    {
-      spell: lightweight(diskRow(spells5e, 'Remove Curse')), lane: 'passThrough', arm: mockRemoveCurse, tuple: posHeal, // fix#358 (#1459): the remove-curse leg FORWARDS the handler result — pre-fix this lane swallowed undefined (the bare { handled:true } half of the DOUBLE-DISCARD)
-      before: [mockGenericAutomation, ...FIRST_TAIL, ...MASS_ARMS],
-      after: [mockResistance],
-      order: [...MASS_ARMS, mockRemoveCurse, triggerWildMagicSurge],
-
-      extra: () => {
-        // REAL inline dispel-name gate (local function, not mocked): the
-        // dispel fallback runs but its name gate declines "Remove Curse",
-        // so triggerDispelMagic stays untouched.
-        expect(triggerDispelMagic).toHaveBeenCalledTimes(0);
-      },
-    },
-  ];
-
-  for (const row of rows) {
-    it(`tail lane — lightweight "${row.spell.name}" intercepts at its chain position, ${row.lane === 'passThrough' ? 'forwards its popup verbatim' : 'swallows undefined'}, short-circuits ${row.after.length ? `and skips [${row.after.length} later arm(s)]` : 'as the final arm'}`, async () => {
-      await runRow(row);
-      if (row.extra) row.extra();
-    });
-  }
 });

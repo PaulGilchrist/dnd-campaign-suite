@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // SP-112: Spiritual Weapon force record + combat-scoped expiry (#1420) + later-turn move/attack.
 // Producer-vs-forwarder: this lane PRODUCES a persisted force-record buff and an
 // attack DESCRIPTOR; dice rolling belongs to the attackCalc lane (consumed via
@@ -306,24 +306,18 @@ describe('activateSpiritualWeaponForce', () => {
         }
     });
 
-    it('G4 canonical law: the 5e minute-clause phrasing also arms finite 10+marker; non-clause durations are loud no-stamp', async () => {
+    it('LANE G4: non-clause/unparseable durations arm NO expiry and are LOUD (the retired N_rounds passthrough is gone)', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
-            // Arm 1 — 5e disk phrasing ('1 minute') through the canonical
-            // ladder parser: FINITE 10 rounds + until:'combat' marker (the
-            // full envelope incl. effects/caster is pinned in the 2024-arm
-            // test above; this arm proves the second disk phrasing).
-            armStore();
-            await activateSpiritualWeaponForce(spell5eDisk, playerStats, campaignName, { slotLevel: 2, formula: '1d8 + 3' });
-            expect(addExpiration).toHaveBeenCalledTimes(1);
-            expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 10, until: 'combat' }));
-
-            // Arm 2 — LANE G4 flip (was the retired fn's N_rounds passthrough):
-            // sub-minute and absent/unparseable durations arm NOTHING here and
-            // are LOUD (D6=A: the retired parseDurationRounds branch is deleted,
-            // never kept; no-fallbacks / MA-1215 never-fabricate-a-clock). Both
-            // ruleset disk Spiritual Weapon rows author a 1-minute duration, so
-            // no live row feeds any other shape through this lane.
+            // LANE G4 flip (was the retired fn's N_rounds passthrough, owner
+            // ruling D6=A 2026-11-29): sub-minute and absent/unparseable
+            // durations arm NOTHING here and are LOUD (no-fallbacks /
+            // MA-1215 never-fabricate-a-clock). Both ruleset disk Spiritual
+            // Weapon rows author a 1-minute duration, so no live row feeds any
+            // other shape through this lane; the 5e '1 minute' phrasing's
+            // finite 10+marker clock is pinned by the healthy-data test in the
+            // A12 describe below (the 2024 phrasing's full envelope is pinned
+            // by the 2024-arm test above).
             for (const duration of ['3_rounds', 'Instantaneous']) {
                 [addExpiration].forEach((m) => m.mockClear());
                 armStore();
@@ -599,12 +593,14 @@ describe('resolveSpiritualWeaponMoveAndAttack', () => {
 // honest absence (null claim, no clock); the concentration flag rides its OWN
 // byte and is never laundered either way (forcecage FACET-3 law).
 describe('A12 corrupt/missing duration faces (B5-13 validate-first)', () => {
+    // Three representative faces cover both guard branches of
+    // resolveSpiritualWeaponDuration: the typeof check (undefined, non-string
+    // number — 'null' hits the identical branch) and the trim() check
+    // (empty string — '   ' hits the identical branch).
     const corruptFaces = [
         ['undefined', undefined],
-        ['null', null],
         ['non-string number', 3600],
         ['empty string', ''],
-        ['whitespace string', '   '],
     ];
 
     it.each(corruptFaces)('duration %s: NO claim + NO clock + loud; buff still lands; log rides the honest-absence note', async (_label, duration) => {

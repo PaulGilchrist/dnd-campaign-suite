@@ -1,4 +1,21 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
+// ---------------------------------------------------------------------------
+// dataLoader.test.js — behavior contract for src/services/ui/dataLoader.js.
+//
+// Disk census (fixture integrity): the fetch stub is URL-aware and serves the
+// REAL bytes of public/data/** (path-existence-proven), so a route that points
+// at the wrong file returns the wrong bytes and fails. Paths absent from disk
+// honestly 404 — no fabricated disk bytes (#1462).
+//
+// Coverage map: per-loader URL routing law (ROUTE_TABLE), ruleset-version
+// guards (loadData silent-collapse onto 5e vs loadSpells/loadManeuvers loud
+// refusal), cache law (shared-reference identity, in-flight dedupe,
+// clearDataCache deep-clone safety), failure arms (HTTP 500 / network reject /
+// ok:true HTML; the optional-404 backgrounds lane), entity lookups
+// (name/index/miss/falsy), sync getters, loadSkills derivation, and the
+// maneuvers.json content census — the only test that reads the real disk
+// bytes (every consumer lane mocks this module).
+// ---------------------------------------------------------------------------
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -172,8 +189,11 @@ describe('dataLoader', () => {
             expect(fetchMock).toHaveBeenCalledWith('/data/classes.json');
         });
 
-        it('loadSpells/loadManeuvers guard unknown versions loudly and refuse with []; the 5e maneuvers route serves its disk file', async () => {
-            // Unknown versions are INVALID input: log loudly, return honest [], fetch nothing.
+        it('loadSpells/loadManeuvers guard unknown versions loudly: exact console.error, honest [], zero fetches', async () => {
+            // Unknown versions are INVALID input for the versioned loaders: log
+            // loudly, refuse with [], fetch nothing. (loadData's sibling guard
+            // instead collapses invalid versions onto 5e — pinned in the
+            // "collapses undefined / unknown / trailing-slash" test above.)
             await expect(loadSpells('invalid')).resolves.toStrictEqual([]);
             await expect(loadSpells('2024/')).resolves.toStrictEqual([]);
             await expect(loadManeuvers('invalid')).resolves.toStrictEqual([]);
@@ -183,74 +203,46 @@ describe('dataLoader', () => {
                 '[dataLoader] Unknown ruleset version "2024/" passed to loadSpells — refusing with []',
                 '[dataLoader] Unknown ruleset version "invalid" passed to loadManeuvers — refusing with []'
             ]);
-            // fixpass #1258 → #1261 → #1281: /data/maneuvers.json now carries the
-            // FULL 16-row 2014 Battle Master set. #1258 authored the 13 rows
-            // whose mechanics the lane executed; #1261 landed Parry (the
-            // reaction lane's modifierAbility resolution); #1281 (S245) lands
-            // the final pair — Evasive Footwork (the movement-lane AC-bonus
-            // rider) + Lunging Attack (the melee-hit damage rider) — so the 5e
-            // selection modal offers all 16 once the fighter knows them. The
-            // default '5e' route serves the real file bytes and caches them —
-            // the same routing law as every other routed file (the ROUTE_TABLE
-            // row above).
-            expect(existsOnDisk('/data/maneuvers.json')).toBe(true);
-            const maneuvers5e = await loadManeuvers();
-            expect(maneuvers5e).toBe(realData('/data/maneuvers.json'));
-            expect(await loadManeuvers()).toBe(maneuvers5e); // cached: zero extra fetches
-            expect(fetchMock.mock.calls.map(c => c[0])).toStrictEqual(['/data/maneuvers.json']);
-            expect(console.error).toHaveBeenCalledTimes(3); // the routed success lane adds no log
-            // fixpass #1281 (S245): the 16/16 completion — the disk byte shape
-            // of the full 2014 book set. The name-set pin is the strongest
-            // form: a deleted, renamed, or duplicated row fails here (the
-            // selection modal validates picks against these names). The final
-            // pair's faces: Evasive Footwork = the movement actionType + the
-            // ac_bonus_while_moving effect token (live executor legs in
-            // executeManeuver.js RUNNER_STEPS + executeMovementManeuver);
-            // Lunging Attack = the melee_weapon_attack_declaration trigger +
-            // declarationReachFeet + the damageBonus flag (S252 F1: the
-            // pre-roll declaration lane — maneuverDeclaration.js; the #1281
-            // post-hit rider face is retired).
-            expect(maneuvers5e.map(m => m.name).sort()).toStrictEqual([
+        });
+
+        it('the 5e maneuvers route serves the full 16-row 2014 Battle Master disk set (content census)', async () => {
+            // The ONLY test that reads the real /data/maneuvers.json bytes —
+            // every consumer lane mocks the loader. The name-set pin is the
+            // strongest form: a deleted, renamed, or duplicated row fails here
+            // (the selection modal validates picks against these names). The
+            // two face pins are the mechanics tokens the executor/declaration
+            // lanes dispatch on (Evasive Footwork = the movement-lane AC-bonus
+            // rider; Lunging Attack = the pre-roll declaration token + reach
+            // grant) — tokens, not copy: book-text edits to descriptions must
+            // not break the census. Route + cache identity are pinned by the
+            // ROUTE_TABLE row and the cache-law tests, so not re-asserted.
+            const maneuvers = await loadManeuvers();
+            expect(maneuvers.map(m => m.name).sort()).toStrictEqual([
                 "Commander's Strike", 'Disarming Attack', 'Distracting Strike', 'Evasive Footwork',
                 'Feinting Attack', 'Goading Attack', 'Lunging Attack', 'Maneuvering Attack',
                 'Menacing Attack', 'Parry', 'Precision Attack', 'Pushing Attack', 'Rally',
                 'Riposte', 'Sweeping Attack', 'Trip Attack',
             ]);
-            const evasiveFootwork = maneuvers5e.find(m => m.name === 'Evasive Footwork');
-            expect(evasiveFootwork).toMatchObject({
+            expect(maneuvers.find(m => m.name === 'Evasive Footwork')).toMatchObject({
                 actionType: 'movement',
                 effect: 'ac_bonus_while_moving',
                 dieExpression: 'superiority_die',
             });
-            expect(evasiveFootwork.description).toBe('When you move, you can expend one superiority die, rolling the die and adding the number rolled to your AC until you stop moving.');
-            const lungingAttack = maneuvers5e.find(m => m.name === 'Lunging Attack');
-            // S252 F1 migration: the row's trigger LEFT the post-hit rider
-            // shape (melee_weapon_attack_hit) for the pre-roll declaration
-            // token (melee_weapon_attack_declaration) — the #1281 damage-clause
-            // rider face is retired (the declaration lane owns the die: one
-            // die, one maneuver, one attack; the unknown token is default-false
-            // in TRIGGER_MATCHERS, so neither rider surface offers the row
-            // anymore) + declarationReachFeet: 5 (the book's reach grant, the
-            // declaration lane's validate-first DATA figure). The
-            // book-verbatim description + the 16-name census above are
-            // unchanged.
-            expect(lungingAttack).toMatchObject({
+            expect(maneuvers.find(m => m.name === 'Lunging Attack')).toMatchObject({
                 actionType: 'attack_rider',
                 trigger: 'melee_weapon_attack_declaration',
                 declarationReachFeet: 5,
                 damageBonus: true,
                 dieExpression: 'superiority_die',
             });
-            expect(lungingAttack.description).toBe("When you make a melee weapon attack on your turn, you can expend one superiority die to increase your reach for that attack by 5 feet. If you hit, you add the superiority die to the attack's damage roll.");
         });
     });
 
     describe('cache law', () => {
-        it('successful loads cache by shared reference: repeat calls fetch zero times and return the identical object', async () => {
-            const classes = await loadClassData('5e');
-            expect(classes).toBe(realData('/data/classes.json'));
-            expect(await loadClassData('5e')).toBe(classes);
-
+        it('shared version-agnostic loaders cache by shared reference: repeat calls fetch zero times', async () => {
+            // Sequential repeat-call identity for the versioned lane (classes)
+            // is already pinned by the "collapses undefined / unknown /
+            // trailing-slash versions" test — one 5e entry, one fetch.
             const equipment = await loadEquipment();
             expect(await loadEquipment()).toBe(equipment);
 
@@ -258,7 +250,6 @@ describe('dataLoader', () => {
             expect(await loadMonsters()).toBe(monsters);
 
             expect(fetchMock.mock.calls.map(c => c[0])).toStrictEqual([
-                '/data/classes.json',
                 '/data/equipment.json',
                 '/data/monsters.json'
             ]);

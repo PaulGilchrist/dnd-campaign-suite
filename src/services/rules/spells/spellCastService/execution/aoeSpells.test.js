@@ -1,10 +1,16 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  HUB lane ownership (executeSpellCast end-to-end, REAL disk rows):  */
 /*                                                                     */
+/*   2026-12-25 PASS: audit confirmed all 4 tests uniquely owned       */
+/*   (sibling deferral cites re-verified) — kept the 2-row             */
+/*   parameterized routing face + the 2 generic-heal branch tests;     */
+/*   strengthened Goodberry fetch to a count assertion; refreshed      */
+/*   stale index.js line refs to symbols.                              */
+/*                                                                     */
 /*   1) AoE picker ROUTING on the lookup-BYPASS face — a spell row that */
 /*      SUPPLIES area_of_effect skips lookupFullSpell (index.js        */
-/*      :215-216) and must land on the right picker modal:             */
+/*      needsLookup gate) and must land on the right picker modal:     */
 /*        - 5e Fireball (damage path)            -> saveAttackAoe      */
 /*        - 2024 Grease (no formula -> the       */
 /*          runNoDamagePath chain declines -> save path) -> aoeCondition*/
@@ -14,19 +20,20 @@
 /*        - aoeCondition schema    -> savePath-aoe-condition.test.js   */
 /*          (full strict popup incl. effects-half pick, duration,      */
 /*          includeCaster, CON-default saveType);                      */
-/*      lookup-bypass fetch face -> aoeHealingSpecial.test.js:577;     */
+/*      lookup-bypass fetch face -> aoeHealingSpecial.test.js (the      */
+/*      lookup-SKIP face cites this file back);                          */
 /*      lastActionSpellCast casing table -> execution-early-resolutions */
 /*      .test.js; post-cast rider tuples -> execution-post-cast*.      */
 /*                                                                     */
 /*   2) Generic-heal branches no sibling pins:                         */
-/*        - applyMaxHeal ('max' expression, index.js:584) — 2024       */
-/*          Resurrection {7:'max'}; index.genericHealFortified.test.js */
-/*          :392 defers the max branch HERE;                           */
+/*        - applyMaxHeal ('max' expression, index.js applyMaxHeal fn) — */
+/*          2024 Resurrection {7:'max'}; index.genericHealFortified.    */
+/*          test.js defers the max branch HERE;                         */
 /*        - resolveHealExpression highestBelow ladder ABOVE the max    */
-/*          key (index.js:489) — 2024 Goodberry {1:'1'} cast at slot 2 */
-/*          (RAW-upcast real producer); healingEdgeCases.test.js:19-20 */
-/*          defers this face HERE (its own probe covers below-minimum  */
-/*          + synthetic gap ladders).                                  */
+/*          key (index.js resolveHealExpression) — 2024 Goodberry       */
+/*          {1:'1'} cast at slot 2 (RAW-upcast real producer);          */
+/*          healingEdgeCases.test.js defers this face HERE (its own     */
+/*          probe covers below-minimum + synthetic gap ladders).         */
 /*                                                                     */
 /*  Fixture honesty: every row is a REAL disk row; both rulesets ride  */
 /*  programmatically via the playerStats.rules URL choice. NO-CLOCK:   */
@@ -77,8 +84,8 @@ vi.mock('../../../../dice/diceRoller.js', () => ({
     return { total: 15, rolls: [6, 5, 4], modifier: 0 }
   }),
   rollExpressionMaximized: vi.fn((formula) => (formula ? { total: 24, rolls: [6, 6, 6, 6], modifier: 0, maximized: true } : null)),
-  // Export completeness: consumed by index.js:26; never fires (real
-  // hasRerollHealingOnes is false on zero passives).
+  // Export completeness: consumed by index.js's diceRoller import; never
+  // fires (real hasRerollHealingOnes is false on zero passives).
   applyHealingRerollOnes: vi.fn((rolls) => ({ displayRolls: rolls, originalRolls: null })),
 }))
 
@@ -328,7 +335,7 @@ describe('executeSpellCast — hub AoE picker routing & generic-heal branches (d
 
   // ------------------------------------------------------------------
   // Generic heal branch 1 — applyMaxHeal ('max' expression). Owned here:
-  // index.genericHealFortified.test.js:392 defers the max branch to this
+  // index.genericHealFortified.test.js defers the max branch to this
   // file. Dice/combat-context-null/target-undefined faces are folded into
   // spellCastService.heal.test.js; compute-vs-forward boundary into
   // aoeHealingSpecial.test.js.
@@ -383,7 +390,7 @@ describe('executeSpellCast — hub AoE picker routing & generic-heal branches (d
 
   // ------------------------------------------------------------------
   // Generic heal branch 2 — resolveHealExpression highestBelow ladder
-  // ABOVE the max key (owned here per healingEdgeCases.test.js:19-20).
+  // ABOVE the max key (owned here per healingEdgeCases.test.js OWNERSHIP).
   // ------------------------------------------------------------------
   it('resolves the highestBelow heal-ladder fallback casting the REAL 2024 disk Goodberry ({1:"1"}) at slot 2, rolls the literal once, and returns the rolled-branch envelope with reroll keys', async () => {
     const spell = disk('Goodberry', '2024') // ladder {1:'1'} — cast at slot 2 misses the key, falls back to level 1 ('1')
@@ -397,6 +404,7 @@ describe('executeSpellCast — hub AoE picker routing & generic-heal branches (d
 
     const result = await executeSpellCast(spell, { slotLevel: 2 }, services)
 
+    expect(fetch).toHaveBeenCalledTimes(1)
     expect(fetch).toHaveBeenCalledWith('/data/2024/spells.json')
     // MOD-fold of the fallback expression ('1' carries no MOD) — rolled once, exact arg.
     expect(dice.rollExpression.mock.calls).toEqual([['1']])

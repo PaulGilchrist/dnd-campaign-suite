@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // 2024 light-ranged seam lane of getAttacks (attackCalc2024.js buildRangedAttacks):
 // row placement by the Light property on Ranged weapons (non-Light → Action;
 // <2 Light → all Action; ≥2 Light → highest average damage takes Action, the
@@ -6,6 +6,12 @@
 // (case-insensitive feats[] match, :107) which adds the DEX bonus to the damage
 // of Bonus Action Hand Crossbow rows ONLY (:129-140).
 //
+// 2026-12-25 pass (4 tests kept — count already minimal, each face distinct):
+// strengthened the disk-law pin (toBeDefined guards on all three rows, so a
+// renamed/missing disk row fails loudly instead of a cryptic TypeError) and
+// pinned the header's own "case-insensitive feats[] match" claim: the CBE
+// positive case now uses lowercase 'crossbow expert' (the source check is
+// toLowerCase().includes(...)), so an exact-match-only regression now fails.
 // 2026-12-12 trim (5 → 4 tests): the two-Light face is a with/without
 // Crossbow Expert contrast pair — the no-feat leg pins the dice-only Bonus row
 // (1d6, no DEX) this header always promised but no test asserted, so a
@@ -93,6 +99,8 @@ const char = (equipped, feats = []) => ({
 describe('light ranged seam - disk law pins (#1239)', () => {
   it('Heavy Crossbow is NOT Light on disk; Hand Crossbow stays Light; Light Crossbow stays non-Light', () => {
     expect(HEAVY_CROSSBOW).toBeDefined();
+    expect(HAND_CROSSBOW).toBeDefined();
+    expect(LIGHT_CROSSBOW).toBeDefined();
     expect(HEAVY_CROSSBOW.properties).not.toContain('Light');
     expect(HAND_CROSSBOW.properties).toContain('Light');
     expect(LIGHT_CROSSBOW.properties).not.toContain('Light');
@@ -128,8 +136,8 @@ describe('attackCalc2024 - light ranged weapons', () => {
       ],
     },
     {
-      label: 'two Light Hand Crossbows + Crossbow Expert: first takes Action, second takes Bonus Action; the gate adds DEX to the Bonus row (1d6→1d6+3)',
-      equipped: ['Hand Crossbow', 'Hand Crossbow'], feats: ['Crossbow Expert'],
+      label: 'two Light Hand Crossbows + Crossbow Expert (feats matched case-insensitively, lowercase here): first takes Action, second takes Bonus Action; the gate adds DEX to the Bonus row (1d6→1d6+3)',
+      equipped: ['Hand Crossbow', 'Hand Crossbow'], feats: ['crossbow expert'],
       rows: [
         {
           name: 'Hand Crossbow', damage: '1d6+3', damageType: 'Piercing',

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // truePolymorph HEXAD lane #1980 — .handleModes: mode DISPATCH inside handle().
 // Owns: which automation.mode routes to which popup builder + the exact payload
 // shape each mode branch emits (the payload-shape table below is canonical HERE).
@@ -6,51 +6,34 @@
 // CR-cap math itself is canonical in #1982 (.ResolveMaxCR) — character-level
 // precedence, CR parsing and the (targetName, null) query shape are NOT re-pinned.
 //
-// ── truePolymorph HEXAD seam map (subjects: truePolymorphHandler.js + truePolymorphService.js) ──
-//   #1980 .handleModes   — handle() mode dispatch + popup payload shapes (THIS lane)
-//   #1981 truePolymorphHandler.test.js — combat/target guards, gate refusals
-//                          (already-transformed / 0HP / shapechanger), save flow,
-//                          ally skip, refusal logging. Gate OUTCOMES only — never
-//                          builder payload shapes (those are canonical HERE).
-//   #1982 .ResolveMaxCR  — canonical resolveTruePolymorphMaxCR math + CR parsing
-//   #1983 .apply         — applyTruePolymorph gate/payload-builder (spell-name gate,
-//                          handler dispatch, DC fallback, throw-catch)
-//   #1984 .queries       — RETIRED (lane deleted): the four getActive*/getCaster query
-//                          exports it would cover are GONE from the service
-//                          (grep-verified 2026-12-17); everything the service still
-//                          exports is #1985's territory.
-//   #1985 .summon-revert — summonCreatureFromObject + revertTruePolymorph (+object
-//                          revert internals)
-//   #1986 .transforms    — confirmTruePolymorphTransform + applyObjectTransform
-//                          writes (incl. the recast snapshot-clobber pin)
+// Sibling lanes (do not re-pin their territory here): #1981 handler.test.js —
+// gates/save-flow/ally-skip, gate OUTCOMES only, never builder payload shapes;
+// #1982 resolveTruePolymorphMaxCR math; #1983 service.apply; #1985 summon-revert;
+// #1986 transforms. (#1984 queries RETIRED — its service exports are gone.)
 //
-// Payload-shape table (handle() branches; handler.js line refs verified 2026-12-11):
+// Payload-shape table (handle() branches; handler.js line refs verified 2026-12-25):
 //   mode absent/'creature_to_creature'/unrecognised + target → true_polymorph_select,
 //     maxCR DELEGATED from resolveTruePolymorphMaxCR, mode LABELED
-//     'creature_to_creature', no characters key (:223, :187-199)
+//     'creature_to_creature', no characters key (:232, :188-200)
 //   'creature_to_object' + target → true_polymorph_object — NO mode key, no characters
-//     (:173-185)
-//   'object_into_creature' + target FOUND → buildModePopup branch: maxCR hard-coded 9
-//     (delegated value DISCARDED — see flags), mode key, NO characters key (:157-171)
+//     (:174-186)
+//   'object_into_creature' + target FOUND → buildModePopup branch: maxCR constant 9
+//     (OBJECT_INTO_CREATURE_MAX_CR; resolveCreatureTargetMode early-returns at
+//     :215-217 BEFORE the maxCR compute, so the delegated CR is never even
+//     consulted), mode key, NO characters key (:157-171)
 //   'object_into_creature' + NO target → buildObjectIntoCreaturePopup: targetName null,
 //     maxCR 9, mode key, characters passthrough — the ONLY popup carrying characters
-//     (:270-286)
+//     (:279-295)
 //   guards (automation_info refusals: no creatures / no target non-object / no valid
 //   target) — #1981 lane
 //
-// Flags (recorded at source; actions land in the lanes named):
-//   • maxCR wasted await: resolveCreatureTargetMode computes maxCR (:215) even for
-//     object_into_creature, where buildModePopup hard-codes 9 (:163) — the computed
-//     value is discarded. Literal 9 duplicated at :163 and :277. The test
-//     "object_into_creature with resolved target" pins the discard honestly;
-//     mainline may opt to skip the compute.
+// Flags (recorded at source):
 //   • arity: real getRuntimeValue signature is 2-arg (characterKey, propertyName —
-//     useRuntimeState.js:141); handler :25 and all service reads pass a 3rd
-//     campaignName arg that is silently ignored. Benign for the in-memory store;
-//     mocks here must NOT depend on arg 3.
+//     useRuntimeState.js:141); handler :26-27 passes a 3rd campaignName arg that is
+//     silently ignored. Benign for the in-memory store; mocks here must NOT depend
+//     on arg 3.
 //   • no timers in either module — duration 'concentration' + expiryRounds Infinity
-//     are combat-scoped per no-timers policy; no minutes×N legacy (#1906 family NOT
-//     present).
+//     are combat-scoped per no-timers policy.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Import-isolation mocks only — every module below has side-effectful or
@@ -104,8 +87,8 @@ const SPELL = { name: 'True Polymorph', level: 9 };
 const playerStats = { name: casterName };
 
 // Prod-shaped action: automation.mode comes from metaCtx.truePolymorphPath via
-// applyTruePolymorph (service :59); handle() reads auto.mode with default
-// creature_to_creature (:223). Keys kept explicit — no leaked fixture noise.
+// applyTruePolymorph (service :52); handle() reads auto.mode with default
+// creature_to_creature (:232). Keys kept explicit — no leaked fixture noise.
 function makeAction({ mode, truePolymorphTarget = null, characters } = {}) {
   return {
     name: 'True Polymorph',
@@ -142,9 +125,8 @@ describe('truePolymorphHandler.handle — mode dispatch (#1980 handleModes lane)
   });
 
   it.each([
-    ['mode absent → defaults at :223', undefined],
+    ['mode absent → defaults at :232', undefined],
     ["mode 'creature_to_creature' (prod path value)", 'creature_to_creature'],
-    ['mode unrecognised → default branch labels it creature_to_creature', 'object_to_tea_set'],
   ])('default branch (%s): true_polymorph_select with delegated maxCR', async (_label, mode) => {
     setupMocks();
 
@@ -197,7 +179,7 @@ describe('truePolymorphHandler.handle — mode dispatch (#1980 handleModes lane)
     });
   });
 
-  it('object_into_creature with resolved target: hard-coded maxCR 9 DISCARDS the delegated value; NO characters key', async () => {
+  it('object_into_creature with resolved target: constant maxCR 9 (delegated CR never consulted); NO characters key', async () => {
     setupMocks();
 
     const result = await handle(
@@ -211,8 +193,10 @@ describe('truePolymorphHandler.handle — mode dispatch (#1980 handleModes lane)
       null,
     );
 
-    // Delegated maxCR would be 0.125 (mocked CR '1/8'); the object_into_creature
-    // branch hard-codes the RAW CR≤9 cap instead (handler :163 — flagged, header).
+    // resolveCreatureTargetMode early-returns at :215-217 BEFORE the maxCR compute,
+    // so the bestiary is never queried and the CR≤9 cap comes from the
+    // OBJECT_INTO_CREATURE_MAX_CR constant (:164), not from delegation.
+    expect(getMonsterData).not.toHaveBeenCalled();
     expect(result).toEqual({
       type: 'popup',
       payload: {

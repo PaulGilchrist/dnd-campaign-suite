@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-0030 regression: Abominable Yeti Chilling Gaze — authored success
 // immunity ("Success: immune to this yeti's Chilling Gaze for 1 hour"). A
 // target carrying the gaze_immunity te sourced from this monster must refuse
@@ -20,7 +20,7 @@
 // gaze_immunity registry lookup is cite-skipped: targetEffectDefinitions.test.js
 // shape+lookup-loops every definition. Consumer click-path echoes
 // (MonsterCardModal + FP twins) live in their own files.
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { parseSuccessImmunity, gazeImmunityActive, buildGazeImmunityRefusalLog } from './MonsterCardHelpers.js';
 import monsters from '../../../public/data/monsters.json';
 
@@ -37,6 +37,8 @@ const gate = (over = {}) => gazeImmunityActive({
 });
 
 describe('MA-0030 authored success_immunity parsing', () => {
+  let errSpy;
+  afterEach(() => errSpy?.mockRestore()); // restore even on failure — no spy leak into later tests
   it('Abominable Yeti Chilling Gaze row (sole JSON lock) → { effect, duration, durationMinutes }; clause-less/empty rows are byte-inert null', () => {
     expect(parseSuccessImmunity(gazeRow)).toEqual({ effect: 'gaze_immunity', duration: '1_hour', durationMinutes: 60 });
     expect(parseSuccessImmunity(coldBreathRow)).toBeNull();
@@ -52,7 +54,7 @@ describe('MA-0030 authored success_immunity parsing', () => {
   // these throws unreachable from live data — they exist to REFUSE a data hole
   // loudly rather than silently invent a default.
   it('no-fallback guard: a row missing a finite duration_minutes OR a string duration label throws LOUD — never a fabricated immunity/label default', () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     // duration_minutes must be a finite authored count (drives the rounds clock).
     for (const bad of [undefined, null, '60 minutes', NaN, {}]) {
       expect(() => parseSuccessImmunity({ success_immunity: { effect: 'x', duration_minutes: bad, duration: '1_hour' } }))
@@ -63,8 +65,8 @@ describe('MA-0030 authored success_immunity parsing', () => {
       expect(() => parseSuccessImmunity({ success_immunity: { effect: 'x', duration_minutes: 60, duration: bad } }))
         .toThrow('authored string duration label');
     }
-    expect(errSpy).toHaveBeenCalled();
-    errSpy.mockRestore();
+    // Every refused row logs loudly — 5+5 refusals, one console.error each.
+    expect(errSpy).toHaveBeenCalledTimes(10);
   });
 });
 

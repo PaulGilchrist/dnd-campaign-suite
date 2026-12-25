@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
  * EyebiteEffectModal — BASE lane (mount contract, effect selection → target navigation,
  * close wiring).
@@ -13,15 +13,16 @@
  *                             featureName into logs (FLAG).
  * - .save-dismissed.test.jsx — dismissed-prompt drain: target unaffected, save_dismissed row,
  *                             Done popup, listener detach, promptId mismatch guard.
- * This lane owns: mount purity (zero service calls, zero armed save-prompt listeners), the
- * stage-one rules copy for each effect option (exact 2024 text, all three), effect→target
- * navigation — SecondaryTargetModal gets the exact title/icon/confirm label, the full-line
+ * This lane owns: mount purity (zero service calls, zero armed save-prompt listeners,
+ * inert dispatched save events), the stage-one rules copy for all three effect options
+ * (byte-exact 2024 text, pinned in a single render), ONE full effect→target navigation
+ * pin — SecondaryTargetModal gets the exact title/icon/confirm label, the full-line
  * range/DC description (pinned with its deliberate literal <strong> markup) and the
  * component-computed target list (caster excluded BY NAME — the default roster includes the
- * caster — survivors in summary order) — plus the empty-roster edge, rangeFeet/saveDc
- * propagation, featureName into header/title/CTA, and Cancel/Skip each closing exactly once
- * (Skip resolving nothing). This lane NEVER confirms a target: resolution belongs to the
- * save lanes.
+ * caster — survivors in summary order) — plus the empty-roster edge, custom
+ * featureName/rangeFeet/saveDc propagation into header/title/CTA/description, and
+ * Cancel/Skip each closing exactly once (Skip resolving nothing). This lane NEVER
+ * confirms a target: resolution belongs to the save lanes.
  *
  * FIXED (fixpass#728, 2026-12-18 — W3(a) sibling batch):
  * - The stage-two description that hard-coded the literal 'Eyebite' now
@@ -242,20 +243,28 @@ describe('EyebiteEffectModal — mount contract & presentation', () => {
     });
 
     describe('effect selection → target navigation', () => {
-        it.each(EFFECTS)('selecting $label shows its exact rules copy and opens the target stage with exact title, targets, description and CTA', async ({ label, description }) => {
+        it('stage one lists all three effects with byte-exact 2024 rules copy', () => {
             render(<EyebiteEffectModal {...makeProps()} />);
 
-            // Stage one: the option button carries the byte-exact 2024 rules copy.
-            const btn = screen.getByRole('button', { name: new RegExp(`^${label}`) });
-            expect(within(btn).getByText(description)).toBeInTheDocument();
+            // Each option button carries its byte-exact 2024 rules copy (single render —
+            // all three options are on screen at once; the data pin is per-effect, the
+            // navigation is effect-agnostic and pinned once below).
+            for (const { label, description } of EFFECTS) {
+                const btn = screen.getByRole('button', { name: new RegExp(`^${label}`) });
+                expect(within(btn).getByText(description)).toBeInTheDocument();
+            }
+        });
 
-            fireEvent.click(btn);
+        it('selecting an effect opens the target stage with exact title, icon, CTA, description, and component-computed targets', async () => {
+            render(<EyebiteEffectModal {...makeProps()} />);
+
+            fireEvent.click(screen.getByRole('button', { name: /^Panicked/ }));
             await screen.findByTestId('secondary-target-modal');
 
             expect(screen.getByTestId('stm-title').textContent).toBe('Eyebite');
             expect(screen.getByTestId('stm-icon').textContent).toBe('fa-solid fa-eye');
             expect(screen.getByTestId('stm-confirmLabel').textContent).toBe('Cast Eyebite');
-            expect(screen.getByTestId('stm-description').textContent).toBe(descriptionFor(label));
+            expect(screen.getByTestId('stm-description').textContent).toBe(descriptionFor('Panicked'));
 
             // Component-computed: caster excluded by name, survivors in summary order.
             expect(screen.getByTestId('stm-targetCount').textContent).toBe('3');
@@ -275,24 +284,17 @@ describe('EyebiteEffectModal — mount contract & presentation', () => {
             expect(props.onClose).not.toHaveBeenCalled();
         });
 
-        it('custom rangeFeet and saveDc propagate into the full-line description', async () => {
-            render(<EyebiteEffectModal {...makeProps({ rangeFeet: 30, saveDc: 15 })} />);
-            fireEvent.click(screen.getByRole('button', { name: /^Sickened/ }));
-            await screen.findByTestId('secondary-target-modal');
-
-            expect(screen.getByTestId('stm-description').textContent).toBe(descriptionFor('Sickened', 30, 15));
-        });
-
-        it('custom featureName rides the header, modal title, cast CTA, and stage-two description', async () => {
-            render(<EyebiteEffectModal {...makeProps({ featureName: 'Witch Eyebite' })} />);
+        it('custom featureName, rangeFeet, and saveDc propagate into header, title, CTA, and full-line description', async () => {
+            render(<EyebiteEffectModal {...makeProps({ featureName: 'Witch Eyebite', rangeFeet: 30, saveDc: 15 })} />);
             expect(screen.getByText('Witch Eyebite')).toBeInTheDocument();
 
             fireEvent.click(screen.getByRole('button', { name: /^Asleep/ }));
             await screen.findByTestId('secondary-target-modal');
             expect(screen.getByTestId('stm-title').textContent).toBe('Witch Eyebite');
             expect(screen.getByTestId('stm-confirmLabel').textContent).toBe('Cast Witch Eyebite');
-            // fixpass#728: the stage-two description interpolates featureName too.
-            expect(screen.getByTestId('stm-description').textContent).toBe(descriptionFor('Asleep', 60, SAVE_DC, 'Witch Eyebite'));
+            // fixpass#728: the stage-two description interpolates featureName too;
+            // all three custom values ride the one full-line template.
+            expect(screen.getByTestId('stm-description').textContent).toBe(descriptionFor('Asleep', 30, 15, 'Witch Eyebite'));
         });
     });
 

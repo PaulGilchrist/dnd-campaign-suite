@@ -1,8 +1,8 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // FT-087 Spell Sniper base lane — damageCalculation.js module-direct face (owner split #1468).
 // Owned here: computeRange :15 (FT-087 clause (d) spellRangeBonus/cantripRangeBonus gating +
-// the >=10 ft gate in applyRangeBonus :11), computeBlessedStrikes :100, computeRadiantSoul :125,
-// computeOverchannel :144. NOT re-covered here (sibling lanes own them): computeEmpoweredEvocation
+// the >=10 ft gate in applyRangeBonus :11), computeBlessedStrikes :118, computeRadiantSoul :149,
+// computeOverchannel :237. NOT re-covered here (sibling lanes own them): computeEmpoweredEvocation
 // -> damageCalculation-cla120.test.js (this lane never calls the EE selectors — pinned as lane
 // isolation); attack-roll step / spellContext dedupe / potent-cantrip seam / AoE payload /
 // chain-level bake -> the cla120, attackRollDamageCalc, savePath and
@@ -13,13 +13,13 @@
 // are NOT pinned here — only the delegation boundary and this module's own gates.
 // Quirk ledger (pinned honestly below):
 //   - Upcast producers stamp {level:slotLevel, baseLevel:0}; BOTH cantrip gates honor baseLevel
-//     (computeRange :31, computeBlessedStrikes :101), so an upcast cantrip keeps its bonus.
+//     (computeRange :31, computeBlessedStrikes :119), so an upcast cantrip keeps its bonus.
 //   - Q13 signed fold (owner ruling 2026-12-19): WIS/CHA mods fold SIGNED — the zero-floor is
 //     REMOVED and the gates are NONZERO (never `> 0`), so a negative modifier subtracts (' - N').
-//   - computeRadiantSoul :130 derefs playerStats.name before any gate — missing name is a
+//   - computeRadiantSoul :154 derefs playerStats.name before any gate — missing name is a
 //     TypeError with console untouched (#1360 family).
 //   - A raw-disk passive without the producer's hasAutomation stamp is inert for Radiant Soul.
-//   - appendBonusTerm :68 dedupes on the marker: re-entry keeps each tag EXACTLY ONCE (#1348)
+//   - appendBonusTerm :86 dedupes on the marker: re-entry keeps each tag EXACTLY ONCE (#1348)
 //     and a null base logs + passes through (never 'null + N [Tag]').
 //   - getRuntimeValue is called with 2 args on reads; setRuntimeValue with 4 on writes.
 // NO-CLOCK: pure grid-distance + string fold, zero timers/Date in unit or fixtures.
@@ -33,6 +33,11 @@
 // 9 ft boundary row — the Touch row re-tested delegated parsing; numeric-range row re-tested
 // delegated parsing; CHA-0 row duplicated the absent/-1 chaMod gates) and stale line-number
 // citations refreshed to current source.
+// 2026-12-25 audit pass: removed the standalone 'absent stored count' overchannel test — its
+// undefined -> ?? 0 -> first-charge-writes-1 path is byte-identical to the armed-use test's
+// fresh-store sub-case (same `?? 0` leg, no branch between null and undefined), which now pins
+// the realistic undefined shape; refreshed stale damageCalculation.js line citations to current
+// source. 12 -> 11 tests.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cloneDeep } from 'lodash';
@@ -174,7 +179,7 @@ describe('computeRange — FT-087 Spell Sniper band arithmetic (damageCalculatio
       // same bonus, real cantrip: 30+300=330 -> 200 ft passes
       { label: 'cantrip gets cantripRangeBonus', spell: PS24, metaCtx: {}, featEffects: { cantripRangeBonus: CANTRIP_BONUS }, target: at(200), expect: {} },
       // Upcast producer useSimpleSpellHandlers.js:168 stamps {level:slotLevel, baseLevel:0} —
-      // the computeRange :31 gate accepts baseLevel (symmetric with computeBlessedStrikes :101),
+      // the computeRange :31 gate accepts baseLevel (symmetric with computeBlessedStrikes :119),
       // so the upcast cantrip KEEPS cantripRangeBonus.
       { label: 'upcast-cantrip shape keeps cantripRangeBonus', spell: { ...PS24, level: 3, baseLevel: 0 }, metaCtx: {}, featEffects: { cantripRangeBonus: CANTRIP_BONUS }, target: at(200), expect: {} },
       // Falsifiability pair: a LEVELED spell wearing the same upcast shape {level:3, baseLevel:1}
@@ -212,7 +217,7 @@ describe('computeBlessedStrikes — Wisdom-on-cantrip fold (damageCalculation.js
       { label: 'chosen Potent Spellcasting folds +5', spell: PS24, ps: cleric(5), chosen: 'Potent Spellcasting', expect: '1d12 + 5 [Blessed Strikes]', reads: 1 },
       { label: 'choice is case-normalized', spell: PS24, ps: cleric(5), chosen: 'potent spellcasting', expect: '1d12 + 5 [Blessed Strikes]', reads: 1 },
       { label: 'chosen Divine Strike (the other disk option) skips', spell: PS24, ps: cleric(5), chosen: 'Divine Strike', expect: F, reads: 1 },
-      { label: 'multi-option with no choice yet skips (:95)', spell: PS24, ps: cleric(5), chosen: undefined, expect: F, reads: 1 },
+      { label: 'multi-option with no choice yet skips (:113)', spell: PS24, ps: cleric(5), chosen: undefined, expect: F, reads: 1 },
       { label: 'Wisdom ability absent -> mod 0 skip', spell: PS24, ps: cleric(undefined), chosen: 'Potent Spellcasting', expect: F, reads: 1 },
       // Q13 signed fold (owner ruling 2026-12-19): "add your Wisdom modifier" is RAW-SIGNED —
       // no "minimum of 0" clause; the pre-fix Math.max(0,…) floor CLAMPED this to passthrough.
@@ -220,7 +225,7 @@ describe('computeBlessedStrikes — Wisdom-on-cantrip fold (damageCalculation.js
       { label: 'non-cantrip (Guiding Bolt lv1) skips before any read', spell: GB24, ps: cleric(5), chosen: 'Potent Spellcasting', formula: GB24.damage.damage_at_slot_level['1'], expect: '4d6', reads: 0 },
       { label: 'cantrip without damage (Spare the Dying) skips before any read', spell: SPD24, ps: cleric(5), chosen: 'Potent Spellcasting', formula: null, expect: null, reads: 0 },
       // upcast shape {level:3, baseLevel:0} (useSimpleSpellHandlers.js:168): baseLevel===0 IS honored here —
-      // the computeRange :31 gate is symmetric with this one (:101).
+      // the computeRange :31 gate is symmetric with this one (:119).
       { label: 'upcast-cantrip shape keeps baseLevel gate', spell: { ...PS24, level: 3, baseLevel: 0 }, ps: cleric(3), chosen: 'Potent Spellcasting', expect: '1d12 + 3 [Blessed Strikes]', reads: 1 },
       // fix#1469(b): null formula logs once and passes through — pre-fix capture was
       // 'null + 5 [Blessed Strikes]' literal bytes (flipped honesty pin #1469)
@@ -248,17 +253,17 @@ describe('computeBlessedStrikes — Wisdom-on-cantrip fold (damageCalculation.js
   it('feature-selection gates: upgraded disk twin never matches, no-actions passes through, single-option auto-applies', () => {
     const F = PS24.damage.damage_at_slot_level['0'];
     // REAL disk twin: Improved Blessed Strikes (lv14) carries upgrades:"Blessed Strikes" — the !a.upgrades
-    // guard (:107) is live-data-relevant, not dead.
+    // guard (:125) is live-data-relevant, not dead.
     const grvUp = vi.fn(() => 'Potent Spellcasting');
     expect(computeBlessedStrikes(PS24, F, { name: 'TestCleric', abilities: [{ name: 'Wisdom', bonus: 5 }], automation: { actions: [IBS_ACTION] } }, 'test-campaign', grvUp)).toBe(F);
-    expect(grvUp).not.toHaveBeenCalled(); // :109 find-miss exits before the runtime read
+    expect(grvUp).not.toHaveBeenCalled(); // :127 find-miss exits before the runtime read
 
     const grvNoAuto = vi.fn();
     expect(computeBlessedStrikes(PS24, F, { name: 'TestCleric', abilities: [{ name: 'Wisdom', bonus: 5 }] }, 'test-campaign', grvNoAuto)).toBe(F);
     expect(grvNoAuto).not.toHaveBeenCalled();
 
     // synthetic spread of the REAL row with a single option (scan: no single-option damage_bonus spellcasting row exists on disk):
-    // options.length === 1 auto-applies with no stored choice (:97).
+    // options.length === 1 auto-applies with no stored choice (:115).
     const single = { name: BLESSED.name, ...BLESSED.automation, options: ['Potent Spellcasting'] };
     const grvSingle = vi.fn(() => undefined);
     expect(computeBlessedStrikes(PS24, F, { name: 'TestCleric', abilities: [{ name: 'Wisdom', bonus: 5 }], automation: { actions: [single] } }, 'test-campaign', grvSingle)).toBe('1d12 + 5 [Blessed Strikes]');
@@ -290,9 +295,9 @@ describe('computeRadiantSoul — Radiant/Fire Charisma fold (damageCalculation.j
       // ability still ride the same NONZERO gate (next row).
       { label: 'Q13: CHA -1 folds SIGNED " - 1" (never clamps)', spell: GB24, formula: GB, cha: -1, onceUsed: false, expect: '4d6 - 1 [Radiant Soul]', reads: 1 },
       { label: 'Charisma ability absent skips (optional chaining, no throw)', spell: GB24, formula: GB, cha: undefined, onceUsed: false, expect: GB, reads: 1 },
-      { label: 'no radiant passive -> passthrough (key read still runs :130-131)', spell: GB24, formula: GB, cha: 4, onceUsed: false, passives: [], expect: GB, reads: 1 },
+      { label: 'no radiant passive -> passthrough (key read still runs :154-155)', spell: GB24, formula: GB, cha: 4, onceUsed: false, passives: [], expect: GB, reads: 1 },
       // raw disk automation byte WITHOUT the core-handlers.js:454 hasAutomation stamp -> inert:
-      // the gate (:132) requires the producer's stamp, so a collector that forgot it silently loses the feature.
+      // the gate (:156) requires the producer's stamp, so a collector that forgot it silently loses the feature.
       { label: 'raw disk passive without hasAutomation stamp is inert', spell: GB24, formula: GB, cha: 4, onceUsed: false, passives: [{ type: RS_AUTO.type, name: RS_FEATURE.name, damageTypes: RS_AUTO.damageTypes }], expect: GB, reads: 1 },
       // fix#1469(b): null formula logs once and passes through — pre-fix capture was
       // 'null + 4 [Radiant Soul]' literal bytes (flipped honesty pin #1469)
@@ -319,7 +324,7 @@ describe('computeRadiantSoul — Radiant/Fire Charisma fold (damageCalculation.j
     expect(vi.mocked(setRuntimeValue)).not.toHaveBeenCalled(); // read-only latch lane — the consume owner lives elsewhere
   });
 
-  it('missing playerStats.name throws TypeError before any gate, console untouched (#1360 family :130)', () => {
+  it('missing playerStats.name throws TypeError before any gate, console untouched (#1360 family :154)', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const grv = vi.fn();
     expect(() => computeRadiantSoul(GB24, { abilities: [], automation: { passives: [] } }, 'test-campaign', grv, GB)).toThrow(TypeError);
@@ -355,7 +360,7 @@ describe('computeOverchannel — maximize tag + use-count writer (damageCalculat
     expect(msgs[0]).toContain('passives is missing');
     expect(msgs[1]).toBe(msgs[0]);
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(grv).not.toHaveBeenCalled(); // read :176 and charge-write :187 both live behind the guard
+    expect(grv).not.toHaveBeenCalled(); // read :196 and charge-write :231 both live behind the guard
     errSpy.mockRestore();
   });
 
@@ -378,12 +383,13 @@ describe('computeOverchannel — maximize tag + use-count writer (damageCalculat
     expect(second).toStrictEqual({ overchannelFormula: '8d6 [Overchannel Maximize]', overchannelActive: true, overchannelUseCount: 4 });
     expect(second.overchannelFormula.match(/\[Overchannel Maximize\]/g)).toHaveLength(1); // #1348 tag-count
 
-    // EE formula wins over baseFormula (:180 empEvocFormula || baseFormula)
+    // EE formula wins over baseFormula (:224 empEvocFormula || baseFormula)
     const ee = computeOverchannel({ ...args, empEvocFormula: '8d6 + 5 [Empowered Evocation]', baseFormula: 'IGNORED' });
     expect(ee.overchannelFormula).toBe('8d6 + 5 [Empowered Evocation] [Overchannel Maximize]');
 
-    // null/undefined stored count coerces through ?? 0 -> 1
-    const fresh = computeOverchannel({ ...args, empEvocFormula: null, getRuntimeValue: vi.fn(() => null) });
+    // undefined stored count (fresh store — key never written, the realistic shape) coerces
+    // through ?? 0 -> 1: the bare finite guard must NOT brick the fresh charge face.
+    const fresh = computeOverchannel({ ...args, empEvocFormula: null, getRuntimeValue: vi.fn(() => undefined) });
     expect(fresh).toStrictEqual({ overchannelFormula: '8d6 [Overchannel Maximize]', overchannelActive: true, overchannelUseCount: 1 });
 
     // four armed paths, four writes (campaignName always sent on writes); second write carried count 4
@@ -409,8 +415,8 @@ describe('computeOverchannel — maximize tag + use-count writer (damageCalculat
       { label: 'no overchannel passive -> no runtime read at all', passives: [RS_PASSIVE], spell: FIREBALL24, metaCtx: { overchannel: true, slotLevel: 3 }, reads: 0 },
       { label: 'overchannel flag absent', passives: [OC_PASSIVE], spell: FIREBALL24, metaCtx: {}, reads: 1 },
       { label: 'overchannel flag false', passives: [OC_PASSIVE], spell: FIREBALL24, metaCtx: { overchannel: false, slotLevel: 3 }, reads: 1 },
-      { label: 'slotLevel 6 out of 1-5 band (slotLevel beats spell.level :172)', passives: [OC_PASSIVE], spell: FIREBALL24, metaCtx: { overchannel: true, slotLevel: 6 }, reads: 1 },
-      { label: 'cantrip slot 0 invalid (:0-swallow census :172)', passives: [OC_PASSIVE], spell: PS24, metaCtx: { overchannel: true }, reads: 1 },
+      { label: 'slotLevel 6 out of 1-5 band (slotLevel beats spell.level :192)', passives: [OC_PASSIVE], spell: FIREBALL24, metaCtx: { overchannel: true, slotLevel: 6 }, reads: 1 },
+      { label: 'cantrip slot 0 invalid (:0-swallow census :192)', passives: [OC_PASSIVE], spell: PS24, metaCtx: { overchannel: true }, reads: 1 },
       { label: 'spell without damage', passives: [OC_PASSIVE], spell: { ...SPD24, level: 1 }, metaCtx: { overchannel: true }, reads: 1 },
     ];
     for (const row of rows) {
@@ -459,16 +465,5 @@ describe('computeOverchannel — maximize tag + use-count writer (damageCalculat
     expect(vi.mocked(setRuntimeValue)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(setRuntimeValue)).toHaveBeenCalledWith('TestWizard', 'Overchannel_useCount', 3, 'test-campaign');
     errSpy.mockRestore();
-  });
-
-  it('absent stored count (fresh store, key never written) keeps the rules-true 0 baseline — the first charge writes exactly 1 (fence R)', () => {
-    // The ?? 0 default leg is provably finite — the bare guard must NOT
-    // brick the fresh charge face: undefined → 0 → armed → writes exactly 1.
-    const grv = vi.fn(() => undefined);
-    const result = computeOverchannel({ spell: FIREBALL24, metaCtx: { overchannel: true, slotLevel: 3 }, playerStats: { name: 'TestWizard', automation: { passives: [OC_PASSIVE] } }, campaignName: 'test-campaign', getRuntimeValue: grv, empEvocFormula: null, baseFormula: FB });
-    expect(result).toStrictEqual({ overchannelFormula: '8d6 [Overchannel Maximize]', overchannelActive: true, overchannelUseCount: 1 });
-    const setMock = vi.mocked(setRuntimeValue);
-    expect(setMock).toHaveBeenCalledTimes(1);
-    expect(setMock).toHaveBeenCalledWith('TestWizard', 'Overchannel_useCount', 1, 'test-campaign');
   });
 });

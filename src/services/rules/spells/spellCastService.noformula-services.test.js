@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cloneDeep } from 'lodash'
 
@@ -422,7 +422,6 @@ describe('executeSpellCast - no-formula services lane (no-damage chain swallow/f
       disk: ['5e', 'Hold Monster'],
       castName: 'HOLD MONSTER',
       service: triggerHoldMonster,
-      sentinel: null, // swallow row: the cast resolves undefined
     },
     {
       // #1271 migration: CoM no longer exemplifies this face — #1264 authored
@@ -430,19 +429,18 @@ describe('executeSpellCast - no-formula services lane (no-damage chain swallow/f
       // (zero lookup-miss errors). "Otto's Irresistible Dance" is the ONLY
       // span-arm name ABSENT from the 5e disk by exact name (the 5e row is
       // 'Irresistible Dance' — the #1266 F5(d) name divergence), so it carries
-      // the lookup-miss scenario. Swallow row (ROSTER): the cast resolves undefined.
+      // the lookup-miss scenario. Both rows are SWALLOW rows (ROSTER): the
+      // cast resolves undefined — the forward-wrap face is pinned per-row above.
       label: "\"Otto's Irresistible Dance\" (2024 name) is ABSENT from the 5e disk by exact name yet still routes by name",
       disk: ['2024', "Otto's Irresistible Dance"],
       castName: "Otto's Irresistible Dance",
       service: triggerOttoDance,
-      sentinel: null, // swallow row: the cast resolves undefined
     },
-  ])('$label', async ({ disk, castName, service, sentinel }) => {
+  ])('$label', async ({ disk, castName, service }) => {
     const errSpy = vi.spyOn(console, 'error')
     const envelope = envelopeFor(...disk)
     envelope.name = castName
     const playerStats = makePlayerStats('5e') // 5e rules -> the 5e disk fetch
-    if (sentinel) service.mockResolvedValue(sentinel)
 
     const res = await executeSpellCast(envelope, { slotLevel: envelope.level }, {
       playerStats, getTargetInfo: async () => ({ name: 'Target' }), campaignName: CAMPAIGN, mapName: MAP,
@@ -450,8 +448,7 @@ describe('executeSpellCast - no-formula services lane (no-damage chain swallow/f
 
     // Routing succeeded by name despite the disk miss; the lane law holds.
     expect(service).toHaveBeenCalledTimes(1)
-    if (sentinel) expect(res).toStrictEqual({ automationPopup: sentinel })
-    else expect(res).toBeUndefined()
+    expect(res).toBeUndefined() // swallow rows: cast resolves undefined exactly
     // Same-hop evidence: the lookup missed, loudly — exactly one error,
     // naming the cast (full byte pin owned by earlyReturns-modal).
     expect(errSpy).toHaveBeenCalledTimes(1)

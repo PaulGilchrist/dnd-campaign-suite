@@ -1,6 +1,7 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // WildCompanionModal — modal's own UI lane: chooser copy + 9-level slot table
-// faces, radio selection, atomic pay+grant dispatch (CLA-388: spend +
+// faces, radio selection, atomic pay+grant dispatch for BOTH payment arms in
+// ONE parameterized contract test (CLA-388: spend +
 // _Wild_Companion_freeCast stamp in ONE setRuntimeBatch — two sequential
 // full-store POSTs race per §6-#18), ability_use log at confirm (CLA-359:
 // modal legs bypass the generic logEntries flusher), runtime-override DISPLAY
@@ -112,23 +113,38 @@ describe('WildCompanionModal', () => {
     ).toBeEnabled();
   });
 
-  it('pays the default level 1 slot and the free-cast grant in ONE atomic batch, logs ability_use, and closes', () => {
+  // Both payment arms share the identical commit contract (CLA-388 atomic
+  // spend+grant, CLA-359 direct log at confirm, unconditional close) — one
+  // parameterized test pins it for each arm with its own payload + log copy.
+  it.each([
+    {
+      arm: 'slot',
+      button: /Expend Level 1 Slot/i,
+      payload: { spell_slots_level_1: 3, _Wild_Companion_freeCast: FREE_CAST },
+      description: SLOT_LOG_DESC,
+    },
+    {
+      arm: 'wild shape',
+      button: /Expend 1 Wild Shape/i,
+      payload: { wildShapeUses: 1, _Wild_Companion_freeCast: FREE_CAST },
+      description: WILDSHAPE_LOG_DESC,
+    },
+  ])('pays via the $arm arm in ONE atomic batch, logs exactly one ability_use, and closes', ({ button, payload, description }) => {
     const props = makeProps();
     render(<WildCompanionModal {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: /Expend Level 1 Slot/i }));
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    // CLA-388: spend + grant in ONE full-store write — two sequential POSTs race.
     expect(mockSetRuntimeBatch).toHaveBeenCalledTimes(1);
-    expect(mockSetRuntimeBatch).toHaveBeenCalledWith(
-      'Druid1',
-      { spell_slots_level_1: 3, _Wild_Companion_freeCast: FREE_CAST },
-      'test-campaign'
-    );
+    expect(mockSetRuntimeBatch).toHaveBeenCalledWith('Druid1', payload, 'test-campaign');
+    // CLA-359: the modal leg logs directly at confirm — exactly one row.
+    expect(mockAddEntry).toHaveBeenCalledTimes(1);
     expect(mockAddEntry).toHaveBeenCalledWith('test-campaign',
       expect.objectContaining({
         type: 'ability_use',
         characterName: 'Druid1',
         abilityName: 'Wild Companion',
         spellName: 'Find Familiar',
-        description: SLOT_LOG_DESC,
+        description,
       }));
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
@@ -164,27 +180,6 @@ describe('WildCompanionModal', () => {
       ).toBeDisabled();
       unmount();
     }
-  });
-
-  it('pays 1 Wild Shape use and the free-cast grant in ONE atomic batch, logs ability_use, and closes', () => {
-    const props = makeProps();
-    render(<WildCompanionModal {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: /Expend 1 Wild Shape/i }));
-    expect(mockSetRuntimeBatch).toHaveBeenCalledTimes(1);
-    expect(mockSetRuntimeBatch).toHaveBeenCalledWith(
-      'Druid1',
-      { wildShapeUses: 1, _Wild_Companion_freeCast: FREE_CAST },
-      'test-campaign'
-    );
-    expect(mockAddEntry).toHaveBeenCalledWith('test-campaign',
-      expect.objectContaining({
-        type: 'ability_use',
-        characterName: 'Druid1',
-        abilityName: 'Wild Companion',
-        spellName: 'Find Familiar',
-        description: WILDSHAPE_LOG_DESC,
-      }));
-    expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
   it('shows the blocked message and no Wild Shape button when uses are unavailable', () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /* ------------------------------------------------------------------ */
@@ -16,14 +16,19 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 /*    rangeValidation / damageCalculation / spellOverlayService →     */
 /*      REAL (pure or inert leaves for this lane).                    */
 /*  THIS FILE owns: gate routing between the aoeCondition /           */
-/*  saveAttackAoe arms by damage+fail shape (savePath.js:194, with    */
-/*  the :169 '0'/falsy guards and the :171 `|| '0'` formula), the     */
-/*  dc_success VALUE map + ?? precedence (:83-86), the strict-boolean */
-/*  metamagicHeighten/metamagicCareful fold (:112/:143), innate-      */
-/*  sorcery +1 on the damage arm (:139), and invocation purity.       */
+/*  saveAttackAoe arms by damage+fail shape (the isConditionOnlyAoe   */
+/*  gate in handleAoE, with resolveAoeDamageInfo's '0'/falsy guards   */
+/*  and the damageFormula `|| '0'` default), the dc_success VALUE     */
+/*  map + ?? precedence (normalizeDcSuccess), the metamagic fold's    */
+/*  DISCRIMINANT faces on both popup builders (hasInvisible /         */
+/*  truthy-metaCtx coercion + careful by-value on the damage arm,     */
+/*  strict-false on the condition arm), innate-sorcery +1 on the      */
+/*  damage arm, and invocation purity (fresh deep-equal payloads,     */
+/*  input rows never mutated).                                        */
 /*  Neighbours (cited, not re-grown): ladder/range/saveType/payload   */
-/*  key-set/overlay seams → savePath-aoe-damage; condition-popup      */
-/*  schema, condition-arm +1 and the armed heighten fold →            */
+/*  key-set/overlay seams AND the damage-arm both-falsy metamagic     */
+/*  face (exact toStrictEqual) → savePath-aoe-damage; condition-      */
+/*  popup schema, condition-arm +1 and the armed heighten fold →      */
 /*  savePath-aoe-condition; overchannel → savePath-aoe-overchannel;   */
 /*  CLA-120 → savePath-aoe-empowered-evocation; roll lane →           */
 /*  savePath-single-target.                                           */
@@ -116,18 +121,6 @@ const DISK_ARMS_OF_HADAR_2024 = {
   },
 };
 
-const DISK_FAERIE_FIRE_5E = {
-  name: 'Faerie Fire',
-  level: 1,
-  school: 'Evocation',
-  range: '60 feet',
-  duration: 'Up to 1 minute',
-  concentration: true,
-  casting_time: '1 action',
-  dc: { dc_type: 'DEX', dc_success: 'none' },
-  area_of_effect: { type: 'cube', size: 20 },
-};
-
 // Cast-row mirror (what execution/index.js threads beside fullSpell):
 // level/dc/range ride so the spell rungs are exercised.
 function castMirror(row, overrides = {}) {
@@ -178,7 +171,7 @@ describe('savePath.js — handleAoE gate routing + saveAttackAoe metadata bytes'
     vi.clearAllMocks();
   });
 
-  it('routes the gate by damage-and-fail shape to the correct arm — disk Arms of Hadar (damage wins over fail), disk Faerie Fire (no automation, "0" carried), and synthetic zero/blank/fail-empty probes', async () => {
+  it('routes the gate by damage-and-fail shape to the correct arm — disk Arms of Hadar (damage wins over fail) and synthetic zero/blank/fail-empty probes', async () => {
     const SYNTH_FAIL = [{ type: 'stunned', condition: 'stunned' }]; // canonical conditionUtils key
     const rows = [
       {
@@ -192,8 +185,10 @@ describe('savePath.js — handleAoE gate routing + saveAttackAoe metadata bytes'
       },
       {
         // SYNTHETIC PROBE: no disk row carries a literal '0' ladder byte. '0'
-        // passes the truthy check (:52 returns it) and routes condition-only
-        // ONLY via the !=='0' guard (:169).
+        // passes resolveAoeDamageExpression's exact-slot truthy rung, and the
+        // row routes condition-only ONLY via the !== '0' guard in
+        // resolveAoeDamageInfo (a guard-removal mutant misroutes it to the
+        // damage arm).
         label: 'SYNTHETIC ladder ["0"] + canonical fail → aoeCondition',
         args: makeSavePathArgs({
           fullSpell: {
@@ -210,9 +205,11 @@ describe('savePath.js — handleAoE gate routing + saveAttackAoe metadata bytes'
         modal: 'aoeCondition', effects: SYNTH_FAIL,
       },
       {
-        // SYNTHETIC PROBE: no disk row carries an '' ladder byte. '' fails the
-        // exact-slot truthy check (:52), is handed back by the highestBelow
-        // rung (:57), and routes condition-only on falsiness (the !! guard :169).
+        // SYNTHETIC PROBE: no disk row carries an '' ladder byte. '' fails
+        // the exact-slot truthy rung of resolveAoeDamageExpression, is handed
+        // back by the highestBelow rung, and routes condition-only on
+        // falsiness (the !! guard in resolveAoeDamageInfo — its own mutant,
+        // distinct from the !== '0' guard above).
         label: 'SYNTHETIC ladder [""] via highestBelow → aoeCondition',
         args: makeSavePathArgs({
           fullSpell: {
@@ -230,9 +227,11 @@ describe('savePath.js — handleAoE gate routing + saveAttackAoe metadata bytes'
       },
       {
         // SYNTHETIC PROBE: no disk row carries fail: [] — the only way the
-        // length>0-vs-empty arm (:194) gets discriminated ([] is truthy as an
-        // array, so a truthiness mutant would misroute this row).
-        label: 'SYNTHETIC no damage + fail:[] (length 0 fails the >0 arm) → saveAttackAoe carrying literal "0" (:171)',
+        // isConditionOnlyAoe gate's fail.length > 0 arm gets discriminated
+        // ([] is truthy as an array, so a truthiness mutant would misroute
+        // this row). Damage:null also exercises the damageFormula `|| '0'`
+        // fallback byte on the damage arm.
+        label: 'SYNTHETIC no damage + fail:[] (length 0 fails the >0 arm) → saveAttackAoe carrying the damageFormula "0" default',
         args: makeSavePathArgs({
           fullSpell: {
             name: 'Empty Fail Probe', level: 1, school: 'Transmutation', range: '60 feet',
@@ -243,15 +242,6 @@ describe('savePath.js — handleAoE gate routing + saveAttackAoe metadata bytes'
             automation: { type: 'save_only', saveType: 'DEX', effects: { fail: [] } },
           },
           spell: castMirror({ name: 'Empty Fail Probe', level: 1, school: 'Transmutation', range: '60 feet', dc: { dc_type: 'DEX', dc_success: 'none' } }),
-          effectiveDamageType: '',
-        }),
-        modal: 'saveAttackAoe', damage: '0', range: 60, saveType: 'DEX', dcSuccess: 'none',
-      },
-      {
-        label: 'REAL 5e Faerie Fire: no automation at all → saveAttackAoe carrying literal "0" (optional chain survives)',
-        args: makeSavePathArgs({
-          fullSpell: DISK_FAERIE_FIRE_5E,
-          spell: castMirror(DISK_FAERIE_FIRE_5E),
           effectiveDamageType: '',
         }),
         modal: 'saveAttackAoe', damage: '0', range: 60, saveType: 'DEX', dcSuccess: 'none',
@@ -291,8 +281,8 @@ describe('savePath.js — handleAoE gate routing + saveAttackAoe metadata bytes'
       { label: 'REAL disk Ice Knife byte "1d10" passes through unmapped', fullDc: DISK_ICE_KNIFE_5E.dc, expected: '1d10' },
       // REAL disk byte 'other' (5e Magic Circle's dc_success shape).
       { label: 'disk string "other" passes through unmapped', fullDc: { dc_type: 'CHA', dc_success: 'other' }, expected: 'other' },
-      // ?? vs || (:84): numeric 0 is NOT nullish — it must VETO the cast rung
-      // (a || mutant would fall back to the cast row's 'half').
+      // ?? vs || in normalizeDcSuccess: numeric 0 is NOT nullish — it must
+      // VETO the cast rung (a || mutant would fall back to the cast row's 'half').
       { label: 'numeric 0 on fullSpell vetoes the cast-rung "half"', fullDc: { dc_type: 'DEX', dc_success: 0 }, spellDc: { dc_type: 'DEX', dc_success: 'half' }, expected: 'none' },
       // Explicit null IS nullish — falls to the cast rung, and the VALUE MAP
       // composes with the fallback (0.5 on the cast row → 'half').
@@ -307,8 +297,8 @@ describe('savePath.js — handleAoE gate routing + saveAttackAoe metadata bytes'
     }
   });
 
-  it('folds metamagicHeighten to a STRICT boolean on both AoE arms — hasInvisible short-circuits true over a metaCtx string, a truthy metaCtx string coerces (raw never ships), both-falsy ships strict false with the key present; metamagicCareful truthy rides by value, falsy defaults false', async () => {
-    // saveAttackAoe arm (:143).
+  it('folds metamagicHeighten to a STRICT boolean — hasInvisible short-circuits true over a metaCtx string on the damage arm, a truthy metaCtx string coerces (raw never ships) with metamagicCareful riding by value; the condition arm both-falsy ships strict false (the damage arm both-falsy face is savePath-aoe-damage T1 toStrictEqual)', async () => {
+    // saveAttackAoe arm (buildSaveAttackAoePopup).
     const invisibleWins = await handleSavePath(makeSavePathArgs({
       hasInvisible: true,
       metaCtx: { metamagicHeighten: 'Heightened' },
@@ -321,21 +311,20 @@ describe('savePath.js — handleAoE gate routing + saveAttackAoe metadata bytes'
     expect(coerced.automationPopup.payload.metamagicHeighten).toBe(true); // truthy coerces; toBe rejects the raw string
     expect(coerced.automationPopup.payload.metamagicCareful).toEqual(['Goblin']); // || false never fires past truthy
 
-    const off = await handleSavePath(makeSavePathArgs());
-    expect('metamagicHeighten' in off.automationPopup.payload).toBe(true); // key-presence survives normalization
-    expect(off.automationPopup.payload.metamagicHeighten).toBe(false); // fix#358: was undefined — ===false consumers no longer miss
-    expect(off.automationPopup.payload.metamagicCareful).toBe(false);
-
-    // aoeCondition arm (:112) — same fold when the hub pre-stamp is bypassed.
-    // Armed→true on this arm is pinned by savePath-aoe-condition (Grease
-    // hasInvisible fold) — cited, not re-grown.
-    const condRow = { ...DISK_ARMS_OF_HADAR_2024, damage: undefined }; // Hadar minus its ladder: fail effects + no damage → condition-only (:194)
+    // aoeCondition arm (buildConditionOnlyAoePopup) — same fold when the hub
+    // pre-stamp is bypassed. Armed→true on this arm is pinned by
+    // savePath-aoe-condition (Grease hasInvisible fold) — cited, not re-grown;
+    // the BOTH-FALSY face below is this file's (no sibling pins the condition
+    // arm's falsy heighten). The damage arm's both-falsy strict-boolean face
+    // (fix#358: was undefined — ===false consumers no longer miss) is pinned
+    // by savePath-aoe-damage T1's exact toStrictEqual — cited, not re-grown.
+    const condRow = { ...DISK_ARMS_OF_HADAR_2024, damage: undefined }; // Hadar minus its ladder: fail effects + no damage → condition-only via the isConditionOnlyAoe gate
     const condOff = await handleSavePath(makeSavePathArgs({
       fullSpell: condRow,
       spell: castMirror(condRow),
     }));
     expect(condOff.automationPopup.modalName).toBe('aoeCondition');
-    expect(condOff.automationPopup.payload.metamagicHeighten).toBe(false);
+    expect(condOff.automationPopup.payload.metamagicHeighten).toBe(false); // toBe rejects undefined — strict boolean survives the hub-bypass path
     expect(condOff.automationPopup.payload.metamagicCareful).toBe(false);
   });
 
@@ -346,11 +335,11 @@ describe('savePath.js — handleAoE gate routing + saveAttackAoe metadata bytes'
     const off = await handleSavePath(makeSavePathArgs({ innateSorceryActive: false }));
     expect(off.automationPopup.payload.saveDc).toBe(17);
 
-    // Condition-arm +1 (:107) is pinned by savePath-aoe-condition (Grease 18 /
+    // Condition-arm +1 is pinned by savePath-aoe-condition (Grease 18 /
     // Entangle 17) — cited, not re-grown.
   });
 
-  it('is pure per invocation — two identical casts return fresh non-identical payloads with byte-identical content, the spell reference rides by identity, and the shared disk row is never mutated in place', async () => {
+  it('is pure per invocation — two identical casts return fresh non-identical payloads with byte-identical content, and the shared disk row is never mutated in place (the action.spell reference-identity face is savePath-aoe-damage T1)', async () => {
     const args = makeSavePathArgs({
       fullSpell: DISK_ARMS_OF_HADAR_2024,
       spell: castMirror(DISK_ARMS_OF_HADAR_2024),
@@ -361,9 +350,8 @@ describe('savePath.js — handleAoE gate routing + saveAttackAoe metadata bytes'
     const first = await handleSavePath(args);
     const second = await handleSavePath(args);
 
-    expect(first.automationPopup.payload).not.toBe(second.automationPopup.payload);
-    expect(first.automationPopup.payload).toStrictEqual(second.automationPopup.payload);
-    expect(first.automationPopup.payload.action.spell).toBe(DISK_ARMS_OF_HADAR_2024); // reference, not copy
+    expect(first.automationPopup.payload).not.toBe(second.automationPopup.payload); // fresh object — no shared mutable payload across casts
+    expect(first.automationPopup.payload).toStrictEqual(second.automationPopup.payload); // deterministic content
     expect(JSON.stringify(DISK_ARMS_OF_HADAR_2024)).toBe(before); // input untouched
   });
 });

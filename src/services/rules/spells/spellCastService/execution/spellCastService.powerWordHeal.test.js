@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  Power Word Heal — executeSpellCast hub end-to-end lane.            */
 /*                                                                    */
@@ -34,6 +34,17 @@
 /*  the helper's delta-0 silent skip). Campaign locked                */
 /*  'test-campaign'. NO-CLOCK: heal instantaneous; Date.now fixed     */
 /*  only for log-census determinism.                                  */
+/*                                                                    */
+/*  2026-12-25 re-maintain pass: both tests re-verified as the sole   */
+/*  owners of their faces — (1) hub+gate+helpers INTEGRATION dedupe   */
+/*  census (gate unit dedupe, helper strip bytes, transport routing,  */
+/*  and the generic-lane null targetName fold are each owned by the   */
+/*  siblings cited above), (2) the MODAL-lane null-fold cast row +    */
+/*  NULL-first + multiTarget heal integration (index.castRow-         */
+/*  TargetName.test.js pins the null fold only on the generic lane).  */
+/*  No additions: every leg already covered elsewhere would be a      */
+/*  duplicate. Mock roster updated for the triggerSculptSpells rename */
+/*  (post-marker commit) — verified against postCastRiderService.     */
 /* ------------------------------------------------------------------ */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'

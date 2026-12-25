@@ -1,5 +1,11 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // ── MODIFIERS LANE: automationService-local evasion + save-proficiency rows ──
+// AUDIT 2026-12-25: all 7 tests KEPT — every arm guards a distinct code path
+// (empty/null input shapes, !feature?.automation, !auto continue, full stamp
+// bytes, auto_reroll dominance, primary→fallback→exhausted chain, dedup) and
+// this file is the ONLY real-transform owner repo-wide (siblings mock both
+// functions; cla396 delegates here; core.test pins identity only). Stale
+// line-number citations replaced with stable function names.
 // Family split (automationService.*):
 //   • THIS FILE — the ONLY owner of the transform bytes of the two local entry
 //     points defined in automationService.js (not re-exports):
@@ -28,7 +34,7 @@ import { makeFeature, makePlayerStats } from './automationService.test-utils.js'
 
 const ALL_SAVES = ['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma']
 
-// ── getEvasionEffects (automationService.js:126-145) ─────────────────
+// ── getEvasionEffects (automationService.js) ──────────────────────────
 describe('getEvasionEffects', () => {
   it('returns [] for null/undefined/empty input and for features without evasion automation', () => {
     expect(getEvasionEffects(null)).toEqual([])
@@ -58,9 +64,9 @@ describe('getEvasionEffects', () => {
     ])
   })
 
-  // #979: sparse automation arrays — executor tolerates null entries
-  // (automation/index.js:718 if (!a) return false) and isInteractiveAutomation
-  // guards the same shape (automationService.js:118). getEvasionEffects skips
+  // #979: sparse automation arrays — the executor tolerates null entries
+  // (src/services/automation/index.js executeHandler's actionable filter) and
+  // isInteractiveAutomation guards the same shape. getEvasionEffects skips
   // null halves silently: no throw, non-matching subset returned.
   it('skips null automation entries silently — [null] alone and mixed [valid, null, valid] arms (#979)', () => {
     expect(getEvasionEffects([{ name: 'Sparse', automation: [null] }])).toEqual([])
@@ -84,7 +90,7 @@ describe('getEvasionEffects', () => {
   })
 })
 
-// ── getAllSaveProficiencies (automationService.js:184-203) ───────────
+// ── getAllSaveProficiencies (automationService.js) ────────────────────
 describe('getAllSaveProficiencies', () => {
   it('grants all six saves when features is null/undefined, none when the list is empty', () => {
     expect(getAllSaveProficiencies(null)).toEqual(ALL_SAVES)
@@ -133,10 +139,9 @@ describe('getAllSaveProficiencies', () => {
 
   // Triage head #2 (#578 wave): sparse automation arrays — mirrors the #979
   // getEvasionEffects tolerance above. A sparse `automation: [null]` must not
-  // TypeError here (the executor tolerates null entries at
-  // automation/index.js:718 and getEvasionEffects skips them at :138);
-  // valid halves still process. Deliberately unpinned before this regression
-  // (pinning the crash would cement the bug).
+  // TypeError here (the executor tolerates null entries and getEvasionEffects
+  // skips them); valid halves still process. Deliberately unpinned before this
+  // regression (pinning the crash would cement the bug).
   it('skips null automation entries silently — [null] alone and mixed [valid, null, valid] arms', () => {
     expect(getAllSaveProficiencies([{ name: 'Sparse', automation: [null] }])).toEqual([])
     expect(getAllSaveProficiencies([

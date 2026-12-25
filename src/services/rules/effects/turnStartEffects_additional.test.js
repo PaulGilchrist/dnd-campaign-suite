@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Lane: per-effect turn-start handler faces NOT pinned elsewhere + the
 // FT-082 te option-scoping collateral chain.
 // Owner header (expirations_expireStaleEffects.test.js, verbatim): "the
@@ -26,6 +26,15 @@
 // CharSheet.conditionEffects.mageHand.test.js, applyTurnStartEffects
 // ("remaining handlers").
 // No-timers policy: rounds flow only through getCurrentCombatRound seeds.
+// 2026-12-25 audit pass: all owner citations re-verified against the sibling
+// lanes (clearAllExpirationEffects_additional.test.js owns the plain FT-082
+// rest/initiative scoping row; expirations_expireStaleEffects.test.js:179
+// owns the generic strict-> seam with clearExpirationEffects mocked;
+// CharSheet.conditionEffects.mageHand.test.js owns the saveModifiers gate,
+// not the turn-start clear; turnStartEffects.resistancePerTurn.test.js owns
+// the SP-099 producer, not the resistance_clear_turn handler row). Every
+// test re-classified KEEP; one label corrected (supreme_sneak "cost 0 or
+// absent" fixture only covers cost 0 — same !cost guard, no extra row).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -181,7 +190,7 @@ describe('applyTurnStartEffects — flurries, clears and canaries', () => {
   it.each([
     { label: 'cost 1 + invisible — cost cleared, invisible preserved', cost: 1, conditions: ['invisible', 'fatigued'], writes: [['TestCharacter', 'stealthAttackCost', 0, CAMPAIGN]] },
     { label: 'not invisible — zero writes', cost: 1, conditions: ['fatigued'], writes: [] },
-    { label: 'cost 0 or absent — zero writes', cost: 0, conditions: ['invisible'], writes: [] },
+    { label: 'cost 0 — zero writes (absent key is the same !cost guard)', cost: 0, conditions: ['invisible'], writes: [] },
   ])('supreme_sneak: $label', async ({ cost, conditions, writes }) => {
     seedStore({
       'TestCharacter.stealthAttackCost': cost,

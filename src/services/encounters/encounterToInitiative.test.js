@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Lane: encounter → initiative ENTRY transformation — this module's ASSEMBLY byte
 // contracts. Initiative ROLL math is owned by the initiative lanes
 // (initiativeService.test.js); IRV *resolution* is owned by
@@ -22,8 +22,17 @@
 // lane's second live copy had zero direct coverage); naming-collision it.each,
 // qty log names and the dispatch proof removed as sibling-owned; the join
 // byte-exact test trimmed to pure byte pins.
+//
+// 2026-12-25 trim: initiative_details parsing ×3 → the negative case only
+// (positive/none are already pinned by the byte-exact and qty tests); the
+// campaign-threading test sheds the redundant companion-rows expectation
+// (the replace-lane companion is owned by party-fanout's replace describe +
+// encounter-seam); getNextUniqueMonsterName's empty-base row dropped (no
+// caller can produce an empty base — every caller guards `name || 'Unnamed'`);
+// a console.error spy (mirrors join-write-failure) silences the intentional
+// [AC] default line and lets #945's "honestly" claim actually assert it.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports ────────────────────────────────────────
 
@@ -74,6 +83,11 @@ import { loadCombatSummary } from './combatData.js';
 // Every NPC consumes exactly ONE rollD20 call (the §82 ledger law: a
 // normal-mode initiative row carries a single die — no phantom pool);
 // tests override with explicit once-values, everything else lands on 10.
+// The console.error spy mirrors join-write-failure.test.js: the module's
+// intentional [AC] default line (missing armor_class) must not spew during
+// the run, and #945's "honestly" claim asserts it.
+
+let consoleSpy;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -81,6 +95,11 @@ beforeEach(() => {
   getRuntimeValue.mockReturnValue(null);
   addEntry.mockResolvedValue(undefined);
   loadCombatSummary.mockResolvedValue(null);
+  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  consoleSpy.mockRestore();
 });
 
 // ── expandMonstersToCreatures ──────────────────────────────────
@@ -118,12 +137,15 @@ describe('expandMonstersToCreatures', () => {
     }]);
   });
 
-  it('defaults a missing stat block to hp 10 / ac 10, honestly (#945)', async () => {
+  it('defaults a missing stat block to hp 10 / ac 10 — the AC default is honest: it logs its [AC] line (#945)', async () => {
     const { creatures } = await expandMonstersToCreatures([{ name: 'Shadow', qty: 1 }], [], 'TestCampaign');
 
     expect(creatures[0].maxHp).toBe(10);
     expect(creatures[0].currentHp).toBe(10);
     expect(creatures[0].ac).toBe(10);
+    // The AC default is never silent: the [AC] line names the monster (#945).
+    expect(consoleSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[AC] Monster "Shadow" has no armor_class defined'));
   });
 
   it('expands qty 3 into three distinct numbered entries with independent rolls (#948)', async () => {
@@ -142,17 +164,14 @@ describe('expandMonstersToCreatures', () => {
     ]);
   });
 
-  it('parses initiative_details into the entry bonus: positive, none, negative', async () => {
-    const initiativeFor = async (details) => {
-      const monster = { name: 'M', qty: 1, armor_class: 10 };
-      if (details !== undefined) monster.initiative_details = details;
-      const { creatures } = await expandMonstersToCreatures([monster], [], 'TestCampaign');
-      return creatures[0].initiative;
-    };
+  // Negative-bonus parse at the CREATURE level — the only angle no sibling
+  // pins (join-log-honesty pins the row description's sign formatting, the
+  // byte-exact test above pins the positive parse, the qty test pins none).
+  it('folds a negative initiative_details bonus into the entry total', async () => {
+    const { creatures } = await expandMonstersToCreatures(
+      [{ name: 'M', qty: 1, armor_class: 10, initiative_details: '-3' }], [], 'TestCampaign');
 
-    await expect(initiativeFor('+5')).resolves.toBe('15');
-    await expect(initiativeFor(undefined)).resolves.toBe('10');
-    await expect(initiativeFor('-3')).resolves.toBe('7');
+    expect(creatures[0].initiative).toBe('7'); // string(10 + -3); die lands on 10
   });
 
   // saveBonuses contract (CLA-303): the producer emits EXACTLY six
@@ -251,13 +270,13 @@ describe('loadEncounterToInitiative', () => {
   it('threads the campaign into both storage writes (#934)', async () => {
     await loadEncounterToInitiative([createInitMonster('Goblin')], [], 'TestCampaign');
 
-    // Roll rows ride the board write's { logEntries } companion (torn-window
-    // law, bug-quick-spawn-preack-tear-board-commits-with-zero-log-rows).
+    // Companion-row content is owned by party-fanout's replace describe +
+    // encounter-seam; only the campaign threading is pinned here.
     expect(storage.set).toHaveBeenCalledWith(
       'combatSummary',
       expect.objectContaining({ round: 1, creatures: expect.any(Array) }),
       'TestCampaign',
-      expect.objectContaining({ logEntries: expect.any(Array) }));
+      expect.any(Object));
     expect(storage.set).toHaveBeenCalledWith('activeCreatureName', 'Goblin', 'TestCampaign');
   });
 
@@ -331,7 +350,6 @@ describe('getNextUniqueMonsterName', () => {
     ['uses max, not count, for non-sequential numbers', [{ name: 'Goblin 1' }, { name: 'Goblin 5' }], 'Goblin', 'Goblin 6'],
     ['ignores similarly-named but unnumbered creatures', [{ name: 'Goblin 1' }, { name: 'Goblin King' }], 'Goblin', 'Goblin 2'],
     ['escapes regex characters in the name', [{ name: 'Goblin (Elite)' }, { name: 'Goblin (Elite) 1' }], 'Goblin (Elite)', 'Goblin (Elite) 2'],
-    ['handles an empty base name', [], '', ' 1'],
   ])('%s', (_label, creatures, base, expected) => {
     expect(getNextUniqueMonsterName(base, creatures)).toBe(expected);
   });

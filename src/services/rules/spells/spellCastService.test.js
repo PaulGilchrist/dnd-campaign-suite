@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cloneDeep } from 'lodash'
 
@@ -16,19 +16,19 @@ import * as healRider from './postCastHealService.js'
 
 /* ------------------------------------------------------------------ */
 /*  MASTER LANE — barrel spellCastService.js, hub transport face.    */
-/*  Re-scoped 2026-12-12 (trim pass): every fold-out below cites its */
-/*  owner; this lane keeps ONLY the hub-seam contracts no sibling    */
-/*  can pin.                                                          */
+/*  Re-scoped 2026-12-12 (trim pass), all cross-file line cites      */
+/*  re-verified 2026-12-25; every fold-out below cites its owner;    */
+/*  this lane keeps ONLY the hub-seam contracts no sibling can pin.  */
 /*                                                                     */
 /*  Identity (per #1454 split table, re-scoped):                       */
 /*   - refund BARREL re-export surface — the liveness proof            */
-/*     index.js:1075 + helpers.js:133 cite for the zero-production-   */
-/*     importer export.                                                */
+/*     index.js:1506-1514 + helpers.js:150/:203 cite for the zero-    */
+/*     production-importer export.                                     */
 /*   - cached-saveDc VERBATIM transport — the arm                      */
 /*     spellStats.test.js:22 cites here (arithmetic is spellStats').  */
 /*   - auto-miss REAL producer-position wiring —                       */
 /*     savePath-single-target.test.js:17 cites here.                  */
-/*   - emp-evoc SAVE-lane bake — master bytes cla120:121 cites here   */
+/*   - emp-evoc SAVE-lane bake — master bytes cla120:10-11 cite here */
 /*     (the .execute lane :355 owns the no-save lane bake).           */
 /*   - overchannel hub arming: 2→3 consume-before-damage order +      */
 /*     context bytes through opts.                                     */
@@ -42,33 +42,33 @@ import * as healRider from './postCastHealService.js'
 /*  runs real — these rows never reach getCombatContext, and          */
 /*  fetchCalls [] on the refund row proves it). Mocked edges mirror   */
 /*  the .execute lane canon (#1454): runtime, dice (faithful null     */
-/*  guard, diceRoller.js:78), log, feature services, riders.          */
+/*  guard, diceRoller.js:123), log, feature services, riders.          */
 /*                                                                     */
 /*  FOLDED OUT (owners cited, report-strengthened here):               */
-/*   - old refund rows (2→3, null, -1, 0→1) .. execution/helpers-spellBreaker.test.js:121-170 */
-/*   - SP-002 null-activeConditions CONTINUE execution-early-resolutions.test.js:331-350 */
+/*   - old refund rows (0→1@lv5, 7→8@lv9, null, -1; dispel-gated 2→3 twin) .. execution/helpers-spellBreaker.test.js:117-163 + helpers-dispelMagic.test.js */
+/*   - SP-002 null-activeConditions CONTINUE execution-early-resolutions.test.js:427 */
 /*   - computeSpellStats arithmetic: 8+prof fallback + the            */
-/*     proficiency-abort guard (#1500) .... execution/spellStats.test.js:364/:403 */
+/*     proficiency-abort guard (#1500) .... execution/spellStats.test.js:365/:406 */
 /*   - savePath single-target full ctx key-set execution/savePath-single-target.test.js */
 /*   - CLA-134 finalFormula/featsOfChaos transport ... .execute lane #1454 */
 /*   - disk Fireball AoE popup / modal payloads ............ savePath-aoe-* lanes + .noformula-modals */
 /*   - heal slot-null double-null guard (bytes + full census)         */
-/*     ... spellCastService.healingEdgeCases.test.js:408              */
+/*     ... spellCastService.healingEdgeCases.test.js:409              */
 /*   - corrupt-activeConditions riders/writes/log census              */
 /*     ... spellCastService.featureTriggers.test.js:400               */
 /*   - overchannel roller formula, plain-roll denial, hub 0→1 write . */
-/*     aoeHealingSpecial.test.js:655/:674 (hub) + damageCalculation.test.js:355 (unit) */
+/*     aoeHealingSpecial.test.js:682/:689 (hub) + damageCalculation.test.js:362 (unit) */
 /*   - hostile endFriends/endInvisibility transport + CLA-399 stamp   */
-/*     arm table .......... execution-early-resolutions.test.js (:504 + :465) */
+/*     arm table .......... execution-early-resolutions.test.js (:547 + :520) */
 /*                                                                     */
 /*  FIXTURE TRUTH: rows run REAL disk rows (Blight, Hellish Rebuke)   */
 /*  served by a URL-aware fetch stub (#1454-60 pattern); Hellish      */
 /*  Rebuke is the ONLY disk evocation single-target save spell (dc    */
 /*  DEX, 2d10) so emp-evoc/overchannel reach the single-target        */
 /*  rollDamage lane. Positions use the REAL producer shape            */
-/*  {gridX, gridY} (useSpellPositionResolver.js:34) — the old {x, y}  */
+/*  {gridX, gridY} (useSpellPositionResolver.js:21-47) — the old {x, y}  */
 /*  keys made getDistanceFeet return NaN and the auto-miss pass by    */
-/*  coincidence (rangeValidation.js:16-19).                           */
+/*  coincidence (rangeValidation.js:17-20).                           */
 /*                                                                     */
 /*  No-clock policy: NO game timers in this lane; addEntry/log        */
 /*  timestamps live behind the log mock. Campaign is 'test-campaign'  */
@@ -93,7 +93,7 @@ vi.mock('../../dice/diceRoller.js', () => ({
 
 // Graph hygiene: the automation barrel pulls the full handler graph. No disk
 // row run by this lane carries automation.type (disk Blight/HR verified
-// automation-free), so handleGenericAutomation (triggerSpells.js:455) never
+// automation-free), so handleGenericAutomation (triggerSpells.js:468) never
 // fires and executeHandler is pinned un-called on every damage row.
 vi.mock('../../automation/index.js', () => ({
   executeHandler: vi.fn(),
@@ -188,7 +188,7 @@ function makePlayerStats(overrides = {}) {
     proficiency: 4,
     // Producer truth: spellAbilities rows carry cached builder values; no
     // spellCastingAbility key so computeSpellStats takes its cached-saveDc
-    // branch (index.js:235-244 — arithmetic owned by spellStats.test.js).
+    // branch (index.js:484-492 — arithmetic owned by spellStats.test.js).
     spellAbilities: { toHit: 9, saveDc: 13, modifier: 5 },
     abilities: [{ name: 'Intelligence', bonus: 5 }],
     hitPoints: 100,
@@ -247,12 +247,12 @@ describe('spellCastService.js barrel — hub transport lane', () => {
   })
 
   describe('refundSpellBreakerSlot (barrel surface + zero boundary)', () => {
-    // Full gate table (2→3 tuple at lv3, 0→1 zero boundary at lv5, lv9 level
-    // kill, null/undefined/negative guards) owned module-direct by
-    // execution/helpers-spellBreaker.test.js:121-170. This row's unique job
-    // is the BARREL re-export surface — the liveness proof index.js:1075 and
-    // helpers.js:133 cite for the zero-production-importer export — plus the
-    // 0→1 boundary at lv3 (the sibling covers lv5).
+    // Full gate table (0→1 zero boundary at lv5, 7→8@lv9 level kill,
+    // null/undefined/negative guards; dispel-gated 2→3 twin in
+    // helpers-dispelMagic.test.js) owned module-direct by
+    // execution/helpers-spellBreaker.test.js:117-163. This row's unique job
+    // is the BARREL re-export surface — the liveness proof index.js:1506-1514
+    // and helpers.js:150/:203 cite — plus the 0→1 boundary at lv3 (sibling: lv5).
     it('refunds the stored 0 slots to exactly 1 through the barrel export', () => {
       runtime.getRuntimeValue.mockReturnValue(0)
 
@@ -295,12 +295,12 @@ describe('spellCastService.js barrel — hub transport lane', () => {
       expect(fetchCalls).toEqual(['/data/spells.json'])
       // Hostile-side transport (endFriends/endInvisibility + the CLA-399
       // stamp census) is owned by execution-early-resolutions.test.js
-      // (hostile describe :504 + lastActionSpellCast arm table :465) —
+      // (hostile census :547 + lastActionSpellCast arm table :520) —
       // not re-pinned here per the #1454 split table.
     })
 
     // 8+prof fallback arithmetic + the proficiency-abort guard (#1500) are
-    // owned by execution/spellStats.test.js:364 (Row 3) / :403 — the cached
+    // owned by execution/spellStats.test.js:365 / :406 — the cached
     // row above owns the TRANSPORT seam they both feed.
   })
 
@@ -309,14 +309,14 @@ describe('spellCastService.js barrel — hub transport lane', () => {
       const spell = blightDisk()
       const ctx = makeCtx({
         attackerPos: { gridX: 0, gridY: 0 },
-        targetPos: { gridX: 40, gridY: 0 }, // 40 cells × 5 ft = 200 ft (useSpellPositionResolver.js:34)
+        targetPos: { gridX: 40, gridY: 0 }, // 40 cells × 5 ft = 200 ft (useSpellPositionResolver.js:21-47)
       })
 
       const result = await executeSpellCast(spell, { slotLevel: 4, targetName: 'Goblin1' }, ctx)
 
       expect(result).toBeNull()
       // Hub quirk pinned: the auto-miss lane fires its zero-damage transport
-      // roll AND still runs the save adjudication roll (index.js:619-623).
+      // roll AND still runs the save adjudication roll (index.js:1223-1229).
       expect(ctx.rollDamage).toHaveBeenCalledTimes(2)
       const miss = ctx.rollDamage.mock.calls[0][0]
       const { name, formula, total, rolls, modifier } = miss
@@ -324,7 +324,7 @@ describe('spellCastService.js barrel — hub transport lane', () => {
         name: 'Blight', formula: '8d8', total: 0, rolls: [], modifier: 0,
       })
       expect(miss.context.isAutoMiss).toBe(true)
-      // rangeValidation.js:90-93 — 30 ft range, long-range 60 ft. (saveDc in
+      // rangeValidation.js:113/:137-140 — 30 ft range, long-range 60 ft. (saveDc in
       // the miss context: cla389:468 owns that byte; cached arm: golden row.)
       expect(miss.context.rangeReason).toBe('Out of range (200 ft > 60 ft)')
       expect(ctx.rollDamage.mock.calls[1][0].total).toBe(10)
@@ -373,8 +373,8 @@ describe('spellCastService.js barrel — hub transport lane', () => {
   describe('overchannel (via hub)', () => {
     // Roller formula ('2d10 [Overchannel Maximize]' through the maximized
     // roller, plain-roll denial) + the hub 0→1 write census:
-    // aoeHealingSpecial.test.js:664; compute arithmetic + deny table:
-    // damageCalculation.test.js:355; consumer context key-set:
+    // aoeHealingSpecial.test.js:682; compute arithmetic + deny table:
+    // damageCalculation.test.js:362; consumer context key-set:
     // savePath-single-target.test.js:227. This row keeps ONLY the hub-seam
     // contract: stored 2→3 single write BEFORE the damage roll, and the
     // compute output riding into handleSavePath opts as context bytes.
@@ -393,7 +393,7 @@ describe('spellCastService.js barrel — hub transport lane', () => {
 
       await executeSpellCast(spell, { overchannel: true, slotLevel: 1, targetName: 'Goblin1' }, ctx)
 
-      // Exact arithmetic 2→3, single write (damageCalculation.js:118-124);
+      // Exact arithmetic 2→3, single write (damageCalculation.js:221-231);
       // the count is consumed at compute time, BEFORE damage lands.
       // PP169/#398 Wave 19: the cast-event record stamp leads the census
       // (executeSpellCast stamps it at the central cast seam, pre-dispatch).
@@ -412,11 +412,11 @@ describe('spellCastService.js barrel — hub transport lane', () => {
 
   // Heal slot-null double-null guard (throw bytes + console tuple + the full
   // pre-throw census incl. the generic cast log spellLevel:0 shape) is owned
-  // by spellCastService.healingEdgeCases.test.js:408 — strictly stronger,
+  // by spellCastService.healingEdgeCases.test.js:409 — strictly stronger,
   // never re-pinned here per the #1454 split table.
 
   describe('corrupt caster state — fix#126 loud DEGRADE (#1495)', () => {
-    // null-continue branch owned by execution-early-resolutions.test.js:331-350;
+    // null-continue branch owned by execution-early-resolutions.test.js:427;
     // the riders-alive/zero-writes/log census owned by
     // spellCastService.featureTriggers.test.js:400 (its savePath is MOCKED, so
     // it structurally cannot observe the rollDamage fold byte). This row keeps

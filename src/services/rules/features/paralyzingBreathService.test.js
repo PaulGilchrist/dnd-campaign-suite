@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // MA-0248: Ancient Silver Dragon Paralyzing Breath (paralyzingBreathService —
 // PRODUCER lane, MA-0068 staged-sleep shape / MA-0102 weakening sibling): the
 // first failed CON save stages Incapacitated + the paralyzing_staged te (NO
@@ -50,6 +50,20 @@
 // SaveAttackAoeModal.staged-paralysis.test.jsx (it MOCKS this service), the
 // registry bytes by targetEffectDefinitions.test.js, the disk row transport by
 // MonsterCardModal.paralyzing-breath.test.jsx — not duplicated here.
+//
+// 2026-12-25 audit pass (re-maintain): ownership re-verified against all
+// sibling files; every block re-classified KEEP (each pins a distinct
+// falsifiable branch — producer envelope/dedup, NPC ladder walk incl. the
+// con-vs-wis trap and >= tie boundary, PC prompt leg + ??0 quirk, both
+// no-fallbacks refusal guards, sparse-te quirk legs, inert negative, log-
+// rejection resilience, two-dragon independence, sourceless refusal, orphan
+// re-stage, minute-derivation law, transport refusal it.each). One trim: the
+// inert-negative fixture dropped 2 redundant sibling effect-keys (one === gate,
+// two twins suffice). OBSERVATION (report-only, not a test gap): the
+// options.skipSync plumbing at paralyzingBreathService.js:301/307 is never
+// passed true by any caller — the sole production seam (navigationHandlers.js:
+// 303) calls with no options — dead plumbing per the no-legacy/dead-code
+// policy; no test pins it because no behavior depends on it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 
@@ -446,13 +460,15 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
         expect(prompts).toHaveLength(0); // NPC auto-roll leg — never a player prompt
     });
 
-    it('no paralyzing_staged te for THIS target — handled:false exact, fully inert beside every real sibling te key in the store', async () => {
+    it('no paralyzing_staged te for THIS target — handled:false exact, fully inert beside sibling te keys and a wrong-target paralyzing row', async () => {
         store.campaign.targetEffects = [
+            // The two closest shape twins (same staged-ladder family, same
+            // source-carrying rows) prove the effect-key gate is a strict
+            // === match, not a family-wide sweep; the last row proves the
+            // target gate (right key, WRONG target must not adjudicate).
             { target: T1, effect: 'sleep_staged', source: CASTER },
             { target: T1, effect: 'weakening_breath', source: 'Adult Gold Dragon 1' },
-            { target: T1, effect: 'petrifying_bite_staged', source: 'Cockatrice 1' },
-            { target: T1, effect: 'eye_ray_paralyzed', source: 'Beholder 1' },
-            { target: T2, effect: PARALYZING_STAGED_TE, source: CASTER2 }, // right key, WRONG target
+            { target: T2, effect: PARALYZING_STAGED_TE, source: CASTER2 },
         ];
 
         const result = await applyParalyzingBreathTurnEnd(campaignName, T1);
@@ -462,7 +478,7 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
         expect(logs).toHaveLength(0);
         expect(expirations).toHaveLength(0);
         expect(prompts).toHaveLength(0);
-        expect(store.campaign.targetEffects).toHaveLength(5);
+        expect(store.campaign.targetEffects).toHaveLength(3); // every row byte-untouched
     });
 
     it('addEntry rejection never breaks the ladder: log failures are swallowed (console.error, no throw) and the escalation still commits', async () => {

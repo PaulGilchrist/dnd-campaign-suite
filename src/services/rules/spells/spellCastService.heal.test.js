@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cloneDeep } from 'lodash'
 
@@ -26,7 +26,7 @@ import * as healRider from './postCastHealService.js'
 /*  lookupFullSpell (URL-aware fetch stub — no unmocked-fetch noise, */
 /*  #1454 fresh-fixed pattern). Mocked edges: runtime store           */
 /*  (per-character HP truth), diceRoller (faithful null guard        */
-/*  mirroring diceRoller.js:78, #1449), log, applyHealing producer, */
+/*  mirroring diceRoller.js:123, #1449), log, applyHealing producer, */
 /*  feature services. Spell fixtures are REAL disk rows — no         */
 /*  fabricated keys.                                                  */
 /*                                                                    */
@@ -43,7 +43,7 @@ import * as healRider from './postCastHealService.js'
 /*     envelope/tick bytes (hub route for disk rows is the fix#132
 /*     SERVICE_HANDLED shield -> chain arm handleRegenerate pinned
 /*     below — pre-fix the generic dispatch (then :710 — now
-/*     handleGenericAutomation :507-516) resolved NULL and the cast
+/*     handleGenericAutomation index.js:1397) resolved NULL and the cast
 /*     was consumed-and-discarded, #1483/#1472; module bytes stay   */
 /*     owned by helpers-regenerate/regenerateHandler lanes).        */
 /*   - execution/aoeSpells.test.js "generic healing" — same         */
@@ -63,10 +63,10 @@ import * as healRider from './postCastHealService.js'
 /*                                                                    */
 /*  Forward-vs-compute verdict (#1335): the hub COMPUTES the        */
 /*  clamped heal (resolveTargetHpBounds + min/max, index.js:        */
-/*  373-420) and FORWARDS (summary, name, amount, campaign) to the */
+/*  811) and FORWARDS (summary, name, amount, campaign) to the */
 /*  applyHealingToTarget producer; the producer's return value is   */
-/*  folded back ONLY in the PWH helper (helpers.js:195 amount ??   */
-/*  computed) — pinned below.                                       */
+/*  folded back ONLY in the PWH helper (powerWordHealDamage,        */
+/*  helpers.js:257 actualHeal ?? computed) — pinned below.          */
 /*                                                                    */
 /*  No-clock: heals are instantaneous. Regenerate's addExpiration   */
 /*  is the pre-existing combat-scoped removal stamp (#1398) — not  */
@@ -95,12 +95,12 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../dice/diceRoller.js', () => ({
   rollExpression: vi.fn((formula) => {
-    if (!formula) return null // mirrors real null-guard, diceRoller.js:78 (#1449)
+    if (!formula) return null // mirrors real null-guard, diceRoller.js:123 (#1449)
     if (/^\d+$/.test(formula.trim())) return { total: Number(formula.trim()), rolls: [], modifier: 0 }
     return { total: 15, rolls: [6, 5, 4], modifier: 0 }
   }),
   rollExpressionMaximized: vi.fn((formula) => (formula ? { total: 24, rolls: [6, 6, 6, 6], modifier: 0, maximized: true } : null)),
-  // Export completeness: consumed by execution/index.js:25 + helpers.js:11;
+  // Export completeness: consumed by execution/index.js:28 + helpers.js:12;
   // never fires here (hasRerollHealingOnes is real and false on zero passives).
   applyHealingRerollOnes: vi.fn((rolls) => ({ displayRolls: rolls, originalRolls: null })),
 }))
@@ -256,7 +256,7 @@ describe('executeSpellCast — hub heal lane (heal path + regenerate + power wor
     consoleError.mockRestore()
   })
 
-  describe('generic heal_at_slot_level path (index.js:337 -> runGenericHealPath)', () => {
+  describe('generic heal_at_slot_level path (index.js:717 gate -> runGenericHealPath :1019)', () => {
     it('computes the clamped heal from runtime HP and forwards the exact tuple + genericHealResult envelope, never touching activeConditions', async () => {
       const spell = disk('Heal') // REAL disk row: heal_at_slot_level {6:'70'}, no automation/damage keys
       const summary = { creatures: [{ name: 'Target', maxHp: 100, currentHp: 99 }] }
@@ -322,7 +322,7 @@ describe('executeSpellCast — hub heal lane (heal path + regenerate + power wor
   })
 
   describe('Regenerate via hub no-damage chain (fix#132: registry shield routes disk rows to handleRegenerate)', () => {
-    it('REAL disk rows (both tiers carry automation.type healing_start_of_turn) DECLINE the :710 generic gate (SERVICE_HANDLED shield, fix#132) and land on the chain arm index.js:311 -> handleRegenerate -> applyRegenerateSpell: initial heal rolled+applied, stamps + expiration + log written once (#1483/#1472 — pre-fix the unshielded dispatch resolved NULL: executeHandler -> resolveHandler -> HANDLER_MAP has no healing_start_of_turn key -> consumed-and-discarded, zero heal)', async () => {
+    it('REAL disk rows (both tiers carry automation.type healing_start_of_turn) DECLINE the :710 generic gate (SERVICE_HANDLED shield, fix#132) and land on the chain arm index.js:609 -> handleRegenerate -> applyRegenerateSpell: initial heal rolled+applied, stamps + expiration + log written once (#1483/#1472 — pre-fix the unshielded dispatch resolved NULL: executeHandler -> resolveHandler -> HANDLER_MAP has no healing_start_of_turn key -> consumed-and-discarded, zero heal)', async () => {
       for (const rules of ['5e', '2024']) {
         const spell = disk('Regenerate', rules)
         const summary = { creatures: [{ name: 'Target', maxHp: 100, currentHp: 20 }] }
@@ -361,7 +361,7 @@ describe('executeSpellCast — hub heal lane (heal path + regenerate + power wor
     })
   })
 
-  describe('Power Word Heal via hub early chain (index.js:702 -> modalSpells CLA-392 spread)', () => {
+  describe('Power Word Heal via hub early chain (index.js:1352 -> modalSpells CLA-392 spread)', () => {
     it('spreads FIRST + multiTarget through ONE shared snapshot, runtime HP beats snapshot HP, emits one healing-popup per target, then merged post-cast riders run once (fix#121(a))', async () => {
       // 2024 disk row — Power Word Heal is absent from the 5e disk (#1450);
       // rules:'2024' routes lookupFullSpell to the tier where it resolves,
@@ -387,7 +387,7 @@ describe('executeSpellCast — hub heal lane (heal path + regenerate + power wor
           [summary, 'Target', 70, CAMPAIGN],
           [summary, 'Target2', 60, CAMPAIGN],
         ])
-        // Producer returned null -> amount ?? computed fallback (helpers.js:195).
+        // Producer returned null -> actualHeal ?? computed fallback (helpers.js:257).
         expect(entriesOfType('hp_change')).toEqual([
           { type: 'hp_change', targetName: 'Target', delta: 70, currentHp: 100, maxHp: 100, isHealing: true, sourceName: 'TestCaster', note: 'Power Word Heal' },
           { type: 'hp_change', targetName: 'Target2', delta: 60, currentHp: 80, maxHp: 80, isHealing: true, sourceName: 'TestCaster', note: 'Power Word Heal' },

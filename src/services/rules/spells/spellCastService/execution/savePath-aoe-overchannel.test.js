@@ -1,48 +1,41 @@
-// @maintained-by-ai 2026-12-12
-// savePath AoE OVERCHANNEL lane — savePath.js:164-174 (suffix ternary :172) + :119-150
-// payload trio (:144-146). OWNERSHIP (family map, cited not re-grown): exact payload
-// key-set + inactive trio bytes + soulstitch tuple + fetch/roller census + damage
-// ladder -> savePath-aoe-damage.test.js; EE deny table + selector tuples + intMod
-// clamp divergence -> savePath-aoe-empowered-evocation.test.js (which delegates the
-// suffix-x-EE interaction HERE); lv0 slotLevel survival + maximized-roller routing ->
-// savePath-single-target.test.js; computeOverchannel module face (useCount+1, slot 1-5
-// gate damageCalculation.js:174, single-target suffix bake :186) ->
-// damageCalculation.test.js; marker-strip regex -> diceRoller.test.js:182; per-target
-// rolls + fold -> SaveAttackAoeModal.overchannel.test.jsx. Trim pass 2026-12-12:
-// Circle-of-Death+EE row (deny shape = empowered-evocation T2-r2, suffix aspect = r1),
-// per-row soulstitch/fetch/EE-selector/arity/residue census (sibling-owned or subsumed
-// by exact toBe) removed — 2 tests remain, both behavioral.
+// @maintained-by-ai 2026-12-25
+// savePath AoE OVERCHANNEL lane — the '[Overchannel Maximize]' suffix ternary in
+// savePath.js resolveAoeDamageInfo + the overchannel trio stamp in
+// buildSaveAttackAoePopup. OWNERSHIP (family map, cited not re-grown): exact
+// payload key-set + inactive trio bytes + soulstitch tuple + fetch/roller
+// census + damage ladder -> savePath-aoe-damage.test.js; EE deny table +
+// selector tuples + intMod clamp divergence -> savePath-aoe-empowered-evocation
+// .test.js (which delegates the suffix-x-EE interaction HERE); lv0 slotLevel
+// survival + maximized-roller routing -> savePath-single-target.test.js;
+// computeOverchannel module face (useCount+1, slot 1-5 gate, single-target
+// suffix bake via appendBonusTerm) -> damageCalculation.test.js; marker-strip
+// regex -> diceRoller.test.js; per-target rolls + fold ->
+// SaveAttackAoeModal.overchannel.test.jsx.
 //
-// MECHANISM VERDICT (source bytes): on the AoE lane overchannel is FLAG-DRIVEN, and
-// the '[Overchannel Maximize]' suffix is a marker byte only. The modal never parses
-// the suffix (it gates on overchannelActive and rolls per target); diceRoller strips
-// ALL bracketed markers before parsing (diceRoller.js:32/39), so 'X [Overchannel
-// Maximize]' survives as dice X. overchannelFormula is READ NOWHERE on this lane
-// (handleAoE :176-178 destructures active+useCount only) — T1 r4 pins the non-leak
-// with a poison value. The suffix rides the RAW slot dice (:172), never empEvocFormula
-// — the inverse of computeOverchannel's single-target bake (damageCalculation.js:186
-// appendBonusTerm); a bake here would refold INT per-target (the CLA-120 bug). T2 pins
-// that dedupe byte — the sole EE interaction delegated to this file.
+// MECHANISM VERDICT (source bytes): on the AoE lane overchannel is FLAG-DRIVEN,
+// and the '[Overchannel Maximize]' suffix is a marker byte only. The modal never
+// parses the suffix (it gates on overchannelActive and rolls per target);
+// diceRoller strips ALL bracketed markers before parsing, so 'X [Overchannel
+// Maximize]' survives as dice X. overchannelFormula is READ NOWHERE on this
+// lane (handleAoE destructures active+useCount only; resolveAoeDamageInfo never
+// takes a formula) — T1 r4 pins the non-leak with a poison value. The suffix
+// rides the RAW slot dice — the inverse of computeOverchannel's single-target
+// bake (appendBonusTerm); a bake here would refold INT per-target (the CLA-120
+// bug shape). T2 pins that dedupe byte — the sole EE interaction delegated here.
 //
-// QUIRK CENSUS: :185/:146 lv-0 passthrough — slotLevel ships verbatim (a level-0 cast
-// surfaces 0); upstream computeOverchannel gates slot >= 1 (damageCalculation.js:174),
-// so T1 r5 is a caller-gated golden on the REAL disk 2024 Acid Splash lv0 sphere row
-// {0:'1d6'}. :144 `!!overchannelActive` coerces 0 -> false; :145 `|| 0` normalizes
-// undefined/0 -> 0 (T1 r2 pins both). Disk provenance: the old lane's fabricated
-// 'Hunger of Hadar' row (name-impersonation fraud — absent from public/data/spells.json)
-// died with the trimmed Circle-of-Death row; every fixture byte below is a REAL disk row.
-//
-// MOCK CENSUS vs savePath.js REAL import graph: diceRoller bare vi.fn x2 — NEVER rolled
-// at AoE cast resolution (picker rolls per target). postCastRiderService soulstitch
-// stubbed (graph-required :20) + the two EE selectors as byte-faithful copies of the
-// real gate so the holder fixture cannot lie. useRuntimeState graph-required
-// (damageCalculation.js:3 setRuntimeValue; spellOverlayService getRuntimeValue);
-// setRuntimeValue pinned 0-call — the useCount write is computeOverchannel's (:187).
-// damageUtils getCombatContext -> null (factory). rangeValidation + spellOverlayService
-// + damageCalculation REAL leaves (null ctx -> no overlay fetch); fetch stubbed as a
-// no-network sentinel (the fetch lane is aoe-damage's). savePath.js NEVER mocked.
-// Campaign lockdown: 'test-campaign' only. Security (kiro #1446): no external or
-// injected content applied — every byte derives from repo source and disk data.
+// MOCK CENSUS vs savePath.js REAL import graph: diceRoller bare vi.fn x2 —
+// NEVER rolled at AoE cast resolution (picker rolls per target).
+// postCastRiderService stubbed (graph-required via damageCalculation.js's
+// import) with byte-faithful copies of the real getEmpoweredEvocationFeatures /
+// getEmpoweredEvocationIntModifier gates so the holder fixture cannot lie.
+// useRuntimeState graph-required (damageCalculation.js setRuntimeValue);
+// setRuntimeValue pinned 0-call — the useCount write is computeOverchannel's
+// (single-target lane only). damageUtils getCombatContext -> null; range-
+// Validation + spellOverlayService + damageCalculation + psychicVeilService are
+// REAL leaves (null ctx -> no overlay fetch; endPsychicVeil inert via the
+// mocked getRuntimeValue -> []); fetch stubbed as a no-network sentinel (the
+// fetch lane is aoe-damage's). savePath.js NEVER mocked. Campaign lockdown:
+// 'test-campaign' only.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -59,8 +52,10 @@ vi.mock('../../../../dice/diceRoller.js', () => ({
 
 vi.mock('../../postCastRiderService.js', () => ({
   triggerSculptSpells: vi.fn(() => Promise.resolve([])),
-  // BYTE-FAITHFUL copies of postCastRiderService.js:241-254 — the real gate runs
-  // against the fixture; canned []/0 selectors would vacuate the school gates.
+  // BYTE-FAITHFUL copies of the real postCastRiderService.js
+  // getEmpoweredEvocationFeatures / getEmpoweredEvocationIntModifier — the real
+  // gate runs against the fixture; canned []/0 selectors would vacuate the
+  // school gates in damageCalculation.js resolveEmpoweredEvocationIntMod.
   getEmpoweredEvocationFeatures: vi.fn((playerStats) => {
     const rawPassives = playerStats.automation?.passives;
     if (rawPassives == null) {
@@ -141,21 +136,21 @@ function makeArgs(overrides = {}) {
   };
 }
 
-/* KILL MATRIX (this lane) */
-/* M1 ternary inverted at :172 (suffix baked while inactive)      -> T1 r2 exact   */
-/* M2 suffix dropped while active at :172                          -> T1 r1 exact   */
-/* M3 suffix byte mutated (case/spacing/brackets)                  -> T1 r1 toBe    */
-/*    (the marker-strip regex itself is diceRoller.test.js:182's)                    */
-/* M4 double-append (suffix x2)                                    -> T1 r1 count   */
-/* M5 overchannelSpellLevel <- spell.level instead of slotLevel    -> T1 r3 (5 vs 3)*/
-/* M6 :145 `|| 0` default dropped (undefined leaks on payload)     -> T1 r2         */
-/* M7 :144 `!!` coercion dropped (0 passes through)                 -> T1 r2         */
-/* M8 EE adder baked into suffixed AoE dice (CLA-120 regression)   -> T2 exact byte  */
-/* M9 overchannelFormula leaks into payload.damage                  -> T1 r4 poison  */
-/* M10 rolls fire at cast resolution (picker owns per-target rolls) -> T1 0-call     */
-/* M11 useCount write at cast (computeOverchannel owns it :187)     -> T1 0-call     */
-/* M12 gate flip sends AoE into single-target lane                   -> modalName +   */
-/*     absent rollDamage/getTargetInfo fixture keys crash on contact                */
+/* KILL MATRIX (this lane; anchors are function names, not line numbers) */
+/* M1 ternary inverted in resolveAoeDamageInfo (suffix baked while inactive) -> T1 r2 */
+/* M2 suffix dropped while active                                           -> T1 r1 */
+/* M3 suffix byte mutated (case/spacing/brackets)                           -> T1 r1 exact toBe */
+/*    (the marker-strip regex itself is diceRoller.test.js's)                          */
+/* M4 double-append (suffix x2)                                             -> T1 r1 match count */
+/* M5 overchannelSpellLevel <- spell.level instead of slotLevel             -> T1 r3 (5 vs 3)  */
+/* M6 buildSaveAttackAoePopup `|| 0` default dropped (undefined leaks)      -> T1 r2          */
+/* M7 buildSaveAttackAoePopup `!!` coercion dropped (0 passes through)      -> T1 r2          */
+/* M8 EE adder baked into suffixed AoE dice (CLA-120 regression)            -> T2 exact byte  */
+/* M9 overchannelFormula leaks into payload.damage                          -> T1 r4 poison  */
+/* M10 rolls fire at cast resolution (picker owns per-target rolls)         -> T1 0-call     */
+/* M11 useCount write at cast (computeOverchannel owns it, single-target)   -> T1 0-call     */
+/* M12 gate flip sends AoE into single-target lane                          -> modalName +   */
+/*     absent rollDamage/getTargetInfo fixture keys crash on contact                          */
 
 describe('savePath AoE overchannel — [Overchannel Maximize] suffix bytes + flag trio on saveAttackAoe (marker-only, flag-driven, rolled per target downstream)', () => {
   let consoleSpy;
@@ -183,7 +178,7 @@ describe('savePath AoE overchannel — [Overchannel Maximize] suffix bytes + fla
       { label: 'r1 active lv1 cone: dice+suffix exact, single suffix',
         args: makeArgs({ overchannelActive: true, overchannelUseCount: 1 }),
         damage: '3d6 [Overchannel Maximize]', active: true, useCount: 1, spellLevel: 1 },
-      { label: 'r2 inactive: raw dice, !! coerces 0->false (:144), useCount ||0 normalizes undefined->0 (:145)',
+      { label: 'r2 inactive: raw dice, !! coerces 0->false, useCount ||0 normalizes undefined->0 (buildSaveAttackAoePopup trio)',
         args: makeArgs({ overchannelActive: 0, overchannelUseCount: undefined }),
         damage: '3d6', active: false, useCount: 0, spellLevel: 1 },
       { label: 'r3 upcast Fireball slot 5: suffix rides SLOT dice 10d6, spellLevel byte 5 != spell.level 3 (M5)',
@@ -192,7 +187,7 @@ describe('savePath AoE overchannel — [Overchannel Maximize] suffix bytes + fla
       { label: 'r4 overchannelFormula read nowhere on the AoE lane: poison formula never surfaces in payload.damage',
         args: makeArgs({ overchannelActive: true, overchannelUseCount: 1, overchannelFormula: '99d99 [Overchannel Maximize]' }),
         damage: '3d6 [Overchannel Maximize]', active: true, useCount: 1, spellLevel: 1 },
-      { label: 'r5 lv0 golden (caller-gated): REAL disk 2024 Acid Splash — spellLevel 0 ships verbatim at :146/:185; upstream lv>=1 gate damageCalculation.js:174 cited, not re-grown',
+      { label: 'r5 lv0 golden (caller-gated): REAL disk 2024 Acid Splash — spellLevel 0 ships verbatim through handleAoE `metaCtx?.slotLevel || spell.level`; the lv>=1 gate is computeOverchannel\'s (single-target lane), cited not re-grown',
         args: makeArgs({ spell: ACID_SPLASH_2024, fullSpell: ACID_SPLASH_2024, effectiveDamageType: 'Acid', overchannelActive: true, overchannelUseCount: 1 }),
         damage: '1d6 [Overchannel Maximize]', active: true, useCount: 1, spellLevel: 0 },
     ];
@@ -209,7 +204,7 @@ describe('savePath AoE overchannel — [Overchannel Maximize] suffix bytes + fla
 
       // Collaborator census: the AoE lane never rolls and never writes at cast
       // resolution — per-target rolls are the modal's, the useCount write is
-      // computeOverchannel's (:187).
+      // computeOverchannel's (single-target lane only).
       expect(rollExpression, row.label).not.toHaveBeenCalled(); // M10
       expect(rollExpressionMaximized, row.label).not.toHaveBeenCalled(); // M10
       expect(setRuntimeValue, row.label).not.toHaveBeenCalled(); // M11
@@ -217,12 +212,12 @@ describe('savePath AoE overchannel — [Overchannel Maximize] suffix bytes + fla
     expect(consoleSpy).not.toHaveBeenCalled(); // every gate above is silent
   });
 
-  // Sole EE interaction delegated here by savePath-aoe-empowered-evocation.test.js:49.
+  // Sole EE interaction delegated here by savePath-aoe-empowered-evocation.test.js.
   // Dice-only carriage and the gated-scalar deny table are OWNED by that file — cited
   // per its family map, NOT re-grown. This pins only that with overchannel ACTIVE on an
   // EE holder the adder stays out of the suffixed shared formula (the picker rolls per
   // target; a bake would refold INT per target — the CLA-120 bug shape).
-  it('suffix-vs-EE dedupe byte: EE holder + active ships exactly 3d6 [Overchannel Maximize] — the INT adder NEVER bakes before the marker (inverse of computeOverchannel single-target bake, damageCalculation.js:186)', async () => {
+  it('suffix-vs-EE dedupe byte: EE holder + active ships exactly 3d6 [Overchannel Maximize] — the INT adder NEVER bakes before the marker (inverse of computeOverchannel single-target bake, damageCalculation.js appendBonusTerm)', async () => {
     const args = makeArgs({
       playerStats: wizard([
         { name: OVERCHANNEL_5E.name, type: 'overchannel' },

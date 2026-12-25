@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  DIRECT gate lane for handleGenericAutomation (triggerSpells.js) —  */
 /*  REAL module, zero vi.mock; executeHandler is the INJECTED envelope */
@@ -15,13 +15,15 @@
 /*   for the set lookup ONLY; the raw name key rides the action even   */
 /*   when undefined.                                                   */
 /*                                                                     */
-/*  Split (cited, never re-grown): whole-disk routing census (43/78    */
-/*  consumed, exact declined lists — effects.fail + shield rows) +     */
-/*  envelope key set + arity-5 caller-opts threading + popup verbatim  */
-/*  = earlyReturns-generic.test.js (real gate, hub side); metaCtx fold */
+/*  Split (cited, never re-grown): whole-disk routing census (exact    */
+/*  consumed/declined lists — effects.fail + shield rows; counts live  */
+/*  in earlyReturns-generic.test.js, not re-cited here) + envelope key */
+/*  set + arity-5 caller-opts threading + popup verbatim =             */
+/*  earlyReturns-generic.test.js (real gate, hub side); metaCtx fold   */
 /*  + action.spell identity + arity-1 envelope + caller metaCtx purity */
-/*  = triggerSpells.metaCtx.test.js; hub :710 forwarding envelope =    */
-/*  index.generic-metaCtx.test.js (gate mocked there). Effects.success */
+/*  = triggerSpells.metaCtx.test.js; hub forwarding envelope           */
+/*  (index.js:1397 leg) = index.generic-metaCtx.test.js (gate mocked   */
+/*  there). Effects.success                                            */
 /*  is disk-dead in BOTH editions (census 2026-12-12) — guarded here   */
 /*  synthetically against future disk bytes. Fixtures: REAL disk rows  */
 /*  BOTH rulesets, existence-census-first (drift-throw; names looked   */
@@ -97,11 +99,13 @@ describe('handleGenericAutomation — gate truth table + result shaping (direct 
     }
   });
 
-  it('structural no-automation arms decline with exact {handled:false} bytes and zero dispatch — disk Compulsion (automation absent) + falsy automation / falsy type probes', async () => {
+  it('structural no-automation arms decline with exact {handled:false} bytes and zero dispatch — disk Compulsion (automation absent) + present-but-falsy type probe', async () => {
+    // Two shapes cover the falsy `automation?.type` evaluation: the disk row
+    // (automation key ABSENT) and the only shape a naive `if (automation)`
+    // guard would miss — automation present, type falsy. (null/{}/undefined
+    // automation all evaluate identically to the absent case — not retested.)
     const declineRows = [
       { label: 'disk Compulsion (automation absent, real disk bytes)', spell: compulsion5e },
-      { label: 'synthetic automation null', spell: { name: 'Synthetic Gateprobe', automation: null } },
-      { label: 'synthetic automation {} (type key absent)', spell: { name: 'Synthetic Gateprobe', automation: {} } },
       { label: "synthetic type '' falsy", spell: { name: 'Synthetic Gateprobe', automation: { type: '' } } },
     ];
     for (const { label, spell } of declineRows) {

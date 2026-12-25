@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // CLA-130 defect(b) lane — Find Steed cast must produce a combatant tracker card +
 // a `summons` log row + a `Summoned (source)` te — never a silent log-only cast.
 // Lane mechanics are owned by siblings (read-only here): summonSpiritHandler.test.js
@@ -30,6 +30,12 @@
 // Instantaneous zero-clock on real disk data (fix#351(b): the fabricated `|| 10`
 // despawn clock is deleted — these pins guard it from resurrection), and the
 // CLA-130(b) full-cast census (combatant + te-once + summons log, exact payload).
+// RE-MAINTAIN (#IMPROVE-AND-TRIM 2026-12-25): re-verified all three tests against
+// disk + siblings — no further trims. Test 1's ladder bytes are NOT subsumed by
+// the slot-2 cast test (HP 20+10×(2−2) is ladder-insensitive at slot 2); test 2
+// is the ONLY disk pin of the 5e row (cla130-faithful-steed uses hand-typed
+// fixtures); sibling coverage claims (SP-005 refusal, multi-cast uniqueness,
+// SP-015/038/047 ladder math, cla138 clock legs) re-confirmed present.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import spells2024 from '../../../../../public/data/2024/spells.json' with { type: 'json' };
 import spells5e from '../../../../../public/data/spells.json' with { type: 'json' };

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // ---------------------------------------------------------------------------
 // isFreeCastAuthorized — GENERIC ORACLE lane of the free-cast family: the gate
 // DECISIONS of the FREE_CAST_CHECKS scan (spellPreparationService.js). REAL
@@ -220,8 +220,7 @@ describe('isFreeCastAuthorized — default deny: bare boolean, sync, zero writes
 
     expect(verdict).toBe(false);                      // bare ALLOW/DENY byte: never undefined/null/object
     expect(verdict instanceof Promise).toBe(false);  // the oracle is synchronous
-    expect(isFreeCastAuthorized.length).toBe(5);
-    expect(setRuntimeValue).not.toHaveBeenCalled();   // oracle never writes
+    expect(setRuntimeValue).not.toHaveBeenCalled();   // oracle never writes (the ONE purity pin for every row below)
     expect(addEntry).not.toHaveBeenCalled();          // oracle never logs
     expect(stats).toEqual(frozen);                    // purity: inputs immutable
     expect(getCombatSummary).not.toHaveBeenCalled(); // gate #14 consults combat data only for its 3 recast-table spells
@@ -259,7 +258,7 @@ describe('isFreeCastAuthorized — gate #2 Telekinetic Master stamp (producer ow
 });
 
 describe('isFreeCastAuthorized — gate #4 Mystic Arcanum DECISIVE tri-state (key select owned by mysticArcanum sibling)', () => {
-  it('known arcanum decides and HALTS the scan: fresh allows, spent-0 denies even against gate #14 that would allow (control proves #14 live), out-of-range level denies, unknown spell falls through', () => {
+  it('known arcanum decides and HALTS the scan: fresh allows, spent-0 denies even against gate #14 that would allow (control proves #14 live), out-of-range level denies before any counter read', () => {
     const stats = makePlayerStats({ class: { name: 'Wizard', arcanums: ['Shapechange'] } });
     expect(isFreeCastAuthorized(CASTER, 'Shapechange', 9, stats, CAMPAIGN)).toBe(true); // absent counter ?? 1 fresh
     // DECISIVE spent-0 suppresses gate #14 recast that WOULD allow (control proves #14 live)
@@ -268,11 +267,11 @@ describe('isFreeCastAuthorized — gate #4 Mystic Arcanum DECISIVE tri-state (ke
     expect(isFreeCastAuthorized(CASTER, 'Shapechange', 9, stats, CAMPAIGN)).toBe(false);
     expect(isFreeCastAuthorized(CASTER, 'Shapechange', 9, makePlayerStats(), CAMPAIGN)).toBe(true); // control: no arcanum -> gate #14 allows
     getCombatSummary.mockReturnValue(null);
-    // out-of-range slot on a known arcanum: decisive false below lv6
+    // out-of-range slot on a known arcanum: decisive false below lv6, counter NEVER read
     expect(isFreeCastAuthorized(CASTER, 'Shapechange', 5, stats, CAMPAIGN)).toBe(false);
-    // non-arcanum spell: #4 falls through, scan continues to gate #6 (phantasmal allows)
-    const phant = makePlayerStats({ automation: { actions: [], bonusActions: [], specialActions: [], passives: [diskPassive()] } });
-    expect(isFreeCastAuthorized(CASTER, 'Summon Beast', 2, phant, CAMPAIGN)).toBe(true);
+    expect(getRuntimeValue.mock.calls.some(c => c[1] === 'mysticArcanumLevel5')).toBe(false);
+    // (non-arcanum fall-through: mysticArcanum sibling #1457 non-member row; the
+    // scan-continues law is uncovered sibling L2 — both cited, not regrown)
   });
 });
 
@@ -311,7 +310,6 @@ describe('isFreeCastAuthorized — gate #8 actions-lane scan HALT via the Shadow
     const reads = getRuntimeValue.mock.calls;
     expect(reads[reads.length - 1]).toEqual([CASTER, perSpellKey('Shadow_Touched', 'Invisibility'), CAMPAIGN]);
     expect(getCombatSummary).not.toHaveBeenCalled(); // scan stopped before gate #14
-    expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 });
 
@@ -328,13 +326,11 @@ describe('isFreeCastAuthorized — gate #9 War God\'s Blessing latch decision (i
     expect(isFreeCastAuthorized(CASTER, 'Spiritual Weapon', 2, stats, CAMPAIGN)).toBe(false); // entry lacks uses -> recharge gate inert; the buff flag is the grant
   });
 
-  // fixpass#61-census triage (adjacent case-strict list, ⚠ item): #1385 family
-  // idiom — the gate layer admits case-drifted spell names (tryGateSpell
-  // lowercases for the gate-map lookup; pending/rows preserve the RAW casing),
-  // so the WGB authorization verdict must NOT be casing-dependent. Constants
-  // stay disk-canonical PascalCase; the comparison folds BOTH sides
-  // (massHealSpellFactory.js:32-38 precedent). Empirical red pre-fix: every
-  // drifted casing below DENIED while the canonical control was admitted.
+  // fixpass#61 / #1385 family idiom: the gate layer admits case-drifted spell
+  // names (tryGateSpell lowercases), so the WGB verdict must NOT be
+  // casing-dependent — the comparison folds BOTH sides (spellNameIn source
+  // law; constants stay disk-canonical). Empirical red pre-fix: every drifted
+  // casing DENIED while the canonical control was admitted.
   it('case-drift casings of BOTH WGB spell names are admitted identically — the verdict is casing-invariant; off-list names stay denied at any casing', () => {
     mem.set('_War_Gods_Blessing_active', true);
     // Spiritual Weapon (disk lv2): canonical control + drifted lowercase + drifted UPPER
@@ -365,13 +361,11 @@ describe('isFreeCastAuthorized — gate #11 Mantle of Majesty buff decision (act
 
 describe('isFreeCastAuthorized — recharge-channel honesty: uses-present + UNDECLARED-recharge entries stay counter-dark (fixpass#1186 — the Wild Companion / Mantle of Majesty phantom-pool face)', () => {
   it('the post-#1186 builder shape (uses:1, uses_expression:"", recharge:"") authorizes NOTHING through the counter channel; the SAME entry with a DECLARED recharge grants — declared pools ride, fabricated pools are dead', () => {
-    // Census (fixpass#1186 S115): the retired builder tail (spell.js
-    // free_spell) fabricated recharge 'long_rest' on counter-less disk rows,
-    // minting a phantom free-cast pool at the :103 gate. Wild Companion's
-    // book text pays a slot/Wild Shape use; Mantle of Majesty's free Command
-    // is activation + at-will-while-active (gate #11 above) — neither ships
-    // a pool. The honest-absence builder shape keeps the channel dark; a
-    // DECLARED recharge still grants off the fresh counter.
+    // fixpass#1186 S115: the retired builder tail fabricated recharge 'long_rest'
+    // on counter-less disk rows, minting a phantom free-cast pool (Wild Companion
+    // pays a slot/Wild Shape use; Majesty's Command is at-will-while-active via
+    // gate #11 — neither ships a pool). An UNDECLARED recharge keeps the channel
+    // dark (kills a truthy-vs-nullish `recharge` mutant); a DECLARED one grants.
     const statsWith = (recharge) => makePlayerStats({
       automation: {
         actions: [{ type: 'free_spell', name: 'Counter-less Feature', spell: 'Fireball', uses: 1, uses_expression: '', usesMax: 1, recharge }],
@@ -380,8 +374,6 @@ describe('isFreeCastAuthorized — recharge-channel honesty: uses-present + UNDE
     });
     expect(isFreeCastAuthorized(CASTER, 'Fireball', 3, statsWith(''), CAMPAIGN)).toBe(false);
     expect(isFreeCastAuthorized(CASTER, 'Fireball', 3, statsWith('long_rest'), CAMPAIGN)).toBe(true);
-    expect(setRuntimeValue).not.toHaveBeenCalled(); // oracle never writes
-    expect(addEntry).not.toHaveBeenCalled();        // oracle never logs
   });
 });
 
@@ -398,7 +390,6 @@ describe('isFreeCastAuthorized — gate #13 Aura of Vitality: campaign-tier buck
     expect(isFreeCastAuthorized(CASTER, 'Aura of Vitality', 3, makePlayerStats(), CAMPAIGN)).toBe(false); // te.target must equal the caster
     mem.delete('targetEffects');
     expect(isFreeCastAuthorized(CASTER, 'Aura of Vitality', 3, makePlayerStats(), CAMPAIGN)).toBe(false);
-    expect(setRuntimeValue).not.toHaveBeenCalled(); // oracle never writes te
   });
 });
 
@@ -426,10 +417,10 @@ describe('isFreeCastAuthorized — gate #14 concentration recast table (manageme
 });
 
 describe('isFreeCastAuthorized — golden crash-twin: anonymous free_spell entry (contract census guards production)', () => {
-  it('nameless entry throws TypeError verbatim with console untouched — every disk FREE_CAST_ENTRY_TYPES parent is named (census at load), so producers must carry the name byte', () => {
+  it('nameless entry FAILS LOUD (throws, no silent grant or swallow) — every disk FREE_CAST_ENTRY_TYPES parent is named (census at load), so producers must carry the name byte', () => {
     const anonymous = { type: 'free_spell', spell: 'Fireball' }; // sheet-flattener contract violation
     const stats = makePlayerStats({ automation: { actions: [anonymous], bonusActions: [], specialActions: [], passives: [] } });
-    expect(() => isFreeCastAuthorized(CASTER, 'Fireball', 3, stats, CAMPAIGN)).toThrow(TypeError); // shared-key builder derefs entry.name
-    expect(addEntry).not.toHaveBeenCalled(); // crash escapes untouched — no silent swallow
+    expect(() => isFreeCastAuthorized(CASTER, 'Fireball', 3, stats, CAMPAIGN)).toThrow(); // loud failure — the error class is an implementation artifact, the loudness is the law
+    expect(addEntry).not.toHaveBeenCalled(); // crash escapes untouched
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 //
 // SAVE-RESULTS lane: pins the SETTLED save-result resolution seam of
 // checkRelentlessRage — what only handleSaveResult produces once a

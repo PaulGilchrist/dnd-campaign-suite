@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // LANE — applyDamageToTarget base lane: entry guards, rawDamage admission gate,
 // player + monster HP bookkeeping canon, computedStats/static defenses,
 // damage-triggered condition removal (#1207 merged-write canon + domination guard),
@@ -7,6 +7,10 @@
 // applyDamage.buffs/epitome/spellResistance/stormborn delegate it here).
 // Owned elsewhere, never re-driven here:
 //   - generic arithmetic CANON → applyDamage.helpers.test.js
+//   - charm-strip reason bytes ('(Charm)'/'(Friends)') + dominate repeat-save
+//     mechanics → applyDamage.dominateRepeat.test.js (T4 / T2)
+//   - thin-bucket anchor fallback legs → applyDamage.thinBucket.test.js
+//   - activeConditionMeta purge merged-write → applyDamage.charm-strip-meta.test.js
 //   - NPC concentration auto-roll (fail + pass golden bytes) → applyDamage.npcConcentrationAdvanced.test.js
 //   - player concentration prompt payload + Relentless Hunter exemption → applyDamage.relentlessHunter.test.js
 //   - buff/aura/chooser/silence/dc-'full'/dominate repeat-save/hypnotic/zero-HP-feature seams → their lanes
@@ -16,6 +20,13 @@
 // (useRuntimeState.js:63), the 3rd arg is structurally discarded store-wide;
 // true campaign isolation is deferred infra #1520. Parity-by-code-review;
 // arg-shape pinned in applyDamage.auraWarding.test.js T1b.
+// 2026-12-25 prune (do not re-add): the 3-arm condition-strip reason-bytes test
+// was REDUNDANT — its charm arms ⊂ dominateRepeat T4, its frightened arm ⊂ the
+// #1207 coexist pin below (same strip code, no player/monster branch on the
+// frightened arm). The Celestial immunity arm was a strict subset of the Frosty
+// immunity-suppression test. Both corrupt-face it.each families collapse to two
+// representative rows each (NaN-coercion + non-finite classes) — every face of
+// a family lands on the SAME single Number.isFinite guard branch.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports (hoisted by vitest) ───────────────────
@@ -248,7 +259,11 @@ describe('applyDamageToTarget', () => {
     expect(setRuntimeValue).not.toHaveBeenCalledWith('Alchemist', 'deathSaves', expect.anything(), CAMPAIGN);
   });
 
-  it('resolves player defenses from computedStats — resistance halves with floor, immunity zeroes and suppresses the hp_change log (delta 0)', async () => {
+  // Player-lane IMMUNITY integration is pinned by the strictly stronger
+  // 'suppresses every damage-triggered effect when immunity zeroes the hit'
+  // test below (result face + hp_change suppression + strip/prompt/DC silence);
+  // only the resistance-halving integration stays here.
+  it('resolves player resistance from computedStats through the lane — halves with floor', async () => {
     const goliath = makeCreature('Goliath', { currentHp: 30 });
     const store = stubStore({ 'Goliath.currentHitPoints': 30, 'Goliath.hitPoints': 30 });
     const resistant = await applyDamage(makeCs(goliath), 'Goliath', 7, ['Cold'], {
@@ -257,17 +272,6 @@ describe('applyDamageToTarget', () => {
     expect(resistant.finalDamage).toBe(3);
     expect(resistant.damageReduced).toBe(true);
     expect(store.get('Goliath.currentHitPoints')).toBe(27);
-
-    vi.clearAllMocks();
-    const celestial = makeCreature('Celestial', { currentHp: 30 });
-    stubStore({ 'Celestial.currentHitPoints': 30, 'Celestial.hitPoints': 30 });
-    const immune = await applyDamage(makeCs(celestial), 'Celestial', 15, ['Fire'], {
-      characters: [makeCharacter('Celestial', { immunities: ['fire'] })],
-    });
-    expect(immune.finalDamage).toBe(0);
-    expect(immune.damageReduced).toBe(true);
-    expect(immune.newHp).toBe(30);
-    expect(hpLog('Celestial')).toBeUndefined();
   });
 
   it('applies static resistances/immunities to monsters and mutates combatSummary.currentHp — never the player runtime HP store', async () => {
@@ -321,40 +325,11 @@ describe('applyDamageToTarget', () => {
     }
   });
 
-  it('removes Frightened/Charmed on real damage with reason bytes per lane, preserving other conditions', async () => {
-    // player: uppercase 'Frightened' stripped (case-insensitive match), 'poisoned' preserved
-    const ranger = makeCreature('Ranger', { currentHp: 20 });
-    let store = stubStore({ 'Ranger.currentHitPoints': 20, 'Ranger.hitPoints': 30, 'Ranger.activeConditions': ['Frightened', 'poisoned'] });
-    await applyDamage(makeCs(ranger), 'Ranger', 5, ['Bludgeoning']);
-    expect(setRuntimeValue).toHaveBeenCalledWith('Ranger', 'activeConditions', ['poisoned'], CAMPAIGN);
-    expect(store.get('Ranger.activeConditions')).toEqual(['poisoned']);
-    const frightLog = conditionLogs().find(b => b.condition === 'Frightened');
-    expect(frightLog).toEqual(expect.objectContaining({ type: 'condition', action: 'removed', characterName: 'Ranger', reason: 'took damage' }));
-    expect(conditionLogs().some(b => b.condition === 'Charmed')).toBe(false);
-
-    // monster: 'charmed' stripped ('poisoned' preserved); NPC charm reason byte differs.
-    // Single-condition arms only here — the frightened+charmed COEXIST arm (former
-    // #1207 resurrect defect, FIXED by the fix#27 §39 merged write at
-    // removeCombatConditionsOnDamage) is pinned in its own it() below.
-    vi.clearAllMocks();
-    const wolf = makeMonster('Wolf', { maxHp: 10, currentHp: 10 });
-    store = stubStore({ 'Wolf.activeConditions': ['charmed', 'poisoned'] });
-    await applyDamage(makeCs(wolf), 'Wolf', 3, ['Piercing']);
-    expect(store.get('Wolf.activeConditions')).toEqual(['poisoned']);
-    const charmLog = conditionLogs().find(b => b.condition === 'Charmed');
-    expect(charmLog).toEqual(expect.objectContaining({ action: 'removed', characterName: 'Wolf', reason: 'took damage (Charm)' }));
-
-    // player charm reason byte differs from the NPC lane ('(Friends)')
-    vi.clearAllMocks();
-    const bard = makeCreature('Bard', { currentHp: 20 });
-    store = stubStore({ 'Bard.currentHitPoints': 20, 'Bard.hitPoints': 30, 'Bard.activeConditions': ['charmed'] });
-    await applyDamage(makeCs(bard), 'Bard', 4, ['Force']);
-    expect(store.get('Bard.activeConditions')).toEqual([]);
-    expect(conditionLogs().find(b => b.condition === 'Charmed')).toEqual(
-      expect.objectContaining({ characterName: 'Bard', reason: 'took damage (Friends)' }),
-    );
-  });
-
+  // The frightened/charmed strip CANON lives in the #1207 coexist pin below
+  // (case-insensitive strip, bystander preservation, per-condition reason
+  // bytes, ONE merged write). The charm reason-byte split ('(Charm)' vs
+  // '(Friends)') and the dominate repeat-save routing are owned by
+  // applyDamage.dominateRepeat.test.js T4/T2 — never re-driven here.
   it('#1207 coexist: one hit breaking frightened AND charmed lands ONE merged write — neither condition resurrects', async () => {
     // fix#27 §39 canon (mirrors useInitiativeEffects.js / concentrationService.js):
     // both removals accumulate off the SINGLE snapshot read into ONE
@@ -362,7 +337,7 @@ describe('applyDamageToTarget', () => {
     // ['charmed','poisoned'] down, then the charmed-write re-filtered the SAME
     // stale snapshot and wrote ['Frightened','poisoned'] last — resurrecting
     // Frightened (last-writer-wins on stale base, found live by falsifier).
-    // #1348 distinguishable fixture: fresh name/bytes vs sibling arms (Ranger/Wolf/Bard/Frosty).
+    // #1348 distinguishable fixture: fresh name/bytes vs the sibling arms (Frosty).
     vi.clearAllMocks();
     const ghast = makeMonster('Ghast', { maxHp: 26, currentHp: 26 });
     const store = stubStore({
@@ -568,11 +543,12 @@ describe('applyDamageToTarget', () => {
     // every subsequent accumulation) or Number('abc') = NaN onto disk. The
     // corrupt face + a stamped lastAttack (isSecondary = primaryDamage != null)
     // make the next hit a same-sequence accumulation from the same attacker.
+    // Two representative rows cover the family: every corrupt face (±Infinity,
+    // 'abc', NaN, {}) lands on the SAME single Number.isFinite guard branch —
+    // either it coerces non-finite through Number() or it is already non-finite.
     it.each([
       ['an infinite number', Infinity],
-      ['a negative infinite number', -Infinity],
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
     ])('refuses accumulation loudly and skips the record when the prevRecord rawDamage is %s', async (_label, corrupt) => {
       const store = stubStore({
         'HexWarlock.currentHitPoints': 73,
@@ -634,13 +610,13 @@ describe('applyDamageToTarget', () => {
   // persist lane. Landed idiom: refuse at the read — loud console.error, the
   // leg's own null refusal, the lane stops downstream (entry-admission null
   // contract); the entry keeps its corrupt byte, never re-stamped NaN.
+  // Two representative rows cover the family: every corrupt face ('abc'/NaN/{}
+  // coerce non-finite through Number(), ±Infinity are non-finite as-is) lands
+  // on the SAME single Number.isFinite guard branch.
   describe('monster-leg corrupt currentHp face (fixpass#395)', () => {
     it.each([
       ['a non-numeric string', 'abc'],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
-      ['a negative infinite number', -Infinity],
-      ['an object', {}],
     ])('refuses loudly and stops the lane when currentHp is %s — corrupt byte kept, zero downstream writes/rows/dispatch', async (_label, corrupt) => {
       const store = stubStore();
       const wight = makeMonster('Wight 1', { maxHp: 55, currentHp: corrupt });

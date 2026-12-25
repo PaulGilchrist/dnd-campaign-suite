@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // Integration sub-lane for darkOnesLuckHandler: exercises the REAL runtime store
-// (getStore / getRuntimeValue / setRuntimeValue) end-to-end — cross-store reads
-// ('campaign' lastAttack vs player uses), the null-default ?? maxUses fallback,
-// and the store write-back after consuming a use. Popup description formatting,
-// rollType branches, and attackerName filtering are owned by the mock-based main
-// suite darkOnesLuckHandler.test.js (mockRuntime router) — do not duplicate here.
+// (getStore / getRuntimeValue / setRuntimeValue) end-to-end — the cross-store
+// reads ('campaign' lastAttack vs player uses), the null-default ?? maxUses
+// fallback (absent key AND the seeded-0 round-trip), and the store write-back
+// after consuming a use. Popup/log description formatting, rollType branches,
+// attackerName filtering, and the refusal-row shapes (no_uses_remaining /
+// no_recent_check_or_save) are owned by the mock-based main suite
+// darkOnesLuckHandler.test.js (mockRuntime router) — do not duplicate here.
 // Deterministic: die roll is never pinned (asserts cover store state, original
 // totals, and the real-value log denominator only), fetch is inert via
 // src/test/setup.js, turn-based — no game timers.
@@ -133,14 +135,9 @@ describe('darkOnesLuckHandler integration with runtime store', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.description).toContain('no uses remaining');
-        // Real 0 round-trips as 0 — ?? (not ||) semantics — and nothing is mutated
+        // Real 0 round-trips as 0 — ?? (not ||) semantics — and nothing is
+        // mutated. The refusal-row shape is owned by the mock-based main suite.
         expect(store.get('darkOnesLuckUses')).toBe(0);
-        // W13=G12c promotion (G11-a list): one refusal row, state unmutated.
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            automationType: 'dark_ones_own_luck_refused',
-            reason: 'no_uses_remaining',
-        }));
     });
 
     it('should reject and leave player state untouched when campaign store has no lastAttack', async () => {
@@ -153,17 +150,9 @@ describe('darkOnesLuckHandler integration with runtime store', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.description).toContain('No recent ability check');
-        // No side effects on rejection
+        // No side effects on rejection: the absent-key read refuses cleanly
+        // (optional chaining) and spends nothing. The refusal-row shape is
+        // owned by the mock-based main suite (stale-roll cases).
         expect(store.get('darkOnesLuckUses')).toBe(1);
-        // W13=A (fixpass#501): the recency refusal logs exactly one fleet-
-        // shaped row (pin flipped from addEntry-not-called); player state
-        // still unmutated.
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'automation',
-            automationType: 'dark_ones_own_luck_refused',
-            reason: 'no_recent_check_or_save',
-            characterName: playerName,
-        }));
     });
 });

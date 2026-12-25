@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cloneDeep } from 'lodash'
 
@@ -39,7 +39,7 @@ import spells2024 from '../../../../public/data/2024/spells.json'
 /*                                                                     */
 /*  What stays HERE is the ONE face no sibling pins: the hypnotic-      */
 /*  pattern early modal from the REAL producer handleHypnoticPattern-  */
-/*  Early (execution/modalSpells.js:99). The siblings reach it only     */
+/*  Early (execution/modalSpells.js:132). The siblings reach it only     */
 /*  mocked or by name:                                                 */
 /*   - execution/earlyReturns-modal.test.js MOCKS the producer and pins  */
 /*     only the hub dispatch envelope + consumption;                    */
@@ -48,6 +48,11 @@ import spells2024 from '../../../../public/data/2024/spells.json'
 /*  Fixtures come solely from repo disk JSON (no fabricated envelopes). */
 /*  No-clock: nothing here resolves on wall time; no game-state timers. */
 /*  Campaign 'test-campaign' (the only campaign any test may touch).    */
+/*                                                                     */
+/*  RE-MAINTAIN 2026-12-25: split the single mega-test into two        */
+/*  focused faces (payload+wiring / innate-sorcery DC discriminator),  */
+/*  removing the brittle mid-test vi.clearAllMocks(); fixed stale      */
+/*  line refs (modalSpells.js:99->:132, index.js:1008->:1363).        */
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
@@ -110,7 +115,7 @@ vi.mock('../features/friendsService.js', () => ({
 
 // Feature leaves the hypnotic-pattern path ACTUALLY reaches — inert no-op
 // isolation. The early chain fires handleHypnoticPatternEarly and returns
-// before the no-damage path (index.js:1008), so only the post-cast riders
+// before the no-damage path (index.js:1363), so only the post-cast riders
 // below plus the pre-cast forcecage teleport gate are dispatched; the rest
 // of the triggerSpells.js feature-import graph is never reached and is left
 // real (they are pure function definitions, never invoked on this lane).
@@ -221,20 +226,24 @@ describe('executeSpellCast - special lane (hypnotic-pattern REAL early-modal pro
 
   // ------------------------------------------------------------------
   // Hypnotic Pattern — the ONLY lane running the REAL producer
-  // handleHypnoticPatternEarly (execution/modalSpells.js:99). Pins the
-  // exact modal payload bytes, the #35 roster transport (payload.
-  // characters rides the hub roster BY REFERENCE — the modal's inline
-  // condition-immunity gate input, ruling 5.7), the CLA-219
-  // metamagicHeighten:false coercion, the innate-sorcery +1 DC
-  // discriminator, the dead span twin (triggerHypnoticPattern never
-  // fires — the early chain intercepts before both the no-damage twin
-  // and the generic-automation hijack), and the fix#121(a) post-cast
-  // merge (riders run exactly once).
+  // handleHypnoticPatternEarly (execution/modalSpells.js:132, dispatched
+  // from the early chain at execution/index.js:1363). Two focused faces,
+  // each deterministic on a fresh beforeEach (no mid-test mock resets):
+  //   1. the exact modal payload bytes + wiring — #35 roster transport
+  //      (payload.characters rides the hub roster BY REFERENCE, the
+  //      modal's inline condition-immunity gate input, ruling 5.7),
+  //      playerStats by reference, CLA-219 metamagicHeighten:false
+  //      coercion, saveDc 17, zero rolls, dead span twin silent
+  //      (triggerHypnoticPattern never fires — the early chain intercepts
+  //      before both the no-damage twin and the generic-automation
+  //      hijack), and the fix#121(a) post-cast merge (riders run once).
+  //   2. the innate-sorcery +1 DC discriminator (17→18), read from
+  //      (caster, campaign).
   // Folded owners: execution/earlyReturns-modal.test.js (mocks the
   // producer, pins only the hub dispatch envelope); .noformula-services
   // (modalName + dead twin only).
   // ------------------------------------------------------------------
-  it('hypnotic pattern opens the exact early-modal from the real disk row with saveDc 17, +1 under innate sorcery, zero rolls, zero hijack, post-cast riders run once via the fix#121(a) merge, and its dead span twin silent', async () => {
+  it('hypnotic pattern opens the exact early-modal from the real disk row — saveDc 17, roster/playerStats ride by reference, zero rolls, dead span twin silent, no generic hijack, post-cast riders run once via the fix#121(a) merge', async () => {
     const envelope = diskRow('Hypnotic Pattern', '5e')
     // #35 roster transport: a supplied roster rides the early-modal payload BY
     // REFERENCE — the modal's inline condition-immunity gate input.
@@ -269,15 +278,16 @@ describe('executeSpellCast - special lane (hypnotic-pattern REAL early-modal pro
     expect(services.rollAttack).not.toHaveBeenCalled()
     expect(fetchCalls).toStrictEqual(['/data/spells.json']) // automation+no-effects envelope forces the merge lookup
     expect(errSpy).not.toHaveBeenCalled()
+  })
 
-    // Innate sorcery discriminator: +1 on the modal DC only.
-    vi.clearAllMocks()
-    fetchCalls = []
+  it('hypnotic pattern modal DC takes the innate-sorcery +1 (17→18), read from (caster, campaign)', async () => {
     buff.isInnateSorceryActive.mockReturnValue(true)
+    const envelope = diskRow('Hypnotic Pattern', '5e')
+    const services = makeServices()
 
-    const innate = await executeSpellCast(envelope, { slotLevel: 3 }, services)
+    const res = await executeSpellCast(envelope, { slotLevel: 3 }, services)
 
-    expect(innate.automationPopup.payload.saveDc).toBe(18)
+    expect(res.automationPopup.payload.saveDc).toBe(SAVE_DC + 1)
     expect(buff.isInnateSorceryActive).toHaveBeenCalledWith(CASTER, CAMPAIGN)
     expect(errSpy).not.toHaveBeenCalled()
   })

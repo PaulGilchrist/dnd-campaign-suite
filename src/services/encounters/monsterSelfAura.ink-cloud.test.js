@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-0813/MA-1251 ink-cloud lane: the two RAW Ink Cloud reactions — Giant
 // Octopus (reactions[0], 1/Day gated twin) and plain Octopus (reactions[0],
 // RAW At-Will, honestly ungated) — ride the MA-0554 self-aura byte-shape
@@ -6,56 +6,32 @@
 // registered te `ink_cloud` ON SELF via resolveSelfAuraRow. Cube shape
 // (centered-radius modeling), swim-speed move, 1-minute/dispel clock and the
 // underwater/end-turn triggers stay advisory (GM-enforced) on zone.advisory
-// + the te description — no wall-clock seam (#app: seams never wall-clock).
+// + the te description — no wall-clock seam.
 //
 // selfAura family split (cite-owner convention, per #1134 family map):
 //   monsterSelfAura.test.js              MA-0554 base CANON — isSelfAuraRow
 //     truth table, gated arm/spend/refusal machinery, double-spend guard,
-//     inert non-zone rows, §70 fallback builders, darkmantle bytes. Never
-//     re-proven here (detector legs on disk rows included).
-//   monsterSelfAura.giant-squid-ink-cloud.test.js  MA-0830 CLOSED #1134 —
-//     squid disk bytes + the gated 1/Day ink_cloud lifecycle end-to-end
-//     (store-faithful refusal, zero-applied-must-not-burn). The gated
-//     economy is squid-owned; this file's giant-octopus lifecycle twin was
-//     a name/radius substitution of it and is retired (2026-12-11 pass).
-//   monsterAbilityUses.test.js         CANON #1082 — gate truth table
-//     fresh/partial/exhausted (:108-119) and unlimited-row→null (:121-128).
-//   this file                          MA-0813/MA-1251 — ink_cloud te
+//     inert non-zone rows, §70 fallback builders, darkmantle bytes.
+//   monsterSelfAura.giant-squid-ink-cloud.test.js  MA-0830 — squid disk
+//     bytes + the gated 1/Day ink_cloud lifecycle end-to-end, and the only
+//     `ink_cloud_refused` refusal-slug pin.
+//   monsterAbilityUses.test.js           CANON #1082 — gate truth table
+//     (fresh/partial/exhausted, unlimited-row→null).
+//   this file                            MA-0813/MA-1251 — ink_cloud te
 //     description golden (census targetEffectDefinitions.test.js:56 pins
-//     key/label/icon/cls/group/fields + descriptions non-empty only), giant
-//     octopus + octopus disk bytes verbatim BY NAME (#1086/#1094/#993), and
-//     the ungated zero-spend activation leg — owned nowhere else in the
-//     family (resolver-level: gate→null ⇒ no spend write, no ability_use
-//     log, remaining:null, popup says nothing about counters).
+//     key/label/icon/cls/group/fields + description non-empty only; the
+//     full player-facing byte copy is owned here), giant octopus + octopus
+//     disk bytes verbatim BY NAME (#1086/#1094/#993), and the ungated
+//     zero-spend activation leg — owned nowhere else in the family.
 //
-// 2026-12-11 drift pass (prose-hygiene commits 904314a00/c8e8ee73c stripped
-// internal authoring vocabulary from rendered monster prose): both
-// zone.advisory pins re-set to the current disk bytes. Sensible rendering —
-// the strips removed §62/§70 modeling notes ("Cube NOT parsed … modeled at
-// centered radius", "No vision model"), while the surviving strings keep the
-// rules (cube size, heavily-obscured duration + strong-current dispel,
-// swim-speed move, trigger preconditions, GM-enforced) and the centered-
-// radius modeling lives in zone.radius_ft, which the full-row toEqual pins.
-// Trimmed: isSelfAuraRow detector legs on the disk rows (base truth table
-// owns the predicate; the octopus row is proven end-to-end by the ungated
-// arm below, and the giant-octopus acceptance follows from the pinned
-// bytes), reactions-length lines (no coverage, false-positive risk on
-// future appended reactions), dead fixture fields (store.te/store.logs —
-// tests read mock.calls), and the giant-octopus gated lifecycle (redundant
-// with the squid lane per the family map above). Strengthened: the te
-// description golden pins the full rules-clause set, not one regex.
-//
-// 2026-12-18 maintenance (fixpass #588 follow-on 2): the ink_cloud te
-// description in the registry itself carried the SAME internal vocabulary
-// the c8e8ee73c strips removed from rendered monster prose ("Cube not
-// parsed, §62" + "no vision model in-engine") — and this description is
-// PLAYER-FACING (badge tooltips, ConditionEffectBadges; EffectAdder
-// descriptions). Rewritten in targetEffectDefinitions.js to the
-// player-facing register (framing dropped, every operational clause kept);
-// the description golden below gains the head #6 guard shape — byte-lock
-// toBe + not.toMatch falsifier (monsterSelfAura.test.js
-// SELF_AURA_LIGHT_ADVISORY). The rules-clause phrase pins stay: every
-// operational phrase survives the rewrite verbatim.
+// History: 2026-12-11 drift pass re-set zone.advisory pins to the
+// post-strip disk bytes and retired this file's giant-octopus gated
+// lifecycle (name/radius substitution of the squid lane). 2026-12-18
+// rewrote the registry description to the player-facing register and
+// byte-locked it here. 2026-12-25 consolidation: dropped the standalone
+// rules-clause phrase test — every pinned phrase is a substring of the
+// byte-locked description, so the toBe test subsumes it (same execution
+// path, zero extra discrimination).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { resolveSelfAuraRow } from './monsterSelfAura.js';
 import { getEffectDefinition } from '../combat/conditions/targetEffectDefinitions.js';
@@ -85,27 +61,15 @@ describe('MA-0813 ink_cloud te description golden', () => {
   // Census (targetEffectDefinitions.test.js:56) pins key/label/icon/cls/
   // group/fields and description non-empty only; the ticket's rules copy is
   // golden here (census comment: full-byte copy ownership stays with the
-  // consumer lanes that render it).
-  it('description carries the full rules-clause set: obscured cube, vision block, 1-minute/dispel clock, swim move, underwater trigger', () => {
+  // consumer lanes that render it). The required rules-clause set (obscured
+  // cube, vision block, 1-minute/dispel clock, swim move, underwater
+  // trigger) is embodied in the locked bytes below. Head #6 guard shape
+  // (byte-lock toBe + not.toMatch falsifier, per monsterSelfAura.test.js
+  // SELF_AURA_LIGHT_ADVISORY): reverting the registry copy to the old
+  // internal-vocabulary bytes fails BOTH legs.
+  it('ink_cloud description is player-facing — byte-locked copy, zero internal engine vocabulary', () => {
     const def = getEffectDefinition('ink_cloud');
     expect(def).toBeTruthy();
-    for (const phrase of [
-      'Heavily Obscured ink cloud',
-      'vision through the ink is blocked',
-      '1 minute or until a strong current',
-      'Swim Speed',
-      'Underwater trigger is GM-enforced',
-    ]) {
-      expect(def.description, phrase).toContain(phrase);
-    }
-  });
-
-  // #588 follow-on 2 (2026-12-18): the head #6 guard shape — byte-lock +
-  // falsifier (monsterSelfAura.test.js SELF_AURA_LIGHT_ADVISORY).
-  // Mutant-discriminating: reverting the registry copy to the old
-  // internal-vocabulary bytes fails BOTH legs here.
-  it('ink_cloud description is player-facing — byte-locked copy, zero internal engine vocabulary (head #6: c8e8ee73c stripped the same vocabulary from rendered monster prose)', () => {
-    const def = getEffectDefinition('ink_cloud');
     expect(def.description).toBe('Heavily Obscured ink cloud (10-foot Cube centered on the octopus): vision through the ink is blocked — GM-enforced. Lasts 1 minute or until a strong current or similar effect disperses the ink (GM-enforced clock). The octopus moves up to its Swim Speed as it releases the ink (GM-enforced). Underwater trigger is GM-enforced.');
     expect(def.description).not.toMatch(/§|in-engine|not parsed|vision model/i);
   });

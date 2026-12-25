@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // CLA-356 regression: Telekinetic Master (2024 Psi Warrior lv18 Fighter).
 // A Fighter has NO spellcasting table for a Psi Warrior (the disk class_levels
 // spellcasting rows are gated required_major 'Eldritch Knight'), so the persisted
@@ -11,20 +11,18 @@
 // as the casting ability (8 + INT + disk PB saveDc).
 // Lane map: free-cast payment/authorization counters → spellPreparationService
 // .isFreeCastAuthorized.test.js; the generic _freeSpellGrantFreeCast feat lane →
-// spellCalc2024.ft035-free-spell-row.test.js; concentration bonus attack →
-// concentrationBonusAttackHandler.test.js. Not re-pinned here.
+// spellCalc2024.ft035-free-spell-row.test.js; the concentration bonus attack
+// HANDLER behavior → concentrationBonusAttackHandler.test.js (not re-pinned here —
+// this file pins only the F28 authored `attacks: 1` data byte, its sole source).
 import { describe, it, expect, vi } from 'vitest';
 import { cloneDeep } from 'lodash';
 import { getSpellAbilities } from './spellCalc2024.js';
 import classes2024 from '../../../../public/data/2024/classes.json';
 import spells2024 from '../../../../public/data/2024/spells.json';
 
-vi.mock('../../character/classRules2024.js', () => ({
-  default: {
-    getHighestMajorLevel: vi.fn(() => undefined),
-  },
-}));
-
+// The only runtime dependency of spellCalc2024.js's spell pipeline (it imports
+// nothing else game-side; the old classRules2024.getHighestMajorLevel step was
+// removed dead-on-arrival, run2#1909 — no mock needed for it).
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
 }));
@@ -83,7 +81,6 @@ describe('spellCalc2024 — CLA-356 Telekinetic Master (Psi Warrior lv18 Fighter
   it('lv18 disk payload: lv5 Telekinesis free-cast row survives on the lv1-slot-only fallback sheet', () => {
     const abilities = getSpellAbilities(ALL_SPELLS, makeFighterStats(), {});
 
-    expect(abilities).toBeTruthy();
     // The half-caster fallback is capped to the highest PERSISTED spell level: the
     // container HAS lv1 slots but ZERO lv5 slots — the exact trap that silently killed
     // the row pre-CLA-356.

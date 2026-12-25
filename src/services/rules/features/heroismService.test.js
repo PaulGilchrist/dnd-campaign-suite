@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /**
  * heroismService lane — PRODUCER of the cast-time stamps for 'Heroism'
  * (Concentration, up to 1 minute); per-turn grant, expiry dispatch and
@@ -210,7 +210,9 @@ describe('heroismService', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.name).toBe('Heroism');
-            expect(result.payload.description).toContain('refused');
+            // Exact copy pins the POST-SPEND doctrine: the refusal carries NO
+            // spend claim ("Nothing spent." absent) — one row class → one shape.
+            expect(result.payload.description).toBe("Heroism refused: the spell row's duration could not be resolved — zero writes.");
             expect(getCombatSummary.mock.calls).toEqual([]);
             expect(getRuntimeValue.mock.calls).toEqual([]);
             expect(setRuntimeValue.mock.calls).toEqual([]);
@@ -277,7 +279,9 @@ describe('heroismService', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toContain('refused');
+            // Exact copy pins the POST-SPEND doctrine: the refusal carries NO
+            // spend claim ("Nothing spent." absent) — one row class → one shape.
+            expect(result.payload.description).toBe("Heroism refused: the spell row's duration could not be resolved — zero writes.");
             expect(getRuntimeValue.mock.calls).toEqual([]); // refuses before any read
             expect(setRuntimeValue.mock.calls).toEqual([]);
             expect(addExpiration.mock.calls).toEqual([]);
@@ -291,7 +295,7 @@ describe('heroismService', () => {
             consoleSpy.mockRestore();
         });
 
-        it('single target — exact read order, full write budget, stamps, queue, log, popup', async () => {
+        it('single target — read-key set, exact write budget, stamps, queue, log, popup', async () => {
             strictStore({
                 'Fighter.activeBuffs': [],
                 'Fighter.turnStartEffects': [],

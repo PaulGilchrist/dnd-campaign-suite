@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Lane map: antimagicFieldHandler.js (#1868) ─────────────────────────
@@ -121,14 +121,6 @@ const amfTe = (target, source = 'TestWizard') => ({
     duration: 'concentration',
 });
 
-const automationLog = (description) => ({
-    type: 'automation',
-    creatureName: 'TestWizard',
-    name: 'Antimagic Field',
-    description,
-    timestamp: expect.any(Number),
-});
-
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('antimagicFieldHandler.handle — activation', () => {
@@ -177,8 +169,8 @@ describe('antimagicFieldHandler.handle — activation', () => {
         expect(noneSelected.payload.description).toBe('Antimagic Field activated — no creatures selected.');
     });
 
-    it('renamed cast (custom action.name) carries ONE identity through EVERY store — buff, expiration, concentration, popup, and all logs (Q1 unified)', async () => {
-        const action = makeAction({ name: 'My Custom AMF', metaCtx: { creatures: ['Goblin'] } });
+    it('renamed cast (custom action.name) carries ONE identity through EVERY store — buff, expiration, concentration, popup, and all three log rows (Q1 unified)', async () => {
+        const action = makeAction({ name: 'My Custom AMF', metaCtx: { creatures: ['Goblin', 'Orc'] } });
         const summary = { creatures: [] };
         stubActivate({ summary });
 
@@ -200,7 +192,9 @@ describe('antimagicFieldHandler.handle — activation', () => {
         expect(concentrationService.addConcentration).toHaveBeenCalledWith(summary, 'TestWizard', 'My Custom AMF', 15);
         expect(result.payload.name).toBe('My Custom AMF');
         expect(result.payload.description).toContain('My Custom AMF');
-        // Every log face carries the custom name too — no split faces left.
+        // Every log face carries the custom name too — no split faces left:
+        // exactly one automation row per creature + one ability_use summary.
+        expect(logService.addEntry).toHaveBeenCalledTimes(3);
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
             type: 'automation',
             creatureName: 'TestWizard',
@@ -209,10 +203,17 @@ describe('antimagicFieldHandler.handle — activation', () => {
             timestamp: expect.any(Number),
         });
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'automation',
+            creatureName: 'TestWizard',
+            name: 'My Custom AMF',
+            description: 'Orc is affected by My Custom AMF.',
+            timestamp: expect.any(Number),
+        });
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
             type: 'ability_use',
             characterName: 'TestWizard',
             abilityName: 'My Custom AMF',
-            description: 'TestWizard casts My Custom AMF! 1 creature(s) affected. Only weapon attacks allowed.',
+            description: 'TestWizard casts My Custom AMF! 2 creature(s) affected. Only weapon attacks allowed.',
         });
     });
 
@@ -301,24 +302,6 @@ describe('antimagicFieldHandler.handle — activation', () => {
         ]);
     });
 
-    it('logs one automation entry per creature plus one exact ability_use summary, full strings', async () => {
-        const action = castWithCreatures(['Goblin', 'Orc']);
-        stubActivate({ summary: null });
-        useRuntimeState.getRuntimeValue.mockReturnValue([]);
-
-        await handle(action, makePlayerStats(), campaignName, null);
-
-        expect(logService.addEntry).toHaveBeenCalledTimes(3);
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, automationLog('Goblin is affected by Antimagic Field.'));
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, automationLog('Orc is affected by Antimagic Field.'));
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-            type: 'ability_use',
-            characterName: 'TestWizard',
-            abilityName: 'Antimagic Field',
-            description: 'TestWizard casts Antimagic Field! 2 creature(s) affected. Only weapon attacks allowed.',
-        });
-    });
-
     it('survives a rejected per-creature log without dropping the targetEffects write or the ability_use log', async () => {
         const action = castWithCreatures(['Goblin', 'Orc']);
         stubActivate({ summary: null });
@@ -393,13 +376,9 @@ describe('antimagicFieldHandler.handle — deactivation', () => {
         expect(expirations.addExpiration).not.toHaveBeenCalled();
         expect(storage.default.set).not.toHaveBeenCalled();
         expect(dispatchSpy).not.toHaveBeenCalled();
-
-        // Custom action name flows into the ended description.
-        const custom = await handle(makeAction({ name: 'My Custom AMF' }), makePlayerStats(), campaignName, null);
-        expect(custom.payload.description).toBe('My Custom AMF ended');
     });
 
-    it('removes only same-source AMF entries with an exact filtered array and one exact removal log naming the affected creatures', async () => {
+    it('removes only same-source AMF entries and carries the cast name through the ended popup and the single removal log (Q1 unified)', async () => {
         buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
         useRuntimeState.getRuntimeValue.mockReturnValue([
             amfTe('Goblin'),
@@ -408,8 +387,12 @@ describe('antimagicFieldHandler.handle — deactivation', () => {
             { target: 'Goblin', effect: 'silenced', source: 'Enemy' },
         ]);
 
-        await handle(makeAction(), makePlayerStats(), campaignName, null);
+        // Custom action.name: a regression to the old literal AMF_BUFF_NAME
+        // would still pass a default-name cast, so the identity pin runs on a
+        // renamed cast — it covers the filter, the popup, AND the log face.
+        const result = await handle(makeAction({ name: 'My Custom AMF' }), makePlayerStats(), campaignName, null);
 
+        expect(result.payload.description).toBe('My Custom AMF ended');
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
             'campaign',
             'targetEffects',
@@ -420,24 +403,11 @@ describe('antimagicFieldHandler.handle — deactivation', () => {
             campaignName,
         );
         expect(logService.addEntry).toHaveBeenCalledTimes(1);
-        expect(logService.addEntry).toHaveBeenCalledWith(
-            campaignName,
-            automationLog('Antimagic Field ended. Affected creatures: Goblin, Orc.'),
-        );
-    });
-
-    it('renamed cast (custom action.name) ends under the SAME name — removal log carries the custom name (Q1 unified)', async () => {
-        buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
-        useRuntimeState.getRuntimeValue.mockReturnValue([amfTe('Goblin')]);
-
-        const result = await handle(makeAction({ name: 'My Custom AMF' }), makePlayerStats(), campaignName, null);
-
-        expect(result.payload.description).toBe('My Custom AMF ended');
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
             type: 'automation',
             creatureName: 'TestWizard',
             name: 'My Custom AMF',
-            description: 'My Custom AMF ended. Affected creatures: Goblin.',
+            description: 'My Custom AMF ended. Affected creatures: Goblin, Orc.',
             timestamp: expect.any(Number),
         });
     });

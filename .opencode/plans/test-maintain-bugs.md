@@ -1883,3 +1883,316 @@
 
 ### CORROBORATIONS
 - The `||`-fallback family recurs again: `healing.js:222` (saveDc||10, pinned) and `monsterSelfBuff.js:95` (rounds||10, pinned) — both recorded above with pinned status and auto-dispatch exclusions.
+
+## TEST-MAINTAIN RUN6 — BATCH #413 SOURCE-BUG FLUSH (2026-12-25, pass run2#4566–#4580)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (2)
+- ⚠ `BlindnessDeafnessModal.jsx:219,223` — `detail.total ?? 0` / `detail.roll ?? 0` / `detail.saveBonus ?? 0` silently fabricate zeros into the persistent log/result rows when fields are missing (Class A no-fallback shape). UNREACHABLE in production — the sole producer `buildResultDispatchDetail` (`SavePromptModal.jsx:274-291`) always ships all three — and honestly pinned by the saveResult lane's re-scoped test 4. FAMILY EXTENSION (Class C): `savePromptConsequence.js:162-164` carries the identical `?? 0` idiom in `applyReplayedSaveConsequence`. Report only — not fixed. (run2#4572)
+- ⚠ `EyebiteEffectModal.jsx:127-128, :491-492` — `detail.roll ?? 0` / `detail.total ?? 0` silently fabricate zero roll/total on a save-result missing those fields (Class A no-fallback candidate); currently pinned as intended behavior by the player-save lane's "?? 0 defaults" test. Report only — not fixed. (run2#4580)
+
+### 🗑 DEAD CODE / CLASS E (0)
+- none this batch.
+
+### OWNER SHORT-LIST (0)
+- none this batch.
+
+### 📌 TIDY-UP (2 new — cross-file family mirrored to test-maintain-future-tidyup.md)
+- 📌 Unit-lane header doc inaccuracy: `superiorHuntersPrey.test.js:13` claims unit ownership of "title/confirmLabel/featureDescription/targets+HP ladder" bytes, but the unit tests only assert a `toContain` of the die — the exact bytes live solely in `superiorHuntersPrey.integration.test.js` (as that file's own family map states). Doc-only inaccuracy in the sibling's header; fix when that lane is next maintained. (run2#4576)
+- 📌 monsterSelfBuff family citation-refresh tail (updated): stale ender-consumer refs (`:355-392`, now `:365-402`) in `monsterSelfBuff.imp-invisibility.test.js` (:18, :170), `monsterSelfBuff.sprite-invisibility.test.js` (:21, :32, :67, :206), `monsterSelfBuff.will-o-wisp-invisibility.test.js` (:32, :192). ORCHESTRATOR NOTE: imp/sprite were maintained earlier TODAY (run2#4563/#4566) — the #4567 scan may predate their sibling edits (sprite's own report claims its ender-consumer citation was corrected to ~:365-401); wisp is the known-stale lane. Verify at the next natural maintenance. (run2#4567)
+
+### INFO NOTES (no action items)
+- `shapechangeService` — the `revertShapechangeTempHp` buffer≤0 → `tempHp := currentHitPoints` fallback is an identical family idiom at `polymorphService.js:179`, intentionally pinned in both lanes; not a defect. (run2#4575)
+- `EyebiteEffectModal.npc-save` — the `saveBonuses?.wis ?? 0` default is a rule-correct +0 for a creature with no authored bonus (pinned intentional contract, excluded from the no-fallback law); the shared `resolveSave` `durationRounds` guard is the anti-fallback itself and is now test-pinned (added by run2#4579). (run2#4579)
+- Ancient White Dragon FP row — `success_immunity` uses `duration_minutes: 1440` / `repeat_save` `duration_minutes: 1`: a minutes-keyed shape byte-mirrored from the owner-verified adult-white MA-0147 row, consistent within its lane. (run2#4573)
+- `monsterSelfBuff.js:95` `selfBuffRounds` `|| 10` — re-confirmed this batch as a pinned intentional contract (rule-defined 1-minute default, honestly pinned by the admission-census test); excluded from auto-dispatch per the charter's pinned-contract clause. (run2#4567)
+
+### CORROBORATIONS
+- The `?? 0` save-result fabrication idiom now spans three files recorded across two batches: `savePromptConsequence.js:162-164` + `BlindnessDeafnessModal.jsx:219/223` (this batch, ⚠) and `EyebiteEffectModal.jsx:127-128/:491-492` (this batch, ⚠) — all reachable only when the save-result detail is missing fields the sole producer always ships, i.e. latent; plus the earlier-batch `massSuggestionHandler.js:24-25/50-51` (INFO, #410 flush) which DOES diverge from honest-null immunity gates. The family is consistent in shape; the massSuggestion variant is the one with an internal inconsistency.
+
+## TEST-MAINTAIN RUN6 — BATCH #414 SOURCE-BUG FLUSH (2026-12-25, pass run2#4581–#4595)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (1)
+- 🔴 `oceanicGiftHandler.js:17` — `resolveAbilityBonus` returns `(ability ? ability.bonus : fallback) || fallback`: a legitimate Wisdom bonus of **0** (Wis 10–11) coerces to the fallback **1** — a +0-Wis druid granting Oceanic Gift is credited `wrathOfTheSeaWisMod: 1`. Rules-wrong behavior on a valid character build; confirmed by source trace; NOT pinned by any test (tests use bonus 5 / missing-ability only). No-fallback-law family (Class A). Report only — not fixed. (run2#4585)
+
+### ⚠ SUSPECTED / LATENT (1)
+- ⚠ `monsterSelfAura.js:86` — `action.zone.effect_key || 'lair_darkness'`: silent content-fabricating fallback (Class A candidate per charter B5-13) — a self-zone row omitting authored `effect_key` would arm `lair_darkness` with no guard; all disk rows author it, the predicate doesn't require it. Same family, same file: `:103` `action.zone.noun || 'darkness'` (te noun) and `:47-48` `action?.name || 'Self Aura'` (cosmetic builder label, unreachable from disk data today). EXCLUDED from the family: the `selfAuraAdvisory || SELF_AURA_LIGHT_ADVISORY` fallback — documented, test-pinned intentional contract with a dedicated builder-legs lane. Report only — not fixed. (run2#4592)
+
+### 🗑 DEAD CODE / CLASS E (1 + 1 corroboration — AUTO-DISPATCH under charter Class E)
+- 🗑 `oceanicGiftHandler.js:205` — `clearOceanicGiftAllies` is a DEAD EXPORT: zero importers in `src/` (only its test); the `oceanicGiftAllies` key is never read/written anywhere else. Class E: retire the export + its describe block together. Report only — not fixed by the lane. (run2#4585)
+- CORROBORATION (batch #409 🗑 entry re-flagged): `truePolymorphService.js:153` — `slotLevel: spell.level || 9` dead argument; `summonCreatureFromObject` (:305) never destructures or uses `slotLevel` (documented "AC does not slot-scale"); the `|| 9` is inert only because nothing consumes it. (run2#4587)
+
+### OWNER SHORT-LIST (1)
+- 📋 `oceanicGiftHandler.js:162,197-199` — the service-level SKIP BRANCH is unreachable from the sole production caller (`useCharActionsModalHandlers.js:686` early-returns on falsy `selectedAllyName` before calling confirm). Semantics divergence: service skip spends the cost and grants nothing; UI skip cancels with zero spend. The lane subagent triaged this as a SEMANTICS QUESTION (charter hard gate 3 — how lanes route), not auto-dispatchable; its test is kept pending adjudication. Report to owner — never auto-dispatched. (run2#4585)
+
+### 📌 TIDY-UP (1 new — cross-file family mirrored to test-maintain-future-tidyup.md)
+- 📌 monsterSelfBuff family citation tail (from the #4594 succubus trim): (1) `monsterSelfBuff.ghost-ethereality.test.js` header (~:27) claims "grant/refusal row stamps → imp/twin/base pins" — the twin NO LONGER pins grant-row stamps after this batch's trim; grant side is imp/base only; its golden cite `:111` is stale (→ `:120`); (2) `MonsterCardHelpers.ma1547-draining-kiss.test.js` header (~:21) cites `…etherealness.test.js:82-85` — stale, kiss pins now sit at `:101-104`. ORCHESTRATOR NOTE on #4594's wider "sibling stale golden cites" list (sea-hag :112, sprite/quasit :122, ziz :113, wisp :113, clairvoyant :110, concentration-disadvantage :580, speed-reduce :280-308, globeOfInvulnerability :116): several of those lanes were maintained THIS batch or earlier today (wisp's own pass #4595 refreshed its golden cite to :122; sprite/quasit/ziz did in batch #412) and ran concurrently with #4594's scan — those observations may predate the sibling edits or conflate the ethereal-registry row (:120) with the invisibility row (:122); verify at the next natural maintenance rather than queuing a bulk pass. (run2#4594)
+
+### INFO NOTES (no action items)
+- `proficiencyUtils2024.js:47` — the `playerStats.race?.traits` optional chain is an unreachable guard: line 44 already throws TypeError when `race` is missing/null (pinned by the malformed-input test), so `race` is guaranteed non-nullish by line 47; redundant defensiveness only, no behavior impact. (run2#4588)
+- `automationService` — `getAllSaveProficiencies(null)` → all-six-saves is a defensive branch unreachable in production (the sole caller `rules.js:547` always passes a constructed array); pinned honestly as a "quirk" by the modifiers lane. (run2#4589)
+
+### CORROBORATIONS
+- The `||`-fallback family continues to span lanes: `monsterSelfAura.js:86/:103/:47-48` (this batch, ⚠) joins `oceanicGiftHandler.js:17` (this batch, 🔴) and the earlier `healing.js:222` / `monsterSelfBuff.js:95` pinned entries — all recorded above with their pinned/unpinned status.
+- The `?? 0` save-result fabrication idiom (batch #413 flush) remains recorded there; no new instances this batch.
+
+## TEST-MAINTAIN RUN6 — BATCH #415 SOURCE-BUG FLUSH (2026-12-25, pass run2#4596–#4610)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (1)
+- ⚠ `sleepService.js:131-135` — `saveTypeAbbr` silently maps any unrecognized saveType to `'wis'` (`... || 'wis'`): a silent value-fabricating fallback for bad producer input, a charter Class A (no-fallback law) candidate — validate-first + loud refusal, zero writes. The removed test in the sleepService lane was enshrining this behavior (garbage→WIS leg). Report only — not fixed. (run2#4600)
+
+### 🗑 DEAD CODE / CLASS E (2 + 1 dead default — AUTO-DISPATCH under charter Class E)
+- 🗑 `monsterSummon.js:72,105,130,221,250` — five dead exports: `buildSummonCoinFlipLog`, `buildSummonSpawnLog`, `buildSummonSelfDamageLog`, `buildSummonPopup`, `buildSummonDoubleSpendRefusalPopup` have zero external importers (tests and app drive only `resolveMonsterSummonRow`/`isMonsterSummonRow`/`adjudicateSummonAttempt`). Class E: drop the export keywords (functions stay) or retire with their describe blocks. Related dead default: `:221` `buildSummonPopup`'s `durationMinutes = 10` is unreachable — failure-path callers pass empty `summonedNames` (early return), the success path always passes explicit-or-null. Report only — not fixed by the lane. (run2#4596)
+- 🗑 `sleepService.js:137-139` — `saveTypeWord`'s `|| String(saveType || 'Wisdom')` branch is unreachable: `saveTypeAbbr` always returns a valid `SAVE_TYPE_WORDS` key, so the left side is always truthy. Class E dead-code candidate. Report only — not fixed. (run2#4600)
+
+### OWNER SHORT-LIST (0)
+- none this batch.
+
+### 📌 TIDY-UP (1 new — cross-file family mirrored to test-maintain-future-tidyup.md)
+- 📌 `helpers-magicMissile.test.js` header lines 31–34 delegate "lv1 fallback (implicit + explicit-undefined ctx shapes, arity), upcast queue honesty" to `helpers.sp075-magicMissile-upcast.test.js` — now STALE after the #4602 trim (those faces are owned by that file's own single-target and exhausted-queue tests); comment-only header edit when that lane is next maintained. (run2#4602)
+
+### INFO NOTES (no action items)
+- `damageUtils.js:140-142` — stale comment: claims real shields are `equipment_category "Armor"` citing `equipment.json:4122-4131`, but disk (`public/data/equipment.json:4142-4144`) says `equipment_category: "Shield"` (owner ruling 2026-12-18 corrected it; the test's disk-faithful comment already records this). Comment-only staleness; behavior is correct via the `||` dual-leg check. (run2#4598)
+- `damageUtils.js:118` — `item.armor_class?.base || 0` is a value-fabricating fallback shape (Class A), but an explicitly PINNED intentional contract (mis-tagged Armor → lawful AC 0, pinned by the #1213b test); excluded from auto-dispatch per the charter's pinned-contract clause. (run2#4598)
+- `sleepService.js:279` — `saveResult.roll ?? 0 / saveBonus ?? 0` in `resolveSleepRepeatSave` is an EXCLUDED pinned contract (breath twin intentionally pins the ??0-swallow: "PC prompt ??0-swallow logs 'rolled 0 + 0 = 0'"). (run2#4600)
+- `WarMagicCantripModal.test.jsx` — PRE-EXISTING PARALLEL FLAKE: failed under the modals-folder 315-file parallel run only; passes in isolation and paired; unmodified per git status; reported not touched; the batch boundary suite confirms. (run2#4603)
+- Magic Missile 5e middle tiers (2–8) exact bytes are now pinned structurally (`Xd4 + X` form) rather than byte-exactly after the #4601/#4602 trims; if byte-exact 5e tier pins are wanted, the home is `spellDamageUtils.magicMissileDarts.test.js`, not the execution-lane files. (run2#4601)
+
+### CORROBORATIONS
+- The dead-export family continues: `monsterSummon.js` (this batch, 🗑) joins `monsterLairActions.js:78/82/112` (batch #412) and `truePolymorphService.js:153` (batch #409/#414) — all builder/export surfaces with zero external importers, all auto-dispatchable under charter Class E.
+- The `||`/`??`-fallback family: `sleepService.js:131-135` (this batch, ⚠ unpinned) joins the earlier `healing.js:222` / `monsterSelfBuff.js:95` / `damageUtils.js:118` pinned entries — all recorded above with pinned/unpinned status.
+
+## TEST-MAINTAIN RUN6 — BATCH #416 SOURCE-BUG FLUSH (2026-12-25, pass run2#4611–#4625)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (3)
+- ⚠ `boonOfFateHandler.js:89` — `(lastAttack.d20 || 0) + (lastAttack.bonus || 0)`: the `|| 0` fallback silently fabricates a roll total when `d20`/`bonus` is missing (Charter Class A candidate — no-fallback law; UNPINNED by any test). Report only — not fixed. (run2#4621)
+- ⚠ `boonOfFateHandler.js:120` — `action.name || 'Improve Fate'`: fallback fabricates the feature name in the log/popup when `action.name` is missing (Class A candidate; UNPINNED). Report only — not fixed. (run2#4621)
+- ⚠ `summonSpiritHandler.js:151` (paired with `:150` `armor_class ... : 10` guard) — `monster.hit_points || 10` and the paired AC guard are silent value-fabricating fallbacks on missing monster-block fields; under the no-fallback law (Class A) these are candidates for validate-first + loud refusal, though they may be unreachable against real `monsters.json` data. Report only — not fixed. (run2#4612)
+
+### 🗑 DEAD CODE / CLASS E (0)
+- none this batch.
+
+### OWNER SHORT-LIST (1)
+- 📋 `encounterToInitiative.js:159/:439` vs `:188/:480` — the HP fallback (`monster.hit_points || 10`) is SILENT in both lanes, while the adjacent AC fallback logs a LOUD `[AC]` line — an honesty asymmetry between the two fallbacks in the same expression block. The #945 HP default is a PINNED contract (excluded from auto-dispatch), but the lane subagent flagged that the asymmetry "deserves an owner ruling": either the HP fallback should log loudly like the AC one, or both should stay quiet-by-contract. Semantics/design question (charter hard gate) — never auto-dispatched. Related minor: `:39-40` `parseInitBonus` returns `0` for a malformed `initiative_details` string (e.g. `"abc"`) with no log (same class, recorded under INFO). Report to owner — never auto-dispatched. (run2#4616)
+
+### 📌 TIDY-UP (2 new — cross-file family mirrored to test-maintain-future-tidyup.md)
+- 📌 Optional slimming of monsterSelfAura-adjacent ticket pins: `monsterAbilityUses.banshee-deathly-wail.test.js` test 3 and `monsterAbilityUses.dretch-fetid-cloud.test.js` test 2 each re-run the full spend/refusal cycle the framework file also pins — intentional real-row ticket pins, but they could be slimmed to row-distinct bytes citing the framework for mechanism. (run2#4620)
+- 📌 Stale line-number citations created by the #4620 trim: `monsterSelfAura.ink-cloud.test.js:106` ("monsterAbilityUses.test.js:121-128") and `MonsterAction.summon.test.jsx:18,92` (":33-35"/":34") — convert to describe-name citations at their next maintenance. (run2#4620)
+
+### INFO NOTES (no action items)
+- `encounterToInitiative.js:39-40` — `parseInitBonus` returns `0` for a malformed `initiative_details` string with no log; minor silent-fallback observation, same class as the HP/AC asymmetry above. (run2#4616)
+- `holyNimbusHandler` NaN-gate comment claims the authored-charges default leg is "provably finite"; a corrupt disk row authoring a non-numeric `channel_divinity` would still be caught by the guard (message blames the stored bucket) — defense-in-depth holds, no behavior gap. (run2#4618)
+- `coronaOfLightHandler.js:40/:50` — the `(selectedEnemies || [])` guards are intentional empty-selection copy branches, not silent value fabrication. (run2#4624)
+- `canTakeAction.test.js` header line 27 ("special/legendary stay turnState.test.js's") — still substantially true after the #4615 consolidation (turnState retains `'special'` as representative + the bytes pin); comment-only staleness, no action. (run2#4615)
+
+### CORROBORATIONS
+- The `|| 10` HP-fabrication family: `encounterToInitiative.js:159/:439` + `summonSpiritHandler.js:151` (this batch, ⚠/short-list) join the earlier `healing.js:222` (saveDc||10) and `monsterSelfBuff.js:95` (rounds||10) pinned entries — all recorded above with pinned/unpinned status. The encounterToInitiative variant is distinctive for its honesty ASYMMETRY (silent HP vs loud AC in the same file) — routed to the owner short-list per the lane's own triage.
+
+## TEST-MAINTAIN RUN6 — BATCH #417 SOURCE-BUG FLUSH (2026-12-25, pass run2#4626–#4640)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (2)
+- ⚠ `spellCalc.js:600, :622, :640, :713` — `if (spellAbilities.spells_known) spellAbilities.spells_known += 1;` uses a TRUTHINESS check, diverging from the #1268 presence-check law (`key in obj`) the same file cites: a host with `spells_known: 0` (a shape the advanced-test fixtures themselves use) gets rows pushed while the counter silently stays 0. Low reachability (null/undefined correctly skip — null means "all known"), but the 0 case is a tracked-key miss. Report only — not fixed. (run2#4628)
+- ⚠ `spellCalc.js:114, :119, :121, :571` — the subclass-bonus lane bumps `cantrips_known` with raw `+=` (no `bumpCounterIfTracked`): a container lacking the key would seed NaN — the exact #1268 NaN class, unfixed on this lane. Not reachable from current disk data (no AT/Light/Nature/Land subclass exists on a cantrips_known-less disk class row), so latent only. Report only — not fixed. (run2#4628)
+
+### 🗑 DEAD CODE / CLASS E (0)
+- none this batch.
+
+### OWNER SHORT-LIST (1)
+- 📋 `spellCastService/execution/index.js:1225-1229` + `src/hooks/combat/useLoggedDiceRollDamage.js:143-152` — OUT-OF-RANGE SAVE SPELLS STILL ADJUDICATE: `runAutoMissPath` fires the zero-damage `isAutoMiss` roll (:1223) AND then runs the full `handleSavePath`, whose second roll (context lacks `isAutoMiss`) routes to the real save-damage handlers → e.g. Blight at 200 ft (long range 60 ft) prompts a CON save and applies full 8d8 on a failed save, contradicting RAW (out-of-range spell = no effect). Pinned honestly by THREE test files (spellCastService.test.js, execution-post-cast-lanes.cla389.test.js:462+, execution-post-cast.test.js:531) and the code comment ("optionally run the save path") suggests deliberate design. Semantics/design question per charter hard gate 3 — owner ruling required; NEVER auto-dispatched. Report to owner — not fixed. (run2#4636)
+
+### 📌 TIDY-UP (4 new — cross-file family mirrored to test-maintain-future-tidyup.md)
+- 📌 Re-home the removed S303 War Priest trigger disk-canon pin (2014 `classes.json` declares `trigger:'after_attack_action'`, 2024 none) into `src/services/automation/handlers/combat/bonusActionAttackHandler.test.js` — its S303 describe pins the gate behavior but not the disk rows. (run2#4631)
+- 📌 Stale line cites pointing INTO `spellCastService.test.js`: `execution/index.js:1511` cites `:233` (describe now `:249`); `damageCalculation-cla120.test.js:11` cites `:349` (now `:337`); `execution/spellStats.test.js:22-23` cites `:252` (now `:270`) — fix at those files' next maintenance. (run2#4636)
+- 📌 `spellCastService.special.test.js:233-235` "Folded owners" comment still cites `earlyReturns-modal.test.js` as the hypnotic-pattern hub-envelope owner — stale after the #4639 removal (the special lane now owns it end-to-end); drop at that file's own maintain pass. (run2#4639)
+- 📌 `undeadConstructExclusion.test.js` header (:3-7) cites `massHealingWordService.test.js`, which no longer exists — stale doc reference, cosmetic only. (run2#4633)
+
+### INFO NOTES (no action items)
+- Optional gaps left as-is (low value, run2#4631): `clearHuntersMarkConcentration` seam call site (function itself pinned in restRules-utilities.test.js) and the `restoreWildShapeBuffs` re-stamp lane (untested anywhere, race-shaped).
+- `holyAuraDamageService.js:20` — `(getRuntimeValue(...) || [])` is a container-default fallback but semantically honest (undefined targetEffects correctly means "no aura row" → null); not a value-fabricating fallback. (run2#4632)
+
+### CORROBORATIONS
+- The tracked-counter family: `spellCalc.js` :600/:622/:640/:713 (truthy vs #1268 presence-check law) and :114/:119/:121/:571 (raw += NaN class) both recorded above — the #1268 adjudication is the repo's own law; these two lanes diverge from it.
+- The out-of-range adjudication finding (#4636) is the batch's only design-question item; routed to the owner short-list per the lane's own triage, never auto-dispatched.
+
+## TEST-MAINTAIN RUN6 — BATCH #418 SOURCE-BUG FLUSH (2026-12-25, pass run2#4641–#4655)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (2)
+- ⚠ `spellCastService/execution/index.js:485-503` — latent guard-placement gap: the #1500 proficiency throw guard runs ONLY in the cached-saveDc-absent branch, but the cantripSpellAbility recompute (`spellToHit = ability.bonus + playerStats.proficiency`, `spellSaveDc = 8 + ability.bonus + playerStats.proficiency`) uses proficiency UNGUARDED — a caster with a CACHED saveDc + missing/undefined proficiency + matched ability row would silently yield a wrong/NaN DC instead of tripping the loud guard. Unreachable in production today (`rules.js:463` always sets numeric proficiency via `getPlayerStats`) — report-only per charter. (run2#4651)
+- ⚠ `trackedResources.js:146` vs `:4-81` — `darkOnesLuckUses` is in `GATED_TRACKED_KEYS` and seeded by compute, but ABSENT from `ALL_TRACKED_RESOURCES` (same for `_Star_Map_freeCastCount`, `:165`). Consequence: `applyServerOverride` (`:790`) ignores a server value for these keys when not already in the computed bucket. The test file documents this as a "reported quirk" and the registry golden pins the asymmetry — reporting per charter, not fixing. (run2#4655)
+
+### 🗑 DEAD CODE / CLASS E (0)
+- none this batch. (The #4645 dead mock-factory exports in sibling vi.mock factories are recorded under 📌 below — stale boundary surface left in place for consistency, not a Class E deletion target.)
+
+### OWNER SHORT-LIST (1)
+- 📋 `savePath.js:115` (`resolveAoeSaveType`) — unguarded `spell.dc.dc_type` deref: a cast row with no `dc` on either fullSpell or spell rejects with a RAW TypeError instead of the loud-guard refusal shape; the single-target twin at `:288` IS guarded per #1494 — an asymmetry. Honestly pinned by `savePath-aoe-damage.test.js` T8. Owner decision needed: extend the guard to the AoE arm, or keep the pin. Behavior change not derivable from an existing ruling (charter hard gate 4) — never auto-dispatched. Report to owner — not fixed. (run2#4648)
+
+### 📌 TIDY-UP (6 new — cross-file family mirrored to test-maintain-future-tidyup.md)
+- 📌 `earlyReturns-noDamage.arm-reachability.census.test.js:475` single-fire census ("generic heal … rider PAIR once … healRidersRun:'pair'") is fully subsumed by `execution-post-cast-lanes.cla389.test.js` T4 (same counts PLUS precedence, exact heal bytes, log census, provenance order) — candidate for removal when that file is queued. (run2#4644)
+- 📌 Dead mock-factory exports in sibling vi.mock factories: `triggerSpells` — handleMassHealingWord, handlePrayerOfHealing (lanes deleted per index.js:702-713 tombstones), handleProtectionFromEnergy/Poison/Resistance, handleConfusion, handleHypnoticPatternEarly, handleMassSuggestion; `modalSpells` — handleFear; `postCastRiderService` — getEmpoweredEvocationFeatures/IntModifier. Harmless but stale boundary surface; left in place for consistency with the sibling exhaustive-mock pattern. (run2#4645)
+- 📌 `helpers-expertDivination.test.js` header (2026-10-21) carries a stale claim about featureTriggers ("only asserts that Arcane Ward does NOT fire — never asserts this helper's payload" — already false pre-#4649); header-only refresh at its next turn. (run2#4649)
+- 📌 `aoeSpells.test.js:27-29` cites "healingEdgeCases.test.js:19-20" — line numbers drifted (now ~25-32); cited coverage still exists (both arms kept), stale line ref only. (run2#4650)
+- 📌 `trackedResourcesOwnership.test.js` header claims the registry golden is an "exact 60-key byte match" — it is 59 keys; one-line fix in a later pass. (run2#4655)
+- 📌 Consider a future dedicated data-census lane for the superiority disk-text pins (lv3/lv10 prose quotes, S264 `d1Os` typo guard, 2024 ladder census) so `trackedResources.test.js` stays pure module-behavior; they are the ONLY repo-wide pins of those Class B data corrections — do NOT delete before the move. (run2#4655)
+
+### INFO NOTES (no action items)
+- `triggerSpells.js` in-source comments carry stale line refs (e.g. ":507-516"/":710" for `handleGenericAutomation`, now at `:468-484`) — comment drift only, no behavior impact. (run2#4652)
+- Transient folder-run anomaly (#4643 reported 14 failing files during its folder run) — contradicted by the batch #417 boundary suite (green) an hour earlier AND #4644's folder run (464/464) minutes later; diagnosed as parallel-edit contention on the shared execution/ folder; the batch boundary check re-confirms. No action.
+- `healingEdgeCases` header census premise corrected this batch: the old claim "disk bytes alone cannot reach highestBelow" was FALSE (aoeSpells reaches it via Goodberry); the true justification is the disk-unreachable mid-gap case. (run2#4650)
+
+### CORROBORATIONS
+- The registry/gated-key asymmetry (`trackedResources.js` ALL_TRACKED_RESOURCES missing GATED keys) is a new quirk family — recorded above with its golden pin; no prior entries.
+- The `??`/`||`-fallback family: no NEW unpinned instances this batch; the batch's findings were a guard-placement gap and a registry asymmetry (both recorded under ⚠).
+
+## TEST-MAINTAIN RUN6 — BATCH #419 SOURCE-BUG FLUSH (2026-12-25, pass run2#4656–#4670)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (5)
+- ⚠ **BATCH'S MOST SIGNIFICANT** — `dataLoader.js:361-369` (+ the SAME `if (response.ok)` → silent `return []` pattern at `:395-403, :429-437, :463-471, :633-645, :672-679, :705-713, :741-748, :771-778, :807-814, :841-848, :522-530, :570-578`) — HTTP non-ok (e.g. 500) returns `[]` with ZERO logging (only network rejects log). Contradicts the file's OWN "fail-loud [] on any error" comments (`:726, :792, :826`) and the `loadData` law (throws + logs on 500). Defect charter Class A (silent fallback) candidate, 14+ sites; in production a server error on a data file silently yields an empty list (no spells/monsters/class data) with no diagnostic. Report only — not fixed; the lane DELIBERATELY did not add tests pinning the silent behavior (honesty). (run2#4656)
+- ⚠ `dataLoader.js:320-327` — `loadAbilityScores` on HTTP non-ok silently returns the six-ability constant fallback (FABRICATED data, no `console.error`; only the catch logs); the failure-arm test covers only the reject arm. Report only — not fixed. (run2#4656)
+- ⚠ `constrictGrappleService.js:37` — `resolveVictimCurrentHp`/`resolveVictimMaxHp` player branches use `?? 0` fallbacks: a PC victim whose runtime `hitPoints` key is absent logs a FABRICATED `maxHp: 0` in the hp_change row (log-only, no payment impact; the `currentHitPoints ?? 0` face is fail-closed/safe but SILENT rather than the file's own validate-first-loud idiom). Report only — not fixed. (run2#4663)
+- ⚠ `infernalWoundService.js:179 vs :189` — the bleed die is rolled BEFORE the `currentHp > 0` guard, so a 0-Hp victim's turn-start consumes a die with no effect (test pins this as "rolls once and writes nothing"); harmless RNG waste. Report only — not fixed. (run2#4667)
+- ⚠ `infernalWoundService.js:205` — `wounds[0].source || 'the devil'` is a small display-fallback in the log note (nearly unreachable — grant always stamps source); borderline vs the no-fallback law. Report only — not fixed. (run2#4667)
+
+### 🗑 DEAD CODE / CLASS E (0)
+- none this batch. (The `triggerPassWithoutTraceSpell` dead export was ALREADY removed from source — confirmed zero repo-wide references by run2#4668; its stale test mock was deleted this batch.)
+
+### OWNER SHORT-LIST (0)
+- none this batch.
+
+### 📌 TIDY-UP (0 new)
+- none this batch — every lane reported "no cross-file recommendations."
+
+### INFO NOTES (no action items)
+- `heroismService.js:279` — DC fallback `8 + (proficiency || 0)` omits the ability modifier, but it only fires on absent `saveDc` and is pinned as a coercion-class row in the concentration ladder test; main path is saveDc passthrough (pinned intentionally, not a filing). (run2#4666)
+- `turnStartEffects.js:586/:625` — `getRuntimeValue` called without the `campaignName` arg while siblings pass it — harmless, since `getRuntimeValue(characterKey, propertyName)` takes only two params (`useRuntimeState.js:141`). (run2#4659)
+- `healService` pre-existing honest quirks remain pinned as-is per the file header's report-only record: slot-10 fallback heals 100 while `result.formula` reports `'70'` (`healService.js:80` vs `:197`); `resolveTargetHpBounds` `??`-vs-`!==''` asymmetry (`:93/:97`). (run2#4665)
+- `roarService` `used:-1` silent-bypass is a pinned defensive quirk (gate refuses before resolver in production), not a defect; retired `?? 'Thunder'` honest-null behavior behaves as documented. (run2#4670)
+- `friendsService` known quirks (5e-vs-2024 disk divergence, verbatim double-dot in no-effect log descriptions, cooldown burning on failed execution) are already honestly pinned in the file header/tests. (run2#4664)
+
+### CORROBORATIONS
+- The dataLoader silent-`[]` family (14+ sites, this batch, ⚠) is the dominant finding — it joins the `||`/`??`-fallback family recorded in earlier batches, with the distinctive feature that it CONTRADICTS the file's own documented fail-loud law. The `loadAbilityScores` fabricated-constant variant is the same class one level worse (fabricated data, not empty data).
+- The bleed-die-before-guard (`infernalWoundService.js:179`) is a new observation class (roll-order waste, harmless) — recorded for completeness, no prior entries.
+
+## TEST-MAINTAIN RUN6 — BATCH #420 SOURCE-BUG FLUSH (2026-12-25, pass run2#4671–#4685)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (4)
+- ⚠ `spiritualWeaponService.js:228-229, :238` — `spellAbilities?.toHit || 0`, `modifier || 0`, `proficiency || 0` are silent `||0` coercions of missing stat faces (charter Class A candidate), while the same file's no-fallback law removed the `|| '1d8 + 3'` and `|| 2` fabrications. Latent — production `playerStats` always carries these fields; the test at `:404` honestly pins the current coercion. Report only — not fixed. (run2#4671)
+- ⚠ `damageCalculation.js:154` — `computeRadiantSoul` derefs `playerStats.name` (`playerStats.name.replace(...)`) to build the once-per-turn key BEFORE any feature gate (`:156`) and without a guard: a missing `name` throws a TypeError even for casters with no Radiant Soul passive — inconsistent with the file's own loud `== null` degrade guards (`computeOverchannel :258`, `resolveEmpoweredEvocationIntMod :66`). Honest-pin #1360 family, pinned by the damageCalculation lane's dedicated test. Report only — not fixed. (run2#4679)
+- ⚠ `helpers.js:490` (spellCastService/execution) — latent falsy-zero: `return highestBelow ? healAtSlotLevel[highestBelow] : expression;` returns `undefined` (skipping the heal) if a `heal_at_slot_level` tier key `0` were ever the highest ≤ slot, because `0` is falsy. Unreachable on current disk data (no tier-0 keys exist; same absurdity class the kill matrix documents for the `||`-vs-`??` maxHp edge). Report only — not fixed. (run2#4680)
+- ⚠ `tashasHideousLaughterService.js:3 vs :7` — the guard uses nullish (`slotLevel == null`, admits `0`) but the ladder uses `||` (`metaCtx?.slotLevel || spell.level`), so `metaCtx.slotLevel: 0` would silently fall back to `spell.level` instead of passing the guard. Only reachable with a non-real slot level 0 (slots are 1–9); `spell.level: 0` (cantrip) is safe as the last operand. CORROBORATION: the same guard-nullish/ladder-`||` inconsistency exists in `stinkingCloudService.js:9 vs :5` (noted but not filed by that lane — theoretical only); both services pair a `== null` guard with a `||` coercion. Report only — not fixed. (run2#4673)
+
+### 🗑 DEAD CODE / CLASS E (1 — AUTO-DISPATCH under charter Class E)
+- 🗑 `postCastRiderService.js:115` — DEAD TERNARY: `const riderName = rider.riderSave ? rider.name : rider.name;` both branches identical. Class E: collapse to `rider.name` (functions stay). Related minor (same file, not behavioral): `:205, :219` — `getSculptSpellsFeatures(playerStats)` invoked twice in `triggerSculptSpells`; the second call is redundant (pure selector, identical input). Report only — not fixed by the lane. (run2#4675)
+
+### OWNER SHORT-LIST (0)
+- none this batch.
+
+### 📌 TIDY-UP (4 new — cross-file family mirrored to test-maintain-future-tidyup.md)
+- 📌 `spellCastService.execute.test.js:35-36` header claims "every hub lane mocks noSavePath wholesale" — inaccurate (that file runs the module real via the facade); cosmetic comment fix candidate. (run2#4681)
+- 📌 `useActionSpellMetamagic.test.js:77-82` — `foldAttackRollFlags`'s unit lane only pins the no-carrier pass-through; its forcedMode/Lucky gates are pinned solely through `noSavePath.test.js`'s PP127 lane; fine as-is (gates pinned somewhere), but a direct unit pin there would be more robust than relying on the consumer lane. (run2#4681)
+- 📌 `automation/handlers/combat/postCastRiderService.test.js` carries a stale marker (2026-10-16) — queue for the normal maintain run (its combat-twin split is intentional and complementary; no removal). (run2#4675)
+- 📌 `damageCalculation.js:55` source comment cites "savePath.js:170" for `resolveAoeEmpoweredEvocationMod` but the function now lives at `savePath.js:213` (stale comment in source). (run2#4678)
+
+### INFO NOTES (no action items)
+- `triggerSpells.js:53-63` source comments carry the same drifted line shorthand (":710"/":507-516"/":311") — comment rot only, no behavioral defect. (run2#4676)
+- `triggerSpells.tasha` falsy-collapse arm is defensive-only — the real service either returns a truthy modal or throws on missing slot level; the guard's three-state shape is a pinned sibling-template law, not dead code. (run2#4682)
+- `stinkingCloudService.js:9` `||` vs `:5` `== null` — slot 0 not producible input; theoretical only, not filed (recorded under the ⚠ corroboration above for the family pattern). (run2#4672)
+
+### CORROBORATIONS
+- The guard-nullish/ladder-`||` inconsistency now spans two services (`tashasHideousLaughterService.js:3/:7` + `stinkingCloudService.js:5/:9`) — both theoretical (slot 0 not producible); recorded together above.
+- The `||`-fallback family: `spiritualWeaponService.js:228-229/:238` (this batch, ⚠ latent+pinned) joins the earlier `healing.js:222` / `monsterSelfBuff.js:95` / `damageUtils.js:118` pinned entries.
+
+## TEST-MAINTAIN RUN6 — BATCH #421 SOURCE-BUG FLUSH (2026-12-25, pass run2#4686–#4700)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (2)
+- ⚠ `sleepService.js:134` (+ `:138`) — `saveTypeAbbr` ends in a silent `|| 'wis'` fallback: an unrecognized `saveType` string on a te adjudicates as WIS with no loud refusal (Class A no-fallbacks shape); `:138` `saveTypeWord`'s `|| String(saveType || 'Wisdom')` is the same shape. Reachability NARROW — the GM adder field set for `sleep_staged` is `['source','dc']` (no saveType field) and all in-game producers stamp the full shape, so only a hand-edited/raw te hits it. CORROBORATION: this is the SAME line already recorded under the batch #416 flush (run2#4600 finding) — independently re-flagged by the staged-breath lane. Report only — not fixed. (run2#4690)
+- ⚠ `relentlessRageService.js:32` — `resolve ? resolve(playerComputed) : 0` silently zero-fills an unknown multiplier field (`'3 * monk_level'` → 0 → clamped to HP 1 while still consuming the use), whereas the sibling handler `reactionSaveHealHandler` was explicitly ruled (fixpass#422) "never a silent 0" — loud `console.error` + honest level fallback. Unreachable from canonical disk data (only `1` and `'2 * barbarian_level'` exist on disk); per the helpers lane's documented law (≤0 evaluations are surface-indistinguishable, owned by the clamp lane) it is deliberately NOT pinned here. Report only — not fixed. (run2#4697)
+
+### 🗑 DEAD CODE / CLASS E (1 — AUTO-DISPATCH under charter Class E / owner B7 policy)
+- 🗑 `paralyzingBreathService.js:301, :307` — `options.skipSync` plumbing is DEAD: threaded through `endStagedParalysis`/`escalateToParalyzed` → `writeTargetEffectsBucket`/`applyCondition`/`removeCondition`, but the sole production caller (`navigationHandlers.js:303`) passes no options, and no test or other caller ever passes `skipSync: true`. The lane DELIBERATELY did not add a test pinning the dead behavior (pinning it would encode dead behavior). Report only — not fixed by the lane. (run2#4689)
+
+### OWNER SHORT-LIST (0)
+- none this batch.
+
+### 📌 TIDY-UP (0 new)
+- none this batch — every lane reported "no cross-file recommendations."
+
+### INFO NOTES (no action items)
+- `relentlessRageService.js:36` — `evaluateHealExpression`'s `typeof expression === 'number'` branch is currently unreachable from disk rows (both disk `healExpression` values are strings) — a cheap defensive surface, not dead code worth flagging for removal. (run2#4695)
+- `weakeningBreathService.js:76` — the silent guard `return` is an honest zero-write refusal, not a fabricating fallback; the turn-END fail copy reads `te.autoSuccessMinutes` unguarded, but the producer contract always stamps it and the disk census shows zero `weakening_breath` rows in campaign data. Both cleared as non-issues. (run2#4691)
+- `spellCastService.noformula-modals` — the `handleSilence` reads-`spell.area_of_effect`-not-`fullSpell` quirk is documented in-header as a non-defect (fallback constants coincide with disk RAW values); prior-run findings at `modalSpells.js:399/:401-404` remain recorded in the ledger (not re-audited this pass). (run2#4700)
+- `rules.getPlayerStats` T4 — `specialActions` is re-sorted while `automation.specialActions` keeps push order; the test pins that order intentionally and automation is consumed by name — no evidence of defect (deliberately not filed). (run2#4693)
+
+### CORROBORATIONS
+- The `|| 'wis'` silent-fallback line (`sleepService.js:134`) was independently re-flagged by two lanes across two batches (batch #416 run2#4600 + this batch's run2#4690) — the finding is stable, not a one-lane artifact.
+- The `relentlessRageService.js:32` zero-fill joins the `||`/`??`-fallback family with a notable CONTRAST: the sibling handler carries an explicit fixpass#422 "never a silent 0" ruling — the service arm diverges from its own handler family's adjudicated law (recorded above; unreachable from canonical disk data).
+
+## TEST-MAINTAIN RUN6 — BATCH #422 SOURCE-BUG FLUSH (2026-12-25, pass run2#4701–#4710; PARTIAL BATCH 10/15 — wind-down)
+
+> Appended by the test-maintain orchestrator per the batch-boundary law. Tiers: 🔴 confirmed / ⚠ suspected-latent / 🗑 dead code (Class E) / 📌 tidy-up or charter-excluded report. Report-only.
+
+### 🔴 CONFIRMED (0)
+- none this batch.
+
+### ⚠ SUSPECTED / LATENT (1)
+- ⚠ `spellCastService/execution/index.js:1093-1095` — CLASS D LOG-HONESTY (auto-dispatch candidate per the defect-class charter): in the CLA-107 drop case (`hexAbility` null → `applyHexEffects` guards to zero writes), the cast log still computes `effectsApplied` from PASSIVE PRESENCE ALONE, so the row claims `'ability check disadvantage + saving throw disadvantage'` while ZERO effects were stored — a no-application-no-claim (B2-3 family) inconsistency; same family as `starryFormHandler.js:302` (#406) + `mageArmorHandler.js:238-243` (#408). NOT pinned by any test — deliberately (pinning would cement the dishonest row). Report only — not fixed. (run2#4708)
+
+### 🗑 DEAD CODE / CLASS E (0)
+- none this batch. (The `fleetStepService.js:26` `class?.subclass` fallback was INVESTIGATED for dead-code potential and CLEARED — reachable: the character wizard stores the chosen 2024 major under `formData.class.subclass`, and `celestialResilienceHelpers.js:8` pins the same dual shape. run2#4710.)
+
+### OWNER SHORT-LIST (0)
+- none this batch.
+
+### 📌 TIDY-UP (4 new — cross-file family mirrored to test-maintain-future-tidyup.md)
+- 📌 `noSavePath.test.js:122` comment "psychic-optin.test.js lists the hub-spread superset of the same builder" is now stale (that pin was removed as redundant with execute.test.js's full-ctx toEqual) — update at that file's next maintenance. (run2#4701)
+- 📌 Drifted line cites INTO aoeSpells.test.js: `index.genericHealFortified.test.js:395` cites `aoeSpells.test.js:336` (now ~:343); `aoeHealingSpecial.test.js:570` cites `:313` (same drift risk) — symbol-stable cites at their next maintenance. (run2#4702)
+- 📌 `execution-post-cast-lanes.cla389.test.js` header :17-20 now stale — points at `earlyReturns-noDamage.arm-reachability.census.test.js` as owner of the "healRidersRun stamp-chain census (counts only)", but the 'pair' counts cast was removed there (run2#4703) as subsumed by cla389 T4; only the two 'self' casts and Mass Heal remain. (run2#4703)
+- 📌 `savePath-aoe-damage.test.js` kill-matrix M11/M20 comments cite `savePath-aoe-meta:381` and `:397-413` — stale line numbers beyond that file's end (now 357 lines); convert to title-fragment citations on that file's next pass. (run2#4705)
+
+### INFO NOTES (no action items)
+- `savePath-aoe-meta` disk census (node-verified over both rulesets): Arms of Hadar is the ONLY damage+fail disk row; ZERO numeric `dc_success`, `fail: []`, `'0'`/`''` ladder rows exist on disk — the lane's synthetic probes are honest (no real-disk carriers for those faces). (run2#4705)
+- `fleetStepService.js:26` `class?.major || class?.subclass` fallback — CLEARED as non-dead (reachable via the wizard's `formData.class.subclass` shape). (run2#4710)
+
+### CORROBORATIONS
+- The Class D log-honesty finding (`index.js:1093-1095`) joins the `starryFormHandler.js:302` (#406) + `mageArmorHandler.js:238-243` (#408) family — all "log claims an application that did not happen" rows; recorded above for the owner's intake.
+- INFRASTRUCTURE NOTE (not a bug): the batch's first attempts on #4705/#4706 were aborted by the oMLX memory guard (usage 129.0 GB vs 107.3 GB hard watermark); both recovered via re-dispatch (one LOCAL with a partial-edit repair note, one REMOTE for infra diversity). Local concurrency was kept low for the remainder of the session per the owner's wind-down directive.

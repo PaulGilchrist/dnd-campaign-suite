@@ -1,4 +1,13 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
+//
+// 2026-12-25 pass: retargeted the case-insensitivity arm row — the old
+// '2 * BARBARIAN_LEVEL' face passed even with the hardcoded arm's /i flag
+// removed (the generic arm lowercases the field before resolving, so both
+// arms yield 22 — the row discriminated nothing). '3 * LEVEL' isolates the
+// GENERIC arm's resolver case-insensitivity: a resolver miss would be the
+// silent 0 → clamp 1, never 21. All other rows verified as distinct
+// discriminator faces; no removals (each it.each row pins one evaluator
+// arm; sibling lanes own the clamp/write-budget/gate faces per below).
 //
 // HELPERS lane: owns heal-expression evaluation END-TO-END through the public
 // surface — checkRelentlessRage() intercept → save-result success → committed
@@ -204,7 +213,7 @@ describe('evaluateHealExpression (demoted #1402 — rides the committed HP write
   it.each([
     { title: 'the hardcoded 2×barbarian_level arm shadows a larger parsed multiplier — 12×11 → 22, never 132', comp: computed('12 * barbarian_level', { level: 11 }), hp: 22 },
     { title: 'the hardcoded arm tolerates a discarded trailing +5 — 22, never 27', comp: computed('2 * barbarian_level + 5', { level: 11 }), hp: 22 },
-    { title: 'the hardcoded arm is case-insensitive', comp: computed('2 * BARBARIAN_LEVEL', { level: 11 }), hp: 22 },
+    { title: 'the generic arm field resolver is case-insensitive — 3×LEVEL = 21 (a resolver miss would be the silent 0 → clamp 1)', comp: computed('3 * LEVEL', { level: 7 }), hp: 21 },
     { title: 'the anchored generic arm resolves the level field — 3×7 = 21', comp: computed('3 * level', { level: 7 }), hp: 21 },
     { title: 'a Barbarian-chain miss falls to the bare level — Fighter 20 ignored, 2×5 = 10, never 40', comp: computed('2 * barbarian_level', { level: 5, classLevels: [{ name: 'Fighter', level: 20 }] }), hp: 10 },
     { title: 'a trailing space defeats the anchored arm → level fallback — 7, not 49', comp: computed('7 * level ', { level: 7 }), hp: 7 },

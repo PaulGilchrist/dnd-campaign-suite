@@ -1,21 +1,21 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  spellCastService.hexEffects — hub-routed Hex cast lane census.    */
 /*                                                                     */
-/*  Lane span: runMarkedTargetSpell (index.js :870-877) dispatches    */
-/*  Hex to castHex (:722-732), which calls the REAL helpers.js        */
-/*  applyHexEffects (:20-87). What executeSpellCast('Hex') STORES +   */
+/*  Lane span: runMarkedTargetSpell (index.js :1233-1240) dispatches  */
+/*  Hex to castHex (:1086-1096), which calls the REAL helpers.js      */
+/*  applyHexEffects (:21-88). What executeSpellCast('Hex') STORES +   */
 /*  ARMS end-to-end is what only this lane can see.                    */
-/*  Owner split (verified against siblings 2026-12-12):               */
+/*  Owner split (verified against siblings 2026-12-25):               */
 /*   - helpers.test.js H1/H2 owns applyHexEffects DIRECT unit bytes   */
 /*     (both Eldritch arms' exact store stamps, the exact merged      */
 /*     expiry object incl. rounds:600 + until:'rest', seed purity)    */
 /*     and the full guard table (name gate + null/empty legs).        */
 /*   - execution-early-resolutions owns the hub call-tuple + Hex log  */
 /*     shape (helper MOCKED there; picker-targetName leg; base vs     */
-/*     Eldritch effectsApplied bytes). cla389 owns the :747 post-cast */
-/*     double-write skip. hexDamage.test.js owns HIT-time +1d6        */
-/*     necrotic; eldritchStrikes owns strike consumption. NOT here.   */
+/*     Eldritch effectsApplied bytes). cla389 owns the :1108-1110  */
+/*     post-cast double-write skip. hexDamage.test.js owns HIT-time  */
+/*     +1d6 necrotic; eldritchStrikes owns strike consumption. NOT here. */
 /*   - targetEffectDefinitions.test.js :71/:75 owns the hex te keys + */
 /*     'ability' field registry rows; dataLoader.test.js owns the     */
 /*     '/data/2024/spells.json' transport byte (both folded out of    */
@@ -26,16 +26,19 @@
 /*  spells.json has NO Hex row — ruleset divergence). Campaign        */
 /*  lockdown: test-campaign.                                           */
 /*                                                                     */
-/*  Old->new map: 3 tests -> 3. T1 two-arm table -> single Eldritch   */
-/*  arm riding the UNPINNED getTargetInfo fallback leg (picker leg +  */
-/*  base-arm store bytes owned by early-resolutions/H1; registry,     */
-/*  fetch and expiry-identity assertions folded out — owned by        */
-/*  targetEffectDefinitions/dataLoader/H1; the ONE-merged-clock       */
-/*  census stays). T2 CLA-107 kept (try/finally spy hygiene). T3      */
-/*  REBUILT: the old no-target row also dropped hexAbility, so it     */
-/*  passed with EITHER guard leg removed and could not tell 'guard    */
-/*  worked' from 'lane never ran'; the new row carries a valid        */
-/*  ability and pins castHex's honest-null leg.                        */
+/*  Old->new map: 2026-12-12 pass: 3 tests -> 3 (T1 two-arm table ->   */
+/*  single Eldritch arm riding the UNPINNED getTargetInfo fallback leg; */
+/*  registry/fetch/expiry-identity folded out to their owners; T3       */
+/*  REBUILT to carry a valid ability so it pins castHex's honest-null   */
+/*  leg instead of passing with EITHER guard removed). 2026-12-25       */
+/*  pass: 3 -> 3, ALL KEEP — re-verified unique: the getTargetInfo     */
+/*  fallback leg (:1088), the CLA-107 console byte (:1089-1091) and    */
+/*  the honest-null hub leg are pinned NOWHERE else (grep-verified;    */
+/*  early-resolutions mocks the helper and always supplies picker      */
+/*  targetName; helpers.test.js H1/H2 are direct unit bytes/guards).   */
+/*  No assertion changes needed — each test is mutation-resistant      */
+/*  (full-set write equality, exact console byte, lane-execution log   */
+/*  census). Line citations refreshed to current source.               */
 /* ------------------------------------------------------------------ */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -316,7 +319,7 @@ describe('executeSpellCast - Hex hub lane (hub to REAL applyHexEffects)', () => 
       getTargetInfo: vi.fn(async () => ({ name: 'Goblin' })),
     })
 
-    // NO metaCtx.targetName: castHex :724 must fall through to the armed
+    // NO metaCtx.targetName: castHex :1088 must fall through to the armed
     // getTargetInfo name — the leg no mocked-helper lane pins for Hex.
     await castHex(services, { slotLevel: 1, hexAbility: 'DEX' })
 
@@ -341,7 +344,7 @@ describe('executeSpellCast - Hex hub lane (hub to REAL applyHexEffects)', () => 
     ])
   })
 
-  // CLA-107: chooser selection dropped upstream (index.js:725-727) —
+  // CLA-107: chooser selection dropped upstream (index.js:1089-1091) —
   // the exact console byte is castHex's own and pinned nowhere else.
   it('CLA-107: missing hexAbility console.errors the exact castHex byte, stores zero hex effects, and arms zero expiry clocks (the Eldritch passive does not resurrect a save leg)', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -372,13 +375,13 @@ describe('executeSpellCast - Hex hub lane (hub to REAL applyHexEffects)', () => 
     }
   })
 
-  // castHex :724 fallback chain with a VALID ability but no picker
+  // castHex :1088 fallback chain with a VALID ability but no picker
   // targetName and no armed target: the honest-null leg. The pre-2026-12
   // version of this test also dropped hexAbility, so it passed with
   // EITHER applyHexEffects guard leg removed and could not tell 'guard
   // worked' from 'lane never ran'; the log census below proves castHex
   // executed (its Hex entry is the ONLY log — the generic log is
-  // skipped at index.js:284).
+  // skipped at index.js:540).
   it('honest null target: valid ability, no picker target and no armed getTargetInfo — zero hex effects stored, zero expiry clocks, no CLA-107 noise, and the paid cast still logs its Hex entry without a fabricated targetName', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {

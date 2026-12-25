@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { getSpellAbilities } from './spellCalc2024.js';
 import races from '../../../../public/data/2024/races.json';
@@ -156,6 +156,7 @@ describe('spellCalc2024-lineage', () => {
       } else {
         expect(result.spellCastingAbility).toBe('Intelligence');
         expect(result.modifier).toBe(3);
+        expect(result.toHit).toBe(5);
         expect(result.saveDc).toBe(13);
       }
     }
@@ -382,6 +383,19 @@ const TIEFLING_LEGACY_ROWS = lineageTrait('Tiefling').race.subraces.map(subrace 
 }));
 
 describe('B1 — 2024 Tiefling Fiendish-Legacy ability choice', () => {
+  // Shared console.error spy: fresh per test, restored after — a failed assertion
+  // can never leak a silenced console into later tests (same pattern as the
+  // lineage describe above).
+  let errSpy;
+  beforeEach(() => {
+    vi.resetAllMocks();
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    getRuntimeValue.mockReturnValue(null);
+  });
+  afterEach(() => {
+    errSpy.mockRestore();
+  });
+
   it.each(TIEFLING_LEGACY_ROWS)('$subrace: every book choice stamps the legacy rows + Thaumaturgy on caster AND zero-caster hosts', ({ subrace, option }) => {
     for (const ability of LEGACY_SPELLCASTING_ABILITIES) {
       getRuntimeValue.mockImplementation((_name, key) => (key === '_fiendishLegacyAbility' ? ability : null));
@@ -415,8 +429,6 @@ describe('B1 — 2024 Tiefling Fiendish-Legacy ability choice', () => {
   });
 
   it('no choice made → no stamp anywhere (honestly absent — the retired Charisma hardcode is NOT re-fabricated)', () => {
-    getRuntimeValue.mockReturnValue(null);
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const automation = {
       ...lineageAutomation('Tiefling'),
       passives: [otherworldlyPresencePassive()],
@@ -434,8 +446,7 @@ describe('B1 — 2024 Tiefling Fiendish-Legacy ability choice', () => {
     for (const name of [...expectedLadder(infernal, 5), 'Thaumaturgy']) {
       expect(zero.spells.find(s => s.name === name).spellCastingAbility, `${name} unstamped`).toBeUndefined();
     }
-    expect(errorSpy).not.toHaveBeenCalled();
-    errorSpy.mockRestore();
+    expect(errSpy).not.toHaveBeenCalled();
   });
 
   it('Thaumaturgy follows the legacy even when the legacy resolves via the sheet-chooser runtime selection', () => {

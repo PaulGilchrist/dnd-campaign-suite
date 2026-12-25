@@ -1,5 +1,16 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 /**
+ * TRIM PASS 2026-12-25: dropped the disk-parity data pin (every service-relevant
+ * face — name, level, slot-1 tiers on BOTH disks — is behaviorally pinned by the
+ * cast tests below; casting_time/range/save faces are never read by this service);
+ * merged the three unresolvable-maxHp refusal tests into ONE 4-face table (the
+ * corrupt-caster face was subsumed — the caster frame is never consulted);
+ * merged the undead 5e-caster + unset-rules refusals into one table (the
+ * unset→5e default is predicate-pinned at undeadConstructExclusion.test.js:24);
+ * dropped the blank-row parse-or-null test subsumed by the non-player-row
+ * currentHp table's blank row. Header line refs refreshed (spellDamageUtils
+ * heal-math pin now :315, auto-hit :146).
+ *
  * healingWordService lane — TRIGGER ENVELOPE + STORE-CANON CAPS (movement determination below).
  *
  * LIVE export: triggerHealingWord's live callers (grep src, re-verified 2026-12-11)
@@ -25,8 +36,8 @@
  * (registry read). No clocks anywhere in this lane.
  *
  * HEAL-MATH BOUNDARY: expression-ladder resolution is owned VERBATIM by
- * spellDamageUtils.test.js:180 — resolveHealExpression(disk5e('Healing Word'), 1, 5)
- * === '1d4+5' (auto-hit identity at :108/:118). This lane does NOT re-pin heal math:
+ * spellDamageUtils.test.js:315 — resolveHealExpression(disk5e('Healing Word'), 1, 5)
+ * === '1d4+5' (auto-hit identity at :146). This lane does NOT re-pin heal math:
  * disk rows flow in opaquely and only MOD-substitution at the call-site of
  * rollExpression is byte-pinned.
  *
@@ -233,22 +244,6 @@ describe('triggerHealingWord', () => {
         expect(dispatchSpy).not.toHaveBeenCalled();
     });
 
-    it('disk canon is parity-shaped across both rulesets (level 1, bonus action, 60ft, no save)', () => {
-        // disk names/shape drive the name gate and slot ladder; ladder MATH itself is
-        // owned by spellDamageUtils.test.js:180 — only tier presence pinned here.
-        expect(hw5e.level).toBe(1);
-        expect(hw2024.level).toBe(1);
-        expect(hw5e.casting_time.toLowerCase()).toContain('bonus action');
-        expect(hw2024.casting_time.toLowerCase()).toContain('bonus action');
-        expect(hw5e.range).toBe('60 feet');
-        expect(hw2024.range).toBe('60 feet');
-        expect('save' in hw5e).toBe(false);
-        expect('save' in hw2024).toBe(false);
-        expect('dc' in hw2024).toBe(false);
-        expect(hw5e.heal_at_slot_level['1']).toBe('1d4 + MOD');
-        expect(hw2024.heal_at_slot_level['1']).toBe('2d4 + MOD');
-    });
-
     it('canonical cast: exact envelope, boundary args, store key, log, and single dispatch event', async () => {
         const cs = csFull();
         getCombatContext.mockResolvedValueOnce(cs);
@@ -386,21 +381,24 @@ describe('triggerHealingWord', () => {
     // program governs the healer-frame tail; the "shipped tier law" caster-
     // fallback claim, fix 300e39c24, predates it and does not govern). The
     // retired tail `?? parseHp(playerStats.hitPoints) ?? 0` sized the target's
-    // heal from the CASTER's frame. DELETED: an unresolvable ceiling (target
-    // absent from the board, or a row lacking maxHp) is a LOUD refusal —
-    // console.error + null BEFORE any roll/write/log, zero store reads past
-    // the max face (massHealSpellFactory fixpass#470 idiom). The caster's
-    // hitPoints field is never read in this lane. This test FLIPS the old
-    // "maxHp falls back to caster hitPoints when target absent from creatures"
-    // pin, which encoded the fabrication (pre-fix: stored 18 < caster 25 →
-    // healed 5 against the CASTER's ceiling; stored 25 → zero-clamped at the
-    // caster frame).
-    it('target absent from creatures: loud refusal — the caster frame never stands in (ruling flip)', async () => {
-        const cs = { round: 1, creatures: [] };
+    // heal from the CASTER's frame. DELETED: an unresolvable ceiling — target
+    // absent from the board, or a row lacking a parseable maxHp (key absent /
+    // blank / corrupt) — is a LOUD refusal: console.error + null BEFORE any
+    // roll/write/log, zero store reads past the max face (massHealSpellFactory
+    // fixpass#470 idiom). The caster's hitPoints field is never read in this
+    // lane — hitPoints 25 stands by in every face (the retired corrupt-caster
+    // face was subsumed: the caster frame is never consulted at all). These
+    // faces FLIP the old "maxHp falls back to caster hitPoints" pins, which
+    // encoded the fabrication (pre-fix: stored 18 < caster 25 → healed 5
+    // against the CASTER's ceiling).
+    it.each([
+        ['target absent from creatures', { round: 1, creatures: [] }],
+        ['row maxHp key absent', { round: 1, creatures: [{ name: 'Ally', currentHp: 5 }] }],
+        ['row maxHp blank', { round: 1, creatures: [{ name: 'Ally', maxHp: '', currentHp: 5 }] }],
+        ['row maxHp corrupt non-numeric', { round: 1, creatures: [{ name: 'Ally', maxHp: 'abc', currentHp: 5 }] }],
+    ])('unresolvable maxHp (%s): loud refusal — the caster frame never stands in (ruling flip)', async (_label, cs) => {
         getCombatContext.mockResolvedValue(cs);
-        getTargetFromAttacker.mockReturnValue({ name: 'Unknown Ally' });
-
-        seedStore('Unknown Ally', '18'); // pre-fix headroom against the caster's 25
+        seedStore('Ally', '5'); // pre-fix: headroom against the caster's 25 ≥ roll 5 → the heal would land
         const caster = makePlayerStats({ hitPoints: 25 });
         // a rollable expression stands by — the refusal must precede the roll
         rollExpression.mockReturnValue({ total: 5, rolls: [2], modifier: 3 });
@@ -411,47 +409,6 @@ describe('triggerHealingWord', () => {
         expect(addEntry).not.toHaveBeenCalled();
         expect(dispatchSpy).not.toHaveBeenCalled();
         expect(getRuntimeValue).not.toHaveBeenCalled(); // zero reads past the max face
-        expect(consoleSpy).toHaveBeenCalledWith(
-            expect.stringContaining('Skipping Unknown Ally: unresolvable target maxHp'));
-    });
-
-    // The ruling's literal face: the board row EXISTS but lacks a parseable
-    // maxHp — the old tail sized the heal off the caster's 25 anyway.
-    it.each([
-        ['maxHp key absent', { name: 'Ally', currentHp: 5 }],
-        ['maxHp blank', { name: 'Ally', maxHp: '', currentHp: 5 }],
-        ['maxHp corrupt non-numeric', { name: 'Ally', maxHp: 'abc', currentHp: 5 }],
-    ])('board row present but %s: loud refusal — no fabricated ceiling (ruling face)', async (_label, row) => {
-        getCombatContext.mockResolvedValue({ round: 1, creatures: [row] });
-        seedStore('Ally', '5'); // pre-fix: headroom 25−5 ≥ roll 8 → the heal would land
-        rollExpression.mockReturnValue({ total: 8, rolls: [4], modifier: 3 });
-        const caster = makePlayerStats({ hitPoints: 25 });
-
-        expect(await triggerHealingWord(hw5e, {}, caster, CAMPAIGN, 'testMap')).toBeNull();
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(applyHealingToTarget).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-        expect(dispatchSpy).not.toHaveBeenCalled();
-        expect(getRuntimeValue).not.toHaveBeenCalled(); // zero reads past the max face
-        expect(consoleSpy).toHaveBeenCalledWith(
-            expect.stringContaining('Skipping Ally: unresolvable target maxHp'));
-    });
-
-    // The FULL retired tail (row maxHp absent AND caster hitPoints corrupt):
-    // pre-fix maxHp resolved to the fabricated 0 → clampedHeal ≤ 0 → a FALSE
-    // hp_change row (delta ≤ 0) over the zero write. Post-fix: loud refusal,
-    // zero log — the `?? 0` leg is gone with the caster leg.
-    it('row maxHp absent + caster hitPoints corrupt: refusal — not even the ?? 0 false-claim log', async () => {
-        getCombatContext.mockResolvedValue({ round: 1, creatures: [{ name: 'Ally', currentHp: 5 }] });
-        seedStore('Ally', '5');
-        rollExpression.mockReturnValue({ total: 8, rolls: [4], modifier: 3 });
-        const caster = makePlayerStats({ hitPoints: 'abc' });
-
-        expect(await triggerHealingWord(hw5e, {}, caster, CAMPAIGN, 'testMap')).toBeNull();
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(applyHealingToTarget).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-        expect(dispatchSpy).not.toHaveBeenCalled();
         expect(consoleSpy).toHaveBeenCalledWith(
             expect.stringContaining('Skipping Ally: unresolvable target maxHp'));
     });
@@ -557,10 +514,16 @@ describe('triggerHealingWord — undead/construct exclusion (shared rules-aware 
         creatures: [{ name: 'Zombie', type: 'npc', monsterType: 'Undead', currentHp: 10, maxHp: 30 }],
     });
 
-    it('5e caster: Healing Word at an undead target is REFUSED — silent null, zero downstream work (the gate precedes ceiling/store/dice)', async () => {
+    // The rulesFactory.js:27 `rules || '5e'` idiom arm rides along: an UNSET
+    // caster rules field defaults to 5e — the exclusion stands (predicate-level
+    // twin: undeadConstructExclusion.test.js:24; this pins it THROUGH the lane).
+    it.each([
+        ['explicit 5e caster', { rules: '5e' }],
+        ['unset caster rules (defaults to 5e)', {}],
+    ])('%s: Healing Word at an undead target is REFUSED — silent null, zero downstream work (the gate precedes ceiling/store/dice)', async (_label, statsOverrides) => {
         getCombatContext.mockResolvedValue(csZombie());
 
-        const result = await triggerHealingWord(hw5e, { targetName: 'Zombie' }, makePlayerStats({ rules: '5e' }), CAMPAIGN, 'testMap');
+        const result = await triggerHealingWord(hw5e, { targetName: 'Zombie' }, makePlayerStats(statsOverrides), CAMPAIGN, 'testMap');
 
         expect(result).toBeNull();
         // machine proof of the gate's precedence: the strict store fake throws
@@ -572,20 +535,6 @@ describe('triggerHealingWord — undead/construct exclusion (shared rules-aware 
         expect(addEntry).not.toHaveBeenCalled();
         expect(markFortifiedHealthUsed).not.toHaveBeenCalled();
         expect(dispatchSpy).not.toHaveBeenCalled();
-    });
-
-    // The rulesFactory.js:27 `rules || '5e'` idiom arm: an UNSET caster rules
-    // field defaults to 5e — the exclusion stands (the #796
-    // massCureWoundsService.test.js:984 twin).
-    it('unset caster rules defaults to 5e: the exclusion stands', async () => {
-        getCombatContext.mockResolvedValue(csZombie());
-
-        const result = await triggerHealingWord(hw5e, { targetName: 'Zombie' }, makePlayerStats(), CAMPAIGN, 'testMap');
-
-        expect(result).toBeNull();
-        expect(getRuntimeValue).not.toHaveBeenCalled();
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(applyHealingToTarget).not.toHaveBeenCalled();
     });
 
     // Q13 item (4): the 2024 books REMOVED the clause — a 2024 caster's
@@ -761,16 +710,5 @@ describe('triggerHealingWord — monster board-row law', () => {
         expect(result.healAmount).toBe(0);
         expect(applyHealingToTarget).not.toHaveBeenCalled();
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ delta: 0, currentHp: 143, maxHp: 143 }));
-    });
-
-    it('parse-or-null: blank/non-numeric row currentHp never fabricates a value — falls to maxHp', async () => {
-        allowAbsentBuckets();
-        getCombatContext.mockResolvedValueOnce(csWolf(''));
-        rollExpression.mockReturnValueOnce({ total: 6, rolls: [3], modifier: 3 });
-
-        const result = await triggerHealingWord(hw5e, { targetName: 'Wolf' }, makePlayerStats(), CAMPAIGN, 'testMap');
-
-        expect(result.healAmount).toBe(0); // no row truth → maxHp full-HP arm
-        expect(applyHealingToTarget).not.toHaveBeenCalled();
     });
 });

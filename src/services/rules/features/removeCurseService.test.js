@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /**
  * removeCurseService lane — FORWARDER CONTRACT (thin wrapper, 33 lines).
  *
@@ -99,21 +99,23 @@ describe('removeCurseService', () => {
         });
     });
 
+    // One case per DISTINCT gate-loosening mode — the gate is a single
+    // casefolded exact comparison, so only these four inputs discriminate:
+    // a different spell, an includes/startsWith loosening, a trim()
+    // loosening, and the `|| ''` null-safety leg. Bless / Lesser
+    // Restoration / null / '' all hit the identical compare and are dropped.
     describe('triggerRemoveCurse — name gate (lowercase-exact)', () => {
         it.each([
             ['confusable twin Bestow Curse', 'Bestow Curse'],
-            ['blessing-family Bless', 'Bless'],
-            ['near-miss Lesser Restoration', 'Lesser Restoration'],
-            ['plural of the gate name', 'remove curses'],
-            ['trailing space not trimmed (exact-match quirk)', 'Remove Curse '],
-            ['missing name (undefined)', undefined],
-            ['null name', null],
-            ['empty name', ''],
-        ])('name %s → null, handler untouched', async (_label, name) => {
+            ['plural — catches includes/startsWith loosening', 'remove curses'],
+            ['trailing space — catches a trim() loosening', 'Remove Curse '],
+            ['missing name (undefined) — the (name || "") leg', undefined],
+        ])('name %s → null, zero writes', async (_label, name) => {
             const result = await triggerRemoveCurse({ name, level: 3 }, {}, playerStats, campaignName, mapName);
 
             expect(result).toBeNull();
             expect(executeHandler).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled(); // silent gate: no log row (refuse-must-log law applies to refusals, not to non-matches)
         });
     });
 

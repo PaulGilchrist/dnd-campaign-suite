@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /**
@@ -199,21 +199,14 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     expect(setRuntimeObject).toHaveBeenCalledWith(targetName, { tempHp: 0, shapechangeTempHp: 0 }, campaignName);
   });
 
-  it('pushes the shapechange targetEffect (exact shape, skipSync=true)', async () => {
-    await confirmShapechangeTransform(confirmArgs());
-    expect(setRuntimeValue).toHaveBeenCalledWith(
-      'campaign', 'targetEffects',
-      [{ target: targetName, source: casterName, effect: 'shapechange', duration: 'concentration', formName: 'Elephant' }],
-      campaignName, true,
-    );
-  });
-
-  it('cleans the polymorph family + the target\'s own shapechange te, keeps unrelated effects, pushes the new entry (replace, not stack)', async () => {
+  it('cleans the polymorph family + the target\'s own shapechange te (scalar OR array-target row), keeps unrelated effects, pushes the new entry (replace, not stack)', async () => {
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === 'campaign' && subKey === 'targetEffects') return [
         { target: targetName, effect: 'polymorph', source: 'OldCaster' },
         { target: targetName, effect: 'true_polymorph', source: 'OldCaster' },
         { target: targetName, effect: 'shapechange', source: 'OldCaster' },
+        // Array-target row resolving to the target via first entry — must ALSO be cleaned.
+        { target: [targetName, 'ally'], effect: 'polymorph', source: 'OldCaster' },
         { target: 'Orc', effect: 'shapechange', source: 'Other' },
       ];
       if (key === casterName && subKey === 'pendingExpirations') return [];
@@ -230,14 +223,18 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     );
   });
 
-  it('SP-103: stamps concentration with the canonical saveDc-first DC fallback (8 + proficiency) and the literal spell name when spell has no name', async () => {
+  it('SP-103: concentration DC = spellAbilities.saveDc when present, else the 8 + proficiency fallback; spell name falls back to the literal "Shapechange"', async () => {
+    // Both branches of `playerStats.spellAbilities?.saveDc || 8 + proficiency`
+    // in ONE lane: fallback first, then the preference (the `.CON?.bonus`
+    // object-access bug class is absent — see header abilities-ARRAY note).
     await confirmShapechangeTransform(confirmArgs({ spell: {} }));
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Shapechange', 13);
-  });
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Shapechange', 13); // 8 + 5
 
-  it('SP-103: prefers playerStats.spellAbilities.saveDc (caster WIS DC, not CON math)', async () => {
+    // Fresh combat context: without it the second confirm would fold into the
+    // form-change path (shapechangeOriginal now present) and skip the stamp.
+    defaultMocks();
     await confirmShapechangeTransform(confirmArgs({ playerStats: makePlayerStats({ spellAbilities: { saveDc: 17 } }) }));
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Shapechange', 17);
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Shapechange', 17); // caster WIS DC, not CON math
   });
 
   it('skips concentration entirely when the caster is not in combat', async () => {
@@ -246,7 +243,7 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     expect(addConcentration).not.toHaveBeenCalled();
   });
 
-  it('DURATION POLICY (owner-law 2026-11-29): "Concentration, up to 1 hour" arms the FINITE backstop — expiryRounds 600 (1 hour at 1 round = 6 seconds) + until:rest marker', async () => {
+  it('DURATION POLICY (owner-law 2026-11-29): arms the FINITE backstop — expiryRounds 600 + until:rest — replacing ONLY the target\'s own shapechange expiration; other targets/types untouched', async () => {
     // AGENTS.md Duration policy: authored durations store as a finite round
     // count converted at 1 round = 6 seconds PLUS the class DERIVED via the
     // canonical sweepClassForRounds (600 ⇒ 'rest': a short rest or long rest
@@ -255,16 +252,21 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     // Infinity sentinel and the pre-policy hours×600 laundering are both
     // gone; concentration stays concentration (the break machinery in
     // stampShapechangeConcentration is the real ender, MA-1215).
+    getRuntimeValue.mockImplementation((key, subKey) => {
+      if (key === 'campaign' && subKey === 'targetEffects') return [];
+      if (key === casterName && subKey === 'pendingExpirations') return [
+        { target: targetName, effects: [{ type: 'shapechange' }], expiryRounds: 10 },
+        { target: 'Orc', effects: [{ type: 'polymorph' }], expiryRounds: 5 },
+      ];
+      return undefined;
+    });
     await confirmShapechangeTransform(confirmArgs());
     expect(getCurrentCombatRound).toHaveBeenCalledWith(campaignName);
-    expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [{
-      target: targetName,
-      effects: [{ type: 'shapechange' }],
-      appliedRound: 5,
-      expiryRounds: 600,
-      expireOnCreatureName: null,
-      until: 'rest',
-    }], campaignName);
+    const orc = { target: 'Orc', effects: [{ type: 'polymorph' }], expiryRounds: 5 };
+    expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [
+      orc,
+      { target: targetName, effects: [{ type: 'shapechange' }], appliedRound: 5, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
+    ], campaignName);
   });
 
   it('DURATION POLICY legs: the SERVICE-ARMED clock is SILENT through appliedRound+599 and matures exactly at appliedRound+600', async () => {
@@ -288,23 +290,6 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     // — expireOnCreatureName is null, so only the COUNT can expire it).
     expect(processExpirationList(armed, 605, casterName, campaignName, 'Nobody'))
       .toEqual({ processed: [], expiredCount: 1, changed: true });
-  });
-
-  it('replaces only the target\'s own shapechange expiration; other targets/types untouched', async () => {
-    getRuntimeValue.mockImplementation((key, subKey) => {
-      if (key === 'campaign' && subKey === 'targetEffects') return [];
-      if (key === casterName && subKey === 'pendingExpirations') return [
-        { target: targetName, effects: [{ type: 'shapechange' }], expiryRounds: 10 },
-        { target: 'Orc', effects: [{ type: 'polymorph' }], expiryRounds: 5 },
-      ];
-      return undefined;
-    });
-    await confirmShapechangeTransform(confirmArgs());
-    const orc = { target: 'Orc', effects: [{ type: 'polymorph' }], expiryRounds: 5 };
-    expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [
-      orc,
-      { target: targetName, effects: [{ type: 'shapechange' }], appliedRound: 5, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
-    ], campaignName);
   });
 
   it('logs the cast as ONE save_result with the exact full description (CR included)', async () => {
@@ -376,7 +361,7 @@ describe('shapechangeService.confirmShapechangeTransform — SP-103 form change'
     expect(vi.mocked(setRuntimeValue).mock.calls.filter(call => call[1] === 'pendingExpirations')).toHaveLength(0);
   });
 
-  it('logs an ability_use form change (no slot check) and ZERO save_result entries', async () => {
+  it('form-change side effects: logs ONE ability_use (no save_result) and replaces the shapechange te formName (not stack)', async () => {
     await confirmShapechangeTransform(confirmArgs({ form: secondForm, formChange: true }));
     const entries = vi.mocked(addEntry).mock.calls.map(c => c[1]);
     expect(entries).toHaveLength(1);
@@ -386,10 +371,6 @@ describe('shapechangeService.confirmShapechangeTransform — SP-103 form change'
       abilityName: 'Shapechange',
       description: 'Goblin shape-shifts into Panther (CR 1/4) using Shapechange. No spell slot expended.',
     });
-  });
-
-  it('updates the shapechange targetEffect formName (replace, not stack)', async () => {
-    await confirmShapechangeTransform(confirmArgs({ form: secondForm, formChange: true }));
     const effectsCall = vi.mocked(setRuntimeValue).mock.calls.find(call => call[0] === 'campaign' && call[1] === 'targetEffects');
     expect(effectsCall[2]).toEqual([{ target: targetName, source: casterName, effect: 'shapechange', duration: 'concentration', formName: 'Panther' }]);
   });
@@ -485,26 +466,35 @@ describe('shapechangeService.revertShapechange', () => {
     expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
   });
 
-  it('SP-103: clears the Shapechange concentration stamp it ends', () => {
+  it('SP-103: clears the Shapechange concentration stamp it ends, leaves another spell\'s untouched', () => {
     rcs.creatures[0].concentration = { spell: 'Shapechange', dc: 17 };
     revertShapechange(targetName, campaignName);
     expect(rcs.creatures[0].concentration).toBeUndefined();
-  });
 
-  it('SP-103: leaves another spell\'s concentration untouched', () => {
+    // Leg 2: re-arm the creature (leg 1 stripped the shapechange fields), then
+    // confirm a FOREIGN spell's stamp survives the revert.
+    rcs.creatures[0].shapechangeSource = casterName;
+    rcs.creatures[0].shapechangeOriginal = { maxHp: 7, ac: 15, speed: 30 };
     rcs.creatures[0].concentration = { spell: 'Bless', dc: 13 };
     revertShapechange(targetName, campaignName);
     expect(rcs.creatures[0].concentration).toEqual({ spell: 'Bless', dc: 13 });
   });
 
-  it('revertShapechangeTempHp: subtracts the shapechange buffer from stored tempHp and zeroes the buffer', () => {
-    // beforeEach: tempHp 59, buffer 59 → leftover 0 (exact pair).
+  it('revertShapechangeTempHp: settles the buffer — leftover = max(0, stored - shapechange buffer), buffer zeroed; clamps at 0, never negative', () => {
+    // Leg 1: buffer 30 of stored 59 → leftover 29. Proves REAL subtraction —
+    // the old 59/59 + clamp pair both ended at 0 and would pass a
+    // write-zero-always implementation.
+    getRuntimeValue.mockImplementation((key, subKey) => {
+      if (key === targetName && subKey === 'shapechangeTempHp') return 30;
+      if (key === targetName && subKey === 'tempHp') return 59;
+      return undefined;
+    });
     revertShapechange(targetName, campaignName);
-    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 0, campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 29, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'shapechangeTempHp', 0, campaignName);
-  });
 
-  it('revertShapechangeTempHp: clamps leftover at 0 when the buffer exceeds stored tempHp', () => {
+    // Leg 2: buffer 70 exceeds stored 59 → clamped at 0. (The creature already
+    // reverted in leg 1; the buffer leg runs unconditionally either way.)
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === targetName && subKey === 'shapechangeTempHp') return 70;
       if (key === targetName && subKey === 'tempHp') return 59;
@@ -514,7 +504,8 @@ describe('shapechangeService.revertShapechange', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 0, campaignName);
   });
 
-  it('revertShapechangeTempHp: non-positive buffer (0) falls back to the player\'s current HP', () => {
+  it('revertShapechangeTempHp: non-positive buffer falls back to the player\'s current HP — and skips the write entirely when that is not a number', () => {
+    // Leg 1: buffer 0 + numeric currentHitPoints → tempHp rides the current HP.
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === targetName && subKey === 'shapechangeTempHp') return 0;
       if (key === targetName && subKey === 'tempHp') return 10;
@@ -524,9 +515,9 @@ describe('shapechangeService.revertShapechange', () => {
     revertShapechange(targetName, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 3, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'shapechangeTempHp', 0, campaignName);
-  });
 
-  it('revertShapechangeTempHp: skips the tempHp write when currentHitPoints is not a number', () => {
+    // Leg 2: currentHitPoints not a number → NEITHER leg writes (honest skip).
+    setRuntimeValue.mockClear();
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === targetName && subKey === 'shapechangeTempHp') return 0;
       if (key === targetName && subKey === 'tempHp') return 10;
@@ -534,12 +525,25 @@ describe('shapechangeService.revertShapechange', () => {
       return undefined;
     });
     revertShapechange(targetName, campaignName);
-    expect(vi.mocked(setRuntimeValue).mock.calls.filter(call => call[1] === 'tempHp' && call[0] === targetName)).toHaveLength(0);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('removes the shapechange expiration from the caster (exact [])', () => {
+  it('drains the caster\'s shapechange expiration when present (exact []) — and writes NOTHING when the caster holds no matching entry', () => {
+    // Leg 1: beforeEach pendingExpirations holds the matching entry → drained.
     revertShapechange(targetName, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [], campaignName);
+
+    // Leg 2: re-arm the creature (leg 1 stripped the fields), caster holds NO
+    // matching entry → the length-guard blocks a blind pendingExpirations write.
+    setRuntimeValue.mockClear();
+    rcs.creatures[0].shapechangeSource = casterName;
+    rcs.creatures[0].shapechangeOriginal = { maxHp: 7, ac: 15, speed: 30 };
+    getRuntimeValue.mockImplementation((key, subKey) => {
+      if (key === casterName && subKey === 'pendingExpirations') return [];
+      return undefined;
+    });
+    revertShapechange(targetName, campaignName);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
   it('recovers the caster from targetEffects when the creature has no shapechangeSource (returns false honestly)', () => {
@@ -578,14 +582,5 @@ describe('shapechangeService.revertShapechange', () => {
     expect(rcs.creatures[0].ac).toBe(12);    // snapshot had no ac → current kept
     expect(rcs.creatures[0].speed).toBe('40 ft.'); // original.speed undefined → current kept
     expect(rcs.creatures[0].shapechangeSource).toBeUndefined();
-  });
-
-  it('does not touch pendingExpirations when the caster holds no matching entry', () => {
-    getRuntimeValue.mockImplementation((key, subKey) => {
-      if (key === casterName && subKey === 'pendingExpirations') return [];
-      return undefined;
-    });
-    revertShapechange(targetName, campaignName);
-    expect(vi.mocked(setRuntimeValue).mock.calls.filter(call => call[1] === 'pendingExpirations')).toHaveLength(0);
   });
 });

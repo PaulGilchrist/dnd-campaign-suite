@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // CLA-181 — Implements of Mercy (2024 Warrior of Mercy monk major, classes.json lv3):
 // "Gain proficiency in Insight and Medicine skills and Herbalism Kit."
 // Rules-root lane: pins getProficiencies (rules-proficiencies.js 2024 path wiring
@@ -7,6 +7,9 @@
 // utility-level merge (proficiencyUtils.test.js), the characterAdvancement/featuresToIgnore
 // constant (featureCategories2024.test.js), the lv3 major-feature merge lane
 // (classRules2024.test.js), PB tiers (abilityCalc2024.test.js).
+// 2026-12-25 audit: all 3 tests kept — re-verified unique. abilityCalc2024.test.js
+// pins saves + ability bonus but NOT per-skill bonus rows, so test 3's granted-skill
+// integration (proficient = mod + PB, others mod-only) is the only pin of that lane.
 import { describe, it, expect, vi } from 'vitest';
 import { cloneDeep } from 'lodash';
 import { getProficiencies } from './rules-proficiencies.js';

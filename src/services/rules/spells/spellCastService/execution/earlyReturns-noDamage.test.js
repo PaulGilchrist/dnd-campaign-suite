@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  BASE noDamage first-chain lane — the triggerSpells arm census of  */
 /*  executeSpellCast's runNoDamagePath (execution/index.js).          */
@@ -48,6 +48,19 @@
 /*  execution.laneGz; full post-cast rider block — execution-post-    */
 /*  cast-lanes.cla389. Cited-by: seeInvisibilityService.test.js cites */
 /*  this file's See Invisibility swallow pin (row kept below).         */
+/*                                                                     */
+/*  2026-12-25 pass: census COMPLETE — every one of the 34 arms now    */
+/*  carries an intercept row (arm-8 Slow closed the last gap: its disk */
+/*  bytes carry automation, so arm 8's production home is the          */
+/*  lightweight route). #1002 roster transport FOLDED into the base    */
+/*  rows: the 11 WIRED arms (index.js call sites carrying `characters` */
+/*  incl. Tasha's) ride the frozen ROSTER inline — the roster face     */
+/*  subsumes the plain face (characters:undefined is toEqual-tolerant  */
+/*  and pins nothing); wrapper-spread legs stay owned by               */
+/*  triggerSpells.transport.test.js. The Crown-of-Madness 5e/2024      */
+/*  twin pair consolidated to ONE row (same arm/shape/lane; both       */
+/*  disk rows' ruleset routing is owned by earlyReturns-generic's      */
+/*  full-disk census).                                                 */
 /*                                                                     */
 /*  Kill-matrix: M1 arm removed -> next arm intercepts, before/after  */
 /*  counts + envelope flip catch; M2 reorder -> invocationCallOrder   */
@@ -356,6 +369,17 @@ const stampedMeta = (metaCtx) => ({ ...metaCtx, metamagicHeighten: false });
 
 const LANE_POPUP = { automationPopup: { type: 'popup', payload: { type: 'automation_info', name: 'lane-base' } } };
 
+// #1002 hub-leg roster (FROZEN: any hub-side in-place mutation throws).
+// The 11 WIRED arms — index.js call sites carrying `characters` — ride it
+// inline on their base row: the roster face subsumes the plain face (the
+// undefined face is toEqual-tolerant and pins nothing), so no standalone
+// transport lane exists. runCast asserts the roster BY REFERENCE (no clone,
+// no fabrication) on every wired row. Downstream owners of the other legs:
+// wrapper spread (arm -> service metaCtx) — triggerSpells.transport.test.js;
+// per-dispatch service legs — the *Service.test.js lanes; the confusion
+// early leg — earlyReturns-modal.test.js.
+const ROSTER = Object.freeze([{ name: 'Goblin' }, { name: 'TestWizard', computedStats: { immunities: ['charmed'] } }]);
+
 /* Chain census: the noDamage chain's 34 triggerSpells arms in EXACT order
  * (the LANE GZ True Seeing leg sits between See Invisibility and Flesh to
  * Stone — deliberately unmocked/uncounted, owned by execution.laneGz).
@@ -424,10 +448,10 @@ const INERT = [
 const SHAPES = {
   posRegen: (spell, _meta, stats, svc) => [spell, svc.getTargetInfo, applyRegenerateSpell, stats, CAMPAIGN],
   pos4: (spell, meta, stats) => [spell, meta, stats, CAMPAIGN, undefined],
-  // #1002: the obj/objG call objects now carry the hub's `characters` roster key —
-  // the base lane (no roster in services) pins characters: undefined (toEqual's
-  // undefined tolerance keeps the UNWIRED arms' key-absent faces green); the
-  // transport lane below drives the wired arms with a real roster (same reference).
+  // #1002: the obj/objG call objects carry the hub's `characters` roster key —
+  // UNWIRED rows run with no roster in services and pin characters: undefined
+  // (toEqual's undefined tolerance keeps their key-absent faces green); the 11
+  // WIRED rows ride the frozen ROSTER by reference (identity asserted below).
   obj: (spell, meta, stats, svc) => [{ spell, metaCtx: meta, spellSaveDc: SAVE_DC, playerStats: stats, campaignName: CAMPAIGN, mapName: undefined, characters: svc.characters }],
   objG: (spell, meta, stats, svc) => [{ spell, metaCtx: meta, spellSaveDc: SAVE_DC, getTargetInfo: svc.getTargetInfo, playerStats: stats, campaignName: CAMPAIGN, mapName: undefined, characters: svc.characters }],
   // handleConjureVolley receives (spell, fullSpell); disk-full Conjure Volley
@@ -451,6 +475,20 @@ function resetAllMocks() {
 
 let consoleError;
 
+// One fetch stub + console spy for the whole file: REAL lookupFullSpell
+// resolves both catalog tiers deterministically (no live :80 dependency).
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async (url) => ({
+    ok: true,
+    json: async () => (String(url).includes('/2024/') ? spells2024 : spells5e),
+  })));
+  consoleError = vi.spyOn(console, 'error');
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  consoleError.mockRestore();
+});
+
 async function runCast(row) {
   resetAllMocks();
   const list = row.rules === '2024' ? spells2024 : spells5e;
@@ -465,8 +503,8 @@ async function runCast(row) {
     playerStats: stats,
     getTargetInfo: async () => ({ name: 'Goblin' }),
     campaignName: CAMPAIGN,
-    // #1002 transport lane: rows may carry a roster; the base lane's undefined
-    // is byte-equivalent to today's absent key at every executeSpellCast seam.
+    // #1002: WIRED rows carry the roster; UNWIRED rows' undefined is
+    // byte-equivalent to today's absent key at every executeSpellCast seam.
     characters: row.characters,
   };
   const { mock: arm, lane, shape, sync } = CHAIN[row.i];
@@ -551,144 +589,62 @@ async function runCast(row) {
 /* ------------------------------------------------------------------ */
 
 describe('executeSpellCast noDamage base chain — lightweight route: hijacked names intercept their dedicated arm at its exact position, envelope exact, later arms/heal/damage lanes inert, riders merge once', () => {
-  beforeEach(() => {
-    // URL-aware fetch stub: REAL lookupFullSpell resolves both catalog tiers
-    // deterministically (no live :80 dependency).
-    vi.stubGlobal('fetch', vi.fn(async (url) => ({
-      ok: true,
-      json: async () => (String(url).includes('/2024/') ? spells2024 : spells5e),
-    })));
-    consoleError = vi.spyOn(console, 'error');
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    consoleError.mockRestore();
-  });
-
   const lightRows = [
     { i: 0, name: 'Regenerate', kind: 'light', label: 'first arm passThrough — the posRegen tuple is the only one carrying getTargetInfo + applyRegenerateSpell' },
     { i: 2, name: 'See Invisibility', kind: 'light', label: 'swallow (cited-by seeInvisibilityService.test.js)' },
     { i: 3, name: 'Flesh to Stone', kind: 'light', label: 'swallow' },
+    { i: 8, name: 'Slow', kind: 'light', label: 'swallow — census completion: disk bytes carry automation (the REAL gate consumes them), so the lightweight route is arm 8\'s production home; pins the swallow/obj call site no other row reaches' },
     { i: 11, name: 'Beacon of Hope', kind: 'light', label: 'swallow' },
-    { i: 12, name: 'Suggestion', kind: 'light', label: 'swallow — the early mass-suggestion gate is owned by earlyReturns-modal; the deleted chain twin stays a landmine' },
+    { i: 12, name: 'Suggestion', kind: 'light', label: 'swallow — the early mass-suggestion gate is owned by earlyReturns-modal; the deleted chain twin stays a landmine', characters: ROSTER },
     { i: 26, name: 'Globe of Invulnerability', kind: 'light', label: 'passThrough (blockChecks owns the inbound block face)' },
     { i: 27, name: 'Forcecage', kind: 'light', label: 'passThrough (blockChecks owns the inbound block face)' },
   ];
 
   for (const r of lightRows) {
-    it(`lightweight "${r.name}" (${r.label}) intercepts at CHAIN[${r.i}], envelope exact, later arms/heal/damage lanes inert, riders merge once`, async () => {
+    it(`lightweight "${r.name}" (${r.label}) intercepts at CHAIN[${r.i}], envelope exact, later arms/heal/damage lanes inert, riders merge once${r.characters ? ' — roster rides BY REFERENCE (#1002 hub leg)' : ''}`, async () => {
       await runCast(r);
     });
   }
 });
 
 describe('executeSpellCast noDamage base chain — LIVE disk route: automation-null disk rows reach their dedicated arm; the generic-automation arm declines for real', () => {
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn(async (url) => ({
-      ok: true,
-      json: async () => (String(url).includes('/2024/') ? spells2024 : spells5e),
-    })));
-    consoleError = vi.spyOn(console, 'error');
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    consoleError.mockRestore();
-  });
-
   const diskRows = [
     { i: 1, name: 'Conjure Volley', rules: '2024', kind: 'disk', label: 'SYNC arm, (spell, fullSpell) SAME-identity tuple — disk aoe set + automation null skips the lookup' },
-    { i: 4, name: 'Hold Monster', kind: 'disk', label: 'swallow — dual-name arm in the REAL handler (triggerSpells.js); the hub chain is name-blind' },
+    { i: 4, name: 'Hold Monster', kind: 'disk', label: 'swallow — dual-name arm in the REAL handler (triggerSpells.js); the hub chain is name-blind', characters: ROSTER },
     { i: 5, name: 'Banishment', kind: 'disk', label: 'swallow' },
     { i: 6, name: 'Maze', kind: 'disk', label: 'swallow' },
     { i: 7, name: 'Power Word Stun', kind: 'disk', label: 'passThrough' },
     { i: 9, name: 'Bane', kind: 'disk', label: 'swallow' },
     { i: 10, name: 'Bless', kind: 'disk', label: 'swallow' },
-    { i: 13, name: 'Command', kind: 'disk', label: 'passThrough command-choice modal envelope' },
-    { i: 14, name: "Otto's Irresistible Dance", rules: '2024', kind: 'disk', label: 'swallow (SERVICE-shielded at the generic arm)' },
+    { i: 13, name: 'Command', kind: 'disk', label: 'passThrough command-choice modal envelope', characters: ROSTER },
+    { i: 14, name: "Otto's Irresistible Dance", rules: '2024', kind: 'disk', label: 'swallow (SERVICE-shielded at the generic arm)', characters: ROSTER },
     { i: 15, name: "Otiluke's Resilient Sphere", rules: '2024', kind: 'disk', label: 'swallow (SERVICE-shielded at the generic arm)' },
     { i: 16, name: 'Blur', kind: 'disk', label: 'swallow pos4' },
     { i: 17, name: 'Expeditious Retreat', kind: 'disk', label: 'swallow pos4' },
-    { i: 18, name: 'Friends', kind: 'disk', label: 'passThrough' },
-    { i: 19, name: 'Crown of Madness', rules: '2024', kind: 'disk', label: 'passThrough (SERVICE-shielded; row exists on BOTH disks since #1264 — 2024 bytes are the control)' },
-    { i: 19, name: 'Crown of Madness', kind: 'disk', label: 'passThrough — #1271 5e falsifier: the #1264-authored 5e row (real bytes) intercepts the SAME arm; SERVICE-shielded' },
+    { i: 18, name: 'Friends', kind: 'disk', label: 'passThrough', characters: ROSTER },
+    { i: 19, name: 'Crown of Madness', kind: 'disk', label: 'passThrough — the 5e/2024 twin pair consolidated to this row (same arm/shape/lane); both disk rows\' ruleset routing is owned by earlyReturns-generic\'s full-disk census' },
     { i: 20, name: 'Animal Friendship', kind: 'disk', label: 'passThrough' },
-    { i: 21, name: 'Dominate Beast', kind: 'disk', label: 'passThrough' },
-    { i: 22, name: 'Dominate Monster', kind: 'disk', label: 'passThrough (save_only automation declined at the generic arm)' },
-    { i: 23, name: 'Dominate Person', kind: 'disk', label: 'passThrough' },
+    { i: 21, name: 'Dominate Beast', kind: 'disk', label: 'passThrough', characters: ROSTER },
+    { i: 22, name: 'Dominate Monster', kind: 'disk', label: 'passThrough (save_only automation declined at the generic arm)', characters: ROSTER },
+    { i: 23, name: 'Dominate Person', kind: 'disk', label: 'passThrough', characters: ROSTER },
     { i: 24, name: 'Ray of Enfeeblement', kind: 'disk', label: 'swallow (only swallow among the dominate-family arms)' },
     { i: 25, name: 'Compelled Duel', kind: 'disk', label: 'passThrough' },
     { i: 28, name: 'Silence', kind: 'disk', label: 'SYNC arm with injected getCombatSummary wrapper — delegation verified' },
-    { i: 29, name: 'Stinking Cloud', kind: 'disk', label: 'swallow' },
-    { i: 30, name: 'Sleet Storm', kind: 'disk', label: 'swallow' },
+    { i: 29, name: 'Stinking Cloud', kind: 'disk', label: 'swallow — the LIT #1002 precedent arm (handleStinkingCloud idiom)', characters: ROSTER },
+    { i: 30, name: 'Sleet Storm', kind: 'disk', label: 'swallow (#34(iii) service-lane threading — handleStinkingCloud sibling arm)', characters: ROSTER },
     { i: 31, name: 'Faerie Fire', kind: 'disk', label: 'passThrough' },
-    { i: 32, name: "Tasha's Hideous Laughter", rules: '2024', kind: 'disk', label: 'passThrough forwards the handler result VERBATIM' },
+    { i: 32, name: "Tasha's Hideous Laughter", rules: '2024', kind: 'disk', label: 'passThrough forwards the handler result VERBATIM', characters: ROSTER },
     { i: 33, name: 'Imprisonment', kind: 'disk', label: 'passThrough (2024 disk hijacked at the generic arm — census-owned)' },
   ];
 
   for (const r of diskRows) {
-    it(`${r.rules ?? '5e'} disk bytes "${r.name}" (${r.label}) intercept at CHAIN[${r.i}], full-census decline before, zero after`, async () => {
+    it(`${r.rules ?? '5e'} disk bytes "${r.name}" (${r.label}) intercept at CHAIN[${r.i}], full-census decline before, zero after${r.characters ? ' — roster rides BY REFERENCE (#1002 hub leg)' : ''}`, async () => {
       await runCast(r);
     });
   }
 });
 
-// #1002 (fixpass — Class C transport wiring): the HUB leg of the characters
-// roster transport. Every wired noDamage arm receives the hub's roster as the
-// `characters` key on its call object — BY REFERENCE (runCast asserts the
-// identity) — so the wrapper spreads it into the service metaCtx and the
-// service forwards it to executeHandler's 5th arg (the handler immunity-gate
-// input; per-dispatch service legs pinned in the *Service.test.js lanes, the
-// wrapper spread leg in triggerSpells.transport.test.js, the confusion early
-// leg in earlyReturns-modal.test.js). Stinking Cloud is the LIT precedent arm
-// (handleStinkingCloud :371 idiom) — its row proves the lane end-to-end.
-describe('executeSpellCast noDamage base chain — #1002 characters transport: wired arms receive the hub roster by reference at their exact chain position', () => {
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn(async (url) => ({
-      ok: true,
-      json: async () => (String(url).includes('/2024/') ? spells2024 : spells5e),
-    })));
-    consoleError = vi.spyOn(console, 'error');
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    consoleError.mockRestore();
-  });
-
-  const ROSTER = Object.freeze([{ name: 'Goblin' }, { name: 'TestWizard', computedStats: { immunities: ['charmed'] } }]);
-
-  const transportRows = [
-    { i: 4, name: 'Hold Monster', kind: 'disk', label: 'holdMonsterHandler paralyzed gate (5e disk — the 2024 row is generic-arm consumed)' },
-    { i: 12, name: 'Suggestion', kind: 'light', label: 'suggestionHandler charmed gate (lightweight route — the disk row is generic-arm consumed)' },
-    { i: 13, name: 'Command', kind: 'disk', label: 'commandHandler grovel-prone gate (payload metaCtx carries the roster)' },
-    { i: 14, name: "Otto's Irresistible Dance", rules: '2024', kind: 'disk', label: 'ottosDanceHandler charmed gate (SERVICE-shielded at the generic arm)' },
-    { i: 18, name: 'Friends', kind: 'disk', label: 'friendsHandler charmed gate' },
-    { i: 21, name: 'Dominate Beast', kind: 'disk', label: 'dominateHandler charmed gate' },
-    { i: 22, name: 'Dominate Monster', kind: 'disk', label: 'dominateHandler charmed gate (save_only automation declined at the generic arm)' },
-    { i: 23, name: 'Dominate Person', kind: 'disk', label: 'dominateHandler charmed gate' },
-    { i: 29, name: 'Stinking Cloud', kind: 'disk', label: 'the LIT precedent arm — the roster was ALREADY threaded (handleStinkingCloud :371 idiom)' },
-    { i: 30, name: 'Sleet Storm', kind: 'disk', label: 'sleetStormHandler cast-time Prone immunity gate (#34(iii) service-lane threading — handleStinkingCloud sibling arm)' },
-  ];
-
-  for (const r of transportRows) {
-    it(`${r.rules ?? '5e'} "${r.name}" (${r.label}) — CHAIN[${r.i}] call object carries the roster BY REFERENCE, full census intact`, async () => {
-      await runCast({ ...r, characters: ROSTER });
-    });
-  }
-});
-
 describe('executeSpellCast noDamage base chain — deleted-twin fall-through: a dc-bearing name no arm handles runs the FULL chain declined, lands on the save seam; the fix#296 twins never dispatch', () => {
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn(async (url) => ({
-      ok: true,
-      json: async () => (String(url).includes('/2024/') ? spells2024 : spells5e),
-    })));
-    consoleError = vi.spyOn(console, 'error');
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    consoleError.mockRestore();
-  });
-
   it('lightweight "Fear" falls through all 34 arms unhandled — every arm ran once declined, the dc-bearing save seam runs (lookup merged the disk dc), riders merge once, resolves null; fear/confusion/hypnotic/mass-suggestion twins stay ZERO', async () => {
     // fix#296 (#1473): the :279-era handleFear hub arm is DELETED — the host
     // no longer dispatches it. Lightweight Fear ({name, level, baseLevel})

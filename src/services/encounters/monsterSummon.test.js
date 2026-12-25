@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // monsterSummon.js BASE lane: MA-0648 drow-mage "Summon Demon" (1/Day gate →
 // d100 coin flip ≤50 shadow-demon else quasit fallback → spawn into
 // combatSummary as ally right after caster → te "summoned" → logs), extended
@@ -9,6 +9,16 @@
 // MA-1215 (recharge-gated consult/spend FIRST via the live MA-0031 map;
 // unauthored duration rides advisory verbatim — never a fabricated
 // "10 minutes") and MA-1729 (chance-less corpse-rise advisory).
+//
+// 2026-12-25 pass (improve-and-trim): the #668/#670 four-test matrix
+// consolidated to ONE test per engine outcome (null-refusal / intercept),
+// each pinning popup AND roll-detail row — full mutant discrimination kept;
+// 'legacy twins byte-unchanged' REMOVED as redundant — the 'monsterSpellUses'
+// key + spend tuple are canon in monsterAbilityUses.test.js (#1082), and the
+// key-blind makeDeps store makes any stray MONSTER_RECHARGE_KEY write corrupt
+// store.uses, which every per-row press pins exactly; ADDED the
+// unparsable-self_damage_formula validate-first pin (the one uncovered
+// no-fallback guard) + the mephit count-after-flip order pin.
 //
 // CITATION TABLE (siblings cite these generics and NEVER re-drive them —
 // monsterSummon.orcus-conjure-undead.test.js #1154/MA-1957 and
@@ -289,14 +299,16 @@ describe('MA-0651 priestess self-damage summon', () => {
     expect(okDeps.logs.some(e => e.type === 'summons')).toBe(true);
   });
 
-  // fixpass#668 (?raw face — the #628/#646/#652/#660 family law, #613
-  // honest-null contract): the producer reads the engine result through
-  // resolveAppliedDamage. Mutant-discriminating: revert the producer hunk →
-  // BOTH pins go RED (refusal re-fabricates "takes 0 psychic damage" from the
-  // `?? 0` tail; intercept reads the absent finalDamage as 0 instead of
-  // damageDealt); revert the popup != null gate → the refusal pin goes RED
-  // ("takes null psychic damage").
-  it('engine refusal: honest null applied — the popup claims NO self-damage (#668)', async () => {
+  // fixpass#668/#670 (#628/#646/#652/#660 family law, #613 honest-null
+  // contract): the producer reads the engine result through resolveAppliedDamage
+  // and BOTH surfaces (popup + roll-detail row) claim ONLY what was applied.
+  // Mutant-discriminating: revert the producer hunk → the null test re-fabricates
+  // "takes 0 psychic damage" from the `?? 0` tail (popup AND row RED); revert
+  // the intercept read → damageDealt degrades to the absent finalDamage 0;
+  // revert the popup != null gate → the null popup claims "takes null"; revert
+  // the row-move → the null row re-claims the pre-apply roll total 7 and the
+  // intercept row claims 7 instead of 3.
+  it('engine refusal: honest null applied — popup AND roll-detail row claim NO damage, roll record stays (#668/#670)', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const failDeps = makeSelfDmgDeps(PRIESTESS_CS(), 88);
     failDeps.applyDamageToTarget = vi.fn(async () => null);
@@ -308,10 +320,13 @@ describe('MA-0651 priestess self-damage summon', () => {
     const popup = setPopupHtml.mock.calls.at(-1)[0];
     expect(popup).not.toContain('takes');
     expect(popup).toContain('No summon answers the call.');
+    const dmgLog = failDeps.logs.find(e => e.rollType === 'monster_summon_self_damage');
+    expect(dmgLog).toMatchObject({ type: 'roll damage', rolls: [7], total: 7, damageType: 'psychic', formula: '1d10' });
+    expect(dmgLog.description).toBe('Drow Priestess of Lolth\'s Summon Demon attempt fails.');
     errSpy.mockRestore();
   });
 
-  it('intercepted row: claims damageDealt — never the absent finalDamage as 0 (#668)', async () => {
+  it('intercepted row: popup AND roll-detail row claim damageDealt — never the absent finalDamage as 0, never the roll total (#668/#670)', async () => {
     const failDeps = makeSelfDmgDeps(PRIESTESS_CS(), 88);
     // applyDamage.js interceptZeroHitPoints shape: damageDealt carries the
     // applied amount; finalDamage is absent on intercept rows.
@@ -322,43 +337,32 @@ describe('MA-0651 priestess self-damage summon', () => {
     expect(fail.verdict.selfDamage.applied).toBe(3);
     const popup = setPopupHtml.mock.calls.at(-1)[0];
     expect(popup).toContain('Drow Priestess of Lolth takes 3 psychic damage (rolled 7).');
-  });
-
-  // fixpass#670 (LOG-ROW COPY over-claim face — the #628 family law): the
-  // roll-detail row now writes post-apply (#668's producer feeds it
-  // `applied`) and its copy claims ONLY what was applied — the same
-  // != null gate as the popup's selfNote. Mutant-discriminating: revert
-  // the row-move + builder hunks → BOTH pins go RED (the pre-apply copy
-  // claims "takes 7 psychic damage" on refusal, and the ROLL total 7 —
-  // never the damageDealt 3 — on intercept). The happy-path bytes at :276
-  // are unchanged (applied 7 = rolled 7), so only these two pins carry
-  // the discrimination.
-  it('engine refusal: the roll-detail row keeps the roll record but claims NO damage (#670)', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const failDeps = makeSelfDmgDeps(PRIESTESS_CS(), 88);
-    failDeps.applyDamageToTarget = vi.fn(async () => null);
-
-    const { result: fail } = await press(PRIESTESS_ROW, 'Drow Priestess of Lolth', failDeps);
-
-    expect(fail.verdict.selfDamage.applied).toBeNull();
-    const dmgLog = failDeps.logs.find(e => e.rollType === 'monster_summon_self_damage');
-    expect(dmgLog).toMatchObject({ type: 'roll damage', rolls: [7], total: 7, damageType: 'psychic', formula: '1d10' });
-    expect(dmgLog.description).toBe('Drow Priestess of Lolth\'s Summon Demon attempt fails.');
-    errSpy.mockRestore();
-  });
-
-  it('intercepted row: the roll-detail row claims damageDealt — never the roll total (#670)', async () => {
-    const failDeps = makeSelfDmgDeps(PRIESTESS_CS(), 88);
-    // applyDamage.js interceptZeroHitPoints shape: damageDealt carries the
-    // applied amount; finalDamage is absent on intercept rows.
-    failDeps.applyDamageToTarget = vi.fn(async () => ({ intercepted: true, damageDealt: 3, interceptedFeature: 'Boon of Recovery', newHp: 113 }));
-
-    const { result: fail } = await press(PRIESTESS_ROW, 'Drow Priestess of Lolth', failDeps);
-
-    expect(fail.verdict.selfDamage.applied).toBe(3);
     const dmgLog = failDeps.logs.find(e => e.rollType === 'monster_summon_self_damage');
     expect(dmgLog.description).toBe('Drow Priestess of Lolth\'s Summon Demon attempt fails — it takes 3 psychic damage (rolled 7).');
   });
+
+  // No-fallback law (validate-first): an engine that cannot roll the authored
+  // self_damage_formula answers loud null — NO apply, NO self-damage log row,
+  // NO damage claim in the popup; the summon itself still resolves (the use
+  // was already spent, nothing spawns).
+  it('unparsable self_damage_formula: loud console.error, zero apply/damage-log/claim', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failDeps = makeSelfDmgDeps(PRIESTESS_CS(), 88);
+    const bogusRow = { ...PRIESTESS_ROW, automation: { ...PRIESTESS_ROW.automation, self_damage_formula: 'no-such-dice' } };
+    failDeps.rollExpression = vi.fn(() => null);
+
+    const { result: fail, setPopupHtml } = await press(bogusRow, 'Drow Priestess of Lolth', failDeps);
+
+    expect(fail).toMatchObject({ resolved: true, summonedName: null, remaining: 2 });
+    expect(fail.verdict.selfDamage).toBeNull();
+    expect(errSpy).toHaveBeenCalledWith('[monsterSummon] unparsable self_damage_formula "no-such-dice"');
+    expect(failDeps.applyDamageToTarget).not.toHaveBeenCalled();
+    expect(failDeps.logs.some(e => e.rollType === 'monster_summon_self_damage')).toBe(false);
+    const popup = setPopupHtml.mock.calls.at(-1)[0];
+    expect(popup).not.toContain('takes');
+    errSpy.mockRestore();
+  });
+
 });
 
 describe('exhausted uses-economy refusal — zero roll/spend/spawn/te', () => {
@@ -446,6 +450,9 @@ describe('MA-0664 dust-mephit count summon', () => {
     const { result, setPopupHtml } = await press(SUMMON_MEPHITS_ROW, 'Dust Mephit 1', deps);
     expect(deps.rollDie).toHaveBeenCalledTimes(1);
     expect(deps.rollExpression).toHaveBeenCalledWith('1d4');
+    // Order pin: the count dice land strictly AFTER the coin flip (the fail
+    // leg pins zero count roll on a miss; this pins the success-side order).
+    expect(deps.rollExpression.mock.invocationCallOrder[0]).toBeGreaterThan(deps.rollDie.mock.invocationCallOrder[0]);
     expect(result).toMatchObject({ resolved: true, summonedName: 'Dust Mephit', countRoll: { total: 3 } });
     // getNextUniqueMonsterName always-suffix quirk: summoner "Dust Mephit 1"
     // pins maxNum=1, so copies land on 2/3 — names stay unique, as intended.
@@ -687,30 +694,6 @@ describe('MA-1215 sovereign recharge-gated summon', () => {
     expect(refusal.description).toContain('not recharged');
     expect(refusal.description).toContain('d6 3+');
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Not Recharged'));
-  });
-
-  it('legacy twins byte-unchanged: no-recharge summon rows never write MONSTER_RECHARGE_KEY (uses economy intact, zero attack logs)', async () => {
-    const legs = [
-      [SUMMON_ROW, 'Drow Mage 1', [quasit, shadowDemon]],
-      [PRIESTESS_ROW, 'Drow Priestess of Lolth', [yochlol]],
-      [SUMMON_MEPHITS_ROW, 'Dust Mephit 1', [dustMephit]],
-      [ANIMATE_ROW, 'Galeb Duhr 1', [galebDuhr]],
-      [GALIB_ANIMATE_ROW, 'Galib Duhr 1', [galibDuhr]],
-    ];
-    for (const [action, name, monsters] of legs) {
-      expect(action.recharge).toBeUndefined();
-      const deps = makeRechargeDeps({}, { round: 1, creatures: [{ name, initiative: '12' }] });
-      deps.monsters = monsters;
-      deps.rollDie = vi.fn(() => 5);
-      deps.rollExpression = vi.fn(() => ({ total: 1, rolls: [1], modifier: 0, formula: '1d4' }));
-      const keys = [];
-      deps.setRuntimeValue = vi.fn((n, k) => { keys.push(k); return Promise.resolve(); });
-      const { result } = await press(action, name, deps);
-      expect(result.resolved).toBe(true);
-      expect(keys).toContain('monsterSpellUses');
-      expect(keys).not.toContain(MONSTER_RECHARGE_KEY);
-      expect(deps.logs.some(e => e.rollType === 'attack')).toBe(false);
-    }
   });
 });
 

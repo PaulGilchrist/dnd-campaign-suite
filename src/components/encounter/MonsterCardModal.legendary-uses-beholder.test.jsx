@@ -1,51 +1,28 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-25
 // MA-0375 regression: Beholder legendary header was display-only prose
 // ("Legendary Action Uses: 3 (4 in Lair)" with NO `uses` field) —
 // legendaryHeaderAction() returned null and the card rendered the UNGATED
-// branch (no counter, zero chips, forced clicks fire-free). Fix was
-// DATA-only, mirroring the verified MA-0227 (ancient green) / MA-0306
-// (arch-hag) shape: header uses:3 arms the counter/spend/refusal economy;
-// Chomp gets delegates_to:"Bite" (MA-0022 seam — Bite +8 / 3d6+3 Piercing
-// verified live at the click ctx); Glare gets the MA-0058/0270 eye_rays
-// advisory seam with row-authored honest copy (Eye Rays multi-ray block is
-// MA-0374 unparseable — advisory spend + "GM picks one eye ray"
-// adjudication is the honest engine seam; MA-0164 silent-burn rule: every
-// child row resolves a mechanic, proven live by the two effect-distinct
-// clicks below).
+// branch (no counter, zero chips). Fix was DATA-only: header uses:3 arms
+// the counter/spend economy; Chomp gets delegates_to:"Bite" (MA-0022 seam —
+// Bite +8 / 3d6+3 Piercing verified live at the click ctx); Glare is the
+// MA-0058/0270 eye_rays advisory row with row-authored honest copy (the Eye
+// Rays multi-ray block is MA-0374 unparseable — advisory spend + "GM picks
+// one eye ray" adjudication is the honest engine seam; MA-0164 silent-burn
+// rule: every child row resolves a mechanic, proven live by the two
+// effect-distinct clicks below).
 //
-// 2026-12-11 maintenance + drift resolution: owner prose-hygiene commits
-// (b6fbb95eb/904314a00/c8e8ee73c) stripped internal authoring vocabulary
-// from the beholder rows — Glare's advisory_message lost its "advisory
-// record" lead-in and the "MA-0374 pending subsystem" tag; the GM
-// directives survive verbatim ("GM picks one eye ray and adjudicates its
-// save/damage. Canonical cost is 1 legendary use."). Sensible rendering,
-// rules meaning intact → data locks re-set BYTE-EXACT (toBe) to the current
-// disk strings, and the live-press advisory log pin re-set off the stripped
-// "advisory record" phrase onto the interpolated surviving row copy
-// (buildLegendaryAdvisoryLog interpolates advisory_message — the phrase only
-// survives in the invisibility fallback branch, service-owned;
-// arch-hag/androsphinx precedent). Live presses STRENGTHENED with exact
-// spend-log arithmetic (expends-a-legendary-use verb ×1; "2 of 3 left") —
-// double-spend guard.
-// DATA CONSISTENCY (SESSION 25 adjudication, Wave 9 ruling (a) — BACKFILL THE
-// PROSE, 2026-12-18): the header is NAMED "(4 in Lair)" and its description
-// formerly OMITTED the "In its lair the beholder has 4 uses." sentence every
-// other 4-in-Lair header carries — the omission was verified PRE-EXISTING
-// (absent before hygiene merge 09b68d2e2). Owner ruling: monsters.json now
-// carries the sibling-idiom sentence; the byte-exact pin below locks the
-// COMPLETE string (the old omission lock is retired — its premise, "disk
-// reality is the omission", is false as of the backfill).
-//
-// TRIM (this pass): the exhausted (3/3) refusal clone was REMOVED —
-// MonsterCardModal.legendary-uses.test.jsx's canonical MA-0070 lane (live +
-// green, verified 2026-12-11) explicitly absorbs per-monster exhausted
-// clones (the gate fires before chip-type dispatch, so the attack-chip face
-// adds nothing), and the service owner monsterLegendaryUses.test.js pins
-// the refusal popup + legendary_use_refused wording byte-exactly.
+// 2026-12-25 consolidation: the three data locks fused into ONE row-census
+// test (same pure-data read path, beholder rows are absent from BOTH owner
+// sweeps — verified); the render-only counter/chips test fused into the
+// cold-start Chomp test (the counter + gated chips ARE the MA-0375 render
+// proof, and cold start is the stronger seed). The exhausted (3/3) refusal
+// clone was removed 2026-12-11: the canonical MA-0070 lane absorbs
+// per-monster exhausted clones (the gate fires before chip-type dispatch).
 //
 // Cite-skipped generics (covered by owners — verified):
 // - gate / spend / turn-latch / exhausted / refusal / regain units +
-//   advisory builder chrome + invisibility fallback branch:
+//   delegate resolution + advisory builder chrome + invisibility fallback
+//   branch + lair-advisory contract:
 //   src/services/encounters/monsterLegendaryUses.test.js
 // - modal counter mount, delegated click, exhausted refusal, turn-latch
 //   lanes: src/components/encounter/MonsterCardModal.legendary-uses.test.jsx
@@ -140,14 +117,12 @@ const beholder = () => monstersData.find(m => m.name === 'Beholder');
 const row = (name) => beholder().legendary_actions.find(a => a.name === name);
 
 describe('MA-0375 monsters.json data: beholder legendary rows by-name locks', () => {
-  it('header authors uses:3 — legendaryHeaderAction resolves it (was prose-only null); byte-exact description with the Wave 9 ruling lair sentence (see header note)', () => {
+  it('header arms uses:3 + the Wave 9 lair sentence; Chomp delegates to the real Bite with no own mechanic; Glare is the eye_rays advisory row with honest GM copy', () => {
     const header = row('Legendary Action Uses: 3 (4 in Lair)');
     expect(header.uses).toBe(3);
     expect(legendaryHeaderAction(beholder())).toBe(header);
     expect(header.description).toBe("Immediately after another creature's turn, the beholder can expend a use to take one of the following actions. The beholder regains all expended uses at the start of each of its turns. In its lair the beholder has 4 uses.");
-  });
 
-  it('Chomp delegates_to Bite, no own numeric mechanic; delegate resolves the real Bite row (MA-0022 seam)', () => {
     const chomp = row('Chomp');
     expect(chomp.delegates_to).toBe('Bite');
     expect(chomp.attack_bonus).toBeUndefined();
@@ -155,9 +130,7 @@ describe('MA-0375 monsters.json data: beholder legendary rows by-name locks', ()
     expect(chomp.advisory).toBeUndefined();
     expect(chomp.description).toBe('The beholder makes two Bite attacks.');
     expect(legendaryDelegateAction(beholder(), chomp)).toBe(beholder().actions.find(a => a.name === 'Bite'));
-  });
 
-  it('Glare is the eye_rays advisory row — no fabricated ray numbers, byte-exact honest GM-adjudication copy (MA-0058 seam)', () => {
     const glare = row('Glare');
     expect(glare.advisory).toBe('eye_rays');
     expect(glare.attack_bonus).toBeUndefined();
@@ -180,8 +153,7 @@ describe('MA-0375 MonsterCardModal beholder gated legendary economy', () => {
     ctx.value = { round: 1, activeCreatureName: 'Thug 1', creatures: CREATURES };
   });
 
-  function renderBeholder(uses) {
-    if (uses !== undefined) runtime.store[KEY] = uses;
+  function renderBeholder() {
     const m = makeMonster({
       name: 'Beholder',
       actions: beholder().actions,
@@ -193,20 +165,16 @@ describe('MA-0375 MonsterCardModal beholder gated legendary economy', () => {
     return Array.from(document.querySelectorAll('.mc-action')).find(r => r.textContent.startsWith(name));
   }
 
-  it('header shows (3 left); Chomp and Glare render gated Expend Legendary chips', () => {
-    renderBeholder({ max: 3, used: 0 });
+  it('cold start: header arms the (3 left) counter + both rows render gated chips; Chomp click spends 1 (creates uses + turn latch), rolls delegated +8 / 3d6+3 Piercing Bite, spend logged exactly once with honest remainder, zero console dead-end', async () => {
+    renderBeholder();
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(runtime.store[KEY]).toBeUndefined();
     expect(document.querySelector('.mc-legendary-counter').textContent).toBe('(3 left)');
     for (const name of ['Chomp', 'Glare']) {
       const chip = beholderRow(name).querySelector('.mc-dice-link-legendary');
       expect(chip, name).not.toBe(null);
       expect(chip.textContent).toContain('Expend Legendary');
     }
-  });
-
-  it('cold start: no store entry → Chomp gated click spends 1 (creates uses + turn latch), rolls delegated +8 / 3d6+3 Piercing Bite, spend logged exactly once with honest remainder, zero console dead-end', async () => {
-    renderBeholder();
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(runtime.store[KEY]).toBeUndefined();
     fireEvent.click(beholderRow('Chomp').querySelector('.mc-dice-link-legendary'));
     await waitFor(() => expect(runtime.store[KEY]).toEqual({ max: 3, used: 1 }));
     await waitFor(() => expect(runtime.store[LATCH_KEY]).toEqual({ round: 1, activeCreature: 'Thug 1' }));

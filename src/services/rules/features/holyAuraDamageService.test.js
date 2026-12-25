@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Sole-real-body-owner lane for holyAuraDamageService.js:1-69. Only production
 // consumer is applyDamage.js:949 (handleWardedDamageEvents), which runs this
 // service REAL (no applyDamage* lane mocks it) — so every branch of the real
@@ -27,6 +27,12 @@
 // save seam (gated on addCondition's suppressed channel) and pins the
 // delegation call-shape below. The clock's own mechanism bytes are owned by
 // holyAuraHandler.test.js (armHolyAuraBlindedClock describe) — NOT re-pinned here.
+// 2026-12-25 trim pass: aura-protection gate rows consolidated to one
+// exact-match/case-sensitive case; DC-falsy rows consolidated (undefined and 0
+// share the single !conSaveDc gate); clock ruleset-ride rows consolidated into
+// one parameterized test; detection-table proceeds=true rows trimmed to the
+// detection outcome (fail-path log/delegation bytes are owned by the mods
+// table + the failed-save seam test — no duplication across tables).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { checkHolyAuraDamage } from './holyAuraDamageService.js';
 import { rollD20 } from '../../dice/diceRoller.js';
@@ -194,11 +200,8 @@ describe('holyAuraDamageService', () => {
     });
 
     describe('aura protection gate (:26-27)', () => {
-        it.each([
-            ['protected list omits the creature', ['Orc', 'Dragon']],
-            ['near-miss case: stored "goblin" does not match "Goblin"', ['goblin']],
-        ])('resolves null without rolling when creature is unprotected (%s)', async (_label, auraTargets) => {
-            getHolyAuraTargets.mockReturnValue(auraTargets);
+        it('resolves null without rolling when the protection list lacks the creature — exact match, case-sensitive ("goblin" ≠ "Goblin")', async () => {
+            getHolyAuraTargets.mockReturnValue(['Orc', 'goblin']); // no exact 'Goblin' entry
 
             await expect(checkHolyAuraDamage(CREATURE, ATTACKER, makeSummary(fiend()), CAMPAIGN, 5)).resolves.toBeNull();
 
@@ -233,9 +236,9 @@ describe('holyAuraDamageService', () => {
             const result = await checkHolyAuraDamage(CREATURE, ATTACKER, makeSummary(attacker), CAMPAIGN, 5);
 
             if (proceeds) {
-                expect(addEntry).toHaveBeenNthCalledWith(1, CAMPAIGN, saveTuple(7, 0, 7, false, 15));
-                expect(addEntry).toHaveBeenNthCalledWith(2, CAMPAIGN, blindedConditionTuple);
-                expect(addCondition).toHaveBeenCalledTimes(1);
+                // detection outcome only — the fail-path log/delegation bytes
+                // are pinned by the mods table + the failed-save seam test
+                expect(rollD20).toHaveBeenCalledTimes(1);
                 expect(result).toEqual({ roll: 7, modifier: 0, total: 7, success: false, dc: 15 });
             } else {
                 expect(rollD20).not.toHaveBeenCalled();
@@ -247,11 +250,8 @@ describe('holyAuraDamageService', () => {
     });
 
     describe('CON save DC gate (:30-31)', () => {
-        it.each([
-            ['undefined DC (absent key)', undefined],
-            ['DC 0 (falsy — treated as absent, no save)', 0],
-        ])('resolves null before rolling when %s', async (_label, dc) => {
-            store.saveDc = dc;
+        it('resolves null before rolling when the DC is falsy (0 — the same !conSaveDc gate as an absent/undefined key)', async () => {
+            store.saveDc = 0;
 
             await expect(checkHolyAuraDamage(CREATURE, ATTACKER, makeSummary(fiend()), CAMPAIGN, 5)).resolves.toBeNull();
 
@@ -345,9 +345,12 @@ describe('holyAuraDamageService', () => {
     // call-shape: the ruleset rides the holy_aura te row verbatim, the
     // suppressed channel withholds BOTH the clock and the application row. ───
     describe('S249 F1 duration-linked blinded clock delegation', () => {
-        it('failed save + 2024 te: delegates the exact arm call — the ruleset rides the te row verbatim', async () => {
+        it.each([
+            ["te carries rules '2024' — the ruleset rides the holy_aura row verbatim", '2024', '2024'],
+            ["te rules ABSENT — rules ride as undefined; the settled 5e default is the MECHANISM reader's (rulesFactory.js:27), never laundered at the seam", undefined, undefined],
+        ])('failed save: delegates the exact arm call (%s)', async (_label, teRules, expectedRules) => {
             rollD20.mockReturnValue(7); // 7 + 0 < 15 → fail
-            seedStore([{ effect: 'holy_aura', target: CREATURE.name, source: CASTER, rules: '2024' }]);
+            seedStore([{ effect: 'holy_aura', target: CREATURE.name, source: CASTER, rules: teRules }]);
 
             await checkHolyAuraDamage(CREATURE, ATTACKER, makeSummary(fiend()), CAMPAIGN, 5);
 
@@ -356,20 +359,7 @@ describe('holyAuraDamageService', () => {
             expect(armHolyAuraBlindedClock).toHaveBeenCalledWith({
                 casterName: CASTER,
                 blindedName: ATTACKER,
-                rules: '2024',
-                campaignName: CAMPAIGN,
-            });
-        });
-
-        it('failed save + te rules ABSENT: rules ride as undefined — the settled 5e default is the MECHANISM reader\'s (rulesFactory.js:27), never laundered at the seam', async () => {
-            rollD20.mockReturnValue(7); // the beforeEach seed te carries NO rules byte
-
-            await checkHolyAuraDamage(CREATURE, ATTACKER, makeSummary(fiend()), CAMPAIGN, 5);
-
-            expect(armHolyAuraBlindedClock).toHaveBeenCalledWith({
-                casterName: CASTER,
-                blindedName: ATTACKER,
-                rules: undefined,
+                rules: expectedRules,
                 campaignName: CAMPAIGN,
             });
         });

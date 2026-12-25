@@ -1,34 +1,44 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
-/*  OWNER (sole lane): what index.js :985 FORWARDS to handleGeneric-  */
-/*  Automation — the mock-boundary arg pin (earlyReturns-generic       */
-/*  delegates this face HERE; the envelope is visible ONLY with the    */
-/*  triggerSpells gate mocked wholesale). Pinned contract: exact       */
-/*  single-object envelope {spell, executeHandler, playerStats,        */
-/*  campaignName, mapName, characters, metaCtx} — NOT the arity-5      */
-/*  tuple (that is the SECOND crossing inside the REAL handler, owned  */
-/*  by the earlyReturns-generic real-join suite). Also pinned: the     */
-/*  :933 CLA-219 fold composition riding metaCtx (the stamp            */
-/*  TRANSPORT itself is owned by index.magicalAmbushTransport), the    */
-/*  identity chain (fresh folded metaCtx, shared inner refs, caller    */
-/*  purity), and the :989 `r.result || undefined` falsy collapse       */
-/*  (observable only via mocked result bytes).                         */
+/*  OWNER (sole lane): the MOCK-BOUNDARY face of executeSpellCast's    */
+/*  forward into the generic automation lane — exactly what index.js   */
+/*  hands handleGenericAutomation (the :1397 leg) when the trigger-    */
+/*  Spells gate is mocked wholesale, so the hub envelope is visible    */
+/*  ONLY here. Pinned contract: the exact single-object 7-key envelope */
+/*  {spell, executeHandler, playerStats, campaignName, mapName,        */
+/*  characters, metaCtx} at arity 1 (the arity-5 tuple is the SECOND   */
+/*  crossing inside the REAL handler — owned by earlyReturns-generic), */
+/*  by-reference spell/stats/roster/executeHandler threading, and the  */
+/*  applyCastSeamAmbush fold (index.js:328) composition: FRESH         */
+/*  metaCtx, caller keys verbatim (heighten byte preserved), caller    */
+/*  purity, and the undefined-caller guard arm shipping the stamp-only  */
+/*  {metamagicHeighten:false}.                                         */
 /*                                                                     */
 /*  SPLIT-TABLE RECONCILIATION (owners cited, never re-grown):         */
-/*   - consumption-vs-rejection census + save-lane bypass: earlyReturns-generic */
-/*   - fold stamp riding the REAL envelope: earlyReturns-generic       */
-/*   - early-chain leg names/order before :985: earlyReturns-modal     */
-/*   - handleGenericAutomation internals (action shape, metaCtx        */
-/*     spread): triggerSpells.metaCtx                                  */
-/*   - deferChooserSlotPayment is a SPELL-level flag (index.js:288,    */
-/*     spell._deferChooserSlotPayment), never a metaCtx key — it rides */
-/*     :985 implicitly via the by-reference env.spell pin.             */
+/*   - consumed/declined census, save-lane bypass, verbatim popup and  */
+/*     bare-{handled:true} → undefined resolutions through the REAL    */
+/*     join, and reference threading of spell.automation/playerStats/  */
+/*     roster: earlyReturns-generic. The former mock-boundary falsy-   */
+/*     byte table was REMOVED as a mock artifact: the real             */
+/*     handleGenericAutomation (triggerSpells.js:468-484) can only     */
+/*     return {handled:false}, {handled:true, result:{automationPopup}}*/
+/*     or bare {handled:true} — raw falsy result bytes never reach     */
+/*     the hub in production, and both realistic outcomes are pinned   */
+/*     by the real-join suite.                                         */
+/*   - fold stamp on the REAL envelope + ambush discriminants:         */
+/*     earlyReturns-generic + index.magicalAmbushTransport             */
+/*   - handler-internal fold (second crossing): triggerSpells.metaCtx  */
+/*   - early-chain leg names/order before the generic leg:             */
+/*     earlyReturns-modal                                              */
+/*   - deferChooserSlotPayment is a SPELL-level flag (never a metaCtx  */
+/*     key) — rides implicitly via the by-reference env.spell pin.     */
 /*                                                                     */
 /*  Mock completeness: every import of index.js mocked EXCEPT justified */
 /*  REAL carries (psychicSpellsHandler config, normalizeCastingTime,   */
-/*  resolveSpellDamageWithTypes — pure, disk rows resolve their own    */
-/*  bytes; triggerSpellsGz + compelledDuelHandler loaded, unreachable  */
-/*  on this lane — the generic arm consumes the cast at :989).         */
+/*  resolveSpellDamageWithTypes, hiddenStateService, triggerSpellsGz + */
+/*  compelledDuelHandler — pure readers or legs unreachable once the  */
+/*  generic arm consumes). The './triggerSpells.js' mock factory stays */
+/*  BYTE-IDENTICAL to the other hub tests (index.js:37-40 convention). */
 /*  Fixtures: REAL disk rows BOTH rulesets; synthetic non-impersonating */
 /*  caster; campaign lockdown 'test-campaign'. No timers — forwarding  */
 /*  is instantaneous; exactly-one forward pinned per cast.             */
@@ -251,7 +261,6 @@ import { executeSpellCast } from './index.js';
 const { getRuntimeValue } = await import('../../../../../hooks/runtime/useRuntimeState.js');
 const { executeHandler } = await import('../../../../automation/index.js');
 const { handleGenericAutomation: mockGenericAutomation } = await import('./triggerSpells.js');
-const { handleSavePath } = await import('./savePath.js');
 
 /* ------------------------------------------------------------------ */
 /*  Test-data factories (synthetic caster — non-impersonating)         */
@@ -284,25 +293,25 @@ function makeOpts(playerStats) {
 
 /* ------------------------------------------------------------------ */
 
-describe('executeSpellCast :985 forwarding — envelope + metaCtx composition handed to handleGenericAutomation', () => {
+describe('executeSpellCast — generic-lane forward: mock-boundary envelope + applyCastSeamAmbush fold', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getRuntimeValue.mockReturnValue([]);
     mockGenericAutomation.mockResolvedValue({ handled: true });
   });
 
-  it('forwards the exact single-object envelope (7-key set, arity 1) with by-reference spell/stats/characters, the barrel executeHandler function identity, a FRESH :933-folded metaCtx carrying caller selectedTargets by shared reference and the metamagicHeighten:false byte, no post-forward stamps injected, and returns the handler result verbatim at :989', async () => {
+  it('hands handleGenericAutomation exactly one 7-key envelope — spell/stats/roster/executeHandler by reference, metaCtx a FRESH fold of the caller keys (heighten byte preserved, caller untouched) — and an undefined caller metaCtx receives the stamp-only {metamagicHeighten:false}', async () => {
+    // Arm 1 — rich caller metaCtx on a real 5e disk row: the exact envelope
+    // key set at arity 1, by-reference threading, and the hub fold semantics.
     const spell = cloneDeep(diskRow5e);
     const opts = makeOpts(makePlayerStats('5e'));
-    const callerMetaCtx = { selectedTargets: ['Zombie 1', 'Zombie 2'] };
-    const SENTINEL = { automationPopup: { type: 'popup', payload: { type: 'result' } } };
-    mockGenericAutomation.mockResolvedValue({ handled: true, result: SENTINEL });
+    const callerMetaCtx = { selectedTargets: ['Zombie 1', 'Zombie 2'], slotLevel: 3, metamagicHeighten: true, targetName: 'Zombie 1' };
 
-    const result = await executeSpellCast(spell, callerMetaCtx, opts);
+    await executeSpellCast(spell, callerMetaCtx, opts);
 
     expect(mockGenericAutomation).toHaveBeenCalledTimes(1);
     const callArgs = mockGenericAutomation.mock.calls[0];
-    expect(callArgs).toHaveLength(1); // single envelope object — the 5-tuple is the SECOND crossing (real-handler join owns it)
+    expect(callArgs).toHaveLength(1); // single envelope object — the arity-5 tuple is the SECOND crossing (real-handler join owns it)
     const [env] = callArgs;
     expect(env).toStrictEqual({
       spell,
@@ -311,64 +320,21 @@ describe('executeSpellCast :985 forwarding — envelope + metaCtx composition ha
       campaignName: 'test-campaign',
       mapName: 'test-map',
       characters: opts.characters,
-      metaCtx: { selectedTargets: callerMetaCtx.selectedTargets, metamagicHeighten: false },
-    }); // exact key set — no extra keys, no order dependence
-    expect(env.spell).toBe(spell); // spell-level flags (e.g. _deferChooserSlotPayment) ride by reference
+      metaCtx: { selectedTargets: callerMetaCtx.selectedTargets, slotLevel: 3, metamagicHeighten: true, targetName: 'Zombie 1' },
+    }); // exact key set — no fabricated keys; post-forward stamps (finalFormula, featsOfChaosArmedAtCast) ride a LATER fold and cannot appear here
+    expect(env.spell).toBe(spell); // spell-level flags (e.g. _deferChooserSlotPayment) ride by reference — never cloned
     expect(env.playerStats).toBe(opts.playerStats);
     expect(env.characters).toBe(opts.characters);
     expect(env.executeHandler).toBe(executeHandler); // chokepoint threading: the same barrel fn reference
-    expect(env.metaCtx).not.toBe(callerMetaCtx); // :933 rebuilds the envelope metaCtx (fresh object)
+    expect(env.metaCtx).not.toBe(callerMetaCtx); // applyCastSeamAmbush rebuilds a FRESH metaCtx (CLA-219 caller purity)
     expect(env.metaCtx.selectedTargets).toBe(callerMetaCtx.selectedTargets); // shallow fold — inner array shared by reference
-    expect(env.metaCtx).not.toHaveProperty('finalFormula'); // second fold (:1038) runs AFTER :985 — temporal pin
-    expect(env.metaCtx).not.toHaveProperty('featsOfChaosArmedAtCast');
-    expect(result).toBe(SENTINEL); // :989 pass-through identity
-  });
+    expect(callerMetaCtx).toStrictEqual({ selectedTargets: ['Zombie 1', 'Zombie 2'], slotLevel: 3, metamagicHeighten: true, targetName: 'Zombie 1' }); // caller object never mutated
 
-  it('carries every caller metaCtx key across the :933 fold verbatim on a real 2024 disk row — caller metamagicHeighten:true survives unchanged, slotLevel threads as a number byte, explicit-null and implicit-undefined keys stay distinguished (toStrictEqual), no keys fabricated and the caller object stays pure — while an undefined caller metaCtx receives a stamped-only {metamagicHeighten:false}', async () => {
-    const spell = cloneDeep(diskRow2024);
-    const opts = makeOpts(makePlayerStats('2024'));
-    const callerMetaCtx = { slotLevel: 3, metamagicHeighten: true, selectedTargets: null, focusPending: undefined, targetName: 'Zombie 1' };
-
-    await executeSpellCast(spell, callerMetaCtx, opts);
-
-    expect(mockGenericAutomation).toHaveBeenCalledTimes(1);
-    const [env] = mockGenericAutomation.mock.calls[0];
-    expect(env.metaCtx).toStrictEqual(callerMetaCtx); // :933 fold recomputes metamagicHeighten false||!!true = true — byte-stable; undefined-present vs null preserved
-    expect(env.metaCtx).not.toBe(callerMetaCtx); // fresh object, not the caller's
-    expect(typeof env.metaCtx.slotLevel).toBe('number');
-    expect(callerMetaCtx).toStrictEqual({ slotLevel: 3, metamagicHeighten: true, selectedTargets: null, focusPending: undefined, targetName: 'Zombie 1' }); // caller purity
-
-    // undefined caller metaCtx — the optional-chain guard branch stamps only the fold byte
-    await executeSpellCast(spell, undefined, makeOpts(makePlayerStats('5e')));
+    // Arm 2 — undefined caller metaCtx: the fold's optional-chain guard ships
+    // the stamp-only zero shape (no caller keys, no magicalAmbush signal).
+    await executeSpellCast(cloneDeep(diskRow2024), undefined, makeOpts(makePlayerStats('2024')));
     expect(mockGenericAutomation).toHaveBeenCalledTimes(2);
     const [env2] = mockGenericAutomation.mock.calls[1];
     expect(env2.metaCtx).toStrictEqual({ metamagicHeighten: false });
-  });
-
-  it('collapses every falsy handled-result byte (null, 0, empty string, false, missing key) through the :989 "|| undefined" to an undefined resolution while truthy object and string results cross back by identity, and a consumed-but-empty result still bypasses the save lane', async () => {
-    const spell = cloneDeep(diskRow5e);
-    const TRUTHY_OBJ = { automationPopup: { type: 'popup' } };
-    const arms = [
-      { ret: { handled: true, result: null }, expected: undefined },
-      { ret: { handled: true, result: 0 }, expected: undefined },
-      { ret: { handled: true, result: '' }, expected: undefined },
-      { ret: { handled: true, result: false }, expected: undefined },
-      { ret: { handled: true }, expected: undefined },
-      { ret: { handled: true, result: TRUTHY_OBJ }, expected: TRUTHY_OBJ },
-      { ret: { handled: true, result: 'PASS' }, expected: 'PASS' },
-    ];
-    for (const arm of arms) {
-      mockGenericAutomation.mockResolvedValue(arm.ret);
-      const opts = makeOpts(makePlayerStats('5e'));
-      const forwardsBefore = mockGenericAutomation.mock.calls.length;
-      const result = await executeSpellCast(spell, {}, opts);
-      if (typeof arm.expected === 'object' && arm.expected !== null) {
-        expect(result, JSON.stringify(arm.ret)).toBe(arm.expected);
-      } else {
-        expect(result, JSON.stringify(arm.ret)).toStrictEqual(arm.expected);
-      }
-      expect(mockGenericAutomation.mock.calls.length - forwardsBefore, `one forward per cast (${JSON.stringify(arm.ret)})`).toBe(1);
-    }
-    expect(handleSavePath).not.toHaveBeenCalled(); // every arm consumed at :989 — bypass census owned by earlyReturns-generic, this is the falsy-edge half
   });
 });

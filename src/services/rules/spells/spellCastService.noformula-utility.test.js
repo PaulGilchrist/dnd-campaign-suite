@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cloneDeep } from 'lodash'
 
@@ -56,8 +56,10 @@ import spells2024 from '../../../../public/data/2024/spells.json'
 /*  call sites, consume-vs-discard sentinel, riders-once, fetch-bytes, */
 /*  input purity, cross-route bleed) · S1 disk-classification drift    */
 /*  sentinel · S2 RAW-disk dead-twin census (fix#121(a)/(b) rider     */
-/*  merge/defer face) · S3 dispel-magic consuming fallback (exact      */
-/*  'spell-result' event + ordered logs) · S4 null-target backstop     */
+/*  merge/defer face) · S3 dispel-magic consuming fallback (entry→     */
+/*  REAL-helper integration: check event + ordered logs; the exact     */
+/*  payload/log bytes live in helpers-dispelMagic.test.js) · S4        */
+/*  null-target backstop     */
 /*  (the guarded twin of the services lane's golden unguarded deref)   */
 /*  · S5 forwarded-payload-over-surge precedence (the swallow-side    */
 /*  surge win is owned by execution-post-cast-lanes.cla389 :336).     */
@@ -608,7 +610,7 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
   // lookup console.error) is owned by .noformula-services (:589 'HOLD
   // MONSTER', same hop).
   // ------------------------------------------------------------------
-  it('Dispel Magic routes through the runDispelMagicFallback consuming lane: one exact spell-result check event, ordered cast+check logs, and the unhandled fallthrough resolves null', async () => {
+  it('Dispel Magic routes through the runDispelMagicFallback consuming lane: one spell-result check event, ordered cast+check logs, and the unhandled fallthrough resolves null', async () => {
     const envelope = envelopeFor('5e', 'Dispel Magic') // disk-clean, no strip needed
     const playerStats = makePlayerStats('5e')
     const services = makeServices({ playerStats })
@@ -620,30 +622,22 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
     // leg never fires, even on the utility-roster fall-through face.
     const { triggerHealingWord } = await import('../features/healingWordService.js')
     expect(triggerHealingWord).toHaveBeenCalledTimes(0)
-    // Consuming fallback: exactly one check event, exact detail bytes
-    // (d20 fixed by the dice factory; DC = 10 + slot).
+    // Consuming fallback fires through the REAL helper: exactly one check
+    // event with the right identity. (The exact payload/check-log bytes and
+    // the DC/roll math are owned by helpers-dispelMagic.test.js :147; the
+    // dispatch tuple + case-insensitive gate by execution-post-cast.test.js
+    // :643 — this test pins only the entry→real-helper integration.)
     expect(dispelEvents).toHaveLength(1)
-    expect(dispelEvents[0]).toStrictEqual({
+    expect(dispelEvents[0]).toMatchObject({
       spellName: 'Dispel Magic', casterName: CASTER, targetName: 'Target',
-      checkBonus: 5, targetDC: 13, d20: 10, total: 15, checkFailed: false, isDispelMagic: true,
+      checkFailed: false, isDispelMagic: true,
     })
-    expect(dice.rollExpression).toHaveBeenCalledTimes(1)
-    expect(dice.rollExpression).toHaveBeenCalledWith('1d20')
     // Two logs, ordered: cast log first, ability_use check log second.
     expect(log.addEntry).toHaveBeenCalledTimes(2)
     expect(log.addEntry.mock.invocationCallOrder[1]).toBeGreaterThan(log.addEntry.mock.invocationCallOrder[0])
-    const castLog = { ...log.addEntry.mock.calls[0][1], timestamp: undefined }
-    expect(castLog).toStrictEqual({
-      type: 'spell', characterName: CASTER, targetName: 'Target', spellName: 'Dispel Magic',
-      spellLevel: 3, castingTime: '1 action', damageType: null, damageFormula: null,
-      saveDC: null, concentration: false, description: diskRow('5e', 'Dispel Magic').description.join(' '), timestamp: undefined,
-    })
-    const checkLog = { ...log.addEntry.mock.calls[1][1], timestamp: undefined }
-    expect(checkLog).toStrictEqual({
-      type: 'ability_use', characterName: CASTER, abilityName: 'Dispel Magic',
-      description: 'Dispel Magic ability check on Target: d20 (10) + 5 = 15 vs DC 13 — succeeded.', timestamp: undefined,
-    })
-    expect(typeof log.addEntry.mock.calls[1][1].timestamp).toBe('number')
+    expect(log.addEntry.mock.calls[0][1].type).toBe('spell')
+    expect(log.addEntry.mock.calls[1][1].type).toBe('ability_use')
+    expect(log.addEntry.mock.calls[1][1].abilityName).toBe('Dispel Magic')
     // The fallback never handles the cast (:360-362): unhandled -> no
     // damage lane (positions null, no dc/attack/damage) -> post-cast
     // triggers only -> null. executeHandler untouched (disk is clean).

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // MA-0374 / MA-0383: Beholder Eye Rays service — failed-save grants + the two
 // end-of-turn repeat-save ladders. Every expectation is derived from the
 // monsters.json ray rows (Beholder d10 table, DC 16; Beholder Zombie d4
@@ -300,31 +300,22 @@ describe('MA-0374 applyEyeRaysTurnEnd ladders', () => {
 // for every monster but the Beholder. A missing save_dc is now refused LOUDLY
 // at BOTH consumption points (grant + turn-end) — zero writes, no guessed DC.
 describe('F25 census flips — missing save_dc refusals (no fabricated DC 16)', () => {
-    it('grant leg: a ray with NO save_dc refuses the Paralyzed ladder — ZERO te/condition/clock/log writes, loud console.error naming the ray', async () => {
+    it('grant leg: a ray with NO save_dc refuses BOTH ladders — ZERO te/condition/clock/log writes per refusal, exactly one loud console.error per refusal naming the ray', async () => {
         const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const para = pickRay(BH_ROW, 'paralyzing'); // the ray itself carries no save_dc — the ROW does
-        await applyEyeRayFailedGrants({ campaignName: C, attackerName: BH, targetName: T, ray: para });
+        for (const key of ['paralyzing', 'petrification']) {
+            reset();
+            const ray = pickRay(BH_ROW, key); // the ray itself carries no save_dc — the ROW does
+            await applyEyeRayFailedGrants({ campaignName: C, attackerName: BH, targetName: T, ray });
 
-        expect(tes()).toHaveLength(0);
-        expect(activeConditions()).toEqual([]);
-        expect(expirations).toHaveLength(0);
-        expect(logs).toHaveLength(0);
-        expect(err).toHaveBeenCalledWith(expect.stringContaining('[beholderEyeRayService]'));
-        expect(err.mock.calls.some(c => String(c[0]).includes('carries NO save_dc'))).toBe(true);
-        err.mockRestore();
-    });
-
-    it('grant leg: a ray with NO save_dc refuses the Petrification ladder — ZERO te/condition/clock/log writes, loud console.error naming the ray', async () => {
-        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const petr = pickRay(BH_ROW, 'petrification');
-        await applyEyeRayFailedGrants({ campaignName: C, attackerName: BH, targetName: T, ray: petr });
-
-        expect(tes()).toHaveLength(0);
-        expect(activeConditions()).toEqual([]);
-        expect(expirations).toHaveLength(0);
-        expect(logs).toHaveLength(0);
-        expect(err).toHaveBeenCalledWith(expect.stringContaining('[beholderEyeRayService]'));
-        expect(err.mock.calls.some(c => String(c[0]).includes('carries NO save_dc'))).toBe(true);
+            expect(tes()).toHaveLength(0);
+            expect(activeConditions()).toEqual([]);
+            expect(expirations).toHaveLength(0);
+            expect(logs).toHaveLength(0);
+        }
+        expect(err).toHaveBeenCalledTimes(2); // one refusal = one loud error, never silent, never doubled
+        expect(err.mock.calls.every(c => String(c[0]).includes('[beholderEyeRayService]') && String(c[0]).includes('carries NO save_dc'))).toBe(true);
+        expect(err.mock.calls.some(c => String(c[0]).includes('Paralyzing Ray'))).toBe(true);
+        expect(err.mock.calls.some(c => String(c[0]).includes('Petrification Ray'))).toBe(true);
         err.mockRestore();
     });
 

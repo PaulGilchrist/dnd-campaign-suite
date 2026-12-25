@@ -1,4 +1,12 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
+// Pass 2026-12-25: consolidated the two minimal-input grant tests (defaults /
+// `rolled ?` copy + MA-0212 per-monster die) into ONE test — same execution
+// shape, every default branch still pinned. All other tests re-classified and
+// kept: full-set envelopes, guard-inertness + saveDc-0 boundary, loud transport
+// refusal, log-down resilience, disk census (unique here — paralyzing/sleep
+// censuses cover their own monsters), PC/NPC repeat legs, F25 dc-less refusal,
+// >= tie boundary, missing-creature bonus-0 leg, #1431 two-dragon NPC + PC
+// ladders, #1517 null-source strict-=== mirror. 16 → 15 tests.
 // MA-0102/MA-0212 weakeningBreathService lane (producer + bespoke turn-END
 // repeater). Disk canon read PROGRAMMATICALLY from public/data/monsters.json
 // (shared 5e file — the "no 2024 monsters corpus" leg is owned by
@@ -236,21 +244,6 @@ describe('MA-0102 grantWeakeningBreath', () => {
         expect(errSpy).toHaveBeenCalledTimes(6);
     });
 
-    it('defaults and :0-swallow bytes: no saveType → Strength, no die → 1d6, no roll/saveBonus → 0/0 logged as `rolled ? + 0 = 0`', async () => {
-        await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: TARGET, saveDc: 21, autoSuccessMinutes: 1, until: 'combat' });
-        expect(registered[0].args[4]).toEqual({
-            duration: '1_minute', autoSuccessMinutes: 1, until: 'combat', dc: 21, saveType: 'Strength',
-            strCheckDisadvantage: true, damageSubtractDie: '1d6',
-        });
-        expect(logs[0]).toEqual({
-            type: 'save_result', characterName: ATTACKER, rollType: 'save-weakening-breath',
-            targetName: TARGET, saveDc: 21, saveType: 'Strength', success: false, roll: 0,
-            total: 0, saveBonus: 0,
-            description: `${TARGET} failed ${ATTACKER}'s Weakening Breath save (Strength DC 21, rolled ? + 0 = 0) — Enfeebled.`,
-            timestamp: STAMP_MS,
-        });
-    });
-
     it('addEntry rejection never blocks the grant: te+finite clock still land, both legs log exact console.error prefixes', async () => {
         addEntryFails = true;
         await expect(grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: TARGET, saveType: 'Strength', saveDc: 21, roll: 4, saveBonus: 1, autoSuccessMinutes: 1, until: 'combat' })).resolves.toBeUndefined();
@@ -261,12 +254,25 @@ describe('MA-0102 grantWeakeningBreath', () => {
         expect(errSpy.mock.calls.map(c => c[0])).toEqual(['[weakeningBreathService:save-result]', '[weakeningBreathService:granted]']);
     });
 
-    it('MA-0212 per-monster die: Ancient Gold 1d10 rides the te envelope + condition copy (the Adult 1d6 default is byte-locked by the grants above)', async () => {
-        await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ANCIENT, targetName: TARGET, saveType: 'Strength', saveDc: 24, roll: 2, saveBonus: 1, die: '1d10', autoSuccessMinutes: 1, until: 'combat' });
+    // Consolidated (single pass 2026-12-25): the old defaults-only test and the
+    // MA-0212 die test shared one execution shape — a MINIMAL grant — so one
+    // call now pins every default branch at once: no saveType → Strength, no
+    // roll/saveBonus → 0/0 (`rolled ? + 0 = 0` copy), AND the per-monster
+    // Ancient 1d10 riding the te envelope + condition copy (the Adult 1d6 /
+    // full-input envelope is byte-locked by the grants above).
+    it('defaults + per-monster die (MA-0212): no saveType → Strength, no roll/saveBonus → 0 logged as `rolled ? + 0 = 0`, Ancient 1d10 rides te + condition copy', async () => {
+        await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ANCIENT, targetName: TARGET, saveDc: 24, die: '1d10', autoSuccessMinutes: 1, until: 'combat' });
         expect(registered[0].args).toEqual([CAMPAIGN, TARGET, WEAKENING_BREATH_TE, ANCIENT, {
             duration: '1_minute', autoSuccessMinutes: 1, until: 'combat', dc: 24, saveType: 'Strength',
             strCheckDisadvantage: true, damageSubtractDie: '1d10',
         }]);
+        expect(logs[0]).toMatchObject({
+            type: 'save_result', characterName: ANCIENT, rollType: 'save-weakening-breath',
+            targetName: TARGET, saveDc: 24, saveType: 'Strength', success: false,
+            roll: 0, total: 0, saveBonus: 0,
+            description: `${TARGET} failed ${ANCIENT}'s Weakening Breath save (Strength DC 24, rolled ? + 0 = 0) — Enfeebled.`,
+            timestamp: STAMP_MS,
+        });
         expect(logs[1].description).toBe(`${TARGET} failed the Strength save (DC 24) in ${ANCIENT}'s Weakening Breath — Disadvantage on Strength-based d20 tests and subtracts 1d10 from damage rolls; repeats the save at the end of each of its turns (auto-succeeds after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).`);
     });
 

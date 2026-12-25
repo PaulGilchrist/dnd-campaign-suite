@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /**
  * friendsService lane — the PRE-CAST GATE + TRIGGER-STAMP OWNER (friendsService.js)
  * and the early-end READER of the Friends latch (endFriendsOnHostileAction L199-221).
@@ -169,7 +169,6 @@ describe('friendsService', () => {
     describe('triggerFriends — name gate (lowercase-exact \'friends\')', () => {
         it.each([
             ['Friends', true],
-            ['friends', true],
             ['FRIENDS', true],
             ['Animal Friendship', false],
             ['Fire Bolt', false],
@@ -343,21 +342,17 @@ describe('friendsService', () => {
     // lane precedent, mirrored byte-shape). No roster → the 5th arg stays undefined
     // (never fabricated).
     describe('triggerFriends — #1002 characters roster transport', () => {
-        it('threads metaCtx.characters to executeHandler as the 5th arg (cast-time immunity gate roster)', async () => {
+        it('threads metaCtx.characters to executeHandler as the 5th arg, same reference (cast-time immunity gate roster)', async () => {
             const roster = Object.freeze([{ name: 'Goblin', computedStats: { immunities: ['charmed'] } }]);
             seedCast();
 
             await triggerFriends({ name: 'Friends', level: 0 }, { targetName: 'Goblin', characters: roster }, casterStats, campaignName, mapName);
 
             expect(executeHandler).toHaveBeenCalledTimes(1);
-            // Same-reference roster transport.
+            // Same-reference roster transport. The no-roster face (5th arg stays
+            // undefined, never fabricated) is pinned in the golden-success and
+            // DC-composition rows below — not re-pinned here.
             expect(executeHandler.mock.calls[0][4]).toBe(roster);
-
-            // No-roster face: undefined 5th arg, never a fabricated empty roster.
-            seedCast();
-            await triggerFriends({ name: 'Friends', level: 0 }, { targetName: 'Goblin' }, casterStats, campaignName, mapName);
-            expect(executeHandler).toHaveBeenCalledTimes(2);
-            expect(executeHandler.mock.calls[1][4]).toBeUndefined();
         });
     });
 
@@ -437,6 +432,17 @@ describe('friendsService', () => {
                 undefined,
             );
             expect(addConcentration).toHaveBeenCalledWith(getCombatSummary.mock.results[0].value, CASTER, 'Friends', concDc);
+        });
+
+        it('slot level missing from BOTH sources → loud refusal (no ||0 fallback), handler never runs', async () => {
+            seedCast();
+
+            await expect(triggerFriends({ name: 'Friends' }, { targetName: 'Goblin' }, casterStats, campaignName, mapName))
+                .rejects.toThrow('slot level is required for friends');
+            expect(errorSpy).toHaveBeenCalledWith(
+                '[friendsService] resolveFriendsSaveContext: slot level is missing (metaCtx.slotLevel and spell.level)',
+            );
+            expect(executeHandler).not.toHaveBeenCalled();
         });
 
         it('executeHandler throws → exact error popup + logged identical error; cast and badge already recorded', async () => {

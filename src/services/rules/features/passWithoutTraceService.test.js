@@ -1,13 +1,13 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // passWithoutTraceService — applyPassWithoutTraceEffect producer lane. Live cast:
 // gatePassWithoutTrace (spellGates.js) -> pass_without_trace_target_selection popup
 // (CreatureTargetPopups.jsx) -> handlePassWithoutTraceConfirm (useCustomHandlers.js)
 // -> this service (re-exported via automation/index.js). The sibling
 // useCustomHandlers.passWithoutTrace.test.js delegates "+10 bonus build,
 // dedupe/rollback" here — the fan-out tests below own those numbers.
-// triggerPassWithoutTraceSpell is a DEAD EXPORT (zero production callers anywhere in
-// src/server/public; the live lane never routes through it); its drift-pin tests were
-// removed in the 2026-12-12 audit — delete the export with them (reported upstream).
+// triggerPassWithoutTraceSpell was a DEAD EXPORT (zero production callers); the
+// 2026-12-12 audit removed its drift-pin tests and the export has since been
+// deleted from the service — nothing here re-pins it.
 // Owns: te fan-out exact bytes (dedupe target+effect+source, in-place refresh,
 // copy-on-write, no clock keys), spell+automation log entries, popup envelope,
 // log-failure isolation, empty/non-array store recovery, casting_time guard
@@ -25,13 +25,6 @@ import { readFileSync } from 'fs'
 import { applyPassWithoutTraceEffect } from './passWithoutTraceService.js'
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
 import { addEntry } from '../../ui/logService.js'
-
-// Load-shaving only: the service statically imports executeHandler for the dead
-// trigger forwarder; the apply lane never calls it. Mocked so the ~200-handler
-// automation graph stays out of this test's module load.
-vi.mock('../../automation/index.js', () => ({
-    executeHandler: vi.fn(),
-}))
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -225,7 +218,7 @@ describe('passWithoutTraceService (apply producer lane)', () => {
         consoleSpy.mockRestore()
     })
 
-    it('replaces empty/non-array stored effects, and applies with no spell-name gate (corrupt casting_time gets honest absence + loud guard — #1156; spell level required — #1067 guard)', async () => {
+    it('replaces empty/non-array stored effects; no spell-name gate — a differently-named cast still fans out, and a corrupt casting_time gets loud-guarded honest absence (#1156)', async () => {
         // empty store (fake reads null) -> fresh array written back
         await applyPassWithoutTraceEffect(SPELL_5E, { name: 'Druid' }, CAMPAIGN, null, ['Druid'])
         expect(setRuntimeValue.mock.calls[0][2]).toEqual([

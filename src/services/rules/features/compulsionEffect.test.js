@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // compulsionEffect lane — the multi-target CONFIRM side of the Compulsion family:
 // gateCompulsion → pendingCompulsion → handleCompulsionConfirm → applyCompulsionEffect
 // (wiring into this export is pinned by confirm-payloads.test.js, which mocks it wholesale;
@@ -18,6 +18,10 @@
 // 2026-12-12 trim: dropped the redundant 'undefined' guard case and the spellAbilities:{} DC
 // case (same branch as their kept twins), and folded the all-succeeds test into the mixed
 // multi-target test (success-leg wording + no-writes-on-success now pinned there).
+// 2026-12-25 trim: folded the FALSIFIER (oracle-false) test into the single-failed-save test
+// (its only unique pin — the no-roster oracle call face — moves there); the log-rejection test
+// now exercises ALL FIVE catch arms via an immune target (the auto-save arm was previously
+// unpinned, making its "every log rejection" claim false).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { applyCompulsionEffect } from './compulsionService.js';
 import { getCombatContext } from '../combat/damageUtils.js';
@@ -162,26 +166,19 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
         expect(result.payload.description).toBe('0 of 1 target(s) affected by Compulsion and became Charmed.');
     });
 
-    it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed on fail)', async () => {
-        isCharmedImmune.mockResolvedValue(false);
-        seedSaves(['Goblin']);  // Goblin fails its save
-
-        await applyCompulsionEffect(spell, playerStats, campaignName, ['Goblin']);
-
-        // No roster supplied on this call → the oracle's 2nd arg is undefined
-        // (the no-roster face; the threaded-roster face is pinned above).
-        expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' }, undefined);
-        expect(createSaveListener).toHaveBeenCalled();
-        expect(addCondition).toHaveBeenCalled();
-    });
-
     it('single failed save: pins every log entry, condition write, expiration and popup', async () => {
+        // FALSIFIER folded in (2026-12-25): the no-roster oracle face — with no
+        // roster threaded, the gate is consulted with `undefined` as its 2nd arg
+        // (the threaded-roster face is pinned in the immunity test above).
         seedSaves(['Goblin']);
 
         const result = await applyCompulsionEffect(spell, playerStats, campaignName, ['Goblin']);
         // Pin the log against the id the mock actually minted (unique-per-mint,
         // mirroring savePrompt.js:106) instead of a hardcoded shared name-id.
         const goblinPromptId = createSaveListener.mock.results[0].value.promptId;
+
+        // The non-immune face of the gate (oracle false → normal save path taken).
+        expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' }, undefined);
 
         expect(addEntry).toHaveBeenCalledTimes(4);
         const [castLog, saveLog, conditionLog, summaryLog] = addEntry.mock.calls.map(c => c[1]);
@@ -302,12 +299,16 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
         expect(summary.description).toBe('Compulsion cast: 2 of 3 target(s) affected. Targets: Goblin, Orc, Troll. 1 succeeded on WIS save.');
     });
 
-    it('every log rejection is caught: enforcement still completes and each catch arm logs once', async () => {
+    it('every log rejection is caught: enforcement still completes and each of the FIVE catch arms logs once', async () => {
         addEntry.mockRejectedValue(new Error('Log failed'));
+        // An immune target arms the auto-save log arm too, so this one run
+        // exercises ALL five catch arms (auto-save / cast / save / condition /
+        // summary) — the 2026-12-25 strengthening.
+        isCharmedImmune.mockImplementation(async ({ name }) => name === 'Elf');
         seedSaves(['Goblin']);
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        const result = await applyCompulsionEffect(spell, playerStats, campaignName, ['Goblin']);
+        const result = await applyCompulsionEffect(spell, playerStats, campaignName, ['Goblin', 'Elf']);
 
         // a broken log service must never block the charm write or the popup
         expect(addCondition).toHaveBeenCalledTimes(1);
@@ -317,12 +318,13 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
             payload: {
                 type: 'automation_info',
                 name: 'Compulsion',
-                description: '1 of 1 target(s) affected by Compulsion and became Charmed.',
+                description: '1 of 2 target(s) affected by Compulsion and became Charmed.',
             },
         });
 
         const arms = consoleError.mock.calls.map(c => String(c[0]));
         expect(arms.sort()).toEqual([
+            '[compulsionService] Error logging auto-save:',
             '[compulsionService] Error logging cast:',
             '[compulsionService] Error logging condition:',
             '[compulsionService] Error logging save:',

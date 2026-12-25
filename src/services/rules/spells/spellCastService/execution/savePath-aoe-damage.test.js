@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /* ------------------------------------------------------------------ */
@@ -509,28 +509,17 @@ describe('savePath.js — damageful AoE save path → saveAttackAoe payload + ov
   /* ---------------------------------------------------------------- */
   /*  T10 — S296 (owner ruling 2026-12-23, Class C family-extension of  */
   /*  S287): the Magical Ambush cast-seam signal rides metaCtx into the  */
-  /*  saveAttackAoe payload — the picker lane's per-creature fold needs  */
-  /*  it (the S287 overlay-armed lane already consumes it via the        */
-  /*  metaCtx spread). Both ruleset shapes pass through BY REFERENCE;    */
-  /*  HONEST ABSENCE — a caster without the magical_ambush passive ships */
-  /*  NO key at all (the S287 metaCtx shape), so the T1 exact key-set    */
-  /*  stays exact for every other picker row.                            */
+  /*  saveAttackAoe payload BY REFERENCE — the picker lane's per-        */
+  /*  creature fold needs the SAME object. savePath never branches on    */
+  /*  the signal's CONTENTS (the 2024 invisible vs 2014 hidden legs are */
+  /*  one truthy-gated spread line — a single leg kills it), and         */
+  /*  HONEST ABSENCE for a passive-less caster is already killed by T1's */
+  /*  exact 18-key toStrictEqual (no magicalAmbush key there).          */
   /* ---------------------------------------------------------------- */
-  it('S296: the magicalAmbush signal rides the payload by reference (2024 invisible + 2014 hidden shapes) and stays HONESTLY ABSENT for a caster without the passive', async () => {
-    // 2024 leg — the Invisible-condition signal (armed).
+  it('S296: the magicalAmbush signal rides the saveAttackAoe payload by reference — the modal folds the SAME object (absent-key honesty is T1 key-set proof)', async () => {
     const invisibleSignal = { mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] };
-    const inv = await handleSavePath(makeSavePathArgs({ metaCtx: { magicalAmbush: invisibleSignal } }));
-    expect(inv.automationPopup.modalName).toBe('saveAttackAoe');
-    expect(inv.automationPopup.payload.magicalAmbush).toBe(invisibleSignal); // by reference — the modal folds the SAME object
-
-    // 2014 leg — the per-observer hidden-state signal.
-    const hiddenSignal = { mode: 'hidden', armed: false, hiddenFromAll: true, hiddenFrom: [] };
-    const hid = await handleSavePath(makeSavePathArgs({ metaCtx: { magicalAmbush: hiddenSignal } }));
-    expect(hid.automationPopup.payload.magicalAmbush).toBe(hiddenSignal);
-
-    // Honest absence — no passive → no key (one canonical shape per concept;
-    // the T1 18-key set is untouched for every other picker row).
-    const absent = await handleSavePath(makeSavePathArgs());
-    expect('magicalAmbush' in absent.automationPopup.payload).toBe(false);
+    const result = await handleSavePath(makeSavePathArgs({ metaCtx: { magicalAmbush: invisibleSignal } }));
+    expect(result.automationPopup.modalName).toBe('saveAttackAoe');
+    expect(result.automationPopup.payload.magicalAmbush).toBe(invisibleSignal); // by reference — the modal folds the SAME object
   });
 });
