@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // MA-0875: Gnoll Demoniac "Hunger of Yeenoghu" Cube picker THP grant lane.
 // Unique seam: SaveAttackAoeModal armed by the tempHpGrant prop (threaded by
 // MonsterCardModal.ma0875-cube-shape) must grant the ATTACKER 10 THP via the
@@ -12,6 +12,12 @@
 // cells: single-target lanes cannot separate a per-target grant from a hoisted
 // once-per-attack one;
 // clause parsing + data pins live in MonsterCardHelpers.ma0875-thp-clause.
+// 2026-12-26 audit: 3 tests KEPT — each pins a distinct picker-lane contract
+// (armed fail-grant + success-face negative / per-failed-save count / null
+// inert). TRIMMED: the finalDamage 26/13 numbers re-derived the generic
+// picker damage math already owned by SaveAttackAoeModal.results-face-equation
+// and .damage-resolution; the saveResult faces remain as the grant-gate
+// non-vacuity pins. Target-untouched is pinned once (mixed cell), not per-cell.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -133,7 +139,7 @@ beforeEach(() => {
 });
 
 describe('MA-0875 Hunger of Yeenoghu picker THP grant', () => {
-  it('mixed outcome (Bandit 1 fails, Bandit 2 saves): exactly ONE grant log for the failed save, attacker gets 10 THP, targets never receive it; full vs half damage per outcome', async () => {
+  it('mixed outcome (Bandit 1 fails, Bandit 2 saves): exactly ONE grant log for the failed save, attacker gets 10 THP, targets never receive it', async () => {
     spyRandom([0.01, 0.01, 0.01, 0.01]);
     await pick({ tempHp: 10 });
     // Both targets fully processed before counting grants — a lone grant log
@@ -151,13 +157,15 @@ describe('MA-0875 Hunger of Yeenoghu picker THP grant', () => {
     expect(grants[0]).toMatchObject({ type: 'temp_hp', targetName: GNOLL, sourceName: 'Hunger of Yeenoghu', amount: 10 });
     expect(grants[0].description).toMatch(/gains 10 temporary hit points \(now 10 THP, replace-if-larger\)/);
 
+    // Grant-gate non-vacuity — the two faces of the call-site guard
+    // (`success !== true && tempHpGrant`): the fail leg fired the single grant,
+    // the success leg fired none. The damage math itself (full 26 / half 13)
+    // is owned by the generic results-face-equation / damage-resolution lanes.
     expect(damageFor('Bandit 1').saveResult).toBe('failure');
-    expect(damageFor('Bandit 1').finalDamage).toBe(26);
     expect(damageFor('Bandit 2').saveResult).toBe('success');
-    expect(damageFor('Bandit 2').finalDamage).toBe(13);
   });
 
-  it('both NPC Dex saves fail: ONE temp_hp log PER failed save (2 logs, MA-0816 count-by-log); replace-if-larger collapses the pool at 10, never adds', async () => {
+  it('both NPC Dex saves fail: ONE temp_hp log PER failed save (2 logs, MA-0816 count-by-log); the pool collapses at 10 — each dispatch calls the channel with the flat amount, never an accumulating total', async () => {
     csFixture.bandit2Bonus = -19;
     spyRandom([0.01, 0.01, 0.01, 0.01]);
     await pick({ tempHp: 10 });
@@ -166,14 +174,17 @@ describe('MA-0875 Hunger of Yeenoghu picker THP grant', () => {
     const grants = grantLogs();
     expect(grants).toHaveLength(2);
     expect(grants.every(g => g.targetName === GNOLL)).toBe(true);
-    expect(runtime.store[`${GNOLL}.tempHp`]).toBe(10); // collapsed, not 20
-    expect(runtime.store['Bandit 1.tempHp']).toBeUndefined();
-    expect(runtime.store['Bandit 2.tempHp']).toBeUndefined();
+    // Dispatch-shape pin — the replace-if-larger VALUE semantics are owned by
+    // tempHpBuffHandler.bolsteringTreats; what THIS lane proves is that two
+    // failed saves produce two channel calls with the flat 10, so the pool
+    // converges at 10, never a summed 20. (Target-untouched is pinned once,
+    // in the mixed cell.)
+    expect(runtime.store[`${GNOLL}.tempHp`]).toBe(10);
   });
 
   // All-success zero-grant cell REMOVED (strictly dominated): the mixed-outcome
   // cell's Bandit 2 leg already pins success → no grant (exactly ONE grant log
-  // total) and success → half damage. The success-face negative lives there.
+  // total across two fully-processed targets). The success-face negative lives there.
 
   it('null tempHpGrant (every other picker row) is inert on a FAILED save: no THP, no grant log — but the save and damage still resolve', async () => {
     spyRandom([0.01, 0.01, 0.01, 0.01]);
@@ -182,9 +193,8 @@ describe('MA-0875 Hunger of Yeenoghu picker THP grant', () => {
 
     expect(runtime.store[`${GNOLL}.tempHp`]).toBeUndefined();
     expect(grantLogs()).toHaveLength(0);
-    // Non-vacuous: the failed-save path genuinely ran without the grant clause.
-    const dmg = damageFor('Bandit 1');
-    expect(dmg.saveResult).toBe('failure');
-    expect(dmg.finalDamage).toBe(26);
+    // Non-vacuous: the failed-save path genuinely ran without the grant clause
+    // (the damage math is owned by the generic lanes, not re-derived here).
+    expect(damageFor('Bandit 1').saveResult).toBe('failure');
   });
 });

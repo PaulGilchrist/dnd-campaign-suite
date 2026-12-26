@@ -2,11 +2,19 @@
 // Rebuilds the test-maintain queue from disk/git truth (date-stamp aware).
 // A test file is queued when ANY of:
 //   1. no `@maintained-by-ai` marker, or the marker has no date;
-//   2. marker date < file's last-change date (latest commit touching the file,
-//      or today if the file is dirty in the working tree).
-// The commit sweep excludes the one-time `chore: date-stamp maintenance markers`
-// batch commit: it touched every file without advancing their marker dates and
-// would otherwise re-queue the whole corpus.
+//   2. the file is DIRTY in the working tree (uncommitted edits) AND its marker
+//      date is older than the file's LOCAL mtime date (an edit landed after the
+//      last maintenance stamp).
+// OWNER RULING 2026-12-26: "git commit should NEVER count as a change." The owner
+// commits constantly as bookkeeping — preserving file content byte-for-byte. The
+// old design counted commit dates as "changes since maintained", which re-queued
+// 334 already-maintained files after ONE record commit (batch #445 close, commit
+// 4de7f774d) and, before that, 242 after the RUN4 maintenance commit. A COMMIT IS
+// NOT A CHANGE: only uncommitted working-tree edits made after the marker stamp
+// re-queue a file. Clean files are never queued by the date gate (rule 1's marker
+// rules still apply). The commit-date sweep + STAMP_COMMIT_SUBJECTS subject-
+// exclusion patch are REMOVED — subject-whack-a-mole was the wrong shape of fix
+// for this ruling.
 //
 // Priority sort: marker date ascending (undated/unmarked first), then
 // days-since-marker descending — oldest audit + most churn gets done first.
@@ -14,9 +22,8 @@
 // Usage:
 //   node .opencode/plans/test-maintain-delta-queue.mjs [--ignore-dirty]
 //
-// --ignore-dirty is only for sanity checks while the backfill stamp edits are
-// still uncommitted; the normal run (after that batch commit) must count dirty
-// files as changed-now.
+// --ignore-dirty drops the dirty-file signal entirely (queue = unmarked +
+// dateless only); kept for sanity checks, not used in normal runs.
 //
 // Design + origin: .opencode/plans/test-maintain-date-stamp.md
 
@@ -26,14 +33,6 @@ import { join, posix } from 'node:path';
 
 const IGNORE_DIRTY = process.argv.includes('--ignore-dirty');
 const MARKER = '@maintained-by-ai';
-const STAMP_COMMIT_SUBJECTS = [
-  'chore: date-stamp maintenance markers',
-  // 2026-11-27: owner committed RUN4 lane work at 00:03 local under this subject;
-  // its commit-date (27) post-dates the markers (26) of the very lanes it carries,
-  // which re-queued 242 already-maintained files. Maintenance commits are not
-  // "changes since maintained" — exclude by subject like the stamp commit.
-  'Test maintenance',
-];
 // NOTE: no blanket "today" constant — the dirty-file comparison uses each file's
 // LOCAL mtime (was a blanket TODAY from toISOString() = UTC, 5h ahead of EST,
 // which poisoned the comparison — see fix note at step 3).
@@ -61,29 +60,12 @@ const rows = testFiles.map((file) => {
   return { file, marker }; // '' = dateless, null = unmarked
 });
 
-// 2. Last commit date per test file, swept only since the oldest marker date
-// (commits older than every marker cannot post-date any file's maintenance).
-const dated = rows.map((r) => r.marker).filter(Boolean).sort();
-const since = dated.length ? dated[0] : '2026-01-01';
-const raw = execFileSync(
-  'git',
-  [
-    'log', `--since=${since}`, '--name-only',
-    '--format=C%x09%ad', '--date=short',
-    ...STAMP_COMMIT_SUBJECTS.flatMap((s) => ['--invert-grep', `--grep=${s}`]),
-    '--', 'src',
-  ],
-  { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }
-);
+// 2. OWNER RULING 2026-12-26: git commits NEVER count as a change — the commit-
+// date sweep that used to live here (with its STAMP_COMMIT_SUBJECTS exclusion
+// list) is REMOVED. It re-queued 334 maintained files after one bookkeeping
+// commit; subject-exclusion was whack-a-mole against a design flaw. The only
+// change signal now is the dirty working tree (step 3).
 const lastChange = new Map();
-let current = null;
-for (const line of raw.split('\n')) {
-  if (line.startsWith('C\t')) {
-    current = line.slice(2).trim();
-  } else if (line && current && !lastChange.has(line)) {
-    lastChange.set(line, current); // newest-first: first hit wins
-  }
-}
 
 // 3. Dirty working-tree files count as changed at their LOCAL file mtime date
 // (unless --ignore-dirty). FIX 2026-11-27 (test-maintain orchestration): was a

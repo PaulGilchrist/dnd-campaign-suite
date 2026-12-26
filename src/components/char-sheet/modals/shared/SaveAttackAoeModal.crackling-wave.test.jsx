@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // MA-0303: Arch-hag Crackling Wave cone picker — DEX DC 22, 5d12 Lightning,
 // half on save. The authored "Failure or Success:" tail names cursed +
 // can't take Reactions, so SUCCESSFUL saves must land the cursed
@@ -163,7 +163,7 @@ describe('MA-0303 Arch-hag Crackling Wave picker', () => {
     expect(successLog.description).toMatch(/succeeded the Dexterity save \(DC 22\) in Arch-hag 1's Crackling Wave — Cursed and can't take Reactions/);
     expect(successLog.description).toMatch(/until the end of Arch-hag 1's next turn/);
 
-    expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Thug 1', 5, expect.anything(), expect.anything());
+    expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Thug 1', 5, ['Lightning'], expect.anything());
     // Half damage on the success leg must be logged as success with finalDamage 5.
     expect(addEntry.mock.calls.map(c => c[1]).find(e => e.rollType === 'save-damage' && e.targetName === 'Thug 1')).toMatchObject({ saveResult: 'success', finalDamage: 5 });
 
@@ -180,10 +180,17 @@ describe('MA-0303 Arch-hag Crackling Wave picker', () => {
       { type: 'remove_target_effect', effectKey: 'no_reactions', source: 'Arch-hag 1', target: 'Thug 2' },
     ]);
 
-    expect(condLogsFor('Thug 2').some(l => l.condition === 'Cursed' && /failed the Dexterity save/.test(l.description))).toBe(true);
-    expect(condLogsFor('Thug 2').some(l => l.condition === 'Slowed')).toBe(true);
+    // Fail-leg condition logs COUNT-PINNED like the success leg above:
+    // exactly TWO — one Cursed (failed save) + one Slowed advisory. A double
+    // stamp (applySaveFailConditions or grantSlowedClauses firing twice)
+    // would slip past a .some() probe.
+    expect(condLogsFor('Thug 2')).toHaveLength(2);
+    const failCursedLog = condLogsFor('Thug 2').find(l => l.condition === 'Cursed');
+    expect(failCursedLog).toBeTruthy();
+    expect(failCursedLog.description).toMatch(/failed the Dexterity save \(DC 22\)/);
+    expect(condLogsFor('Thug 2').find(l => l.condition === 'Slowed')).toBeTruthy();
 
-    expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Thug 2', 10, expect.anything(), expect.anything());
+    expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Thug 2', 10, ['Lightning'], expect.anything());
     // Full damage on the fail leg must be logged as failure with finalDamage 10.
     expect(addEntry.mock.calls.map(c => c[1]).find(e => e.rollType === 'save-damage' && e.targetName === 'Thug 2')).toMatchObject({ saveResult: 'failure', finalDamage: 10 });
 

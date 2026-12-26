@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // MA-1212/1217/1220: zoneOnly picker CONFIRM through the rapport_spores lane.
 // Rapport-specific semantics pinned here (zone fundamentals live in lair-zone
 // #217, save-less zero-roll guard in lair-darkness #215): the ONLY engine
@@ -44,7 +44,6 @@ vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({ 
 vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
   resolveSaveLaneDefenses: vi.fn(async ({ creature }) => ({ resistances: creature?.resistances || [], immunities: creature?.immunities || [] })),
   applyDamageToTarget: vi.fn(),
-  computeDamageAfterSave: vi.fn((raw, success, dcSuccess) => (success && dcSuccess === 'half' ? Math.floor(raw / 2) : raw)),
   computeDamageAfterEvasion: vi.fn((raw, success, dcSuccess) => (success && dcSuccess === 'half' ? Math.floor(raw / 2) : raw)),
   computeDamageAfterResistancesWithDetails: vi.fn(({ rawDamage }) => ({ finalDamage: rawDamage })),
   hasEvasionForSave: vi.fn(() => false),
