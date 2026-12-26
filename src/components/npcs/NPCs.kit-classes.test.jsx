@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-22
+// @maintained-by-ai 2026-12-26 12:11:07
 //
 // .ct-* design-kit convergence (tranche 3): the NPCs view chrome rides the
 // shared App.css kit. The view arrived ALREADY container-rooted (the

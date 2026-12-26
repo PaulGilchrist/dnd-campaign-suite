@@ -1,1 +1,4 @@
-marker	lastChange	reason	file
+marker	mtime	reason	file
+2026-10-19	2026-12-08 11:55:33	edited-since-maintained	src/components/hex-map/HexGridLayer.test.jsx
+2026-10-19	2026-12-08 11:55:33	edited-since-maintained	src/components/hex-map/POIPanel.test.jsx
+2026-11-25	2026-12-08 11:55:33	edited-since-maintained	src/components/hex-map/MarchingOrderPanel.cosmetics.test.jsx

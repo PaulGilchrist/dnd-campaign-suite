@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-26
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Regression lock for improvement-2026-10-26-C: the '__campaign__' force-stamp
  * re-ran on every activeMapName dep change (campaign-select stamp + map-open

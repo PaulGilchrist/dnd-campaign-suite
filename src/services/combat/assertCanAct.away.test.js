@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-08
+// @maintained-by-ai 2026-12-26 12:11:07
 // assertCanAct split-party read: the denial reason surfaces through the loud
 // enforcement sinks (popup + enforcement_denied audit row) when the acting
 // PC's combatSummary mirror row carries away===true. Fast-path (enforcement

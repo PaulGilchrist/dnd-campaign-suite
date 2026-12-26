@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-22
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Copilot + Sound-owner tier law (learnability plan Phases 1/5).
  *

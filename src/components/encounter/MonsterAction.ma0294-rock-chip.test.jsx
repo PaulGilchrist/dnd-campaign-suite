@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-0294 (component unit lane): recharge-spent styling on the ATTACK-roll
 // chip. The attack chip was ungated (rechargeOut previously consumed only by
 // ActionSaveRoll/RechargeNote). A spent Rock (Recharge 6) row must style its

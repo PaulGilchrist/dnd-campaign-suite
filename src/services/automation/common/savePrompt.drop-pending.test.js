@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-03
+// @maintained-by-ai 2026-12-26 12:11:07
 // savePrompt.js — dropPendingSavePrompt (backlog 2026-11-03 save-prompt-queue-
 // dismiss-orphan). createSaveListener registers the promptId in the campaign
 // pendingSavePrompts bucket + pendingSaveListenerPrompts list; a DISMISSED

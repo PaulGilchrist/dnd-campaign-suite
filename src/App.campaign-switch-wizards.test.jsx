@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-20
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Campaign-select seam — wizard open-state reset (2026-11-20 reattach bug).
  *

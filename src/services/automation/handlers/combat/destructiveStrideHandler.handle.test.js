@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // handle() is a deterministic entry guard: one runtime read of
 // elementalEpitomeActive → automation_info popup (falsy) or destructiveStride
 // opener modal (truthy). No writes, no timers, stable contract.

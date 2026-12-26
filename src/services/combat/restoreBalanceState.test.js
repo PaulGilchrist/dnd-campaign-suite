@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-295 Restore Balance — arm/consume seam lane (restoreBalanceState.js).
 // Family split (#1009): use-cost gate + popup/log composition ->
 //   automation/handlers/class-sorcerer/restoreBalanceHandler.test.js (mocks this module);

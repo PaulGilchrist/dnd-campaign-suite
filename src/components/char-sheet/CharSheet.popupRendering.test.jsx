@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-26 12:11:07
 // Seam unique to this file: CharSheet threading whatever useSharedPopup carries
 // into renderPopup at the sheet level — branch selection per popup payload type.
 // Handler dispatch bodies live in CharSheet.actionHandlers/modalConfirmHandlers,

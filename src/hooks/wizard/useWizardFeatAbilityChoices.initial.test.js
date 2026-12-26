@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // Owns: empty-state contract of useWizardFeatAbilityChoices.js at mount —
 // result.current.featAbilityChoices stays [] through each early-return guard
 // of the mount effect (feats empty, allFeats not yet loaded, no choice-type

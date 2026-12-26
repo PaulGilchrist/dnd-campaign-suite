@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-31
+// @maintained-by-ai 2026-12-26 12:11:07
 // Shared refine echo-detection (backlog echo-no-op-audit): the client's
 // no-change notice and the server's no-op audit row must agree — this
 // predicate is their single source of truth. Shapes mirror the AiRefineButton

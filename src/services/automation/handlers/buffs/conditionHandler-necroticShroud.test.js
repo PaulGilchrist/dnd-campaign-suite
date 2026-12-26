@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-239: Necrotic Shroud regression — CHA DC ability + non-CD features skip Channel Divinity gate.
 // Unit-side contract of conditionHandler.handle for the automation shape dispatched by
 // celestialRevelationHandler (its dispatcher-side half lives in celestialRevelationHandler.test.js,

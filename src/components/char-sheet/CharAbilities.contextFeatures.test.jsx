@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * CharAbilities — event-driven roll context lane.
  * Owns the `internal-skill-check` window-event contract (routing, bonus math,

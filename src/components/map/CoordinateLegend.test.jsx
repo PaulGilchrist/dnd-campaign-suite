@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-21
+// @maintained-by-ai 2026-12-26 12:11:07
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import CoordinateLegend from './CoordinateLegend.jsx';

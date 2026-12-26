@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-17
+// @maintained-by-ai 2026-12-26 12:11:07
 // Regression lock for bug-avatar-zoom-close-focus-stolen-by-card-autocomplete:
 // Initiative cards are keyed `${name}-${runtimeStateTick}`, so every tick
 // re-key, SSE echo, or overlay riding over the board REMOUNTS the GM rename

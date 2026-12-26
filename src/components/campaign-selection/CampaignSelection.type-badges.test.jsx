@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-02
+// @maintained-by-ai 2026-12-26 12:11:07
 // Type badges on the campaign list (campaign-meta lane): Arena/Starter rows
 // are visually distinct BEFORE opening, standard rows stay unbadged. Service
 // lane itself is covered by campaigns-meta.test.js + campaignService reads.

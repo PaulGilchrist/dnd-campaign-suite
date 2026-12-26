@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-26 12:11:07
 // BulwarkOfForceModal — thin wrapper over shared/CreatureSelectionModal.jsx.
 // Caller/mount: CharActionModals.SecondaryModals.jsx (EnemySelectionModals) renders it
 // from modalState.bulwarkOfForceModal { creatureTargets, maxTargets }.

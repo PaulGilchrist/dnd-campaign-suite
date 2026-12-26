@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-26 12:11:07
 // LANE — CLA-113 Epitome of Magic CONSUMER seam: applyDamage folds the chosen
 // type stamped on activeBuffs by the producer LIVE at hit-resolution.
 // Cite table (bytes consulted, owners cited not re-driven):

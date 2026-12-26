@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-1975 regression: Quetzalcoatl "Wind Step (Costs 2 Actions)"
 // (legendary_actions[3]) shipped {name, description} only — the bare MA-0021
 // generic Expend chip SPENT TWO legendary uses (MA-1883 name-cost parse live)

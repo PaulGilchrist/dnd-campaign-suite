@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-08
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Pass-through + placement contract for the victory banner (EN backlog
  * 2026-11-08, hardened by the EP backlog 2026-11-08).

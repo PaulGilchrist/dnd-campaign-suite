@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-26 12:11:07
 // Service-direct lane for auraDamageService.js: internal branch logic that the
 // consumer-mock lanes cannot reach.
 //

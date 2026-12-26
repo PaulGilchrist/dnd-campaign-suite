@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-09
+// @maintained-by-ai 2026-12-26 12:11:07
 // Lane: movement-budget speed resolution (bug-movement-budget-caps-all-movers-at-30).
 //
 // Regression pin: the drag/card budget read the token-only `speedFeet` field

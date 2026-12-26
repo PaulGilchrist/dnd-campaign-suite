@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-11
+// @maintained-by-ai 2026-12-26 12:11:07
 // LANE — applyDamage damage-triggered condition strip (removeCombatConditionsOnDamage,
 // applyDamage.js) owns the activeConditionMeta hygiene leg: every stripped condition
 // must purge its matching activeConditionMeta row in the SAME merged write

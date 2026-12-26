@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-26 12:11:07
 // auraComboEffects lane — the aggregate seam: membership/range gating + per-passive
 // appliers producing the {speedBonus, immunities, resistances} envelope consumed by
 // applyDamage.js:777, auraConditionImmunity.js (delegates here) and CharSheet.jsx:574.

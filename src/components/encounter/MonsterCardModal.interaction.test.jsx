@@ -35,7 +35,7 @@
 //   ({forcedMode} | undefined — MA-0694 bolster te channel is byte-inert
 //   without a bolster_advantage te on the holder).
 //
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

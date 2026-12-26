@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA 2026-11-18 backlog (owner decision: auto-retire the damage-result popup at
 // rider-chain mount). The committed-damage face (popupHtml.damageApplied — the
 // hp_change row has ALREADY landed; the face is purely cosmetic) must never

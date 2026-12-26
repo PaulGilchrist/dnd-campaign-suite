@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-06
+// @maintained-by-ai 2026-12-26 12:11:07
 // Lane map: host mounting under these merge rules →
 // CharActionModals.sneak-chooser-rearm.test.jsx; precedence for OPEN
 // collisions pinned upstream by CharActionModals.rendering.test.jsx.

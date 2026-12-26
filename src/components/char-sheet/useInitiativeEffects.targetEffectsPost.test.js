@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-26 12:11:07
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useInitiativeEffects from './useInitiativeEffects.js';

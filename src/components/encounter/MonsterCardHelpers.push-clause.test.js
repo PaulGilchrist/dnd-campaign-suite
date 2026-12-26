@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-0079: parsePushFeetClause — Adult Bronze Dragon Repulsion Breath
 // authored "pushed up to 60 feet" clause parse (MA-0073 parse shape). Feeds
 // the picker push marker te grant; null for every clauseless row (inert).

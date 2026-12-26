@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-0043 darkness lane (zoneOnly picker press). Sibling owners: generic
 // lair chip render/title/advisory/cannotAct seams are owned by
 // MonsterCardModal.lair-actions.test.jsx (#610); the insect-cloud zone row

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // Routing-seam lane: AOE/area-effect modal confirms in useCharActionsModalHandlers.
 // Pins gate refusals, exact service-call payloads (including mapName arity for
 // Nature's Sanctuary), setPopupHtml on result.payload only, and modalState clears.

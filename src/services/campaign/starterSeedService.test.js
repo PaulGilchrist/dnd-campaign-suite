@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-02
+// @maintained-by-ai 2026-12-26 12:11:07
 // Starter-seed client lane: GET unwraps { seed } → value-or-null; PUT sends the
 // { seed } envelope the route expects and surfaces server error text.
 import { describe, it, expect, vi, beforeEach } from 'vitest';

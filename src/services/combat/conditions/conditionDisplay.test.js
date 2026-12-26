@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // Canon for the shared badge/tone DISPLAY helpers (roadmap Item 6): the
 // label capitalization contract (moved from gm-screen/partyRowData.js), the
 // invisible-as-buff condition tone law, the registry-cls semantic fold

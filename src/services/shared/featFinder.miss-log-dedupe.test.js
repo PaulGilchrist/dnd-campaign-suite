@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-23
+// @maintained-by-ai 2026-12-26 12:11:07
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { findFeat, resetFeatFinderMissLog } from './featFinder.js';
 import feats5e from '../../../public/data/feats.json';

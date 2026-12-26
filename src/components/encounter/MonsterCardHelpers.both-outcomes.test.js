@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-0303/MA-0590: parseBothOutcomesClause helper-lane canon — the tail after
 // the byte-exact "Failure or Success:" marker arms the AoE picker SUCCESS-leg
 // grant (MonsterCardModal.jsx:384 consumer): canonical conditions (MA-0063

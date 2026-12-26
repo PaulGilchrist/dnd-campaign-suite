@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // Deterministic unit tests for smiteOfProtectionHandler.handle() — all side-effecting
 // dependencies (runtime store, expirations, log service) are mocked, so this suite is
 // stable and needs no churn as the app changes. Expiry-side behaviour is covered by

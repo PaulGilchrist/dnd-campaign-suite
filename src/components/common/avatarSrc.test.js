@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-16
+// @maintained-by-ai 2026-12-26 12:11:07
 // Canonical avatar-src contract shared by AvatarImage, AvatarModal and the
 // monster-avatar lanes (MonsterCardModal header + CreatureCard visitor popup).
 // Pins the no-double-prefix rule that makes getMonsterImageUrl's already-

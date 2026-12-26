@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-14
+// @maintained-by-ai 2026-12-26 12:11:07
 //
 // improve hoh-picker-skip-semantics (LC 2026-11-14 backlog): the HoH picker's
 // `Skip` button did NOT dismiss — it self-healed the monk through the real

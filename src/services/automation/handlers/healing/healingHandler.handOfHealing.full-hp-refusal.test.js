@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-13
+// @maintained-by-ai 2026-12-26 12:11:07
 //
 // ── HoH pre-spend-at-full-HP improve — REFUSE PRE-SPEND (owner decision) ──
 // SUBJECT: performMonkHeal's confirm-time capacity + Focus gates in

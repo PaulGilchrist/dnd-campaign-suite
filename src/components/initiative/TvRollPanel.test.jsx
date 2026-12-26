@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // Roadmap Item 5 (TV shared dice) unit lanes: the panel projects ONLY rolls
 // that land after the log lane initializes (baseline), decodes them through
 // the log's own RollEntry (HIT/MISS vs AC, dice faces, NAT 20/FUMBLE/

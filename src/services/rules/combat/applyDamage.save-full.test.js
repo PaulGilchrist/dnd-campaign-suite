@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-0367: dc_success 'full' math — the Infernal Glaive save gates ONLY the
 // wound clause, so the attack damage stands FULL on success AND failure, and
 // Evasion never halves it (there is no half-damage outcome to halve).

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MN-015 lane — handleAttackRiderManeuverUse save-DC forwarding + size-gate refusal.
 // Owns the exact executeAttackRiderManeuver consumer args: the combat_superiority
 // action payload is forwarded verbatim (numeric DC passthrough vs 'ability' token

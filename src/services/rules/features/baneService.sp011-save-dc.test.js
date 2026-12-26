@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-26 12:11:07
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // SP-011 lane: the ONLY bane lane that runs applyBaneEffect against the REAL

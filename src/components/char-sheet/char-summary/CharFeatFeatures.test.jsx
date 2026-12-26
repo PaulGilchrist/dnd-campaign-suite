@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * CharFeatFeatures — visibility of feat-tracked resource rows and their
  * getMax() formulas.

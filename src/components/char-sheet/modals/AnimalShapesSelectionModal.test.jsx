@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-26 12:11:07
 // LANE OWNERSHIP — AnimalShapesSelectionModal test trio
 // - behavior.test.jsx (behavior lane): interaction lifecycle and callback contract —
 //   loading/error states, Cancel/Close/Escape semantics, overlay click inertness,

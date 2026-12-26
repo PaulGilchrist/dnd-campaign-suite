@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-1477: Solar "Slaying Bow" (monsters.json solar|actions[2], DC 21
 // Dexterity, range "600 feet") — three-field (+dc_success) DATA fix. Before
 // the fix the row carried ONLY prose numerics: parseHpThresholdKillClause

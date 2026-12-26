@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-1847 modal seam: the Apep "Devour the Boat (Costs 2 Actions)" row renders its
 // OWN "DC 26 Constitution" save chip riding the shared legendary gate (MA-0567 twin).
 // OWNED HERE (modal accept/refuse lane): chips-on-card wiring through the modal

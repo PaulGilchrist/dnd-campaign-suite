@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-26 12:11:07
 // DiceRollResult — reroll RESULTS display/transition seam.
 //
 // Seam ownership map:

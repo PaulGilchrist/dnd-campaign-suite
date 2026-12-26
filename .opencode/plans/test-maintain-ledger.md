@@ -2379,3 +2379,21 @@ run2#5145: shared/RecklessAttackModal.test.jsx -> maintained (16 tests -> 13; al
 
 ## Batch #451 GREEN — lint clean; 4101 files, 38,409 passed, ZERO failures (163.89s)
 ## Batch #451 — PROGRESS: completed 3439 / remaining 440 (total 3879) — strict drop of 15 from 455 OK
+## OWNER RULING 2026-12-26 — queue-rule fix (program-level event, not a run2# lane)
+- RULING: "git commit should NEVER count as a change." The owner commits constantly as bookkeeping,
+  preserving file content byte-for-byte. BUILDER FIXED (.opencode/plans/test-maintain-delta-queue.mjs):
+  the commit-date sweep + STAMP_COMMIT_SUBJECTS subject-exclusion patch REMOVED; the ONLY change signal
+  is now the DIRTY working tree (a file queues only if uncommitted AND edited after its last marker
+  stamp). A CLEAN file is NEVER re-queued by the date gate.
+- EFFECT: QUEUE 440 → 0. The 334-file re-queue wave from owner commit 4de7f774d (batch #445) is void;
+  the phantom backlog is gone. The old "date-gate re-queues them all on commit / precedent #377/#413
+  stands" framing is VOID as of this ruling.
+- SOURCE-DRIVEN RECHECK (a SOURCE-code change re-checks the tests covering it) = PLANNED, NOT BUILT;
+  design forks PENDING owner ruling (mapping aggressiveness; baseline detection of committed source
+  changes; trigger semantics; cost cap) — raised 2026-12-26.
+- PERSISTED IN: command file (queue-rule section + OWNER RULING note) + state file (POSITION rewritten;
+  stale re-queue note voided). Batch #452 PAUSED at 9/15 (run2#5146–#5154 gate-passed, markers on disk,
+  results unflushed) pending the owner's source-driven ruling.
+- DND-TOOLS: owner asked to update its test-maintain command "to match" — FINDING: dnd-tools has NO
+  test-maintain command (only e2e-* commands; no @maintained-by-ai markers; no delta-queue builder;
+  231 test files). Question raised: create one there, or did they mean another project/file.

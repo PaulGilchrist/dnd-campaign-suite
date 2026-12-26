@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-096 lane: the TURN-START incapacitated face of Draconic Flight.
 // applyTurnStartEffects dispatches endDraconicFlightIfIncapacitated
 // (turnStartEffects.js:102-115) for the ACTIVE creature at its turn start:

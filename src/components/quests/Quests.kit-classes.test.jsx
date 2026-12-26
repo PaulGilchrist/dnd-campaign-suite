@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-22
+// @maintained-by-ai 2026-12-26 12:11:07
 //
 // .ct-* design-kit convergence (tranche 3): the Quests planner arrived
 // ALREADY container-rooted and kit-skinned (the zero-ct-* census was stale —

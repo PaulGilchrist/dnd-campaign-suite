@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // Pure, deterministic geometry contract for SpellOverlay.js: stable shape
 // defaults and hit-test math. Needs no churn as the app changes; only
 // revisit if the overlay model itself changes shape behaviour.

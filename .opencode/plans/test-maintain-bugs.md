@@ -2778,3 +2778,28 @@ Note (applied in-batch, not pending): the base refused-press/null-roll overlap w
 1. HealingPoolModal.healing.test.jsx:39 — the ownership comment cites HealingPoolModal.test.jsx's OLD line numbers ("Done-once (:341), Escape-once (:348), overlay-never-closes (:354)"); after the run2#5135 consolidation Done/Escape are arms of one `it.each` and the lines shifted — comment-only staleness; queued for that file's next turn (run2#5135).
 2. AOEConditionModal.retire-echo.test.jsx — the `!clearedExternally` leg of the resolved note ("All targets resolved." must stay hidden on the external-clear terminal face) is asserted nowhere; a one-line addition to its existing overlay-lane test would close it (machinery already present) (run2#5136).
 3. Informational — versatileTricksterHandler.js:38: the picker's null-result face is unreachable in production (`applyVersatileTrickster` returns a popup on every path; the bare `return;` is inside the void helper `evictSavedTripDescriptor`) — noted in the test header; no test added (run2#5140).
+## Batch #452 PARTIAL flush (2026-12-26) — lanes run2#5146–#5154 (SaveAttackAoeModal family; 9/15, PAUSED mid-batch by the owner queue-model ruling)
+> MID-BATCH PARTIAL FLUSH: the owner's 2026-12-26 queue-model ruling paused dispatch before the batch
+> reached its 15-boundary. These are the family-level findings from the 9 completed lanes; per-lane
+> test counts ride in the transcript. The 6 undispatched lines (monster-cone, monster-line, overlay,
+> soulstitch, useAttackDamageResolution.ctxOverrides/.maneuvers) are NO LONGER QUEUED under the final
+> pure-mtime model (queue = the 3 hex-map files), so this batch will not resume as-dispatched.
+
+### 🔴 Confirmed: none.
+
+### ⚠ Suspected (report-only; owner/triage confirmation required)
+1. SaveAttackAoeModal.jsx:1468-1476 — `grantSlowedClauses` hardcodes the FULL MA-0087 slowed trio copy
+   regardless of which clauses the row's `save_effect` actually parses, so a subset-clause row's condition
+   log OVERSTATES the granted effect. Class D log-honesty family (same shape as the :1343
+   grantBothOutcomesClause duration overstate, run2#4311). The tests deliberately do NOT pin the hardcoded
+   copy (pinning it would cement the defect). (run2#5146–#5154 family.)
+2. SaveAttackAoeModal.jsx:1728-1729 + saveProcessing.js:664-665 — `Number(...tempHp) || 0; if (!amount)
+   return;` is a silent value-fabricating/refusal pair (charter Class A shape). BUT it is an honest refusal
+   (zero temp-HP simply grants nothing, no fabricated value is written) and is unreachable from current
+   production data. Borderline: may be CLOSE-AS-BY-DESIGN rather than a defect. Owner triage. (run2#5146–#5154 family.)
+
+### 📌 Tidy-ups (report-only)
+1. Dead `computeDamageAfterSave` mock key remains in ~27 sibling `SaveAttackAoeModal.*.test.jsx` files —
+   a mechanical sweep candidate (per-file verify before removal). NOTE: `setCombatSummaryCache` /
+   `isDistanceInRange` are NOT dead in those files — they serve `AreaEffectTargetModalBase` transitive
+   imports — so the sweep must NOT remove them. Left in place this pass. (run2#5146–#5154 family.)

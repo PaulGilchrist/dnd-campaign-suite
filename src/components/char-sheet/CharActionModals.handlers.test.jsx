@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-26 12:11:07
 // Handler callback tests for CharActionModals — modal button → handler wiring.
 //
 // Scope — unique behaviors tested here:

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-26 12:11:07
 // CharSpecialActions signature-spells lane: what clicking the Signature Spells row
 // dispatches (executeHandler args → chooser mount), what Confirm routes to
 // onSignatureSpellsSelected (exact args incl. the chosen spells), how each popup

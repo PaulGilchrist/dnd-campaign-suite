@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-25
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Contract tests for index.css — the global theme-token sheet.
  *

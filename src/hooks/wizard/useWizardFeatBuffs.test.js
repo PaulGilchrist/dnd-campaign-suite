@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // Owns: useWizardFeatBuffs contract — feat-set change detection (compute once per
 // change, clear on empty), and buildFormDataWithBuffs wiring (non-choice ability
 // increases, resistance merge, all_skills expansion, choice-proficiency omission).

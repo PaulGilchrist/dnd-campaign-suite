@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // hunterPreyHandler — deterministic choice gate (modal vs info popup) over one
 // runtime key. Stable contracts pinned here: exact-key read/write
 // ("_Hunter's_Prey_choice" — shared with colossusSlayer step and

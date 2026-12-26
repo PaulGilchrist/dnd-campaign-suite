@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // Unit lane for cleanupAuraTargetOnDamage (aura tracking-list removal + log on damage).
 // Condition removal itself lives in applyDamage.js; the applyDamage call-site
 // (cleanupAvengingAngelAuras) is covered by applyDamage tests, not here.

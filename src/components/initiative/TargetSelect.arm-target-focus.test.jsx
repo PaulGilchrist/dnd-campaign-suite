@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-25
+// @maintained-by-ai 2026-12-26 12:11:07
 /* Lane: TargetSelect honors the "Arm a target" deep link (backlog 2026-11-24
  * run BA). The sheet refusal's button arms a name-matched, single-shot focus
  * request (armTargetSignal); the matching card's select takes focus on its

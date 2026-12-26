@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-14
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Regression pins for the belt-and-braces DISPLAY clamp in TrackedResourceInput:
  * even when a producer hands the component an impossible current > max (the

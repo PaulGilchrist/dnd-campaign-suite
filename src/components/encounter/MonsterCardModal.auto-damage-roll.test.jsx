@@ -301,4 +301,4 @@ describe('MonsterCardModal - autoDamageRoll seam', () => {
   });
 });
 
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07

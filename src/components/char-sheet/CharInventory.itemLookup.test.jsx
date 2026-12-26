@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-26 12:11:07
 // CharInventory item lookup — parenthetical extraction before equipment lookup
 // (seam unique to this file per the seam map in CharInventory.edgeCases.test.jsx).
 //

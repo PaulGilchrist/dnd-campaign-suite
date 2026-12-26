@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-1559: Swarm of Larvae "Bites" (single-action swarm) — inert prose Bloodied
 // variant fixed on monsters.json via conditional_damage riding the live MA-0007
 // GM-adjudication seam (buildChargeBonusOffer arms on cd?.dice, Helpers:687).

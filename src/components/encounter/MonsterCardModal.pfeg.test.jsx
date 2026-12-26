@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // SP-094: monster-attack attacker-type lookup must resolve the real monsterType
 // (EB combatSummary monsters carry type:'npc' with the real D&D type in monsterType).
 // Lane: attack-chip click → real findCreatureByName/getTargetFromAttacker →

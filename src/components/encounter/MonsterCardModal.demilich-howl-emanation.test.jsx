@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-0590 / MA-0603: authored "N-foot Emanation" RANGE rows (Demilich "Howl"
 // DC 19 CON 20d6 Psychic; Dire Worg "Dreadful Howl" DC 16 WIS 8d8 Psychic —
 // both Recharge 5-6) route the click through the same SaveAttackAoeModal area

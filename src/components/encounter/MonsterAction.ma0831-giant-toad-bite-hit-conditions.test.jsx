@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-0831: Giant Toad "Bite" — prose carries "If the target is a Medium or
 // smaller creature, it has the Grappled condition (escape DC 12)" but the row
 // shipped WITHOUT hit_conditions/escape_dc, so the grapple rider was

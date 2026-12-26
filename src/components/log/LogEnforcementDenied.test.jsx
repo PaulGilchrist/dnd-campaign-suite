@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-21
+// @maintained-by-ai 2026-12-26 12:11:07
 // ENFORCEMENT_DENIED lane (backlog 2026-11-21 GGG, row attribution): gameplay
 // refusals (assertCanAct, lineOfSightGate, opportunityTrigger, usePlayerDragging)
 // all stamp {type:'enforcement_denied', creature, target?, bucket, source,

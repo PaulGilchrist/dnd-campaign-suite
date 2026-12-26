@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-23
+// @maintained-by-ai 2026-12-26 12:11:07
 // Initiative creature-card INPUT accessible-name census (backlog XY 2026-11-23):
 // every `<input>` rendered inside a `.creature-card` must carry a descriptive
 // aria-label following the existing "<Name> <field>" convention (e.g.

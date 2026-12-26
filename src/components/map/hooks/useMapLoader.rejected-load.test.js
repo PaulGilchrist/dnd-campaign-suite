@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Regression lock for bug-hex-poi-enter-deleted-map-phantom-resurrect (indoor
  * producer lane): a REJECTED load (deleted map, 404 "Map not found") fell

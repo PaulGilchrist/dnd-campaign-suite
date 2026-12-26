@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-02
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Starry Chalice heal-handoff tier law (sibling-key audit of
  * bug-victory-stamp-not-sse-adopted-missing-campaign-key).

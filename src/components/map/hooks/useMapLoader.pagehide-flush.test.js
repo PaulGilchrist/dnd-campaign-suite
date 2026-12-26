@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-24
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Lane: map loader — pagehide keepalive flush (backlog 2026-11-24 QE).
  * Hard reload/tab-close mid-stroke (pointer DOWN, moves already in state) or

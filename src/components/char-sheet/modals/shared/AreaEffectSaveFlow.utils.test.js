@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-14
+// @maintained-by-ai 2026-12-26 12:11:07
 // AreaEffectSaveFlow.utils.rollNpcSave — saveBonus key-contract regression.
 // Confirmed defect (test-maintain-bugs ledger): combatSummary saveBonuses
 // carry lowercase-abbreviation keys (getMonsterSaveBonuses / CLA-303), but

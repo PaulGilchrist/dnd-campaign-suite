@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-20
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Durable rules-data pin for subclass spell references (2026-11-19).
  *

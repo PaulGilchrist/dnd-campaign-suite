@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // contextBuilder-sync stored-advantage + condition/grappler lanes — canonical owner of:
 //   consumeStunningStrikeAdvantage (stored _advantageOn_<target> one-shot consume),
 //   countTargetConditionAdvantage (blinded/charmed/paralyzed/petrified/stunned/

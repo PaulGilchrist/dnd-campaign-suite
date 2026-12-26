@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-16
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Layout contract for the monster stat-modal header (bug 2026-11-16).
  *

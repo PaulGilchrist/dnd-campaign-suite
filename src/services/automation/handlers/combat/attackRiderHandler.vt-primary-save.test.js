@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-08
+// @maintained-by-ai 2026-12-26 12:11:07
 // VT picker-header honesty threading (bug-vt-picker-header-claims-trip-after-save-success):
 // when a Trip cast with the versatile_trickster passive finds secondary targets,
 // applyRiderOption must stamp versatileTricksterPrimarySave — the resolved primary

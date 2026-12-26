@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-26 12:11:07
 // Deterministic unit tests for weaponKindMasteryHandler.js (weapon_kind_mastery modal lane:
 // handle() → payload for WeaponKindMasteryModal, applySelections() → runtime write + log).
 // Distinct module from the weaponMasteryHandler.* quint (nick/push/postDamage riders) —

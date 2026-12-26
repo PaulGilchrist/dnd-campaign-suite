@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-28
+// @maintained-by-ai 2026-12-26 12:11:07
 // Component lane of the failed-delete inline roster error: Sidebar must render
 // a dismissible role=alert line naming the character (with "still in the
 // roster" semantics) when deleteErrorName is set, keep the roster link

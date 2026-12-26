@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-26 12:11:07
 // Interception builder lane. The partial-key defaults/name/passthrough/throw
 // matrix lives in reaction.test.js (registerStandardTests('interception')) and
 // the executor behavior lives in automation/handlers/interceptionHandler.*.test.js —

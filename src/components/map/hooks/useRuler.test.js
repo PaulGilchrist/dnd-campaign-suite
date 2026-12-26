@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // Lane: map ruler measurement state machine (#911).
 // Split: useSelectMove only guards `tool: 'ruler'` (skips interaction); the
 // ruler pointer state machine is owned here. Map.test.jsx mocks this hook,

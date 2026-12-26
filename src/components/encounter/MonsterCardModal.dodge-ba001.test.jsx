@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // BA-001: Dodge (baseAction) — EB monster attack rolls against a dodging PC
 // must fold the Dodge activeBuff into attack mode as Disadvantage (2d20,
 // mode marker), mirroring the verified PC-side seam countDodgeDisadvantage

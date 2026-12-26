@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-23
+// @maintained-by-ai 2026-12-26 12:11:07
 // Per-item contract for the up-next strip (QA backlog ZA 2026-11-23): every
 // creature row carries a stable `tv-next-up-item` class token alongside the
 // legacy `tv-next-chip`/type tokens, plus `data-name` verbatim, so tests and

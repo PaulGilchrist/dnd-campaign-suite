@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-366 regression: at Invoke Duplicity creation the creation-time auto
 // swap offer handed TeleportModal a FLAT automation object, so
 // `action?.automation` resolved to {} and the generic Rage teleport chooser

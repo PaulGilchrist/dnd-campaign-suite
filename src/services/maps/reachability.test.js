@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-26 12:11:07
 // Lane: editor-movement flood/BFS (SOLE OWNER — verified by consumer census).
 // Maps-family cite table:
 //   effectiveWalls.test.js #1169 ..... wall derivation internals — consumed THROUGH

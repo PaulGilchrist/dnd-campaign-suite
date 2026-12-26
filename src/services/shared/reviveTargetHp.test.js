@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-15
+// @maintained-by-ai 2026-12-26 12:11:07
 //
 // ── reviveTargetHp.js — revive-family pre-payment invariant ──
 // Verdict table shared by the three revive lanes (revivifyService

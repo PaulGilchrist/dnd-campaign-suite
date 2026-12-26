@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-1357: Purple Worm "Bite" — prose carries "If the target is a Large or
 // smaller creature, it has the Grappled condition (escape DC 19), and it has
 // the Restrained condition until the grapple ends" but the row shipped WITHOUT

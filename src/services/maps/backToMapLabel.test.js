@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-11
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * backToMapLabel.test.js — unit pin for the shared dynamic Back-button label
  * source (backlog 2026-11-11 JV). Both board toolbars (indoor MapToolbar.jsx,

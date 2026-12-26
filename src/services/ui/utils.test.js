@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-26 12:11:07
 import { describe, it, expect } from 'vitest';
 import utils, { DEBUG_FORCE_CRIT } from './utils.js';
 

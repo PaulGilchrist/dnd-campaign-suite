@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-21
+// @maintained-by-ai 2026-12-26 12:11:07
 // Lock for the 2026-11-20 CCC backlog improvement "Modal first-press mapData
 // race": MonsterCardModal fetches the active map async on mount and the attack
 // chip's commit path (handleAttack → resolvePressSpatialState →

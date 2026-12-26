@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-14
+// @maintained-by-ai 2026-12-26 12:11:07
 //
 // improve cure-conditions-echo (backlog 2026-11-14 HZ) — the Cure Conditions
 // sections (both tiers) previously snapshotted the target's activeConditions

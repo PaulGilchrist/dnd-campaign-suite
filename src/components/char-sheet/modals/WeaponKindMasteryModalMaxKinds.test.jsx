@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // maxKinds computation lane for WeaponKindMasteryModal: the derived cap rendered in the
 // instruction copy and the Selected counter across prop variations (numeric override,
 // class_level_scaling derivation, missing-class fallbacks, singular/plural boundary).

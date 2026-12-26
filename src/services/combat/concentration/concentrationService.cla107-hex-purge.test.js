@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-107 lane: hex te purge only (concentrationService.js clearHexEffects).
 // Hex tes stamp duration:'hex_duration' so the generic duration==='concentration'
 // sweep misses them — the purge must remove hex_ability_check_disadvantage +

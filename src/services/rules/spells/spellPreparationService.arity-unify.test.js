@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-14
+// @maintained-by-ai 2026-12-26 12:11:07
 // spellPreparationService.arity-unify.test.js — STRUCTURAL family-consistency lock
 // (owner unify call, ledger test-maintain-bugs.md batch #217 ⚠ entry #1512/#1513/#1514).
 //

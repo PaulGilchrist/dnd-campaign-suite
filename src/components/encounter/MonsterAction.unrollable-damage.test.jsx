@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-0014/MA-0015 unrollable-damage lane: rows whose damage formula fails
 // canRollExpression (dynamic tokens "spell level"/"spell attack modifier"/
 // "spellcasting modifier"/"WIS modifier", empty/null) must render as static

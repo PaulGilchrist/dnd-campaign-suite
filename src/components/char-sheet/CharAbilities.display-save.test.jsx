@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * CharAbilities — skill-cell DISPLAY lane: the "(Expert)" suffix and how the
  * skill bonus text is formatted.

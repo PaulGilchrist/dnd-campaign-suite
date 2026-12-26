@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-23
+// @maintained-by-ai 2026-12-26 12:11:07
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import TargetPopupBase from './TargetPopupBase.jsx';

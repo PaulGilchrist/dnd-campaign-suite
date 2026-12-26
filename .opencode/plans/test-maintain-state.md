@@ -5,23 +5,39 @@
 > 2026-12-25 slim-down cut this file from 753 lines to a resume block; recovery reads it in full,
 > so keep it short. Durable history: test-maintain-ledger.md (run2# lines).
 
-## POSITION (as of batch #451 close 2026-12-26)
-- Program: RUN6 test-maintain, orchestration-only (protocol: .opencode/commands/test-maintain.md).
-- Last batch: #451 COMPLETE 15/15 — lanes run2#5131–#5145 ALL GATE-PASS, ZERO local aborts
-  (8 LOCAL lanes at local concurrency 2 + 7 REMOTE; stable for an eighteenth consecutive batch).
-  Boundary check GREEN: lint clean; 4101 files, 38,409 passed, ZERO failures (163.89s).
-- Queue truth: the Numbers command output. Recount at #451 close: QUEUE 440 of total 3879
-  (completed per formula = 3439; strict drop of 15 from 455 — OK).
-- NEXT: batch #452 = lines 1–15 of the FRESH recount head (the SaveAttackAoeModal family).
-  Lane numbers continue from run2#5145 → next is run2#5146+ (batches #452+).
-- MEMORY POSTURE: local concurrency 2 + 1 REMOTE held for EIGHTEEN full batches with zero aborts —
-  stable. Continue at 2 LOCAL + 1 REMOTE. Any local abort → local 0, everything REMOTE.
-- Marker canon: the LOCAL `date +%F` at dispatch time (last canon 2026-12-26).
-- Tree at close: batch #445's 11 + #446's 15 + #447's 15 + #448's 15 + #449's 15 + #450's 15 +
-  #451's 15 lane files (101 test files, all marker 2026-12-26) + plan/ledger/queue files dirty;
-  the owner commits manually — NEVER auto-commit. NOTE: when the owner commits these, the
-  date-gate re-queues them all (marker 2026-12-26 < future commit date) — known consequence,
-  precedent #377/#413 stands (see #445 close note).
+## POSITION (2026-12-26 — owner queue model FINAL; Option B migration EXECUTED; QUEUE 3; ready to resume)
+> FULL record of the queue-model redesign: `.opencode/plans/test-maintain-queue-model.md` — READ IT
+> FIRST when resuming the queue-model thread. Summary below.
+
+- OWNER FINAL MODEL (2026-12-26): a test file queues IFF its **mtime (last-modified) is later than its
+  `@maintained-by-ai` marker timestamp** — the TEST FILE ITSELF was touched after test-maintain last
+  optimized it. SOURCE-file changes are IRRELEVANT ("none of the 1325 source files matter"); only
+  test-file edits matter (that is where a bad/non-optimal test could be introduced). test-maintain's
+  own edits never re-queue (the lane stamps the marker LAST). OPTION B (source→test coverage mapping)
+  is REJECTED — "overly complex." Do NOT build any coverage mapping.
+- GIT-COMMIT RULING (stands): commits never count as a change (verified: a commit leaves mtime untouched;
+  an edit advances it). The commit-date sweep + STAMP_COMMIT_SUBJECTS were REMOVED from the builder.
+- BUILDER IS FINAL: `.opencode/plans/test-maintain-delta-queue.mjs` is now the PURE rule — date+time
+  marker → stale iff `mtime > ts+60s`; date-only marker → stale iff `mdate > date` (NO dirty check).
+  The interim dirty hybrid + its git/dirtySet code were REMOVED (git-free). Command-file subagent prompt
+  step (e) now stamps `// @maintained-by-ai YYYY-MM-DD HH:MM:SS` via `date '+%Y-%m-%d %H:%M:%S'` LAST.
+- LEGACY BACKLOG — RESOLVED (owner chose **B**, executed 2026-12-26): the pure rule had queued **1,112**
+  = **1,109** backfill artifacts (mtime == 2026-11-26, older markers) + **3** genuine changes.
+  `test-maintain-backfill-migration.mjs` re-stamped the 1,109 to a date+time baseline; the 3 genuine were
+  LEFT ALONE. QUEUE is now **3** — all hex-map, mtime 2026-12-08: `HexGridLayer.test.jsx`,
+  `MarchingOrderPanel.cosmetics.test.jsx`, `POIPanel.test.jsx`. That is the ENTIRE remaining queue (real
+  re-maintenance). Every other file now carries a clean date+time marker. Post-migration builder:
+  `total 3879 | dated-marker 3879 (timed 1109) | QUEUE 3`.
+- PROGRAM STATE: test-maintain RESUMES from the rebuilt queue = **3 genuine hex-map files** (see LEGACY
+  BACKLOG bullet). Batch #452 (SaveAttackAoeModal family) is PAUSED at 9/15 — its 9 lanes' findings are
+  PARTIALLY FLUSHED to the bugs file (2026-12-26); its 6 undispatched lines are NO LONGER QUEUED. Next
+  lane number continues from run2#5154 → **run2#5155+**. Markers on disk are the completion truth.
+- DND-TOOLS: owner asked to "update its test-maintain command" — dnd-tools has NO test-maintain command
+  (only e2e-*; no markers; no builder; 231 test files). Awaiting: create one there, or another project?
+- MEMORY POSTURE: local 2 + 1 REMOTE, EIGHTEEN consecutive batches zero aborts. Marker canon: LOCAL
+  date+TIME `date '+%Y-%m-%d %H:%M:%S'` (stamped LAST by each lane); the 3,879 legacy files were
+  date-only, 1,109 of which the migration re-stamped to date+time. Tree: batch #445–#452 lane files +
+  the 1,109 migration re-stamps are DIRTY/uncommitted; owner commits manually; commits never re-queue.
 
 ## CAP + CORE DISPATCH RULES (full protocol in the command file)
 - In flight: at most 2 LOCAL (no model param) + 1 REMOTE (model m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp,

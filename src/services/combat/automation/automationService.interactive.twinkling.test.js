@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-368 regression: twinkling_constellations must be an interactive type so the
 // Special Actions "Twinkling Constellations:" row renders clickable and dispatches
 // twinklingConstellationHandler (previously missing from INTERACTIVE_HANDLER_TYPES,

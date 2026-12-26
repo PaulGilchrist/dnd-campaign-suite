@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-26 12:11:07
 // skillValidation MAJOR lane (façade seam, canonical home): getSkillLimits' 'major' skill-choice pool —
 // the join where getMajorFeatureProficiencyChoices rows become {source:'major'} pools and +choose allowance.
 // Cited, not re-pinned here (upstream majorFeatureChoices.test.js): level gate (:85, lv2→[]/lv3 included),

@@ -17,7 +17,7 @@
 // (attackRowMissingToHit), and clause class of this exact row are owned
 // generically by the mega lane (handlePlainDamage.hitClause.test.js:183-334)
 // and the ma0286 truth table — not re-derived here.
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 import { render, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';

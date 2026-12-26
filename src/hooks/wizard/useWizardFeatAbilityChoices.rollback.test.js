@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // Owns: rollbackFeatIncreases semantics of useWizardFeatAbilityChoices.js — both
 // paths that roll back feat-derived ability increases (feats emptied, and feats
 // non-empty but no choice-type increases left), the residue guard (rollback writes

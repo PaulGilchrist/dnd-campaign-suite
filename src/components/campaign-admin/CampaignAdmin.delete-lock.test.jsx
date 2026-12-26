@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-21
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Campaign-lock DISCLOSURE (not gating) of the Delete Campaign affordance in
  * CampaignAdmin: when GET /api/server-config reports campaignLocked, the

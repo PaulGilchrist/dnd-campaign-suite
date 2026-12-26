@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // LANE: createNpcClickHandler.js line 20 guard truth table ONLY.
 // Cite map (siblings own the rest — do not duplicate here):
 //   guard blocked  (!isLocalhost && !allowNonLocalhost, incl. omitted-options default) → THIS FILE

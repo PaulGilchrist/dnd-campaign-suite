@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-28
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Regression contract for bug-admin-reload-broadcast-no-consumer.
  *

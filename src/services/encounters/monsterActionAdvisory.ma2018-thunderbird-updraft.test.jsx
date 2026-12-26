@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-2018 regression: REACTION-category advisory one-field fix on the
 // Thunderbird "Updraft" row (name/trigger/description-only §60; zero
 // affordance → every MonsterAction chip lane null; no automation.effect →

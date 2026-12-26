@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-17
+// @maintained-by-ai 2026-12-26 12:11:07
 // Entrance/restore focus tier lock for MassHealModal (backlog 2026-11-17
 // sp-overlay census adoption — the named representative of the mass-heal/
 // Prayer-of-Healing chooser family). Live rides proved the shared

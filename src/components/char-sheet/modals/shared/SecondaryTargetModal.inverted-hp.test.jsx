@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-14
+// @maintained-by-ai 2026-12-26 12:11:07
 //
 // Never-render-current>max honesty guard (backlog 2026-11-14 MM HoH
 // mount-snapshot improve). The chooser's row resolves `N` bucket-first

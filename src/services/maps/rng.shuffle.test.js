@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-12
+// @maintained-by-ai 2026-12-26 12:11:07
 import { describe, it, expect } from 'vitest';
 import { mulberry32, shuffle } from './rng.js';
 

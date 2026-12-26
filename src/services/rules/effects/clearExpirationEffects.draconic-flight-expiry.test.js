@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-26 12:11:07
 // BUG CLA-096 lock: the rounds-clock expiry must actually log (previously the
 // fly buff was purged in silence unless the target happened to be incapacitated).
 // Direct-handler contract of handleFlySpeedEqualsWalkSpeed

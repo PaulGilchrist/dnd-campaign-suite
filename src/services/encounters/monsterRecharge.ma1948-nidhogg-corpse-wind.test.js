@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-1948: Nidhogg "Corpse Wind (Recharge 5-6)" save core live-verified
 // EXACT (DC 24 CON, 12d10 Necrotic, floor-half success face 62→31 via PC
 // prompt) but the recharge gate never armed — name-text "(Recharge 5-6)"

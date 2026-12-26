@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // EncounterMonsterTable component lane: rendering contracts and per-row callback payloads
 // for the standalone table only. Builder-level state machines live elsewhere and are NOT re-tested here:
 //   - EncounterBuilder.additional-interactions.test.jsx — handleSort state machine via observable row order

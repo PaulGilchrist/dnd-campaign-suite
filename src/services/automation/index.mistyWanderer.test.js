@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-229 regression: Misty Wanderer declares automation
 // [free_spell, misty_wanderer]. executeHandler's actionable scan must NOT
 // let automation[0] (free_spell → handleSpellCast) shadow the companion-carry

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-11
+// @maintained-by-ai 2026-12-26 12:11:07
 // One-shot trigger logic for the shared-adoption arrival notice (backlog
 // JT 2026-11-11): the hook reads the ECHO lane only (synced travel-mode +
 // travel-lastMessage values) and fires the caller's display callback exactly

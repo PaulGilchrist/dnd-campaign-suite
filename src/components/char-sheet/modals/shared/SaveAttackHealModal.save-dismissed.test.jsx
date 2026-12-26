@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-05
+// @maintained-by-ai 2026-12-26 12:11:07
 // SaveAttackHealModal — handleSaveDismissedOverride seam (save-dismissed sweep
 // family, 2026-11-05). The base lane freezes buttonless at "Waiting for save
 // roll..." until every prompt resolves via save-result; the GM's un-rolled

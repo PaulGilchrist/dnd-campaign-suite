@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // Pure-derivation contract for the GM Screen party rows: every formatter
 // reads exactly the PlayerStats fields the rules engine computes (abilities
 // with save/skills, skillProficiencies/expertise, race speed).

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * animateDead SEXTET lane #1867 — handle() (main).
  * Seam map lives in animateDeadHandler.confirm.details.test.js; all six lanes

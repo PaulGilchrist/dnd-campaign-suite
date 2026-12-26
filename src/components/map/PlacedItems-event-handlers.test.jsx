@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // PlacedItems event-lane contract: DOM events on GM hit areas transport
 // exact bytes to the callbacks received as props.
 //

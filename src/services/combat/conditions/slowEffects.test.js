@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // Lane: slowEffects.js DIRECT module contract (SP-109 cleanup seam).
 // Family map: slowHandler.test.js owns spell apply + triple-scoped re-apply filter;
 // createRollConditionSaveHandler.test.jsx owns the consumer seam (mocks this module);

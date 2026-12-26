@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-08
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * Z-order tier contract for the victory banner (bug-victory-banner-above-
  * confirm-dialogs, 2026-11-08).

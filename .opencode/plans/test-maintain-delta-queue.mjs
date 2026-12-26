@@ -1,42 +1,46 @@
 #!/usr/bin/env node
-// Rebuilds the test-maintain queue from disk/git truth (date-stamp aware).
-// A test file is queued when ANY of:
-//   1. no `@maintained-by-ai` marker, or the marker has no date;
-//   2. the file is DIRTY in the working tree (uncommitted edits) AND its marker
-//      date is older than the file's LOCAL mtime date (an edit landed after the
-//      last maintenance stamp).
-// OWNER RULING 2026-12-26: "git commit should NEVER count as a change." The owner
-// commits constantly as bookkeeping — preserving file content byte-for-byte. The
-// old design counted commit dates as "changes since maintained", which re-queued
-// 334 already-maintained files after ONE record commit (batch #445 close, commit
-// 4de7f774d) and, before that, 242 after the RUN4 maintenance commit. A COMMIT IS
-// NOT A CHANGE: only uncommitted working-tree edits made after the marker stamp
-// re-queue a file. Clean files are never queued by the date gate (rule 1's marker
-// rules still apply). The commit-date sweep + STAMP_COMMIT_SUBJECTS subject-
-// exclusion patch are REMOVED — subject-whack-a-mole was the wrong shape of fix
-// for this ruling.
+// Rebuilds the test-maintain queue from each test file's mtime vs its
+// `@maintained-by-ai` marker, per OWNER RULING 2026-12-26.
 //
-// Priority sort: marker date ascending (undated/unmarked first), then
-// days-since-marker descending — oldest audit + most churn gets done first.
+// RULING: "git commit should NEVER count as a change." The owner commits constantly
+// as bookkeeping — preserving file content byte-for-byte — verified empirically: a
+// commit leaves a file's mtime UNTOUCHED, a real edit advances it. So the queue's
+// change signal is mtime vs the marker timestamp. Because the maintenance lane stamps
+// the marker as its LAST write, a file's mtime equals its marker time right after
+// maintenance; any LATER mtime bump can only be an OUTSIDE touch (another model
+// adding/editing a test, a bug-fix pass, the owner) — exactly the trigger we want.
+// The old commit-date sweep + STAMP_COMMIT_SUBJECTS exclusion patch are GONE: they
+// re-queued 334 maintained files after one record commit (batch #445, 4de7f774d).
 //
-// Usage:
-//   node .opencode/plans/test-maintain-delta-queue.mjs [--ignore-dirty]
+// MODEL A (owner-confirmed 2026-12-26). A test file under src/ is queued when ANY of:
+//   1. no `@maintained-by-ai` marker token at all;
+//   2. the marker token carries no date (dateless);
+//   3. DATE+TIME marker (`YYYY-MM-DD HH:MM:SS`) AND mtime > marker timestamp + BUFFER
+//      (60s — absorbs the marker's 1-second resolution + capture-to-write skew ONLY;
+//      a marker stamped last means mtime ~= marker time, so the buffer stays tiny).
+//      This is the OWNER'S IDEA and the steady-state rule: pure mtime, git-free, and
+//      it catches an external edit whether or not it was already committed.
+//   4. DATE-ONLY marker AND mtime's LOCAL DATE > the marker date — the PURE rule at
+//      date granularity (NO dirty check). A commit never touches mtime, and a genuine
+//      outside edit advances mtime whether or not it was later committed, so mtime alone
+//      is the honest change signal. Same-day legacy edits can't be resolved at date
+//      granularity — accepted; each file upgrades to the precise date+time rule the
+//      moment it is re-maintained. (History: the 2026-11-26 date-stamp backfill once made
+//      ~1,109 clean legacy files read stale — mtime = backfill day, older markers. A
+//      one-time migration re-stamped those to a date+time baseline; see
+//      test-maintain-queue-model.md. Only genuine later changes re-queue them now.)
 //
-// --ignore-dirty drops the dirty-file signal entirely (queue = unmarked +
-// dateless only); kept for sanity checks, not used in normal runs.
-//
-// Design + origin: .opencode/plans/test-maintain-date-stamp.md
+// Priority sort: marker ascending (undated/unmarked first), then age descending.
+// Usage: node .opencode/plans/test-maintain-delta-queue.mjs
+// Design + origin: .opencode/plans/test-maintain-date-stamp.md + owner ruling 2026-12-26.
 
-import { execFileSync } from 'node:child_process';
-import { writeFileSync, readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { writeFileSync, readdirSync, statSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-const IGNORE_DIRTY = process.argv.includes('--ignore-dirty');
 const MARKER = '@maintained-by-ai';
-// NOTE: no blanket "today" constant — the dirty-file comparison uses each file's
-// LOCAL mtime (was a blanket TODAY from toISOString() = UTC, 5h ahead of EST,
-// which poisoned the comparison — see fix note at step 3).
+const BUFFER_MS = 60 * 1000; // 60s — marker-timestamp resolution + write skew ONLY.
 
+// Walk src/ for test files.
 const testFiles = [];
 (function walk(dir) {
   for (const entry of readdirSync(dir)) {
@@ -47,73 +51,72 @@ const testFiles = [];
 })('src');
 testFiles.sort();
 
-// 1. Marker date per file (first line carrying the token; optional date after it).
+// Marker regex: date, then an OPTIONAL immediately-following time. A trailing
+// annotation (em-dash prose) is ignored; the time group only matches `[ T]HH:MM:SS`
+// directly after the date, so annotations never false-match a time.
+const MARKER_RE = /@maintained-by-ai\s+(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}:\d{2}))?/;
+
 const rows = testFiles.map((file) => {
-  let marker = null;
+  let markerFound = false;
+  let date = null;
+  let time = null;
   for (const line of readFileSync(file, 'utf8').split('\n')) {
     if (line.includes(MARKER)) {
-      const m = line.match(/@maintained-by-ai (\d{4}-\d{2}-\d{2})/);
-      marker = m ? m[1] : '';
-      break;
+      markerFound = true;
+      const m = line.match(MARKER_RE);
+      if (m) { date = m[1]; time = m[2] || null; }
+      break; // first line carrying the token wins
     }
   }
-  return { file, marker }; // '' = dateless, null = unmarked
+  return { file, markerFound, date, time };
 });
 
-// 2. OWNER RULING 2026-12-26: git commits NEVER count as a change — the commit-
-// date sweep that used to live here (with its STAMP_COMMIT_SUBJECTS exclusion
-// list) is REMOVED. It re-queued 334 maintained files after one bookkeeping
-// commit; subject-exclusion was whack-a-mole against a design flaw. The only
-// change signal now is the dirty working tree (step 3).
-const lastChange = new Map();
-
-// 3. Dirty working-tree files count as changed at their LOCAL file mtime date
-// (unless --ignore-dirty). FIX 2026-11-27 (test-maintain orchestration): was a
-// blanket TODAY stamp computed from the script's UTC date, which flips ahead of
-// local at 19:00 EST and re-queued our own maintained-but-uncommitted lanes
-// under a phantom future date (UTC-skew incident, batch #232; recurrence at the
-// 26→27 local midnight rollover). mtime keeps the heuristic honest across day
-// boundaries: a file edited and marker-stamped the same day stays out of queue.
-if (!IGNORE_DIRTY) {
-  const status = execFileSync('git', ['status', '--short', '--', 'src'], { encoding: 'utf8' });
-  for (const line of status.split('\n')) {
-    if (!line.trim()) continue;
-    const path = line.slice(3).split(' -> ').pop().trim();
-    if (/\.test\.jsx?$/.test(path) && existsSync(path)) {
-      const mtimeLocal = new Date(statSync(path).mtimeMs).toLocaleDateString('en-CA');
-      lastChange.set(posix.normalize(path), mtimeLocal);
-    }
-  }
-}
-
-// 4. Decide + sort.
+// Local-time helpers (the marker is stamped in LOCAL time; compare like-for-like).
+const localDate = (ms) => new Date(ms).toLocaleDateString('en-CA'); // YYYY-MM-DD
+const localTime = (ms) => new Date(ms).toTimeString().slice(0, 8);   // HH:MM:SS
+const localDateTime = (ms) => `${localDate(ms)} ${localTime(ms)}`;
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+
 const queue = [];
-for (const { file, marker } of rows) {
-  const changed = lastChange.get(posix.normalize(file)) || '';
-  if (!marker) {
-    queue.push({ file, marker: marker ?? '', changed, reason: marker === '' ? 'undated-marker' : 'unmarked', age: 9999 });
-  } else if (changed > marker) {
-    queue.push({ file, marker, changed, reason: 'changed-since-maintained', age: daysBetween(marker, changed) });
+for (const { file, markerFound, date, time } of rows) {
+  const mtimeMs = statSync(file).mtimeMs;
+  const mDate = localDate(mtimeMs);
+
+  if (!markerFound) {
+    queue.push({ file, marker: '', mtime: localDateTime(mtimeMs), reason: 'unmarked', age: 9999 });
+  } else if (!date) {
+    queue.push({ file, marker: '', mtime: localDateTime(mtimeMs), reason: 'undated-marker', age: 9999 });
+  } else if (time) {
+    // RULE 3 — date+time marker (owner's idea, steady state): mtime must exceed the
+    // marker timestamp by more than BUFFER. No dirty check: catches committed edits.
+    const [Y, M, D] = date.split('-').map(Number);
+    const [h, mi, s] = time.split(':').map(Number);
+    const markerEpochMs = new Date(Y, M - 1, D, h, mi, s).getTime(); // LOCAL-time construction
+    if (mtimeMs > markerEpochMs + BUFFER_MS) {
+      queue.push({ file, marker: `${date} ${time}`, mtime: localDateTime(mtimeMs), reason: 'edited-since-maintained', age: daysBetween(date, mDate) });
+    }
+  } else if (mDate > date) {
+    // RULE 4 — legacy date-only marker: mtime's local date strictly after the marker
+    // date (PURE — no dirty check; a commit never touches mtime, so mtime is honest).
+    queue.push({ file, marker: date, mtime: localDateTime(mtimeMs), reason: 'edited-since-maintained', age: daysBetween(date, mDate) });
   }
 }
 queue.sort((a, b) => (a.marker || '0000').localeCompare(b.marker || '0000') || b.age - a.age);
 
-// 5. Emit queue + details + counts (paths list goes to /tmp + .opencode/plans,
-// mirroring the command's historical queue locations).
+// Emit queue + details + counts.
 const queueText = queue.map((q) => q.file).join('\n') + '\n';
 writeFileSync('/tmp/test_maintain_queue.txt', queueText);
 writeFileSync('.opencode/plans/test-maintain-queue.txt', queueText);
 writeFileSync(
   '.opencode/plans/test-maintain-queue-details.tsv',
-  ['marker\tlastChange\treason\tfile', ...queue.map((q) => [q.marker || '-', q.changed || '-', q.reason, q.file].join('\t'))].join('\n') + '\n'
+  ['marker\tmtime\treason\tfile', ...queue.map((q) => [q.marker || '-', q.mtime, q.reason, q.file].join('\t'))].join('\n') + '\n'
 );
 const byReason = {};
 for (const q of queue) byReason[q.reason] = (byReason[q.reason] || 0) + 1;
 console.log(
-  `total ${testFiles.length} | dated-marker ${rows.filter((r) => r.marker).length}` +
-  ` | dateless ${rows.filter((r) => r.marker === '').length}` +
-  ` | unmarked ${rows.filter((r) => r.marker === null).length}` +
-  ` | QUEUE ${queue.length} (${Object.entries(byReason).map(([k, v]) => `${k}:${v}`).join(' ')})` +
-  (IGNORE_DIRTY ? ' [--ignore-dirty]' : '')
+  `total ${testFiles.length} | dated-marker ${rows.filter((r) => r.date).length}` +
+  ` (timed ${rows.filter((r) => r.time).length})` +
+  ` | dateless ${rows.filter((r) => r.markerFound && !r.date).length}` +
+  ` | unmarked ${rows.filter((r) => !r.markerFound).length}` +
+  ` | QUEUE ${queue.length} (${Object.entries(byReason).map(([k, v]) => `${k}:${v}`).join(' ')})`
 );

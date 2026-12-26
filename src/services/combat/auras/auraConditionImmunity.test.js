@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-019: aura-granted condition-immunity channel feeding the condition-apply seams.
 // Per the auras/ folder lane map in auraComboEffects.test.js: membership/range gating
 // (cannot-act, ally-inclusion, isWithinRange, missing aura/name) is canonical THERE —

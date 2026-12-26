@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-12
+// @maintained-by-ai 2026-12-26 12:11:07
 // Backlog (2026-11-12 WY) ai-dress-hides-vocabulary — the dress lane is
 // ITEM-ops-only (validateLiveDressPlan rejects structural targets, pinned
 // server entitySchemas.test.js:164). These pure predicates drive the modal's

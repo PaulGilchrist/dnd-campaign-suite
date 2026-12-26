@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-26 12:11:07
 // Handler-callback contract tests for CharActionModals.jsx:
 // - handleStarryChaliceConfirm: full contract (clear, invoke, popup) on target select
 // - SecondaryModals DivineInterventionModal wiring: cast → handler prop, close → clear

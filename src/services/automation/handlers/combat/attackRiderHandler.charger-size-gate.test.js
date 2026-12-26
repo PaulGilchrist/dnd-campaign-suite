@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // FT-106: applyRiderOption size-gate — Charger Push vs Huge must refuse
 // (logged `<feature>_refused`, latch NOT marked); Small + Damage-Bonus legs
 // preserve the existing accept shape. Handler-lane only: the validator

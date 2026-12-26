@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-26 12:11:07
 // MantleOfInspirationModal is a 26-line thin wrapper around CreatureSelectionModal
 // (tested exhaustively in shared/CreatureSelectionModal.test.jsx). These tests pin
 // only the wrapper's own contract: fixed labels, derived description/note strings,

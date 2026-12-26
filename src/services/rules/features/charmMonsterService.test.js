@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-219 + producer lane: charmMonsterService rebuilds the Charm Monster action on its way to
 // executeHandler. This is the ONLY lane exercising the REAL service — every hook consumer
 // (useComplexSpellHandlers/useSimpleSpellHandlers lanes) mocks it, and

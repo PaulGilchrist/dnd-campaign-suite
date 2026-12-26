@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-124/CLA-125 + CLA-211: shared evasion eligibility helper — mirrors
 // resolveSaveEvasion (saveProcessing.js:332) gate order: own evasion gated on
 // NOT Incapacitated + dcSuccess 'half' + save-type match; shared Leading

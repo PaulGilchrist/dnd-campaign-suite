@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-26 12:11:07
 // CharInventory section + magic-item row rendering — seams unique to this file
 // (family seam map lives in CharInventory.edgeCases.test.jsx):
 //   - Section order/content: Magic Items / Equipped / Backpack headers in DOM order,

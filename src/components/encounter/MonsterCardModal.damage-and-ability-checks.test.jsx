@@ -29,7 +29,7 @@
 //     captures: every third-arg ctx assertion is exact ({forcedMode} | undefined,
 //     per rayDisadvantageContext/bolsterAdvantageContext at :1510-1525).
 //
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';

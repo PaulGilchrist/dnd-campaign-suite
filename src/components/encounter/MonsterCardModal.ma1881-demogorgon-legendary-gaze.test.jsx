@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-1881 RENDER lane: Demogorgon legendary "Gaze" (`delegates_to:"Gaze"`) —
 // the chip press used to ride the MA-1878 dead lane (fake 60-ft Line picker,
 // ZERO chooser arms, first-clause collapse with zero condition/te grant).

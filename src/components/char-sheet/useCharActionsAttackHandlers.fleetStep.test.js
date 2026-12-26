@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-405 fleetStep lane (attack-row owner): pins WHEN the attack-row lane
 // invokes grantFleetStep (useCharActionsAttackHandlers.js BA block) and the
 // byte-exact consumer args — row-type gating plus the refusal paths upstream

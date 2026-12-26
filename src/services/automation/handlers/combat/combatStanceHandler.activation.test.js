@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // combatStanceHandler sextet — lane: ACTIVATION via handle() with no options chosen.
 //
 // Six-lane seam map (each lane owns what it pins; do not duplicate across lanes):

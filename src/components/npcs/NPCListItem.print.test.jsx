@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-25
+// @maintained-by-ai 2026-12-26 12:11:07
 // Item 4: the NPC row earns a labeled Print Card button next to the
 // initiative verb. It must (a) never be gated — lore-only NPCs print a
 // clean roleplay card too, (b) stop the row click from ALSO opening the

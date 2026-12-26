@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // Trim pass (2026-10-18): handleAttack payload-transport seams unique to this lane.
 //
 // Collapsed (one it.each per branch owner, shared render):

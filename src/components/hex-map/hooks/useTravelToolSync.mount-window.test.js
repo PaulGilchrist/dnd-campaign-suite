@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-27
+// @maintained-by-ai 2026-12-26 12:11:07
 // Regression lock for bug-hex-mount-window-silent-trip-cancel.md: during the
 // fresh-boot mount/hydration window a client could silently DESTROY a live
 // trip. Branch 3 of useTravelToolSync fell to its legacy `cancel` action when

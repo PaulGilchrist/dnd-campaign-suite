@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * prismaticSpray SEXTET lane #1941 — canonical home for the internals of the
  * ONLY exported helper of prismaticSprayHandler.js: isPrismaticSprayBlocked

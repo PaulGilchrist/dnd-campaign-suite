@@ -16,22 +16,23 @@ Your FIRST tool action at the start of the run — and AGAIN immediately after e
 1. `read` `.opencode/commands/test-maintain.md` (this file) — it may have been updated by a prior session; disk is truth.
 2. `read` `.opencode/plans/test-maintain-state.md` — the cursor (current queue position, batch counters, next run number).
 3. `read` the tail (~80 lines) of `.opencode/plans/test-maintain-ledger.md` — recent outcomes.
-4. Rebuild the queue from date-stamp + git truth using the Numbers command at the bottom of this file — NEVER reuse a remembered or stale `/tmp` queue.
-5. Cross-check: any queue entry whose marker date is already ≥ the file's last change is skipped instantly (`skipped-already-maintained`). Any file missing from the ledger but unqueued by the builder is genuinely still to do.
+4. Rebuild the queue from the mtime-vs-marker truth using the Numbers command at the bottom of this file — NEVER reuse a remembered or stale `/tmp` queue.
+5. Cross-check: any queue entry whose marker is already ≥ the file's mtime is skipped instantly (`skipped-already-maintained`). Any file missing from the ledger but unqueued by the builder is genuinely still to do.
 6. Resume dispatching automatically. Do NOT stop to ask for approval after recovery.
 
-**Nothing is held in memory except within one batch.** Outcomes and recommendations live in your per-file summary messages (transcript survives compaction) and are flushed to their disk files at every batch boundary (see PERSISTENCE ORDER). The queue and completion state are ALWAYS rebuilt from marker dates + git change dates on disk — never from memory or a stale `/tmp` queue.
+**Nothing is held in memory except within one batch.** Outcomes and recommendations live in your per-file summary messages (transcript survives compaction) and are flushed to their disk files at every batch boundary (see PERSISTENCE ORDER). The queue and completion state are ALWAYS rebuilt from each test file's mtime vs its marker on disk — never from memory or a stale `/tmp` queue.
 
 ## PERSISTENCE ORDER (OWNER AMENDED 2026-10-17: writes are BATCHED every 15 files, not per-file)
 
 After EVERY subagent return — the ONLY orchestrator action is the cheap read-only marker gate:
-`grep -q "@maintained-by-ai $(date +%F)" <file>` (marker stamped with TODAY's date) — then the 1-3 sentence
-summary, then dispatch the next file.
+`grep -q "@maintained-by-ai $(date +%F)" <file>` (matches the date prefix of today's date+time marker
+`YYYY-MM-DD HH:MM:SS`) — then the 1-3 sentence summary, then dispatch the next file.
 No ledger/state/bug writes per file. Retain that file's outcome + findings in your summary message
 (these survive compaction as transcript); flush them at the next batch boundary.
 - Marked with today's date → file is done for this run.
-- Reported green but NOT stamped today → stamp `// @maintained-by-ai YYYY-MM-DD` (today) as line 1 yourself
-  (this rare write stays immediate — it is the completion record), then it is done.
+- Reported green but NOT stamped today → stamp `// @maintained-by-ai YYYY-MM-DD HH:MM:SS` (today's
+  date+time, `date '+%Y-%m-%d %H:%M:%S'`) as line 1 yourself (this rare write stays immediate — it is
+  the completion record), then it is done.
 - Unfixable/failed → leave its marker date STALE (it must re-enter a future queue). Deleted-as-placeholder → nothing to stamp.
 Never trust a subagent's claim that it stamped; the gate is your grep every time.
 
@@ -50,7 +51,7 @@ At EVERY BATCH BOUNDARY (every 15 completed files), in one burst BEFORE the next
    `.opencode/plans/test-maintain-ledger.md` tail-check style (newest wins).
 4. Run the batch boundary check (`npm run lint && npm run test:run` once) + PROGRESS REPORT as before.
 
-Queue recovery never depends on these writes: the date-stamp + git recount on disk is the completion truth.
+Queue recovery never depends on these writes: the mtime-vs-marker recount on disk is the completion truth.
 
 ## CRITICAL RULES:
 
@@ -83,10 +84,27 @@ Queue recovery never depends on these writes: the date-stamp + git recount on di
 
 Execution strategy:
 - Queue = the output of `node .opencode/plans/test-maintain-delta-queue.mjs` (rebuilt from disk at every compaction — see recovery protocol).
-  It queues every test file under `src` that is UNMARKED, carries a DATELESS marker, or whose marker date
-  `// @maintained-by-ai YYYY-MM-DD` is older than the file's last change (git commit or dirty working tree).
+  **OWNER FINAL MODEL 2026-12-26 — pure test-file mtime vs marker.** A test file under `src` is queued
+  IFF its LOCAL mtime is later than its `@maintained-by-ai` marker timestamp — i.e. the TEST FILE ITSELF
+  was touched after test-maintain last optimized it. Concretely: no marker / dateless marker → queue;
+  DATE+TIME marker (`YYYY-MM-DD HH:MM:SS`) → queue iff `mtime > marker-ts + 60s`; DATE-ONLY marker →
+  queue iff `mtime's local date > marker date`. **SOURCE-file changes are IRRELEVANT** — a source edit
+  that does not touch its test changes nothing ("we do not care to link what source a test covers"; the
+  source→test coverage mapping was considered and REJECTED as overly complex — DO NOT build it).
+  **A git commit NEVER counts as a change** (verified: a commit leaves mtime UNTOUCHED; a real edit
+  advances it), so the builder is git-free and commits never re-queue. test-maintain's own edits never
+  re-queue either: a lane stamps its marker as its LAST write, so mtime ≈ marker → not stale. The old
+  commit-date sweep + STAMP_COMMIT_SUBJECTS patch AND the interim dirty-working-tree hybrid were both
+  REMOVED (they re-queued maintained files on record commits — treadmill — and the dirty hybrid would
+  MISS a legacy file genuinely changed-and-committed). Full record: `test-maintain-queue-model.md`.
+  **One-time backfill migration (2026-12-26, Option B):** the 2026-11-26 date-stamp backfill had
+  rewritten ~1,109 legacy files (mtime → Nov 26) while leaving older markers, so they false-queued under
+  the pure rule. `test-maintain-backfill-migration.mjs` re-stamped exactly those (mtime==Nov-26 AND
+  stale) to a date+time baseline; the 3 genuine post-backfill changes were left to queue. QUEUE is now
+  the honest stale set (1,112 → 3 after migration). Each re-maintained file upgrades to a date+time
+  marker; the steady state is every file carrying a precise date+time marker.
   The builder writes `/tmp/test_maintain_queue.txt` + `.opencode/plans/test-maintain-queue.txt` (paths, oldest-marker-first
-  then most-churned-first) and `test-maintain-queue-details.tsv` (marker / lastChange / reason / path).
+  then most-churned-first) and `test-maintain-queue-details.tsv` (marker / mtime / reason / path).
   (Legacy markers "// @improved-by-ai" and "// @cleaned-by-ai" do NOT exempt a file — those files are
   half-done and are processed by this single combined pass. The subagent normalizes the markers.)
   (Pre-2026-11-26 dateless markers were backfilled with their real maintenance dates from the git pickaxe
@@ -145,9 +163,9 @@ GOALS:
 
 STEPS:
    a. PREFLIGHT (first action): `grep -n '@maintained-by-ai' <file>` — the file was queued because it is
-      UNMARKED, its marker is DATELESS, or its marker date PRE-dates the file's last change (see
+      UNMARKED, its marker is DATELESS, or its marker PRE-dates the file's mtime (pure rule: re-queue only when the TEST FILE ITSELF changed after last maintenance — see
       `.opencode/plans/test-maintain-queue-details.tsv`). Re-maintain it normally. The ONLY instant STOP
-      case is a marker already dated with TODAY's date (the queue is date-gated, so this should never fire;
+      case is a marker already carrying TODAY's date+time (the queue is mtime-gated, so this should never fire;
       it is a safety catch). Then load and analyze the test file.
    b. Scan sibling test files for the same component/module to map existing coverage.
    c. Classify every test in this file:
@@ -161,11 +179,13 @@ STEPS:
       • LOW VALUE — duplicates business logic, no real confidence: remove.
    d. IMPLEMENT the rewrite in this file. This step is REQUIRED — no analysis-only output,
       no approval requests, no planning-only response.
-   e. Markers: place exactly one marker line "// @maintained-by-ai YYYY-MM-DD" (TODAY's date, from
-      `date +%F`) at the top of the file, replacing the existing marker line wherever it sits, and
-      DELETE any legacy markers "// @improved-by-ai" or "// @cleaned-by-ai". This is the LAST
-      edit before returning and the ONLY thing that marks this file done — a file whose marker date
-      still pre-dates its content is re-processed on the next run. Verify with
+   e. Markers: place exactly one marker line "// @maintained-by-ai YYYY-MM-DD HH:MM:SS" (current
+      LOCAL date+time, from `date '+%Y-%m-%d %H:%M:%S'`) at the top of the file, replacing the
+      existing marker line wherever it sits, and DELETE any legacy markers "// @improved-by-ai" or
+      "// @cleaned-by-ai". This stamp MUST be the lane's LAST write — the queue rule is "re-queue only
+      when the file's mtime is later than its marker," so stamping the date+time as the final edit
+      makes mtime ≈ marker and the file will NOT re-queue until something genuinely changes it after.
+      This is the ONLY thing that marks this file done. Verify with
       `grep -n '@maintained-by-ai' <file>` (the output MUST show today's date) and paste
       the grep output in your final summary. (If the file is deleted as a vacuous placeholder,
       no marker is needed — report that instead.)

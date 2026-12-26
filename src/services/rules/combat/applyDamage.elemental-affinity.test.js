@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-110 regression: Elemental Affinity (2024 Draconic Sorcery lv6) — CONSUMER seam.
 // The chosen-type chooser stamps the runtime key `_Elemental_Affinity_chosenType`
 // (producer = elementalAffinityHandler, via choiceStorage name "Elemental Affinity" —

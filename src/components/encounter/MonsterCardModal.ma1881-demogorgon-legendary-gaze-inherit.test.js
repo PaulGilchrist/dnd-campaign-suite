@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-1881: legendary Gaze CHILD (`delegates_to:"Gaze"`) inherit-of-variants —
 // PURE-FUNCTION lane: pins what legendaryDelegateChooserAction
 // (MonsterCardModal.jsx :723-742) COPIES onto the child and its byte-inert

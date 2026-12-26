@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // Lane: useSpellCastExecutor.castAction — the cast TRIGGER seam. Owns what the
 // executor DISPATCHES at the chokepoint: exact executeSpellCast payload (spell,
 // metaCtx, options incl. extraMeta spread and cachedPosRef positions), the

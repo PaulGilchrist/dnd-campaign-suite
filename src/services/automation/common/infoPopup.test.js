@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // Pure, deterministic contract test for the infoPopup() helper:
 // builds an automation_info popup and Object.assign()s extraProps onto the
 // TOP-LEVEL result (never into payload; automation is passed by reference).

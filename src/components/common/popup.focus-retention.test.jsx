@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-16
+// @maintained-by-ai 2026-12-26 12:11:07
 // Focus-retention regression (bug-roll-result-popup-escape-inert-when-opened-over-stat-modal):
 // a roll-RESULT face opens over the monster stat modal; the roll commit's SSE
 // echo bumps runtimeStateTick, the initiative card re-keys (key

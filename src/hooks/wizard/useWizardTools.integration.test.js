@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // Seam (test-suite trim, 2026-10):
 // - Engine `useWizardConfig.test.js` owns generic config behaviour (slot state,
 //   warnings, preSelect auto-merge mechanics incl. hasItems guards, error logging).

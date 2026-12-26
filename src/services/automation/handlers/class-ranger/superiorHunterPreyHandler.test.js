@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // Deterministic unit contract for superiorHunterPreyHandler: an info-only popup
 // handler with three branches (no combat context / no Hunter's Mark concentration
 // / active rules recap). getCombatContext is a stable module seam; each test sets

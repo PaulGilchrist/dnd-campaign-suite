@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-08
+// @maintained-by-ai 2026-12-26 12:11:07
 // PartyPresenceModal — the bulk Split-Party picker: presence initial state
 // from the away flags, Apply emits the full want-away map for every player
 // row, and the quick actions (All Present / All Away) flip the draft set.

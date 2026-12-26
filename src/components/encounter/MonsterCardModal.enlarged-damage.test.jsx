@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-0655: Enlarge STR-dice consumer — the monster attack-damage seam
 // (buildAutoDamageOptions via enlargedAttackDamageFields in handleAttack)
 // doubles the PRIMARY dice count of `strength_based:true` rows ONLY while

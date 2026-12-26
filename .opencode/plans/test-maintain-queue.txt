@@ -1,1 +1,3 @@
-
+src/components/hex-map/HexGridLayer.test.jsx
+src/components/hex-map/POIPanel.test.jsx
+src/components/hex-map/MarchingOrderPanel.cosmetics.test.jsx

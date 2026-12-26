@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-26 12:11:07
 // CLA-320 dispatch lane: Soulknife Psychic Teleportation ships as an
 // auto_effect row (no type-level handler key exists — HANDLER_MAP has no
 // 'auto_effect' entry), so resolveHandler's effect-route branch

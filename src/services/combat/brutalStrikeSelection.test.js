@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // CANON selection-priority lane for selectBrutalStrikeRiders (2024 Barbarian
 // Brutal Strike riders): pure filter + sort, zero RNG — fixed candidate arrays
 // in, exact output-name order pinned by hand ONCE per row (never re-run the

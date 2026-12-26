@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // MN-015 regression: validateSizeLimit must resolve monster SIZE from
 // monsters.json via getMonsterData (suffix-strip 'Hill Giant 1' -> 'Hill Giant')
 // because EB combatSummary creatures historically carried no size field.

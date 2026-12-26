@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // Deterministic unit tests for bardicInspirationDefenseHandler.handle — the sole
 // execution coverage for the 'bardic_inspiration_defense' automation (dispatched via
 // src/services/automation/index.js registry). All deps are mocked; no app churn

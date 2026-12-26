@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-26 12:11:07
 // attackRiderHandler.handleShieldBash prerequisite-refusal lane: shield equip
 // check (hasEquippedShield — armor_category / equipment_category / magic
 // base-name via the real parseMagicItemName), the full lastAttack guard

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-26 12:11:07
 // Lane: useLastKnownPositions = the per-client position-memory oracle behind
 // last-known-position mode (roadmap Item 7). It decides WHO ghosts: recording
 // happens only while a creature token is unfogged on this client, ghosts are

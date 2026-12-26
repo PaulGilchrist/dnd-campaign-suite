@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-0791: Giant Axe Beak "Talons" — prose carries "If the target is a
 // Large or smaller creature, it has the Prone condition" but the row shipped
 // WITHOUT hit_conditions, so the condition rider was structurally inert

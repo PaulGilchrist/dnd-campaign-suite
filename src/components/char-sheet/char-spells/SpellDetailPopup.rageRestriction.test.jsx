@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-26 12:11:07
 // SpellDetailPopup — Rage casting restriction (canonical Rage suite).
 // While the "Rage" buff is active the popup blocks ALL casting
 // (computeCanCast's `if (!isRaging)` short-circuits every payment channel).

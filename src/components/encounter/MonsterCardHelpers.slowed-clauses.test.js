@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-26 12:11:07
 // MA-0087: Adult Copper Dragon Slowing Breath "slowed" rider clause parse
 // contract. 'slowed' is NOT a registered condition (no badge consumer), so
 // each clause maps to an EXISTING registered te with a live consumer:

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * rules-hunterPrey.js PRODUCER lane — owns the Horde Breaker marker (family
  * canon: superiorHuntersPrey.integration.test.js:19 cites THIS file as the

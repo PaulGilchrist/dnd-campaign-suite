@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-26 12:11:07
 /**
  * calmEmotions TRIO lane #1880 — eligibility (trio seam map lives in the header of
  * calmEmotionsHandler-effects.test.js). Owns resolveCalmEmotionsEligibility L70-111 and
