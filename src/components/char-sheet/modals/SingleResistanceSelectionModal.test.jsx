@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SingleResistanceSelectionModal from './SingleResistanceSelectionModal.jsx';
@@ -88,13 +88,18 @@ describe('SingleResistanceSelectionModal', () => {
     expect(checkedRadios()).toHaveLength(0);
   });
 
-  it('shows the current type in the instruction, option marker, and button label when existingType is set', () => {
+  it('shows the current type in the instruction, option marker, and button label when existingType is set, and clears the marker once a type is chosen', () => {
     const actionWithExisting = { ...baseAction, existingType: 'Fire' };
     render(<SingleResistanceSelectionModal {...makeProps({ action: actionWithExisting })} />);
     expect(screen.getByText(/Change damage type \(currently Fire\)/)).toBeInTheDocument();
     expect(screen.getByText('(current)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change Damage Type' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Choose Damage Type' })).not.toBeInTheDocument();
+
+    // The "(current)" marker is a pre-selection hint only — it clears once any
+    // type is chosen (isExisting && !hasSelection).
+    selectDamageType('Fire');
+    expect(screen.queryByText('(current)')).not.toBeInTheDocument();
   });
 
   it('resolves header title (title prop > action name > generic)', () => {
@@ -182,16 +187,6 @@ describe('SingleResistanceSelectionModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('routes through onConfirm instead of applyTypeChoice when onConfirm is provided', () => {
-    const onConfirm = vi.fn();
-    render(<SingleResistanceSelectionModal {...makeProps({ onConfirm })} />);
-    selectDamageType('Fire');
-    fireEvent.click(screen.getByRole('button', { name: 'Choose Damage Type' }));
-    expect(onConfirm).toHaveBeenCalledWith('Fire');
-    expect(fiendishResilienceHandler.applyTypeChoice).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-  });
-
   it('stays on the selection screen when applyTypeChoice resolves without a result (release leg)', async () => {
     fiendishResilienceHandler.applyTypeChoice.mockResolvedValue(null);
     render(<SingleResistanceSelectionModal {...defaultProps} />);
@@ -245,7 +240,7 @@ describe('SingleResistanceSelectionModal', () => {
       expect(fiendishResilienceHandler.applyTypeChoice).toHaveBeenCalledTimes(1);
     });
 
-    it('onConfirm leg: same-tick double-press confirms once, commits both footer faces inert, and holds (host owns the unmount)', () => {
+    it('onConfirm leg: routes the choice through onConfirm once — no self-apply, no result screen — and a same-tick double-press commits both footer faces inert and holds (host owns the unmount)', () => {
       const onConfirm = vi.fn();
       render(<SingleResistanceSelectionModal {...makeProps({ onConfirm })} />);
       selectDamageType('Fire');
@@ -258,6 +253,8 @@ describe('SingleResistanceSelectionModal', () => {
       expect(onConfirm).toHaveBeenCalledTimes(1);
       expect(onConfirm).toHaveBeenCalledWith('Fire');
       expect(fiendishResilienceHandler.applyTypeChoice).not.toHaveBeenCalled();
+      // The onConfirm path never swaps to a result screen (the host owns the flow).
+      expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
 
       // Committed face persists: the forward leg has no observable settle from
       // here (the host unmount is outside this island), so the latch holds and

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { applySuperiorityDamageBonuses } from './handleSuperiorityBonuses.js';
 import { getRuntimeValue, setRuntimeValue } from '../../runtime/useRuntimeState.js';
@@ -107,7 +107,8 @@ describe('applySuperiorityDamageBonuses', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(store[key]).toBe(value);
         expect(errSpy).toHaveBeenCalledTimes(1);
-        expect(String(errSpy.mock.calls[0][0])).toContain('same_as_weapon');
+        // The loud refusal names the refused source — per-source attribution.
+        expect(String(errSpy.mock.calls[0][0])).toContain(key);
     });
 
     it("folds the commander's die from its OWN label system under a typeless context while the context-type sibling refuses", () => {
@@ -120,7 +121,8 @@ describe('applySuperiorityDamageBonuses', () => {
         expect(result.formula).toBe("1d8+5 + 7 [Commander's Strike (Bandit)]");
         expect(result.total).toBe(16);
         expect(result.rolls).toEqual([4, 5, 7]);
-        // bonus + the two commanderStrike reset keys (MN-003 read-before-clear)
+        // Exactly the bonus + its two reset keys were cleared — the refusing
+        // sibling wrote nothing (MN-003 read-before-clear is pinned by the label).
         expect(setRuntimeValue).toHaveBeenCalledTimes(3);
         expect(store.lungingAttackDieValue).toBe(2);
         expect(errSpy).toHaveBeenCalledTimes(1);

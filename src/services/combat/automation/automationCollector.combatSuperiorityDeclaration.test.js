@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // S252 F1 census — the combat_superiority_declaration row lane (the
 // MN-002 family pattern: #2082 grant_attack, #2083 movement/skill_check —
 // inherit for the next row type). The 2014 Lunging Attack declaration row
@@ -57,8 +57,10 @@ describe('collectAutomationFromFeatures – combat_superiority_declaration row (
             hasAutomation: true,
         }])
         // The merged Special Actions row carries the envelope as its
-        // .automation; handleCombatSuperiorityDeclaration reads
-        // action.automation.maneuverName off it.
+        // .automation — mergeAutomationSpecialActions (rules-helpers.js) wraps
+        // each collected row as { name, description, automation: sa, ... };
+        // handleCombatSuperiorityDeclaration reads action.automation.maneuverName
+        // off it, and isInteractiveAutomation gates the clickable render.
         const mergedRow = { name: 'Lunging Attack', automation: result.specialActions[0] }
         expect(isInteractiveAutomation(mergedRow)).toBe(true)
     })

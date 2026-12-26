@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // Owner file for the invisibility GATE of the forced-success save seam in
 // handlePlayerSaveDamage: the careful-spell and contact-patron routes both
 // converge on applyForcedSuccessSave, where endInvisibilityOnHostileAction

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Base lane for ShortRestModal: initial render/state, hit-dice roll UI, class-feature
 // gating/display, Escape/backdrop close behavior, and the primary completion flow
 // (onComplete, exact Sorcerous Restoration writes, CLA-011 Arcane Recovery merged
@@ -198,7 +198,7 @@ describe('ShortRestModal', () => {
   });
 
   describe('hit dice rolling', () => {
-    it('Roll One logs one honest line — roll 4 + CON 2 = 6, consuming one die', () => {
+    it('Roll One logs an honest line and accumulates across presses — roll 4 + CON 2 = 6 each, one die consumed per press', () => {
       // CON 2 vs the fixture's Charisma 3 proves the Constitution bonus (not
       // another ability) is wired into the recovery.
       renderModal();
@@ -209,11 +209,7 @@ describe('ShortRestModal', () => {
       expect(rows[0].children[1].textContent).toBe('6');
       expect(recoveredTotalText()).toContain('Total HP Recovered: 6');
       expect(screen.getByText(/4 of 5 remaining/)).toBeInTheDocument();
-    });
-
-    it('Roll One twice accumulates recovery and consumes dice', () => {
-      renderModal();
-      rollOne();
+      // Second press: the total ACCUMULATES (never replaces) and the next die burns.
       rollOne();
       expect(rollLogRows()).toHaveLength(2);
       expect(recoveredTotalText()).toContain('Total HP Recovered: 12');
@@ -248,18 +244,22 @@ describe('ShortRestModal', () => {
   });
 
   describe('class feature gating', () => {
-    it('offers the exact restore amount while restoration uses remain, and latches on request', () => {
-      setupGetRuntimeValue({ sorcerousRestorationUses: 1 });
+    // Gate: restorationAvailable = uses !== 0 (computeSorcererRestFlags) — the
+    // exact restore amount is offered and latches on request while a use remains;
+    // once spent, the section offers nothing.
+    it.each([
+      { uses: 1, want: true, why: 'a use remains' },
+      { uses: 0, want: false, why: 'exhausted' },
+    ])('Sorcerous Restoration when $uses of 1 uses remain: offered $want ($why)', ({ uses, want }) => {
+      setupGetRuntimeValue({ sorcerousRestorationUses: uses });
       renderModal(SORCERER);
-      fireEvent.click(screen.getByRole('button', { name: 'Regain 2 Sorcery Points' }));
-      expect(screen.getByText('Restoration requested')).toBeInTheDocument();
-      expect(screen.queryByText(/Regain .* Sorcery Points/)).not.toBeInTheDocument();
-    });
-
-    it('offers nothing for a Sorcerer whose restoration uses are exhausted', () => {
-      setupGetRuntimeValue({ sorcerousRestorationUses: 0 });
-      renderModal(SORCERER);
-      expect(screen.queryByText(/Regain .* Sorcery Points/)).not.toBeInTheDocument();
+      if (want) {
+        fireEvent.click(screen.getByRole('button', { name: 'Regain 2 Sorcery Points' }));
+        expect(screen.getByText('Restoration requested')).toBeInTheDocument();
+        expect(screen.queryByText(/Regain .* Sorcery Points/)).not.toBeInTheDocument();
+      } else {
+        expect(screen.queryByText(/Regain .* Sorcery Points/)).not.toBeInTheDocument();
+      }
     });
 
     it.each([
@@ -373,44 +373,49 @@ describe('ShortRestModal', () => {
       // re-asserted here.
     });
 
-    it('writes the exact sorcery pool and consumes the use on completion', async () => {
-      setupGetRuntimeValue({ sorceryPoints: 3, sorcerousRestorationUses: 1 });
+    // Sorcerous Restoration completion write contract: min(maxSp, stored +
+    // restore) with maxSorceryPoints 5 and restore 2, plus the use spend. Four
+    // stored-bucket faces, one contract:
+    //  • 3 → 5: the clamp at the book pool;
+    //  • 0 → 2: a spent pool regains exactly the restore amount (kills an
+    //    ignore-the-stored-bucket mutant that would write maxSp);
+    //  • ABSENT → 5: the S279 census pin (SP fleet canon `stored ?? max`) — an
+    //    unseeded bucket (#1317 mid-session add) falls back to the book-granted
+    //    pool, full stays full; the pre-convergence `: 0` floor wrote a full
+    //    sorcerer DOWN to restoreAmount. (The mock returns null for a missing
+    //    key and for an explicit null — the source's `!= null` selector is one
+    //    branch either way.)
+    //  • '3' → 5: the numeric-string ADMIT face — the guard checks finiteness,
+    //    NOT typeof, so a typeof-check mutant (refusing the string, zero writes)
+    //    fails here.
+    it.each([
+      ['a stored 3', 3, 5],
+      ['a stored 0', 0, 2],
+      ['an ABSENT (null) bucket', null, 5],
+      ['a numeric-string bucket', '3', 5],
+    ])('Sorcerous Restoration completion with sorceryPoints %s writes %i and spends the use', async (_label, stored, want) => {
+      setupGetRuntimeValue({ sorceryPoints: stored, sorcerousRestorationUses: 1 });
       renderModal(SORCERER);
       fireEvent.click(screen.getByRole('button', { name: 'Regain 2 Sorcery Points' }));
       completeRest();
       await flush();
-      // maxSorceryPoints 5, restore 2 → min(5, 3+2) = 5; restorationUses: 0 = spent.
       expect(setRuntimeValueMock.mock.calls.filter(c => c[1] === 'sorceryPoints')).toHaveLength(1);
-      expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'sorceryPoints', 5, mockCampaignName);
+      expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'sorceryPoints', want, mockCampaignName);
       expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'sorcerousRestorationUses', 0, mockCampaignName);
     });
 
-    // S279 census pin (the SP fleet canon `stored ?? max`): an ABSENT
-    // sorceryPoints bucket is the legitimate unseeded state (#1317
-    // mid-session add) — the regain falls back to the book-granted pool, so
-    // min(maxSp, maxSp + restore) = maxSp, the honest no-op at full. The pre-
-    // convergence `: 0` floor wrote a full sorcerer DOWN to restoreAmount.
-    it('materializes the book pool (not the restore amount) when sorceryPoints is ABSENT (S279 mid-session-add face)', async () => {
-      setupGetRuntimeValue({ sorcerousRestorationUses: 1 }); // sorceryPoints absent → null
-      renderModal(SORCERER);
-      fireEvent.click(screen.getByRole('button', { name: 'Regain 2 Sorcery Points' }));
-      completeRest();
-      await flush();
-      // maxSorceryPoints 5, restore 2 → min(5, 5+2) = 5 (full stays full).
-      expect(setRuntimeValueMock.mock.calls.filter(c => c[1] === 'sorceryPoints')).toHaveLength(1);
-      expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'sorceryPoints', 5, mockCampaignName);
-      expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'sorcerousRestorationUses', 0, mockCampaignName);
-    });
-
-    // NaN-GATE family corrupt-face pin (fixpass#18 idiom, #361 pattern) — the
-    // validate-first guard in applySorcerousRestorationState: pre-fix, a corrupt
-    // sorceryPoints bucket coerced to NaN and Math.min(maxSp, NaN + restore)
-    // RETURNED NaN into the bucket. The WHOLE leg refuses (both writes) — the
-    // feature stays armed for a re-rest after the GM repairs the bucket.
+    // NaN-GATE family corrupt-face pin (fixpass#18 idiom, #361 pattern; the
+    // refined 2-face idiom, run2#5107) — the validate-first guard in
+    // applySorcerousRestorationState: pre-fix, a corrupt sorceryPoints bucket
+    // coerced to NaN and Math.min(maxSp, NaN + restore) RETURNED NaN into the
+    // bucket. The WHOLE leg refuses (both writes) — the feature stays armed for
+    // a re-rest after the GM repairs the bucket. Two representative faces cover
+    // BOTH rejection paths of `!= null && !Number.isFinite(Number(...))`: 'abc'
+    // stands for the whole NaN-coercion family (Number('abc') === Number({}) ===
+    // Number(NaN) === NaN); Infinity passes Number() and fails only isFinite.
+    // (The numeric-string ADMIT face is pinned in the write-contract it.each above.)
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses the restoration loudly with zero writes when sorceryPoints is %s', async (_label, corrupt) => {
       setupGetRuntimeValue({ sorceryPoints: corrupt, sorcerousRestorationUses: 1 });

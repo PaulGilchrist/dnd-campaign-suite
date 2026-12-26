@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Base-render lane for StepsOfTheFeyTauntModal: chooser header title/featureName
 // fallback, prompt copy, four step-card labels/descriptions, the chooser exit
 // button label, and the clickable/disabled + zero-inline-style recipe — rendered
@@ -94,6 +94,8 @@ describe('StepsOfTheFeyTauntModal - base chooser render', () => {
 
         rerender(<StepsOfTheFeyTauntModal {...makeProps({ title: undefined })} />);
         expect(container.querySelector('.sp-header')).toHaveTextContent('Steps of the Fey');
+        // The same fallback drives the prompt copy (source :690).
+        expect(screen.getByText(/Choose how you use/)).toHaveTextContent('Choose how you use Steps of the Fey:');
     });
 
     it('renders the prompt with the interpolated name and exactly four step cards with exact labels and descriptions', () => {
@@ -123,7 +125,7 @@ describe('StepsOfTheFeyTauntModal - base chooser render', () => {
         // disappearing/refreshing confirm views still carry inline styles and
         // belong to their own step lanes. The zero-uses NOTE copy is owned by
         // noUses.test.jsx (exact-text pin); this test pins the styling swap only.
-        const { rerender } = render(<StepsOfTheFeyTauntModal {...makeProps()} />);
+        const { container, rerender } = render(<StepsOfTheFeyTauntModal {...makeProps()} />);
 
         let cards = screen.getAllByTestId(/step-option-/);
         expect(cards).toHaveLength(4);
@@ -132,18 +134,20 @@ describe('StepsOfTheFeyTauntModal - base chooser render', () => {
             expect(card).not.toHaveClass('disabled');
         }
         // Uses available: no-uses note absent; zero inline styles in the body.
-        expect(document.querySelector('.fey-taunt-no-uses')).toBeNull();
-        expect(document.querySelectorAll('.sp-body [style]')).toHaveLength(0);
+        expect(container.querySelector('.fey-taunt-no-uses')).toBeNull();
+        expect(container.querySelectorAll('.sp-body [style]')).toHaveLength(0);
 
         // Zero-uses state: cards gain .disabled, lose .clickable — still zero
-        // inline styles.
+        // inline styles. (The behavioral gating at zero uses — inert clicks,
+        // refusal copy — is pinned in noUses.test.jsx; this is the styling
+        // recipe only.)
         rerender(<StepsOfTheFeyTauntModal {...makeProps({ newCount: 0 })} />);
         cards = screen.getAllByTestId(/step-option-/);
         for (const card of cards) {
             expect(card).toHaveClass('disabled');
             expect(card).not.toHaveClass('clickable');
         }
-        expect(document.querySelectorAll('.sp-body [style]')).toHaveLength(0);
+        expect(container.querySelectorAll('.sp-body [style]')).toHaveLength(0);
     });
 });
 

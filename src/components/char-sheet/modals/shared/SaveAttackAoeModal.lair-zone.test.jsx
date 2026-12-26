@@ -1,11 +1,12 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // MA-0042: area picker persisting-zone arm seam — the save+damage zone lane.
 // With a zoneTe payload the confirm writes a zone te per covered creature
 // (`lair_insect_cloud`, source=caster, repeatTurnEnd) + caster tracking
 // `_lair_insect_cloud_<caster>` {saveDc, saveType, radiusFt, repeatTurnEnd,
 // damage, duration, affectedNames}, plus a GM-enforced ability_use log whose
 // RAW "repeat 3d6 at turn end" clause stays advisory copy while zones
-// enforcement is off — the log says so. zoneTe null ⇒ byte-inert: zero zone
+// enforcement is off — the log says so, and flips to the engine-consumed
+// claim when enforcement is ON (both arms pinned). zoneTe null ⇒ byte-inert: zero zone
 // state. Ordinary save math is unchanged by the arm (fail full / success
 // half). MA-0610 #217 clobber-fix pinned both ways: repeat-row arms carry the
 // H3 damage-derived recurringDie when authored, and NEVER fabricate it when
@@ -40,7 +41,6 @@ vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({ 
 vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
   resolveSaveLaneDefenses: vi.fn(async ({ creature }) => ({ resistances: creature?.resistances || [], immunities: creature?.immunities || [] })),
   applyDamageToTarget: vi.fn(),
-  computeDamageAfterSave: vi.fn((raw, success, dcSuccess) => (success && dcSuccess === 'half' ? Math.floor(raw / 2) : raw)),
   computeDamageAfterEvasion: vi.fn((raw, success, dcSuccess) => (success && dcSuccess === 'half' ? Math.floor(raw / 2) : raw)),
   computeDamageAfterResistancesWithDetails: vi.fn(({ rawDamage }) => ({ finalDamage: rawDamage })),
   hasEvasionForSave: vi.fn(() => false),
@@ -126,17 +126,14 @@ describe('MA-0042 area picker persisting-zone arm', () => {
   it('mixed confirm arms the zone: te per creature + caster tracking + honest arm log; save math halves damage only', async () => {
     await openAndConfirm();
 
-    // Zone te: one per covered creature, exact FULL-set pinned on EVERY armed
-    // te — source=caster, DC/radius carried, persistent (until_end_of_zone)
-    // with the Constitution repeat-save descriptor riding on the te for the
-    // turn-end consumer, and the H3 damage-derived recurringDie '3d6' (from
-    // zoneTe.damage, insect-cloud's ONLY authored die) SURVIVING the
-    // ma0610TeDescriptors spread. Pre-fix the unconditional `recurringDie:
-    // zoneTe.recurringDie || undefined` key spread AFTER h3TeRepeatDescriptors
-    // clobbered it to undefined, so zoneRepeatTurnEndService.resolveZoneDice
-    // saw nothing on the te. toEqual treats the still-inert undefined
-    // recurringType/repeatSave/noun keys as absent — identical to the on-disk
-    // JSON shape.
+    // Zone te: exact FULL-set pinned on EVERY armed te — source=caster,
+    // DC/radius carried, persistent until_end_of_zone, the Constitution
+    // repeat-save descriptor riding for the turn-end consumer, and the H3
+    // damage-derived recurringDie '3d6' (from zoneTe.damage, insect-cloud's
+    // ONLY authored die) SURVIVING the ma0610TeDescriptors spread — the #217
+    // clobber fix (see header). toEqual treats the still-inert undefined
+    // recurringType/repeatSave/noun keys as absent — identical to the
+    // on-disk JSON shape.
     const tes = runtime.store['campaign.targetEffects'].filter(t => t.effect === 'lair_insect_cloud');
     expect(tes.map(t => t.target).sort()).toEqual(['Thug 1', 'Thug 2']);
     const expectedTe = {
@@ -179,6 +176,22 @@ describe('MA-0042 area picker persisting-zone arm', () => {
     expect(byTarget['Thug 2']).toBe(5);
     const logs = addEntry.mock.calls.map(c => c[1]).filter(e => e.rollType === 'save-damage');
     expect(logs.map(l => [l.targetName, l.saveResult, l.finalDamage].join(':')).sort()).toEqual(['Thug 1:failure:10', 'Thug 2:success:5']);
+  });
+
+  // The same arm log's claim flips with the enforcement flag (H3 §17 honesty
+  // contract): enforcement ON ⇒ the log must claim the turn-end repeat is
+  // engine-consumed — NEVER the "currently off — GM-adjudicated" confession
+  // the test above pins. An indefinite ("until dismissed") duration stays
+  // clock-free GM-enforced even while enforcement is live: no fabricated
+  // expiry clock (L5-003 §8.3 arms a clock only for parseable durations).
+  it('zones enforcement ON → arm log claims engine-consumed repeat (never the off confession); indefinite duration stays clock-free', async () => {
+    runtime.store['campaign.enforcement'] = { mode: 'on', zones: true };
+    await openAndConfirm();
+
+    const log = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use' && (e.description || '').includes('lair_insect_cloud zone armed'));
+    expect(log.description).toMatch(/Repeat 3d6 at turn end engine-consumed: zone repeat save, full damage on fail \/ half on success \(new occupants adjudicated by the GM\)/);
+    expect(log.description).not.toMatch(/currently off/);
+    expect(log.description).toMatch(/Duration until dismissed or used again \(advisory\) — GM-enforced/);
   });
 
   // MA-0610 #217 negative (bytes that ship): repeat zoneTe WITHOUT damage

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // handlePlayerSaveDamage targetEffect lane: verifies the handler's resolveTargetSaveContext
 // wiring — activeBuffs-derived flags, strict-=== true runtime flags, the elder champion
 // attacker self-guard, campaign.targetEffects filtering for the target, rider and
@@ -216,11 +216,10 @@ describe('handlePlayerSaveDamage - targetEffects and buff flags', () => {
                 buffs: [{ name: 'Protection from Poison', effect: 'other' }],
                 expected: ALL_FLAGS_FALSE,
             },
-            {
-                title: 'no buffs',
-                buffs: [],
-                expected: ALL_FLAGS_FALSE,
-            },
+            // No 'empty buffs' row: an empty array and the two mismatch rows above
+            // all take the identical hasBuffMatching path (Array.isArray + some →
+            // false), and the null-store default (`|| []`) is exercised by every
+            // other group in this file, which reads activeBuffs as null.
         ])('derives $title flag from activeBuffs', async ({ buffs, expected }) => {
             mockRuntimeReads({ 'TestWizard.activeBuffs': buffs });
 
@@ -264,24 +263,33 @@ describe('handlePlayerSaveDamage - targetEffects and buff flags', () => {
                 title: 'active attacker distinct from target',
                 attackerName: 'Goblin',
                 attackerActive: true,
+                targetActive: false,
                 expected: true,
             },
             {
-                title: 'absent attackerName resolves to self — guard blocks own flag',
+                // Self-cast face: attackerName absent ⇒ the attacker resolves to the
+                // caster (= the target). The target's OWN active flag must not leak
+                // through as the attacker flag — the fixture arms it true, so a
+                // guard-less implementation would produce true and fail this row.
+                title: 'absent attackerName resolves to self — guard blocks an active own flag',
                 attackerName: undefined,
                 attackerActive: true,
+                targetActive: true,
                 expected: false,
             },
             {
+                // Kills "flag = attacker is distinct" (value never consulted): the
+                // attacker's flag is read and false must map to false.
                 title: 'distinct but inactive attacker',
                 attackerName: 'Goblin',
                 attackerActive: false,
+                targetActive: false,
                 expected: false,
             },
-        ])('isElderChampionAttackerActive=$expected when $title', async ({ attackerName, attackerActive, expected }) => {
+        ])('isElderChampionAttackerActive=$expected when $title', async ({ attackerName, attackerActive, targetActive, expected }) => {
             mockRuntimeReads({
                 'Goblin.elderChampionActive': attackerActive,
-                'TestWizard.elderChampionActive': false,
+                'TestWizard.elderChampionActive': targetActive,
             });
 
             const context = { ...BASE_CONTEXT, ...(attackerName ? { attackerName } : {}) };
@@ -291,28 +299,25 @@ describe('handlePlayerSaveDamage - targetEffects and buff flags', () => {
         });
     });
 
-    describe('campaign.targetEffects filtered to the target', () => {
-        it.each([
-            {
-                title: 'mixed targets keep only the target\'s own',
-                te: [
-                    { target: 'OtherPlayer', effect: 'some_effect' },
-                    { target: 'TestWizard', effect: 'relevant_effect' },
-                    { target: 'TestWizard', effect: 'another_effect' },
-                ],
-                expected: [
-                    { target: 'TestWizard', effect: 'relevant_effect' },
-                    { target: 'TestWizard', effect: 'another_effect' },
-                ],
-            },
-            { title: 'null store', te: null, expected: [] },
-        ])('passes $title', async ({ te, expected }) => {
-            mockRuntimeReads({ 'campaign.targetEffects': te });
-
-            const { targetEffects } = await runSave();
-
-            expect(targetEffects).toEqual(expected);
+    // Mixed-target store: only the target's own rows survive into the
+    // computeConditionEffects seam. (The null-store `|| []` default needs no row:
+    // every other group here reads campaign.targetEffects as null and would crash
+    // loudly if the default were dropped.)
+    it('campaign.targetEffects filtered to the target — mixed targets keep only the target\'s own', async () => {
+        mockRuntimeReads({
+            'campaign.targetEffects': [
+                { target: 'OtherPlayer', effect: 'some_effect' },
+                { target: 'TestWizard', effect: 'relevant_effect' },
+                { target: 'TestWizard', effect: 'another_effect' },
+            ],
         });
+
+        const { targetEffects } = await runSave();
+
+        expect(targetEffects).toEqual([
+            { target: 'TestWizard', effect: 'relevant_effect' },
+            { target: 'TestWizard', effect: 'another_effect' },
+        ]);
     });
 
     describe('targetEffects applied as save disadvantage', () => {

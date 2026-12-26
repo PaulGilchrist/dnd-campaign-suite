@@ -1,17 +1,18 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // CLA-237 regression: Nature's Ward (2024 Druid, Circle of the Land lv10)
-// resistance ignored on the PC save-damage prompt lane. Persisted combatSummary
-// player entries are minimal stubs (CLA-119 family — no automation/computedStats),
-// so applyPlayerSaveDamage / applySecondaryPromptDamage fed resolveCreatureDefenses
-// stubs whose automation was undefined → the CLA-336 land_resistance fold never
-// fired and failed saves paid FULL unhalved elemental damage. The lanes must
-// forward the full-stat characters prop (monster-attack/quick-roll seam twin,
-// useLoggedDiceRollSaves.js:367) to applyDamageToTarget instead.
+// resistance was ignored on the PC save-damage prompt lane — persisted
+// combatSummary player entries are minimal CLA-119 stubs (no automation/
+// computedStats), so applyPlayerSaveDamage / applySecondaryPromptDamage must
+// forward the FULL-STAT characters prop (the monster-attack/quick-roll seam
+// twin, useLoggedDiceRollSaves.js charactersRef lane) to applyDamageToTarget,
+// and the no-fallback law demands a loud console.error when the prop is
+// missing on either leg.
 //
-// Scope: this file pins the MODAL forwarding contract only (primary leg,
-// secondary leg, and the missing-prop loud guard on BOTH legs). The actual
-// resistance halving lives at the real applyDamage choke point — covered in
-// applyDamage.natures-ward.test.js.
+// Scope: the MODAL forwarding contract only — both prompt legs + the
+// missing-prop loud guard. Owned elsewhere: the actual resistance halving at
+// the applyDamage choke point (applyDamage.natures-ward.test.js) and the
+// single-apply / no-secondary MA-0563 isolation shape
+// (SaveAttackAoeModal.damage-resolution.test.jsx).
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -86,7 +87,6 @@ vi.mock('../../../../hooks/combat/handlers/handleOverchannelSelfDamage.js', () =
 }));
 
 vi.mock('../../../../hooks/combat/loggedDiceRollUtils.js', () => ({
-  getGuardianProtectionAcBonus: vi.fn(() => 0),
   hasSoulstitchProtection: vi.fn(() => false),
   clearSoulstitchStamp: vi.fn(),
 }));
@@ -136,6 +136,10 @@ const baseProps = {
   onClose: vi.fn(),
 };
 
+// Every scenario here is dual-pool: secondaryDamage rides the prompt, so a
+// failed save produces exactly TWO self-targeted apply legs.
+const DUAL_PROPS = { secondaryDamage: '2d6', secondaryDamageType: 'Necrotic' };
+
 function selectAndConfirm(name) {
   const input = screen.getByText(name).closest('label').querySelector('input[type="checkbox"]');
   fireEvent.click(input);
@@ -163,11 +167,10 @@ const failedSaveDetail = {
 
 const selfApplies = () => applyDamageToTarget.mock.calls.filter(c => c[1] === 'Wild_Sage_Druid');
 
-// expectedApplies = the number of self-targeted apply legs the scenario must
-// produce (1 primary-only, 2 with a secondary) — the wait holds until the
-// FULL leg set has landed, never resolving on the first apply while a
-// secondary leg is still in flight.
-async function castFailOnSelf(props = {}, expectedApplies = 1) {
+// Renders, picks the druid, fails the save, and waits until the FULL dual-leg
+// set has landed — never resolving on the first apply while the secondary leg
+// is still in flight.
+async function castFailOnSelf(props = {}) {
   await act(async () => {
     render(<SaveAttackAoeModal {...baseProps} {...props} />);
   });
@@ -178,7 +181,7 @@ async function castFailOnSelf(props = {}, expectedApplies = 1) {
     dispatchSaveResult(failedSaveDetail);
   });
   await waitFor(() => {
-    expect(selfApplies()).toHaveLength(expectedApplies);
+    expect(selfApplies()).toHaveLength(2);
   });
 }
 
@@ -195,44 +198,33 @@ describe('SaveAttackAoeModal — CLA-237 Nature\'s Ward save-damage lane', () =>
     vi.clearAllMocks();
   });
 
-  it('failed-save PC apply forwards FULL-STAT characters (automation.passives visible), not cs stubs', async () => {
-    await castFailOnSelf();
-
-    const applied = selfApplies();
-    expect(applied).toHaveLength(1);
-    const [cs, , damage, types, opts] = applied[0];
-    // Raw 41 passes through the evasion/save adjudication uncut for the
-    // RESISTANCE fold to halve inside applyDamageToTarget (real impl).
-    expect(damage).toBe(41);
-    expect(types).toEqual(['Lightning']);
-    expect(opts.ignoreResistance).toBe(false);
-    expect(carriesLandResistance(opts.characters)).toBe(true);
-    // HP still rides the minimal cs player stub — the defense-vs-HP split
-    // the CLA-237 fix preserves (cs entry unchanged as first arg).
-    expect(cs.creatures.some(c => c.type === 'player' && !c.automation)).toBe(true);
-  });
-
-  it('secondary save-damage leg rolls, pays, and forwards its own damage with the SAME full-stat characters', async () => {
-    await castFailOnSelf({ secondaryDamage: '2d6', secondaryDamageType: 'Necrotic' }, 2);
+  it('failed-save dual-pool PC lanes forward FULL-STAT characters (automation.passives visible) on BOTH legs, each paying its own pool', async () => {
+    await castFailOnSelf(DUAL_PROPS);
 
     const applied = selfApplies();
     expect(applied).toHaveLength(2);
     const primary = applied.find(c => c[3][0] === 'Lightning');
     const secondary = applied.find(c => c[3][0] === 'Necrotic');
-    // Each leg pays its OWN rolled pool (2d6→7, not a replayed primary 41).
-    expect(primary?.[2]).toBe(41);
-    expect(secondary?.[2]).toBe(7);
-    expect(carriesLandResistance(primary?.[4].characters)).toBe(true);
-    expect(carriesLandResistance(secondary?.[4].characters)).toBe(true);
-    // PC prompt secondary lane resolves defenses (ignoreResistance false) —
-    // distinguishes it from the NPC secondary apply which force-ignores them.
-    expect(secondary?.[4].ignoreResistance).toBe(false);
+    // Each leg pays its OWN rolled pool (10d6→41, 2d6→7 — never a replayed
+    // primary), and raw damage passes through the evasion/save adjudication
+    // uncut for the resistance fold to halve inside applyDamageToTarget.
+    expect(primary[2]).toBe(41);
+    expect(secondary[2]).toBe(7);
+    // Both legs resolve defenses (ignoreResistance false) — distinguishes the
+    // PC prompt lanes from the NPC secondary apply, which force-ignores them.
+    expect(primary[4].ignoreResistance).toBe(false);
+    expect(secondary[4].ignoreResistance).toBe(false);
+    expect(carriesLandResistance(primary[4].characters)).toBe(true);
+    expect(carriesLandResistance(secondary[4].characters)).toBe(true);
+    // HP still rides the minimal cs player stub — the defense-vs-HP split the
+    // CLA-237 fix preserves (cs entry unchanged as the first apply arg).
+    expect(primary[0].creatures.some(c => c.type === 'player' && !c.automation)).toBe(true);
   });
 
   it('missing full-stat characters prop is loud on BOTH prompt legs, never silently forwards cs stubs', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      await castFailOnSelf({ characters: undefined, secondaryDamage: '2d6', secondaryDamageType: 'Necrotic' }, 2);
+      await castFailOnSelf({ ...DUAL_PROPS, characters: undefined });
 
       const applied = selfApplies();
       expect(applied).toHaveLength(2);
@@ -240,11 +232,11 @@ describe('SaveAttackAoeModal — CLA-237 Nature\'s Ward save-damage lane', () =>
       for (const call of applied) {
         expect(call[4].characters).toEqual([]);
       }
-      const messages = errSpy.mock.calls.map(c => String(c[0]));
-      // Primary guard fires with its own message (no "secondary" qualifier)...
-      expect(messages.some(m => m.includes('CLA-237') && m.includes('save-damage lane') && !m.includes('secondary'))).toBe(true);
-      // ...and the secondary-leg twin guard fires too.
-      expect(messages.some(m => m.includes('CLA-237') && m.includes('secondary save-damage lane'))).toBe(true);
+      // One loud guard per leg: the primary lane's own message and the
+      // secondary twin — removing either guard reddens one of these.
+      const cla237 = errSpy.mock.calls.map(c => String(c[0])).filter(m => m.includes('CLA-237'));
+      expect(cla237.some(m => !m.includes('secondary'))).toBe(true);
+      expect(cla237.some(m => m.includes('secondary'))).toBe(true);
     } finally {
       errSpy.mockRestore();
     }

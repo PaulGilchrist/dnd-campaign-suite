@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // MA-0115 ac-penalty lane: Adult Green Dragon Noxious Miasma sphere picker
 // (CON DC 17, 2d6 Poison, dcSuccess none) grants the authored "−N penalty to
 // AC until the end of its next turn" clause as the registered ac_penalty te
@@ -79,7 +79,14 @@ function spyRandom(seq) {
   let i = 0;
   randomSpy = vi.spyOn(Math, 'random').mockImplementation(() => seq[Math.min(i++, seq.length - 1)]);
 }
-afterEach(() => randomSpy?.mockRestore());
+// Restored in afterEach (not at each test's end) so a failed assertion cannot
+// leak a still-spying console.error into the next test.
+let consoleErrorSpy;
+afterEach(() => {
+  randomSpy?.mockRestore();
+  consoleErrorSpy?.mockRestore();
+  consoleErrorSpy = null;
+});
 
 // Literal clause bytes (MA-lane canon: consumers pin literals, never restate
 // the parse). Derived from helper law MonsterCardHelpers.js:228 applied to the
@@ -180,7 +187,7 @@ describe('MA-0115 Noxious Miasma ac_penalty grant', () => {
   // value is corrupt-only → the grant refuses LOUDLY with zero writes.
   // Strongest-form pin: the loud message + no te, no expiry, no AC Penalty log.
   it('a corrupt valueless clause is refused loudly — no fabricated −2 AC penalty te (B5-13, fixpass#1247)', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     spyRandom([0.01, 0.01, 0.01, 0.01]);
     renderMiasma({ effect: 'ac_penalty' });
     await confirmThugTarget();
@@ -188,10 +195,9 @@ describe('MA-0115 Noxious Miasma ac_penalty grant', () => {
     expect((runtime.store['campaign.targetEffects'] || []).some(t => t.effect === 'ac_penalty')).toBe(false);
     expect(expirations.current.some(x => x.effects?.some(e => e.effectKey === 'ac_penalty'))).toBe(false);
     expect(addEntry.mock.calls.map(c => c[1]).find(e => e.condition === 'AC Penalty')).toBeFalsy();
-    expect(consoleError).toHaveBeenCalledWith(
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
         '[SaveAttackAoeModal] ac_penalty clause authors no valid AC-penalty value — refusing to fabricate one (B5-13):',
         undefined,
     );
-    consoleError.mockRestore();
   });
 });

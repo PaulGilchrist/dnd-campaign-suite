@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24 — divine spark heal/harm chooser modal surface lane
+// @maintained-by-ai 2026-12-26 — divine spark heal/harm chooser modal surface lane
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import DivineSparkModal from './DivineSparkModal.jsx';
@@ -349,23 +349,12 @@ describe('DivineSparkModal', () => {
   // OR the other branch — re-fires the whole lane (double heal / double log; a
   // SECOND save prompt armed = two GM adjudications + double damage downstream).
   describe('same-tick double-press latch', () => {
-    it('same-tick double-press on Heal heals once: one range gate, one roll, one choke-point call, one SSE row', async () => {
-      renderModal();
-
-      act(() => {
-        const btn = healBtn();
-        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      });
-      await act(async () => {});
-
-      expect(rangeCheck.isWithinRange).toHaveBeenCalledTimes(1);
-      expect(diceRoller.rollExpression).toHaveBeenCalledTimes(1);
-      expect(applyHealing.applyHealingToTarget).toHaveBeenCalledTimes(1);
-      expect(healingRoll.logHealingToSSE).toHaveBeenCalledTimes(1);
-      expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
-    });
-
+    // The heal-leg double-press test was trimmed here (2026-12-26): the latch
+    // is a single dispatchedRef, so a latch-removal mutant is already caught
+    // by the harm leg below (second prompt + second spend) AND by the
+    // cross-press test (which pins applyHealingToTarget called ONCE in the
+    // heal lane). Keeping both remaining legs covers every distinct latch
+    // mutation class at one test fewer.
     it('same-tick double-press on Harm arms exactly ONE save prompt and spends exactly once', async () => {
       renderModal();
 

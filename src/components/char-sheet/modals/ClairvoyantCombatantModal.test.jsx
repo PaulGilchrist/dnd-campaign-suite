@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 /**
  * ClairvoyantCombatantModal — BASE lane (info screen / mount contract).
  *
@@ -50,6 +50,13 @@
  *   ledger drain idiom. This lane never arms a listener (the mount-purity census proves
  *   it) and never dispatches, so the drain pin lives in the confirm lane's lifecycle
  *   section by construction.
+ *
+ * Re-audit (2026-12-26): 8 → 8 test runs — every run re-verified strong, behavior-level,
+ * and uniquely owned after a sibling-lane scan (the slot-level-0 gating face stays in the
+ * confirm lane; its note copy is compositionally pinned here because the exhausted branch
+ * renders the identical long note). One hygiene strengthen: the shared afterEach now runs
+ * vi.restoreAllMocks() so the mount-purity addEventListener spy cannot leak past a failed
+ * assertion (vitest config sets no restoreMocks).
  *
  * Trimmed since last maintenance (2026-11-27 → 2026-12-24): 11 → 8 test runs.
  * - the header + roll-button featureName it.eachs (4 runs) consolidated into ONE it.each
@@ -146,8 +153,12 @@ function getRollButton() {
 }
 
 // House rule: mockReset (not clearAllMocks — it keeps mockResolvedValue/impl), then re-arm
-// the default implementations the component needs to function.
+// the default implementations the component needs to function. restoreAllMocks first so the
+// mount-purity test's window.addEventListener spy cannot leak past a FAILED assertion (the
+// vitest config sets no restoreMocks) — it only touches vi.spyOn spies, never the vi.fn()
+// module mocks re-armed below.
 afterEach(() => {
+  vi.restoreAllMocks();
   createSaveListener.mockReset().mockReturnValue({ promptId: 'factory-default' });
   logSaveDismissed.mockReset().mockResolvedValue(undefined);
   addEntry.mockReset().mockResolvedValue(undefined);
@@ -183,7 +194,7 @@ describe('ClairvoyantCombatantModal - base (info-screen / mount contract)', () =
     expect(
       addSpy.mock.calls.filter(([type]) => type === 'save-result' || type === 'save-dismissed')
     ).toHaveLength(0);
-    addSpy.mockRestore();
+    // The spy's restore is owned by the shared afterEach (runs on failure too).
   });
 
   // ── Info-screen description copy: exact full lines, props flow through ──

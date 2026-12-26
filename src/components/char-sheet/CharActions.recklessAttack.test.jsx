@@ -1,11 +1,14 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Integration lane: renders the real CharActions (real useCharActionsAttackHandlers)
-// and presses the real attack row to verify the Reckless Attack / Brutal Strike
-// chooser is reached through the component's own wiring (props → hook deps →
-// setModalState fan-out to parent, campaignName/playerStats.name threading).
-// Mode selection, latch semantics, rider selection and the confirm/cancel flows
-// are covered by useCharActionsAttackHandlers*.test.js — CharActionModals is
-// mocked here, so confirm clicks live in that lane, not this one.
+// and presses the real attack row to pin ONLY the component-seam wiring the hook
+// lanes cannot see: playerStats.automation.{specialActions,passives} and the
+// cannotAct prop reach the hook deps, and the hook's setModalState fans out to
+// the parent sheet through onSpellModalStateChange (the prop-callback side the
+// automation lane delegates here). The exact modal envelope, mode/latch
+// semantics, rider selection, confirm/cancel flows and the plain click→roll
+// happy path + hostile-action-end threading are pinned at the hook seam
+// (useCharActionsAttackHandlers*.test.js) and in CharActions.rendering.test.jsx
+// — CharActionModals is mocked here, so confirm clicks live in the hook lane.
 // Mock hygiene (events-lane recipe, run2 #1853): the REAL useSyncedState.js
 // runs against the mocked useRuntimeState.js primitives (getStore/
 // setRuntimeValue/listeners) — no mirrored useSyncedState re-implementation.
@@ -327,8 +330,10 @@ describe('CharActions — Reckless Attack / Brutal Strike chooser wiring', () =>
       onSpellModalStateChange,
     });
 
-    // Full chooser opens exactly once, carrying the clicked attack, and the
-    // parent sheet receives the same modal state through the fan-out wrapper.
+    // Full chooser opens exactly once, carrying the clicked attack (proves
+    // playerStats.automation.specialActions reaches the hook), and the parent
+    // sheet receives the same modal state through the fan-out wrapper — the
+    // onSpellModalStateChange prop-callback side owned by this lane.
     const opens = recklessModalOpens();
     expect(opens).toHaveLength(1);
     expect(opens[0]).toEqual(expect.objectContaining({
@@ -339,13 +344,8 @@ describe('CharActions — Reckless Attack / Brutal Strike chooser wiring', () =>
     expect(onSpellModalStateChange).toHaveBeenCalledWith(expect.objectContaining({
       recklessAttackModal: expect.objectContaining({ mode: 'full' }),
     }));
-    // Prop threading at the seam: playerStats.name + the campaignName prop
-    // reach the per-press hostile-action lane with real values.
-    expect(endFriendsOnHostileAction).toHaveBeenCalledTimes(1);
-    expect(endFriendsOnHostileAction).toHaveBeenCalledWith('TestFighter', 'test-campaign');
-    // The chooser owns the attack: no roll and no reckless buff before confirm.
+    // The chooser owns the press: no roll happens until confirm.
     expect(_rollAttack).not.toHaveBeenCalled();
-    expect(toggleBuff).not.toHaveBeenCalled();
   });
 
   it('pressing the Longsword row while cannotAct refuses before any commit — no chooser, roll, buff or hostile-action end', async () => {
@@ -378,32 +378,19 @@ describe('CharActions — Reckless Attack / Brutal Strike chooser wiring', () =>
 
     await renderAndClickLongsword({ playerStats: statsWithReckless({ passives }) });
 
-    // Routing/mode is this seam; exact rider selection is pinned at the hook
-    // seam (.improvedBrutalStrike/.brutalGate) — assert the payload SHAPE here.
+    // This seam's unique proof: playerStats.automation.passives reaches the
+    // hook, so an active-reckless press routes to brutalOnly with the rider
+    // offer armed (hasBrutalStrike true — without the prop threading no
+    // chooser opens at all). The exact rider payload envelope is pinned at
+    // the hook seam (useCharActionsAttackHandlers.test.js) — not restated here.
     const opens = recklessModalOpens();
     expect(opens).toHaveLength(1);
     expect(opens[0]).toEqual(expect.objectContaining({
       mode: 'brutalOnly',
       hasBrutalStrike: true,
-      riderName: expect.any(String),
-      brutalStrikeOptions: expect.any(Array),
       attack: expect.objectContaining({ name: 'Longsword' }),
     }));
-    // The chooser owns the attack: no roll until confirm.
+    // The chooser owns the press: no roll until confirm.
     expect(_rollAttack).not.toHaveBeenCalled();
-  });
-
-  it('pressing the Longsword row without the reckless feature bypasses the chooser and rolls directly', async () => {
-    // basePlayerStats carries NO reckless specialAction — the negative control
-    // proving the chooser interception is conditional on feature presence.
-    await renderAndClickLongsword();
-
-    expect(recklessModalOpens()).toHaveLength(0);
-    // The bypassed press rolls the PRESSED attack at its own hit bonus
-    // (fixture hitBonus 7, exhaustionPenalty 0, mocked buildAttackContext {}).
-    await waitFor(() => {
-      expect(_rollAttack).toHaveBeenCalledTimes(1);
-      expect(_rollAttack).toHaveBeenCalledWith('Longsword', 7, expect.anything());
-    });
   });
 });

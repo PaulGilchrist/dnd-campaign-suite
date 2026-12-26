@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // CharBonusActions host: pending-popup DISPLAY + routing contract.
 // When useSpellMetamagicFlow arms a pending state, this host must surface the
 // right popup/modal with the right display data (spell identity, sorcery
-// points, chooser title + targets) and route the chooser's target/skip presses
-// back to the matching handler with the per-spell arg shape — staying
-// popup-free when idle.
+// points, chooser title + targets) and route the presses back to the matching
+// handler — the metamagic popup's confirm/skip straight to handleConfirm/
+// handleSkip, and the chooser's target/skip to the lane handler with the
+// per-spell arg shape — staying popup-free when idle.
 // Action/spell-row click lanes live in CharBonusActions.interactive.test.jsx;
 // the Hex/upcast detail-popup host is covered in
 // CharBonusActions.spellCastFlow.test.jsx; Lesser Restoration/Hex target
@@ -130,11 +131,15 @@ vi.mock('../../hooks/combat/DiceRollContext.js', () => ({
 }));
 
 // Echo the display data the host must pass through: spell identity on the
-// metamagic popup, title + creature targets on the shared chooser modal.
+// metamagic popup, title + creature targets on the shared chooser modal. The
+// metamagic mock also renders confirm/skip buttons wired to the host's
+// onConfirm/onSkip props so its press routing is observable at the DOM.
 vi.mock('./popups/MetamagicPopup.jsx', () => ({
   default: vi.fn((props) => (
     <div data-testid="metamagic-popup">
       {props.spell?.name} L{props.spell?.level} SP {props.playerStats?._metamagicCurrentSP}
+      <button onClick={() => props.onConfirm()}>Confirm</button>
+      <button onClick={() => props.onSkip()}>Skip</button>
     </div>
   )),
 }));
@@ -235,7 +240,22 @@ describe('CharBonusActions - pending popup display', () => {
     }
   });
 
-  // One chooser per armed pending lane, armed simultaneously so cross-lane
+  // The metamagic popup's own press routing: the host wires onConfirm/onSkip
+  // straight from the flow hook (CharBonusActions.jsx SpellCastPopups), so a
+  // swapped or dropped wire is caught here at the unit level.
+  it('routes the metamagic popup confirm/skip presses to the flow handlers', () => {
+    const handlers = { handleConfirm: vi.fn(), handleSkip: vi.fn() };
+    mockFlow({ pendingMetamagic: { spellName: 'Fireball', spellLevel: 3, _currentSP: 5 }, ...handlers });
+    renderWithSpells([bonusSpell({ name: 'Shocking Grasp', level: 0, range: 'Touch' })]);
+
+    const popup = within(screen.getByTestId('metamagic-popup'));
+    fireEvent.click(popup.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(popup.getByRole('button', { name: 'Skip' }));
+    expect(handlers.handleConfirm).toHaveBeenCalledTimes(1);
+    expect(handlers.handleSkip).toHaveBeenCalledTimes(1);
+  });
+
+// One chooser per armed pending lane, armed simultaneously so cross-lane
   // isolation is pinned too: the host maps each lane's raw creatureTargets
   // onto { name, type } rows under the lane's title, and a press reaches
   // ONLY the chooser it was made in, wrapped in that lane's arg shape

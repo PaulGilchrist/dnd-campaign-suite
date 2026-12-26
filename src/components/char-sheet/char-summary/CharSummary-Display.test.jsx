@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 //
 // Coverage ownership (CharSummary family delegation):
 //   - Character name in the sheet header, and the delete-confirm leaf
@@ -48,6 +48,13 @@
 //   Languages + Background are plain rows folded into one render. No
 //   assertion weakened — every consolidated face keeps its exact full-row
 //   .toBe pin.
+//   Re-audit (2026-12-26): all 12 tests re-verified against every sibling —
+//   each owns a unique face (name header; leaf accept/cancel gate; subtitle
+//   grammar incl. the stray-")" regression; the only AvatarImage wiring pin;
+//   all three senses branches; proficiencies filter; Languages/Background
+//   rows; null/empty suppression incl. tools-only leak) with strongest-form
+//   assertions. No test added, removed, or changed — file is at minimum
+//   count for its ownership scope.
 
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

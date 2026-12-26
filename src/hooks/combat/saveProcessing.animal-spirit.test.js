@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // MA-0275 Animal Lord "Animal Spirit" variant trio (monsters.json row: DC 20
 // Dex, 4d10+6 Radiant half-on-success, "Failure or Success: one of the
 // following"). The GM-chosen variant rides the save context and lands on
@@ -8,7 +8,9 @@
 // "gains 20 Temporary Hit Points"; #1195 guards the parser face, #1197 this
 // consumer face). Marked as Prey (Hunter): te on the LORD with vexTarget +
 // rounds:2 clock. Pesky Swarm (Sage): te on the target + rounds:2 clock.
-// Variantless rows are byte-inert. Consumer folds:
+// Variantless rows are byte-inert; an UNKNOWN variant face refuses loudly
+// (console-only, zero writes — saveProcessing.js:1417, folded into the
+// inertness test's second leg). Consumer folds:
 // conditionEffects.animal-spirit.test.js; row parsing:
 // MonsterCardHelpers.animal-spirit.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -229,12 +231,29 @@ describe('MA-0275 Animal Spirit variant grants (either-outcome, save gates damag
         expect(grant.description).toMatch(/Disadvantage on attack rolls and ability checks until the end of/i);
     });
 
-    it('no variant armed (declined / other rows): byte-inert — zero variant state, no variant logs', async () => {
+    it('no variant armed (declined) OR unknown variant face: byte-inert — zero variant state, no variant logs', async () => {
         await resolveSave({ ...spiritContext }, false, 8);
 
         expect((runtimeStore['campaign.targetEffects'] || []).length).toBe(0);
         expect(runtimeStore[`${LORD}.tempHp`]).toBeUndefined();
         expect(addExpiration).not.toHaveBeenCalled();
         expect(addEntryLogs.some(e => /fortify_granted|marked_as_prey_granted|pesky_swarm_granted/.test(e.automationType || ''))).toBe(false);
+
+        // Unknown-variant leg (saveProcessing.js:1417): an unrecognized variant
+        // string refuses silently-loud — console.error only, never a fabricated
+        // grant (B5-13 no-fallback face; the parser only emits the three keys,
+        // so this guards corrupt/foreign context paths).
+        resetState();
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await resolveSave({ ...spiritContext, animalSpiritVariant: 'bogus_form' }, false, 8);
+            expect((runtimeStore['campaign.targetEffects'] || []).length).toBe(0);
+            expect(runtimeStore[`${LORD}.tempHp`]).toBeUndefined();
+            expect(addExpiration).not.toHaveBeenCalled();
+            expect(addEntryLogs.some(e => /fortify_granted|marked_as_prey_granted|pesky_swarm_granted/.test(e.automationType || ''))).toBe(false);
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('unknown animalSpiritVariant: bogus_form'));
+        } finally {
+            errSpy.mockRestore();
+        }
     });
 });

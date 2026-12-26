@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // MA-1673: Vrock "Spores" on the processSaveRoll seam — this row's unique
 // clause contract at both lanes (NPC inline + player prompt). The monsters.json
 // row (vrock.actions "Spores": Constitution DC 15, dc_success:"none", 1d10
@@ -162,6 +162,9 @@ describe('MA-1673 processSaveRoll seam: Vrock Spores dc_success "none"', () => {
     expect(fail.saveSuccess).toBe(false);
     expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
     expect(applyDamageToTarget.mock.calls[0][2]).toBe(7);
+    // The disk row's damage_type_primary "Poison" must ride the apply call —
+    // processSaveRoll forwards [damageType] as arg 4 (saveProcessing.js:2054).
+    expect(applyDamageToTarget.mock.calls[0][3]).toEqual(['Poison']);
     expect(runtimeStore[`${TARGET}.activeConditions`]).toContain('poisoned');
 
     // Fresh condition slate for the success face — the fail face's grant

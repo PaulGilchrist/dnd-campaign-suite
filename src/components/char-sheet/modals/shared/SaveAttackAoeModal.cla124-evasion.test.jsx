@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // CLA-124/CLA-125 evasion lane for the caster-AoE prompt path (SaveAttackAoeModal).
 // This lane pins the MODAL WIRING only: characters+prompt-detail are threaded
 // into resolveAoESaveEvasion, the fold reaches the apply seam (0-on-success /
@@ -227,21 +227,19 @@ describe('SaveAttackAoeModal — CLA-124/CLA-125 evasion fold', () => {
     expect(damageLog.note).toBeUndefined();
   });
 
-  // Both rows reach the SAME modal outcome via different causes of evasion
-  // inactivity (CLA-125 Incapacitated exemption vs the CLA-124 persisted
-  // stub-shape inertness) — each cause is gate-tested in evasionUtils.test.js.
-  it.each([
-    ['Incapacitated evasion holder is exempt', 'Disciplined_Monk', fullCharacters,
-      () => { runtimeRef.activeConditions = ['Incapacitated']; }],
-    ['control — persisted change-data shape (no computedStats, no evasion)', 'DwarfTest',
-      [{ name: 'DwarfTest', type: 'player', currentHp: 120, maxHp: 120 }], () => {}],
-  ])('%s: success pays normal HALF, no evasion ledger, no crash', async (_label, target, characters, setup) => {
-    setup();
-    await castOn(target, characters);
-    await rollAndSubmit(saveDetail(target));
+  // CLA-125 Incapacitated exemption at the modal seam: the target HAS evasion
+  // effects (Disciplined_Monk) but the runtime condition suppresses them, so a
+  // success pays normal HALF instead of folding to 0. The stub-shape / missing-
+  // computedStats gate itself is unit-owned by evasionUtils.test.js ("missing
+  // computedStats → inert, no crash"); every test here already renders the
+  // mocked minimal-stub combatSummary, so no separate control row is needed.
+  it('Incapacitated evasion holder is exempt: success pays normal HALF, no evasion ledger', async () => {
+    runtimeRef.activeConditions = ['Incapacitated'];
+    await castOn('Disciplined_Monk', fullCharacters);
+    await rollAndSubmit(saveDetail('Disciplined_Monk'));
 
-    expect(appliedTo(target)).toEqual([17]);
-    expect(evasionLogs(target)).toHaveLength(0);
-    expect(logs(e => e.rollType === 'save-damage' && e.targetName === target && e.note)).toHaveLength(0);
+    expect(appliedTo('Disciplined_Monk')).toEqual([17]);
+    expect(evasionLogs('Disciplined_Monk')).toHaveLength(0);
+    expect(logs(e => e.rollType === 'save-damage' && e.targetName === 'Disciplined_Monk' && e.note)).toHaveLength(0);
   });
 });

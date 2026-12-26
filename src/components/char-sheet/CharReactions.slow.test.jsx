@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24 SP-109 slow-gate lane: every reaction click site (feature row — BOTH the OA lane and the automation branch, spell name cell, hit chip, damage chip) refuses with the byte-exact 'Reaction Blocked' popup + one full-shape Slow log, zero spend. 2026-12-24 trim: ADDED the slow-gate-precedence pin (slowed + automated feature → executeHandler never dispatches — the isSlowed-before-hasAutomation order swap was unpinned; fixture carries a truthy `automation` so the gate-removed mutant actually reaches executeHandler); REMOVED the un-slowed hit-chip control — redundant with CharReactions.spells.test.jsx:308 (same lane, stronger accessible-name pins); KEPT the un-slowed damage-chip control (unique gateMetamagic reference-identity pin, delegated here by the spells file). Un-slowed OA-press positive in CharReactions.opportunityAttack.test.jsx, detail-popup-open control in CharReactions.spells.test.jsx, Stand-row dispatch + feature-row RB-1115 denial in CharReactions.handlers.test.jsx, triggered-OA slow re-refusal in CharReactions.opportunityAttackTriggered.test.jsx.
+// @maintained-by-ai 2026-12-26 SP-109 slow-gate lane, consolidated 5→3 ordered censuses: (1) feature-row presses — plain OA + automated Parry in ONE render, ordered 2x exact popup/log, rollAttack AND executeHandler never fire (the isSlowed-before-hasAutomation precedence pin survives the merge: Parry carries a truthy `automation` so a gate-after-automation mutant reaches executeHandler); (2) reaction-spell row presses — name cell + hit chip + damage chip in ONE render, ordered 3x exact popup/log, detail popup never opens, rollAttack and gateMetamagic never fire; the Shield save-DC-row variant was DROPPED — its name-cell gate is the same single line as the attack row's, no unique coverage; (3) the un-slowed damage-chip control KEPT (unique gateMetamagic reference-identity pin, delegated here by CharReactions.spells.test.jsx). Un-slowed OA-press positive in CharReactions.opportunityAttack.test.jsx, un-slowed hit-chip positive + detail-popup-open control in CharReactions.spells.test.jsx, Stand-row dispatch + feature-row RB-1115 denial in CharReactions.handlers.test.jsx, triggered-OA slow re-refusal in CharReactions.opportunityAttackTriggered.test.jsx.
 // SP-109: a slowed creature can't take Reactions. Every reaction row click
 // (feature rows AND reaction-spell rows/cells) is refused with one exact
 // 'Reaction Blocked' popup and one 'automation' log entry, with zero
@@ -132,9 +132,7 @@ const playerStats = {
     spellAbilities: { spells: [], toHit: 9, saveDc: 17 },
 };
 
-const shieldSpell = { name: 'Shield', level: 1, range: '1 self', dc: { value: 15, dc_type: 'Save' } };
-
-// Byte-verified against CharReactions.jsx refuseSlowedReaction (:524-532):
+// Byte-verified against CharReactions.jsx refuseSlowedReaction (:782-791):
 // one popup, one full-shape log. If either string drifts, every refusal pin
 // below FAILS (#1962).
 const SLOW_POPUP = '<b>Reaction Blocked</b><br/>AberrantSorcerer is Slowed and can\'t take Reactions.';
@@ -168,66 +166,52 @@ function renderReactions(stats = playerStats) {
 }
 
 describe('CharReactions — SP-109 slow reaction gate', () => {
-    it('refuses a feature-row reaction click while slowed: one exact block popup, one exact Slow log, OA dice lane never fires', async () => {
-        setConditions(['slow']);
-        const rollAttack = vi.fn();
-        vi.mocked(useLoggedDiceRoll).mockReturnValue({ rollAttack, rollDamage: vi.fn() });
-        renderReactions();
-
-        fireEvent.click(screen.getByText('Opportunity Attack:'));
-
-        expect(mockSetPopupHtml).toHaveBeenCalledTimes(1);
-        expect(mockSetPopupHtml).toHaveBeenCalledWith(SLOW_POPUP);
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, slowLog('Opportunity Attack'));
-        // A gate-deleted mutant would continue into the async OA dispatch
-        // lane — flush microtasks so the not-called pin cannot race past it.
-        await act(async () => {});
-        expect(rollAttack).not.toHaveBeenCalled();
-    });
-
-    // Gate PRECEDENCE: isSlowed runs BEFORE the hasAutomation dispatch, so a
-    // slowed creature's AUTOMATED reaction is refused too — the order swap
-    // (automation first) would fire it. The fixture carries a truthy
-    // `automation` object on purpose: without one handleAutomationReaction
-    // returns before executeHandler and the gate-removed mutant slips past.
-    it('slowed + an automated reaction feature: the slow gate wins — one exact refusal, executeHandler never dispatches', async () => {
+    // Feature-row refusals in ONE ordered census: the plain OA row pins the
+    // dice lane never fires, and the automated Parry row pins the gate
+    // PRECEDENCE — isSlowed runs BEFORE the hasAutomation dispatch, so an
+    // order swap (automation first) would fire executeHandler. The Parry
+    // fixture carries a truthy `automation` object on purpose: without one
+    // handleAutomationReaction returns before executeHandler and the
+    // gate-removed mutant slips past. A gate dropped at either row breaks
+    // the ordered popup/log census.
+    it('slowed: feature-row presses (plain OA + automated Parry) both refused loudly — ordered 2x exact popup/log census, OA dice lane and executeHandler never fire', async () => {
         setConditions(['slow']);
         vi.mocked(hasAutomation).mockReturnValue(true);
-        renderReactions({ ...playerStats, reactions: [{ name: 'Parry', description: 'Roll with the blow.', automation: { type: 'custom' } }] });
+        const rollAttack = vi.fn();
+        vi.mocked(useLoggedDiceRoll).mockReturnValue({ rollAttack, rollDamage: vi.fn() });
+        renderReactions({
+            ...playerStats,
+            reactions: [
+                { name: 'Opportunity Attack', description: 'Can attack creature that moves out of your reach' },
+                { name: 'Parry', description: 'Roll with the blow.', automation: { type: 'custom' } },
+            ],
+        });
 
+        fireEvent.click(screen.getByText('Opportunity Attack:'));
         fireEvent.click(screen.getByText('Parry:'));
 
-        expect(mockSetPopupHtml).toHaveBeenCalledTimes(1);
-        expect(mockSetPopupHtml).toHaveBeenCalledWith(SLOW_POPUP);
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, slowLog('Parry'));
+        expect(mockSetPopupHtml.mock.calls).toEqual([[SLOW_POPUP], [SLOW_POPUP]]);
+        expect(addEntry.mock.calls).toEqual([
+            [campaignName, slowLog('Opportunity Attack')],
+            [campaignName, slowLog('Parry')],
+        ]);
+        // A gate-deleted mutant would continue into the async dispatch lanes —
+        // flush microtasks so the not-called pins cannot race past them.
         await act(async () => {});
+        expect(rollAttack).not.toHaveBeenCalled();
         expect(executeHandler).not.toHaveBeenCalled();
     });
 
-    it('refuses a reaction-spell name-cell click while slowed: exact popup + Slow log naming the spell, detail popup never opens', () => {
-        setConditions(['slow']);
-        getReactionSpellNames.mockReturnValue(new Set([shieldSpell.name]));
-
-        renderReactions({ ...playerStats, spellAbilities: { ...playerStats.spellAbilities, spells: [shieldSpell] } });
-
-        fireEvent.click(screen.getByText('Shield'));
-
-        expect(mockSetPopupHtml).toHaveBeenCalledTimes(1);
-        expect(mockSetPopupHtml).toHaveBeenCalledWith(SLOW_POPUP);
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, slowLog('Shield'));
-        // Gate blocks setSelectedSpell: the lazily-mounted detail child stays absent.
-        expect(screen.queryByTestId('spell-detail-popup')).toBeNull();
-    });
-
-    // fix#344(a): the reaction-spell HIT chip (rollAttack) and DAMAGE chip
-    // (gateMetamagic) previously dispatched past the SP-109 gate. Both chips
-    // now route through the SAME canonical isSlowed/refuseSlowedReaction
-    // (:330, :360). One render, two presses, ordered census (no mid-test
-    // mockClear): each site's refusal is pinned by index, and a gate dropped
-    // at either site fires rollAttack/gateMetamagic and breaks the census.
+    // fix#344(a): the reaction-spell name cell (setSelectedSpell), HIT chip
+    // (rollAttack) and DAMAGE chip (gateMetamagic) all route through the SAME
+    // canonical isSlowed/refuseSlowedReaction gate (CharReactions.jsx :508,
+    // :481, :520). One render, three presses, ordered census (no mid-test
+    // mockClear): each site's refusal is pinned by index, the lazily-mounted
+    // detail child proves the name-cell gate blocks setSelectedSpell, and a
+    // gate dropped at any site fires rollAttack/gateMetamagic or opens the
+    // detail popup and breaks the census. (The save-DC row variant was
+    // dropped: its name-cell gate is the same single line as the attack
+    // row's — no unique coverage.)
     const REBUKE_ATK = { name: 'Hellish Rebuke', level: 1, range: '60 ft.', attack_type: 'Ranged Spell Attack', damage: '2d12', damage_type: 'fire' };
 
     function renderRebukeRow() {
@@ -236,20 +220,23 @@ describe('CharReactions — SP-109 slow reaction gate', () => {
         return renderReactions({ ...playerStats, spellAbilities: { ...playerStats.spellAbilities, spells: [REBUKE_ATK] } });
     }
 
-    it('slowed: hit-chip then damage-chip presses both refused loudly — ordered 2x exact popup/log census, rollAttack and gateMetamagic never fire', () => {
+    it('slowed: name-cell, hit-chip then damage-chip presses all refused loudly — ordered 3x exact popup/log census, detail popup never opens, rollAttack and gateMetamagic never fire', () => {
         setConditions(['slow']);
         const rollAttack = vi.fn();
         vi.mocked(useLoggedDiceRoll).mockReturnValue({ rollAttack, rollDamage: vi.fn() });
         renderRebukeRow();
 
+        fireEvent.click(screen.getByText('Hellish Rebuke'));
         fireEvent.click(screen.getByText('+9'));
         fireEvent.click(screen.getByText('2d12'));
 
-        expect(mockSetPopupHtml.mock.calls).toEqual([[SLOW_POPUP], [SLOW_POPUP]]);
+        expect(mockSetPopupHtml.mock.calls).toEqual([[SLOW_POPUP], [SLOW_POPUP], [SLOW_POPUP]]);
         expect(addEntry.mock.calls).toEqual([
             [campaignName, slowLog('Hellish Rebuke')],
             [campaignName, slowLog('Hellish Rebuke')],
+            [campaignName, slowLog('Hellish Rebuke')],
         ]);
+        expect(screen.queryByTestId('spell-detail-popup')).toBeNull();
         expect(rollAttack).not.toHaveBeenCalled();
         expect(mockGateMetamagic).not.toHaveBeenCalled();
     });

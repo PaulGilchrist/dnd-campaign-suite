@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // SP-125 AC-bonus seam: wardingBondHandler stamps acBonus:1 on the WARDEE's
 // activeBuffs (public/data/spells.json "Warding Bond": +1 AC, +1 saves,
 // resistance to all damage, shared damage). The caster-side bond buff carries
@@ -40,8 +40,7 @@ describe('getWardingBondAcBonus', () => {
         getRuntimeValue.mockReturnValue([{ effect: 'warding_bond', sourceCharacter: 'Divine_Cleric', bondTarget: 'EvasiveFighter' }]);
         expect(getWardingBondAcBonus('Divine_Cleric', 'test-campaign')).toBe(0);
 
-        // Null store exercises the `|| []` fallback; non-array exercises the
-        // Array.isArray guard. ([] adds nothing — same zero-match path as above.)
+        // A missing or malformed store reads as 0 without throwing.
         getRuntimeValue.mockReturnValue(null);
         expect(getWardingBondAcBonus('EvasiveFighter', 'test-campaign')).toBe(0);
         getRuntimeValue.mockReturnValue('nonsense');
@@ -72,6 +71,18 @@ describe('getWardingBondAcBonus', () => {
             ]
             : null));
         expect(getWardingBondAcBonus('EvasiveFighter', 'test-campaign')).toBe(-1);
+
+        // A dialed 0 bond stays HIDDEN (truthy gate) and must not cancel an
+        // honest negative: the highest of {-5, 0} is -5, not 0. This is the
+        // ONLY shape where the zero gate is observable — dropping it flips
+        // this result to 0.
+        getRuntimeValue.mockImplementation((name, key) => (key === 'activeBuffs'
+            ? [
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: -5, sourceCharacter: 'Divine_Cleric' },
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: 0, sourceCharacter: 'Elder_Paladin' },
+            ]
+            : null));
+        expect(getWardingBondAcBonus('EvasiveFighter', 'test-campaign')).toBe(-5);
     });
 
     it('returns 0 without a target name and skips the runtime read', () => {

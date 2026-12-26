@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // SpellDetailPopup — Psionic Sorcery canCast lane (component level).
 // Proves that a Sorcerer whose spell is in the Psionic Sorcery list can cast
 // with NO spell slots when the runtime SP balance covers the spell-level cost:
@@ -8,7 +8,8 @@
 //     the absent-bucket S279 pin below);
 //   - the SP total echoed on the "Slots Remaining" line;
 //   - Rage still blocks an SP-covered cast (canonical home per the rage suite);
-//   - the channel is denied for spells outside the list and for non-Sorcerers;
+//   - the channel is denied for spells outside the list, for non-Sorcerers,
+//     and for Sorcerers lacking the passive (all three gate branches);
 //   - upcast radios unlock per-level with SP, and an SP-selected upcast
 //     reaches onCast with the level carried (payment enforced downstream).
 // The metamagic predicates run REAL; only the runtime store, buffs, and
@@ -175,8 +176,9 @@ describe('SpellDetailPopup - Psionic Sorcery canCast', () => {
       expect(castButton()).toBeDisabled();
     });
 
-    // The channel is gated on BOTH the class and the spell list — each row
-    // kills exactly one gate branch of the psionic-availability probe.
+    // The channel is gated on class, spell list AND the passive — each row
+    // kills exactly one of the three gate branches of the
+    // psionic-availability probe (SpellDetailPopup.jsx _psionicSorceryAvailable).
     it.each([
       {
         note: 'the spell is not in the Psionic Sorcery list',
@@ -188,6 +190,10 @@ describe('SpellDetailPopup - Psionic Sorcery canCast', () => {
           ...createPsionicStats(),
           class: { name: 'Wizard', major: { name: 'Wizard' } },
         }),
+      },
+      {
+        note: 'the Sorcerer lacks the Psionic Sorcery passive',
+        makeStats: () => baseMockPlayerStats,
       },
     ])('does not let SP enable casting when $note', ({ makeStats }) => {
       withRuntime({ sorceryPoints: 5, spell_slots_level_1: 0 });

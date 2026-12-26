@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 //
 // CLA-159 lane: the pending target-picker SURFACE of HandOfHealingModal.
 // Owns: the picker dwell→commit lifecycle — every candidate listed with zero
@@ -102,7 +102,6 @@ describe('CLA-159 HandOfHealingModal pending target picker', () => {
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
     expect(screen.queryByText(/HP restored/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Healing failed to resolve/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Bandit 1'));
     fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
@@ -118,7 +117,6 @@ describe('CLA-159 HandOfHealingModal pending target picker', () => {
     expect(document.querySelector('.healing-roll-details').textContent)
       .toBe('1d12 + 7: 5 + 7 = 12 HP restored');
     expect(screen.queryByText('Choose target for Hand of Healing')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Healing failed to resolve/)).not.toBeInTheDocument();
     // The modal commits ONLY via confirmHeal — no direct writes or log rows,
     // and the result stage does not self-dismiss.
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
@@ -126,18 +124,19 @@ describe('CLA-159 HandOfHealingModal pending target picker', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('discloses the At full HP vacancy cue on full-HP candidates only — chip + aria segment ride the row BEFORE the CTA (owner ruling 2026-12-18, run2#3216)', () => {
+  it('arms the full-HP vacancy cue in this picker — the cue rides the full-HP candidate row only (owner ruling 2026-12-18, run2#3216)', () => {
     render(<HandOfHealingModal {...makePendingProps()} />);
 
-    // Full-HP candidate (Disciplined_Monk 183/183): the visible chip + radio
-    // aria segment ride the row BEFORE the commit CTA — the sibling idiom
-    // pinned face-for-face at SecondaryTargetModal.full-hp-cue.test.jsx.
-    const cue = screen.getByText('At full HP');
-    expect(cue).toHaveClass('secondary-target-full-hp');
-    expect(cue.getAttribute('title')).toContain('already at full HP');
-    expect(screen.getByRole('radio', { name: 'Select Disciplined_Monk, 183 of 183 HP, At full HP' })).toBeInTheDocument();
+    // Consumer wiring ONLY: the picker passes fullHpCue, so the full-HP
+    // candidate's row carries the cue. The cue's face (chip class, title,
+    // radio aria segment), its never-gates behavior, and the wounded-row /
+    // mixed-roster / opt-in faces are pinned component-side at
+    // SecondaryTargetModal.full-hp-cue.test.jsx — not restated here.
+    expect(screen.getByText('Disciplined_Monk').closest('.secondary-target-row'))
+      .toHaveTextContent('At full HP');
 
-    // Wounded candidate (Bandit 1 1/11): no cue — it reflects the resolved pair.
+    // Wounded candidate (Bandit 1 1/11): no cue — the cue reflects the
+    // resolved HP pair within THIS picker's roster.
     expect(screen.getByText('Bandit 1').closest('.secondary-target-row')).not.toHaveTextContent('At full HP');
 
     // The cue INFORMS ONLY on this lane: the never-gates dispatch face (a

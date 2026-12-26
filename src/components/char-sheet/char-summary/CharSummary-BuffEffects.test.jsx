@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 //
 // Coverage ownership (per family delegation): AC buff ATTRIBUTION BADGES —
 // the text, .aura-source marker, and tooltip of each buff-driven indicator in
@@ -18,6 +18,16 @@
 // indicator — "which buff raised my AC?" — and a wrong or fabricated tooltip
 // is an attribution bug). Multi-fragment and multi-badge rendering share one
 // render to keep the suite to the minimum confidence-giving runs.
+//
+// 2026-12-26 audit: re-verified every pin against AC_BADGE_SPECS
+// (CharSummary.jsx:63-125) and the buffEffectHandlers fold in
+// charSummaryCalc.js — all 9 cases map to a distinct spec branch (incl.
+// both barkskin ruleset arms of resolveBarkskinAcFloor and both arms of
+// the mage-armor title ternary via the multi-badge test). Sibling scan
+// confirmed zero overlap: Badges.test.jsx owns the Barkskin SUMMARY
+// badge, BadgesAndAC.test.jsx owns the AC totals + Warding Bond +
+// slow-penalty lanes, both explicitly delegating AC-row attribution
+// here. File is at its coverage floor — nothing removed, nothing added.
 
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';

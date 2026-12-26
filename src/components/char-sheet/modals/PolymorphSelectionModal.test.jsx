@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -23,7 +23,7 @@ import {
 // public/data/classes.json) with drift-throws — the previous hand-copied
 // mockMonsters had drifted speeds (numbers instead of the disk's "40 ft."
 // strings) per the bug ledger. Lane-distinctive rows (Panther/Brown Bear/
-// Badger) and their pins stay local below. classFeatures is NOT mocked here:
+// Badger/Quipper) and their pins stay local below. classFeatures is NOT mocked here:
 // real getClassFeatures on disk-derived druid levels yields the authoritative
 // limitation strings (classRules.js:124-128; same vocabulary in
 // classRules2024.js:293). The strings are prose where the clause before "only"
@@ -35,6 +35,11 @@ import {
 const PANTHER = diskMonster('Panther');
 const BROWN_BEAR = diskMonster('Brown Bear');
 const BADGER = diskMonster('Badger');
+// Swim-only beast (NO walk on disk) — the no-walk exclusion branch of
+// filterCreatureList (a beast whose allowed speeds lack walk never lists).
+// No lane fixture carried it before; the exact-list toEqual below is the
+// discriminator: without the walk gate, CR-0 Quipper would surface.
+const QUIPPER = diskMonster('Quipper');
 
 // Drift-throw: pin the exact disk bytes the assertions below depend on —
 // shared rows via SHARED_MONSTER_PINS, lane-distinctive rows here.
@@ -43,9 +48,10 @@ assertDiskRows({
     panther: { speed: { walk: '50 ft.', fly: '', swim: '', climb: '40 ft.', burrow: '', other: [] }, challenge_rating: '0.25', type: 'Beast' },
     'brown bear': { speed: { walk: '40 ft.', climb: '30 ft.' }, challenge_rating: '1', type: 'Beast' },
     badger: { speed: { walk: '20 ft.', burrow: '5 ft.' }, challenge_rating: '0', type: 'Beast' },
+    quipper: { speed: { swim: '40 ft.' }, challenge_rating: '0', type: 'beast' },
 });
 
-const mockMonsters = [WOLF, PANTHER, CROCODILE, EAGLE, RAT, GIANT_SPIDER, BROWN_BEAR, BADGER, GHAST];
+const mockMonsters = [WOLF, PANTHER, CROCODILE, EAGLE, RAT, GIANT_SPIDER, BROWN_BEAR, BADGER, QUIPPER, GHAST];
 
 vi.mock('../../../services/ui/dataLoader.js', () => ({
     loadMonsters: vi.fn(async () => mockMonsters),
@@ -112,6 +118,7 @@ function getSelectedItemNames() {
 
 // Full expected list under baseProps (CR<=1), shared by the list test and the
 // search-restore assertion — one pin of the CR/type filter + CR-then-name sort.
+// Quipper (CR 0, swim-only) is ABSENT: the no-walk exclusion gate drops it.
 const EXPECTED_BEAST_ORDER = [
     'Badger', 'Eagle', 'Rat', 'Panther', 'Wolf', 'Crocodile', 'Brown Bear', 'Giant Spider',
 ];
@@ -123,7 +130,7 @@ function waitForBeastsLoaded() {
 }
 
 describe('filterBeastSpeeds (limitation polarity)', () => {
-    it('honors the allow/forbid clauses at every limitation level (exact)', () => {
+    it('honors the allow/forbid clauses at every limitation level, with the no-speeds and no-limitations guards', () => {
         // Walk-only: swim/climb/fly/burrow excluded. Wolf is the
         // permitted-speeds-retained case; the others carry the exclusions (the
         // old gate surfaced Wolf's fabricated swim speed from a drifted fixture).
@@ -147,9 +154,9 @@ describe('filterBeastSpeeds (limitation polarity)', () => {
         expect(filterBeastSpeeds(EAGLE.speed, WALK_SWIM_FLY)).toEqual({ walk: '10 ft.', fly: '60 ft.' });
         expect(filterBeastSpeeds(CROCODILE.speed, WALK_SWIM_FLY)).toEqual({ walk: '20 ft.', swim: '30 ft.' });
         expect(filterBeastSpeeds(PANTHER.speed, WALK_SWIM_FLY)).toEqual({ walk: '50 ft.', climb: '40 ft.' });
-    });
 
-    it('returns {} without speeds and passes speeds through without limitations', () => {
+        // Guard/pass-through edges: no speeds -> {} (never fabricates), no
+        // limitations -> the speeds object untouched.
         expect(filterBeastSpeeds(undefined, WALK_ONLY)).toEqual({});
         expect(filterBeastSpeeds(CROCODILE.speed, null)).toEqual(CROCODILE.speed);
     });

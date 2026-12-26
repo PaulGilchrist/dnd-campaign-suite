@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // CharSpecialActions inline-modal-host lane: the mount/dismiss/confirm seams of the
 // grid-hosted inline modals — what each feature-row click mounts (title, prompt,
 // confirm label), what Skip/No/Cancel dismisses WITHOUT side effects, and which
@@ -11,6 +11,10 @@
 // - Bolstering Performance CONFIRM routing (confirmBolsteringPerformance args +
 //   popup): CharSpecialActions.handlers.test.jsx (stronger: also pins the
 //   popup's feature-name leg). This file keeps its OPEN copy + silent Skip.
+// - Encouraging Song SKIP: this file's parameterized arm is the strongest
+//   version (exact-reference args + popup name leg + no-runtime-write);
+//   handlers.test.jsx's dedicated song-skip test is a consolidation candidate
+//   (reported to the orchestrator, not edited from this file).
 // - Crafting distribution accounting (per-target grants, stock caps, log wording):
 //   CharSpecialActions.craftingHandlers.test.jsx. This file keeps the meal/treat
 //   OPEN/Skip/zero-stock refusals (craftingHandlers' header hands those here).
@@ -328,10 +332,11 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
         note: null,
         confirmLabel: 'Inspire',
         // Exact routed args: the skip handler receives the payload's own
-        // action/stats references plus the sheet campaign.
+        // action/stats references plus the sheet campaign. The popup pins the
+        // feature-name leg as well (popup honesty: the row must be identified).
         skipHandler: skipEncouragingSong,
         skipArgs: [songPayload.action, songStats, 'test'],
-        skipPopup: /Skipped\./,
+        skipPopup: /Encouraging Song[\s\S]*Skipped\./,
         confirm: {
           handler: confirmEncouragingSong,
           args: [songPayload.action, songStats, 'test', ['Ally1']],
@@ -441,7 +446,10 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
             expect(setTempHp).toHaveBeenCalledWith(target, confirm.amount, 'test');
           }
           // #7 family conversion: ONE temp_hp row per target — the temp_hp
-          // class stamps ONE recipient per row.
+          // class stamps ONE recipient per row. The exact count is pinned too:
+          // per-row toHaveBeenCalledWith alone would pass a duplicate-row
+          // mutant (same row written twice).
+          expect(addEntry).toHaveBeenCalledTimes(confirm.expectedTempHpRows.length);
           for (const row of confirm.expectedTempHpRows) {
             expect(addEntry).toHaveBeenCalledWith('test', expect.objectContaining({
               type: 'temp_hp',

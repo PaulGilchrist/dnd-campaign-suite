@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // Plain-damage BASE lane: core dispatch (entry → applyDamageToTarget → combined
 // damage-roll log → hp_change essentials + primary-leg invisibility), threshold
 // stamping, crit log formatting, storeDamageLastAttack, and the ray-of-enfeeble
@@ -256,30 +256,27 @@ describe('Plain damage core flow', () => {
         // (monsterJinx/GuardianProtection/RedirectAttack) read exactly these two
         // fields. Honest shape: 0 + false on refusal; the number 0 + false on an
         // engine-resolved floor; the applied number + true otherwise.
-        it('stamps honest zero + damageApplied false on an engine refusal — no raw claim', async () => {
+        // One honest output shape from BOTH no-apply faces (they flow through
+        // the same `actualDamage = appliedDamage ?? 0` line): the raw roll
+        // still rides its own honest fields — only the APPLIED claim is honest.
+        it.each([
+            ['an engine refusal (null applyResult)', null],
+            ['an engine-resolved floor (finalDamage 0)', { finalDamage: 0, newHp: 13, damageReduced: false }],
+        ])('stamps honest zero + damageApplied false on %s — no raw claim', async (_label, applyResult) => {
             const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            applyDamageToTarget.mockReturnValue(null);
+            applyDamageToTarget.mockReturnValue(applyResult);
 
             await attack();
 
             const writes = lastAttackWrites();
             expect(writes).toHaveLength(1);
-            expect(writes[0][2]).toMatchObject({ actualDamage: 0, damageApplied: false });
-            // The raw roll still rides its own honest fields — the refusal
-            // refuses the APPLIED claim only.
-            expect(writes[0][2].rawDamage).toBe(8);
-            expect(writes[0][2].primaryDamage).toBe(8);
+            expect(writes[0][2]).toMatchObject({
+                actualDamage: 0,
+                damageApplied: false,
+                rawDamage: 8,
+                primaryDamage: 8,
+            });
             errSpy.mockRestore();
-        });
-
-        it('stamps the number 0 + damageApplied false on an engine-resolved floor', async () => {
-            applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 13, damageReduced: false });
-
-            await attack();
-
-            const writes = lastAttackWrites();
-            expect(writes).toHaveLength(1);
-            expect(writes[0][2]).toMatchObject({ actualDamage: 0, damageApplied: false });
         });
 
         it.each([
@@ -367,17 +364,17 @@ describe('Plain damage core flow', () => {
             });
         }
 
-        it.each([
-            [8, 4],
-            [7, 3],
-        ])('halves a Strength weapon attack while the te stands — total %d applies %d (floor), rolling NO die', async (total, applied) => {
+        // One odd total suffices: it discriminates floor / round / ceil /
+        // no-halving alike (an even total adds no mutant coverage).
+        it('halves a Strength weapon attack while the te stands — odd total 7 applies 3 (floor), rolling NO die', async () => {
+            const total = 7;
+            const applied = 3;
             mockRoEState([HALF_TE], MELEE_HIT);
             applyDamageToTarget.mockReturnValue({ finalDamage: applied, newHp: 13 - applied, damageReduced: false });
 
             await attack({}, { total });
 
-            // floor(total/2) reached the engine — the halving shaped the pool
-            // (the odd-total case pins the Math.floor face).
+            // floor(total/2) reached the engine — the halving shaped the pool.
             expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', applied, ['slashing'], expect.any(Object));
             // The halving is NOT a die reduction: no 1d8 rolled, and the row's
             // die-reduction disclosure fields stay at their honest no-reduction

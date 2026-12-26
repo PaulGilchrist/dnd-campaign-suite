@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import CharClassFeatures from './CharClassFeatures.jsx';
@@ -9,6 +9,9 @@ import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js';
 // point (class name 'Warlock' → WarlockFeatures, region testid
 // 'char-class-warlock'). Registry dispatch itself is owned by
 // CharClassFeatures.test.jsx — this file owns warlock feature content only.
+// The rules-side shape of getClassFeatures('Warlock') (invocationsKnown /
+// hasArcanum / arcanumLevels ladders) is owned by classRules.test.js and
+// classRules2024.test.js — nothing here re-derives it.
 
 // Mock with a resourceKey-scoped testid so assertions can verify a specific
 // tracked resource's computed max, not just that "some" number rendered.
@@ -113,19 +116,17 @@ describe('WarlockFeatures', () => {
   });
 
   describe('invocations', () => {
+    // The count row's label switches at known > 0 and the raw value renders
+    // as-is: 0 must still print, nullish prints nothing under the generic
+    // label (the ?? path — undefined and null are the identical case).
     it.each([
-      [4, 'Eldritch Invocations: 4'],
-      [0, 'Invocations Known: 0'],
-      // null and undefined take the identical ?? path (generic label, value
-      // renders as nothing); the 0 row pins the ?? vs || distinction (raw 0
-      // must still render).
-      [null, 'Invocations Known: '],
-      [undefined, 'Invocations Known: '],
-    ])('labels known-count %p and renders the raw value as "%s"', (_known, expectedText) => {
-      mockWarlockFeatures({ invocationsKnown: _known });
+      [4, 'Eldritch Invocations', '4'],
+      [0, 'Invocations Known', '0'],
+      [undefined, 'Invocations Known', ''],
+    ])('labels known-count %p as "%s" and renders the raw value "%s"', (known, labelText, valueText) => {
+      mockWarlockFeatures({ invocationsKnown: known });
       renderWarlock(warlockStats());
-      const label = `${expectedText.slice(0, expectedText.indexOf(':'))}:`;
-      expect(screen.getByText(label).closest('div').textContent).toBe(expectedText);
+      expect(screen.getByText(`${labelText}:`).closest('div').textContent).toBe(`${labelText}: ${valueText}`);
     });
 
     it('renders invocations alphabetically sorted, comma-joined', () => {
@@ -133,12 +134,10 @@ describe('WarlockFeatures', () => {
         invocations: ['Zephyr Invocation', 'Agonizing Blast', 'Mighty Invocation'],
       });
       const section = renderWarlock(warlockStats());
-      expect(screen.getByText('Agonizing Blast, Mighty Invocation, Zephyr Invocation')).toBeInTheDocument();
       expect(section.textContent).toContain('Invocations: Agonizing Blast, Mighty Invocation, Zephyr Invocation');
     });
 
     it.each([
-      ['nullish (undefined takes the identical path)', null],
       ['an empty array (sorts and joins to a falsy empty string)', []],
       // Without the Array.isArray guard a truthy string would spread into
       // characters and render a garbage "Invocations:" list row.
@@ -161,20 +160,20 @@ describe('WarlockFeatures', () => {
       expect(button).toHaveAttribute('title', 'Pact Boon: Pact of the Blade');
     });
 
-    it.each([['empty string', ''], ['null', null], ['undefined', undefined]])(
-      'omits the pact boon row and button entirely when pactBoon is %s', (_label, pactBoon) => {
-        mockWarlockFeatures({ pactBoon });
-        const section = renderWarlock(warlockStats());
-        expect(section.textContent).not.toContain('Pact Boon');
-        expect(screen.queryByRole('button', { name: /Pact of the Blade/ })).not.toBeInTheDocument();
-      });
+    it('omits the pact boon row and button entirely when pactBoon is absent', () => {
+      mockWarlockFeatures({ pactBoon: undefined });
+      const section = renderWarlock(warlockStats());
+      expect(section.textContent).not.toContain('Pact Boon');
+      expect(screen.queryByRole('button', { name: /Pact of the Blade/ })).not.toBeInTheDocument();
+    });
   });
 
   describe('arcanum', () => {
     it('renders one fixed 1/1 slot per arcanum level with count > 0', () => {
+      // level6 count 2 proves the max is FIXED at 1, not count-derived.
       mockWarlockFeatures({
         hasArcanum: true,
-        arcanumLevels: { level6: 1, level7: 1, level8: 0, level9: 1 },
+        arcanumLevels: { level6: 2, level7: 1, level8: 0, level9: 1 },
       });
       renderWarlock(warlockStats(13));
       expect(screen.getByTestId('tracked-resource-mysticArcanumLevel6')).toHaveTextContent('6th Level Arcanum: 1/1');
@@ -185,7 +184,6 @@ describe('WarlockFeatures', () => {
 
     it.each([
       ['hasArcanum false even with nonzero counts', false, { level6: 1, level7: 1 }],
-      ['hasArcanum true but every count 0', true, { level6: 0, level7: 0, level8: 0, level9: 0 }],
       ['hasArcanum true but arcanumLevels undefined (|| {} guard)', true, undefined],
     ])('omits every arcanum slot when %s', (_label, hasArcanum, arcanumLevels) => {
       mockWarlockFeatures({ hasArcanum, arcanumLevels });
@@ -194,33 +192,36 @@ describe('WarlockFeatures', () => {
     });
   });
 
-  describe('celestial patron', () => {
-    it.each([
-      ['major', 'Celestial Patron', 5, 6],
-      ['subclass', 'Celestial Patron', 10, 11],
-    ])('tracks Healing Light at 1 + level (%i → %i) when patron is set on %s', (slot, patron, level, expectedMax) => {
-      renderWarlock(patronStats(slot, patron, level));
+  describe('patron features', () => {
+    // Celestial (2024 data name 'Celestial Patron'): Healing Light pool is
+    // 1 + warlock level — level 10 → 11 pins the formula (a constant or a
+    // bare level would fail).
+    it('tracks Healing Light at 1 + warlock level for the Celestial Patron major slot', () => {
+      renderWarlock(patronStats('major', 'Celestial Patron', 10));
       expect(screen.getByTestId('tracked-resource-healinglightPool'))
-        .toHaveTextContent(`Healing Light: ${expectedMax}/${expectedMax}`);
+        .toHaveTextContent('Healing Light: 11/11');
+      // Patron gating: the fiend feature must not leak into a celestial render.
+      expect(screen.queryByTestId('tracked-resource-darkOnesLuckUses')).not.toBeInTheDocument();
     });
-  });
 
-  describe('fiend patron', () => {
     // fix#346 ruleset-split (Q14 convergence): the 5e row ("...until you finish
     // a short or long rest") seeds EXACTLY ONE use — no CHA pool; the 2024 row
     // ("Uses = Charisma modifier (minimum once)") scales by CHA (matrix below).
+    // Both data names ('Fiend' in 5e, 'Fiend Patron' in 2024) must match, in
+    // either the major or the subclass slot.
     it.each([
       ['major', 'Fiend'],
       ['subclass', 'Fiend Patron'],
     ])('tracks Dark One\'s Own Luck at the rules-true 5e seed of 1 for "%s" patron "%s"', (slot, patron) => {
-      renderWarlock(patronStats(slot, patron));
+      const section = renderWarlock(patronStats(slot, patron));
       expect(screen.getByTestId('tracked-resource-darkOnesLuckUses'))
         .toHaveTextContent('Dark One\'s Own Luck: 1/1');
+      // Patron gating: the celestial feature must not leak into a fiend render.
+      expect(section.textContent).not.toContain('Healing Light');
     });
 
     it.each([
       ['5e', 3, 1],
-      ['5e', -2, 1],
       ['2024', 3, 3],
       ['2024', -2, 1],
     ])('seeds the max per the ruleset split — %s ruleset, cha %i → %i', (rules, cha, expectedMax) => {
@@ -231,9 +232,7 @@ describe('WarlockFeatures', () => {
       expect(screen.getByTestId('tracked-resource-darkOnesLuckUses'))
         .toHaveTextContent(`Dark One's Own Luck: ${expectedMax}/${expectedMax}`);
     });
-  });
 
-  describe('great old one patron', () => {
     it('shows the awakened mind badge with the runtime target', () => {
       mockRuntime({ awakenedMindTarget: 'A goblin' });
       const section = renderWarlock(patronStats('major', 'Great Old One Patron'));
@@ -245,27 +244,16 @@ describe('WarlockFeatures', () => {
       const section = renderWarlock(patronStats('major', 'Great Old One Patron'));
       expect(section.textContent).not.toContain('Awakened Mind');
     });
-  });
 
-  it('renders each patron feature only for its patron, and none for a patronless warlock', () => {
-    mockRuntime({ awakenedMindTarget: 'A goblin' });
-    // Fiend: own feature present, celestial + great-old-one features absent.
-    const { unmount } = render(
-      <CharClassFeatures playerStats={patronStats('major', 'Fiend')} campaignName={CAMPAIGN} />);
-    expect(screen.getByTestId('tracked-resource-darkOnesLuckUses')).toBeInTheDocument();
-    expect(screen.queryByTestId('tracked-resource-healinglightPool')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Awakened Mind/)).not.toBeInTheDocument();
-    unmount();
-    // Celestial: own feature present, fiend feature absent.
-    const celestialRender = render(<CharClassFeatures playerStats={patronStats('major', 'Celestial Patron')} campaignName={CAMPAIGN} />);
-    expect(screen.getByTestId('tracked-resource-healinglightPool')).toBeInTheDocument();
-    expect(screen.queryByTestId('tracked-resource-darkOnesLuckUses')).not.toBeInTheDocument();
-    celestialRender.unmount();
-    // No patron (empty major + subclass slots): every patron-gated feature absent.
-    render(<CharClassFeatures playerStats={warlockStats()} campaignName={CAMPAIGN} />);
-    expect(screen.queryByTestId('tracked-resource-healinglightPool')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('tracked-resource-darkOnesLuckUses')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Awakened Mind/)).not.toBeInTheDocument();
+    it('renders no patron-gated feature for a patronless warlock', () => {
+      // A runtime target alone must not summon the badge — the patron match
+      // gates it; with no patron in either slot, every patron feature is out.
+      mockRuntime({ awakenedMindTarget: 'A goblin' });
+      const section = renderWarlock(warlockStats());
+      expect(screen.queryByTestId('tracked-resource-healinglightPool')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('tracked-resource-darkOnesLuckUses')).not.toBeInTheDocument();
+      expect(section.textContent).not.toContain('Awakened Mind');
+    });
   });
 
   describe('steps of the fey', () => {

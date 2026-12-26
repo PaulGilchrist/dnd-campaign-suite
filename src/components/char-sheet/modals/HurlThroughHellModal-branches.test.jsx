@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 /**
  * HurlThroughHellModal — BRANCH lane (unreached conditionals, fallbacks, guards, ledger shapes).
  *
  * Component line cites re-verified against CURRENT HurlThroughHellModal.jsx bytes (509 lines,
- * re-verified 2026-12-24).
+ * re-verified 2026-12-26).
  *
  * Ownership map (siblings — do not duplicate here):
  * - .test.jsx (base) — info-screen ternary arms with exact note bytes, overlay/Cancel/Done
@@ -38,10 +38,9 @@
  *   precedence). Legs: (a) the roll row logs the ROLLED total, not finalDamage (flag 8);
  *   (b) a legitimate total-0 proceeds honestly (flag 6); (c) applyDamage NULL — no-claim
  *   popup + loud refusal (#460 follow-on 2 flipped the old `?? rolledTotal` silent
- *   fallback); (d)+(e) the zero-HP INTERCEPT shapes — the popup carries damageDealt (the
+ *   fallback); (d) the zero-HP INTERCEPT shape — the popup carries damageDealt (the
  *   fleet resolveAppliedDamage contract), NOT the sync interceptors' finalDamage: 0
- *   (RE/Undying Sentinel/Death Ward/Boon of Recovery) nor the rolled total (Relentless
- *   Rage's awaitingSave shape, no finalDamage key).
+ *   (RE/Undying Sentinel/Death Ward/Boon of Recovery death-save framing).
  * - Null-roll refusal (:99-103) — the FULL pre-spend census (base owns latch re-armability).
  * - Null combatSummary at save resolution (:193/:209) — the engine is never called with a
  *   null board; the no-claim popup face.
@@ -87,17 +86,25 @@
  *   consolidated (coercion, || fallback), fiend hardcode folded into the ledger matrix,
  *   post-drain waitFor wrappers → direct asserts, write-side arity censuses added. Later
  *   fixpasses (#460 follow-on 2 intercept legs, #842 NaN-gate) grew it to 20/31.
- * - 2026-12-24 (this pass — 20 blocks / 31 cases, count HELD): re-verified every leg against
+ * - 2026-12-24 (20 blocks / 31 cases, count HELD): re-verified every leg against
  *   the CURRENT 509-line component; realigned all stale line cites; trimmed the null-interim
  *   test's result-copy tail (resultScreen-owned — the synchronous-face contract stays);
  *   DRYed the outlet census into OUTLETS; corrected the mock audit for the real
  *   writeTargetEffectsBucket import. No matrix leg removed: each was re-verified
  *   mutant-discriminating against current bytes.
+ * - 2026-12-26 (this pass — 20 blocks / 30 cases): consolidated the save-resolve matrix's
+ *   two zero-HP intercept legs into one. Both fed the modal the SAME intercepted branch
+ *   (damageDealt read) with identical observable output (roll row 31, popup "takes 11");
+ *   the retained sync-intercept shape (finalDamage:0 + damageDealt:11) is the strictly
+ *   stronger detector — it fails any finalDamage-preferring OR rolled-total fallback, so
+ *   the awaitingSave/no-finalDamage leg added no behavioral confidence. Re-verified the
+ *   remaining legs + all line cites against the current 509-line component; nothing else
+ *   changed.
  *
  * Cross-file recommendations (not applied here):
  * - base .test.jsx: its refused-press test and this lane's null-roll refusal overlap — base
  *   owns latch re-armability, this lane owns the full pre-spend census; consolidatable later.
- * - sibling headers cite this lane as "18 blocks / 28 cases" (now 20/31) and carry stale jsx
+ * - sibling headers cite this lane as "18 blocks / 28 cases" (now 20/30) and carry stale jsx
  *   cites (saveResults: addExpiration ":164-166" → :331-333, "11 imports" → 10).
  */
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
@@ -617,10 +624,9 @@ describe('HurlThroughHellModal — branch lane', () => {
   // (flag 8 fixed), (b) a legitimate total-0 proceeds honestly (flag 6 fixed),
   // (c) a NULL engine result — NO damage claim in the popup + a loud console
   // refusal (the old `?? rolledTotal` silent fallback flipped, #460 follow-on
-  // 2), (d)+(e) the zero-HP intercept shapes — the popup carries the intercept
+  // 2), (d) the zero-HP intercept shape — the popup carries the intercept
   // result's damageDealt (the fleet resolveAppliedDamage contract), not its
-  // interceptor-row finalDamage: 0 (sync) nor the rolled total (Relentless
-  // Rage's absent finalDamage key). ──
+  // interceptor-row finalDamage: 0 (the sync-interceptor death-save framing). ──
 
   it.each([
     {
@@ -669,17 +675,6 @@ describe('HurlThroughHellModal — branch lane', () => {
       // landed and then got intercepted. Fleet contract: resolveAppliedDamage
       // (damageHandlerUtils.js:14-17) reads damageDealt when intercepted.
       apply: Object.freeze({ newHp: 1, intercepted: true, finalDamage: 0, damageDealt: 11, oldHp: 15, interceptedFeature: 'Relentless Endurance' }),
-      appliedTotal: 31,
-      row: rollRow(31, 'Goblin1 takes 31 Psychic damage from Hurl Through Hell.'),
-      popupText: 'Goblin1 failed WIS save — hurled through the lower planes and takes 11 Psychic damage.',
-    },
-    {
-      case: 'zero-HP Relentless-Rage intercept (awaitingSave, NO finalDamage key) — the popup carries damageDealt, not the rolled total',
-      roll: ROLL_OK,
-      // checkRelentlessRage returns { intercepted: true, awaitingSave: true } —
-      // no finalDamage key, so :852's spread leaves damageDealt as the only
-      // damage number. The old fallback claimed the ROLLED total (31) here.
-      apply: Object.freeze({ newHp: 0, intercepted: true, awaitingSave: true, damageDealt: 11, oldHp: 15, interceptedFeature: 'Relentless Rage' }),
       appliedTotal: 31,
       row: rollRow(31, 'Goblin1 takes 31 Psychic damage from Hurl Through Hell.'),
       popupText: 'Goblin1 failed WIS save — hurled through the lower planes and takes 11 Psychic damage.',

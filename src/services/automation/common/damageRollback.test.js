@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23 — deterministic unit tests for the damageRollback.js public contract.
+// @maintained-by-ai 2026-12-26 — deterministic unit tests for the damageRollback.js public contract.
 // All I/O (runtime store, combat context, healing, log, conditions) is mocked, so these
 // tests exercise stable pure selection/arithmetic behaviour that does not churn with app changes.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -111,28 +111,29 @@ describe('damageRollback', () => {
             });
         });
 
-        it('prefers actualDamage over primary + secondary sum', async () => {
-            const attack = makeLastAttack({ primaryDamage: 8, secondaryDamage: 3, actualDamage: 5 });
-            getRuntimeValue.mockReturnValue(attack);
-
-            const result = await findLastAttack(campaignName);
+        it('derives primary/secondary/total damage with the documented precedence', async () => {
+            // actualDamage present → it IS the total canon, primary/secondary
+            // still ride as stamped.
+            getRuntimeValue.mockReturnValue(makeLastAttack({ primaryDamage: 8, secondaryDamage: 3, actualDamage: 5 }));
+            let result = await findLastAttack(campaignName);
             expect(result.totalDamage).toBe(5);
             expect(result.primaryDamage).toBe(8);
             expect(result.secondaryDamage).toBe(3);
-        });
 
-        it('sums primary and secondary when actualDamage is absent', async () => {
-            const attack = makeLastAttack({ primaryDamage: 8, secondaryDamage: 3 });
-            getRuntimeValue.mockReturnValue(attack);
+            // an AUTHORED actualDamage of 0 rides (?? semantics, never || —
+            // the #1214 honest-null law): the total is 0, not the sum.
+            getRuntimeValue.mockReturnValue(makeLastAttack({ primaryDamage: 8, secondaryDamage: 3, actualDamage: 0 }));
+            result = await findLastAttack(campaignName);
+            expect(result.totalDamage).toBe(0);
 
-            const result = await findLastAttack(campaignName);
+            // actualDamage absent → sum of primary + secondary.
+            getRuntimeValue.mockReturnValue(makeLastAttack({ primaryDamage: 8, secondaryDamage: 3 }));
+            result = await findLastAttack(campaignName);
             expect(result.totalDamage).toBe(11);
-        });
 
-        it('falls back to rawDamage when primaryDamage is falsy', async () => {
-            const attack = makeLastAttack({ primaryDamage: 0, rawDamage: 7 });
-            getRuntimeValue.mockReturnValue(attack);
-            const result = await findLastAttack(campaignName);
+            // primary falls back to rawDamage when primaryDamage is falsy.
+            getRuntimeValue.mockReturnValue(makeLastAttack({ primaryDamage: 0, rawDamage: 7 }));
+            result = await findLastAttack(campaignName);
             expect(result.primaryDamage).toBe(7);
             expect(result.totalDamage).toBe(7);
         });
@@ -258,7 +259,6 @@ describe('damageRollback', () => {
             getCombatContext.mockResolvedValue({ creatures: [] });
             let result = await rollbackDamage('Goblin', 'Hero', campaignName, 'Mirror Image');
             expect(result).toBe(0);
-            expect(applyHealingToTarget).not.toHaveBeenCalled();
 
             // attackerName mismatch
             getRuntimeValue.mockReturnValue(makeLastAttack({ attackerName: 'Orc' }));
@@ -279,28 +279,47 @@ describe('damageRollback', () => {
             getRuntimeValue.mockReturnValue(makeLastAttack({ actualDamage: -5 }));
             result = await rollbackDamage('Goblin', 'Hero', campaignName, 'Mirror Image');
             expect(result).toBe(0);
-        });
 
-        it('returns 0 when combat context is unavailable', async () => {
+            // combat context unavailable
             getRuntimeValue.mockReturnValue(makeLastAttack());
             getCombatContext.mockResolvedValue(null);
-
-            const result = await rollbackDamage('Goblin', 'Hero', campaignName, 'Mirror Image');
+            result = await rollbackDamage('Goblin', 'Hero', campaignName, 'Mirror Image');
             expect(result).toBe(0);
+
+            // no guard case ever reached the healing lane
             expect(applyHealingToTarget).not.toHaveBeenCalled();
         });
 
-        it('heals target and returns totalDamage when all conditions match', async () => {
-            const attack = makeLastAttack({ primaryDamage: 10, secondaryDamage: 2, attackerName: 'Goblin', targetName: 'Hero' });
+        it('heals the target for the total damage, returns it, and logs an ability_use entry', async () => {
+            const attack = makeLastAttack({
+                attackerName: 'Orc',
+                targetName: 'Cleric',
+                primaryDamage: 10,
+                secondaryDamage: 2,
+                actualDamage: 12,
+            });
             getRuntimeValue.mockReturnValue(attack);
-            const cs = { creatures: [{ name: 'Hero' }] };
+            const cs = { creatures: [{ name: 'Cleric' }] };
             getCombatContext.mockResolvedValue(cs);
             applyHealingToTarget.mockReturnValue({ newHp: 25, actualHeal: 12, oldHp: 13 });
 
-            const result = await rollbackDamage('Goblin', 'Hero', campaignName, 'Mirror Image');
+            const result = await rollbackDamage('Orc', 'Cleric', campaignName, 'Feather Fall');
 
             expect(result).toBe(12);
-            expect(applyHealingToTarget).toHaveBeenCalledWith(cs, 'Hero', 12, campaignName);
+            expect(applyHealingToTarget).toHaveBeenCalledWith(cs, 'Cleric', 12, campaignName);
+
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            const [logCampaign, logPayload] = addEntry.mock.calls[0];
+            expect(logCampaign).toBe(campaignName);
+            expect(logPayload.type).toBe('ability_use');
+            expect(logPayload.characterName).toBe('Cleric');
+            expect(logPayload.abilityName).toBe('Feather Fall');
+            expect(logPayload.targetName).toBe('Orc');
+            expect(typeof logPayload.timestamp).toBe('number');
+            expect(logPayload.description).toContain('Orc');
+            expect(logPayload.description).toContain('Cleric');
+            expect(logPayload.description).toContain('12 HP');
+            expect(logPayload.description).toContain('Feather Fall');
         });
 
         it('returns 0 when applyHealingToTarget returns no newHp', async () => {
@@ -314,34 +333,6 @@ describe('damageRollback', () => {
 
             expect(result).toBe(0);
             expect(addEntry).not.toHaveBeenCalled();
-        });
-
-        it('logs an ability_use entry with full details on successful rollback', async () => {
-            const attack = makeLastAttack({
-                attackerName: 'Orc',
-                targetName: 'Cleric',
-                primaryDamage: 5,
-                secondaryDamage: 0,
-            });
-            getRuntimeValue.mockReturnValue(attack);
-            const cs = { creatures: [{ name: 'Cleric' }] };
-            getCombatContext.mockResolvedValue(cs);
-            applyHealingToTarget.mockReturnValue({ newHp: 20, actualHeal: 5, oldHp: 15 });
-
-            await rollbackDamage('Orc', 'Cleric', campaignName, 'Feather Fall');
-
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            const [logCampaign, logPayload] = addEntry.mock.calls[0];
-            expect(logCampaign).toBe(campaignName);
-            expect(logPayload.type).toBe('ability_use');
-            expect(logPayload.characterName).toBe('Cleric');
-            expect(logPayload.abilityName).toBe('Feather Fall');
-            expect(logPayload.targetName).toBe('Orc');
-            expect(typeof logPayload.timestamp).toBe('number');
-            expect(logPayload.description).toContain('Orc');
-            expect(logPayload.description).toContain('Cleric');
-            expect(logPayload.description).toContain('5 HP');
-            expect(logPayload.description).toContain('Feather Fall');
         });
 
         it('re-throws addEntry errors after logging them', async () => {
@@ -472,6 +463,16 @@ describe('damageRollback', () => {
             expect(entry.damageTypes).toEqual([]);
             expect(entry.damageOnSuccess).toBe(0);
             expect(entry.damageOnFailure).toBe(0);
+
+            // fixpass#1256 byte-identity law (the unthreaded control): an
+            // unthreaded caller carries no overchannelSpellLevel → the key
+            // stays ABSENT — byte-identical row for the ~38 unthreaded call
+            // sites. The resolver reads the face with != null, so absence is
+            // the same honest fall-through to the attackName lookup — but the
+            // row must NOT grow a key (the literal unconditional `?? null`
+            // glyph reddened the fence-external exact-row pin
+            // stinkingCloudHandler.test.js).
+            expect('overchannelSpellLevel' in entry).toBe(false);
         });
 
         // fixpass#1256 (S225 staged plan batch 1 — the producer prerequisite):
@@ -504,25 +505,6 @@ describe('damageRollback', () => {
 
                 const entry = setRuntimeValue.mock.calls[0][2];
                 expect(entry.overchannelSpellLevel).toBe(0);
-            });
-
-            it('unthreaded control: no config level → the key stays ABSENT — byte-identical row for the ~38 unthreaded call sites', () => {
-                storeSpellLastAttack(campaignName, {
-                    casterName: 'Wizard',
-                    spellName: 'Command',
-                    saveType: 'WIS',
-                    saveDc: 15,
-                    attackScope: 'single',
-                });
-
-                const entry = setRuntimeValue.mock.calls[0][2];
-                // Byte-identity law: the resolver reads the face with != null,
-                // so absence is the same honest fall-through to the
-                // attackName lookup — but the row itself must NOT grow a key
-                // (the literal unconditional `?? null` glyph reddened the
-                // fence-external exact-row pin stinkingCloudHandler.test.js;
-                // the conditional face keeps every unthreaded row byte-identical).
-                expect('overchannelSpellLevel' in entry).toBe(false);
             });
         });
     });
@@ -623,10 +605,13 @@ describe('damageRollback', () => {
         const cs = { creatures: [{ name: 'Hero', currentHp: 10, maxHp: 20 }] };
 
         it('returns early when no combat context is provided and fetch returns null', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             getCombatContext.mockResolvedValue(null);
             const result = await rollbackSpellEffects(makeSpellLastAttack(), campaignName, 'Counterspell');
+            expect(errorSpy).toHaveBeenCalled();
             expect(result).toEqual({ targetsHealed: 0, conditionsRemoved: [], effectsRemoved: 0, damageHealed: 0, logDescription: '' });
             expect(applyHealingToTarget).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
         });
 
         it('uses the provided combat context when given, re-fetches when absent', async () => {
@@ -644,24 +629,25 @@ describe('damageRollback', () => {
             expect(refetched.damageHealed).toBe(8);
         });
 
-        it('uses actualDamage over primaryDamage when available', async () => {
-            const attack = makeSpellLastAttack({ primaryDamage: 15, secondaryDamage: 3, actualDamage: 9 });
+        it('derives the healed damage from actualDamage, falling back to primary + secondary', async () => {
+            // actualDamage present → it IS the heal amount.
+            const withActual = makeSpellLastAttack({ primaryDamage: 15, secondaryDamage: 3, actualDamage: 9 });
             applyHealingToTarget.mockReturnValue({ newHp: 19, actualHeal: 9, oldHp: 10 });
 
-            const result = await rollbackSpellEffects(attack, campaignName, 'Counterspell', cs);
+            const a = await rollbackSpellEffects(withActual, campaignName, 'Counterspell', cs);
 
             expect(applyHealingToTarget).toHaveBeenCalledWith(cs, 'Hero', 9, campaignName);
-            expect(result.damageHealed).toBe(9);
-        });
+            expect(a.damageHealed).toBe(9);
 
-        it('falls back to primaryDamage + secondaryDamage when actualDamage is absent', async () => {
-            const attack = makeSpellLastAttack({ primaryDamage: 8, secondaryDamage: 5, actualDamage: undefined });
+            // actualDamage absent → sum of primary + secondary.
+            applyHealingToTarget.mockClear();
+            const summed = makeSpellLastAttack({ primaryDamage: 8, secondaryDamage: 5, actualDamage: undefined });
             applyHealingToTarget.mockReturnValue({ newHp: 23, actualHeal: 13, oldHp: 10 });
 
-            const result = await rollbackSpellEffects(attack, campaignName, 'Counterspell', cs);
+            const b = await rollbackSpellEffects(summed, campaignName, 'Counterspell', cs);
 
             expect(applyHealingToTarget).toHaveBeenCalledWith(cs, 'Hero', 13, campaignName);
-            expect(result.damageHealed).toBe(13);
+            expect(b.damageHealed).toBe(13);
         });
 
         it('heals per-target damage from targetResults when present', async () => {
@@ -720,25 +706,24 @@ describe('damageRollback', () => {
             expect(result.damageHealed).toBe(20);
         });
 
-        it('builds logDescription with spell name and summary', async () => {
-            const attack = makeSpellLastAttack({ attackName: 'Fireball', statusEffects: ['burning'] });
+        it('builds the log description from the spell-name face chain and the rollback summary', async () => {
             applyHealingToTarget.mockReturnValue({ newHp: 20, actualHeal: 8, oldHp: 10 });
 
-            const result = await rollbackSpellEffects(attack, campaignName, 'Counterspell', cs);
+            // attackName is the primary name face; the summary carries the
+            // healed HP, condition count, and the target clause.
+            const fireball = await rollbackSpellEffects(makeSpellLastAttack({ attackName: 'Fireball', statusEffects: ['burning'] }), campaignName, 'Counterspell', cs);
+            expect(fireball.logDescription).toContain("Goblin's spell 'Fireball'");
+            expect(fireball.logDescription).toContain('8 HP healed');
+            expect(fireball.logDescription).toContain('1 condition(s) removed');
+            expect(fireball.logDescription).toContain('Hero');
 
-            expect(result.logDescription).toContain("Goblin's spell 'Fireball'");
-            expect(result.logDescription).toContain('8 HP healed');
-            expect(result.logDescription).toContain('1 condition(s) removed');
-            expect(result.logDescription).toContain('Hero');
-        });
+            // damageName is the fallback face when attackName is absent.
+            const bolt = await rollbackSpellEffects(makeSpellLastAttack({ attackName: undefined, damageName: 'Lightning Bolt' }), campaignName, 'Counterspell', cs);
+            expect(bolt.logDescription).toContain("'Lightning Bolt'");
 
-        it('falls back to damageName when attackName is absent', async () => {
-            const attack = makeSpellLastAttack({ attackName: undefined, damageName: 'Lightning Bolt' });
-            applyHealingToTarget.mockReturnValue({ newHp: 20, actualHeal: 8, oldHp: 10 });
-
-            const result = await rollbackSpellEffects(attack, campaignName, 'Counterspell', cs);
-
-            expect(result.logDescription).toContain("'Lightning Bolt'");
+            // neither face → the honest 'unknown spell' placeholder.
+            const unknown = await rollbackSpellEffects(makeSpellLastAttack({ attackName: undefined, damageName: undefined }), campaignName, 'Counterspell', cs);
+            expect(unknown.logDescription).toContain("'unknown spell'");
         });
 
         // Owner ruling 5.1 (2026-12-21, #12 audit-confirmed) — the

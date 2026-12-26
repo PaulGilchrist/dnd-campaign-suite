@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 /**
  * HurlThroughHellModal — base lane: the info screen's four ternary arms (each a
  * DISTINCT branch: hasUse, needsPactSlot, then the recharge/non-recharge sub-arms),
@@ -7,16 +7,17 @@
  * — plus the backdrop's no-close contract and the two confirm-chain guards no
  * sibling reaches: the same-tick double-press ref latch (which also carries the
  * live-round witness: the latch stamps getCurrentCombatRound's return at confirm
- * time, discriminating a hardcoded-round refactor) and the refused-press re-arm
- * (the fail-closed roll gate stays BEFORE the stamp — a null roll commits nothing
- * and the next press fires the chain exactly once, #510-#512).
+ * time, discriminating a hardcoded-round refactor) and the refused-press RE-ARM
+ * (a null roll must not consume the latch — the next press fires the chain
+ * exactly once, #510-#512; the single-press refusal census itself is
+ * -branches :710-729's).
  *
  * Sibling ownership (do not duplicate here):
  * - -branches.test.jsx — byte-exact ledgers + ordered 4-arg write censuses (incl.
- *   the trigger row's promptId), pact-spend arithmetic, the refusal censuses with
- *   their byte-exact console.error messages (null roll :745, corrupt slot cell
- *   :488), promptId guard, listener lifecycle, null interim stage, and
- *   confirm-resolves-to-nothing (flag 10, :823).
+ *   the trigger row's promptId), pact-spend arithmetic, the FULL single-press
+ *   refusal censuses with their byte-exact console.error messages (null roll
+ *   :710-729, corrupt slot cell :453), promptId guard, listener lifecycle, null
+ *   interim stage, and the synchronous info-face swap (flag 10, :794).
  * - .resultScreen.test.jsx — result copy + Done-on-result click; its Done-count
  *   assertion indirectly pins "confirm never closes" (a confirm-time onClose would
  *   make the Done click the SECOND call).
@@ -32,6 +33,15 @@
  * refused-press test dropped the console.error byte-exact pin (branches :753 owns
  * it; the spy stays for output hygiene) and the interim addEntry census (the final
  * ×1 discriminates the same latch-placement mutant).
+ *
+ * Trim 2026-12-26 (case count unchanged): the refused-press test dropped its
+ * first-press refusal assertions (zero writes, info face intact) — they overlap
+ * -branches :710-729's single-press null-roll census, per that lane's own header
+ * recommendation (:98-99: base owns re-armability, branches owns the census).
+ * What remains is the unique leg: after a refused press 1, a live press 2 must
+ * fire the chain exactly once — the final census ×2/×1 discriminates a stamp or
+ * latch moved before the roll gate (swallowed press 2 ⇒ ×0/×0; un-stamped latch
+ * ⇒ double-commit).
  *
  * Method: no Date.now freeze (no stamped outlet pinned here — -branches owns those);
  * zero timers — mocked services resolve on microtasks, so bounded act(async) flushes
@@ -267,26 +277,25 @@ describe('HurlThroughHellModal', () => {
   });
 
   // Latch-placement leg (#510-#512): the fail-closed roll gate stays BEFORE
-  // the stamp — a refused activation (null roll) commits nothing and keeps the
-  // info face re-armable; the next press fires the chain exactly once. The
-  // refusal census + byte-exact console.error are -branches.test.jsx:745-764's;
-  // what ONLY this test discriminates is the RE-ARM: move the stamp before the
-  // roll gate and the second press is swallowed (final census 0, not 2/1).
-  it('a refused press (unresolvable damage expression) does not consume the latch — the info face stays re-armable', async () => {
+  // the stamp — the ONLY thing this test discriminates is the RE-ARM: a refused
+  // activation (null roll) must not consume the latch, so the NEXT press fires
+  // the chain exactly once. The single-press refusal census (loud console, zero
+  // writes, info face intact) is -branches.test.jsx:710-729's — no assertions
+  // on press 1 here. Move the stamp (or the latch) before the roll gate and
+  // the final census breaks: swallowed press 2 ⇒ ×0/×0, un-stamped latch ⇒
+  // double-commit.
+  it('a refused press (null roll) does not consume the latch — the next press fires the chain exactly once', async () => {
     // Spy for output hygiene only — the refusal message itself is branch-owned.
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     diceRoller.rollExpression.mockReturnValueOnce(null);
     const props = makeProps({ currentUses: 1, maxUses: 3 });
     render(<HurlThroughHellModal {...props} />);
 
+    // Press 1: refused (null roll) — census is branch-owned. Press 2 must
+    // still fire the full chain exactly once (default roll resumes).
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Hurl Through Hell/ }));
     });
-    // Refusal = nothing committed; the CTA stays live.
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /Hurl Through Hell/ })).toBeInTheDocument();
-
-    // The next press fires the chain exactly once (default roll resumes).
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Hurl Through Hell/ }));
     });

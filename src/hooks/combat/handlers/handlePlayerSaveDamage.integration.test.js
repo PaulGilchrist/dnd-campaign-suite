@@ -1,12 +1,12 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // Composite coverage only: registration-before-prompt ordering (race guard)
 // and simultaneous advantage + disadvantage riding the SAME prompt (the two
-// flags are computed independently — neither cancels the other — and the
-// pending record carries the same resolved attacker the prompt does).
+// flags are computed independently — neither cancels the other).
 // Payload contract, isSpellDamage marker, custom-attacker prompt surface,
-// logging, popup, pending-data shape, adv/dis individually and overchannel
-// live in the lane siblings (.test.js, .logging, .pending-data,
-// .advantage-disadvantage, .targetEffects).
+// logging, popup, pending-data shape (incl. the pending record's resolved
+// attackerName), adv/dis individually and overchannel live in the lane
+// siblings (.test.js, .logging, .pending-data, .advantage-disadvantage,
+// .targetEffects).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -76,7 +76,7 @@ vi.mock('../../../services/rules/combat/applyDamage.js', () => ({
         if (evasion && dcSuccess === 'half') return success ? 0 : Math.floor(total / 2);
         return success ? 0 : total;
     }),
-    rollSaveForSave: vi.fn(),
+    rollSaveForCreature: vi.fn(),
     applyDamageToTarget: vi.fn(),
     normalizeSaveType: vi.fn((t) => t),
 }));
@@ -188,6 +188,11 @@ describe('handlePlayerSaveDamage - composite save prompt flows', () => {
         const handler = createPlayerSaveDamageHandler(deps);
         await invokeHandler(handler, { ...DEFAULT_CONTEXT, attackerName: 'Goblin' });
 
+        // Circle of power (advantage) and corona aura (disadvantage) are
+        // computed by independent OR-chains — a cancellation creeping into
+        // either chain fails this row. The pending record's resolved
+        // attackerName is pinned in .pending-data.test.js; the prompt's
+        // sourceAttackerName surface in .test.js.
         expect(sendSavePrompt).toHaveBeenCalledWith(
             'test-campaign',
             expect.objectContaining({
@@ -195,11 +200,5 @@ describe('handlePlayerSaveDamage - composite save prompt flows', () => {
                 disadvantage: true,
             })
         );
-        // The pending record carries the same resolved custom attacker the
-        // prompt does (attackerName || characterName) — .test.js pins the
-        // prompt surface; this pins the pending-record surface.
-        expect(deps.pendingSaves['test-guid-1234']).toMatchObject({
-            attackerName: 'Goblin',
-        });
     });
 });

@@ -1,24 +1,19 @@
-// @maintained-by-ai 2026-12-24
-// MA-0138: Adult Silver Dragon Cold Gale legendary line picker — DEX DC 19,
-// 4d6 Cold half-on-success, push-only fail clause ("pushed up to 30 feet
-// straight away"). saveConditions is EMPTY (push is not a canonical
-// condition), so the MA-0079 marker inside applySaveFailConditions can never
-// fire behind its empty-saveConditions guard — the MA-0138 push-only grant in
-// resolveSaveFailGrant registers the instant `push` marker te (value 30,
-// CLA-384/MA-0079 shape, token movement GM-enforced) with a named
-// condition-applied log on failed saves ONLY; successes take half damage and
-// grant zero push te / zero condition log. PC targets resolve at the
-// save-result listener seam.
-// Save-bonus lookup IS pinned here: the readers at SaveAttackAoeModal.jsx:61/
-// :263 consume saveBonuses[normalizeSaveType(saveType).toLowerCase()] — with
-// prop saveType="Dexterity" (and this lane's identity-normalizeSaveType mock)
-// the canonical key is 'dexterity'; abbreviated { dex: N } mocks silently fold
-// to 0 via ?? 0 (fix#228/#233/#235/#237 family). numeric/uses data locks live
-// in MonsterCardModal.legendary-uses.test.jsx (adult row: DC/type/dc_success/
-// dice) and MonsterCardModal.legendary-uses-ancient-silver.test.jsx (adult
-// save_effect push-fingerprint + condition-free parse); the parsePushFeetClause
-// arms themselves live in MonsterCardHelpers.push-clause.test.js. This lane is
-// ONLY the picker te grant + logs (NPC seam + PC listener seam).
+// @maintained-by-ai 2026-12-26
+// MA-0138: Adult Silver Dragon Cold Gale — the picker lane for the legendary
+// line action (DEX DC 19, 4d6 Cold, half-on-success, push-only fail clause
+// "pushed up to 30 feet straight away"). Contract: a failed save registers an
+// instant push marker te (value 30, CLA-384/MA-0079 shape — token movement is
+// GM-enforced, NOT a canonical condition, so saveConditions stays empty and
+// applySaveFailConditions' condition marker never fires) plus a named
+// condition-applied log; a successful save takes half damage and grants zero
+// push / zero log. PC targets resolve through the save-result listener seam.
+// Save-bonus lookup IS pinned here: SaveAttackAoeModal consumes
+// saveBonuses[normalizeSaveType(saveType).toLowerCase()] — abbreviated
+// { dex: N } mocks must NOT fold to 0 via ?? 0 (fix#228 family). Data locks
+// live in MonsterCardModal.legendary-uses.test.jsx (adult row numerics) and
+// MonsterCardModal.legendary-uses-ancient-silver.test.jsx (push fingerprint);
+// parsePushFeetClause lives in MonsterCardHelpers.push-clause.test.js. This
+// lane is ONLY the picker te grant + logs (NPC seam + PC listener seam).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -132,13 +127,10 @@ beforeEach(() => {
 });
 
 describe('MA-0138 Cold Gale — push-only fail clause producer (picker grants + logs)', () => {
-  it('one confirm: NPC failed save takes FULL damage + instant push te (30) + push log; NPC successful save takes HALF, zero push, zero condition log', async () => {
-    // Draws: Thug raw1/2 low → roll 2 + dexterity −1 = 1 (<DC 19, fail);
-    // Guard raw1 high → roll 20 + dexterity 7 = 27 (success). Prompt id for
-    // AberrantSorcerer consumes the tail. Pre-re-key these totals folded to
-    // the bare rolls (2 / 20) at the ?? 0 miss — outcome unchanged, so no
-    // assertion rode the fold; the bonus bytes below now pin canonical-key
-    // consumption honestly.
+  it('one confirm: failed NPC save takes FULL damage + instant push te (30) + push log; successful save takes HALF, zero push, zero condition log', async () => {
+    // Draws: Thug raw1/raw2 low → roll 2 + dexterity −1 = 1 (< DC 19, fail);
+    // Guard raw1 high → roll 20 + dexterity 7 = 27 (success); the
+    // AberrantSorcerer prompt id consumes the tail.
     spyRandom([0.05, 0.05, 0.99, 0.99, 0.99]);
     const { getByText } = renderGale();
     await waitFor(() => expect(seenTargets.current.length).toBe(3));

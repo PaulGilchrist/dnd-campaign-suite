@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // CLA-320 hitResolution seam (hitResolution.js runHomingStrikes/attemptHomingStrike):
 // Soulknife lv9 Soul Blades "Homing Strikes" — on a Psychic Blade miss, roll the
 // psionic die and add it; hit vs EFFECTIVE AC spends 1 Psionic Energy; natural 1
@@ -10,6 +10,9 @@
 // Producer/UI seams covered elsewhere: autoRerollHandler.soul-blades.test.js
 // (manual reaction row + its own corrupt-die suite against a MOCKED resolver),
 // DiceRollResult.homing.test.jsx, attackPostProcessing.js evidence stamps.
+// The four runHomingStrikes GATING flags (auto-miss / below lv9 / non-Soulknife
+// / non-psychic-blade) are pinned end-to-end against the REAL resolveHit in
+// useLoggedDiceRollAttack.potent-cantrip.test.js — deliberately not re-pinned here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { resolveHit } from './hitResolution.js';
@@ -177,6 +180,8 @@ describe('resolveHit — Homing Strikes (CLA-320 Soul Blades)', () => {
         expect(result.homingStrikesAttempted).toBe(true); // the die rolls; only the SPEND is refused
         expect(result.homingStrikesUsed).toBe(false);
         expect(energyWrites()).toHaveLength(0);
+        // Honest log: a refused spend never fabricates a conversion row.
+        expect(logText()).not.toContain('turn a miss into a hit');
     });
 
     // NaN-GATE family PART 2(5) (fixpass⚠#371 census — hitResolution.js coercion
@@ -214,19 +219,18 @@ describe('resolveHit — Homing Strikes (CLA-320 Soul Blades)', () => {
     });
 
     // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave):
-    // the resolver refuses a corrupt energy_die_type at the REAL resolver
+    // a corrupt class_levels energy_die_type is refused at the REAL resolver
     // (getPsionicEnergyDieSize, unmocked here — the token survives verbatim, so
-    // the consumer gate sees 'psionic_energy_die'). Both faces hit the same
-    // integer-and-positive guard: a non-numeric token ('d12' — pre-fix the
-    // inline `Number(…) || 6` fabricated a d6 for falsy faces) and a fractional
-    // face (1.5 → '1d1.5' junk, fixpass#1006). Validate-first: loud refusal, no
-    // roll, no spend, no hit-mark, no log rows, zero writes — the miss stands
-    // and the result keeps its 'nothing attempted' defaults (developer guard:
-    // corrupt data is not a feature face, so no refusal row).
-    it.each([
-        ['a non-numeric token face', 'd12'],
-        ['a fractional face', 1.5],
-    ])('corrupt psionic die (%s) refuses the homing attempt — zero writes, stays a miss, nothing attempted', async (_label, dieFace) => {
+    // the consumer gate sees 'psionic_energy_die' and refuses validate-first):
+    // loud refusal, no roll, no spend, no hit-mark, no log rows, zero writes —
+    // the miss stands and the result keeps its 'nothing attempted' defaults
+    // (developer guard: corrupt data is not a feature face, so no refusal row).
+    // ONE canonical face is pinned here: every corrupt face (non-numeric token,
+    // fractional, zero, missing) converges on this identical token-refusal path
+    // at this call site — the full face matrix lives one level up in
+    // automationExpressions.test.js, and the handler call sites are pinned in
+    // autoRerollHandler.test.js / autoRerollHandler.soul-blades.test.js.
+    it('corrupt psionic die data refuses the homing attempt — zero writes, stays a miss, nothing attempted', async () => {
         randomSpy.mockReturnValue(0.99); // a valid d12 would convert — the die must never roll
         const corruptPlayerStats = {
             name: characterName,
@@ -234,7 +238,7 @@ describe('resolveHit — Homing Strikes (CLA-320 Soul Blades)', () => {
             class: {
                 name: 'Rogue',
                 major: { name: 'Soulknife' },
-                class_levels: [{ level: 17, energy: { energy_die_type: dieFace } }],
+                class_levels: [{ level: 17, energy: { energy_die_type: 'd12' } }],
             },
             _trackedResources: { psionicEnergy: { max: 12 } },
         };

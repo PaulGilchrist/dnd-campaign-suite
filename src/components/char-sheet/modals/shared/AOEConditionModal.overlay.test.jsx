@@ -1,22 +1,17 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 //
-// Overlay lane: the early-return render switch in AOEConditionModal.jsx
-// (targetName starts with 'overlay-' AND activeOverlay set → AreaEffectTargetModalBase)
-// and the overlay-only handler seams: handleApplyOverride / handleSaveResultOverride /
-// handleSaveDismissedOverride are distinct functions from the normal-path
-// handleCreatureSelectionConfirm / handleSaveResult / handleSaveDismissed.
-// The siblings (test.jsx, save-flow.test.jsx, results.test.jsx, expiry.test.jsx,
-// integration.test.jsx) all render the non-overlay path, so the ctx plumbing below —
-// the ONLY executable coverage of those three handlers — stays in this lane. The
-// base's own forwarding is mocked out in AreaEffectTargetModalBase.interactions /
-// .save-dismissed tests, and the dismiss soft-lock family's selection-lane leg is
-// save-dismissed.test.jsx; the fleet precedent (BlindnessDeafness/SetCondition/
-// SaveAttackHealModal each pin their own override seam) is mirrored here.
-// Determinism: no Math.random spies (save-flow.test.jsx doctrine — React internals
-// consume randomness during clicks); NPC failure is engineered via an always-fail DC.
-// Business semantics of the save resolution they delegate to (logging, condition
-// application, careful spell, prompts) are covered by save-flow.test.jsx against the
-// shared resolveAllSaves and are not re-asserted here.
+// Overlay lane of AOEConditionModal.jsx: the render switch (targetName starts with
+// 'overlay-' AND activeOverlay set → AreaEffectTargetModalBase, else the selection
+// UI) and the three override seams — handleApplyOverride / handleSaveResultOverride /
+// handleSaveDismissedOverride — which write the BASE ctx instead of local state so
+// the base's all-resolved gate still drains (two-homes-of-state). This lane is the
+// ONLY executable coverage of those seams; adjacent overlay faces live in siblings
+// (results-face.test.jsx — processing-face equations via the same stub harness;
+// retire-echo.test.jsx — real-base cleared-face drain; the selection-lane dismiss
+// leg is save-dismissed.test.jsx). Determinism: no Math.random spies (save-flow
+// doctrine — React internals consume randomness during clicks); NPC failure is
+// engineered via an always-fail DC. The save-resolution business semantics the
+// seams delegate to are pinned by save-flow.test.jsx, not re-asserted here.
 //
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -192,10 +187,21 @@ describe('AOEConditionModal Overlay', () => {
         expect(screen.getByRole('button', { name: /Blinding Darkness/ })).toBeInTheDocument();
     });
 
-    it('routes Apply through handleApplyOverride and the save-result round trip through handleSaveResultOverride, updating the base context', async () => {
+    it('refuses an empty selection, then routes Apply and the save-result round trip through the override seams into the base context', async () => {
         // DC 21 fails ANY d20 (+0 CON) — the NPC failure is engineered by DC,
         // not by a Math.random spy (save-flow.test.jsx determinism doctrine).
         render(<AOEConditionModal {...overlayProps({ saveDc: 21 })} />);
+
+        // Empty-selection guard (AOEConditionModal.jsx:738): the base gates
+        // busy, NOT emptiness — this early return is the only refusal, so a
+        // direct empty apply must not fabricate an ability_use row or flip
+        // processing (the guard's absence would log a cast that never happened).
+        const emptyCtx = makeCtx([]);
+        overlayHarness.props.handleApplyOverride(emptyCtx);
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(emptyCtx.setProcessing).not.toHaveBeenCalled();
+        expect(sendSavePrompt).not.toHaveBeenCalled();
+
         const ctx = makeCtx(['Goblin', 'PlayerAlly']);
         overlayHarness.ctx = ctx;
 

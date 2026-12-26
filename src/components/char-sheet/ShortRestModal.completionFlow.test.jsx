@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Completion-flow lane of ShortRestModal: the applyShortRest delegation contract, the
 // HP / hit-dice commit writes (clamped at max), short_rest log-line content and
 // restored-resource label aggregation, and the Replenishing Meal single-spend ledger.
@@ -310,11 +310,12 @@ describe('ShortRestModal - Completion Flow', () => {
   // bucket coerced to NaN and the post-rest commit Math.min(max, NaN + recovered)
   // RETURNED NaN and wrote it back; a corrupt replenishingMeals bucket wrote
   // Math.max(0, NaN − 1) = NaN. The rest COMPLETES (finite legs land) — only the
-  // corrupt-driven commit is refused.
+  // corrupt-driven commit is refused. Two representative faces cover BOTH
+  // rejection paths of the finiteness predicate: 'abc' stands for the whole
+  // NaN-coercion family (Number('abc') === Number({}) === Number(NaN) === NaN);
+  // Infinity passes Number() and fails only isFinite.
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('refuses the HP commit loudly with zero HP writes when currentHitPoints is %s', async (_label, corrupt) => {
     setupGetRuntimeValue({ currentHitPoints: corrupt });
@@ -336,10 +337,28 @@ describe('ShortRestModal - Completion Flow', () => {
     }
   });
 
+  // The guard's documented boundary: finiteness, NOT typeof — a numeric string
+  // coerces finite and stays ADMITTED (no refusal; the commit lands 30 + 6 = 36).
+  it('admits a numeric-string currentHitPoints: the HP commit lands with no refusal', async () => {
+    setupGetRuntimeValue({ currentHitPoints: '30' });
+    renderModal();
+    clickRollOne();
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await completeRest();
+      expect(consoleErrorSpy).not.toHaveBeenCalledWith(
+        expect.stringContaining('Refusing short-rest HP commit'),
+        'Thorin',
+        expect.anything(),
+      );
+      expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'currentHitPoints', 36, mockCampaignName);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('refuses the meal spend loudly with zero meal writes when replenishingMeals is corrupted mid-rest (%s)', async (_label, corrupt) => {
     setupGetRuntimeValue({ replenishingMeals: 3, currentHitPoints: 30 });
@@ -362,6 +381,28 @@ describe('ShortRestModal - Completion Flow', () => {
       expect(setRuntimeValueMock.mock.calls.filter(c => c[1] === 'replenishingMeals')).toHaveLength(0);
       // The rest completes: the finite HP commit still lands (30 + the 10 HP staged roll).
       expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'currentHitPoints', 40, mockCampaignName);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  // The meal guard's documented boundary: finiteness, NOT typeof — a numeric-string
+  // pool coerces finite and stays ADMITTED: the spend still lands (30 → 29).
+  it('admits a numeric-string replenishingMeals pool: the spend lands with no refusal', async () => {
+    setupGetRuntimeValue({ replenishingMeals: '30', currentHitPoints: 30 });
+    renderModal({
+      automation: { passives: [{ type: 'passive_rule', effect: 'bonus_healing', name: 'Replenishing Meal' }] },
+    });
+    clickRollOne(); // the meal stages from the string pool (hasMeal: Number('30') > 0)
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await completeRest();
+      expect(consoleErrorSpy).not.toHaveBeenCalledWith(
+        expect.stringContaining('Refusing Replenishing Meal spend'),
+        'Thorin',
+        expect.anything(),
+      );
+      expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'replenishingMeals', 29, mockCampaignName);
     } finally {
       consoleErrorSpy.mockRestore();
     }

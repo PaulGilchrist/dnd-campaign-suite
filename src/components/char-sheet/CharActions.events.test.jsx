@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Pins CharActions' window event-bus contract at the component seam (via
 // useCharActionsEventListeners + the inline CLA-230 listener): popup HTML
 // formatting copy, modal-show events → modalState routing (incl. the
@@ -465,8 +465,22 @@ describe('CharActions moonlight-step-restore bus event — CLA-230', () => {
     expect(statsArg).toEqual(stats);
   });
 
-  it('is a no-op when the character has no spell_slot_to_moonlight_step automation', async () => {
-    const stats = createStats({ automation: { actions: [], passives: [] } });
+  it('is a no-op for a character whose pools are not the spell_slot_to_moonlight_step conversion', async () => {
+    // The bus event is global — every mounted sheet hears it. Stage an
+    // UNRELATED resource_pool (matching type, different conversion) instead of
+    // an empty list: an empty list also passes when the guard is dropped (the
+    // find returns undefined and `poolInfo.name` throws inside the swallowed
+    // listener dispatch, so the not-called assertion never discriminates), and
+    // it cannot catch a dropped CONVERSION check — this row would then match
+    // and dispatch the wrong pool's automation.
+    const otherPoolAction = {
+      type: 'resource_pool',
+      name: 'Unrelated Pool',
+      description: 'Not the Moonlight Step pool.',
+      resource: 'unrelatedUses',
+      conversion: 'spell_slot_to_unrelated',
+    };
+    const stats = createStats({ automation: { actions: [otherPoolAction], passives: [] } });
     await renderWithWrapper(<CharActions playerStats={stats} />, makeWrapper(vi.fn()));
 
     dispatchCustomEvent('moonlight-step-restore');
@@ -486,9 +500,23 @@ describe('CharActions event listener cleanup on unmount', () => {
 
     unmount();
 
+    // Every bus family this file pins: popup formatting, all modal-show
+    // listeners, the async potent picker listener, and the inline CLA-230
+    // listener — a leaked listener from the unmounted sheet lands in the
+    // sentinels below. (The damage-type-choice/skip post-unmount silence is
+    // ledger-pinned at the hook seam in
+    // useCharActionsEventListeners.cleanup.test.jsx — not restated here.)
     dispatchCustomEvent('healing-popup', { targetName: 'Ally1', healingName: 'Healing Word', rollInfo: '7+3', popupText: 'stale' });
     dispatchCustomEvent('damage-popup', { targetName: 'Goblin', spellName: 'Fire Bolt', popupText: 'stale' });
+    dispatchCustomEvent('inspiring-smite-pending', { attackName: 'Longsword', bonusDamage: '1d6' });
+    dispatchCustomEvent('soulstitch-modal-show', { spells: ['Magic Missile'] });
+    dispatchCustomEvent('bewitching-modal-show', { targetName: 'Goblin', rider: 'bewitching' });
+    dispatchCustomEvent('sweeping-attack-modal-show', { attackName: 'Greatsword', targets: ['Orc'] });
+    dispatchCustomEvent('bait-and-switch-modal-show', { attackName: 'Shortsword', options: ['Attack'] });
+    dispatchCustomEvent('commander-strike-modal-show', { attackName: 'Longbow', allyName: 'Rogue' });
     dispatchCustomEvent('rally-choice-modal-show', { rallyAmount: 5 });
+    dispatchCustomEvent('combat-stance-modal-show', { action: { name: 'Power of the Wilds' }, playerStats: { name: 'TestCharacter' }, campaignName: 'test' });
+    dispatchCustomEvent('potent-spellcasting-temp-hp', { title: 'Potent Spellcasting', tempHp: 5, campaignName: CAMPAIGN, attackerName: 'TestCharacter' });
     dispatchCustomEvent('moonlight-step-restore');
     await flush();
 

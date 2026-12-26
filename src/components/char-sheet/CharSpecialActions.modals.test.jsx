@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Seam map — this file owns the OPEN-ROUTING seam of the Special Actions grid:
 //   click a row → the clicked action flows through executeHandler BY IDENTITY
 //   with campaign context → exactly one mounted modal, the one its modalName
@@ -24,6 +24,10 @@
 // is the dedicated test below. modalsInline only pins confirm-path addEntry
 // writes, not this branch.
 // Not duplicated here:
+//   cannotAct gate at the top of handleAutomationClick →
+//   CharSpecialActions.modalOnClose.combat.test.jsx ("does not open any combat
+//   modal when cannotAct is true") — the same shared assertCanAct lane, so this
+//   file keeps only the no-automation inertness case.
 //   Close/dismiss + inertness  → CharSpecialActions.modalOnClose.{arcane,combat,elemental,weapons}.test.jsx
 //   Popup / null / undefined result handling → CharSpecialActions.modalsInline.test.jsx
 //   Popup fallback name → CharSpecialActions.automationClickHandlers.test.jsx
@@ -232,31 +236,23 @@ describe('CharSpecialActions - modal open routing', () => {
     }
   });
 
-  it.each([
-    {
-      reason: 'cannotAct is true',
-      action: { name: 'Blocked Action', description: 'Blocked.', automation: { type: 'teleport' } },
-      cannotAct: true,
-    },
-    {
-      reason: 'the action declares no automation',
-      action: { name: 'Plain Action', description: 'No automation here.' },
-    },
-  ])(
-    'does not run the automation when $reason',
-    ({ action, cannotAct }) => {
-      executeHandler.mockResolvedValue({ type: 'popup', payload: { name: 'Should not fire' } });
+  // Row-filter inertness pin (isClickable at the grid render): a special action
+  // with NO automation renders its label WITHOUT an onClick, so the click never
+  // reaches handleAutomationClick — zero dispatch, zero log flush, zero modal.
+  // (If the row filter ever regressed to clickable, the mocked executeHandler
+  // would fire and this test fails.) The cannotAct gate INSIDE
+  // handleAutomationClick is a different mechanism and is pinned by
+  // modalOnClose.combat.test.jsx — not re-pinned here.
+  it('does not run the automation when the action declares none (row renders inert)', () => {
+    executeHandler.mockResolvedValue({ type: 'popup', payload: { name: 'Should not fire' } });
 
-      const playerStats = { ...basePlayerStats, specialActions: [action] };
-      render(<CharSpecialActions playerStats={playerStats} campaignName="test" cannotAct={cannotAct} />);
-      fireEvent.click(screen.getByText(rowLabel(action.name)));
+    const action = { name: 'Plain Action', description: 'No automation here.' };
+    const playerStats = { ...basePlayerStats, specialActions: [action] };
+    render(<CharSpecialActions playerStats={playerStats} campaignName="test" />);
+    fireEvent.click(screen.getByText(rowLabel(action.name)));
 
-      // The gate/row filter short-circuits synchronously in the click handler:
-      // zero dispatch, zero log flush, zero modal (the reason-popup copy is
-      // pinned by the useMagicDevice lane; only denial lives here).
-      expect(executeHandler).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-      assertNoModalMounted();
-    },
-  );
+    expect(executeHandler).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+    assertNoModalMounted();
+  });
 });

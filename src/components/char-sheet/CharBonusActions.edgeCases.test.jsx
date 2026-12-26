@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // CharBonusActions edge-cases lane: Nick mastery Light-row filtering (WM-003),
 // cannotAct damage-cell/delegation contract on bonus attack rows, and the Horde
 // Breaker conditional row (display predicate + secondary-target modal flow).
@@ -299,7 +299,10 @@ describe('CharBonusActions - Edge Cases', () => {
 
       const hitCell = screen.getByText('+5');
       expect(hitCell).toHaveClass('clickable');
-      expect(hitCell).not.toHaveClass('disabled-attack', 'stat--penalized');
+      // Separate assertions: toHaveClass('a','b').not only fails when the
+      // element carries BOTH — a regression adding just one would slip through.
+      expect(hitCell).not.toHaveClass('disabled-attack');
+      expect(hitCell).not.toHaveClass('stat--penalized');
 
       fireEvent.click(screen.getByText('1d4+3'));
       expect(roll).toHaveBeenCalledWith(expect.objectContaining({ name: 'Main Gauche', damage: '1d4+3' }));
@@ -475,6 +478,9 @@ describe('CharBonusActions - Edge Cases', () => {
       await waitFor(() => expect(setPopupHtml).toHaveBeenCalled());
       expect(setPopupHtml.mock.calls[0][0]).toContain('No valid target');
       expect(screen.queryByTestId('secondary-target-modal')).not.toBeInTheDocument();
+      // A denied press is UI-only: no ability_use audit row for a swing that
+      // never happened.
+      expect(addEntry).not.toHaveBeenCalled();
     });
   });
 });

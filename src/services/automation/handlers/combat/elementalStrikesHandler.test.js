@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-12-23
-// B3 (fixpass#1137) — Elemental Attunement ELEMENTAL STRIKES shared save-or-move leg.
-// The service is lane-agnostic (both the hook handler and the standalone pause twin call
-// it after the typed damage lands). Pins: the validate-first refusals (no target /
-// non-finite DC — ZERO writes), the trigger row, the save arming off the row's contract,
-// and the move row ONLY on a failed save. The generic save_result row is stamped by
-// createSaveListener itself (savePrompt.js logSaveOutcome), so it is NOT re-stamped here.
+// @maintained-by-ai 2026-12-26
+// B3 (fixpass#1137) — Elemental Attunement ELEMENTAL STRIKES shared save-or-move leg,
+// plus the S288 shared offer gate. Both consumer lanes (the pipeline face and the
+// Flurry lane) MOCK this module and delegate its unit pins HERE — these are the
+// canonical pins for both faces. Pins: the validate-first refusals (no target /
+// non-finite DC — ZERO writes), the trigger row, the save arming off the row's
+// contract, and the move row ONLY on a failed save (exact row count — no fabricated
+// rows either way). The generic save_result row is stamped by createSaveListener
+// itself (savePrompt.js logSaveOutcome), so it is NOT re-stamped here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -35,19 +37,15 @@ const BASE = {
     campaignName: 'test-campaign',
 };
 
-function loggedDescriptions() {
-    return addEntry.mock.calls.map((c) => c[1].description);
-}
-
 describe('elementalStrikesHandler.applyElementalStrikesSave', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
     it.each([
-        ['FAILED save → logs the move row', { success: false }, true],
-        ['SUCCESSFUL save → NO move row (trigger row only)', { success: true }, false],
-    ])('%s', async (_label, saveResult, expectMoveRow) => {
+        ['FAILED save → trigger row + the move row', { success: false }, 2],
+        ['SUCCESSFUL save → trigger row ONLY, no move row', { success: true }, 1],
+    ])('%s', async (_label, saveResult, expectedRows) => {
         createSaveListener.mockReturnValue({ promptId: 'p1', promise: Promise.resolve(saveResult) });
 
         await applyElementalStrikesSave(BASE);
@@ -59,21 +57,35 @@ describe('elementalStrikesHandler.applyElementalStrikesSave', () => {
             saveType: 'STR',
             saveDc: 15,
         });
-        const descriptions = loggedDescriptions();
-        expect(descriptions.some((d) => d.includes('must make a STR saving throw (DC 15)'))).toBe(true);
-        expect(descriptions.some((d) => d.includes('failed the STR save') && d.includes('may move it up to 10 feet'))).toBe(expectMoveRow);
+        // Log honesty (Class D): the ability_use TRIGGER row always, the move
+        // row ONLY on a failed save — and NOTHING in between (exact count, so a
+        // fabricated extra row fails the pin either way).
+        expect(addEntry.mock.calls.every((c) => c[0] === 'test-campaign')).toBe(true);
+        const rows = addEntry.mock.calls.map((c) => c[1]);
+        expect(rows).toHaveLength(expectedRows);
+        expect(rows[0]).toEqual(expect.objectContaining({
+            type: 'ability_use',
+            characterName: 'TestMonk',
+            abilityName: 'Elemental Attunement',
+            targetName: 'Goblin',
+        }));
+        expect(rows[0].description).toContain('must make a STR saving throw (DC 15)');
+        if (expectedRows === 2) {
+            expect(rows[1].description).toContain('failed the STR save');
+            expect(rows[1].description).toContain('may move it up to 10 feet');
+        }
     });
 
     it.each([
-        ['no target', { ...BASE, targetName: null }],
-        ['non-finite DC', { ...BASE, saveDc: NaN }],
-    ])('refuses LOUDLY on %s — no save armed, nothing logged', async (_label, input) => {
+        ['no target', { ...BASE, targetName: null }, 'No target'],
+        ['non-finite DC', { ...BASE, saveDc: NaN }, 'Non-finite save DC'],
+    ])('refuses LOUDLY on %s — no save armed, nothing logged', async (_label, input, fragment) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
             await applyElementalStrikesSave(input);
             expect(createSaveListener).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
-            expect(errSpy).toHaveBeenCalled();
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining(fragment));
         } finally {
             errSpy.mockRestore();
         }
@@ -89,6 +101,7 @@ describe('elementalStrikesHandler.applyElementalStrikesSave', () => {
 // strike lands at its normal damage type, nothing fabricated.
 describe('elementalStrikesHandler.resolveElementalStrikesOffer', () => {
     const EA_ROW = { name: 'Elemental Attunement', automation: { type: 'elemental_attunement', saveType: 'STR', saveDc: 'ability', saveAbility: 'WIS' } };
+    const CORRUPT_ROW = { name: 'Elemental Attunement', automation: { type: 'elemental_attunement' } };
     const makeStats = (features) => ({ name: 'TestMonk', class: features === undefined ? undefined : { major: { features } } });
 
     beforeEach(() => {
@@ -126,26 +139,21 @@ describe('elementalStrikesHandler.resolveElementalStrikesOffer', () => {
         expect(buildSaveDc).not.toHaveBeenCalled();
     });
 
-    it('CORRUPT save contract: refuses LOUDLY (names the holder), returns null — buildSaveDc never runs', () => {
-        getRuntimeValue.mockReturnValue(true);
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            const badRow = { name: 'Elemental Attunement', automation: { type: 'elemental_attunement' } };
-            expect(resolveElementalStrikesOffer(makeStats([badRow]), 'test-campaign')).toBeNull();
-            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('save contract'), 'TestMonk');
-            expect(buildSaveDc).not.toHaveBeenCalled();
-        } finally {
-            errSpy.mockRestore();
-        }
-    });
-
-    it('non-finite DC: refuses LOUDLY, returns null — nothing fabricated', () => {
+    // Both loud refusals share one execution shape: active → refuse → null,
+    // naming the holder. The corrupt row must be refused BEFORE buildSaveDc;
+    // the non-finite case is decided BY buildSaveDc resolving NaN — the single
+    // mockReturnValue(NaN) serves both (irrelevant when the row never gets there).
+    it.each([
+        ['CORRUPT save contract (no saveType/saveDc/saveAbility)', () => makeStats([CORRUPT_ROW]), 'save contract', true],
+        ['non-finite resolved DC', () => makeStats([EA_ROW]), 'non-finite', false],
+    ])('refuses LOUDLY on %s — names the holder, returns null, nothing fabricated', (_label, statsFor, fragment, buildSaveDcMustNotRun) => {
         getRuntimeValue.mockReturnValue(true);
         buildSaveDc.mockReturnValue(NaN);
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
-            expect(resolveElementalStrikesOffer(makeStats([EA_ROW]), 'test-campaign')).toBeNull();
-            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('non-finite'), 'TestMonk');
+            expect(resolveElementalStrikesOffer(statsFor(), 'test-campaign')).toBeNull();
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining(fragment), 'TestMonk');
+            if (buildSaveDcMustNotRun) expect(buildSaveDc).not.toHaveBeenCalled();
         } finally {
             errSpy.mockRestore();
         }

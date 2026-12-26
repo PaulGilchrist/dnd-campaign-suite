@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // Canonical unit pins for the character-ingest boundary normalizer (PP23 /
 // held item #25, owner ruling SESSION 10 2026-12-15; W19(a) SESSION 25
 // 2026-12-18; Q14 2026-12-19). This file owns the normalizer's OWN laws at
@@ -185,7 +185,8 @@ describe('spellNameNormalization.js', () => {
       expect(loadSpells).toHaveBeenCalledWith('5e');
     });
 
-    it('selects the master list by the exact-byte ruleset idiom (missing/5e/drifted → 5e, "2024" → 2024)', async () => {
+    it('selects the master list by the exact-byte ruleset idiom AND normalizes end-to-end against its OWN ruleset list', async () => {
+      // Selection: missing/5e/drifted → '5e'; exact-byte '2024' → '2024'.
       await normalizeCharacterSpellList({ rules: '5e', spells: ['Fireball'] });
       expect(loadSpells).toHaveBeenLastCalledWith('5e');
 
@@ -199,10 +200,12 @@ describe('spellNameNormalization.js', () => {
       // (is2024 is exact-byte) — normalization follows the same selection.
       await normalizeCharacterSpellList({ rules: '2024 ', spells: ['Fireball'] });
       expect(loadSpells).toHaveBeenLastCalledWith('5e');
-    });
 
-    it('a ruleset-foreign name rides byte-identical — the character normalizes against its OWN list only', async () => {
-      // 'Aura of Vitality' exists in the 2024 list only.
+      // End-to-end, not just the loader argument: 'Aura of Vitality' exists
+      // in the 2024 fixture list only. Under '2024' every field repairs;
+      // under '5e' the same name is ruleset-foreign and rides BYTE-IDENTICAL
+      // across all five fields — the character normalizes against its OWN
+      // list only.
       const fields = {
         spells: ['aura of vitality'],
         shadowTouchedSpell: 'aura of vitality',
@@ -210,8 +213,7 @@ describe('spellNameNormalization.js', () => {
         feyTouchedSpell: 'aura of vitality',
         magicInitiateInstances: [{ class: 'Wizard', cantrips: ['aura of vitality', null], level1Spell: 'aura of vitality' }],
       };
-      const out2024 = await normalizeCharacterSpellList({ rules: '2024', ...fields });
-      expect(out2024).toEqual({
+      expect(await normalizeCharacterSpellList({ rules: '2024', ...fields })).toEqual({
         rules: '2024',
         spells: ['Aura of Vitality'],
         shadowTouchedSpell: 'Aura of Vitality',
@@ -219,10 +221,7 @@ describe('spellNameNormalization.js', () => {
         feyTouchedSpell: 'Aura of Vitality',
         magicInitiateInstances: [{ class: 'Wizard', cantrips: ['Aura of Vitality', null], level1Spell: 'Aura of Vitality' }],
       });
-
-      // Unknown to the 5e list — every field rides byte-identical.
-      const out5e = await normalizeCharacterSpellList({ rules: '5e', ...fields });
-      expect(out5e).toEqual({ rules: '5e', ...fields });
+      expect(await normalizeCharacterSpellList({ rules: '5e', ...fields })).toEqual({ rules: '5e', ...fields });
     });
 
     it('a character with NO field in canonical shape is returned AS-IS — same object, ZERO loader calls (the no-op law)', async () => {

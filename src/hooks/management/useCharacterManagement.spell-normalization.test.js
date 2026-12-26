@@ -1,20 +1,22 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // PP23 / held item #25 integration pin (owner ruling SESSION 10,
 // 2026-12-15) at the UPLOAD ingest seam: a drifted-name character JSON
 // entered through the sheet's Upload lane stores CANONICAL spell names —
 // the PUT/POST body carries the canonical spelling against the character's
 // OWN ruleset master list, unknown/homebrew names and non-string entries
-// byte-identical, and a spell-less upload never touches the loader (the
-// guard the pre-fix fixtures ride on). Harness mirrors
-// useCharacterManagement.test.js (the file-upload contract home); this
-// focused file owns ONLY the boundary-normalization WIRING of
-// handleUploadChange — that the hook routes every persisted payload
-// through normalizeCharacterSpellList and stores its RESULT.
+// byte-identical. Harness mirrors useCharacterManagement.test.js (the
+// file-upload contract home); this focused file owns ONLY the
+// boundary-normalization WIRING of handleUploadChange — that the hook
+// routes every persisted payload through normalizeCharacterSpellList and
+// stores its RESULT, on BOTH persist lanes (existing name → PUT, new name
+// → POST with the character's own ruleset selection).
 // Do NOT re-add here: the normalizer's fold matrix / no-op law /
 // extension-field shapes are pinned at the strongest level in
-// services/character/spellNameNormalization.test.js, the wizard's own
-// seam (create/edit lanes) in
-// hooks/wizard/useCharacterWizard.spell-normalization.test.js, and the
+// services/character/spellNameNormalization.test.js (incl. the spell-less
+// ZERO-loader-call guard), the wizard's own seam (create/edit lanes) in
+// hooks/wizard/useCharacterWizard.spell-normalization.test.js, the
+// spell-less byte-identical pass-through leg rides the sibling
+// useCharacterManagement.test.js stamp-echo tests, and the
 // malformed-entry passthrough leg rides the PUT-body test below.
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -97,7 +99,7 @@ describe('useCharacterManagement — spell-name boundary normalization (PP23/#25
     vi.unstubAllGlobals();
   });
 
-  it('an existing-name upload stores the NORMALIZED payload through updateCharacter (PUT body): canonical drift, byte-identical unknown/non-string entries, against the character ruleset list', async () => {
+  it('an existing-name upload stores the NORMALIZED payload (PUT body + roster adoption): canonical drift, byte-identical unknown/non-string entries, against the character ruleset list', async () => {
     const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
     const existing = [{ name: 'Pippin', level: 5, updatedAt: 111 }];
 
@@ -134,6 +136,15 @@ describe('useCharacterManagement — spell-name boundary normalization (PP23/#25
       },
       'Pippin.json',
     );
+    // The roster adopts the SAME normalized result (not the raw uploaded
+    // bytes) under the server's fresh stamp — the seam STORES its result.
+    expect(result.current.characters).toEqual([{
+      name: 'Pippin',
+      level: 5,
+      rules: '5e',
+      spells: ['Fireball', 'Mage Hand', 'Fire Bolt', 'Boom Dagger', null, 42],
+      updatedAt: 999,
+    }]);
   });
 
   it('a new-name upload normalizes against the character ruleset list (2024) through the create lane', async () => {
@@ -155,21 +166,5 @@ describe('useCharacterManagement — spell-name boundary normalization (PP23/#25
       rules: '2024',
       spells: ['Aura of Vitality', 'Fireball'],
     });
-  });
-
-  it('a spell-less upload passes through BYTE-IDENTICAL with ZERO loader calls (the guard pre-fix fixtures ride on)', async () => {
-    const { updateCharacter } = await import('../../services/campaign/campaignService.js');
-
-    const { result } = renderHook(() => useCharacterManagement('test-campaign'));
-    act(() => {
-      result.current.setCharacters([{ name: 'Merry', level: 3 }]);
-    });
-
-    await act(async () => {
-      result.current.handleUploadChange(createMockEvent([createMockFile('Merry.json', JSON.stringify({ name: 'Merry', level: 3 }))]));
-    });
-
-    expect(loadSpells).not.toHaveBeenCalled();
-    expect(updateCharacter).toHaveBeenCalledWith('test-campaign', 'Merry.json', { name: 'Merry', level: 3 }, 'Merry.json');
   });
 });

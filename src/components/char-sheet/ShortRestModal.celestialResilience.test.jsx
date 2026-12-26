@@ -1,15 +1,19 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Celestial Resilience lane of ShortRestModal: when applyShortRest resolves with a
 // celestialResilienceAllies grant (shape { creatureTargets, allyTempHp, selfTempHp,
-// maxTargets } or null), the modal opens the ally picker. Host-side faces pinned here:
-// the payload-sourced prop face (copy/cap/rows/icons), the confirm grant (setTempHp per
-// selected ally + one temp_hp log row per ally, #7 family; never a UI-side self re-grant
-// — the PRODUCER applies selfTempHp inside applyShortRest, pinned so a re-grant can't
-// double it), the skip settle (zero temp HP, one ability_use "skipped" row), the
-// pre-picker commit ordering (celestial commit-drop fix: staged dice, exact HP write,
-// dice consumption, restoration batch and the short_rest row all land while the picker
-// waits; only onComplete is deferred), and the same-tick re-entry guards on both settle
-// handlers (the released rest latch is the stale-entry signal).
+// maxTargets } or null), the modal opens the ally picker. Host-side faces pinned here,
+// one test per behavior class:
+//  • the payload-sourced prop face (copy/cap/rows/icons),
+//  • the confirm settle — exact per-ally setTempHp grants + one temp_hp log row per
+//    ally (#7 family), never a UI-side self re-grant (the PRODUCER applies selfTempHp
+//    inside applyShortRest, pinned so a re-grant can't double it) — and the same-tick
+//    re-entry guard on the confirm handler in the SAME execution path (double-dispatch;
+//    the released rest latch is the stale-entry signal),
+//  • the pre-picker commit ordering (celestial commit-drop fix: staged dice, exact HP
+//    write, dice consumption, restoration batch and the short_rest row ALL land while
+//    the picker waits; only onComplete is deferred),
+//  • the skip settle (zero temp HP, one ability_use "skipped" row) with its own
+//    same-tick double-skip guard.
 // Owned elsewhere, not re-tested here: picker-internal cap enforcement and the
 // confirm-disabled contract (real CreatureSelectionModal.test.jsx +
 // modals/CelestialResilienceModal.test.jsx — the stub here only surfaces the props
@@ -171,10 +175,6 @@ async function completeShortRest(applyShortRest, grant) {
   await act(async () => {});
 }
 
-async function flush() {
-  await act(async () => {});
-}
-
 describe('ShortRestModal - Celestial Resilience', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -211,7 +211,7 @@ describe('ShortRestModal - Celestial Resilience', () => {
     expect(document.querySelector('.fa-shield-hart')).toBeNull();
   });
 
-  it('grants temp HP to exactly the selected allies, logs a temp_hp row per ally (#7 family), closes the picker, and completes once', async () => {
+  it('confirm settle: grants temp HP to exactly the selected allies with one temp_hp row per ally (#7 family), closes the picker, completes once — and a same-tick re-entry of the confirm handler is inert', async () => {
     const { onComplete } = renderModal();
     const { applyShortRest } = await import('../../services/rules/effects/restRules.js');
     const { addEntry } = await import('../../services/ui/logService.js');
@@ -220,9 +220,21 @@ describe('ShortRestModal - Celestial Resilience', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Ally1' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Ally3' }));
-    fireEvent.click(screen.getByRole('button', { name: /Grant Resilience/ }));
-    await flush();
 
+    // Same-tick double dispatch (the #511 mutant shape / fixpass#520 M4): the confirm
+    // handler IS the picker settle that releases the rest latch, so the second raw
+    // dispatch (before React flushes the picker unmount) arrives AFTER the first call
+    // released the latch and must be stood down by the released-latch check. The real
+    // picker's central latch (CreatureSelectionModal fixpass#520 M1) guards the
+    // production lane; this pin proves the HOST-side guard independently.
+    const confirmBtn = screen.getByRole('button', { name: /Grant Resilience/ });
+    await act(async () => {
+      confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // Without the re-entry guard the second dispatch re-runs the temp-HP loop
+    // (times(4)) and the log (times(5)); exactly one settle ran.
     expect(setTempHpMock).toHaveBeenCalledTimes(2);
     expect(setTempHpMock).toHaveBeenCalledWith('Ally1', 7, mockCampaignName);
     expect(setTempHpMock).toHaveBeenCalledWith('Ally3', 7, mockCampaignName);
@@ -260,20 +272,31 @@ describe('ShortRestModal - Celestial Resilience', () => {
   // ✅ FLIPPED from the commit-drop HONEST PIN (bug list: handleComplete's celestial
   // branch early-returned BEFORE the commit block, silently dropping a Celestial
   // Patron's staged recovery). The commit now lands BEFORE the branch: with the
-  // picker open every commit leg has landed — exact HP write from the staged die,
-  // dice consumption, and the short_rest log row. Only onComplete is deferred to the
-  // picker's settle handlers (their grant/skip faces are pinned above/below; the
-  // settle→re-arm faces live in …completionFlow.test.jsx).
-  it('picker branch commits the rest before opening the picker: staged dice, exact HP write, dice consumption, and the short_rest row all land while the picker waits (completion stays gated)', async () => {
+  // picker open EVERY commit leg has landed — exact HP write from the staged die,
+  // dice consumption, the CLA-011 merged restoration batch (its own early-drop
+  // regression class, pinned in the same pass), and the short_rest row. Only
+  // onComplete is deferred to the picker's settle handlers (their grant/skip faces
+  // are pinned above/below; the settle→re-arm faces live in
+  // …completionFlow.test.jsx).
+  it('picker branch commits every commit leg before opening the picker: staged dice, exact HP write, dice consumption, Arcane Recovery batch + consumption stamp, and the short_rest row all land while the picker waits (completion stays gated)', async () => {
     // currentHitPoints 30 (under the 45 max) so the staged-die write is exact, not
-    // clamped to max.
-    getRuntimeValueMock.mockImplementation((_name, key) => (key === 'currentHitPoints' ? 30 : null));
-    const { onComplete } = renderModal();
+    // clamped to max. Slots start at 0 of 1 so the recovery budget (ceil(5/2) = 3
+    // levels) is spendable.
+    getRuntimeValueMock.mockImplementation((_name, key) => (
+      key === 'currentHitPoints' ? 30
+        : (key === 'spell_slots_level_1' || key === 'spell_slots_level_2' ? 0 : null)
+    ));
+    const { onComplete } = renderModal({
+      class: { name: 'Wizard', major: { name: 'Celestial Patron' } },
+      automation: { passives: [{ type: 'resource_restoration', resourceKey: 'arcaneRecoveryLevels', name: 'Arcane Recovery' }] },
+      spellAbilities: { spell_slots_level_1: 1, spell_slots_level_2: 1 },
+    });
     const { applyShortRest } = await import('../../services/rules/effects/restRules.js');
     const { addEntry } = await import('../../services/ui/logService.js');
 
-    // Stage one d8 (rolls 4 + CON 2 = 6 HP) before completing.
+    // Stage one d8 (rolls 4 + CON 2 = 6 HP) and request Arcane Recovery before completing.
     fireEvent.click(screen.getByRole('button', { name: /Roll One/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Recover Spell Slots/ }));
 
     await completeShortRest(applyShortRest, { celestialResilienceAllies: celestialGrant() });
 
@@ -283,43 +306,13 @@ describe('ShortRestModal - Celestial Resilience', () => {
     expect(onComplete).not.toHaveBeenCalled();
 
     // ... yet the commit legs HAVE landed while the picker waits: exact HP write from
-    // the staged die (30 + 6, under the 45 max), dice consumption (5 → 4), and the
-    // short_rest row carrying the staged-die detail and the celestial restored-resource
+    // the staged die (30 + 6, under the 45 max), dice consumption (5 → 4), the CLA-011
+    // merged batch (recovered slots + the once-per-long-rest consumption stamp
+    // arcaneRecoveryLevels 0 in ONE write), and the short_rest row carrying the
+    // staged-die detail, the recovery detail line, and the celestial restored-resource
     // label (the full message content is pinned in the completion-flow lane).
     expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'currentHitPoints', 36, mockCampaignName);
     expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'shortRestHitDice', 4, mockCampaignName);
-    const shortRestCall = vi.mocked(addEntry).mock.calls.find((c) => c[1]?.type === 'short_rest');
-    expect(shortRestCall).toBeDefined();
-    expect(shortRestCall[1].message).toContain('Hit Dice: 1d8 (4→6) = 6 HP recovered');
-    expect(shortRestCall[1].message).toContain('Celestial Resilience (temp HP)');
-  });
-
-  // The restoration legs of the commit ride the same pre-picker landing. This lane
-  // gates on the grant payload's truthiness only (class/feature gating lives in
-  // restRules), so a Wizard fixture with a requested Arcane Recovery exercises the
-  // commit's restoration writes behind an open picker — the early-return shape used
-  // to drop the CLA-011 merged batch write AND the short_rest detail line too.
-  it('picker branch commits requested restorations before opening the picker: Arcane Recovery batch write + consumption stamp land while the picker waits', async () => {
-    // Slots start at 0 of 1 so the recovery budget (ceil(5/2) = 3 levels) is spendable.
-    getRuntimeValueMock.mockImplementation((_name, key) => (
-      key === 'spell_slots_level_1' || key === 'spell_slots_level_2' ? 0 : null
-    ));
-    renderModal({
-      class: { name: 'Wizard', major: { name: 'Celestial Patron' } },
-      automation: { passives: [{ type: 'resource_restoration', resourceKey: 'arcaneRecoveryLevels', name: 'Arcane Recovery' }] },
-      spellAbilities: { spell_slots_level_1: 1, spell_slots_level_2: 1 },
-    });
-    const { applyShortRest } = await import('../../services/rules/effects/restRules.js');
-    const { addEntry } = await import('../../services/ui/logService.js');
-
-    fireEvent.click(screen.getByRole('button', { name: /Recover Spell Slots/ }));
-
-    await completeShortRest(applyShortRest, { celestialResilienceAllies: celestialGrant() });
-
-    expect(screen.getByTestId('creature-selection-modal')).toBeInTheDocument();
-
-    // CLA-011 merged batch: recovered slots + the once-per-long-rest consumption
-    // stamp (arcaneRecoveryLevels 0) in ONE write — landed while the picker waits.
     expect(setRuntimeBatchMock).toHaveBeenCalledTimes(1);
     expect(setRuntimeBatchMock).toHaveBeenCalledWith('Thorin', {
       spell_slots_level_1: 1,
@@ -327,51 +320,23 @@ describe('ShortRestModal - Celestial Resilience', () => {
       arcaneRecoveryLevels: 0,
     }, mockCampaignName);
     const shortRestCall = vi.mocked(addEntry).mock.calls.find((c) => c[1]?.type === 'short_rest');
+    expect(shortRestCall).toBeDefined();
+    expect(shortRestCall[1].message).toContain('Hit Dice: 1d8 (4→6) = 6 HP recovered');
     expect(shortRestCall[1].message).toContain('Arcane Recovery: recovered 1x level 1, 1x level 2 (3/3 levels)');
-  });
-
-  // ── Re-entry-while-in-flight pin (fixpass#520 M4 — the partial latch made
-  // whole): the confirm handler IS the picker settle that releases the rest
-  // latch, and this lane is sync-shaped — a same-tick re-entry (raw
-  // double-dispatch, the #511 mutant shape: the second call runs before React
-  // flushes the picker unmount) arrives AFTER the first call released the
-  // latch. The released-latch check stands the stale entry down: exactly one
-  // grant + one audit row + one completion. Mutant-discriminating: without the
-  // guard the second entry re-runs the temp-HP loop and the log (times(2)
-  // legs). The picker stub here calls onConfirm directly — the real picker's
-  // central latch (CreatureSelectionModal fixpass#520 M1) guards the production
-  // lane; this pin proves the HOST-side guard independently.
-  it('a same-tick re-entry of the confirm handler is inert — the released rest latch is the stale-entry signal', async () => {
-    const { onComplete } = renderModal();
-    const { applyShortRest } = await import('../../services/rules/effects/restRules.js');
-    const { addEntry } = await import('../../services/ui/logService.js');
-
-    await completeShortRest(applyShortRest, { celestialResilienceAllies: celestialGrant() });
-
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Ally1' }));
-    const confirmBtn = screen.getByRole('button', { name: /Grant Resilience/ });
-    await act(async () => {
-      confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(setTempHpMock).toHaveBeenCalledTimes(1);
-    expect(setTempHpMock).toHaveBeenCalledWith('Ally1', 7, mockCampaignName);
-    expect(onComplete).toHaveBeenCalledTimes(1);
-    // #7 family conversion: the grant audit row is the temp_hp class.
-    expect(vi.mocked(addEntry).mock.calls.filter((c) => c[1]?.type === 'temp_hp')).toHaveLength(1);
+    expect(shortRestCall[1].message).toContain('Celestial Resilience (temp HP)');
   });
 
   // ── Skip settle + same-tick double-skip regression pin (fixpass#526 — the skip
-  // twin of the #520 M4(b) pin above): the skip handler IS the picker settle that
-  // releases the rest latch, and this lane is sync-shaped — a same-tick stale re-entry
-  // (raw double-dispatch, the #511 mutant shape) arrives AFTER the first call released
-  // the latch. The first dispatch IS the legitimate skip settle (zero temp HP, one
-  // "skipped" audit row, picker closed, one completion); the released-latch check stands
-  // the second entry down. Mutant-discriminating: without the guard the second entry
-  // re-logs the "skipped" row and re-fires the completion (the length legs fail). The
-  // settle-rearm face (released latch re-arms a fresh Complete) is owned by
-  // …completionFlow.test.jsx for both settle faces — not re-tested here.
+  // twin of the #520 M4 confirm-guard pin folded into the confirm-settle test above):
+  // the skip handler IS the picker settle that releases the rest latch, and this lane
+  // is sync-shaped — a same-tick stale re-entry (raw double-dispatch, the #511 mutant
+  // shape) arrives AFTER the first call released the latch. The first dispatch IS the
+  // legitimate skip settle (zero temp HP, one "skipped" audit row, picker closed, one
+  // completion); the released-latch check stands the second entry down.
+  // Mutant-discriminating: without the guard the second entry re-logs the "skipped"
+  // row and re-fires the completion (the length legs fail). The settle-rearm face
+  // (released latch re-arms a fresh Complete) is owned by …completionFlow.test.jsx for
+  // both settle faces — not re-tested here.
   it('skip settles once — zero temp HP, one "skipped" ability_use row, picker closes, completes once — and a same-tick double-skip is inert', async () => {
     const { onComplete } = renderModal();
     const { applyShortRest } = await import('../../services/rules/effects/restRules.js');

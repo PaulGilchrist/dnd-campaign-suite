@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // CLA-394: Zealous Presence (2024 Barbarian, buffExpression advantage_attacks_and_saves
 // stored on the target's activeBuffs by buffToggle.toggleBuff) must grant advantage on
 // the player save-prompt path: handlePlayerSaveDamage computePlayerSaveAdvantage →
@@ -144,7 +144,6 @@ describe('handlePlayerSaveDamage — CLA-394 Zealous Presence save advantage', (
         getRuntimeValue.mockReset().mockReturnValue(null);
         deps.pendingSaves = {};
         computeConditionEffects.mockReturnValue({
-            restoreBalance: false,
             autoRerollForSaves: false,
             autoRerollBonus: null,
             saveAdvantageCount: 0,
@@ -164,13 +163,18 @@ describe('handlePlayerSaveDamage — CLA-394 Zealous Presence save advantage', (
             name === buffHolder && key === 'activeBuffs' && campaign === 'test-campaign' ? buffs : null);
     }
 
-    // CLA-394 live fix was per-target attribution — only chosen targets carry
-    // the buff, so the consumer must read activeBuffs of the save target only
-    // (target name + campaign), never another creature's buff list.
+    // CLA-394 live fix was per-target attribution — the buff is stored on each
+    // CHOSEN target's activeBuffs (the producer passes the barbarian as source:
+    // zealousPresenceHandler.js:222-224), so the consumer must read the SAVE
+    // TARGET's list (target name + campaign), never the source's. The negative
+    // row places the buff on the source/caster (DraconicDragon — deps.
+    // characterName and the buff's sourceCharacter, i.e. the buff list a broken
+    // attribution would consult); the buff-absent control lives in
+    // .advantage-disadvantage.test.js.
     it.each([
         ['War_Cleric', true],
-        ['OtherPlayer', false],
-    ])('per-target attribution: a Zealous Presence buff on %s yields advantage %s', async (buffHolder, expectedAdvantage) => {
+        ['DraconicDragon', false],
+    ])('per-target attribution: a Zealous Presence buff carried by %s yields advantage %s for the War_Cleric save prompt', async (buffHolder, expectedAdvantage) => {
         targetBuffs(buffHolder, [{
             name: 'Zealous Presence',
             effect: 'advantage_attacks_and_saves',

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Async confirm-handler wiring in CharActionModals (host 1) and
 // CharActionModals.SecondaryModals: modal confirm click → source modal
 // cleared → handler awaited with the documented args → setPopupHtml/
@@ -81,11 +81,6 @@ vi.mock('./modals/shared/CombatStanceModal.jsx', () => ({
 vi.mock('./modals/TeleportModal.jsx', () => ({
   default: function TestModal({ onClose }) {
     return <div data-testid="teleport-modal"><button data-testid="teleport-close" onClick={onClose}>Close</button></div>;
-  },
-}));
-vi.mock('./modals/shared/HealingIllusionModal.jsx', () => ({
-  default: function TestModal({ onClose }) {
-    return <div data-testid="healing-illusion-modal"><button data-testid="healing-illusion-close" onClick={onClose}>Close</button></div>;
   },
 }));
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({

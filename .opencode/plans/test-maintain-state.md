@@ -5,21 +5,23 @@
 > 2026-12-25 slim-down cut this file from 753 lines to a resume block; recovery reads it in full,
 > so keep it short. Durable history: test-maintain-ledger.md (run2# lines).
 
-## POSITION (as of batch #444 close 2026-12-25)
+## POSITION (as of batch #451 close 2026-12-26)
 - Program: RUN6 test-maintain, orchestration-only (protocol: .opencode/commands/test-maintain.md).
-- Last batch: #444 COMPLETE 15/15 — lanes run2#5026–#5040 ALL GATE-PASS, ZERO local aborts
-  (8 LOCAL lanes at local concurrency 2 + 1 REMOTE; stable for an eleventh consecutive batch).
-  Boundary check GREEN: lint clean; 4101 files, 38,490 passed, ZERO failures (228.91s).
-- Queue truth: the Numbers command output. Recount at #444 close: QUEUE 211 of total 3879
-  (completed per formula = 3668; strict drop of 15 from 226 — OK).
-- NEXT: batch #445 = lines 1–15 of the FRESH recount head. Lane numbers continue from
-  run2#5040 → next is run2#5041+ (batches #445+).
-- MEMORY POSTURE: local concurrency 2 + 1 REMOTE held for ELEVEN full batches with zero aborts —
+- Last batch: #451 COMPLETE 15/15 — lanes run2#5131–#5145 ALL GATE-PASS, ZERO local aborts
+  (8 LOCAL lanes at local concurrency 2 + 7 REMOTE; stable for an eighteenth consecutive batch).
+  Boundary check GREEN: lint clean; 4101 files, 38,409 passed, ZERO failures (163.89s).
+- Queue truth: the Numbers command output. Recount at #451 close: QUEUE 440 of total 3879
+  (completed per formula = 3439; strict drop of 15 from 455 — OK).
+- NEXT: batch #452 = lines 1–15 of the FRESH recount head (the SaveAttackAoeModal family).
+  Lane numbers continue from run2#5145 → next is run2#5146+ (batches #452+).
+- MEMORY POSTURE: local concurrency 2 + 1 REMOTE held for EIGHTEEN full batches with zero aborts —
   stable. Continue at 2 LOCAL + 1 REMOTE. Any local abort → local 0, everything REMOTE.
-- Marker canon: the LOCAL `date +%F` at dispatch time (last canon 2026-12-25).
-- Tree at close: COMMIT-READY — batches #433–#444's 180 test files (incl. 1 deletion) +
-  TeleportModal.test.jsx (fix) + plan/ledger files dirty; the owner commits manually —
-  NEVER auto-commit.
+- Marker canon: the LOCAL `date +%F` at dispatch time (last canon 2026-12-26).
+- Tree at close: batch #445's 11 + #446's 15 + #447's 15 + #448's 15 + #449's 15 + #450's 15 +
+  #451's 15 lane files (101 test files, all marker 2026-12-26) + plan/ledger/queue files dirty;
+  the owner commits manually — NEVER auto-commit. NOTE: when the owner commits these, the
+  date-gate re-queues them all (marker 2026-12-26 < future commit date) — known consequence,
+  precedent #377/#413 stands (see #445 close note).
 
 ## CAP + CORE DISPATCH RULES (full protocol in the command file)
 - In flight: at most 2 LOCAL (no model param) + 1 REMOTE (model m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp,
@@ -47,16 +49,18 @@
    lanes (recovered via re-dispatch). If it recurs: route lanes REMOTE, keep local concurrency at 1.
 
 ## OWNER-PENDING ADJUDICATIONS (report-only; durable record: test-maintain-bugs.md short-list sections)
-Short-list items as of batch #444 (batch #444 added to the bugs file: 0 🔴 / 2 ⚠
-(CharActionModals.jsx:89 playerStats.level || 1 — Class A candidate, missing level fabricates
-a 1-HP heal instead of validate-first refusal; CharAbilities.jsx:68/:180 totalScore || 10 /
-bonus || 0 — observation, impossible state for valid data) / 2 🗑 Class E candidates
-(HealingIllusionModal.jsx ORPHANED DEAD COMPONENT — zero production imports, ~240-line test
-suite exercises a component that never mounts; CharAbilities.jsx:276-277 dead isProficient/
-utilize fields) / 3 📌 tidy-ups (saveBonus:12 stale AUTO FAIL delegation; removable-mock
-family across 6 CharActionModals files; roll-chip-labels + saveBonusScope stale markers)) —
-see the bugs file for the full record; the standing short-list below is unchanged) — verify
-against the bugs file:
+Short-list items as of batch #451 (batch #451 added to the bugs file: 0 🔴 / 1 ⚠
+(DivineSparkModal.jsx:324 — the formula template's saveBonus !== 0 check passes for undefined,
+yielding '1d20+undefined'; honest pin exists, fix would be ?? 0 defaulting) / 2 🗑 Class E
+candidates (DivineSparkModal.jsx:422 dead damageType || damageTypes[0] fallback — damageType
+initialises to damageTypes[0] || 'Radiant' and radios only set non-empty strings;
+StepsOfTheFeyTauntModal.jsx:721 unreachable 'Bewitching Magic' exit-label disjunct —
+RE-CONFIRMED by the render lane, promoted from the #450 📌 list) / 3 📌 tidy-ups (healing.
+test.jsx:39 stale line cites; retire-echo !clearedExternally gap; versatileTricksterHandler.
+js:38 unreachable-face note)) — see the bugs file for the full record; the standing short-list
+below is unchanged, and batch #445's 6 ⚠ / 3 🗑 / 3 📌 + #446's 1 🗑 / 3 📌 + #447's 2 ⚠ /
+1 🗑 / 2 📌 + #448's 1 ⚠ / 3 📌 + #449's 2 ⚠ / 4 📌 + #450's 2 ⚠ / 2 🗑 / 6 📌 additions
+stand) — verify against the bugs file:
 - Ice Knife dc_success:'1d10' Class-B data fix (batch #382)
 - contextBuilder-map sync-vs-map aura semantics (batch #383)
 - autoRerollHandler AC precedence (batch #384)
@@ -69,7 +73,7 @@ against the bugs file:
 - savePath.js:115 unguarded dc.dc_type vs guarded :288 twin (batch #418)
 
 ## PERSISTENT FILES
-- test-maintain-ledger.md — durable per-file outcome record (run2# lines; 2149 lines, thru #5040 + batch #444 section).
+- test-maintain-ledger.md — durable per-file outcome record (run2# lines; 2380 lines, thru #5145 + batch #451 section).
 - test-maintain-bugs.md — bug ledger (🔴 confirmed / ⚠ suspected / 🗑 dead / 📌 tidy / short-list).
 - test-maintain-future-tidyup.md — cross-file tidy-up mirror.
 - test-maintain-queue.txt (+ /tmp/test_maintain_queue.txt) + test-maintain-queue-details.tsv.

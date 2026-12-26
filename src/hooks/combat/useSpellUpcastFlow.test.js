@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // Canonical lane for the useSpellUpcastFlow hook seam: ladder building for
 // damage / heal / upcast_at_slot_level / summon-HP rows (incl. the Class A
 // corrupt-summon refusal guard). Consumed live by
@@ -187,6 +187,17 @@ describe('useSpellUpcastFlow', () => {
       expect(levels[0].formula).toBe('+5 HP per slot level above 2');
       expect(levels[0].availableSlots).toBe(3);
       expect(levels[1].availableSlots).toBe(2);
+    });
+
+    it('summon row missing automation.baseLevel still ladders from spell.level — the guard refuses only when BOTH are missing', () => {
+      const { result } = renderFlow();
+      const levels = result.current.buildUpcastLevels({
+        name: 'Summon Beast',
+        level: 3,
+        automation: { type: 'summon_spirit', hpPerLevelAbove: 5, variants: [] },
+      });
+      expect(levels.map(l => l.level)).toEqual([3, 4, 5, 6, 7, 8, 9]);
+      expect(levels[0].formula).toBe('+5 HP per slot level above 3');
     });
 
     it.each([

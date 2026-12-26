@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Cast-flow lane: cast preamble logging, per-target effect routing, heighten
 // disadvantage, Careful protection, and player save-prompt resolution.
 // Render/interaction faces live in CalmEmotionsModal.test.jsx; the

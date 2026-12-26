@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // SP-023: Circle of Power must zero half-damage save damage on a successful
 // save at the SaveAttackAoeModal chooser adjudication seam, and the prompt
 // logs must carry advantage fidelity (distinct rawRolls + mode) instead of
 // the old [detailRoll, detailRoll] duplication (which stays as the single-
-// die normal-mode fallback). The gate is success-only, per-target, and is
-// never consulted on the NPC auto-roll lane.
+// die normal-mode fallback). The gate is success-only, half-damage-scoped,
+// per-target, and is never consulted on the NPC auto-roll lane.
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -118,9 +118,9 @@ const baseProps = {
   onClose: vi.fn(),
 };
 
-async function renderAndSelect(...names) {
+async function renderAndSelect(names, propOverrides = {}) {
   await act(async () => {
-    render(<SaveAttackAoeModal {...baseProps} />);
+    render(<SaveAttackAoeModal {...baseProps} {...propOverrides} />);
   });
   await act(async () => {
     for (const name of names) {
@@ -150,7 +150,7 @@ describe('SaveAttackAoeModal — SP-023 Circle of Power adjudication', () => {
   it('CoP-affected PC succeeds on a half-damage save: ZERO damage applied + CoP-named evasion log + distinct advantage raw rolls', async () => {
     isCircleOfPowerActive.mockImplementation((targetName) => targetName === 'ElderPaladin');
 
-    await renderAndSelect('ElderPaladin');
+    await renderAndSelect(['ElderPaladin']);
     expect(sendSavePrompt).toHaveBeenCalledTimes(1);
 
     await act(async () => {
@@ -198,16 +198,49 @@ describe('SaveAttackAoeModal — SP-023 Circle of Power adjudication', () => {
     expect(isCircleOfPowerActive.mock.calls.map(c => c[0])).toContain('ElderPaladin');
   });
 
+  it('CoP-affected PC succeeds on a dcSuccess "full" save: the aura does NOT fold — full damage paid (the zero channel is half-damage-only)', async () => {
+    // 2024 Circle of Power text: the zero applies to effects "that allow it to
+    // take only half damage on a save" — a dcSuccess 'full' success (MA-0367:
+    // the save gates a non-damage clause) must NOT be zeroed by the aura.
+    isCircleOfPowerActive.mockImplementation((targetName) => targetName === 'ElderPaladin');
+
+    await renderAndSelect(['ElderPaladin'], { dcSuccess: 'full' });
+
+    await act(async () => {
+      dispatchSaveResult('ElderPaladin', {
+        success: true,
+        roll: 17,
+        rawRolls: [17],
+        mode: 'normal',
+        saveBonus: 10,
+        saveType: 'Constitution',
+        saveDc: 12,
+        dcSuccess: 'full',
+        rawDamage: 20,
+        total: 27,
+      });
+    });
+    await waitFor(() => {
+      expect(logs(e => e.rollType === 'save-damage' && e.targetName === 'ElderPaladin').length).toBeGreaterThan(0);
+    });
+
+    expect(appliedDamage('ElderPaladin')).toEqual([20]);
+    expect(logs(e => e.rollType === 'evasion')).toHaveLength(0);
+    const entry = damageLog('ElderPaladin');
+    expect(entry).toMatchObject({ finalDamage: 20, saveResult: 'success', dcSuccess: 'full' });
+    expect(entry.note).toBeUndefined();
+  });
+
   it('one AoE, two PCs: CoP-affected FAIL pays full, unaffected SUCCESS pays half with single-die [roll, roll] normal-mode fallback', async () => {
     // Negative controls through the SAME adjudication pass: the aura covers
     // only ElderPaladin, whose failed save must still pay full (success-only
     // zero), while out-of-aura HexWarlock's successful save pays the normal
     // half rule and its one-dice prompt log duplicates [roll, roll] under
-    // mode 'normal' (fidelity fallback; distinct two-dice rawRolls pass
-    // through in the test above).
+    // mode 'normal' (fidelity fallback; distinct two-dice advantage rawRolls
+    // pass through in the CoP-success test above).
     isCircleOfPowerActive.mockImplementation((targetName) => targetName === 'ElderPaladin');
 
-    await renderAndSelect('ElderPaladin', 'HexWarlock');
+    await renderAndSelect(['ElderPaladin', 'HexWarlock']);
     expect(sendSavePrompt).toHaveBeenCalledTimes(2);
 
     await act(async () => {
@@ -261,7 +294,7 @@ describe('SaveAttackAoeModal — SP-023 Circle of Power adjudication', () => {
     // Force an NPC save success: raw 20 + con 1 >= DC 12 (Math.min of two
     // disadvantage dice never applies — no disadvantage authored here).
     const randSpy = vi.spyOn(Math, 'random').mockReturnValue(0.999);
-    await renderAndSelect('Bandit 1');
+    await renderAndSelect(['Bandit 1']);
     randSpy.mockRestore();
 
     expect(appliedDamage('Bandit 1')).toEqual([10]);

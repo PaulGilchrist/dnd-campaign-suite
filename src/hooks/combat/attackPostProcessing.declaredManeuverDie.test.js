@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // S252 F1 — declared-maneuver die hygiene (attackPostProcessing.js
 // clearDeclaredManeuverDieOnMiss). BOOK: 2014 Lunging Attack — "If you hit,
 // you add the superiority die to the attack's damage roll." The declared die
@@ -140,6 +140,7 @@ describe('S252 F1 — clearDeclaredManeuverDieOnMiss (resolution-seam hygiene)',
         expect(dieWrites()).toEqual([[ATTACKER, DIE_KEY, null, CAMPAIGN]]);
         expect(store[ATTACKER][DIE_KEY]).toBeNull();
         expect(lapseRows()).toHaveLength(1);
+        expect(lapseRows()[0][0]).toBe(CAMPAIGN);
         expect(lapseRows()[0][1].description).toContain('bought reach only');
         expect(lapseRows()[0][1].description).toContain(TARGET);
     });

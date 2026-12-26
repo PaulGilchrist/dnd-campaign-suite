@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // fixpass#300 (#22 warMagic trio — ruling A) WIRING pins: handlePlainDamage
 // dispatches the dynamic spell heal (handlePlainDamage.js applyDynamicHealAfterDamage
 // call) — the token rides the attack context, the heal amount is floor(appliedDamage/2)
@@ -164,10 +164,18 @@ describe('handlePlainDamage — dynamic spell heal wiring (fixpass#300 #22)', ()
 
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
         expect(applyHealingToTarget).not.toHaveBeenCalled();
+        // Non-vacuity: addEntry DID run — the hit logged its OWN damage
+        // hp_change row — so the zero below is specifically the absence of
+        // a HEAL row, not a lane that never reached the log at all.
         expect(healEntries()).toHaveLength(0);
+        const damageEntries = addEntry.mock.calls.filter((c) => c[1]?.type === 'hp_change' && c[1]?.isHealing === false);
+        expect(damageEntries).toHaveLength(1);
+        expect(damageEntries[0][1].targetName).toBe('Goblin');
     });
 
     it('heals the armed attacker identity when stamped (attackerName wins over the sheet owner)', async () => {
+        // The un-stamped fallback side of the same identity law (no
+        // attackerName → characterName) is pinned by the first test above.
         applyDamageToTarget.mockReturnValue({ finalDamage: 9, newHp: 4, damageReduced: false });
         applyHealingToTarget.mockReturnValue({ actualHeal: 4, oldHp: 10, newHp: 14, maxHp: 30 });
 

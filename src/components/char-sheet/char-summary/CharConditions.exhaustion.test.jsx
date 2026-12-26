@@ -1,9 +1,8 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 /**
  * CharConditions — exhaustion +/- controls.
  *
  * Scope (owned by this suite):
- * - badge/controls absent at level 0 (and no side effects)
  * - minus: rolls a CON save vs the CURRENT level's DC, logs it, decrements
  *   only on success (boundary inclusive), never on failure — parameterized
  *   over level 3 (DC 13, boundary-equal success) and level 6 (dead, DC 16
@@ -12,8 +11,8 @@
  *
  * Covered by sibling suites (intentionally NOT re-tested here):
  * - CharConditions.logging.test.jsx         — addEntry/logConditionSave payloads, popups
- * - CharConditions.rendering.test.jsx       — badge text/tooltips, dedup, dead styling,
- *                                             plus-disabled at max
+ * - CharConditions.rendering.test.jsx       — level-0 empty state, badge text/tooltips,
+ *                                             dedup, dead styling, plus-disabled at max
  * - CharConditions.condition-saves.test.jsx — condition-save advantage/bonus mechanics
  * - CharConditions.slow.test.jsx            — SP-109 mount-wipe guard, Slow repeat saves
  * - services/.../exhaustionRules.test.js    — the DC formula itself
@@ -147,17 +146,6 @@ describe('CharConditions exhaustion', () => {
   /** Every setRuntimeValue write that targets the exhaustion level. */
   const exhaustionWrites = () =>
     setRuntimeValue.mock.calls.filter(([, key]) => key === 'exhaustionLevel');
-
-  it('at level 0 renders no badge or controls and causes no side effects', () => {
-    renderAt(0);
-
-    expect(screen.queryByText(/Exhaustion \(\d+\)/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '−' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '+' })).not.toBeInTheDocument();
-    expect(rollD20).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(exhaustionWrites()).toEqual([]);
-  });
 
   // Parameterized over the two success points of the same branch: level 3 is
   // the RAW boundary (roll 11 + bonus 2 = 13 exactly meets DC 13 → success);

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 /**
  * HurlThroughHellModal — save-resolution behavior lane.
  *
@@ -36,6 +36,15 @@
  * (the bucket's drain-to-evict leg) so the module's import surface stays
  * complete. getRuntimeValue is genuinely 2-arg in the store (useRuntimeState),
  * so the source passing campaignName as a third arg is inert, not a defect.
+ *
+ * 2026-12-26 pass (count HELD at 3 — every test re-verified unique vs all
+ * siblings): STRENGTHENED — the roll fixture is now FIXED at total 25 ≠
+ * damageTotal prop 22 (the old 22==22 made the engine pin vacuous against a
+ * prop-over-roll refactor); the resolution-phase store pins are EXACT
+ * single-element arrays (arrayContaining passed double-append/stray-row
+ * mutants); the success-arm inertness is an arity-agnostic key census (a
+ * write missing the campaign arg no longer slips through). Row byte-exactness
+ * stays -branches-owned (cells read-back toStrictEqual); no pin duplicated.
  */
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -86,7 +95,11 @@ vi.mock('../../../services/encounters/combatData.js', () => {
 });
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
-  rollExpression: vi.fn(() => ({ total: 22, rolls: [15, 7] })),
+  // Rolled total FIXED at 25 ≠ damageTotal prop 22: the engine's damage pin
+  // below is therefore mutant-discriminating — a prop-over-roll refactor
+  // (22) fails it. (The full roll-vs-prop precedence matrix is -branches';
+  // this fixture at least makes THIS lane's claim true, not vacuous.)
+  rollExpression: vi.fn(() => ({ total: 25, rolls: [13, 12] })),
 }));
 
 vi.mock('../../../services/rules/effects/expirations.js', () => ({
@@ -168,16 +181,19 @@ describe('HurlThroughHellModal save resolution', () => {
     await confirmThenResolve({}, dispatchFail);
 
     expect(diceRoller.rollExpression).toHaveBeenCalledWith('4d10');
+    // Exact-array pins: getRuntimeValue returns null here, so the bucket legs
+    // are deterministic (empty seed → single append). arrayContaining would
+    // pass a double-append or a stray second row.
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
       'Goblin1',
       'activeConditions',
-      expect.arrayContaining(['incapacitated']),
+      ['incapacitated'],
       CAMPAIGN
     );
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
       'campaign',
       'targetEffects',
-      expect.arrayContaining([
+      [
         expect.objectContaining({
           target: 'Goblin1',
           source: 'Hurl Through Hell',
@@ -189,18 +205,20 @@ describe('HurlThroughHellModal save resolution', () => {
           teleport: true,
           returnToSpace: true,
         }),
-      ]),
+      ],
       CAMPAIGN
     );
     // Rolled damage flows through the engine against the live combat summary
     // (stable fixture — a swapped/rebuilt roster fails the pin) with the FULL
     // option shape: ONLY players in `characters`, no resistance bypass, the
-    // caster named as attacker. (-branches pins the engine-result matrix and
-    // the ledger rows — NOT this call shape.)
+    // caster named as attacker. The damage argument is the ROLLED total (25)
+    // — deliberately ≠ the damageTotal prop (22), so a prop-over-roll refactor
+    // fails this pin. (-branches pins the engine-result matrix and the ledger
+    // rows — NOT this call shape.)
     expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
       combatData.getCombatSummary(CAMPAIGN),
       'Goblin1',
-      22,
+      25,
       ['Psychic'],
       { campaignName: CAMPAIGN, characters: [{ name: 'Elf Mage', type: 'player' }], ignoreResistance: false, attackerName: 'Throg' }
     );
@@ -222,15 +240,15 @@ describe('HurlThroughHellModal save resolution', () => {
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
       'Orc Warrior',
       'activeConditions',
-      expect.arrayContaining(['incapacitated']),
+      ['incapacitated'],
       CAMPAIGN
     );
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
       'campaign',
       'targetEffects',
-      expect.arrayContaining([
+      [
         expect.objectContaining({ target: 'Orc Warrior', effect: 'incapacitated', teleport: true, returnToSpace: true }),
-      ]),
+      ],
       CAMPAIGN
     );
     // Fiend arm must still queue the return — target interpolated into BOTH the
@@ -251,8 +269,13 @@ describe('HurlThroughHellModal save resolution', () => {
   it('successful save: fully inert — no condition/effect writes, no engine call, no expiration', async () => {
     await confirmThenResolve({}, dispatchSuccess);
 
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith('Goblin1', 'activeConditions', expect.any(Array), CAMPAIGN);
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.any(Array), CAMPAIGN);
+    // Arity-AGNOSTIC key census: a resolution-phase write missing the campaign
+    // arg (or carrying any other arity) still lands here — the exact-4-arg
+    // not.toHaveBeenCalledWith form would wave it through.
+    const wroteKey = (name, key) =>
+      runtimeState.setRuntimeValue.mock.calls.some(([n, k]) => n === name && k === key);
+    expect(wroteKey('Goblin1', 'activeConditions')).toBe(false);
+    expect(wroteKey('campaign', 'targetEffects')).toBe(false);
     expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
     expect(expirations.addExpiration).not.toHaveBeenCalled();
   });

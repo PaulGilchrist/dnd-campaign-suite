@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 //
 // Coverage ownership: the three SUMMARY_BADGE_SPECS badges driven by runtime combat state
 // that no other CharSummary-* sibling asserts:
@@ -152,6 +152,9 @@ describe('CharSummary — Starry Form constellation badge', () => {
         const badge = screen.getByText(`Starry Form - ${constellation}`);
         expect(badge).toHaveClass('creature-badge', 'effect-buff');
         expect(badge).toHaveAttribute('title', expect.stringContaining(constellation));
+        // The common resistance clause is the badge's core mechanic — pin it so
+        // dropping it from the tooltip fails even though the benefit fragment holds.
+        expect(badge).toHaveAttribute('title', expect.stringContaining('Resistance to Bludgeoning, Piercing, and Slashing damage'));
         expect(badge).toHaveAttribute('title', expect.stringContaining(expectedBenefit));
     });
 
@@ -199,6 +202,9 @@ describe('CharSummary — Nature\'s Sanctuary info badge', () => {
         // getByText already fails loudly if the badge is missing.
         const badge = screen.getByText('Sanctuary');
         expect(badge).toHaveClass('creature-badge', 'effect-buff');
+        // The half-cover claim is the badge's core mechanic — pin it so the
+        // tooltip cannot lose the protection effect while keeping the attribution.
+        expect(badge).toHaveAttribute('title', expect.stringContaining('Half Cover (AC +2)'));
         expect(badge).toHaveAttribute('title', expect.stringContaining('Protected by Druid1'));
         expect(badge).toHaveAttribute('title', expect.stringContaining(expectedTooltipFragment));
     });

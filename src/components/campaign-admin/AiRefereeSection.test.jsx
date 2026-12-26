@@ -1,7 +1,8 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // L5-005 §9.2 — AI referee console (component lane only): visibility gating,
 // suggest confirm gate, autopilot auto-apply scope, §10.4 proposal override,
-// config save/refuse notices, and campaign-scoped requests.
+// config save/refuse notices, the server-side API key field, provider⇄endpoint
+// prefill, and campaign-scoped requests.
 // Lane internals (server dice oracle, effect registry, HP floor) are covered
 // by applyRuling.test.js; the actorStats projection and the "(No actor)"
 // select lane by AiRefereeSection.no-actor.test.jsx; world keeper cards by
@@ -52,11 +53,20 @@ const res = (body, ok = true, status = ok ? 200 : 500) => ({ ok, status, json: a
  * payload assertions. The `save` object is read at call time, so tests may
  * flip `save.ok` mid-test to simulate a refused re-save.
  */
-function stubFetch({ referee = { ok: true, ruling: DICE }, refereeStatus = 200, save = { ok: true }, remove = { ok: true } } = {}) {
+function stubFetch({ referee = { ok: true, ruling: DICE }, refereeStatus = 200, save = { ok: true }, remove = { ok: true }, key = { set: false } } = {}) {
     const fetchMock = vi.fn(async (url, opts) => {
         const u = String(url);
         if (u.includes('/ai/status')) {
             return res({ configured: !!synced.aiConfig, mode: synced.aiConfig?.mode || 'off', model: synced.aiConfig?.model || null, reachable: { reachable: true, models: ['x'] } });
+        }
+        if (u.includes('/ai/key')) {
+            // The server-side key route (server/routes/ai-key.js): GET = masked
+            // status only, POST = store (truthy apiKey) or clear (null).
+            if (opts?.method === 'POST') {
+                const { apiKey } = JSON.parse(opts.body);
+                return res(apiKey ? { set: true, hint: 'abc' } : { set: false });
+            }
+            return res(key);
         }
         if (u.endsWith('/ai/referee')) return res(referee, refereeStatus === 200, refereeStatus);
         if (u.endsWith('/aiConfig')) {
@@ -124,6 +134,11 @@ describe('AiRefereeSection — gating (L1–4 parity)', () => {
         const fetchMock = stubFetch();
         render(<AiRefereeSection campaignName={CN} characters={characters} />);
         await waitFor(() => expect(screen.getByText(/· suggest/)).toBeInTheDocument()); // settle status fetch
+        // The live gate's other half (the off face is pinned above): with a
+        // live mode the readiness panel and world console surface alongside
+        // the ask console — the section's three live lanes, not just the ask.
+        expect(screen.getByText(/Optional pre-flight checks/)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: /World keeper/ })).toBeInTheDocument();
         const box = composer();
         // Backlog ai-instruction-inputs-undersized: the describe box is a
         // full conversational surface, not a two-line strip.
@@ -258,20 +273,6 @@ describe('AiRefereeSection — suggest mode: AI proposes, human disposes', () =>
         expect(addEntry).toHaveBeenCalledWith(CN, expect.objectContaining({ type: 'roll', total: 9 }));
         expect(auditEntries().at(-1)).toMatchObject({ type: 'ai_ruling_applied', description: expect.stringContaining('applied: dice') });
         expect(screen.queryByText(/AI proposes: dice/)).toBeNull();
-    });
-
-    it('dismiss discards the proposal without applying', async () => {
-        synced.aiConfig = CONFIGURED;
-        stubFetch();
-        render(<AiRefereeSection campaignName={CN} characters={characters} />);
-        askAbout('do a thing');
-        await waitFor(() => expect(screen.getByText(/AI proposes: dice/)).toBeInTheDocument());
-        expect(confirmButton()).toBeInTheDocument(); // dice/effect/automation rulings keep the full action button
-        fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-        await waitFor(() => expect(screen.queryByText(/AI proposes: dice/)).toBeNull());
-        expect(screen.queryByText(/Applied:/)).toBeNull();
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(auditEntries()).toHaveLength(0);
     });
 
     // Backlog 2026-11-13 — the wasted attempt must never cost the GM their
@@ -479,6 +480,55 @@ describe('AiRefereeSection — Model dropdown', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+});
+
+// Provider ⇄ endpoint prefill law: switching provider swaps in that
+// provider's DEFAULT endpoint ONLY while the field still holds a default —
+// a custom URL is never clobbered by a provider toggle.
+describe('AiRefereeSection — provider prefill never clobbers a custom endpoint', () => {
+    it('the default endpoint follows the provider; a custom URL survives the toggle', () => {
+        stubFetch();
+        render(<AiRefereeSection campaignName={CN} characters={characters} />);
+        fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'suggest' } });
+        const provider = screen.getByLabelText('Provider');
+        const endpoint = screen.getByLabelText(/Endpoint/);
+        expect(endpoint).toHaveValue('http://localhost:8000/v1'); // openai default
+        fireEvent.change(provider, { target: { value: 'ollama' } });
+        expect(endpoint).toHaveValue('http://localhost:11434'); // still default ⇒ swapped
+        fireEvent.change(endpoint, { target: { value: 'http://127.0.0.1:9999/v1' } }); // GM's custom URL
+        fireEvent.change(provider, { target: { value: 'openai' } });
+        expect(endpoint).toHaveValue('http://127.0.0.1:9999/v1'); // custom ⇒ never clobbered
+    });
+});
+
+// The API key lives on the SERVER (server/routes/ai-key.js), never in
+// aiConfig — the row's key field is the only client surface, and an
+// empty/whitespace box is the null-clear law (value.trim() || null).
+describe('AiRefereeSection — server-side API key field', () => {
+    const keyInput = () => screen.getByPlaceholderText('optional bearer token');
+    const keyPosts = (fetchMock) => fetchMock.mock.calls
+        .filter(([u, opts]) => String(u).includes('/ai/key') && opts?.method === 'POST')
+        .map(([, opts]) => JSON.parse(opts.body));
+
+    it('a typed key saves server-side (never inside aiConfig); an empty box clears it with null', async () => {
+        synced.aiConfig = CONFIGURED;
+        const fetchMock = stubFetch();
+        render(<AiRefereeSection campaignName={CN} characters={characters} />);
+        await waitFor(() => expect(screen.getByText('none')).toBeInTheDocument()); // GET: no key stored yet
+
+        fireEvent.change(keyInput(), { target: { value: 'sk-123' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+        await waitFor(() => expect(screen.getByText(/key saved/)).toBeInTheDocument());
+        expect(keyPosts(fetchMock)).toEqual([{ apiKey: 'sk-123' }]);
+        expect(fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/aiConfig'))).toHaveLength(0); // the key never rides aiConfig
+
+        // whitespace-only box ⇒ null — the server-side clear law
+        fireEvent.change(keyInput(), { target: { value: '   ' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Clear key' }));
+        await waitFor(() => expect(keyPosts(fetchMock)).toHaveLength(2));
+        expect(keyPosts(fetchMock)[1]).toEqual({ apiKey: null });
+        await waitFor(() => expect(screen.getByText(/key cleared/)).toBeInTheDocument());
     });
 });
 

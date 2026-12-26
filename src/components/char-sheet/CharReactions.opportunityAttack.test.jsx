@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24 Trim pass: consolidated the standalone mover-side Disengage (#33 split) test into the strict-predicate-negative it.each (identical assertions — one block, three faces); dropped the redundant empty-carrier happy-path face (same execution path as the first it.each's unprotected-target face); fixed the inverted weapon-picker face label (melee Action outranks ranged/non-Action, not vice versa). Unchanged: exact roll-options toEqual, free-press typeless refusal pin, protected/maneuvering/#1024 holder-denial refusal copy pins, Speedy free-press minimal pin (Speedy sibling covers marker lane + consult guards only).
+// @maintained-by-ai 2026-12-26 Re-verify pass (marker re-dated; file re-queued after last change): all 10 blocks classified KEEP — sibling scan confirms no overlap (Triggered owns the economy/marker lane, Speedy sibling owns the marker-lane fold + consult guards and explicitly defers the builder-wording pin here, Damage owns transport, slow.test owns SP-109). STRENGTHENED the typeless-damageType refusal pin: addEntry now pinned toHaveBeenCalledTimes(1) (a second fabricated write — e.g. a Speedy row — previously passed the toHaveBeenCalledWith-only check) and the title now claims only what the harness can observe ("no charge" is unobservable here: enforcement off ⇒ chargeSlot is a zero-write no-op; the Triggered sibling owns that lane). Clarity: first it.each name no longer renders "when there is combat context lookup rejects"; corrected the Speedy comment's stale claim that pendingOpportunityAttacks.test.js pins the ledger wording (it has zero Speedy coverage — this file is the sole byte-exact owner). Unchanged: exact roll-options toEqual, all refusal copy pins, strict-predicate negatives, Speedy free-press minimal pin.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
@@ -230,7 +230,7 @@ describe('CharReactions - Opportunity Attack click lane', () => {
             getCombatContext.mockResolvedValue({});
             getTargetFromAttacker.mockReturnValue({ name: 'Enemy1', passives: [{ name: 'tactical_shift_no_oa' }] });
         }],
-    ])('rolls the melee attack flagged isOpportunityAttack when there is %s', async (_label, setup) => {
+    ])('rolls the melee attack flagged isOpportunityAttack — %s', async (_label, setup) => {
         setup();
         render(<CharReactions {...createProps()} />);
         fireEvent.click(screen.getByText('Opportunity Attack:'));
@@ -281,7 +281,7 @@ describe('CharReactions - Opportunity Attack click lane', () => {
     // refusal shape BEFORE any write (no Speedy row, no charge, no roll). The
     // retired `|| 'Slashing'` tail would have fabricated a type into the roll
     // options (campaign lastAttack stamp + damage resolution).
-    it('refuses loudly when the OA row carries no damageType — no roll, no charge, refusal popup + row', async () => {
+    it('refuses loudly when the OA row carries no damageType — no roll, refusal popup + exactly one refusal row', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         render(<CharReactions {...createProps({ playerStats: { ...basePlayerStats, attacks: [{ name: 'Rusty Nail', type: 'Action', range: 5, hitBonus: 6 }] } })} />);
         fireEvent.click(screen.getByText('Opportunity Attack:'));
@@ -291,6 +291,11 @@ describe('CharReactions - Opportunity Attack click lane', () => {
         expect(mockSetPopupHtml).toHaveBeenCalledWith(
             '<b>Opportunity Attack</b><br/>TestFighter\'s Rusty Nail row carries no damage type — the attack cannot roll.'
         );
+        // Exactly ONE write: the refusal row — no Speedy ledger row, no other
+        // fabricated write alongside it (the charge itself is a zero-write no-op
+        // while enforcement is off; the economy/charge lane is pinned in
+        // CharReactions.opportunityAttackTriggered.test.jsx).
+        expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith(campaignName, {
             type: 'automation',
             creatureName: PLAYER,
@@ -475,8 +480,10 @@ describe('CharReactions - Opportunity Attack click lane', () => {
     // the Agile Movement attribution on the roll options + a marked ledger
     // row, consulting the defender's DERIVED stats through the characters lane
     // (the Initiative "OA Disadv" badge lookup). Full face matrix →
-    // CharReactions.opportunityAttackSpeedy.test.jsx; the ledger-row wording
-    // itself is builder-owned there and in pendingOpportunityAttacks.test.js.
+    // CharReactions.opportunityAttackSpeedy.test.jsx (marker-lane fold via
+    // objectContaining); the ledger-row WORDING byte-exact pin lives ONLY in
+    // this test — buildSpeedyOaDisadvantageLog has no unit-test owner of its
+    // own, so changing the builder copy breaks here by design.
     it('rolls with forced Disadvantage instead of refusing when the target has speedy disadvantage', async () => {
         const speedyTarget = { name: 'Enemy1', computedStats: { automation: { passives: [{ type: 'passive_rule', effect: 'opportunity_attacks_disadvantage' }] } } };
         const speedyReason = 'Enemy1 has Agile Movement (Speedy) — opportunity attacks against them have Disadvantage';

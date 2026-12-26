@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 /**
  * CharConditions — SP-109: store hydration safety and Slow ending on itself.
  *
@@ -31,6 +31,11 @@
  * slowEffects unit math is unit-tested at the service level
  * (services/combat/conditions/slowEffects.test.js); this suite only asserts
  * the component calls it at the right moment, with the right arguments.
+ *
+ * Known gap (NOT pinned — would enshrine a defect, reported to the
+ * orchestrator 2026-12-26): removeSlowEffectsForTarget returns false when
+ * the target has no Slow effects to strip, but CharConditions.jsx logs the
+ * 'Slow effects' removal claim regardless of the return value.
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';

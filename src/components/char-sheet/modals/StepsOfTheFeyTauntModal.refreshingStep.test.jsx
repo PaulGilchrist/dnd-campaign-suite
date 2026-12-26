@@ -1,12 +1,14 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Refreshing Step lane: confirmation copy + Cancel round-trip (chooser restored,
 // inert until confirmed) and the accept dispatch with Math.random pinned — exact
-// setTempHp payload (d10 bounds), exact decrement write with freeCastCountKey
-// present, exact campaign-log entry (free cast + THP outcome — previously unlogged,
-// violating the app-wide "every automation must log" rule), exact result copy,
-// Done closes. The null-freeCastCountKey guard is
-// owned by integration.test.jsx; chooser copy by render.test.jsx; zero-use
-// gating by noUses.test.jsx; other steps' payloads by their own lane files.
+// setTempHp payload (d10 bounds 0→1 / 0.99→10), exact decrement write with
+// freeCastCountKey present (incl. the 1→0 exhaustion boundary), exact campaign-log
+// rows (temp_hp sibling + free-cast ability_use — the "every automation must log"
+// rule), writes-before-logs order, exact result copy, Done closes, and no save
+// prompt. The null-freeCastCountKey guard is owned by integration.test.jsx;
+// chooser copy by render.test.jsx; zero-use gating by noUses.test.jsx; the
+// double-press latch by dispatchLatch.test.jsx; other steps' payloads by their
+// own lane files.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import StepsOfTheFeyTauntModal from './StepsOfTheFeyTauntModal.jsx';
@@ -15,31 +17,14 @@ import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { setTempHp } from '../../../services/automation/handlers/buffs/tempHpService.js';
 
-// Honest savePrompt mock of the REAL contract (savePrompt.js:105-145):
-// createSaveListener(campaignName, config) => { promptId, promise }. The real
-// promptId is utils.guid() — name-agnostic, unique per mint — so the mock
-// mints `save-guid-<n>` instead of prompt-<targetName>-<n> (name-based ids
-// latent-collide across listeners sharing a prompt name; fix#1426/#1431
-// family). The promise routes resolution BY its own promptId on a one-shot
-// 'save-result' window listener (savePrompt.js:121-131), matching arity+shape
-// (fix#215 fidelity law). This lane never dispatches saves (pinned below).
-const nextPrompt = vi.hoisted(() => ({ n: 0 }));
-
+// This lane never dispatches saves (pinned below), so plain stubs suffice — no
+// promise-routing machinery needed. A regression that made Refreshing Step mint a
+// save listener fails LOUDLY here (the component destructures { promptId } from
+// the stub's undefined return) instead of silently passing.
 vi.mock('../../../services/automation/common/savePrompt.js', () => ({
-  // save-dismissed sweep (2026-11-05): components under test may now import the shared dismissal log helper.
-  logSaveDismissed: vi.fn(() => Promise.resolve()),
-    createSaveListener: vi.fn((_campaignName, _config) => {
-        const promptId = `save-guid-${++nextPrompt.n}`;
-        const promise = new Promise((resolve) => {
-            const handleSaveResult = (event) => {
-                if (event.detail.promptId !== promptId) return;
-                window.removeEventListener('save-result', handleSaveResult);
-                resolve(event.detail);
-            };
-            window.addEventListener('save-result', handleSaveResult);
-        });
-        return { promptId, promise };
-    }),
+    // save-dismissed sweep (2026-11-05): components may import the shared dismissal helper.
+    logSaveDismissed: vi.fn(() => Promise.resolve()),
+    createSaveListener: vi.fn(),
 }));
 
 vi.mock('../../../services/ui/logService.js', () => ({

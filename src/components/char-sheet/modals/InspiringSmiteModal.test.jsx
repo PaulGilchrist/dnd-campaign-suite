@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 /**
  * InspiringSmiteModal — single-file lane (the whole modal, jsx:1-219). No siblings: this is the
  * ONLY lane for this component. CharActionModals.async-confirm-handlers.test.jsx and
@@ -15,6 +15,15 @@
  * arithmetic pinned via observables. It imports nothing rules-adjacent (react + CSS +
  * useOverlayEntranceFocus — its own hook lane, not pinned here), so the cluster-audit hazards
  * (setCombatSummaryCache phantom, applyDamage mirror overrides, targetEffects register) are N/A.
+ *
+ * TRIMMED (2026-12-26 audit; 15 → 14): deleted 'blocks a second target entirely when the
+ * first took the full pool' — REDUNDANT: its clamp arm (typed input at max=0) is a value
+ * variant of the SAME Math.max(0, Math.min(max, v)) line the typed/step clamp tests already
+ * pin at max=18/8/1, and its confirm assertion (zero-allocation target omitted from the
+ * payload) is the confirm-gate test's assertion with different numbers; the pre-fix
+ * over-allocation defect class stays doubly pinned by the clamp tests + the over-allocation
+ * refusal test. Also strengthened the initial-render checkbox face from existence-only to
+ * not.toBeChecked (the meaningful mount state).
  *
  * TRIMMED (2026-12-24 audit; 16 → 15 verified via git, same-branch deletions with rationale):
  * - 'Skip closes the modal; clicking the overlay or modal body does not' → TRIMMED to the
@@ -87,8 +96,8 @@ describe('InspiringSmiteModal mount and selection', () => {
         expect(screen.getByText('Allocated: 0 / 18')).toBeInTheDocument();
         expect(screen.getByText('Remaining: 18')).toBeInTheDocument();
         expect(screen.getByRole('checkbox', { name: 'Ally1' })).not.toBeChecked();
-        expect(screen.getByRole('checkbox', { name: 'Ally2' })).toBeInTheDocument();
-        expect(screen.getByRole('checkbox', { name: 'Self' })).toBeInTheDocument();
+        expect(screen.getByRole('checkbox', { name: 'Ally2' })).not.toBeChecked();
+        expect(screen.getByRole('checkbox', { name: 'Self' })).not.toBeChecked();
         expect(screen.queryByText(/HP unallocated/)).not.toBeInTheDocument();
         expect(screen.queryAllByRole('spinbutton')).toHaveLength(0);
         expect(screen.getByRole('button', { name: /Inspire \(0\)/ })).toBeDisabled();
@@ -194,19 +203,6 @@ describe('InspiringSmiteModal allocation ledger', () => {
         expect(Number(inputFor(0).value)).toBe(10);
         expect(Number(inputFor(1).value)).toBe(8); // pool minus Ally1's 10
         expect(screen.getByText('Allocated: 18 / 18')).toBeInTheDocument();
-    });
-
-    it('blocks a second target entirely when the first took the full pool', () => {
-        render(<InspiringSmiteModal {...makeProps()} />);
-        selectTarget('Ally1');
-        selectTarget('Ally2');
-        fireEvent.change(inputFor(0), { target: { value: '18' } });
-        fireEvent.change(inputFor(1), { target: { value: '10' } });
-        expect(Number(inputFor(1).value)).toBe(0);
-        fireEvent.click(screen.getByRole('button', { name: /Inspire \(2\)/ }));
-        // Pre-fix defect: submitted { Ally1: 18, Ally2: 10 } (sum 28 > 18).
-        expect(mockOnConfirm).toHaveBeenCalledTimes(1);
-        expect(mockOnConfirm).toHaveBeenCalledWith({ Ally1: 18 });
     });
 
     it('frees pool on shrink so allocations can be redistributed', () => {

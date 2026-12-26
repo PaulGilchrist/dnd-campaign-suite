@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // S288 (fixpass — Flurry of Blows EA per-strike extension) — the Flurry lane's
 // per-strike Elemental Attunement ELEMENTAL STRIKES face. Book: "Whenever you
 // hit with your Unarmed Strike, you can cause it to deal your choice of Acid,
@@ -188,45 +188,39 @@ describe('S288 — Flurry of Blows per-strike Elemental Strikes', () => {
   describe('PER-STRIKE chooser (the anti-one-per-use proof)', () => {
     // Both authored Flurry rows: the 2-attack Flurry of Blows and the lv10
     // Heightened Flurry of Blows (3 attacks) — the chooser must ask once per
-    // strike with the GLOBAL strike index, whatever the count.
+    // strike with the GLOBAL strike index and each strike's OWN target. The
+    // multi-target distribution (Goblin then Orc, key order = strike order)
+    // proves count, global numbering AND per-target naming in one face; the
+    // rejected per-Flurry-use single-choice mutant would pause ONCE and share
+    // one type across all strikes.
     it.each([
-      ['Flurry of Blows', 2],
-      ['Heightened Flurry of Blows', 3],
-    ])('%s (%i attacks): pauses on EVERY hit strike — each with its own strike number + the book type set', async (featureName, attacks) => {
-      const requestElementalChoice = vi.fn().mockResolvedValue({ skipped: true });
+      ['Flurry of Blows', 2, { Goblin: 1, Orc: 1 }, ['Fire', 'Cold']],
+      ['Heightened Flurry of Blows', 3, { Goblin: 2, Orc: 1 }, ['Fire', 'Cold', 'Acid']],
+    ])('%s (%i attacks): pauses on EVERY hit strike — own target + global strike number, typed damage lands per strike', async (featureName, attacks, distribution, chosenTypes) => {
+      const requestElementalChoice = vi.fn();
+      chosenTypes.forEach((t) => requestElementalChoice.mockResolvedValueOnce({ chosenType: t }));
 
       await applyFlurryOfBlows({
         action: { name: featureName, automation: { type: 'bonus_attacks', attacks, attackType: 'unarmed_strike' } },
         playerStats: makePlayerStats(),
         campaignName,
         _mapName: mapName,
-        distribution: { Goblin: attacks },
+        distribution,
         numAttacks: attacks,
         requestElementalChoice,
       });
 
+      // One pause per strike, GLOBAL strike index, the strike's OWN target,
+      // the full book type set (the chooser contract).
       expect(requestElementalChoice).toHaveBeenCalledTimes(attacks);
-      expect(requestElementalChoice.mock.calls.map((c) => c[0].attackNumber))
-        .toEqual(Array.from({ length: attacks }, (_, i) => i + 1));
-      expect(requestElementalChoice.mock.calls[0][0]).toEqual({
-        targetName: 'Goblin', attackNumber: 1, numAttacks: attacks, types: BOOK_TYPES,
-      });
-    });
-
-    it('each multi-target strike\'s chooser names ITS OWN target (Goblin then Orc), and the typed damage lands per strike at its OWN chosen type', async () => {
-      const requestElementalChoice = vi.fn()
-        .mockResolvedValueOnce({ chosenType: 'Fire' })
-        .mockResolvedValueOnce({ chosenType: 'Cold' });
-
-      await dispatch({ distribution: { Goblin: 1, Orc: 1 }, numAttacks: 2, requestElementalChoice });
-
-      expect(requestElementalChoice).toHaveBeenNthCalledWith(1, expect.objectContaining({ targetName: 'Goblin', attackNumber: 1 }));
-      expect(requestElementalChoice).toHaveBeenNthCalledWith(2, expect.objectContaining({ targetName: 'Orc', attackNumber: 2 }));
-      // The typed damage lands per strike at its OWN chosen type.
-      const goblinCall = applyDamageToTarget.mock.calls.find((c) => c[1] === 'Goblin');
-      const orcCall = applyDamageToTarget.mock.calls.find((c) => c[1] === 'Orc');
-      expect(goblinCall[3]).toEqual(['Fire']);
-      expect(orcCall[3]).toEqual(['Cold']);
+      const requests = requestElementalChoice.mock.calls.map((c) => c[0]);
+      expect(requests.map((r) => r.attackNumber)).toEqual(Array.from({ length: attacks }, (_, i) => i + 1));
+      const strikeTargetOrder = Object.keys(distribution).flatMap((t) => Array(distribution[t]).fill(t));
+      expect(requests.map((r) => r.targetName)).toEqual(strikeTargetOrder);
+      expect(requests[0]).toEqual({ targetName: 'Goblin', attackNumber: 1, numAttacks: attacks, types: BOOK_TYPES });
+      // Each strike's damage lands at its OWN chosen type, in strike order.
+      expect(applyDamageToTarget.mock.calls.map((c) => [c[1], c[3]]))
+        .toEqual(strikeTargetOrder.map((t, i) => [t, [chosenTypes[i]]]));
     });
 
     it('a MISS offers nothing — "whenever you hit" gates the face (natural 1 auto-miss)', async () => {
@@ -283,10 +277,10 @@ describe('S288 — Flurry of Blows per-strike Elemental Strikes', () => {
     // row), the flag gate, the contract validation, and each loud refusal —
     // are unit-pinned in elementalStrikesHandler.test.js. These pins carry
     // only the LANE consequence: the strike still lands, at its normal type,
-    // with no chooser and no save leg.
+    // with no chooser and no save leg. EA-INACTIVE and NO-EA-ROW share the
+    // identical lane consequence (a null offer), so one of them pins the lane.
     it.each([
       { label: 'EA INACTIVE', active: false, expectLoud: false, stats: () => makePlayerStats() },
-      { label: 'NO EA ROW', active: true, expectLoud: false, stats: () => makePlayerStats({ class: { name: 'Monk', class_levels: [{ level: 20, martial_arts_die: 12 }] } }) },
       { label: 'CORRUPT save contract', active: true, expectLoud: true, stats: () => makePlayerStats({ class: { name: 'Monk', major: { features: [{ name: 'Elemental Attunement', automation: { type: 'elemental_attunement' } }] }, class_levels: [{ level: 20, martial_arts_die: 12 }] } }) },
     ])('$label: no chooser, the strike lands at its normal type, no save leg', async ({ active, expectLoud, stats }) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24 dice-lane re-cut: cap pair consolidated onto the score-16 rules anchor (fixpass⚠#20), inert-Done arm retired (same accumulatedTotal<=0 branch as the double-Done detector), dieType census trimmed to the disjunct-unique faces
+// @maintained-by-ai 2026-12-26 full re-audit: all 8 blocks (12 tests) re-verified mutation-unique and KEPT — cap pair stays unmerged (score-16 arm isolates the cap operand with pool>cap; score-20 arm pins drain-to-zero + roll-details display; structurally incompatible fixtures), dieType census arms re-justified (disjunct-unique mutant killers), Escape arm kept (separate keydown-effect path the Done lane never reaches); stale sibling line-number refs replaced with test-name refs
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HealingPoolModal from './HealingPoolModal.jsx';
@@ -29,11 +29,12 @@ import HealingPoolModal from './HealingPoolModal.jsx';
 //   dieType refuses loudly with zero writes — no pool deduction, no
 //   bucket/charge write, no log row, RNG untouched.
 //
-// Sibling owners (re-verified against the current files, 2026-12-24) — these
+// Sibling owners (re-verified against the current files, 2026-12-26) — these
 // behaviors are NOT re-pinned here:
 // - HealingPoolModal.test.jsx — loading, amount-lane pool line, target
-//   selection, generic close plumbing (Done-once :364, Escape-once :372,
-//   overlay-inert :380) and the no-log-table face (:219).
+//   selection, generic close plumbing ("calls onClose exactly once when Done
+//   is clicked", "...on Escape keydown", "does not close when clicking the
+//   overlay background") and the no-log-table loading face.
 // - HealingPoolModal.overheal.test.jsx — noHealCapacity FULL-HP dice gate,
 //   roll-copy clamp, partial-overflow ledger, refund + amount-0 commit.
 // - HealingPoolModal.stale-closure.test.jsx — commit-time fresh-HP re-read
@@ -41,8 +42,9 @@ import HealingPoolModal from './HealingPoolModal.jsx';
 // - HealingPoolModal.healing.test.jsx / HealingPoolModal.amount-capacity.test.jsx
 //   — amount-lane applyHeal plumbing, capacity clamps, payloads.
 // - HealingPoolModal.channel-divinity.test.jsx — the CD charge SPEND census
-//   (incl. the dice lane's first-roll spend WITH charges available,
-//   :301-306) and the amount-lane zero-charge face (:342).
+//   (incl. the "first dice roll action of a fresh mount expends exactly one
+//   charge" arm) and the amount-lane zero-charge face ("with zero charges
+//   logs console.error, spends nothing, and still applies the heal").
 // - HealingPoolModal.curing.test.jsx — condition-cure mechanics.
 // - HealingPoolModal.bloodied.test.jsx — bloodied badge/gate/restriction.
 // - HealingPoolModal.dialog-semantics.test.jsx — role/aria-modal surfaces.
@@ -353,7 +355,7 @@ describe('HealingPoolModal - Dice Pool', () => {
   // (The separate "Done is inert when nothing is accumulated" arm was retired:
   // the double-Done detector below already pins the same accumulatedTotal<=0
   // branch, and the no-log-table + onClose-once faces live in
-  // HealingPoolModal.test.jsx :219/:364.)
+  // HealingPoolModal.test.jsx's loading and close-plumbing tests.)
 
   it('Done applies the accumulated self-heal exactly once with exact HP and healing_pool payloads, logs one Roll 2d12 row, and resets the accumulation', async () => {
     freezeRolls(12, [3, 7]); // sum 10 — distinct from pool (2 left) and cap (40)
@@ -424,9 +426,9 @@ describe('HealingPoolModal - Dice Pool', () => {
     fireEvent.click(rollBtn());
     fireEvent.click(rollBtn());
 
-    // Quirk (cross-referenced by the CD lane's :342 amount-path face): the
-    // once-per-mount latch is set BEFORE the charge check, so the error fires
-    // on the first roll only and the rolls are never blocked.
+    // Quirk (cross-referenced by the CD lane's amount-path zero-charge face):
+    // the once-per-mount latch is set BEFORE the charge check, so the error
+    // fires on the first roll only and the rolls are never blocked.
     expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
     expect(consoleErrorSpy).toHaveBeenCalledWith(
       `[HealingPoolModal] Paladin1 has no Channel Divinity charges to expend for ${FEATURE}.`,

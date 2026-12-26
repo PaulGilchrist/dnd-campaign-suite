@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PrimalCompanionBonusActionModal from './PrimalCompanionBonusActionModal.jsx';
@@ -58,8 +58,9 @@ describe('PrimalCompanionBonusActionModal', () => {
     vi.clearAllMocks();
   });
 
-  it('renders the header, four unchecked command radios with rules text, and a disabled submit', () => {
-    render(<PrimalCompanionBonusActionModal {...makeProps()} />);
+  it('starts with four unchecked commands and inert submit; selecting checks exclusively and enables submit without closing', () => {
+    const onClose = vi.fn();
+    render(<PrimalCompanionBonusActionModal {...makeProps({ onClose })} />);
     expect(screen.getByText('Primal Companion')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
 
@@ -72,13 +73,8 @@ describe('PrimalCompanionBonusActionModal', () => {
 
     // Submit is inert until a command is chosen.
     expect(screen.getByRole('button', { name: /Command Companion/ })).toBeDisabled();
-  });
 
-  it('selecting a command checks its radio, enables submit, and keeps the modal open', () => {
-    const onClose = vi.fn();
-    render(<PrimalCompanionBonusActionModal {...makeProps({ onClose })} />);
     fireEvent.click(screen.getByRole('radio', { name: /^Dash/ }));
-
     expect(screen.getByRole('radio', { name: /^Dash/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /^Help/ })).not.toBeChecked();
     expect(screen.getByRole('button', { name: /Command Companion/ })).toBeEnabled();
@@ -138,12 +134,14 @@ describe('PrimalCompanionBonusActionModal', () => {
     // (Wave D1 #30 PLAIN-ESCAPE — migrated from the old fixture-markup pin
     // that asserted a <b> element inside the result body). The mock echoes
     // the commanded action, so each case asserts its OWN result copy.
+    // (Markup escaping is pinned by the dedicated hostile-input test below —
+    // this mock's description carries no markup, so a render-time census here
+    // would never bite.)
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
     });
     const body = document.querySelector('.sp-body');
     expect(body.textContent).toContain(`Commanded Wolf to take a ${command} action`);
-    expect(body.querySelector('b, i, img, script')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import AreaEffectTargetModalBase from './AreaEffectTargetModalBase.jsx';
@@ -43,11 +43,14 @@ const baseProps = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  isApplyBusy.mockReturnValue(false);
   getRuntimeValue.mockReturnValue([]);
 });
 
 // The base rebuilds its context object on every render, so capture the
 // ctx passed to renderActions and assert against the freshest one.
+// buttons: [{ label, onClick }] — onClick receives the freshest ctx.
+// Pass buttons=[] to drive the base purely through the captured ctx setters.
 function renderWithButtons(buttons, props = {}) {
   let ctx = null;
   const renderActions = (c) => {
@@ -62,7 +65,6 @@ function renderWithButtons(buttons, props = {}) {
 
 describe('AreaEffectTargetModalBase - Interactions', () => {
   it('Apply delegates to handleApplyOverride with the live context and re-arms the busy flag, and is refused while another apply is busy', () => {
-    isApplyBusy.mockReturnValue(false);
     const handleApplyOverride = vi.fn();
     renderWithButtons([
       { label: 'Select Orc', onClick: (c) => c.toggleTarget('Orc') },
@@ -105,7 +107,6 @@ describe('AreaEffectTargetModalBase - Interactions', () => {
     { scenario: 'rejects asynchronously after arming processing', armed: true },
     { scenario: 'throws synchronously before arming processing', armed: false },
   ])('a handleApplyOverride that $scenario releases the busy latch and processing, and logs loud (fixpass#538)', async ({ armed }) => {
-    isApplyBusy.mockReturnValue(false);
     const boom = new Error('apply boom');
     const handleApplyOverride = vi.fn((c) => {
       if (armed) {
@@ -137,7 +138,6 @@ describe('AreaEffectTargetModalBase - Interactions', () => {
   });
 
   it('routes save-result window events to handleSaveResultOverride only while processing, releasing apply-busy when done', () => {
-    isApplyBusy.mockReturnValue(false);
     const handleSaveResultOverride = vi.fn();
     renderWithButtons([
       { label: 'Start', onClick: (c) => c.setProcessing(true) },
@@ -194,25 +194,20 @@ describe('AreaEffectTargetModalBase - Interactions', () => {
 
   it('onAllResolved fires only while processing, with no pending prompts, and once results cover every selection', () => {
     const onAllResolved = vi.fn();
-    let ctx;
-    const renderActions = (c) => {
-      ctx = c;
-      return null;
-    };
-    render(<AreaEffectTargetModalBase {...baseProps} renderActions={renderActions} onAllResolved={onAllResolved} />);
+    const getCtx = renderWithButtons([], { onAllResolved });
 
-    act(() => { ctx.setSelected(new Set(['Goblin'])); });
+    act(() => { getCtx().setSelected(new Set(['Goblin'])); });
     expect(onAllResolved).not.toHaveBeenCalled(); // not processing yet
 
-    act(() => { ctx.setProcessing(true); });
+    act(() => { getCtx().setProcessing(true); });
     expect(onAllResolved).not.toHaveBeenCalled(); // 0 results < 1 selected
 
-    act(() => { ctx.setPendingPrompts([{ promptId: 'p1', targetName: 'Goblin' }]); });
-    act(() => { ctx.setResults([{ targetName: 'Goblin', success: true }]); });
+    act(() => { getCtx().setPendingPrompts([{ promptId: 'p1', targetName: 'Goblin' }]); });
+    act(() => { getCtx().setResults([{ targetName: 'Goblin', success: true }]); });
     // Results fully cover the selection, but an open prompt must hold resolution.
     expect(onAllResolved).not.toHaveBeenCalled();
 
-    act(() => { ctx.setPendingPrompts([]); });
+    act(() => { getCtx().setPendingPrompts([]); });
     expect(onAllResolved).toHaveBeenCalledTimes(1);
     expect(onAllResolved).toHaveBeenCalledWith(expect.objectContaining({
       results: [{ targetName: 'Goblin', success: true }],
@@ -230,26 +225,17 @@ describe('AreaEffectTargetModalBase - Interactions', () => {
     // setResults landed — committing an empty results summary.
     const onAllResolved = vi.fn();
     const overlaySelected = new Set(['Goblin', 'Orc']);
-    let ctx;
-    const renderActions = (c) => {
-      ctx = c;
-      return null;
-    };
-    render(
-      <AreaEffectTargetModalBase
-        {...baseProps}
-        renderActions={renderActions}
-        onAllResolved={onAllResolved}
-        extraState={{ selected: overlaySelected }}
-      />
-    );
+    const getCtx = renderWithButtons([], {
+      onAllResolved,
+      extraState: { selected: overlaySelected },
+    });
 
-    act(() => { ctx.setProcessing(true); });
-    expect(ctx.allResolved).toBe(false); // 0 results < 2 effective-selected
+    act(() => { getCtx().setProcessing(true); });
+    expect(getCtx().allResolved).toBe(false); // 0 results < 2 effective-selected
     expect(onAllResolved).not.toHaveBeenCalled();
 
-    act(() => { ctx.setResults([{ targetName: 'Orc', success: false }, { targetName: 'Goblin', success: true }]); });
-    expect(ctx.allResolved).toBe(true);
+    act(() => { getCtx().setResults([{ targetName: 'Orc', success: false }, { targetName: 'Goblin', success: true }]); });
+    expect(getCtx().allResolved).toBe(true);
     expect(onAllResolved).toHaveBeenCalledTimes(1);
     expect(onAllResolved).toHaveBeenCalledWith(expect.objectContaining({
       results: [{ targetName: 'Orc', success: false }, { targetName: 'Goblin', success: true }],

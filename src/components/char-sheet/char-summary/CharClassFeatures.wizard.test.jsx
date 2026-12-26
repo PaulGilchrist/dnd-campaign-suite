@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import CharClassFeatures from './CharClassFeatures.jsx';
@@ -9,7 +9,10 @@ import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js';
 // point (class name 'Wizard' → WizardFeatures, region testid 'char-class-wizard').
 // Registry dispatch and entry-level dodge/adrenaline/stonecunning coexistence
 // are owned by CharClassFeatures.test.jsx and the sorcerer sibling — here we
-// verify only the wizard region's rendering behavior.
+// verify only the wizard region's rendering behavior. The service-side
+// getWizardFeatures SHAPES are pinned by classRules.test.js /
+// classRules2024.test.js; the component re-derives ward max and re-reads
+// runtime keys itself, and that is what these tests own.
 //
 // The runtime mock below is deliberately STRICT about the subscription
 // contract (character name + campaign): if the wizard region subscribes with
@@ -159,9 +162,8 @@ describe('WizardFeatures', () => {
     });
 
     it.each([
-      ['passives of unrelated shapes', [{ type: 'something_else' }, { type: 'passive_rule', effect: 'quickened' }], {}],
-      ['no automation block', undefined, {}],
-      ['no passives even when the service claims a ward', [], { arcaneWard: true, arcaneWardMax: 42 }],
+      ['passives of unrelated shapes (the predicate must not match blindly)', [{ type: 'something_else' }, { type: 'passive_rule', effect: 'quickened' }], {}],
+      ['no arcane_ward passive even when the service claims a ward (the service fields are informational)', [], { arcaneWard: true, arcaneWardMax: 42 }],
     ])('omits the ward counter when given %s', (_label, passives, featureOverrides) => {
       mockWizardFeatures(featureOverrides);
       const stats = wizardStats(5, { automation: { passives, reactions: [] } });
@@ -191,10 +193,11 @@ describe('WizardFeatures', () => {
       expect(section.textContent).toContain('2 remaining (refreshes on Long Rest)');
     });
 
-    // Rows hit distinct parse paths: empty array, JSON.parse throw, parsed
-    // non-array, and the nullish early-return (null takes this same path).
+    // Rows hit distinct parse failure paths: JSON.parse throw, parsed
+    // non-array, and the nullish early-return (undefined is the never-set
+    // face). An empty array needs no row — array pass-through is already
+    // pinned by the display test above.
     it.each([
-      ['an empty array', []],
       ['invalid JSON text', 'not json'],
       ['a JSON object instead of an array', '{"a":1}'],
       ['undefined (never set)', undefined],
@@ -206,11 +209,12 @@ describe('WizardFeatures', () => {
       expect(section.querySelectorAll('.portent-die')).toHaveLength(0);
     });
 
-    // An empty specialActions array hits the same ?? [] path as undefined.
+    // The portent section is gated on a special action whose OWN automation
+    // block declares type 'portent' — a bare { type: 'portent' } row (no
+    // automation wrapper) must not qualify.
     it.each([
       ['a non-portent special action', [{ automation: { type: 'other' } }]],
       ['portent carried outside the automation wrapper', [{ type: 'portent' }]],
-      ['no specialActions block', undefined],
     ])('omits the portent section entirely when given %s', (_label, specialActions) => {
       const stats = wizardStats(5, { specialActions });
       const section = renderWizard(stats);
@@ -243,14 +247,25 @@ describe('WizardFeatures', () => {
       expect(section.textContent).not.toContain('30 ft');
     });
 
-    it.each([
-      ['an unrelated reaction', [{ type: 'opportunity_attack' }]],
-      ['no automation block', undefined],
-    ])('omits the badge when given %s', (_label, reactions) => {
-      const stats = wizardStats(5, { automation: { passives: [], reactions } });
+    it('omits the badge for an unrelated reaction', () => {
+      const stats = wizardStats(5, { automation: { passives: [], reactions: [{ type: 'opportunity_attack' }] } });
       const section = renderWizard(stats);
       expect(section.textContent).not.toContain('Projected Ward');
     });
+  });
+
+  // Consolidated crash-guard face: every wizard reader of automation /
+  // specialActions must tolerate the blocks being absent (?? [] / ?.) and
+  // still render its resources — the ward, portent, and projected-ward
+  // readers all bail out honestly instead of throwing.
+  it('renders bare resources when the automation and specialActions blocks are missing', () => {
+    const stats = wizardStats(5, { automation: undefined, specialActions: undefined });
+    const section = renderWizard(stats);
+    expect(screen.getByTestId('tracked-resource-arcaneRecoveryLevels'))
+      .toHaveTextContent('Arcane Recovery Levels: 1/1');
+    expect(screen.queryByTestId('tracked-resource-arcaneWardHp')).not.toBeInTheDocument();
+    expect(section.textContent).not.toContain('Portent Dice');
+    expect(section.textContent).not.toContain('Projected Ward');
   });
 
   describe('the third eye', () => {

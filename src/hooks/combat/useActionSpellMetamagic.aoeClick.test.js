@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // Lane: handleActionSpellDamageClick's AoE door — showSaveAttackAoeModal's
 // payload population (range parsing, dcSuccess mapping, field defaults, shape
-// guard + fallthrough) and the S299 magicalAmbush threading stamp. Sibling
-// lanes own everything else (castClick/attackClick/confirm/skip/modalRouting);
-// the ambush resolver itself is exhaustively pinned in
+// guard + fallthrough), the door-only dispatch census (one modal open, zero
+// attack/cast fall-through on the AoE path), and the S299 magicalAmbush
+// threading stamp. Sibling lanes own everything else
+// (castClick/attackClick/confirm/skip/modalRouting); the ambush resolver
+// itself is exhaustively pinned in
 // execution/index.magicalAmbushTransport.test.js — this file proves only the
 // door's threading contract.
 import { describe, it, expect, vi } from 'vitest';
@@ -57,6 +59,8 @@ vi.mock('../../services/rules/spells/spellCastService/execution/index.js', async
   resolveMagicalAmbushContextOrDegrade: vi.fn(() => null),
 }));
 
+const { executeSpellCast } = await import('../../services/rules/spells/spellCastService.js');
+
 // ── Click harness ────────────────────────────────────────────────────────────
 // Renders the hook and clicks handleActionSpellDamageClick with an AoE
 // attack; returns the captured saveAttackAoeModal (or null when no modal
@@ -90,7 +94,7 @@ describe('useActionSpellMetamagic - handleActionSpellDamageClick - area of effec
   it('opens saveAttackAoeModal fully populated from a 2024 Fireball attack', async () => {
     // Mirrors the 2024 data shape in public/data/2024/spells.json
     // (area_of_effect.shape) and the 5e fallback range default of 15 feet.
-    const { modal, result } = await clickAoE({
+    const { modal, props, result } = await clickAoE({
       area_of_effect: { shape: 'sphere', size: '20-foot-radius' },
       saveDc: 15,
       saveSuccess: 0.5,
@@ -116,6 +120,15 @@ describe('useActionSpellMetamagic - handleActionSpellDamageClick - area of effec
       level: 5,
     });
     expect(modal.campaignName).toBe('test-campaign');
+    // Door-only dispatch census: the AoE click opens the modal EXACTLY once
+    // and stops — no fall-through to the plain attack lane or the cast seams.
+    // A missing `return` after the modal open (resolveSpellDamage's guard
+    // line) would double-dispatch (modal + cast), invisible to every other
+    // assertion here; the S299 premise "the door never reaches
+    // executeSpellCast" is pinned on this click too.
+    expect(props.setModalState).toHaveBeenCalledTimes(1);
+    expect(props.handleAttackClick).not.toHaveBeenCalled();
+    expect(executeSpellCast).not.toHaveBeenCalled();
     // The AoE modal owns metamagic selection downstream — this lane must
     // not queue pendingActionMetamagic (see sibling confirm/skip lanes).
     expect(result.current.pendingActionMetamagic).toBeNull();

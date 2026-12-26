@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 //
 // Coverage ownership (per family delegation): AC totals and the acPenalty badge lane.
 //   - The displayed Armor Class NUMBER (computeArmorClassValue lives ONLY in
@@ -39,6 +39,14 @@
 // Warding Bond tests: the Slow badge's tautological toBeInTheDocument (a
 // getByText hit is always in the document) is now a containment check in
 // the AC row, matching the ward-badge assertion.
+//
+// 2026-12-26 audit: consolidated the two Warding Bond tests into one
+// +/- sign table (identical badge/tooltip/fold-in shape). Hardened every
+// AC total assertion from a substring match to an anchored
+// /^Armor Class: N(?!\d)/ regex — a 160 total no longer passes a 16 pin.
+// Added the one uncovered branch term: the mage-armor branch's
+// conditionEffects fold (warding + penalty) — previously only the base
+// branch exercised those terms, so a line-59 regression passed every test.
 
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
@@ -133,6 +141,12 @@ const renderSummary = ({ buffs = [], conditionEffects, characters } = {}) => {
 
 const armorClassLine = () => screen.getByText(/^Armor Class:/).parentElement;
 
+// Anchored total match — the bare substring form would let "Armor Class: 160"
+// pass an "Armor Class: 16" pin (and "116" pass a "16" pin).
+const expectACTotal = (expected) => {
+    expect(armorClassLine()).toHaveTextContent(new RegExp(`^Armor Class: ${expected}(?!\\d)`));
+};
+
 // ---------------------------------------------------------------------------
 // AC penalty lane (incl. MA-0115 attribution) — the badge renders with the
 // exact label and attribution tooltip, the penalty is subtracted from the
@@ -157,7 +171,7 @@ describe('CharSummary - AC Penalty and Source Attribution (MA-0115)', () => {
         const penaltyBadge = screen.getByText(badge);
         expect(armorClassLine()).toContainElement(penaltyBadge);
         expect(penaltyBadge).toHaveAttribute('title', title);
-        expect(armorClassLine()).toHaveTextContent('Armor Class: 16');
+        expectACTotal(16);
         if (conditionEffects.acPenaltySource) {
             expect(screen.queryByText(/from Slow/)).not.toBeInTheDocument();
         }
@@ -166,47 +180,40 @@ describe('CharSummary - AC Penalty and Source Attribution (MA-0115)', () => {
     it('shows no penalty indicator and keeps base AC when acPenalty is zero', () => {
         renderSummary({ conditionEffects: { acPenalty: 0 } });
         expect(screen.queryByText(/from Slow/)).not.toBeInTheDocument();
-        expect(armorClassLine()).toHaveTextContent('Armor Class: 18');
+        expectACTotal(18);
     });
 });
 
 // ---------------------------------------------------------------------------
 // Warding Bond — flat AC bonus badge folds into the total alongside an
-// active Slow penalty (independent +/- modifiers on one total).
-// The stacked case subsumes the unstacked one: same badge, tooltip, and
-// +1 fold-in arithmetic, with the penalty proving independence.
+// active Slow penalty (independent +/- modifiers on one total). Both signs
+// share one table: the stacked case subsumes the unstacked one (same badge,
+// tooltip, and fold-in arithmetic, with the penalty proving independence).
 // ---------------------------------------------------------------------------
 describe('CharSummary - AC Warding Bond Bonus', () => {
-    it('renders (+1 from Warding Bond) and stacks it with the Slow penalty into one total', () => {
-        renderSummary({ conditionEffects: { wardingBondAcBonus: 1, acPenalty: 2 } });
-        const wardBadge = screen.getByText('(+1 from Warding Bond)');
+    it.each([
+        { bonus: 1, badge: '(+1 from Warding Bond)', expectedAC: 17 },
+        // #477 family idiom (AC face): a dialled/GM-stamped NEGATIVE bond is folded
+        // into the roll's effective AC, so the badge must render it too — the >0
+        // gate used to hide the value the total already includes (roll/display
+        // disagreement). Signed value, not hidden.
+        { bonus: -2, badge: '(-2 from Warding Bond)', expectedAC: 14 },
+    ])('renders $badge and stacks it with the Slow penalty into one total of $expectedAC', ({ bonus, badge, expectedAC }) => {
+        renderSummary({ conditionEffects: { wardingBondAcBonus: bonus, acPenalty: 2 } });
+        const wardBadge = screen.getByText(badge);
         expect(armorClassLine()).toContainElement(wardBadge);
         expect(wardBadge).toHaveAttribute('title', 'From Warding Bond');
         const slowBadge = screen.getByText('(\u22122 from Slow)');
         expect(armorClassLine()).toContainElement(slowBadge);
-        expect(armorClassLine()).toHaveTextContent('Armor Class: 17');
-    });
-
-    // #477 family idiom (AC face): a dialled/GM-stamped NEGATIVE bond is folded
-    // into the roll's effective AC, so the badge must render it too — the >0
-    // gate used to hide the value the total already includes (roll/display
-    // disagreement). Signed value, not hidden.
-    it('renders a negative bond honestly — (-2 from Warding Bond) badge folded into the total, never hidden', () => {
-        renderSummary({ conditionEffects: { wardingBondAcBonus: -2, acPenalty: 2 } });
-        const wardBadge = screen.getByText('(-2 from Warding Bond)');
-        expect(armorClassLine()).toContainElement(wardBadge);
-        expect(wardBadge).toHaveAttribute('title', 'From Warding Bond');
-        const slowBadge = screen.getByText('(\u22122 from Slow)');
-        expect(armorClassLine()).toContainElement(slowBadge);
-        expect(armorClassLine()).toHaveTextContent('Armor Class: 14');
+        expectACTotal(expectedAC);
     });
 });
 
 // ---------------------------------------------------------------------------
 // AC total calculation — buff-driven branches of computeArmorClassValue:
-// multi-key bonus sum, mage-armor replace-and-stack branch, barkskin pin.
-// Numbers only; the badge TEXT for these buffs is owned by
-// CharSummary-BuffEffects.test.jsx.
+// multi-key bonus sum, mage-armor replace-and-stack branch (incl. its
+// conditionEffects fold), barkskin pin. Numbers only; the badge TEXT for
+// these buffs is owned by CharSummary-BuffEffects.test.jsx.
 // ---------------------------------------------------------------------------
 describe('CharSummary - Armor Class Total Calculation', () => {
     it.each([
@@ -214,6 +221,11 @@ describe('CharSummary - Armor Class Total Calculation', () => {
         // Also proves the replace (not add-on) semantics: an additive or
         // ignored Mage Armor lands on 23/38, never 20.
         { name: 'Mage Armor replaces base AC (13 + Dex 2) and stacks with Shield', buffs: [{ effect: 'mage_armor', baseAc: 13 }, { effect: 'shield' }], expectedAC: 20 },
+        // The mage-armor branch's conditionEffects terms: warding folds IN and
+        // the penalty subtracts on THIS branch too (13 + Dex 2 + Shield 5 + 1 − 2
+        // = 19) — the base-branch warding/penalty tests cannot catch a regression
+        // that drops either term from the mage-armor return.
+        { name: 'Mage Armor folds Warding Bond in and subtracts the Slow penalty', buffs: [{ effect: 'mage_armor', baseAc: 13 }, { effect: 'shield' }], conditionEffects: { wardingBondAcBonus: 1, acPenalty: 2 }, expectedAC: 19 },
         // B5-7: the barkskin pin follows the CASTER's ruleset — 16 ≠ base-18 +
         // warding-1 (19) either way: a dead barkskin branch or an additive
         // (rather than pinning) one both fail here.
@@ -221,6 +233,6 @@ describe('CharSummary - Armor Class Total Calculation', () => {
         { name: "Barkskin from a 2024 caster pins AC to 17, outranking the base value and Warding Bond's fold-in", buffs: [{ effect: 'barkskin', sourceCharacter: 'Caster2024' }], characters: [{ name: 'Caster2024', rules: '2024' }], conditionEffects: { wardingBondAcBonus: 1 }, expectedAC: 17 },
     ])('computes AC $expectedAC for $name', ({ buffs, conditionEffects, characters, expectedAC }) => {
         renderSummary({ buffs, conditionEffects, characters });
-        expect(armorClassLine()).toHaveTextContent(`Armor Class: ${expectedAC}`);
+        expectACTotal(expectedAC);
     });
 });

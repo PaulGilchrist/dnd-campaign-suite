@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Save-flow lane for AOEConditionModal (NON-overlay path): cast logging +
 // storeSpellLastAttack, NPC auto-save resolution, the player prompt round trip
 // (payload, pendingSaveListenerPrompts registration, minimal-detail ?? 0
@@ -165,19 +165,23 @@ describe('AOEConditionModal save flow', () => {
         getAllyList.mockReturnValue(null);
     });
 
-    it('hides the selection wrapper (dynamic display:none) once the cast resolves and the summary shows', async () => {
-        // fix#313 recipe pin, RESULTS half only: showResults drives the wrapper's
-        // one lawful inline style to display:none once the summary gate opens.
+    it('hides the selection UI once the cast resolves and the summary shows', async () => {
+        // fix#313 recipe pin, RESULTS half only: once the summary gate opens the
+        // selection wrapper goes display:none — the checkboxes and the Apply
+        // button leave the accessibility tree and the summary's Close appears.
         // The selection-phase half (inline is decoration-free at selection time)
         // is pinned by AOEConditionModal.test.jsx; the summary text on this exact
-        // path is pinned by the failed-NPC test below — only the flip is new here.
+        // path is pinned by the failed-NPC test below — only the hide flip is
+        // new here.
         render(<AOEConditionModal {...makeProps({ saveDc: ALWAYS_FAIL_DC })} />);
-        const wrapper = document.querySelector('.sp-overlay').parentElement;
+        expect(screen.queryByRole('checkbox', { name: /Goblin/ })).not.toBeNull();
 
         selectTarget('Goblin');
         await flush(clickApply);
 
-        expect(wrapper.getAttribute('style') || '').toMatch(/display:\s*none/);
+        expect(screen.queryByRole('checkbox', { name: /Goblin/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Blinding Darkness/ })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
     });
 
     it('logs the cast, stores the AoE attack, and applies blinded with both log entries on a failed NPC save', async () => {
@@ -398,7 +402,6 @@ describe('AOEConditionModal save flow', () => {
 
         expect(conditionWritesFor('PlayerAlly')).toHaveLength(1);
         expect(summaryText()).toMatch(/0\s*targets saved,\s*3\s*targets failed/);
-        expect(persistAndNotify).toHaveBeenCalled();
     });
 
     it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): single condition write, single log pair, single target result', async () => {

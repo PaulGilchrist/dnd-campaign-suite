@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24 base lane: trim pass — pool-line removal (sibling-pinned), input-lane consolidation, full close witness on overlay
+// @maintained-by-ai 2026-12-26 trim pass — Done/Escape close tests consolidated into one parameterized witness; sibling coverage re-verified, no additions
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HealingPoolModal from './HealingPoolModal.jsx';
@@ -335,18 +335,13 @@ describe('HealingPoolModal - base open/close contract', () => {
   // base lane owns close plumbing — every close here therefore pairs the
   // once-only onClose call with a zero-write/zero-row witness.
 
-  it('calls onClose exactly once when Done is clicked and commits nothing', async () => {
+  it.each([
+    { lane: 'Done click', fire: () => fireEvent.click(doneBtn()) },
+    { lane: 'Escape keydown', fire: () => fireEvent.keyDown(document, { key: 'Escape' }) },
+  ])('closes via $lane exactly once and commits nothing', async ({ fire }) => {
     const onClose = vi.fn();
     await renderModal({ onClose }, { current: 15, max: 20 });
-    fireEvent.click(doneBtn());
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expectCloseInert();
-  });
-
-  it('calls onClose exactly once on Escape keydown and commits nothing', async () => {
-    const onClose = vi.fn();
-    await renderModal({ onClose }, { current: 15, max: 20 });
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fire();
     expect(onClose).toHaveBeenCalledTimes(1);
     expectCloseInert();
   });

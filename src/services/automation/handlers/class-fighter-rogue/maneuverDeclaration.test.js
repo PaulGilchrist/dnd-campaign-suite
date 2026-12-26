@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // S252 F1 — the pre-roll maneuver-declaration lane (2014 Lunging Attack).
 // BOOK: "When you make a melee weapon attack on your turn, you can expend one
 // superiority die to increase your reach for that attack by 5 feet. If you
@@ -123,7 +123,9 @@ describe('S252 F1 — declareManeuverForAttack (the declaration act)', () => {
     });
 
     it('refuses a name that is not a declaration row (the post-hit rider rows stay unreachable)', async () => {
-        mockRuntime({ 'TestFighter.BattleMasterManeuvers_selection': ['Sweeping Attack', 'Lunging Attack'] });
+        // Selection holds ONLY the post-hit sibling — the trigger gate fires
+        // before the learned gate, so the refusal here is the TRIGGER gate's.
+        mockRuntime({ 'TestFighter.BattleMasterManeuvers_selection': ['Sweeping Attack'] });
 
         const result = await declareManeuverForAttack('Sweeping Attack', makePlayerStats(), 'test-campaign');
 
@@ -212,13 +214,22 @@ describe('S252 F1 — consumeDeclaredManeuverReach (corrupt-stamp loud refusal)'
 });
 
 describe('S252 F1 — isMeleeWeaponAttack (the canonical gate)', () => {
-    it('melee + unarmed only — the same discriminator the damage fold uses', () => {
-        expect(isMeleeWeaponAttack({ weaponType: 'melee' })).toBe(true);
-        expect(isMeleeWeaponAttack({ weaponType: 'unarmed' })).toBe(true);
-        expect(isMeleeWeaponAttack({ weaponType: 'ranged' })).toBe(false);
-        expect(isMeleeWeaponAttack({ weaponType: 'spell' })).toBe(false);
-        expect(isMeleeWeaponAttack({})).toBe(false);
-        expect(isMeleeWeaponAttack(null)).toBe(false);
+    // Exact truth table — the melee/unarmed/ranged discrimination is owned
+    // behaviorally by the damage fold (attackRollDamageSteps-bonuses-basic
+    // t8, real predicate); this pin adds the null/shape-safety edges the fold
+    // tests never feed it.
+    it('melee + unarmed only — null/shape-safe', () => {
+        const table = [
+            [{ weaponType: 'melee' }, true],
+            [{ weaponType: 'unarmed' }, true],
+            [{ weaponType: 'ranged' }, false],
+            [{ weaponType: 'spell' }, false],
+            [{}, false],
+            [null, false],
+        ];
+        for (const [attack, expected] of table) {
+            expect(isMeleeWeaponAttack(attack)).toBe(expected);
+        }
     });
 });
 

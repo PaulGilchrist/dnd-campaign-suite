@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // CLA-118 regression: the sheet Speed line must fold in the Elfish Lineage
 // ladder grant (Wood Elf speedBonus 5 from races.json) — race JSON alone
 // renders Wood Elf at 30 ft.
@@ -89,10 +89,13 @@ describe('charSummaryCalc — CLA-118 Elfish Lineage speed lane', () => {
     it.each([
         // Both rungs of the subrace.speed ?? race.speed ladder, always landing
         // in the BASE lane — the grant is never fabricated as a buff bonus.
+        // Rung 2 uses a CONFLICTING race.speed (40) so the expected 35 can only
+        // come from subrace.speed winning: the broken "use race.speed + grant"
+        // path (40 + 5) and the broken "guard fails" path (35 + 5) both differ.
         ['subrace without an absolute speed falls back to race.speed and grants +5 (30 → 35; race JSON alone renders 30)',
             { name: 'Elf', speed: 30, subrace: { name: 'Wood Elf' } }, 35],
-        ['subrace with an absolute speed wins and is never double-granted (never 40)',
-            { name: 'Elf', speed: 30, subrace: { name: 'Wood Elf', speed: 35 } }, 35],
+        ['subrace with an absolute speed wins over a conflicting race.speed and is never double-granted',
+            { name: 'Elf', speed: 40, subrace: { name: 'Wood Elf', speed: 35 } }, 35],
     ])('%s', (_case, race, expected) => {
         const ctx = ctxFor(statsWithRace(race));
         expect(ctx.totalSpeedWithBuff).toBe(expected);

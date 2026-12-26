@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // Lane: the autoDamageSecondary* rider on PLAIN damage — the designated owner
 // of the secondary-damage contract (the hitClause lane explicitly deferred all
 // redundant secondary-leg tests here). Guards rollAndApplySecondaryPlainDamage:
@@ -182,7 +182,10 @@ describe('handlePlainDamage secondary-damage rider', () => {
     const popupData = () => deps.setPopupHtml.mock.calls[0][0];
     const resistanceUseRows = () => addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use' && c[1]?.abilityName === 'Resistance');
 
-    it('secondary rolls first and applies before primary, legs share damageSequenceId, concentration carries the combined total, sequence cleared after', async () => {
+    // The happy-path contract: ordering, the shared sequence, concentration,
+    // and the FULL secondary* field fan-out on the explicit-name face of
+    // `autoDamageSecondaryName || name` (the fallback face has its own test).
+    it('secondary rolls first and applies before primary, legs share damageSequenceId, concentration carries the combined total, sequence cleared after, every secondary field lands on log + popup', async () => {
         rollExpression.mockReturnValueOnce({ total: 10, rolls: [6, 4], modifier: 0 });
         queueLegs(leg(8, 5), leg(5, 8));
 
@@ -200,6 +203,14 @@ describe('handlePlainDamage secondary-damage rider', () => {
         expect(secondary[4].damageSequenceId).toMatch(/^seq_/);
         expect(secondary[4].damageSequenceId).toBe(primary[4].damageSequenceId);
         expect(clearReTriggeredSequence).toHaveBeenCalledWith(secondary[4].damageSequenceId);
+        for (const d of [damageLog(), popupData()]) {
+            expect(d.secondaryName).toBe('Eldritch Blast');
+            expect(d.secondaryFormula).toBe('1d10');
+            expect(d.secondaryDamageType).toBe('force');
+            expect(d.secondaryTotal).toBe(10);
+            expect(d.secondaryRolls).toEqual([6, 4]);
+            expect(d.secondaryFinalDamage).toBe(8);
+        }
     });
 
     it('no secondary formula — single primary apply, log and popup omit every secondary field', async () => {
@@ -224,25 +235,17 @@ describe('handlePlainDamage secondary-damage rider', () => {
         }
     });
 
-    // Both faces of `autoDamageSecondaryName || name` in one parameterized run —
-    // the full secondary* field fan-out to log + popup rides along.
-    it.each([
-        ['an explicit autoDamageSecondaryName beats the attack name', 'Agonizing Blast', 'Agonizing Blast'],
-        ['the name falls back to the attack name when autoDamageSecondaryName is absent', undefined, 'Eldritch Blast (Agonizing)'],
-    ])('every secondary field lands on both log and popup — %s', async (_label, explicitName, expectedName) => {
+    // The explicit-name face + full field fan-out ride the happy-path contract
+    // test above; this is the other face of `autoDamageSecondaryName || name`.
+    it('secondary name falls back to the attack name when autoDamageSecondaryName is absent', async () => {
         rollExpression.mockReturnValueOnce({ total: 10, rolls: [6, 4], modifier: 0 });
         queueLegs(leg(8, 5), leg(5, 8));
 
-        await elBlast({ autoDamageSecondaryName: explicitName });
+        await elBlast({ autoDamageSecondaryName: undefined });
 
-        for (const d of [damageLog(), popupData()]) {
-            expect(d.secondaryName).toBe(expectedName);
-            expect(d.secondaryFormula).toBe('1d10');
-            expect(d.secondaryDamageType).toBe('force');
-            expect(d.secondaryTotal).toBe(10);
-            expect(d.secondaryRolls).toEqual([6, 4]);
-            expect(d.secondaryFinalDamage).toBe(8);
-        }
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
+        expect(damageLog().secondaryName).toBe('Eldritch Blast (Agonizing)');
+        expect(popupData().secondaryName).toBe('Eldritch Blast (Agonizing)');
     });
 
     it('crit doubles the secondary dice (rollExpressionDoubled); non-crit rolls it once — and the doubled total propagates', async () => {

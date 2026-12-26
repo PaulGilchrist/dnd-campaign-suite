@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 /**
  * LongRestButton.clickHandlers.test.jsx — owns the CLICK-DISPATCH seam.
  *
@@ -69,6 +69,14 @@ const basePlayerStats = {
 
 const mockCampaignName = 'test-campaign';
 
+// The producer's ACTUAL falsy shape: applyLongRest always returns the key
+// (restRules-longRest.js `return { celestialResilienceAllies }`), and
+// grantCelestialResilienceOnLongRest yields null when there is no grant —
+// so the no-grant payload is `{ celestialResilienceAllies: null }`, never a
+// missing key. Every no-grant resolve in this file uses this shape so the
+// mock stays faithful to the real dependency.
+const NO_GRANT_RESULT = { celestialResilienceAllies: null };
+
 const celestialData = {
   creatureTargets: [
     { name: 'Ally1', type: 'player' },
@@ -94,40 +102,35 @@ describe('LongRestButton - click dispatch', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     captured.props = null;
-    // Re-baseline every test: a plain long rest with no celestial allies.
-    restRules.applyLongRest.mockResolvedValue({});
+    // Re-baseline every test: a plain long rest with no celestial allies
+    // (the producer's real no-grant shape — see NO_GRANT_RESULT).
+    restRules.applyLongRest.mockResolvedValue(NO_GRANT_RESULT);
   });
 
-  // Two falsy arms kill the whole guard-mutant family for
-  // `result?.celestialResilienceAllies`: the null-valued arm fails
-  // `!== undefined`-style and `in`-style checks; the missing-key arm fails
-  // `!== null`-style and `in`-style checks. A third undefined-valued arm
-  // would kill no mutant these two do not already kill (same-branch trim).
-  describe.each([
-    ['null', { celestialResilienceAllies: null }],
-    ['a missing key', {}],
-  ])('when applyLongRest resolves with %s celestial ally payload', (_label, result) => {
-    it('completes the rest directly without a modal or game-state writes', async () => {
-      restRules.applyLongRest.mockResolvedValue(result);
-      const onLongRest = vi.fn();
+  // Single falsy arm: the real source is one truthy check
+  // (`result?.celestialResilienceAllies`), and null vs a missing key ride the
+  // SAME path through it — a second arm would re-execute identical code. The
+  // fixture uses the producer's real no-grant shape (NO_GRANT_RESULT), so the
+  // mock matches what applyLongRest actually resolves with in production.
+  it('completes the rest directly without a modal or game-state writes', async () => {
+    const onLongRest = vi.fn();
 
-      render(<LongRestButton {...makeProps({ onLongRest })} />);
+    render(<LongRestButton {...makeProps({ onLongRest })} />);
 
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button'));
-      });
-
-      // Exactly one dispatch, exact args, same stats instance by reference.
-      expect(restRules.applyLongRest.mock.calls).toEqual([[basePlayerStats, mockCampaignName]]);
-      expect(restRules.applyLongRest.mock.calls[0][0]).toBe(basePlayerStats);
-      // Async act has already flushed the handler's continuation: the rest
-      // completed exactly once, with zero arguments (no waitFor needed).
-      expect(onLongRest.mock.calls).toEqual([[]]);
-      expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
-      // Zero-silence negative legs: nothing was applied behind the scenes.
-      expect(tempHpService.setTempHp).not.toHaveBeenCalled();
-      expect(logService.addEntry).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button'));
     });
+
+    // Exactly one dispatch with the exact args (the stats prop rides through
+    // by value — a clone would be behaviorally identical to the rules layer).
+    expect(restRules.applyLongRest.mock.calls).toEqual([[basePlayerStats, mockCampaignName]]);
+    // Async act has already flushed the handler's continuation: the rest
+    // completed exactly once, with zero arguments (no waitFor needed).
+    expect(onLongRest.mock.calls).toEqual([[]]);
+    expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
+    // Zero-silence negative legs: nothing was applied behind the scenes.
+    expect(tempHpService.setTempHp).not.toHaveBeenCalled();
+    expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
   // Non-default data (maxTargets 3 ≠ the producer's default 5, distinct
@@ -160,8 +163,6 @@ describe('LongRestButton - click dispatch', () => {
       onConfirm: expect.any(Function),
       onSkip: expect.any(Function),
     });
-    // The rules' target array rides through by reference — not cloned/rebuilt.
-    expect(captured.props.targets).toBe(celestialData.creatureTargets);
 
     // The rest is deferred until the player decides — nothing applied yet
     // (confirm/skip behaviour is covered in modalInteractions).
@@ -194,7 +195,7 @@ describe('LongRestButton - click dispatch', () => {
     expect(onLongRest).not.toHaveBeenCalled();
 
     await act(async () => {
-      resolveFirst({});
+      resolveFirst(NO_GRANT_RESULT);
     });
 
     // The first rest completed exactly once with a zero-arg onLongRest.
@@ -251,8 +252,8 @@ describe('LongRestButton - click dispatch', () => {
     expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
 
     // Re-arm face: the settle released the latch, so a fresh click dispatches
-    // a fresh rest (plain resolve).
-    restRules.applyLongRest.mockResolvedValue({});
+    // a fresh rest (plain no-grant resolve).
+    restRules.applyLongRest.mockResolvedValue(NO_GRANT_RESULT);
     await act(async () => {
       fireEvent.click(button);
     });

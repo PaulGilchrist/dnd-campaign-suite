@@ -1,6 +1,6 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import CombatStanceModal from './CombatStanceModal.jsx';
 
 vi.mock('../../../../services/automation/handlers/combat/combatStanceHandler.js', () => ({
@@ -34,6 +34,11 @@ function makeProps(overrides = {}) {
 describe('CombatStanceModal', () => {
   beforeEach(() => {
     combatStanceHandler.applyStanceOption.mockReset();
+  });
+  afterEach(() => {
+    // Restores vi.spyOn spies even when an assertion fails mid-test (the
+    // console.error spy in the latch test must never leak into the next test).
+    vi.restoreAllMocks();
   });
   const radios = () => screen.queryAllByRole('radio');
 
@@ -260,7 +265,8 @@ describe('CombatStanceModal', () => {
     });
     expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
     expect(combatStanceHandler.applyStanceOption).toHaveBeenCalledTimes(2);
-    consoleError.mockRestore();
+    // The result face is terminal: the retry-face error paragraph is gone with it.
+    expect(screen.queryByText(/Failed to apply Rage/)).not.toBeInTheDocument();
   });
 
   it('closes only via Cancel — overlay and modal shell clicks are ignored', () => {

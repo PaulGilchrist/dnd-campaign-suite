@@ -1,6 +1,6 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import OpenHandTechniqueModal from './OpenHandTechniqueModal.jsx';
 
 // ── Mocked modules ──
@@ -84,6 +84,14 @@ describe('OpenHandTechniqueModal', () => {
     vi.clearAllMocks();
   });
 
+  // Spy hygiene: a console.error spy must not leak into later tests when a
+  // test fails mid-assertion (a manual mockRestore at test end only runs on
+  // the success path). restoreAllMocks touches only vi.spyOn spies — the
+  // vi.mock handler factory is unaffected.
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('renders header, target instruction, all options, and gates Apply on selection', () => {
     renderModal();
     expect(screen.getByText('Open Hand Technique')).toBeInTheDocument();
@@ -142,7 +150,7 @@ describe('OpenHandTechniqueModal', () => {
     // denial rides the ADDLED option's aligned label) — and is deleted. Honest
     // absence pinned: the option renders name-only, no em-dash description.
     ['no_reactions', null],
-  ])('maps effect "%s" to its description (null = none)', async (effect, expectedText) => {
+  ])('maps effect "%s" to its description (null = none)', (effect, expectedText) => {
     renderModal({ action: singleOptionAction(effect) });
     expect(screen.getAllByRole('radio')).toHaveLength(1);
     expect(screen.getByText('Test Option')).toBeInTheDocument();
@@ -230,7 +238,6 @@ describe('OpenHandTechniqueModal', () => {
     expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(2);
     expect(openHandHandler.applyOpenHandTechnique.mock.calls[1][0].selectedOptionName).toBe('Seal Fates');
     expect(screen.queryByText('Done')).not.toBeInTheDocument();
-    errorSpy.mockRestore();
   });
 
   // ── Committed latch during the pending save wait (fixpass#481 / run2#1983):
@@ -408,7 +415,6 @@ describe('OpenHandTechniqueModal', () => {
       });
       expect(onConfirm).toHaveBeenCalledTimes(2);
       expect(onConfirm).toHaveBeenLastCalledWith('Knock Down');
-      errorSpy.mockRestore();
     });
   });
 

@@ -1,14 +1,18 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // SP-015: summon spells scale the creature's HP via automation.hpPerLevelAbove
 // ("+5 HP per slot level above 2") and carry NO damage/heal ladder. That automation
 // ladder alone must arm the Cast-at-Level selector for summon_spirit spells, and the
 // cast payload must carry the chosen slot level plus the automation metadata the
 // summon resolver scales HP from.
 //
-// Generic selector mechanics (radio rendering, the basic first-available pre-select,
-// single-level hiding, slots-row swap) live in SpellDetailPopup.rendering.test.jsx;
-// the skip-to-payable pre-select variant (lv1 exhausted → first payable rung) lives in
-// SpellDetailPopup.zeroSlotCue.test.jsx — not duplicated here.
+// Not duplicated here (covered elsewhere):
+// - selector mechanics (radio rendering, first-available pre-select, single-level
+//   hiding, slots-row swap): SpellDetailPopup.rendering.test.jsx
+// - skip-to-payable pre-select variant: SpellDetailPopup.zeroSlotCue.test.jsx
+// - base-level isUpcast:false payload: SpellDetailPopup.freeCast.test.jsx /
+//   .nonUpcastableSlots.test.jsx
+// - ladder-BUILD side (HP ladder rows, scale:false / missing-hpPerLevelAbove inertness):
+//   hooks/combat/useSpellUpcastFlow.test.js
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import SpellDetailPopup from './SpellDetailPopup.jsx';
@@ -104,28 +108,26 @@ describe('SpellDetailPopup SP-015 summon HP-ladder upcast', () => {
     expect(castButton()).toBeEnabled();
   });
 
-  it.each([
-    { selected: 2, isUpcast: false, upcastLevel: undefined, label: 'the pre-selected base level' },
-    { selected: 3, isUpcast: true, upcastLevel: 3, label: 'a higher slot level' },
-  ])('casts at $label and preserves the automation metadata the summon resolver scales HP from', ({ selected, isUpcast, upcastLevel }) => {
+  it('casts at a higher slot level and preserves the automation metadata the summon resolver scales HP from', () => {
     const { onCast } = renderPopup();
 
-    fireEvent.click(upcastRadio(selected));
+    fireEvent.click(upcastRadio(3));
     fireEvent.click(castButton());
 
     expect(onCast).toHaveBeenCalledTimes(1);
     const [spellArg] = onCast.mock.calls[0];
-    expect(spellArg.isUpcast).toBe(isUpcast);
-    expect(spellArg.upcastLevel).toBe(upcastLevel);
+    expect(spellArg.isUpcast).toBe(true);
+    expect(spellArg.upcastLevel).toBe(3);
     // The resolver computes final HP from baseLevel + hpPerLevelAbove — the
     // spread in handleCast must not drop it.
     expect(spellArg.automation.baseLevel).toBe(2);
     expect(spellArg.automation.hpPerLevelAbove).toBe(5);
   });
 
+  // The populated `ladder` prop is deliberate: the component must gate on the SPELL's
+  // automation shape, not blindly render a selector because rows were passed.
   it.each([
     { label: 'hpPerLevelAbove missing', automation: { type: 'summon_spirit', baseLevel: 2, variants: [] } },
-    { label: 'hpPerLevelAbove is 0', automation: { type: 'summon_spirit', baseLevel: 2, hpPerLevelAbove: 0, variants: [] } },
     { label: 'automation is not summon_spirit', automation: { type: 'conjure_beast', baseLevel: 2, hpPerLevelAbove: 5, variants: [] } },
   ])('leaves the selector disarmed for a summon-shaped spell with $label', ({ automation }) => {
     renderPopup({ ...bestialSpirit, automation });

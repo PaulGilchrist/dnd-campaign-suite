@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PrimalCompanionSummonModal from './PrimalCompanionSummonModal.jsx';
@@ -72,6 +72,8 @@ describe('PrimalCompanionSummonModal', () => {
     expect(screen.getByText('Choose a primal beast to bond with:')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Summon Primal Companion/ })).toBeDisabled();
+    // one selectable radio per companion type
+    expect(screen.getAllByRole('radio')).toHaveLength(3);
 
     const body = container.querySelector('.sp-body');
     expect(body.textContent).toContain('Beast of the Land');
@@ -166,7 +168,6 @@ describe('PrimalCompanionSummonModal', () => {
     const copy = 'Ranger1 summons a Primal Companion (Beast of the Sea). It acts on your turn, right after you.';
     await waitFor(() => expect(screen.getByText(copy)).toBeInTheDocument());
     const body = container.querySelector('.sp-body');
-    expect(body).not.toBeNull();
     expect(body.textContent).toContain(copy);
     expect(screen.queryByText('Choose a primal beast to bond with:')).not.toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: /Beast of the Sea/ })).not.toBeInTheDocument();

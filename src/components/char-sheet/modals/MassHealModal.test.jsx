@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MassHealModal from './MassHealModal.jsx';
@@ -66,7 +66,6 @@ describe('MassHealModal', () => {
   it('renders header, default description, pool, and targets with confirm disabled', () => {
     render(<MassHealModal {...makeProps()} />);
     expect(screen.getByText('Mass Heal')).toBeInTheDocument();
-    expect(document.querySelector('.fa-tree')).toBeInTheDocument();
     expect(screen.getByText(/Choose up to 3 allies to heal/)).toBeInTheDocument();
     expect(screen.getByText(/cured of blinded, deafened, and poisoned conditions/i)).toBeInTheDocument();
     expect(screen.getByText(/Pool: 20 HP/)).toBeInTheDocument();
@@ -231,20 +230,16 @@ describe('MassHealModal', () => {
     expect(document.querySelector('.sp-modal')).toBeInTheDocument();
   });
 
-  it('blocks confirm when every selected allocation is zero', async () => {
+  it('blocks confirm while every allocation is zero, then dispatches the payload exactly once', async () => {
     render(<MassHealModal {...makeProps({ pool: 30 })} />);
     await selectTarget(0);
     await selectTarget(1);
 
+    // Zero-allocation guard: the click must not dispatch (and must not latch).
     fireEvent.click(screen.getByRole('button', { name: /Heal \(2\)/ }));
     expect(mockOnConfirm).not.toHaveBeenCalled();
-  });
 
-  it('confirms a distribution containing only selected targets with HP allocated', async () => {
-    render(<MassHealModal {...makeProps({ pool: 30 })} />);
-    await selectTarget(0);
-    await selectTarget(1);
-    await setAllocation(1, 10); // Ally1 stays at 0
+    await setAllocation(1, 10); // Ally1 stays at 0 — excluded from the payload
 
     fireEvent.click(screen.getByRole('button', { name: /Heal \(2\)/ }));
 

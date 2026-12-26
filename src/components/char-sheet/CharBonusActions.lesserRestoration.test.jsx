@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // CharBonusActions host wiring for the shared TargetSpellPopups mount gate
 // (targetSpellPopupsArmed = pendingLesserRestoration || pendingHex — CLA-066):
 // the host-owned two-step target→condition state round-trip and confirm routing
@@ -14,7 +14,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharBonusActions from './CharBonusActions.jsx';
 
 // Full shape of the mocked useSpellMetamagicFlow return — every key the
-// component destructures at CharBonusActions.jsx:963. Tests override only what
+// component destructures from the flow hook. Tests override only what
 // they assert; a per-mount flow object is kept so assertions read the very
 // handlers this render received (no stale cross-test spies).
 const { flowShape } = vi.hoisted(() => ({
@@ -180,17 +180,22 @@ describe('CharBonusActions - Lesser Restoration pickers', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove Condition' }));
     expect(flow.handleLesserRestorationConfirm).toHaveBeenCalledTimes(1);
     // Payload bytes are popup-owned (CharSpells.Popups.restoration pins them);
-    // here prove the host routes to the hook with the chosen target back.
+    // here prove the host routes to the hook with the chosen target back —
+    // and that the confirm path never touches the skip handler.
     expect(flow.handleLesserRestorationConfirm).toHaveBeenCalledWith(
       expect.objectContaining({ targetName: 'Orc 1', condition: 'poisoned' })
     );
+    expect(flow.handleLesserRestorationSkip).not.toHaveBeenCalled();
   });
 
   // CLA-066 gate, one parameterized pass per leg: each pending spell alone
   // arms the shared mount with ONLY its own picker (the Hex-alone leg is the
   // original CLA-066 regression — pendingHex used to leave the mount unarmed),
   // and a target-stage Skip reaches that spell's skip handler, never its
-  // confirm.
+  // confirm. Single-stage legs (Hex) additionally pin their confirm passthrough
+  // with a target press; Lesser Restoration's target press is the two-step
+  // condition round-trip pinned by the test above, so it carries no payload
+  // here. Press order matters: Skip does not latch the modal, confirm does.
   it.each([
     {
       pending: { pendingLesserRestoration: lesserRestorationPending },
@@ -209,9 +214,10 @@ describe('CharBonusActions - Lesser Restoration pickers', () => {
       confirm: 'handleHexConfirm',
       otherTitle: 'Lesser Restoration',
       otherConfirmLabel: 'Cast Lesser Restoration',
+      confirmPayload: 'Orc 1',
     },
   ])('$title alone arms the shared popup (CLA-066) and its target-stage Skip routes to $skip without confirming',
-    ({ pending, title, confirmLabel, skip, confirm, otherTitle, otherConfirmLabel }) => {
+    ({ pending, title, confirmLabel, skip, confirm, otherTitle, otherConfirmLabel, confirmPayload }) => {
       mount(pending);
 
       expect(screen.getByText(title, { selector: '.sp-header' })).toBeInTheDocument();
@@ -224,5 +230,13 @@ describe('CharBonusActions - Lesser Restoration pickers', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
       expect(flow[skip]).toHaveBeenCalledTimes(1);
       expect(flow[confirm]).not.toHaveBeenCalled();
+
+      if (confirmPayload !== undefined) {
+        fireEvent.click(screen.getByRole('radio', { name: 'Select Orc 1' }));
+        fireEvent.click(screen.getByRole('button', { name: confirmLabel }));
+        expect(flow[confirm]).toHaveBeenCalledTimes(1);
+        expect(flow[confirm]).toHaveBeenCalledWith(confirmPayload);
+        expect(flow[skip]).toHaveBeenCalledTimes(1);
+      }
     });
 });

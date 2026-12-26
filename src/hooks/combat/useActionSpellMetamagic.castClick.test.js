@@ -1,13 +1,14 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // Lane: handleActionSpellDamageClick (spell-damage cast click) in
 // useActionSpellMetamagic. Authority for: the damage-click dispatch
-// (non-sorcerer immediate cast — known spell at its slot level vs unknown
-// attack at the no-spell shape — plus the Charter Class A validate-first
-// refusal of a corrupt level-less row), the sorcerer metamagic queue
-// population (psionic truth table), the queued cast's target threading at
-// confirm, showCastPopup's sink routing for automationPopup-wrapped results,
-// and the castNoSpellAttack envelope (no fabricated level; the S300
-// data-driven _featureMagical thread).
+// (non-sorcerer immediate cast — known-spell sizing at the row's chosen slot
+// level else the spell's printed level; the unknown attack's no-spell shape
+// is pinned by the category-law test below — plus the Charter Class A
+// validate-first refusal of a corrupt level-less row), the sorcerer
+// metamagic queue population (psionic truth table), the queued cast's target
+// threading at confirm, showCastPopup's sink routing for automationPopup-
+// wrapped results, and the castNoSpellAttack envelope (no fabricated level;
+// the S300 data-driven _featureMagical thread).
 //
 // Covered by sibling lanes here (NOT re-tested): top-level (unwrapped)
 // castResult routing, unknown-modal discard and the setModalState-less
@@ -97,25 +98,33 @@ describe('useActionSpellMetamagic - castClick (handleActionSpellDamageClick)', (
     executeSpellCast.mockResolvedValue(null);
   });
 
-  // ── Non-sorcerer: immediate cast ─────────────────────────────────────────
+  // ── Non-sorcerer: immediate cast (castKnownSpell) ─────────────────────────
+  // Known-spell sizing (fixpass#348 family): the row's chosen slot level wins,
+  // else the spell's PRINTED level — the production row shape (rows never
+  // stamp spellLevel; the makeAttack fixture is the only stamper) sizes at
+  // the spellbook entry's level. The UNKNOWN-attack face (no-spell shape,
+  // level 0) is pinned more strongly by the category-law test below.
 
-  it('casts immediately for a non-sorcerer — a known spell at its slot level, an unknown attack at the no-spell shape', async () => {
+  it('casts immediately for a non-sorcerer at the row-first slot level, falling back to the spell printed level — and never queues', async () => {
     const { prepareSpellCast, executeSpellCast } = await services();
+    const { isFreeCastAuthorized } = await import('../../services/rules/spells/spellPreparationService.js');
 
-    for (const [spells, expectedLevel] of [[[makeSpell()], 3], [[], 0]]) {
+    for (const [spellLevel, expectedLevel] of [[5, 5], [undefined, 3]]) {
       prepareSpellCast.mockClear();
       executeSpellCast.mockClear();
+      isFreeCastAuthorized.mockClear();
       const { result } = await clickDamage({
-        playerStats: makeNonSorcererStats({ spellAbilities: { spells } }),
-      });
+        playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell()] } }),
+      }, { spellLevel });
 
-      expect(prepareSpellCast).toHaveBeenCalled();
-      expect(executeSpellCast).toHaveBeenCalled();
-      // The two dispatch faces are distinguishable by sizing: the known
-      // spell casts at its slot level; the unknown attack takes the lane's
-      // no-spell shape (level 0).
-      expect(prepareSpellCast.mock.calls[0][0].level, `spells=${spells.length}`).toBe(expectedLevel);
-      expect(executeSpellCast.mock.calls[0][0].level, `spells=${spells.length}`).toBe(expectedLevel);
+      // The sized level rides BOTH pipeline faces and the level-keyed
+      // free-cast gate (mastery/arcanum/ritual grants key on it).
+      expect(prepareSpellCast.mock.calls[0][0].level, `spellLevel=${spellLevel}`).toBe(expectedLevel);
+      expect(executeSpellCast.mock.calls[0][0].level, `spellLevel=${spellLevel}`).toBe(expectedLevel);
+      expect(isFreeCastAuthorized, `spellLevel=${spellLevel}`).toHaveBeenCalledWith(
+        'TestWizard', 'Fireball', expectedLevel,
+        expect.objectContaining({ name: 'TestWizard' }), 'test-campaign',
+      );
       // Immediate cast never queues metamagic for non-sorcerers.
       expect(result.current.pendingActionMetamagic).toBeNull();
     }
@@ -303,16 +312,18 @@ describe('useActionSpellMetamagic - castNoSpellAttack category law (no spell lev
 // row's `automation.magical` (JSON decides, code follows) onto BOTH pipeline
 // faces as `_featureMagical`; the AMF block-check consult blocks ONLY when it
 // is true (pinned at the hub in execution/execution-block-checks.test.js).
-// HONEST ABSENCE: a row that carries no `automation.magical` threads
-// `undefined` — never a fabricated verdict — and the consuming block-check
-// validates it and refuses loudly rather than guessing.
+// HONEST ABSENCE (third case): a row that carries no `automation.magical`
+// threads `undefined` — never a fabricated verdict — and the consuming
+// block-check validates it and refuses loudly rather than guessing.
 describe('useActionSpellMetamagic - castNoSpellAttack S300 magical label thread (_featureMagical)', () => {
   setupBeforeEach();
 
   it.each([
     ['magical', { magical: true }, true],
     ['non-magical', { magical: false }, false],
-  ])('a %s feature row threads _featureMagical=%s onto BOTH pipeline faces', async (_label, automation, expected) => {
+    // No automation at all — the label's absence is honest (undefined).
+    ['absent automation', undefined, undefined],
+  ])('feature row (%s): threads _featureMagical=%s onto BOTH pipeline faces', async (_label, automation, expected) => {
     const { prepareSpellCast, executeSpellCast } = await services();
     prepareSpellCast.mockClear();
     executeSpellCast.mockClear();
@@ -322,7 +333,7 @@ describe('useActionSpellMetamagic - castNoSpellAttack S300 magical label thread 
     }, {
       name: 'Wrath of the Sea',
       spellLevel: undefined,
-      automation: { type: 'wrath_of_the_sea', ...automation },
+      ...(automation ? { automation: { type: 'wrath_of_the_sea', ...automation } } : {}),
     });
 
     // The label rides BOTH faces (the `_isFeatureAttack` idiom) — read from
@@ -331,24 +342,5 @@ describe('useActionSpellMetamagic - castNoSpellAttack S300 magical label thread 
     expect(prepareSpellCast.mock.calls[0][0]._featureMagical).toBe(expected);
     expect(executeSpellCast.mock.calls[0][0]._isFeatureAttack).toBe(true);
     expect(executeSpellCast.mock.calls[0][0]._featureMagical).toBe(expected);
-  });
-
-  it('honest absence: a feature row with NO automation.magical threads _featureMagical=undefined — never a fabricated verdict', async () => {
-    const { prepareSpellCast, executeSpellCast } = await services();
-    prepareSpellCast.mockClear();
-    executeSpellCast.mockClear();
-
-    await clickDamage({
-      playerStats: makeNonSorcererStats({ spellAbilities: { spells: [] } }),
-    }, {
-      name: 'Wrath of the Sea',
-      spellLevel: undefined,
-      // No automation at all — the label's absence is honest (undefined).
-    });
-
-    expect(prepareSpellCast.mock.calls[0][0]._isFeatureAttack).toBe(true);
-    expect(prepareSpellCast.mock.calls[0][0]._featureMagical).toBeUndefined();
-    expect(executeSpellCast.mock.calls[0][0]._isFeatureAttack).toBe(true);
-    expect(executeSpellCast.mock.calls[0][0]._featureMagical).toBeUndefined();
   });
 });

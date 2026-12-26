@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Component-seam lane for the generic creature picker: candidate rows, select /
 // confirm / cancel, empty list, HP-affordance law, Heighten radio semantics,
 // maxTargets cap, sanitize-wrapped description/note sinks, and the
@@ -9,7 +9,10 @@
 // status class + shape, not exact wording. Heal-lane tiers (liveHp / fullHpCue /
 // dead-row gate / dead-last ordering) are owned by
 // MassCureWoundsModal.live-hp-vacancy-cue.test.jsx; the area helper, ward cue,
-// row aria-labels and Escape dismiss have dedicated sibling files.
+// row aria-labels and Escape dismiss have dedicated sibling files. The Careful
+// Spell indicator faces live elsewhere too: the visible mark via consumer in
+// HypnoticPatternModal.metamagic.test.jsx, the aria segment in
+// CreatureSelectionModal.row-a11y.test.jsx — not re-pinned here.
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -196,14 +199,6 @@ describe('CreatureSelectionModal', () => {
     expect(mockOnConfirm).toHaveBeenCalledWith(['Creature1', 'Creature2']);
   });
 
-  it('shows the Careful Spell indicator only for flagged targets', () => {
-    const { unmount } = render(<CreatureSelectionModal {...makeProps()} />);
-    expect(screen.queryByText(/Careful Spell/)).not.toBeInTheDocument();
-    unmount();
-    render(<CreatureSelectionModal {...makeProps({ targets: [{ name: 'Ally', type: 'ally', carefulSpellProtected: true }] })} />);
-    expect(screen.getByText('✓ Careful Spell protected')).toBeInTheDocument();
-  });
-
   // The description/note sinks are supplier-authored with intentional <strong>
   // markup (fixpass#31 Wave B SANITIZE bucket #14): the component wraps BOTH in
   // sanitizeHtml — this pin proves the wrap is live (allowed tags survive,
@@ -369,72 +364,70 @@ describe('CreatureSelectionModal', () => {
   });
 
   // ── Overlay pre-selection and map distance badges ──
+  // The lookup functions themselves are owned by
+  // services/maps/spellOverlayService.test.js and the consumer wiring by
+  // SaveAttackAoeModal.overlay-auto-select.test.jsx — pinned here is the
+  // component's own contract: merge semantics, prop threading, per-status
+  // badge classes, and the gated/degraded plain faces.
 
   describe('overlay pre-selection and map distance badges', () => {
     const mapProps = { campaignName: 'test-campaign', attackerName: 'Wizard' };
 
-    it('pre-selects creatures inside the current overlay target, merged into defaultSelected', async () => {
+    it('merges overlay-inside creatures into defaultSelected, threads campaignName/attackerName/names/rangeFt into the lookups, and badges each row by status', async () => {
       const overlay = { id: 'o1', shape: 'sphere', radiusFt: 20, startGridX: 5, startGridY: 5, angle: 0 };
       mockGetCurrentOverlayTarget.mockResolvedValue(overlay);
       mockGetCreaturesInsideOverlay.mockResolvedValue(['Goblin A']);
-
-      render(<CreatureSelectionModal {...makeProps({ ...mapProps, defaultSelected: ['Player Character'] })} />);
-
-      await waitFor(() => {
-        expect(checkboxes()[0]).toBeChecked();
-        expect(checkboxes()[2]).toBeChecked();
-      });
-      expect(checkboxes()[1]).not.toBeChecked();
-      expect(mockGetCreaturesInsideOverlay).toHaveBeenCalledWith('test-campaign', overlay, ['Goblin A', 'Goblin B', 'Player Character']);
-      expect(screen.getByRole('button', { name: /Confirm \(2\)/ })).not.toBeDisabled();
-    });
-
-    it('with no overlay and no map statuses, keeps the explicit defaultSelected (counted) and renders no badges', async () => {
-      render(<CreatureSelectionModal {...makeProps({ ...mapProps, defaultSelected: ['Player Character'] })} />);
-
-      await waitFor(() => {
-        expect(checkboxes()[2]).toBeChecked();
-        expect(checkboxes()[0]).not.toBeChecked();
-      });
-      // defaultSelected also seeds the initial Confirm count.
-      expect(screen.getByRole('button', { name: /Confirm \(1\)/ })).not.toBeDisabled();
-      // Both lookups ran and came back empty — the picker degrades to the
-      // plain defaultSelected face with zero badges.
-      expect(mockGetCurrentOverlayTarget).toHaveBeenCalledWith('test-campaign', 'Wizard');
-      expect(mockGetTargetMapStatuses).toHaveBeenCalled();
-      expect(document.querySelector('.secondary-target-dist')).toBeNull();
-    });
-
-    it('threads campaignName/attackerName/names/rangeFt into the distance lookup and badges each row by status', async () => {
       mockGetTargetMapStatuses.mockResolvedValue({
         'Goblin A': { status: 'in', distFt: 10 },
         'Goblin B': { status: 'out', distFt: 90 },
         'Player Character': { status: 'off-map', distFt: null },
       });
 
-      render(<CreatureSelectionModal {...makeProps({ ...mapProps, rangeFt: 60 })} />);
+      render(<CreatureSelectionModal {...makeProps({ ...mapProps, rangeFt: 60, defaultSelected: ['Player Character'] })} />);
 
+      // One waitFor: the badge leg is the effect's FINAL step, so everything
+      // above it (threading, merge, count) is race-free once the badges land.
       await waitFor(() => {
+        expect(mockGetCurrentOverlayTarget).toHaveBeenCalledWith('test-campaign', 'Wizard');
+        expect(mockGetCreaturesInsideOverlay).toHaveBeenCalledWith('test-campaign', overlay, ['Goblin A', 'Goblin B', 'Player Character']);
+        expect(mockGetTargetMapStatuses).toHaveBeenCalledWith('test-campaign', 'Wizard', ['Goblin A', 'Goblin B', 'Player Character'], 60);
+        // Overlay merge: Goblin A (inside overlay) + Player Character
+        // (defaultSelected) checked, Goblin B untouched.
+        expect(checkboxes()[0]).toBeChecked();
+        expect(checkboxes()[1]).not.toBeChecked();
+        expect(checkboxes()[2]).toBeChecked();
+        expect(screen.getByRole('button', { name: /Confirm \(2\)/ })).not.toBeDisabled();
+        // Badge copy is owned by spellOverlayService.test.js (distanceBadgeText)
+        // — pinned here only by the component's own status class + a shape match
+        // proving the mocked status payload reached the row.
         expect(document.querySelectorAll('.secondary-target-dist')).toHaveLength(3);
+        expect(rowNamed('Goblin A').querySelector('.secondary-target-dist-in').textContent).toMatch(/10 ft/);
+        expect(rowNamed('Goblin B').querySelector('.secondary-target-dist-out').textContent).toMatch(/90 ft/);
+        expect(rowNamed('Player Character').querySelector('.secondary-target-dist-off-map').textContent).not.toBe('');
       });
-      expect(mockGetTargetMapStatuses).toHaveBeenCalledWith(
-        'test-campaign', 'Wizard', ['Goblin A', 'Goblin B', 'Player Character'], 60);
-      // Badge copy is owned by spellOverlayService.test.js (distanceBadgeText) —
-      // pinned here only by the component's own status class + a shape match
-      // proving the mocked status payload reached the row.
-      expect(rowNamed('Goblin A').querySelector('.secondary-target-dist-in').textContent).toMatch(/10 ft/);
-      expect(rowNamed('Goblin B').querySelector('.secondary-target-dist-out').textContent).toMatch(/90 ft/);
-      expect(rowNamed('Player Character').querySelector('.secondary-target-dist-off-map').textContent).not.toBe('');
     });
 
-    it('skips overlay and distance lookups without campaignName/attackerName', async () => {
-      render(<CreatureSelectionModal {...makeProps()} />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Goblin A')).toBeInTheDocument();
-      });
+    it('renders the plain defaultSelected face with zero badges — lookups gated off without campaignName/attackerName, and empty resolutions keep the explicit default counted', async () => {
+      // Gated face: no campaign/attacker → the effect never runs at all.
+      const { unmount } = render(<CreatureSelectionModal {...makeProps({ defaultSelected: ['Player Character'] })} />);
+      await waitFor(() => expect(screen.getByText('Goblin A')).toBeInTheDocument());
       expect(mockGetCurrentOverlayTarget).not.toHaveBeenCalled();
       expect(mockGetTargetMapStatuses).not.toHaveBeenCalled();
+      expect(checkboxes()[2]).toBeChecked();
+      expect(checkboxes()[0]).not.toBeChecked();
+      // defaultSelected also seeds the initial Confirm count.
+      expect(screen.getByRole('button', { name: /Confirm \(1\)/ })).not.toBeDisabled();
+      expect(document.querySelector('.secondary-target-dist')).toBeNull();
+      unmount();
+
+      // Degraded face: both lookups run and come back empty — the picker keeps
+      // the plain defaultSelected face with zero badges. getTargetMapStatuses
+      // is the effect's FINAL step, so its arrival makes the face race-free.
+      render(<CreatureSelectionModal {...makeProps({ ...mapProps, defaultSelected: ['Player Character'] })} />);
+      await waitFor(() => expect(mockGetTargetMapStatuses).toHaveBeenCalled());
+      expect(checkboxes()[2]).toBeChecked();
+      expect(checkboxes()[0]).not.toBeChecked();
+      expect(screen.getByRole('button', { name: /Confirm \(1\)/ })).not.toBeDisabled();
       expect(document.querySelector('.secondary-target-dist')).toBeNull();
     });
   });

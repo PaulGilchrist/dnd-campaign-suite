@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // MA-1459: Shambling Mound "Charged Tendril" size-conditional pull rider —
 // the fix that made the promised transport clause LAND (§944: pull clauses
 // grep-zero-inert on attack rows). Locks: (1) the data↔parser seam —
@@ -139,12 +139,18 @@ describe('MA-1459 Shambling Mound Charged Tendril pulled_toward producer', () =>
             targetEffect: null,
             pull: { distanceFt: 5, sizeLimit: 'Medium' },
         });
-        // Structured-key-only + validation law: every malformed shape and
-        // every real sibling row without the key stays byte-inert null.
-        expect(parseHitPull({ hit_pull: { distance_ft: 0, size_limit: 'Medium' } })).toBeNull();
-        expect(parseHitPull({ hit_pull: { distance_ft: 5 } })).toBeNull();
-        expect(parseHitPull({ hit_pull: { distance_ft: 5, size_limit: 'Gigantic' } })).toBeNull();
-        expect(parseHitPull({ hit_pull: { distance_ft: 'five', size_limit: 'Medium' } })).toBeNull();
+        // Structured-key-only + validation law: the distance boundary is
+        // pinned from both sides (1 valid, 0 refused); every malformed shape
+        // and every real sibling row without the key stays byte-inert null.
+        expect(parseHitPull({ hit_pull: { distance_ft: 1, size_limit: 'Tiny' } })).toEqual({ distanceFt: 1, sizeLimit: 'Tiny' });
+        for (const [label, row] of [
+            ['zero distance', { hit_pull: { distance_ft: 0, size_limit: 'Medium' } }],
+            ['missing size_limit', { hit_pull: { distance_ft: 5 } }],
+            ['off-ladder size', { hit_pull: { distance_ft: 5, size_limit: 'Gigantic' } }],
+            ['non-numeric distance', { hit_pull: { distance_ft: 'five', size_limit: 'Medium' } }],
+        ]) {
+            expect(parseHitPull(row), label).toBeNull();
+        }
         const engulf = MOUND.actions.find(a => a.name === 'Engulf');
         expect(parseHitPull(engulf)).toBeNull();
         expect(buildHitConditionClause(engulf)).toBeNull();
@@ -162,8 +168,11 @@ describe('MA-1459 Shambling Mound Charged Tendril pulled_toward producer', () =>
         );
         expect(addExpiration).not.toHaveBeenCalled();
 
-        const grant = logged().find(e => e.type === 'condition' && e.action === 'applied' && e.condition === 'Pulled Toward');
-        expect(grant).toBeTruthy();
+        // ONE grant log (the row's promise): a duplicate 'Pulled Toward'
+        // row fails the count where a bare .find() would tolerate it.
+        const grants = logged().filter(e => e.type === 'condition' && e.action === 'applied' && e.condition === 'Pulled Toward');
+        expect(grants).toHaveLength(1);
+        const grant = grants[0];
         expect(grant.reason).toBe('Charged Tendril — pulls Bandit 1 5 feet straight toward Shambling Mound 1');
         // fixpass#659 (§-in-rendered-copy residual, the #653/#656 idiom): the
         // §-marker is banned from the rendered grant copy (the #633/#634

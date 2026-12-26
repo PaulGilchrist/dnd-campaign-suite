@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Component-level click-lane coverage for CharActions' Hide & Dodge buttons:
 // rendered spans must reach their hook handlers with the component's props
 // wired (playerStats skill data, conditionEffects, cannotAct, name/campaign)
@@ -358,7 +358,9 @@ describe('CharActions Hide/Dodge click lane', () => {
         CAMPAIGN,
         'TestCharacter'
       );
-      expect(addExpiration).toHaveBeenCalled();
+      // Count pin: one press schedules exactly one expiry (a double-bound click
+      // lane would double-schedule); byte-exact payload owned by the hook lane.
+      expect(addExpiration).toHaveBeenCalledTimes(1);
       expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
         name: 'Dodge',
         description: expect.stringContaining('Dodge activated'),

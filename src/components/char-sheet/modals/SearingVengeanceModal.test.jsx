@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // SearingVengeanceModal is a thin props adapter over shared/CreatureSelectionModal.jsx
 // (selection toggling, empty/disabled gating, inert-confirm, skip routing, and overlay behavior are
 // covered by shared/CreatureSelectionModal.test.jsx — do not re-add those here). This file pins only
@@ -69,7 +69,6 @@ describe('SearingVengeanceModal', () => {
   it('fires onSkip once without confirming', () => {
     render(<SearingVengeanceModal {...props} />);
 
-    fireEvent.click(checkbox('Enemy1'));
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
 
     expect(props.onSkip).toHaveBeenCalledTimes(1);

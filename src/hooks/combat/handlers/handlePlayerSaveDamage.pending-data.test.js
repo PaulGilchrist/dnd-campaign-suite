@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // Owns the pendingSave data-shape contract: the record written into
 // pendingSaves[promptId] (and handed to pendingSaveRegistry) BEFORE the
 // player's save prompt resolves — golden keyset, inert defaults, unresolved

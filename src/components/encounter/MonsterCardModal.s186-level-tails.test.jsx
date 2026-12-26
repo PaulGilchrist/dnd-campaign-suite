@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // S186 (fixpass #1211) — resolveGatedSpellLevel input-boundary honesty (Class A,
 // the no-fallback standing law). The modal's Counterspell level resolver carried
 // four `|| 0` tails UPSTREAM of the #1209 helper guard: a corrupt/missing level
@@ -17,10 +17,11 @@
 // Pins (2026-12-23 maintain pass — trimmed to this file's UNIQUE lane: the
 // boundary itself + the full-fidelity press wiring; the resolver-level pins live
 // at their owner):
-//  1. Boundary falsifier — every corrupt face flows through UNMODIFIED (never a
-//     fabricated 0/1): garbage/empty/bool/NaN/array/non-integer/negative/
-//     Infinity stamps on spellLevel + overchannelSpellLevel, failed lookups
-//     (incl. the save/AOE lanes' attackName-less rows), missing record.
+//  1. Boundary falsifier — corrupt faces flow through UNMODIFIED (never a
+//     fabricated 0/1): one row per retired tail + the distinct corrupt class it
+//     launders (falsy record; empty/garbage/boolean spellLevel stamps;
+//     empty/boolean overchannel stamps; failed lookup). Per-row mutant
+//     rationale lives at the table.
 //  2. Authored faces pass unchanged — stamped 0/3/4, overchannel 5, the
 //     isCantrip flag, precedence (stamp > flag > lookup), spells.json data hits
 //     (5e + 2024 legs) incl. the legitimate cantrip 0.
@@ -42,12 +43,19 @@
 //    pin 3's control.
 //  • Producer-lane level stamps feeding this boundary (AOE/save rows): the
 //    #1214 siblings (useLoggedDiceRollDamage.aoe-overlay.test.js,
-//    handleNpcSaveDamage.test.js) delegate their resolver-face reads to pins 1-2
-//    above — the overchannel pass-through and spells.json lookup pins MUST stay
-//    green (they cite this file by name).
+//    handleNpcSaveDamage.test.js — the latter cites this file by name) delegate
+//    their resolver-face reads to pins 1-2 above — the overchannel pass-through
+//    and spells.json lookup pins MUST stay green.
 // Controls that stay byte-identical (run, never edited): #1209's helper pins +
 // #1207's boundary pins (MonsterCardHelpers.gated-reaction.test.js) and #1203's
 // s121 pins (MonsterCardModal.s121-spellcasting-mod.test.jsx).
+//
+// Trimmed 2026-12-26 (maintain pass): the falsifier table consolidated 15 → 7
+// rows — the dropped faces share a kept row's exact execution path (one
+// `!= null` pass-through return per leg) or kill no distinct mutant of the four
+// retired tails; the per-face guard verdicts (NaN/'3'/-1) stay pinned at their
+// owner (gated-reaction). Pins 2-3 unchanged (already minimal + unique: the
+// only real-resolver press wiring in the suite).
 import { render, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal, { resolveGatedSpellLevel } from './MonsterCardModal.jsx';
@@ -164,30 +172,33 @@ function csWithPC(round = 1) {
   return { round, creatures: [{ name: PC, type: 'player' }, { name: CULTIST, type: 'npc' }] };
 }
 
+// Every test starts from empty spell lists — the resolver's lookup legs read
+// these (pin 2's data-hit tests re-point them per test; the press lane
+// short-circuits on the stamped level / isCantrip flag before any lookup).
+beforeEach(() => {
+  mocks.spells5e.current = [];
+  mocks.spells2024.current = [];
+});
+
 // ── 1: the boundary falsifier — corrupt faces flow through UNMODIFIED ───────
 
 describe('S186 resolveGatedSpellLevel — corrupt faces flow through UNMODIFIED (never a fabricated 0)', () => {
-  beforeEach(() => {
-    mocks.spells5e.current = [];
-    mocks.spells2024.current = [];
-  });
-
+  // Falsifier: one row per RETIRED TAIL + each distinct laundering output. The
+  // resolver is one `!= null` pass-through return per leg, so a face only earns
+  // a row when it reddens a different mutant or covers a different leg — `true`
+  // is the critical one (`Number(true) || 0` mints the guard-VALID 1 #1211
+  // calls out). Trimmed 15 → 7 (2026-12-26): false/NaN/[] share the ''→0 output
+  // + leg; 2.5/-1/Infinity are truthy (no retired tail launders them — the guard
+  // owner pins their downstream refusal); the attackName-less lookup row is the
+  // same path as an unknown name (find() on undefined misses identically).
   it.each([
-    ['no record at all (the falsy-record face)', null, null],
-    ['garbage spellLevel stamp', { spellLevel: 'Fireball' }, 'Fireball'],
-    ['empty-string spellLevel stamp', { spellLevel: '' }, ''],
-    ['boolean-true spellLevel stamp', { spellLevel: true }, true],
-    ['boolean-false spellLevel stamp', { spellLevel: false }, false],
-    ['NaN spellLevel stamp', { spellLevel: NaN }, NaN],
-    ['array spellLevel stamp', { spellLevel: [] }, []],
-    ['non-integer spellLevel stamp', { spellLevel: 2.5 }, 2.5],
-    ['negative spellLevel stamp', { spellLevel: -1 }, -1],
-    ['Infinity spellLevel stamp', { spellLevel: Infinity }, Infinity],
-    ['garbage overchannelSpellLevel stamp', { overchannelSpellLevel: 'Fireball' }, 'Fireball'],
-    ['boolean overchannelSpellLevel stamp', { overchannelSpellLevel: true }, true],
-    ['empty-string overchannelSpellLevel stamp', { overchannelSpellLevel: '' }, ''],
-    ['failed spells.json lookup (unknown attackName)', { attackName: 'Nowhere' }, undefined],
-    ['missing attackName (save/AOE lanes stamp none)', { attackerName: PC, rollType: 'attack' }, undefined],
+    ['no record at all (the falsy-record face — `!lastAttack → 0` tail)', null, null],
+    ['empty-string spellLevel stamp (→0 laundering)', { spellLevel: '' }, ''],
+    ['garbage spellLevel stamp (→0 laundering)', { spellLevel: 'Fireball' }, 'Fireball'],
+    ['boolean spellLevel stamp (Number() would mint the guard-VALID 1)', { spellLevel: true }, true],
+    ['empty-string overchannelSpellLevel stamp (→0 laundering)', { overchannelSpellLevel: '' }, ''],
+    ['boolean overchannelSpellLevel stamp (Number() would mint the guard-VALID 1)', { overchannelSpellLevel: true }, true],
+    ['failed spells.json lookup (unknown/absent attackName — `spell?.level || 0` tail)', { attackName: 'Nowhere' }, undefined],
   ])('%s → passes through to the helper guard, never 0', async (_label, lastAttack, expected) => {
     const result = await resolveGatedSpellLevel(lastAttack);
     expect(result, _label).toStrictEqual(expected);
@@ -199,11 +210,6 @@ describe('S186 resolveGatedSpellLevel — corrupt faces flow through UNMODIFIED 
 // ── 2: the authored faces pass through UNCHANGED ────────────────────────────
 
 describe('S186 resolveGatedSpellLevel — AUTHORED faces pass through UNCHANGED', () => {
-  beforeEach(() => {
-    mocks.spells5e.current = [];
-    mocks.spells2024.current = [];
-  });
-
   it('stamped levels (0 = the legitimate cantrip, 3, 4), the overchannel stamp, and the isCantrip flag pass through', async () => {
     expect(await resolveGatedSpellLevel({ spellLevel: 0 })).toBe(0);
     expect(await resolveGatedSpellLevel({ spellLevel: 3 })).toBe(3);
@@ -237,8 +243,6 @@ describe('S186 full-fidelity press lane — render + click, the REAL wiring, no 
   beforeEach(() => {
     vi.clearAllMocks();
     Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
-    mocks.spells5e.current = [];
-    mocks.spells2024.current = [];
     mocks.combatContext.current = csWithPC(1);
   });
 

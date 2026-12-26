@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24 CharReactions handlers: PP127/B4-10 carrier tests consolidated 4→2 (lazy-attach+laziness assertion; Lucky-triple+conditionAttackMode single builder-call pin); stand-lane census + RB-1115 kept.
+// @maintained-by-ai 2026-12-26 Stand-lane it.each consolidated 4→2 (prone-strip branch covered once with BOTH spellings; no-prone branch once — empty-conditions row hit the identical branch with identical census); RB-1115 gate + PP127/B4-10 carrier pins kept.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -230,16 +230,14 @@ describe('CharReactions - Stand (Power Word Heal) click', () => {
     });
 
     // [label, activeConditions, ordered setRuntimeValue census expected]
+    // Two branch shapes only: prone present (case-insensitive strip — BOTH
+    // spellings in one row exercises the toLowerCase matcher + preserves the
+    // other conditions) and prone absent (no conditions write at all).
     it.each([
-        ['removes Prone and preserves other conditions', ['Prone', 'Poisoned'],
+        ['strips Prone case-insensitively and preserves other conditions', ['Prone', 'prone', 'Poisoned'],
             [['TestFighter', 'activeConditions', ['Poisoned'], campaignName],
              ['TestFighter', 'powerWordHealStandPermission', false, campaignName]]],
-        ['matches lowercase prone and writes remaining list', ['prone'],
-            [['TestFighter', 'activeConditions', [], campaignName],
-             ['TestFighter', 'powerWordHealStandPermission', false, campaignName]]],
         ['writes no activeConditions when no prone is present', ['Poisoned'],
-            [['TestFighter', 'powerWordHealStandPermission', false, campaignName]]],
-        ['writes no activeConditions when there are no conditions', [],
             [['TestFighter', 'powerWordHealStandPermission', false, campaignName]]],
     ])('clicking the row — %s, consumes the permission, confirms via popup', (_label, conditions, expectedWrites) => {
         runtimeWith({ powerWordHealStandPermission: true });

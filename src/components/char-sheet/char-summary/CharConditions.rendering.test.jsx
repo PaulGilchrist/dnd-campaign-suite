@@ -1,18 +1,20 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 /**
  * CharConditions — RENDERING contract: what the badge grid shows.
  *
  * Scope (owned by this suite):
  * - empty state (nothing renders when there are no conditions and no exhaustion)
- * - badge display text, tooltip wiring (CONDITION_DESCRIPTIONS lookup +
- *   label fallback), savable-vs-static rendering, and semantic colour class
- *   (CreatureBadge.css: Invisible is buff-tinted, others condition-tinted) —
- *   descriptions are mocked with sentinels so these tests verify WIRING,
- *   not the exact wording of rules prose
+ * - badge display text, tooltip wiring (CONDITION_DESCRIPTIONS lookup, label
+ *   fallback, and the gated repeat-save explanation suffix), savable-vs-static
+ *   rendering, and semantic colour class (CreatureBadge.css: Invisible is
+ *   buff-tinted, others condition-tinted) — descriptions are mocked with
+ *   sentinels so these tests verify WIRING, not the exact wording of rules
+ *   prose
  * - dedup of repeated condition keys
- * - exhaustion badge: text, level tooltip, DEAD marker, +/- enabled states,
- *   and coexistence with condition badges in the same grid
- * - the roll-result popup actually RENDERS after a save click
+ * - exhaustion badge: text, level tooltip, DEAD marker + wrapper tone class,
+ *   +/- enabled states, and coexistence with condition badges in the same grid
+ * - the roll-result popup actually RENDERS after a save click — including the
+ *   empty-state branch when the successful save removes the last condition
  *   (popup → DiceRollResult prop wiring; siblings only spy on the payload)
  * - re-mount on playerStats.name change (each character reads its own slot)
  *
@@ -102,15 +104,13 @@ vi.mock('../../common/popup.jsx', () => ({
   default: vi.fn(({ children }) => <div data-testid="popup">{children}</div>),
 }));
 
+// Only the prop slots this suite asserts — prop-slot rendering itself is
+// owned by DiceRollResult.rendering.test.jsx.
 vi.mock('../DiceRollResult.jsx', () => ({
-  default: vi.fn(({ rollType, name, rolls, bonus, total, dc, success }) => (
+  default: vi.fn(({ name, total, success }) => (
     <div data-testid="dice-roll-result">
-      <span data-testid="roll-type">{rollType}</span>
       <span data-testid="roll-name">{name}</span>
-      <span data-testid="roll-value">{rolls?.join(', ')}</span>
-      <span data-testid="roll-bonus">{bonus}</span>
       <span data-testid="roll-total">{total}</span>
-      <span data-testid="roll-dc">{dc}</span>
       <span data-testid="roll-success">{String(success)}</span>
     </div>
   )),
@@ -196,25 +196,31 @@ describe('CharConditions rendering', () => {
   describe('condition badges', () => {
     // One row per DISTINCT render path: DC text + live savable button +
     // condition tone; buff-tint (Invisible) with EMPTY meta — the label-only
-    // text + dictionary tooltip + not-a-button face; and the label fallback
-    // when the condition is missing from the dictionary. Tone is a two-way
-    // key law (conditionDisplay.conditionTone), so a second condition-tone
-    // empty-meta row would add nothing. The static-badge halves of the
-    // dc && ability gate (missing-dc, missing-ability) are owned by
-    // CharConditions.condition-saves.test.jsx.
+    // text + dictionary tooltip + not-a-button face; the label fallback
+    // when the condition is missing from the dictionary; and the GATED
+    // repeat-save face — same savable badge, but the repeatSave marker makes
+    // it an inert span outside the character's own turn (combatSummary null
+    // here) with the gate explanation appended to the tooltip. The gated
+    // CLICK mechanics (latch, refusal rows, active-turn button) are owned by
+    // CharConditions.repeatSaveGate.test.jsx; this row pins only the tooltip
+    // branch. Tone is a two-way key law (conditionDisplay.conditionTone), so
+    // a second condition-tone empty-meta row would add nothing. The static-
+    // badge halves of the dc && ability gate (missing-dc, missing-ability)
+    // are owned by CharConditions.condition-saves.test.jsx.
     it.each`
-      description                       | conditions            | meta                                       | badgeText          | tooltip                      | cls                | savable
+      description                       | conditions            | meta                                       | badgeText          | tooltip                      | cls                | asButton
       ${'DC and ability'}              | ${['charmed']}        | ${{ charmed: { dc: 12, ability: 'wis' } }} | ${'Charmed DC 12'} | ${'TEST charmed description'}  | ${'effect-condition'} | ${true}
       ${'Invisible buff tint'}        | ${['invisible']}      | ${{}}                                      | ${'Invisible'}       | ${'TEST invisible description'} | ${'effect-buff'}     | ${false}
       ${'missing from the dict'}      | ${['cursed']}         | ${{}}                                      | ${'Cursed'}          | ${'Cursed'}                  | ${'effect-condition'} | ${false}
-    `('renders "$badgeText" ($cls, savable=$savable) with the tooltip for $description', ({ conditions, meta, badgeText, tooltip, cls, savable }) => {
+      ${'gated repeat-save'}          | ${['charmed']}        | ${{ charmed: { dc: 12, ability: 'wis', repeatSave: { source: 'Witch1', featureName: 'Blindness/Deafness' } } }} | ${'Charmed DC 12'} | ${'TEST charmed description\n\nRepeat save at the end of each of its turns — clickable only while your own turn is active.'} | ${'effect-condition'} | ${false}
+    `('renders "$badgeText" ($cls, asButton=$asButton) with the tooltip for $description', ({ conditions, meta, badgeText, tooltip, cls, asButton }) => {
       setConditions(conditions, meta);
       renderSheet();
 
       const badge = screen.getByText(badgeText);
       expect(badge).toHaveAttribute('title', tooltip);
       expect(badge).toHaveClass(cls);
-      if (savable) {
+      if (asButton) {
         expect(screen.getByRole('button', { name: badgeText })).toBeEnabled();
       } else {
         expect(screen.queryByRole('button', { name: badgeText })).not.toBeInTheDocument();
@@ -236,7 +242,9 @@ describe('CharConditions rendering', () => {
 
   describe('exhaustion badge', () => {
     // Levels 2 and 6 are the live vs dead branches; coexistence with
-    // condition badges rides along in the same render pass.
+    // condition badges rides along in the same render pass. The wrapper tone
+    // class (active vs dead) is asserted beside the DEAD tooltip suffix —
+    // .exhaustion.test.jsx delegates the dead STYLING face to this suite.
     it.each`
       level | dead    | plusEnabled
       ${2}  | ${false} | ${true}
@@ -247,6 +255,8 @@ describe('CharConditions rendering', () => {
 
       const badge = screen.getByText(`Exhaustion (${level})`);
       expect(badge).toHaveAttribute('title', `Exhaustion level ${level}${dead ? ' - DEAD' : ''}\n\nTEST exhaustion description`);
+      // The styled wrapper carries the tone class — the visual dead styling.
+      expect(badge.closest('.exhaustion-badge')).toHaveClass(dead ? 'exhaustion-badge--dead' : 'exhaustion-badge--active');
       // The badge only renders at level > 0, so minus is always live here;
       // plus is capped once dead (click flows live in the exhaustion suite).
       expect(screen.getByRole('button', { name: '−' })).toBeEnabled();
@@ -274,6 +284,14 @@ describe('CharConditions rendering', () => {
       expect(screen.getByTestId('roll-name')).toHaveTextContent('Wisdom (DC 14)');
       expect(screen.getByTestId('roll-total')).toHaveTextContent('17');
       expect(screen.getByTestId('roll-success')).toHaveTextContent('true');
+
+      // The success removed the ONLY condition, so the popup above renders
+      // from the EMPTY-STATE branch (grid gone, result still visible) — the
+      // more fragile of the two popup lanes. The store-side removal is
+      // pinned by .logging; this only proves the rendered-DOM face.
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Charmed DC 14' })).not.toBeInTheDocument()
+      );
     });
   });
 

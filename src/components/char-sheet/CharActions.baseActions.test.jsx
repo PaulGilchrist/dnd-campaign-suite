@@ -1,18 +1,18 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Lane: BASE ACTIONS ROW rendering/wiring only (CharActions.jsx base-actions map).
 // - Row structure: comma-joined text, clickable spans exactly Hide/Disengage/
 //   Dodge/Grapple (PP173/#402: the base Disengage span gained its click
 //   handler — the 2024 Sentinel Guardian disjunct's event source), every
 //   other action a plain info span (the Grapple-clickable contract that
-//   CharActions.grapple.test.jsx defers to this file).
-// - Tooltip wiring: each span's title resolves via getBaseActionTooltip(name, rules)
-//   with the CHARACTER's ruleset — the copy itself is pinned in
-//   baseActionDescriptions.test.js; what is unique here is the wiring: that
-//   playerStats.rules (not a hardcoded '5e') reaches the registry (the 2024
-//   Dodge title must differ from the 5e one).
-// Click-handler behaviour is owned by CharActions.baseActionsHide.test.jsx (Hide/Dodge),
-// CharActions.grapple.test.jsx (Grapple) and useCharActionsDisengageAction.test.js
-// (Disengage — PP173/#402) — not re-pinned here.
+//   CharActions.grapple.test.jsx defers to this file), and every span's
+//   title wired through getBaseActionTooltip with the character's ruleset.
+// - Ruleset sensitivity: the 2024 Dodge title must resolve via the 2024
+//   registry entry — fails if the component hardcodes '5e'.
+// The tooltip COPY itself is pinned in baseActionDescriptions.test.js;
+// click-handler behaviour is owned by CharActions.baseActionsHide.test.jsx
+// (Hide/Dodge), CharActions.grapple.test.jsx (Grapple) and
+// useCharActionsDisengageAction.test.js (Disengage — PP173/#402) — not
+// re-pinned here.
 import { render, screen, act, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharActions from './CharActions.jsx';
@@ -203,6 +203,7 @@ const basePlayerStats = {
 function renderWithActions(actions, statsOverrides = {}) {
   mockRuntimeValuesForBaseActions();
   globalThis.fetch = vi.fn().mockResolvedValue({ json: () => Promise.resolve(actions) });
+  cleanup();
   return act(async () => { render(<CharActions playerStats={{ ...basePlayerStats, ...statsOverrides }} />); });
 }
 
@@ -226,7 +227,7 @@ describe('CharActions base actions row', () => {
     _syncedStore.clear();
   });
 
-  it('renders actions comma-joined with clickable spans exactly for Hide, Disengage, Dodge and Grapple', async () => {
+  it('renders the row comma-joined with clickable spans exactly Hide/Disengage/Dodge/Grapple, every other action info-only, each title wired via the registry', async () => {
     await renderWithActions(['Hide', 'Dash', 'Disengage', 'Dodge', 'Grapple']);
 
     const row = getBaseActionsRow();
@@ -239,24 +240,22 @@ describe('CharActions base actions row', () => {
     // Every other action must render as a plain info span, never a click target.
     expect(Array.from(row.querySelectorAll('.base-action-info')).map((el) => el.textContent))
       .toEqual(['Dash']);
-  });
-
-  it('wires every base action title through the registry using the character ruleset', async () => {
-    await renderWithActions(['Hide', 'Dash', 'Disengage', 'Dodge', 'Grapple']);
-
-    const spans = Array.from(getBaseActionsRow().querySelectorAll('span'));
-    expect(spans.map((el) => el.textContent)).toEqual(['Hide', 'Dash', 'Disengage', 'Dodge', 'Grapple']);
-    for (const el of spans) {
+    // Tooltip wiring: each span's title is a real registry entry resolved with
+    // the character's ruleset ('5e' here). The copy itself is pinned in
+    // baseActionDescriptions.test.js; what this pins is that no span ships a
+    // missing/undefined title (the 2024-sensitivity leg is the next test).
+    for (const el of Array.from(row.querySelectorAll('span'))) {
       const tooltip = getBaseActionTooltip(el.textContent, '5e');
       expect(tooltip).toBeTruthy();
       expect(el.getAttribute('title')).toBe(tooltip);
     }
+  });
 
-    // Ruleset sensitivity: a 2024 character's Dodge title must resolve via the
-    // 2024 registry entry — fails if the component hardcodes '5e'. The copy
-    // difference itself is pinned in baseActionDescriptions.test.js.
-    cleanup();
+  it('resolves base action titles through the character ruleset — a 2024 Dodge gets the 2024 tooltip, not the 5e one', async () => {
     await renderWithActions(['Dodge'], { rules: '2024' });
+
+    // Fails if the component hardcodes '5e' when calling getBaseActionTooltip.
+    // The copy difference itself is pinned in baseActionDescriptions.test.js.
     const dodgeTitle = getBaseActionsRow().querySelector('.base-action-clickable').getAttribute('title');
     expect(dodgeTitle).toBe(getBaseActionTooltip('Dodge', '2024'));
     expect(dodgeTitle).not.toBe(getBaseActionTooltip('Dodge', '5e'));

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // S121 (owner ruling item 30=A, 2026-12-22, fixpass #1203) — monsterSpellcastingMod
 // derives from the Spellcasting row's AUTHORED face, never a WIS hardcode. The
 // retired hardcode read ability_score_modifiers.wis for EVERY monster: an
@@ -34,6 +34,12 @@
 //     the resolver deps.spellAbilityMod === the INT modifier, never WIS.
 //  5. Missing-face refusal — the press refuses loudly: resolver never runs,
 //     zero spend, counterspell_refused row + popup + console.error.
+//
+// Trimmed 2026-12-26: wiring falsifier dropped the derived
+// toBe(ARCANALOTH.ability_score_modifiers.int) leg — the falsifier number
+// toBe(5) is the stronger pin (a disk edit reddens it; the derived read
+// passes regardless). Absence table gained one row: corrupt non-numeric
+// modifier (the Number.isFinite branch) — same it.each, no new test.
 import { render, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal, { monsterSpellcastingAbility, monsterSpellcastingMod } from './MonsterCardModal.jsx';
@@ -201,6 +207,7 @@ describe('S121 monsterSpellcastingAbility/Mod — honest absence (B5-13, never a
     ['Spellcasting row with no authored face', makeMonster({ actions: [{ name: 'Spellcasting', description: 'The creature casts one of the following spells.' }] }), null, null],
     ['unknown face name — toAbbr must not fabricate a key', makeMonster({ actions: [{ name: 'Spellcasting', description: 'using Frobnication as the spellcasting ability' }] }), null, null],
     ['face authored but the modifier key missing', makeMonster({ ability_score_modifiers: { str: 2 }, actions: [{ name: 'Spellcasting', spellcasting_ability: 'Intelligence' }] }), 'int', null],
+    ['face authored but the modifier corrupt (non-numeric)', makeMonster({ ability_score_modifiers: { int: 'banana' }, actions: [{ name: 'Spellcasting', spellcasting_ability: 'Intelligence' }] }), 'int', null],
     ['a derived face with modifier 0 is an honest value, not a refusal', makeMonster({ ability_score_modifiers: { wis: 0 }, actions: [{ name: 'Spellcasting', spellcasting_ability: 'Wisdom' }] }), 'wis', 0],
   ];
   it.each(absences)('%s', (_label, monster, expectedAbility, expectedMod) => {
@@ -228,9 +235,10 @@ describe('S121 Counterspell press — the mod the production check reads', () =>
     await act(async () => { fireEvent.click(chip); });
     expect(resolveMonsterGatedReactionSpy).toHaveBeenCalledTimes(1);
     const call = resolveMonsterGatedReactionSpy.mock.calls[0][0];
-    expect(call.deps.spellAbilityMod).toBe(ARCANALOTH.ability_score_modifiers.int);
-    expect(call.deps.spellAbilityMod).not.toBe(ARCANALOTH.ability_score_modifiers.wis);
+    // Falsifier numbers: the Arcanaloth's INT +5 is what the retired WIS +3
+    // hardcode used to hand the resolver.
     expect(call.deps.spellAbilityMod).toBe(5);
+    expect(call.deps.spellAbilityMod).not.toBe(ARCANALOTH.ability_score_modifiers.wis);
   });
 
   it('missing-face refusal: press refuses loudly — resolver never runs, zero spend, audit row + popup', async () => {

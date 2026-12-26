@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // CharActions spell-DISPLAY lane: the resolved damage/heal formula cells in the
 // action bar (heal formula threading, Potent Spellcasting cantrip fold and its
 // cantrip-only guard, utility-spell omission) plus feature-row automation badges
@@ -278,13 +278,17 @@ describe('CharActions action spell bar', () => {
 
   // The partition predicate itself (no damage AND no heal → excluded) is pinned
   // at unit level by elderChampion.test.jsx; this pins the component wiring —
-  // the action bar renders rows ONLY through getActionSpellNames.
+  // the action bar renders rows ONLY through getActionSpellNames. The positive
+  // control in the SAME render makes it a discrimination test: one spell in,
+  // one out (the 'Actions' header alone is unconditional — CharActions.jsx:707 —
+  // so it proves nothing about row rendering).
   it('omits action spells that deal neither damage nor healing', async () => {
-    await renderActions(statsWithSpells(
-      [{ name: 'Minor Illusion', level: 0, casting_time: '1 action', prepared: 'Always' }],
-    ));
+    await renderActions(statsWithSpells([
+      { name: 'Fire Bolt', level: 0, damage: '1d10', casting_time: '1 action', prepared: 'Prepared' },
+      { name: 'Minor Illusion', level: 0, casting_time: '1 action', prepared: 'Always' },
+    ]));
 
-    expect(screen.getByText('Actions')).toBeInTheDocument();
+    expect(screen.getByText('Fire Bolt')).toBeInTheDocument();
     expect(screen.queryByText('Minor Illusion')).not.toBeInTheDocument();
   });
 

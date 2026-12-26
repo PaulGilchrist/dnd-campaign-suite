@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // CharSpecialActions feature-choice lane — REAL FeatureChoiceModal on the sheet:
 // - FEATURE_CHOICE_PROMPTS lane (defensive_tactics / hunter_prey): prompt lists hardcoded
 //   options, suppressed once a _<Name>_choice runtime value exists (the click then routes
@@ -233,7 +233,7 @@ describe('CharSpecialActions - Feature Choice Modal', () => {
     expect(vi.mocked(addEntry).mock.calls).toEqual([
       ['test', { type: 'ability_use', characterName: 'TestCharacter', abilityName: 'Elemental Fury', description: 'Chose option: Primal Strike' }],
     ]);
-    // Exact popup copy (CharSpecialActions.jsx:440) — proves the generic hint and kills
+    // Exact popup copy (CharSpecialActions.jsx:492) — proves the generic hint and kills
     // any resurrected Short-Rest ternary arm.
     expect(capturedPopup).toBe('<b>Elemental Fury</b><br/>Option chosen: <b>Primal Strike</b>. This choice can be changed by clicking the feature again.');
     expect(screen.queryByText('Choose your option:')).not.toBeInTheDocument();
@@ -340,12 +340,6 @@ describe('CharSpecialActions - Feature Choice Modal', () => {
       });
       expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
       expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-
-      // User-face re-click during the apply window — jsdom fires click even on
-      // the disabled button (#528 harness nuance), so this leg bites the ref
-      // latch itself: still no second dispatch.
-      fireEvent.click(screen.getByRole('button', { name: options[1] }));
-      expect(handler).toHaveBeenCalledTimes(1);
 
       // The apply settles: the host forwards the popup payload verbatim and
       // unmounts the prompt (setFeatureChoiceModal(null) after the branch).

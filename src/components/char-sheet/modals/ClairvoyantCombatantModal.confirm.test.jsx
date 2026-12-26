@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 /**
  * ClairvoyantCombatantModal — CONFIRM seam lane (9 its / 11 runs).
  *
@@ -52,6 +52,13 @@
  * (targetEffectsBucket.js imports it — every sibling lane provides it) and
  * vi.restoreAllMocks() added to afterEach (house spy-restore rule; the per-test manual
  * mockRestore calls went with it).
+ *
+ * Audit history (2026-12-26): full re-audit vs all five sibling lanes — no removals
+ * (every test here is unique confirm-side coverage; the sibling map above re-verified).
+ * Two strengthenings: the full-dispatch latch pin widened from the name-scoped roll
+ * button to ANY button (post-flush the component renders null — the stronger census,
+ * same idiom as the double-press test); the addEntry-rejection test now pins
+ * addEntry count 1 (the no-invented-retry contract the name claims).
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -241,12 +248,13 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
       exactAbilityUseEntry(FEATURE, TARGET, 'Wisdom', 13, createSaveListener.mock.results[0].value.promptId),
     );
 
-    // Confirm latch AT THE SEAM (post-flush): the step flips to 'result'
-    // (renders nothing until the save resolves), so the roll button is gone —
-    // a confirm-then-click-AGAIN double dispatch is structurally impossible.
+    // Confirm latch AT THE SEAM (post-flush): the step flips to 'result' with
+    // result===null, so the modal renders NOTHING — any-button census (the
+    // double-press test's idiom): a confirm-then-click-AGAIN double dispatch is
+    // structurally impossible, and no stray affordance may appear either.
     // (The SAME-TICK axis — both dispatches landing before this flush — is the
     // fixpass#551 ref-latch leg pinned immediately below.)
-    expect(screen.queryByRole('button', { name: /Clairvoyant Combatant/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   // ── Same-tick double-press (fixpass#551 B4-FAMILY SELF-APPLY FLEET; the ref
@@ -431,6 +439,7 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
     });
     expect(runtime.setRuntimeObject).toHaveBeenCalledTimes(1);
     expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(1); // te write once, no invented retry
+    expect(addEntry).toHaveBeenCalledTimes(1); // the rejected trigger row is NOT retried, nothing else logged
     expect(addSpy).toHaveBeenCalledWith('save-result', expect.any(Function));
   });
 

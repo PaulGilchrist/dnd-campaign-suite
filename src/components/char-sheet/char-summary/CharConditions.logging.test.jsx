@@ -1,12 +1,14 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 /**
  * CharConditions — CAMPAIGN LOG payloads (every automation must log).
  *
  * Scope (owned by this suite):
  * - addEntry roll entries and logConditionSave payloads: exact shape, both
  *   channels agreeing, and bonusDetail formatting for Aura of Protection
- *   (including the omitted-detail case for a zero aura, pinned by the
- *   exact-object assertion in the first test)
+ *   (the zero-aura case is pinned by the exact-object assertion in the first
+ *   test: bonusDetail is undefined/absent — never a fabricated detail string;
+ *   deep equality treats explicit undefined and a missing key alike, so the
+ *   assertion pins the value, not the key's presence)
  * - Persistence of a successful escape (condition list cleared in the runtime
  *   store, badge removed) and preservation of everything on a failed save
  *   (the save-meta cleanup beside the store write is component-local state
@@ -25,6 +27,9 @@
  *   exhaustion addEntry payload, and exhaustion popup DC wiring
  * - CharConditions.slow.test.jsx            — SP-109 mount-wipe guard, Slow
  *   repeat-save effect stripping and its log entry
+ * - CharConditions.repeatSaveGate.test.jsx — B/D + Hold repeat-save click
+ *   gating and its honest refusal rows
+ * - CharConditions.staleSwitch.test.jsx    — character-switch stale-state guard
  */
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -169,10 +174,6 @@ describe('CharConditions logging', () => {
     runtimeValues['activeConditionMeta'] = { [conditionKey]: meta };
   }
 
-  function rollEntries() {
-    return addEntry.mock.calls.filter(([, entry]) => entry.type === 'roll');
-  }
-
   function lastPopup() {
     const calls = mockSetPopupHtml.mock.calls;
     return calls[calls.length - 1][0];
@@ -195,7 +196,8 @@ describe('CharConditions logging', () => {
 
       // The component's exact logEntry contract — not objectContaining, so a
       // missing or extra field in the campaign log is caught. This also pins
-      // the zero-aura case: bonusDetail is omitted (undefined) when no aura applies.
+      // the zero-aura case: bonusDetail is undefined/absent when no aura
+      // applies — a fabricated detail string (e.g. "(+0 aura)") fails here.
       expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
         type: 'roll',
         characterName: CHAR,
@@ -223,7 +225,7 @@ describe('CharConditions logging', () => {
       });
 
       // Exactly one entry per channel — no duplicate logging.
-      expect(rollEntries()).toHaveLength(1);
+      expect(addEntry).toHaveBeenCalledTimes(1);
       expect(logConditionSave).toHaveBeenCalledTimes(1);
 
       expect(onConditionsChange).toHaveBeenCalledTimes(1);

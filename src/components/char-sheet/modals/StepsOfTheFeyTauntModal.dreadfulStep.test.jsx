@@ -1,20 +1,26 @@
-// @maintained-by-ai 2026-12-24
-// Dreadful Step lane only: confirm-view copy + confirm gating wiring (nothing
-// dispatches before Confirm), and the save-resolution damage seam — exact
-// save-dispatch payloads (incl. saveDc/featureName pass-through), damage on
-// failures only, summary copy backed by the real counter write — owned solely
-// here (no sibling positively asserts applyDamageToTarget).
-// Trim (2026-12-24): the dreadful chooser-skip test was REMOVED as redundant —
-// handleSkip is already pinned stronger elsewhere: integration.test.jsx owns
-// the skip resolution (exact result bytes + exact CLA-037 log row, null-key
-// no-write face and the keyed 3→2/5→4 decrement faces, via the taunting
-// branch) and dispatchLatch.test.jsx pins the modeLabel true branch
-// ('Dreadful Step: No targets selected.' from the dreadful picker — the
-// choice-derived-label fix). The dread skip added no unique behavior here.
-// Choice-step copy lives in render.test.jsx, overlay/close seams in
-// integration.test.jsx, no-uses blocking in noUses.test.jsx, unmount drain in
-// saveListenerCleanup.test.jsx, dismiss routing in save-dismissed.test.jsx,
-// moved-clause prose in tokenMove.test.jsx.
+// @maintained-by-ai 2026-12-26
+// Dreadful Step lane only: the selection-view copy (note + DC description —
+// owned solely here; the step-card copy lives in render.test.jsx), the
+// nothing-dispatches-before-Confirm wiring, and the save-resolution DAMAGE
+// seam — exact save-dispatch payloads (incl. saveDc/featureName
+// pass-through), damage on failures only, counter-only writes (no
+// targetEffects), summary copy backed by the real decrement. No sibling
+// positively asserts applyDamageToTarget.
+// Trim (2026-12-26): test 1's Skip-button and picker-gating mechanics were
+// NOT re-asserted as unique value — the generic disabled→enabled + count-label
+// recipe is pinned in shared/CreatureSelectionModal.test.jsx; the one
+// checkTarget step here stays only to prove the modal's targets wiring (a
+// disabled Confirm could otherwise be an empty-targets tautology).
+// The dreadful chooser-skip test was REMOVED 2026-12-24 as redundant:
+// integration.test.jsx owns the skip resolution bytes and dispatchLatch
+// .test.jsx the 'Dreadful Step: No targets selected.' modeLabel branch.
+// The shared save-wait mechanics (Promise.all partial-answer gating,
+// per-promptId routing) are pinned in tauntingStep.test.jsx — test 2 below
+// pins only the dreadful-owned damage/log/summary face, so it resolves both
+// prompts in one act instead of re-testing the shared wait.
+// overlay/close seams in integration.test.jsx, no-uses blocking in
+// noUses.test.jsx, unmount drain in saveListenerCleanup.test.jsx, dismiss
+// routing in save-dismissed.test.jsx, moved-clause prose in tokenMove.test.jsx.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import StepsOfTheFeyTauntModal from './StepsOfTheFeyTauntModal.jsx';
@@ -115,20 +121,24 @@ describe('StepsOfTheFeyTauntModal - Dreadful Step', () => {
         vi.restoreAllMocks();
     });
 
-    it('opens the dreadful target selection with DC/damage copy and enables confirm only once a creature is checked', () => {
+    it('opens the dreadful picker with exact note/DC copy; confirm stays disabled and nothing dispatches until a target is checked', () => {
         render(<StepsOfTheFeyTauntModal {...makeProps()} />);
         openDreadfulSelection();
 
         expect(screen.getByText('Dreadful Step: Select creatures to target.')).toBeInTheDocument();
         expect(screen.getByText(/WIS save \(DC 14\) or take 2d10 Psychic damage\./)).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
         expect(getDreadfulButton()).toBeDisabled();
         expect(createSaveListener).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
 
+        // One check flips Confirm on with the live count — proves this modal's
+        // targets wiring reaches the picker (the generic gating recipe itself is
+        // owned by shared/CreatureSelectionModal.test.jsx).
         checkTarget('Goblin1');
         expect(screen.getByRole('button', { name: 'Dreadful (1)' })).toBeEnabled();
         expect(createSaveListener).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 
     it('confirming dispatches exact WIS save prompts per target, waits indefinitely, then damages only failures and summarizes with a decremented count', async () => {
@@ -215,7 +225,10 @@ describe('StepsOfTheFeyTauntModal - Dreadful Step', () => {
         expect(body.textContent).toContain('2 creature(s) targeted');
         expect(body.textContent).toContain('1 failed save — 12 Psychic damage. 1 saved.');
         expect(body.textContent).toContain('2 remaining');
-        // The '(2 remaining)' copy is backed by the real counter write: 3 → 2.
+        // Counter is the ONLY runtime write on this lane: the '(2 remaining)'
+        // copy is backed by the real 3 → 2 decrement, and the damage lane never
+        // touches targetEffects (contrast the taunting lane's effect upserts).
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(setRuntimeValue).toHaveBeenCalledWith('FeyTrickster', 'stepsRemaining', 2, 'test-campaign');
     });
 });

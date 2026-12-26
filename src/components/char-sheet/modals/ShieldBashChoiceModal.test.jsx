@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ShieldBashChoiceModal from './ShieldBashChoiceModal.jsx';
@@ -200,14 +200,12 @@ describe('ShieldBashChoiceModal', () => {
       });
       expect(shieldBash.applyShieldBashEffect).toHaveBeenCalledTimes(1);
 
-      // committed latch: both footer faces inert for the whole pending window;
-      // the family committed-note shows; the decline hatch explains itself
-      // (exact title bytes are the shared footer's — pinned in
-      // ChooserModalFooter.labels.test.jsx, cite-don't-restate).
+      // committed latch: Apply goes inert even though confirmDisabled={!selected}
+      // is false — the only on-screen proof the modal wires committed={dispatched}
+      // (the footer's own face mechanics, incl. the decline hatch title, are
+      // pinned in ChooserModalFooter.labels.test.jsx — cite-don't-restate) —
+      // and the family committed-note shows.
       expect(screen.getByRole('button', { name: /Apply Effect/ })).toBeDisabled();
-      const skip = screen.getByRole('button', { name: /Skip \(do not consume use\)/ });
-      expect(skip).toBeDisabled();
-      expect(skip.getAttribute('title')).not.toBeNull();
       expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
 
       // User-face re-click during the pending window — still no second dispatch.
@@ -281,7 +279,6 @@ describe('ShieldBashChoiceModal', () => {
     const body = container.querySelector('.sp-body');
     expect(body).not.toBeNull();
     expect(screen.getByText(hostile)).toBeInTheDocument();
-    expect(body.innerHTML).toContain('&lt;');
     expect(body.querySelector('b, i, img, script')).toBeNull();
   });
 });

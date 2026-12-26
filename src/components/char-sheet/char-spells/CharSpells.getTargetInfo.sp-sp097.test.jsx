@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharSpells from './CharSpells.jsx';
@@ -176,5 +176,24 @@ describe('CharSpells getTargetInfo seam (SP-097)', () => {
     await expect(getTargetInfo()).resolves.toBeNull();
     expect(getTargetFromAttacker).toHaveBeenCalledWith(combatSummary, mockPlayerStats.name);
     expect(getAttackerTargetName).toHaveBeenCalledWith(combatSummary, mockPlayerStats.name);
+  });
+
+  it('re-reads the combat context on every call — a target armed after render is visible at cast time', async () => {
+    // The seam's whole purpose is cast-time resolution (every execution
+    // call site does `await getTargetInfo()` when the cast fires). A
+    // render-time capture or a cached context/memoized result would strand
+    // a target selected after the sheet rendered — stub a DIFFERENT target
+    // between the two calls and require the second result to follow it.
+    const first = { name: 'Thug 1' };
+    stubTargetSources({ combatSummary: { creatures: [{ name: mockPlayerStats.name, targetName: 'Thug 1' }] }, target: first });
+    const getTargetInfo = renderAndGetTargetInfo();
+    await expect(getTargetInfo()).resolves.toBe(first);
+
+    const second = { name: 'Thug 2' };
+    stubTargetSources({ combatSummary: { creatures: [{ name: mockPlayerStats.name, targetName: 'Thug 2' }] }, target: second });
+    await expect(getTargetInfo()).resolves.toBe(second);
+    // The stubs ignore their argument, so the two resolved results alone
+    // would NOT catch a cached context — pin the per-call context read too.
+    expect(getCombatContext).toHaveBeenCalledTimes(2);
   });
 });

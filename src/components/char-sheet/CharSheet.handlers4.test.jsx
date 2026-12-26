@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Sheet-side handler lane for CharSheet.handlers: puncture damage/flag flow
 // (incl. the fix#345 signed-delta arms and the settleRerollDelta damageTypes
 // fallback legs), Savage Attacker click + choice math (incl. FT-069 rider
@@ -6,6 +6,20 @@
 // Mind CLA-352 spend/refusal tiers (success-flag AND natural-20 gates),
 // Dark One's Luck zero-uses W13 refusal + corrupt-bucket NaN-gate,
 // superiority maneuver guard + popup copy, and Psi-Bolstered Knack eligibility.
+//
+// Swept 2026-12-26 (50 → 46 cases): consolidated 4 single-branch it.each pairs
+// whose second face was strictly dominated or already covered elsewhere —
+//   - Puncture damageTypes fallback + unresolvable-type refusal, and savage
+//     keep-reroll fallback: the omitted-vs-[] faces hit ONE length-check /
+//     refusal branch, and [] strictly dominates (only [] kills the retired
+//     truthy-`||` regression — [] dispatched verbatim throws downstream).
+//   - PsiKnack ineligible: the handler gate is ONE isProficientSkillOrToolCheck
+//     call (it never reads rollType); the raw-ability-check classification is
+//     already pinned in CharAbilities.psiBolsteredKnack.test.jsx.
+// Pairs KEPT because each face pins a distinct operand/branch: the tactical-mind
+// fail-gate OR legs (success flag vs natural 20), the savage reroll-branch AND
+// legs, DOOL 5e/2024 rest-copy + NaN-vs-Infinity gate faces, and the
+// advantage/disadvantage arithmetic directions.
 //
 // Swept 2026-12-24 (54 → 50 cases, 41 → 39 it-blocks):
 //   - Puncture: the zero-arm now pins the FULL zero behavior — both lanes
@@ -291,20 +305,14 @@ describe('handlePuncture', () => {
     });
   });
 
-  // #1933 handoff, re-aimed (run2#1971): the upstream payload builder emits
-  // `damageTypes: damageType ? [damageType] : []`, so the consumer's length
-  // check `damageTypes?.length ? damageTypes : [popupHtml?.damageType ||
-  // 'Piercing']` (settleRerollDelta) sees either a non-empty array (pinned
-  // above), an ABSENT value, or the builder's [] no-type shape — BOTH empty
-  // faces fire the fallback and read popupHtml.damageType (contradicted
-  // fixture 'Cold' vs the baked 'Piercing' default, so the pin proves the
-  // popup leg, not the default). The old `||` never fell back on [] (truthy)
-  // and dispatched it verbatim into applyDamageToTarget, which throws on an
-  // empty array ('damageTypes is required').
-  it.each([
-    { label: 'omitted damageTypes fall back to popupHtml.damageType', damageTypes: undefined, expected: ['Cold'] },
-    { label: 'empty damageTypes array fires the fallback (builder no-type shape)', damageTypes: [], expected: ['Cold'] },
-  ])('settleRerollDelta damageTypes leg: $label', async ({ damageTypes, expected }) => {
+  // #1933 handoff (run2#1971), trimmed 2026-12-26: settleRerollDelta's length
+  // check fires its fallback on an ABSENT value AND on the builder's [] no-type
+  // shape — ONE branch, and the [] face strictly dominates the omitted face:
+  // it additionally kills the retired truthy-`||` regression (a truthy []
+  // dispatched verbatim into applyDamageToTarget, which throws on an empty
+  // array). The popup leg is proved by the contradicted fixture 'Cold' vs the
+  // baked 'Piercing' default.
+  it('settleRerollDelta damageTypes leg: the builder no-type [] shape fires the fallback to popupHtml.damageType', async () => {
     const { getRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
     const { getCombatContext } = await import('../../services/rules/combat/damageUtils.js');
     const { applyDamageToTarget } = await import('../../services/rules/combat/applyDamage.js');
@@ -319,7 +327,7 @@ describe('handlePuncture', () => {
     await handlePuncture({ playerStats: mockPlayerStats, campaignName: mockCampaignName, characters: [], popupHtml: { modifier: 0, damageType: 'Cold' }, setPopupHtml: vi.fn(), punctureData: {
       rawDamage: 10,
       targetName: 'Zombie 1',
-      damageTypes,
+      damageTypes: [],
       originalRolls: [4, 6],
       newRolls: [7, 6],
       rerolledIndex: 0,
@@ -327,7 +335,7 @@ describe('handlePuncture', () => {
       newValue: 7,
     } });
 
-    expect(applyDamageToTarget).toHaveBeenCalledWith(cs, 'Zombie 1', 3, expected, punctureOptions([]));
+    expect(applyDamageToTarget).toHaveBeenCalledWith(cs, 'Zombie 1', 3, ['Cold'], punctureOptions([]));
   });
 
   // Class A corrupt-face refusal pin (#1098 attack-lane family — the
@@ -340,11 +348,10 @@ describe('handlePuncture', () => {
   // delta's resistance resolution; the guard refuses LOUDLY with this file's
   // refusal idiom (logFeatureRefusal row + popup), ZERO fabricated writes
   // (no delta damage, no use-flag stamp, no "Piercer - Puncture" claim row,
-  // no popup rewrite).
-  it.each([
-    { label: 'omitted damageTypes', damageTypes: undefined },
-    { label: 'empty damageTypes array (builder no-type shape)', damageTypes: [] },
-  ])('settleRerollDelta with an unresolvable damage type refuses loudly ($label) — no delta damage, no flag, refusal row + popup', async ({ damageTypes }) => {
+  // no popup rewrite). Trimmed 2026-12-26 to the [] face: omitted vs [] hit
+  // the same refusal branch, and [] additionally kills the truthy-`||`
+  // dispatch regression.
+  it('settleRerollDelta with an unresolvable damage type refuses loudly (builder [] no-type shape) — no delta damage, no flag, refusal row + popup', async () => {
     const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
     const { getCombatContext } = await import('../../services/rules/combat/damageUtils.js');
     const { applyDamageToTarget } = await import('../../services/rules/combat/applyDamage.js');
@@ -367,7 +374,7 @@ describe('handlePuncture', () => {
       punctureData: {
         rawDamage: 10,
         targetName: 'Zombie 1',
-        damageTypes,
+        damageTypes: [],
         originalRolls: [4, 6],
         newRolls: [7, 6],
         rerolledIndex: 0,
@@ -615,19 +622,18 @@ describe('handleSavageAttacker', () => {
     expect(result).toEqual({ kept: 'reroll', damageDifference: 2 });
   });
 
-  // #1933 handoff (re-aimed again, run2#1971): the once-per-turn CLICK handler
-  // destructures only targetName/originalRolls/newRolls and ignores
+  // #1933 handoff (run2#1971), trimmed 2026-12-26: the once-per-turn CLICK
+  // handler destructures only targetName/originalRolls/newRolls and ignores
   // damageTypes entirely — a fixture variant on the click tests would pin
   // nothing. The damageTypes branch lives in the CHOICE dispatch, mirrored
-  // here from the puncture it.each: absent AND the builder's `[]` no-type
-  // shape both fire the length-check fallback and read popupHtml.damageType
-  // (contradicted 'Piercing' vs the baked 'Slashing' default). The old `||`
-  // never fell back on [] (truthy) — it dispatched [] verbatim into the
-  // damage lane, which throws on an empty array.
-  it.each([
-    { label: 'omitted damageTypes fall back to popupHtml.damageType', damageTypes: undefined, expected: ['Piercing'] },
-    { label: 'empty damageTypes array fires the fallback (builder no-type shape)', damageTypes: [], expected: ['Piercing'] },
-  ])('keep-reroll damageTypes leg: $label', async ({ damageTypes, expected }) => {
+  // here from the puncture leg: the builder's `[]` no-type shape (truthy) and
+  // an absent value both fire the length-check fallback and read
+  // popupHtml.damageType — ONE branch, and [] strictly dominates (it
+  // additionally kills the retired truthy-`||` regression: [] dispatched
+  // verbatim into the damage lane, which throws on an empty array). The
+  // contradicted 'Piercing' popup type vs the baked 'Slashing' default proves
+  // the popup leg, not the default.
+  it('keep-reroll damageTypes leg: the builder no-type [] shape fires the fallback to popupHtml.damageType', async () => {
     const { applyDamageToTarget } = await import('../../services/rules/combat/applyDamage.js');
     const { getCombatContext } = await import('../../services/rules/combat/damageUtils.js');
 
@@ -648,11 +654,11 @@ describe('handleSavageAttacker', () => {
         rawDamage: 10,
         modifier: 0,
         targetName: 'Orc',
-        damageTypes,
+        damageTypes: [],
       }
     });
 
-    expect(applyDamageToTarget).toHaveBeenCalledWith(cs, 'Orc', 2, expected, punctureOptions([]));
+    expect(applyDamageToTarget).toHaveBeenCalledWith(cs, 'Orc', 2, ['Piercing'], punctureOptions([]));
   });
 
   // Class A corrupt-face refusal pin (#1098 attack-lane family): neither the
@@ -1130,7 +1136,7 @@ describe('handleDarkOnesLuck', () => {
         { name: 'Persuasion Check', rolls: [15], bonus: 3, darkOnesLuckValue: 7 }
       );
 
-      expect(setRuntimeValue).toHaveBeenCalledWith('Test Character', 'darkOnesLuckUses', 1, 'test-campaign');
+      expect(setRuntimeValue).toHaveBeenCalledWith('Test Character', 'darkOnesLuckUses', 1, mockCampaignName);
       expect(consoleErrorSpy).not.toHaveBeenCalled();
     } finally {
       consoleErrorSpy.mockRestore();
@@ -1411,20 +1417,22 @@ describe('handlePsiBolsteredKnack', () => {
     );
   });
 
-  it.each([
-    { label: 'a non-proficient skill check', popupName: 'Arcana', popupHtml: { name: 'Arcana', rollType: 'skill', rolls: [3], bonus: 0 } },
-    { label: 'a raw ability check', popupName: 'Intelligence', popupHtml: { name: 'Intelligence', rollType: 'check', rolls: [8], bonus: -1 } },
-  ])('refuses $label without spending energy', async ({ popupName, popupHtml }) => {
+  // Trimmed 2026-12-26 to the non-proficient-skill face: the handler's
+  // eligibility gate (handlers.js:892) is ONE call to isProficientSkillOrToolCheck
+  // and never reads rollType — the raw-ability-check classification lives in the
+  // helper census (CharAbilities.psiBolsteredKnack.test.jsx 'raw ability name'
+  // row), and both faces reach this identical refusal site.
+  it('refuses a non-proficient skill check without spending energy', async () => {
     const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
     getRuntimeValue.mockReturnValue(5);
     const setPopupHtml = vi.fn();
 
-    // The eligibility gate (handlers.js:892) sits BEFORE both legs — the
-    // refusal returns undefined whatever dieValue the caller carried.
+    // The eligibility gate sits BEFORE both legs — the refusal returns
+    // undefined whatever dieValue the caller carried.
     const result = await handlePsiBolsteredKnack({
         playerStats: soulknifeStats,
         campaignName: mockCampaignName,
-        popupHtml,
+        popupHtml: { name: 'Arcana', rollType: 'skill', rolls: [3], bonus: 0 },
         dieValue: 4,
         dieSize: 10,
         success: false,
@@ -1443,7 +1451,7 @@ describe('handlePsiBolsteredKnack', () => {
       type: 'ability_use',
       characterName: 'Test Character',
       abilityName: 'Psi-Bolstered Knack',
-      description: `Test Character attempted Psi-Bolstered Knack on ${popupName} — refused: Psi-Bolstered Knack only applies when you fail a proficient skill or tool check.`,
+      description: 'Test Character attempted Psi-Bolstered Knack on Arcana — refused: Psi-Bolstered Knack only applies when you fail a proficient skill or tool check.',
       timestamp: expect.any(Number),
     });
   });

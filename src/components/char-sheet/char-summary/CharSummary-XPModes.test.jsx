@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 //
 // CharSummary XP modes + Bait and Switch AC badge.
 //
@@ -14,7 +14,9 @@
 //     closes, and the write reaches the runtime store (server-first: other
 //     players see it)
 //   - XP modal Apply-with-empty-delta and Cancel-with-valid-typed-delta →
-//     modal closes, pending change discarded, XP and runtime store untouched
+//     modal closes, pending change discarded, XP and runtime store untouched,
+//     and the next open starts from a pristine delta input (the reopen-reset
+//     pin in handleXpModalOpen)
 //   - Milestone checkbox → subtitle switches between "(N XP)" and
 //     "(milestone)", persisted via the runtime store
 //   - Bait and Switch AC badge: source attribution, generic-label fallback,
@@ -29,6 +31,17 @@
 //   - "(milestone)" subtitle row content → CharSummary-Display.test.jsx
 //   - Other AC badges / AC totals → CharSummary-BadgesAndAC.test.jsx
 //   - Surge badges → CharSummary-WildMagic.test.jsx
+//
+// Notes on this pass (2026-12-26: count unchanged — 5 tests / 10 runs):
+//   - No test earned removal: every remaining run pins a distinct branch or
+//     user flow, and the cross-file delegation map was re-verified against
+//     the siblings (BadgesAndAC/EventHandlers/Display/FixtureContract all
+//     point their XP/Bait-and-Switch lanes here).
+//   - STRENGTHENED the close-without-write case with a reopen step: after
+//     the modal closes, reopening must show an empty delta input and no
+//     preview arrow — this is the only pin on the setXpDelta('') reset in
+//     handleXpModalOpen (without it, a stale typed delta leaked into the
+//     next modal session with no failing test).
 //
 // Notes on trims (2026-12-24: 6 tests / 11 runs → 5 tests / 10 runs):
 //   - The standalone pristine-open test was folded into the apply-chain
@@ -224,7 +237,7 @@ describe('XP Modal', () => {
         // delta (preview proves it would have applied) so this really pins
         // that Cancel discards the pending change without persisting it.
         { label: 'cancelling a typed delta', type: '500', preview: '→ 2,800 XP', action: () => clickButton('Cancel') },
-    ])('closes without touching XP or the runtime store when $label', ({ type, preview, action }) => {
+    ])('closes without touching XP or the runtime store when $label, and reopens pristine', ({ type, preview, action }) => {
         const input = openXpModal(xpStats());
         if (type !== null) {
             typeDelta(input, type);
@@ -235,6 +248,14 @@ describe('XP Modal', () => {
         expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument();
         expect(screen.getByText('(2,300 XP)')).toBeInTheDocument();
         expect(setRuntimeValue).not.toHaveBeenCalledWith(mockPlayerStats.name, 'xp', expect.anything(), mockCampaignName);
+
+        // Reopen: the delta lane must reset, so a stale typed value never
+        // leaks into the next session (pins the setXpDelta('') in
+        // handleXpModalOpen). A leaked '500' would re-render the preview
+        // arrow, so its absence is the behavioral proof of a clean reset.
+        fireEvent.click(screen.getByText(/\d XP\)/));
+        expect(screen.getByRole('spinbutton', { name: /add or subtract xp/i })).toBeInTheDocument();
+        expect(screen.queryByText(/→/)).not.toBeInTheDocument();
     });
 
     it.each([

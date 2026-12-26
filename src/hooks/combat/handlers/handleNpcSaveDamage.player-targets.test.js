@@ -1,14 +1,22 @@
-// @maintained-by-ai 2026-12-23
-// Scope note (2026-12-23 audit): the player-target death-save/currentHitPoints
-// tests this file was created for were REMOVED with a dead-code report — that
-// branch (writeDamageResults' `target.type === 'player'` leg) is unreachable in
-// production (the sole dispatcher, useLoggedDiceRollDamage.js:144, routes only
-// type:'npc' targets here) and the engine's live player path (applyDamage.js
-// logDamageApplication) owns those writes; the dispatcher-seam death-save
-// behavior is authoritatively pinned by useLoggedDiceRollDamage.death-saves.test.js
-// and applyDamage.test.js. What remains pins this handler's reachable contract:
-// apply-option threading, the secondary-damage math, and the save→damage wiring.
-// Fixtures use NPC targets — the only shape the dispatcher can deliver.
+// @maintained-by-ai 2026-12-26
+// Scope note (2026-12-26 trim): the player-target death-save/currentHitPoints
+// tests this file was created for were REMOVED with a dead-code report — the
+// sole dispatcher (useLoggedDiceRollDamage.js:144) routes ONLY type:'npc'
+// primaries here, so writeDamageResults' `target.type === 'player'` leg is
+// unreachable in production; death-save initialization is authoritatively owned
+// by useLoggedDiceRollDamage.death-saves.test.js + applyDamage.test.js. This
+// pass also dropped the NPC death-save negative pin on that dead branch and the
+// redundant "full damage on a failed dcSuccess=half save / zero on success"
+// pair (the armed+halved face and the incapacitated denial face are owned by
+// handleNpcSaveDamage.test.js; the dcSuccess-'none' face by
+// useLoggedDiceRollDamage.evasion.test.js; success→0 by the core file's hp-
+// tracking pin) — replaced by the one evasion face NOTHING else pins: empty or
+// saveType-mismatched evasionEffects never arm evasion. What remains pins this
+// handler's reachable contract: apply-option threading (ignoreResistance), the
+// secondary-damage math (potent-cantrip half + combined concentrationTotal-
+// Damage), and evasion denial. Fixtures use NPC targets — the only shape the
+// dispatcher can deliver. (File name is a historical artifact of the removed
+// player-target tests.)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/rules/features/viciousMockeryService.js', () => ({
@@ -86,13 +94,13 @@ vi.mock('../../../services/rules/combat/applyDamage.js', () => ({
 }));
 
 import { rollExpression } from '../../../services/dice/diceRoller.js';
-import { getRuntimeValue, setRuntimeValue } from '../../runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../runtime/useRuntimeState.js';
 import { hasIgnoreResistance } from '../../../services/combat/automation/automationService.js';
 import { hasPotentCantrip } from '../loggedDiceRollUtils.js';
 import { applyDamageToTarget, rollSaveForCreature } from '../../../services/rules/combat/applyDamage.js';
 import { createNpcSaveDamageHandler } from './handleNpcSaveDamage.js';
 
-describe('handleNpcSaveDamage - apply-option threading and save math', () => {
+describe('handleNpcSaveDamage - apply-option threading, secondary math, and evasion denial', () => {
     const deps = {
         characterName: 'TestWizard',
         campaignName: 'test-campaign',
@@ -142,8 +150,8 @@ describe('handleNpcSaveDamage - apply-option threading and save math', () => {
         hasPotentCantrip.mockReturnValue(false);
     });
 
-    function run(contextOverride = {}) {
-        return createNpcSaveDamageHandler(deps)({
+    function run(contextOverride = {}, characters = deps.characters) {
+        return createNpcSaveDamageHandler({ ...deps, characters })({
             name: 'Fire Bolt',
             formula: '1d10',
             total: 10,
@@ -154,17 +162,6 @@ describe('handleNpcSaveDamage - apply-option threading and save math', () => {
             combatSummary: defaultCombatSummary,
         });
     }
-
-    const setCallsFor = (prop) => setRuntimeValue.mock.calls.filter((call) => call[1] === prop);
-
-    it('does not initialize death saves when an NPC target drops to 0 HP', async () => {
-        applyDamageToTarget.mockResolvedValue({ finalDamage: 10, newHp: 0, damageReduced: false });
-
-        await run();
-
-        expect(setCallsFor('deathSaves')).toHaveLength(0);
-        expect(setCallsFor('deathFailures')).toHaveLength(0);
-    });
 
     it('threads the player feat flag into every applyDamageToTarget call, with and without secondary damage', async () => {
         for (const hasFeat of [true, false]) {
@@ -218,14 +215,22 @@ describe('handleNpcSaveDamage - apply-option threading and save math', () => {
         expect(applyDamageToTarget.mock.calls[0][4].concentrationTotalDamage).toBeUndefined();
     });
 
-    it('applies the full roll on a failed dcSuccess=half save and zero on a success — no halving without an evasion effect', async () => {
-        for (const [success, expectedDamage] of [[false, 10], [true, 0]]) {
-            applyDamageToTarget.mockClear();
-            rollSaveForCreature.mockReturnValue({ ...defaultSaveResult, success });
+    // The evasion DENIAL faces nothing else pins: the ARMED face (matching
+    // evasionEffects + failed 'half' save → half) and the incapacitated denial
+    // are owned by handleNpcSaveDamage.test.js; the dcSuccess-'none' face by
+    // useLoggedDiceRollDamage.evasion.test.js. Empty or saveType-mismatched
+    // evasionEffects must NEVER arm evasion (5e: Evasion is Dexterity-scoped) —
+    // a failed 'half' save pays full damage and writes no evasion ledger entry.
+    it.each([
+        ['empty evasionEffects', []],
+        ['evasionEffects scoped to another save type', [{ saveType: 'con' }]],
+    ])('%s: a failed dcSuccess=half save pays full damage with no evasion ledger entry', async (_label, evasionEffects) => {
+        await run({ dcSuccess: 'half' }, [
+            deps.characters[0],
+            { name: 'Goblin', computedStats: { evasionEffects } },
+        ]);
 
-            await run({ dcSuccess: 'half' });
-
-            expect(applyDamageToTarget.mock.calls[0][2]).toBe(expectedDamage);
-        }
+        expect(applyDamageToTarget.mock.calls[0][2]).toBe(10);
+        expect(deps.logEntry.mock.calls.some(c => c[0].rollType === 'evasion')).toBe(false);
     });
 });

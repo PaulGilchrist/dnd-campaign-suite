@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 // Modal-surface lane: chooser rendering, selection gating, apply payloads,
 // committed-cost latch and Stalker's Flurry follow-up. Rider handler internals
 // live in services/automation/handlers/combat/attackRiderHandler*.test.js; the
@@ -18,9 +18,9 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
 }));
-vi.mock('../../../../services/automation/handlers/class-fighter-rogue/versatileTricksterHandler.js', () => ({
-  applyVersatileTrickster: vi.fn(),
-}));
+// Module-load guards only (the component imports versatileTricksterHandler via
+// dynamic import inside the VT flow, which never fires here — the VT flow is
+// pinned in AttackRiderModal.versatileTrickster.test.jsx with its own mock).
 
 import { applyRiderOption } from '../../../../services/automation/handlers/combat/attackRiderHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -74,19 +74,28 @@ describe('AttackRiderModal', () => {
     getRuntimeValue.mockReturnValue(undefined);
   });
 
-  it('renders single-select mode: header, instruction with target, radio options with descriptions, Cancel', () => {
+  it('single-select mode: renders header, target instruction, radios and Cancel; selection moves between options and gates Apply', () => {
     render(<AttackRiderModal {...makeProps()} />);
     expect(screen.getByText('Divine Smite')).toBeInTheDocument();
     expect(screen.getByText(/Choose an effect against/))
       .toHaveTextContent('Choose an effect against Goblin A:');
     expect(screen.getAllByRole('radio')).toHaveLength(2);
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
-    // The `<Option> <target>` accessible names are resolved by role in the
-    // selection test below and pinned exhaustively in
-    // AttackRiderModal.option-aria-labels.test.jsx.
-    expect(screen.getByText(/— \+5 to next attack/)).toBeInTheDocument();
+    // The `<Option> <target>` accessible names are pinned exhaustively in
+    // AttackRiderModal.option-aria-labels.test.jsx; the push_15ft description
+    // rule lives only on this fixture (the kitchen sink below carries `push`).
     expect(screen.getByText(/— Push 15 ft/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
+    const apply = screen.getByRole('button', { name: 'Apply Effect' });
+    expect(apply).toBeDisabled();
+    const first = screen.getByRole('radio', { name: 'Burning Hands Goblin A' });
+    const second = screen.getByRole('radio', { name: 'Push Back Goblin A' });
+    fireEvent.click(first);
+    expect(apply).not.toBeDisabled();
+    fireEvent.click(second);
+    expect(first).not.toBeChecked();
+    expect(second).toBeChecked();
   });
 
   it('omits "against <target>" from the instruction when targetName is null', () => {
@@ -139,19 +148,6 @@ describe('AttackRiderModal', () => {
     clickCheckbox(0);
     expect(screen.getByText('0/3 selected')).toBeInTheDocument();
     expect(apply).toBeDisabled();
-  });
-
-  it('single select: choosing an option enables Apply and moves the selection to the new option', () => {
-    render(<AttackRiderModal {...makeProps()} />);
-    const apply = screen.getByRole('button', { name: 'Apply Effect' });
-    expect(apply).toBeDisabled();
-    const first = screen.getByRole('radio', { name: 'Burning Hands Goblin A' });
-    const second = screen.getByRole('radio', { name: 'Push Back Goblin A' });
-    fireEvent.click(first);
-    expect(apply).not.toBeDisabled();
-    fireEvent.click(second);
-    expect(first).not.toBeChecked();
-    expect(second).toBeChecked();
   });
 
   it('applies a single selection, shows the HTML result overlay, and closes on Done', async () => {

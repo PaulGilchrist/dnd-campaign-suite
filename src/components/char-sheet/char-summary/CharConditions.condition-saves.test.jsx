@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 /**
  * CharConditions — condition save MECHANICS: which effects grant advantage,
  * how dice + bonuses combine, and how the result popup reports the outcome.
@@ -212,9 +212,10 @@ describe('CharConditions condition saves', () => {
     });
 
     // Negatives of the same gates: one d20, no advantage claim in the popup
-    // (15 + 2 = 17 < DC 18, so the failure is also asserted).
+    // (15 + 2 = 17 < DC 18, so the failure is also asserted). The bare
+    // no-sources baseline is not repeated here — the save-result rows below
+    // already run the identical ungated path (single d20, no forcedMode).
     it.each([
-      { description: 'no advantage sources are active', conditionKey: 'charmed', ability: 'wis' },
       { description: 'Aura of Purity active but does not cover the condition', conditionKey: 'charmed', ability: 'wis', auraCover: ['frightened'] },
       { description: 'strCheckAdvantage scoped to a non-grappled condition', conditionKey: 'charmed', ability: 'wis', conditionEffects: { strCheckAdvantage: true } },
       { description: 'grappled but only DEX check advantage', conditionKey: 'grappled', ability: 'str', conditionEffects: { abilityCheckAdvantageAbilities: ['DEX'] } },
@@ -247,16 +248,21 @@ describe('CharConditions condition saves', () => {
     });
   });
 
-  it('passes the character, campaign, map, and combat summary to Aura of Protection', async () => {
+  it('passes the character, campaign, map, party characters, and combat summary to Aura of Protection', async () => {
     mockCombatSummary = { creatures: [{ name: 'Goblin' }] };
     seedCondition('charmed', { dc: 14, ability: 'wis' });
-    render(<CharConditions {...defaultProps} />);
+    // Non-trivial characters: computeAuraBonus iterates them to find aura
+    // sources, so a dropped/renamed input here silently zeroes every aura.
+    render(<CharConditions {...defaultProps} characters={[{ name: 'Ally' }]} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Charmed DC 14' }));
 
     await waitFor(() => expect(computeAuraBonus).toHaveBeenCalled());
+    // Every input computeAuraBonus destructures must be forwarded — an
+    // objectContaining that omits `characters` would pass a broken call.
     expect(computeAuraBonus).toHaveBeenCalledWith(expect.objectContaining({
       targetName: 'Test Character',
+      characters: [{ name: 'Ally' }],
       campaignName: 'test-campaign',
       activeMapName: 'test-map',
       allCreatures: [{ name: 'Goblin' }],

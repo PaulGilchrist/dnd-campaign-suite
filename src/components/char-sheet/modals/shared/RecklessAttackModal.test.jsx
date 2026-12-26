@@ -1,5 +1,5 @@
-// @maintained-by-ai 2026-12-24
-import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
+// @maintained-by-ai 2026-12-26
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import RecklessAttackModal from './RecklessAttackModal.jsx';
 
@@ -123,26 +123,16 @@ describe('full mode', () => {
         expect(selectedCountText()).toBe('1/2');
     });
 
+    // Plain (untoggled) confirm/cancel payloads ride the same dispatch path as
+    // the 'Committed latch' cases below, which pin them exactly (single fire +
+    // payload + both footer faces inert) — not re-tested here.
     it('confirms with the attack and the current brutal strike choices', () => {
         const onConfirm = vi.fn();
-        render(<RecklessAttackModal {...makeProps({ onConfirm })} />);
-        fireEvent.click(screen.getByRole('button', { name: /Attack Recklessly/ }));
-        expect(onConfirm).toHaveBeenCalledWith(defaultAttack, { useBrutalStrike: false, effectChoices: [] });
-
-        cleanup();
-        const onConfirmBS = vi.fn();
-        render(<RecklessAttackModal {...makeProps({ onConfirm: onConfirmBS, hasBrutalStrike: true, brutalStrikeOptions, maxEffects: 1 })} />);
+        render(<RecklessAttackModal {...makeProps({ onConfirm, hasBrutalStrike: true, brutalStrikeOptions, maxEffects: 1 })} />);
         fireEvent.click(brutalStrikeToggle());
         fireEvent.click(screen.getAllByRole('radio')[0]);
         fireEvent.click(screen.getByRole('button', { name: /Attack Recklessly/ }));
-        expect(onConfirmBS).toHaveBeenCalledWith(defaultAttack, { useBrutalStrike: true, effectChoices: ['Forceful Blow'] });
-    });
-
-    it('cancels with the attack when Normal Attack is clicked', () => {
-        const onCancel = vi.fn();
-        render(<RecklessAttackModal {...makeProps({ onCancel })} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Normal Attack' }));
-        expect(onCancel).toHaveBeenCalledWith(defaultAttack);
+        expect(onConfirm).toHaveBeenCalledWith(defaultAttack, { useBrutalStrike: true, effectChoices: ['Forceful Blow'] });
     });
 
     it('with empty brutalStrikeOptions the toggle shows no picker and toggling on blocks confirm until toggled off', () => {
@@ -171,23 +161,11 @@ describe('brutalOnly mode', () => {
         expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
     });
 
-    it('confirms a payload without the attack, gated on selection when toggled', () => {
-        // Fresh mount per dispatch (fixpass#535 latch): the host unmounts this
-        // modal on confirm (setModalState null on every settle path), so a
-        // second real dispatch is a second mount. The pre-latch shape
-        // re-dispatched on the SAME mounted modal after a committed dispatch —
-        // pinning the unlatched double-fire shape the committed latch now
-        // (correctly) refuses.
+    // Untoggled-apply and Skip payloads ride the same dispatch path as the
+    // 'Committed latch' cases below, which pin them exactly — not re-tested here.
+    it('confirm is gated on a selection when Brutal Strike is toggled, and carries the choice', () => {
         const onConfirm = vi.fn();
         render(<RecklessAttackModal {...makeProps({ mode: 'brutalOnly', onConfirm, hasBrutalStrike: true, brutalStrikeOptions, maxEffects: 1 })} />);
-        // Untoggled: forgo brutal strike.
-        fireEvent.click(screen.getByRole('button', { name: /Apply Brutal Strike/ }));
-        expect(onConfirm).toHaveBeenCalledTimes(1);
-        expect(onConfirm).toHaveBeenLastCalledWith({ useBrutalStrike: false, effectChoices: [] });
-
-        cleanup();
-        const onConfirmToggled = vi.fn();
-        render(<RecklessAttackModal {...makeProps({ mode: 'brutalOnly', onConfirm: onConfirmToggled, hasBrutalStrike: true, brutalStrikeOptions, maxEffects: 1 })} />);
         const apply = screen.getByRole('button', { name: /Apply Brutal Strike/ });
         // Toggled with nothing chosen: confirm is disabled, clicking does nothing.
         fireEvent.click(brutalStrikeToggle());
@@ -196,15 +174,8 @@ describe('brutalOnly mode', () => {
         fireEvent.click(screen.getAllByRole('radio')[0]);
         expect(apply).not.toBeDisabled();
         fireEvent.click(apply);
-        expect(onConfirmToggled).toHaveBeenCalledTimes(1);
-        expect(onConfirmToggled).toHaveBeenLastCalledWith({ useBrutalStrike: true, effectChoices: ['Forceful Blow'] });
-    });
-
-    it('cancels with an empty brutal strike payload when Skip is clicked', () => {
-        const onCancel = vi.fn();
-        render(<RecklessAttackModal {...makeProps({ mode: 'brutalOnly', onCancel })} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-        expect(onCancel).toHaveBeenCalledWith({ useBrutalStrike: false, effectChoices: [] });
+        expect(onConfirm).toHaveBeenCalledTimes(1);
+        expect(onConfirm).toHaveBeenCalledWith({ useBrutalStrike: true, effectChoices: ['Forceful Blow'] });
     });
 });
 

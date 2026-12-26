@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-26
 // PP23 / held item #25 integration pins (owner ruling SESSION 10,
 // 2026-12-15) at the WIZARD ingest seams ONLY: handleWizardComplete (create)
 // and handleEditWizardComplete (edit — the lane the level-up handoff rides via
@@ -89,6 +89,10 @@ describe('useCharacterWizard — spell-name boundary normalization (PP23/#25)', 
       });
     });
 
+    // The happy path must stay SILENT: the mocked console.error would
+    // otherwise hide a swallowed save-flow error (e.g. a broken post-create
+    // roster refetch) behind an otherwise-passing payload assertion.
+    expect(console.error).not.toHaveBeenCalled();
     expect(loadSpells).toHaveBeenCalledWith('5e');
     expect(campaignService.createCharacter).toHaveBeenCalledWith('TestCampaign', {
       name: 'Test Char',
@@ -114,6 +118,7 @@ describe('useCharacterWizard — spell-name boundary normalization (PP23/#25)', 
 
     // If the hook dropped `rules` from the payload the loader would fall back
     // to 5e and 'aura of vitality' would pass through unnormalized.
+    expect(console.error).not.toHaveBeenCalled();
     expect(loadSpells).toHaveBeenCalledWith('2024');
     expect(campaignService.createCharacter).toHaveBeenCalledWith('TestCampaign', {
       name: 'Test Char',
@@ -137,6 +142,7 @@ describe('useCharacterWizard — spell-name boundary normalization (PP23/#25)', 
       });
     });
 
+    expect(console.error).not.toHaveBeenCalled();
     expect(loadSpells).toHaveBeenCalledWith('5e');
     // Equal levels → no level-change toll; the PUT body carries canonical
     // names, the homebrew name untouched, and the loaded updatedAt echo.
@@ -162,6 +168,7 @@ describe('useCharacterWizard — spell-name boundary normalization (PP23/#25)', 
       await result.current.handleWizardComplete({ name: 'Test Char', class: 'Wizard' });
     });
 
+    expect(console.error).not.toHaveBeenCalled();
     expect(loadSpells).not.toHaveBeenCalled();
     expect(campaignService.createCharacter).toHaveBeenCalledWith('TestCampaign', {
       name: 'Test Char',

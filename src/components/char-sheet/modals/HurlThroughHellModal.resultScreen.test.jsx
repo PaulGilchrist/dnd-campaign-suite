@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-26
 /**
  * HurlThroughHellModal — result-screen lane (jsx :474-504).
  *
@@ -19,6 +19,15 @@
  * regression (#1957): the result body is JSX text (:497), so markup-laden
  * targetName/saveType render literally — never injected elements.
  *
+ * Trim pass 2026-12-26 (audit, 3 cases → 3): re-verified against every sibling —
+ * the fail/success result copy is pinned HERE only (branches :751 asserts the fail
+ * copy incidentally with fixture-default props, a hardcoded template would pass
+ * there), saveResults pins side effects only, save-dismissed owns the dismissed-arm
+ * copy + its escape (:480 vs :482 — distinct copy-construction branches). No
+ * strengthening gap found: auto-close-on-result would double the onClose count,
+ * a hardcoded template is mutant-discriminated by the non-default props, and the
+ * escape leg's .sp-body scoping is load-bearing (a global element census would
+ * false-positive on the header's <i class="fa-solid fa-dragon"> icon).
  * Trim pass 2026-12-24 (4 cases → 3): the escape it.each's second leg ('succeeded
  * save', targetName '<img src=x>') hit the SAME :497 JSX-text render as the fail
  * leg — escape behavior is arm-independent (the description string is built once at
