@@ -1,4 +1,706 @@
 marker	mtime	reason	file
+-	2026-12-26 14:25:06	unmarked	src/components/common/ResizeControl.test.jsx
+-	2026-12-26 14:27:14	unmarked	src/components/common/ResizeMapModal.test.jsx
+-	2026-12-26 13:50:18	unmarked	src/services/maps/mapResize.test.js
 2026-10-19	2026-12-08 11:55:33	edited-since-maintained	src/components/hex-map/HexGridLayer.test.jsx
 2026-10-19	2026-12-08 11:55:33	edited-since-maintained	src/components/hex-map/POIPanel.test.jsx
 2026-11-25	2026-12-08 11:55:33	edited-since-maintained	src/components/hex-map/MarchingOrderPanel.cosmetics.test.jsx
+2026-11-26	2026-11-26 11:12:11	genuine-backlog	src/hooks/wizard/useWizardEscape.dialog-origin.test.js
+2026-11-26	2026-11-26 11:12:11	genuine-backlog	src/components/maps-manager/MapsManager.rename-refusal-keeps-open.test.jsx
+2026-11-29	2026-11-29 19:20:40	genuine-backlog	src/components/char-sheet/char-spells/CreatureTargetPopups.animal-shapes-copy.test.js
+2026-11-29	2026-11-29 14:24:15	genuine-backlog	src/components/encounter/MonsterCardModal.save-variant-stamp.test.js
+2026-11-29	2026-11-29 10:02:24	genuine-backlog	src/services/combat/steps/features/piercer.test.js
+2026-11-29	2026-11-29 10:02:50	genuine-backlog	src/services/combat/steps/features/slasher.test.js
+2026-11-30	2026-11-30 22:33:03	genuine-backlog	src/components/char-sheet/CharAbilities.roll-chip-labels.test.jsx
+2026-11-30	2026-11-30 20:33:13	genuine-backlog	src/components/char-sheet/CharActionSpellPopups.escape-dismiss.test.jsx
+2026-11-30	2026-11-30 20:31:22	genuine-backlog	src/components/char-sheet/modals/shared/CreatureSelectionModal.escape-dismiss.test.jsx
+2026-11-30	2026-11-30 20:31:22	genuine-backlog	src/components/char-sheet/modals/shared/SecondaryTargetModal.escape-dismiss.test.jsx
+2026-11-30	2026-11-30 19:43:13	genuine-backlog	src/hooks/combat/handlers/damageHandlerUtils.tempHpAbsorb.test.js
+2026-11-30	2026-11-30 19:40:59	genuine-backlog	src/services/rules/combat/applyDamage.tempHpAbsorb.test.js
+2026-11-30	2026-11-30 17:10:29	genuine-backlog	src/components/char-sheet/char-spells/CreatureTargetPopups.idle-render.test.jsx
+2026-11-30	2026-11-30 13:16:51	genuine-backlog	src/components/char-sheet/modals/shared/SleepShakeModal.economy-charge.test.jsx
+2026-11-30	2026-11-30 09:01:05	genuine-backlog	src/components/char-sheet/CharActions.sleepShakeRow.test.jsx
+2026-11-30	2026-11-30 10:01:09	genuine-backlog	src/components/char-sheet/useInitiativeEffects.invisibilityRegen.test.js
+2026-11-30	2026-11-30 08:08:19	genuine-backlog	src/services/automation/handlers/spells/banishmentHandler.helpers.test.js
+2026-12-01	2026-12-01 20:24:45	genuine-backlog	src/services/rules/combat/damageUtils.stall-escape.test.js
+2026-12-01	2026-12-01 20:05:33	genuine-backlog	src/components/common/DeathSavePromptModal.adopt-fence.test.jsx
+2026-12-01	2026-12-01 19:32:10	genuine-backlog	src/components/common/ConcentrationPromptModal.reload-replay.test.jsx
+2026-12-01	2026-12-01 19:32:10	genuine-backlog	src/components/common/DeathSavePromptModal.reload-replay.test.jsx
+2026-12-01	2026-12-01 19:32:10	genuine-backlog	src/components/common/SavePromptModal.reload-replay.test.jsx
+2026-12-01	2026-12-01 19:32:10	genuine-backlog	src/components/common/SavePromptModal.replay-header-hydration.test.jsx
+2026-12-01	2026-12-01 17:25:02	genuine-backlog	src/components/common/SavePromptModal.resolved-header.test.jsx
+2026-12-01	2026-12-01 17:04:16	genuine-backlog	src/components/common/ConcentrationPromptModal.cas-loss.test.jsx
+2026-12-01	2026-12-01 17:04:50	genuine-backlog	src/components/common/DeathSavePromptModal.cas-loss.test.jsx
+2026-12-01	2026-12-01 17:00:40	genuine-backlog	src/components/common/DeathSavePromptModal.result-tally.test.jsx
+2026-12-01	2026-12-01 15:31:52	genuine-backlog	src/components/initiative/ConditionEffectBadges.target-name-fallback.test.jsx
+2026-12-01	2026-12-01 14:08:27	genuine-backlog	src/components/initiative/createCreatureHandlers.hp-zero-fresh-bucket.test.js
+2026-12-01	2026-12-01 12:58:11	genuine-backlog	src/components/initiative/ConditionEffectBadges.drain-to-evict.test.jsx
+2026-12-01	2026-12-01 10:57:08	genuine-backlog	src/components/char-sheet/modals/shared/CreatureSelectionModal.row-a11y.test.jsx
+2026-12-01	2026-12-01 09:07:14	genuine-backlog	src/services/rules/spells/materialComponents.catalog-search-completeness.test.js
+2026-12-02	2026-12-02 22:09:27	genuine-backlog	src/components/char-sheet/modals/shared/BonusActionChoiceModal.one-row-per-use.test.jsx
+2026-12-02	2026-12-02 21:42:35	genuine-backlog	src/components/char-sheet/char-summary/CharSummary-InnerRadianceBadge.test.jsx
+2026-12-02	2026-12-02 21:03:01	genuine-backlog	src/components/char-sheet/char-spells/SpellDetailPopup.sharedFreeCastDisclosure.test.jsx
+2026-12-02	2026-12-02 21:02:00	genuine-backlog	src/services/rules/spells/spellPreparationService.spentFreeCastDisclosure.test.js
+2026-12-02	2026-12-02 20:49:33	genuine-backlog	src/components/char-sheet/char-spells/SpellDetailPopup.freeCastLiveAdoption.test.jsx
+2026-12-02	2026-12-02 20:23:10	genuine-backlog	src/components/char-sheet/CharInventory.parenthesized-catalog-names.test.jsx
+2026-12-02	2026-12-02 19:44:09	genuine-backlog	src/components/char-sheet/char-spells/SpellDetailPopup.featFreeCastBaseLevel.test.jsx
+2026-12-02	2026-12-02 19:43:42	genuine-backlog	src/components/char-sheet/char-spells/SpellDetailPopup.spentFreeCastDisclosure.test.jsx
+2026-12-02	2026-12-02 18:31:14	genuine-backlog	src/components/char-sheet/char-spells/SpellDetailPopup.warlockUpcastCollapse.test.jsx
+2026-12-02	2026-12-02 17:59:45	genuine-backlog	src/services/rules/spells/spellPreparationService.featFreeCastBaseLevel.test.js
+2026-12-02	2026-12-02 17:22:16	genuine-backlog	src/components/campaign-builder/CampaignBuilder.shape-preview.test.jsx
+2026-12-02	2026-12-02 16:14:37	genuine-backlog	src/services/campaign/draftActions.editor-shape.test.js
+2026-12-02	2026-12-02 16:14:15	genuine-backlog	src/services/campaign/draftActions.shape-issues.test.js
+2026-12-02	2026-12-02 14:58:13	genuine-backlog	src/components/char-sheet/useExtraAttackChain.rider-commit-bridge.test.jsx
+2026-12-02	2026-12-02 13:42:33	genuine-backlog	src/components/quests/Quests.row-preview-toggle.test.jsx
+2026-12-02	2026-12-02 13:34:44	genuine-backlog	src/components/campaign-builder/CampaignBuilder.approve-all-cross-kind-batch.test.jsx
+2026-12-02	2026-12-02 11:56:02	genuine-backlog	src/components/sessions/SessionPlannerModal.string-contingencies.test.jsx
+2026-12-02	2026-12-02 10:14:39	genuine-backlog	src/components/settlements/Settlements.stringServiceRows.test.jsx
+2026-12-02	2026-12-02 09:51:26	genuine-backlog	src/components/settlements/Settlements.stringNotableNpcRows.test.jsx
+2026-12-02	2026-12-01 22:48:21	genuine-backlog	src/components/settlements/Settlements.generate.test.jsx
+2026-12-02	2026-12-01 22:22:12	genuine-backlog	src/components/settlements/Settlements.duplicate-name.test.jsx
+2026-12-03	2026-12-03 22:46:58	genuine-backlog	src/hooks/combat/useConfirmableFlow.unpaid-confirm.test.js
+2026-12-03	2026-12-03 22:47:55	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useComplexSpellHandlers.magicMissile-unpaid.test.js
+2026-12-03	2026-12-03 18:18:52	genuine-backlog	src/components/char-sheet/char-spells/CreatureTargetPopups.ward-cue.test.jsx
+2026-12-03	2026-12-03 18:17:58	genuine-backlog	src/components/char-sheet/modals/shared/CreatureSelectionModal.ward-cue.test.jsx
+2026-12-03	2026-12-03 18:18:29	genuine-backlog	src/components/char-sheet/popups/MagicMissileTargetPopup.protection-warning.test.jsx
+2026-12-03	2026-12-03 18:17:30	genuine-backlog	src/services/rules/spells/spellCastService/execution/blockChecks.protection-cues.test.js
+2026-12-03	2026-12-03 15:57:48	genuine-backlog	src/components/char-sheet/CharSheet.surface-contrast.test.js
+2026-12-03	2026-12-03 14:42:36	genuine-backlog	src/components/char-sheet/modals/shared/AreaEffectTargetModalBase.live-consumer-registration.test.jsx
+2026-12-03	2026-12-03 14:41:49	genuine-backlog	src/services/automation/common/savePromptConsequence.test.js
+2026-12-03	2026-12-03 12:17:14	genuine-backlog	src/components/char-sheet/char-spells/SpellDetailPopup.blindnessDeafnessLadder.test.jsx
+2026-12-03	2026-12-03 11:24:16	genuine-backlog	src/components/char-sheet/char-spells/SpellDetailPopup.zeroSlotCue.test.jsx
+2026-12-03	2026-12-03 11:10:22	genuine-backlog	src/components/char-sheet/modals/shared/SetConditionModal.save-log-honesty.test.jsx
+2026-12-03	2026-12-03 10:56:32	genuine-backlog	src/components/char-sheet/modals/shared/SetConditionModal.duration-copy.test.jsx
+2026-12-03	2026-12-03 09:47:56	genuine-backlog	src/components/char-sheet/modals/MoonlightStepResourceModal.full-pool-refusal.test.jsx
+2026-12-03	2026-12-03 09:10:05	genuine-backlog	src/components/char-sheet/modals/MoonlightStepResourceModal.stale-dwell-commit.test.jsx
+2026-12-03	2026-12-03 09:09:41	genuine-backlog	src/components/char-sheet/modals/WildCompanionModal.stale-dwell-commit.test.jsx
+2026-12-03	2026-12-03 08:41:02	genuine-backlog	src/components/char-sheet/modals/ResourcePoolModal.stale-dwell-commit.test.jsx
+2026-12-04	2026-12-04 16:23:11	genuine-backlog	src/components/char-sheet/modals/shared/HandOfHealingModal.clamp-disclosure.test.jsx
+2026-12-04	2026-12-04 16:21:37	genuine-backlog	src/components/char-sheet/modals/shared/HandOfHealingModal.restored-hp-honesty.test.jsx
+2026-12-04	2026-12-04 15:46:47	genuine-backlog	src/components/log/LogHpHealing.header-separators.test.jsx
+2026-12-04	2026-12-04 15:29:01	genuine-backlog	src/App.combat-summary-skeleton-rebake.test.jsx
+2026-12-04	2026-12-04 15:35:00	genuine-backlog	src/services/encounters/initiativeService.rebake-hp-truth.test.js
+2026-12-04	2026-12-04 14:33:13	genuine-backlog	src/components/char-sheet/modals/shared/SecondaryTargetModal.interleaved-hp-pair.test.jsx
+2026-12-04	2026-12-04 13:25:23	genuine-backlog	src/components/char-sheet/modals/shared/SecondaryTargetModal.full-hp-cue.test.jsx
+2026-12-04	2026-12-04 11:42:46	genuine-backlog	src/components/initiative/createCreatureHandlers.board-eviction-row.test.js
+2026-12-04	2026-12-04 10:31:58	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useSimpleSpellHandlers.one-cast-row.test.js
+2026-12-04	2026-12-04 09:07:00	genuine-backlog	src/services/automation/common/savePrompt.auto-resolved-save.test.js
+2026-12-04	2026-12-03 23:00:05	genuine-backlog	src/components/char-sheet/popups/MagicMissileTargetPopup.slot-echo-adoption.test.jsx
+2026-12-04	2026-12-03 21:30:42	genuine-backlog	src/components/char-sheet/char-spells/SpellDetailPopup.armedTargetWard.test.jsx
+2026-12-05	2026-12-05 21:40:42	genuine-backlog	src/components/map/MapSaveStatus.test.jsx
+2026-12-05	2026-12-05 21:34:44	genuine-backlog	src/components/map/hooks/useMapLoader.save-failure-retry.test.js
+2026-12-05	2026-12-05 20:19:53	genuine-backlog	src/components/party-inventory/PartyInventory.currency-move-amount.test.jsx
+2026-12-05	2026-12-05 16:58:26	genuine-backlog	src/services/maps/mapSaveFailure.test.js
+2026-12-05	2026-12-05 16:16:33	genuine-backlog	src/components/map/hooks/useSSESync.unflushed-players.test.js
+2026-12-05	2026-12-05 10:21:16	genuine-backlog	src/components/factions/Factions.escape-backdrop-dismiss.test.jsx
+2026-12-05	2026-12-05 10:39:36	genuine-backlog	src/components/notes/Notes.escape-backdrop-dismiss.test.jsx
+2026-12-05	2026-12-05 10:26:41	genuine-backlog	src/components/npcs/NPCFormModal.dismiss.test.jsx
+2026-12-05	2026-12-05 10:26:27	genuine-backlog	src/components/quests/Quests.escape-backdrop-dismiss.test.jsx
+2026-12-05	2026-12-05 10:26:32	genuine-backlog	src/components/sessions/Sessions.escape-backdrop-dismiss.test.jsx
+2026-12-05	2026-12-05 09:28:24	genuine-backlog	src/components/settlements/Settlements.save-transport-error.test.jsx
+2026-12-05	2026-12-05 09:15:51	genuine-backlog	src/components/settlements/Settlements.size-change-preserves-prose.test.jsx
+2026-12-05	2026-12-05 08:07:54	genuine-backlog	src/components/encounter/EncounterModal.load-highlight.test.jsx
+2026-12-05	2026-12-04 21:40:02	genuine-backlog	src/hooks/useEntityManagement.plain-save-error.test.js
+2026-12-05	2026-12-04 21:40:02	genuine-backlog	src/services/ui/saveErrorCopy.test.js
+2026-12-05	2026-12-04 21:11:10	genuine-backlog	src/services/encounters/combatData.cache-publish-gate.test.js
+2026-12-06	2026-12-06 22:12:15	genuine-backlog	src/services/rules/core/spellDamageUtils.magicMissileDarts.test.js
+2026-12-06	2026-12-06 21:59:13	genuine-backlog	src/components/char-sheet/CharBonusActions.healingWordVacancyCue.test.jsx
+2026-12-06	2026-12-06 21:39:01	genuine-backlog	src/services/encounters/encounterToInitiative.saved-encounter-stamp.test.js
+2026-12-06	2026-12-06 21:16:50	genuine-backlog	src/App.map-enter-seed.test.jsx
+2026-12-06	2026-12-06 20:14:39	genuine-backlog	src/components/char-sheet/modals/shared/SecondaryTargetModal.dead-cue.test.jsx
+2026-12-06	2026-12-06 20:13:54	genuine-backlog	src/services/rules/combat/applyHealing.dead.test.js
+2026-12-06	2026-12-06 16:56:44	genuine-backlog	src/components/map/Map3D/Map3D.overlay-controls.test.jsx
+2026-12-06	2026-12-06 15:53:55	genuine-backlog	src/components/map/Map.spell-overlay-pending-draft.test.jsx
+2026-12-06	2026-12-06 14:43:21	genuine-backlog	src/components/map/hooks/useSpellOverlay.map-scope.test.js
+2026-12-06	2026-12-06 12:50:31	genuine-backlog	src/components/char-sheet/char-summary/CharHitPoints.over-max-clamp.test.jsx
+2026-12-06	2026-12-06 11:21:15	genuine-backlog	src/services/campaign/travelEventProse.test.js
+2026-12-06	2026-12-05 23:21:43	genuine-backlog	src/components/hex-map/HexMap3D/HexMap3D.dev-census.test.jsx
+2026-12-06	2026-12-05 23:21:17	genuine-backlog	src/components/map/Map3D/Map3D.dev-census.test.jsx
+2026-12-07	2026-12-07 13:35:42	genuine-backlog	src/components/campaign-builder/CampaignBuilder.list-frame-adoption.test.jsx
+2026-12-07	2026-12-07 13:31:55	genuine-backlog	src/components/campaign-builder/CampaignBuilder.sse-narrowed-refresh.test.jsx
+2026-12-07	2026-12-07 13:31:55	genuine-backlog	src/components/campaign-builder/CampaignBuilder.sse-sync.test.jsx
+2026-12-07	2026-12-07 10:31:51	genuine-backlog	src/services/ui/characterPermissions.test.js
+2026-12-07	2026-12-07 10:01:12	genuine-backlog	src/components/char-sheet/modals/shared/SecondaryTargetModal.dead-last-order.test.jsx
+2026-12-07	2026-12-07 09:41:03	genuine-backlog	src/components/initiative/CreatureHp.stale-echo-resync.test.jsx
+2026-12-08	2026-12-08 20:20:34	genuine-backlog	src/components/hex-map/TravelPanel.next-hex-terrain.test.jsx
+2026-12-08	2026-12-08 11:40:58	genuine-backlog	src/components/map/hooks/useZoomPan.test.js
+2026-12-08	2026-12-08 09:53:52	genuine-backlog	src/components/initiative/createCreatureHandlers.encounter-completed.test.js
+2026-12-08	2026-12-08 09:52:34	genuine-backlog	src/services/encounters/encounterToInitiative.encounter-seam.test.js
+2026-12-08	2026-12-07 23:00:10	genuine-backlog	src/hooks/combat/handlers/handlePlainDamage.sourceName.test.js
+2026-12-08	2026-12-07 23:00:10	genuine-backlog	src/services/rules/combat/applyDamage.hpChangeSourceName.test.js
+2026-12-08	2026-12-07 21:40:31	genuine-backlog	src/services/rules/combat/applyDamage.thinBucket.test.js
+2026-12-09	2026-12-09 19:25:32	genuine-backlog	src/components/hex-map/POILayer.test.jsx
+2026-12-09	2026-12-09 18:48:59	genuine-backlog	src/components/map/Map3D/map3dScene.floor.test.js
+2026-12-09	2026-12-09 18:48:47	genuine-backlog	src/config/floorStyles.test.js
+2026-12-09	2026-12-09 18:42:37	genuine-backlog	src/services/maps/poiTiers.test.js
+2026-12-09	2026-12-09 16:30:00	genuine-backlog	src/components/character-creation/WizardStepAbilities.bg-default.test.jsx
+2026-12-09	2026-12-09 16:28:57	genuine-backlog	src/config/abilityAdvice.test.js
+2026-12-09	2026-12-09 16:29:33	genuine-backlog	src/hooks/wizard/useWizardBackgroundAbility.bg-default.test.js
+2026-12-09	2026-12-09 16:11:49	genuine-backlog	src/components/char-sheet/modals/MassCureWoundsModal.live-hp-vacancy-cue.test.jsx
+2026-12-09	2026-12-09 16:08:14	genuine-backlog	src/components/char-sheet/modals/MassCureWoundsModal.test.jsx
+2026-12-09	2026-12-09 14:15:58	genuine-backlog	src/components/character-creation/WizardStepAbilities.advice.test.jsx
+2026-12-09	2026-12-09 13:02:50	genuine-backlog	src/components/hex-map/TravelPanel.stale-refusal.test.jsx
+2026-12-09	2026-12-09 11:51:11	genuine-backlog	src/components/initiative/EffectAdder.away-notice.test.jsx
+2026-12-09	2026-12-09 11:12:31	genuine-backlog	src/components/character-creation/CharacterCreationWizard.blocked-next.test.jsx
+2026-12-09	2026-12-09 11:01:14	genuine-backlog	src/App.sheet-deeplink.test.jsx
+2026-12-09	2026-12-09 10:46:45	genuine-backlog	src/hooks/wizard/useWizardNavigation.blocked-step-feedback.test.js
+2026-12-09	2026-12-09 09:48:56	genuine-backlog	src/components/initiative/PartyPresenceButton.test.jsx
+2026-12-09	2026-12-09 08:04:02	genuine-backlog	src/components/hex-map/PartyMarkerLayer.context-menu-real-mouse.test.jsx
+2026-12-10	2026-12-10 16:16:50	genuine-backlog	src/components/hex-map/WeatherAmbience.test.jsx
+2026-12-10	2026-12-10 16:17:34	genuine-backlog	src/services/ui/weatherSoundPrefs.test.js
+2026-12-10	2026-12-10 15:42:19	genuine-backlog	src/components/hex-map/WaterLayer.test.jsx
+2026-12-10	2026-12-10 09:49:11	genuine-backlog	src/components/hex-map/TravelChallengeModal.test.jsx
+2026-12-10	2026-12-10 09:54:22	genuine-backlog	src/hooks/management/useTravelChallengeLanes.test.js
+2026-12-10	2026-12-10 09:40:31	genuine-backlog	src/hooks/management/useTravelManagement.travel-route.test.js
+2026-12-10	2026-12-10 10:06:18	genuine-backlog	src/services/automation/common/campaignKeys.travel-events.test.js
+2026-12-10	2026-12-10 09:26:13	genuine-backlog	src/services/campaign/randomEventService.route-bias.test.js
+2026-12-10	2026-12-10 09:54:37	genuine-backlog	src/services/campaign/travelEventPool.test.js
+2026-12-10	2026-12-10 00:07:47	genuine-backlog	src/components/hex-map/TravelPanel.route-picker.test.jsx
+2026-12-10	2026-12-10 00:36:53	genuine-backlog	src/components/hex-map/TravelRouteCandidatesLayer.test.jsx
+2026-12-10	2026-12-10 00:06:46	genuine-backlog	src/components/hex-map/TravelRouteCard.test.jsx
+2026-12-10	2026-12-10 00:06:13	genuine-backlog	src/components/hex-map/hooks/useTravelRoutePlanning.test.js
+2026-12-12	2026-12-12 12:50:30	genuine-backlog	src/components/dice-roller/DiceStage.stacking.test.js
+2026-12-12	2026-12-12 12:50:11	genuine-backlog	src/components/dice-roller/DiceStage.test.jsx
+2026-12-12	2026-12-12 12:50:56	genuine-backlog	src/components/dice-roller/diceScene.test.js
+2026-12-12	2026-12-12 12:49:23	genuine-backlog	src/components/dice-roller/diceUtils.test.js
+2026-12-12	2026-12-12 12:48:14	genuine-backlog	src/components/sidebar/DiceTray.test.jsx
+2026-12-12	2026-12-12 12:49:03	genuine-backlog	src/components/sidebar/Sidebar.dice-tray-log.test.jsx
+2026-12-13	2026-12-26 14:20:09	edited-since-maintained	src/components/hex-map/HexMapToolbar.test.jsx
+2026-12-13	2026-12-26 14:20:43	edited-since-maintained	src/components/map/MapToolbar.test.jsx
+2026-12-13	2026-12-26 14:18:24	edited-since-maintained	src/components/maps-manager/GenerateTerrainModal.test.jsx
+2026-12-14	2026-12-14 21:55:10	genuine-backlog	src/components/map/Map.editor-testid.test.jsx
+2026-12-14	2026-12-14 21:31:30	genuine-backlog	src/services/automation/handlers/spells/silenceHandler.test.js
+2026-12-14	2026-12-14 19:13:48	genuine-backlog	src/components/char-sheet/modals/shared/AOEConditionModal.results.test.jsx
+2026-12-14	2026-12-14 13:41:05	genuine-backlog	src/components/factions/Factions.delete-error-single-log.test.jsx
+2026-12-14	2026-12-14 12:24:24	genuine-backlog	src/components/initiative/CreatureCard.magicalWeapons.test.jsx
+2026-12-14	2026-12-14 14:30:48	genuine-backlog	src/services/automation/handlers/class-fighter-rogue/fastHandsHandler.test.js
+2026-12-14	2026-12-14 12:23:26	genuine-backlog	src/services/rules/combat/applyDamage.cla023MagicalWeapons.test.js
+2026-12-14	2026-12-14 12:50:45	genuine-backlog	src/services/rules/effects/restRules.healer-kit-tend-latch.test.js
+2026-12-14	2026-12-14 15:19:49	genuine-backlog	src/services/shared/buffApplier.test.js
+2026-12-14	2026-12-14 09:59:48	genuine-backlog	src/components/campaign-admin/AiReadinessPanel.network-rejection.test.jsx
+2026-12-14	2026-12-14 10:40:14	genuine-backlog	src/components/campaign-builder/AiDesignerSection.network-rejection.test.jsx
+2026-12-14	2026-12-14 10:21:28	genuine-backlog	src/components/factions/Factions.save-error-single-log.test.jsx
+2026-12-14	2026-12-14 09:50:23	genuine-backlog	src/components/maps-manager/AiDressButton.network-rejection.test.jsx
+2026-12-14	2026-12-14 10:15:39	genuine-backlog	src/hooks/management/useEncounterManagement.test.js
+2026-12-14	2026-12-14 10:34:13	genuine-backlog	src/hooks/useEntityManagement.plain-delete-error.test.js
+2026-12-14	2026-12-14 10:39:57	genuine-backlog	src/services/ai/aiClient.designer-rejection.test.js
+2026-12-14	2026-12-14 09:59:13	genuine-backlog	src/services/ai/aiClient.director-rejection.test.js
+2026-12-14	2026-12-14 09:50:23	genuine-backlog	src/services/ai/aiClient.dress-rejection.test.js
+2026-12-14	2026-12-14 09:59:13	genuine-backlog	src/services/ai/aiClient.models-rejection.test.js
+2026-12-14	2026-12-14 09:59:13	genuine-backlog	src/services/ai/aiClient.referee-rejection.test.js
+2026-12-14	2026-12-14 07:08:38	genuine-backlog	src/components/common/AiRefineButton.network-rejection.test.jsx
+2026-12-14	2026-12-14 06:55:29	genuine-backlog	src/components/encounter/EncounterModal.delete-close.test.jsx
+2026-12-14	2026-12-14 08:27:15	genuine-backlog	src/components/map/Map-tool-handlers.test.jsx
+2026-12-14	2026-12-14 07:08:32	genuine-backlog	src/services/ai/aiClient.refine-rejection.test.js
+2026-12-14	2026-12-14 07:34:37	genuine-backlog	src/services/character/rulesetSwitchPreview.over-cap-feats.test.js
+2026-12-14	2026-12-14 02:16:55	genuine-backlog	src/components/char-sheet/modals/shared/HandOfHealingModal.test.jsx
+2026-12-15	2026-12-15 16:25:19	genuine-backlog	src/hooks/combat/handlers/handlePlainDamage.ma0895-jinx-negation.test.js
+2026-12-15	2026-12-15 18:42:37	genuine-backlog	src/services/automation/handlers/class-cleric-paladin/kitStabilizeHandler.test.js
+2026-12-15	2026-12-15 09:39:55	genuine-backlog	src/services/maps/adjacentDungeonGenerator.test.js
+2026-12-15	2026-12-15 00:19:28	genuine-backlog	src/components/character-creation/WizardStepNumbering.test.jsx
+2026-12-15	2026-12-15 00:19:20	genuine-backlog	src/config/steps-config.test.js
+2026-12-16	2026-12-26 12:38:47	edited-since-maintained	src/config/settlementConfig.test.js
+2026-12-16	2026-12-26 12:30:25	edited-since-maintained	src/services/maps/settlementGeometry.test.js
+2026-12-16	2026-12-26 12:39:04	edited-since-maintained	src/services/maps/settlementMapGenerator.test.js
+2026-12-16	2026-12-16 17:24:47	genuine-backlog	src/components/settlement-map/Settlement3D/settlement3dScene.test.js
+2026-12-16	2026-12-16 17:24:39	genuine-backlog	src/components/settlement-map/SettlementMap.render.test.jsx
+2026-12-16	2026-12-16 16:41:12	genuine-backlog	src/components/maps-manager/GenerateSettlementMapModal.test.jsx
+2026-12-16	2026-12-16 16:43:57	genuine-backlog	src/components/maps-manager/MapsManager.settlement-create.test.jsx
+2026-12-16	2026-12-16 16:42:05	genuine-backlog	src/components/maps-manager/MapsManager.settlement-intent.test.jsx
+2026-12-16	2026-12-16 16:42:36	genuine-backlog	src/components/settlements/Settlements.openmap.test.jsx
+2026-12-16	2026-12-16 16:20:38	genuine-backlog	src/components/settlement-map/Settlement3D/settlement3dCensus.test.js
+2026-12-16	2026-12-16 16:22:32	genuine-backlog	src/services/maps/playerAvatars.test.js
+2026-12-16	2026-12-16 16:20:29	genuine-backlog	src/services/maps/settlementSprites.test.js
+2026-12-16	2026-12-16 15:58:19	genuine-backlog	src/components/settlement-map/hooks/useSettlementBuildingEditing.test.js
+2026-12-16	2026-12-16 15:13:41	genuine-backlog	src/components/settlement-map/hooks/useSettlementWeave.test.js
+2026-12-16	2026-12-16 15:19:03	genuine-backlog	src/hooks/management/useSettlementMapNavigation.test.js
+2026-12-16	2026-12-16 14:24:38	genuine-backlog	src/components/settlement-map/hooks/useSettlementMapLoader.test.js
+2026-12-16	2026-12-16 14:36:47	genuine-backlog	src/services/maps/settlementAuthoring.test.js
+2026-12-16	2026-12-16 11:59:22	genuine-backlog	src/components/map/Map.settlement-dispatch.test.jsx
+2026-12-17	2026-12-17 20:30:41	genuine-backlog	src/components/char-sheet/ElfisLineageModal.test.jsx
+2026-12-17	2026-12-17 20:30:23	genuine-backlog	src/components/char-sheet/GnomishLineageModal.test.jsx
+2026-12-17	2026-12-17 20:46:23	genuine-backlog	src/components/char-sheet/modals/MoonlightStepResourceModal.double-press.test.jsx
+2026-12-17	2026-12-17 19:37:35	genuine-backlog	src/components/char-sheet/modals/MultiResistanceSelectionModal.test.jsx
+2026-12-17	2026-12-17 20:46:37	genuine-backlog	src/components/char-sheet/modals/WildCompanionModal.double-press.test.jsx
+2026-12-17	2026-12-17 21:40:44	genuine-backlog	src/components/char-sheet/modals/shared/HandOfHealingModal.double-press.test.jsx
+2026-12-17	2026-12-17 21:39:47	genuine-backlog	src/components/char-sheet/modals/shared/HandOfUltimateMercyModal.double-press.test.jsx
+2026-12-17	2026-12-17 18:53:25	genuine-backlog	src/components/char-sheet/useCharActionsModalHandlers.inflight-latch.test.js
+2026-12-17	2026-12-17 16:50:53	genuine-backlog	src/components/char-sheet/useInitiativeEffects.cleanup.test.js
+2026-12-17	2026-12-17 18:20:56	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useComplexSpellHandlers.magicMissile-double-volley.test.js
+2026-12-17	2026-12-17 19:01:37	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useComplexSpellHandlers.truePolymorph-double-volley.test.js
+2026-12-17	2026-12-17 11:39:26	genuine-backlog	src/services/automation/handlers/spells/fearHandler.saveDc.test.js
+2026-12-17	2026-12-17 09:28:58	genuine-backlog	src/components/common/SavePromptModal.rerolls.test.jsx
+2026-12-17	2026-12-17 09:39:22	genuine-backlog	src/components/common/SavePromptModal.rolling.test.jsx
+2026-12-17	2026-12-17 08:02:51	genuine-backlog	src/services/campaign/travelService.test.js
+2026-12-17	2026-12-17 02:50:45	genuine-backlog	src/components/char-sheet/modals/RadianceOfDawnModal.test.jsx
+2026-12-18	2026-12-18 19:06:29	genuine-backlog	src/components/char-sheet/modals/SecondaryTargetModals.tricksterSkip.test.jsx
+2026-12-18	2026-12-18 20:06:55	genuine-backlog	src/services/shared/isRageActive.test.js
+2026-12-18	2026-12-18 15:46:27	genuine-backlog	src/components/music/MusicPlayer.local-tracks.test.jsx
+2026-12-18	2026-12-18 17:07:18	genuine-backlog	src/hooks/combat/handlers/sanctuarySave.test.js
+2026-12-18	2026-12-18 16:03:54	genuine-backlog	src/services/rules/effects/expirations_additional.test.js
+2026-12-18	2026-12-18 09:28:55	genuine-backlog	src/components/char-sheet/useAttackDamageResolution.mergeCtxSaveDc0.test.js
+2026-12-18	2026-12-18 08:05:24	genuine-backlog	src/components/char-sheet/useAttackDamageResolution.saveDc0.test.js
+2026-12-18	2026-12-18 08:03:58	genuine-backlog	src/hooks/combat/attackPostProcessing.attackContext-saveDc.test.js
+2026-12-18	2026-12-18 09:27:50	genuine-backlog	src/hooks/combat/handlers/handlePlayerSaveDamage.forced-success.test.js
+2026-12-18	2026-12-18 12:59:34	genuine-backlog	src/services/automation/handlers/class-monk/quiveringPalmHandler.handle.test.js
+2026-12-18	2026-12-18 11:56:52	genuine-backlog	src/services/automation/handlers/spells/faerieFireHandler.summary.test.js
+2026-12-18	2026-12-18 11:10:31	genuine-backlog	src/services/encounters/monsterLegendaryUses.ma1582-tarrasque-chomp-delegate.test.js
+2026-12-18	2026-12-18 11:56:36	genuine-backlog	src/services/encounters/monsterSummon.orcus-conjure-undead.test.js
+2026-12-18	2026-12-18 11:11:58	genuine-backlog	src/services/shared/featFinder.test.js
+2026-12-18	2026-12-18 04:16:03	genuine-backlog	src/components/char-sheet/DiceRollResult.wardingBond.test.jsx
+2026-12-18	2026-12-18 05:12:02	genuine-backlog	src/components/encounter/EncounterModal.delete-confirm-modal.test.jsx
+2026-12-18	2026-12-18 05:12:02	genuine-backlog	src/components/encounter/EncounterModal.test.jsx
+2026-12-18	2026-12-18 05:12:02	genuine-backlog	src/components/encounter/MonsterCardHelpers.banish-transport.test.js
+2026-12-18	2026-12-18 05:16:38	genuine-backlog	src/components/encounter/MonsterCardModal.cockatrice-regent-bite.test.jsx
+2026-12-18	2026-12-18 04:57:31	genuine-backlog	src/components/encounter/MonsterCardModal.conditions-extraction.test.jsx
+2026-12-18	2026-12-18 05:16:38	genuine-backlog	src/components/encounter/MonsterCardModal.legendary-uses-androsphinx.test.jsx
+2026-12-18	2026-12-18 05:16:38	genuine-backlog	src/components/encounter/MonsterCardModal.legendary-uses-arch-hag.test.jsx
+2026-12-18	2026-12-18 05:16:38	genuine-backlog	src/components/encounter/MonsterCardModal.legendary-uses-gynosphinx.test.jsx
+2026-12-18	2026-12-18 02:28:29	genuine-backlog	src/components/hex-map/PartyMarkerLayer.test.jsx
+2026-12-18	2026-12-18 05:16:38	genuine-backlog	src/components/initiative/Initiative.tv.test.jsx
+2026-12-18	2026-12-18 05:16:38	genuine-backlog	src/components/map/ItemContextMenu.keyboard.test.jsx
+2026-12-18	2026-12-18 05:12:02	genuine-backlog	src/components/map/PlacedItems.token-stacking.test.jsx
+2026-12-18	2026-12-18 05:16:38	genuine-backlog	src/components/map/Players.test.jsx
+2026-12-18	2026-12-18 04:08:05	genuine-backlog	src/hooks/combat/handlers/damageHandlerUtils.test.js
+2026-12-18	2026-12-18 00:13:29	genuine-backlog	src/hooks/combat/useSpellMetamagicGates.powerWordSkipLatch.test.js
+2026-12-18	2026-12-18 05:08:25	genuine-backlog	src/hooks/management/useCharacterManagement.test.js
+2026-12-18	2026-12-18 05:16:38	genuine-backlog	src/services/automation/common/campaignKeys.combat-summary.test.js
+2026-12-18	2026-12-18 02:45:47	genuine-backlog	src/services/automation/handlers/spells/hypnoticPatternShake.test.js
+2026-12-18	2026-12-18 05:38:08	genuine-backlog	src/services/automation/handlers/spells/sleepShakeHandler.confirm.test.js
+2026-12-18	2026-12-18 04:52:58	genuine-backlog	src/services/encounters/monsterLegendaryUses.ma1580-tarrasque-attack-delegate.test.js
+2026-12-18	2026-12-18 04:55:36	genuine-backlog	src/services/encounters/monsterSummon.sun-wukong-monkey-clones.test.js
+2026-12-18	2026-12-18 05:12:02	genuine-backlog	src/services/rules/combat/coverService.test.js
+2026-12-18	2026-12-18 05:12:02	genuine-backlog	src/services/rules/effects/clearExpirationEffects_additional_types.test.js
+2026-12-18	2026-12-18 05:08:25	genuine-backlog	src/services/rules/features/wardingBondService.concentration.test.js
+2026-12-18	2026-12-18 05:08:25	genuine-backlog	src/services/rules/spells/spellPreparationService.incrementFreeCastResource.test.js
+2026-12-19	2026-12-19 20:59:04	genuine-backlog	src/components/char-sheet/DiceRollResult.darkOnesLuck.test.jsx
+2026-12-19	2026-12-19 21:20:07	genuine-backlog	src/components/char-sheet/useCharActionsDisengageAction.test.js
+2026-12-19	2026-12-19 21:17:43	genuine-backlog	src/services/automation/handlers/class-other/giantAncestry-hillsTumble.test.js
+2026-12-19	2026-12-19 21:18:15	genuine-backlog	src/services/automation/handlers/class-other/giantAncestry-stonesEndurance.test.js
+2026-12-19	2026-12-19 19:06:55	genuine-backlog	src/services/rules/features/undeadConstructExclusion.test.js
+2026-12-19	2026-12-19 11:10:20	genuine-backlog	src/components/char-sheet/DiceRollResult.superiorityDie.test.jsx
+2026-12-19	2026-12-19 11:57:53	genuine-backlog	src/components/char-sheet/modals/divine/HealingPoolModal.full-hp-cue.test.jsx
+2026-12-19	2026-12-19 12:42:42	genuine-backlog	src/components/common/SavePromptModal.live-breakdown.test.jsx
+2026-12-19	2026-12-19 12:42:51	genuine-backlog	src/components/initiative/displayCreatureUtils.test.js
+2026-12-19	2026-12-19 12:08:43	genuine-backlog	src/services/automation/common/campaignKeys.last-disengage-action.test.js
+2026-12-19	2026-12-19 11:27:46	genuine-backlog	src/services/automation/common/campaignKeys.last-spell-cast.test.js
+2026-12-19	2026-12-19 12:08:43	genuine-backlog	src/services/automation/common/disengageEvent.test.js
+2026-12-19	2026-12-19 09:39:58	genuine-backlog	src/components/common/SavePromptModal.restore-balance.test.jsx
+2026-12-19	2026-12-19 08:51:05	genuine-backlog	src/services/automation/index.warpingImplosion.test.js
+2026-12-19	2026-12-19 09:19:14	genuine-backlog	src/services/combat/conditions/restoreBalance.test.js
+2026-12-20	2026-12-20 17:10:30	genuine-backlog	src/components/char-sheet/CharReactions.pauseSubclassHost.test.jsx
+2026-12-20	2026-12-20 17:58:00	genuine-backlog	src/components/char-sheet/CharSheet.tacticalMindWrapper.test.jsx
+2026-12-20	2026-12-20 16:14:05	genuine-backlog	src/components/char-sheet/modals/shared/CalmEmotionsModal.retire-echo.test.jsx
+2026-12-20	2026-12-20 16:13:11	genuine-backlog	src/components/char-sheet/modals/shared/HypnoticPatternModal.retire-echo.test.jsx
+2026-12-20	2026-12-20 16:12:46	genuine-backlog	src/components/char-sheet/modals/shared/TashasLaughterModal.retire-echo.test.jsx
+2026-12-20	2026-12-20 19:29:04	genuine-backlog	src/components/common/SavePromptModal.resistance.test.jsx
+2026-12-20	2026-12-20 17:08:44	genuine-backlog	src/services/automation/handlers/class-wizard/sculptSpellsHandler.test.js
+2026-12-20	2026-12-20 18:29:08	genuine-backlog	src/services/rules/combat/applyDamage.saveLaneDefenses.test.js
+2026-12-20	2026-12-20 10:55:48	genuine-backlog	src/components/char-sheet/CharSheet.darkOnesLuckWrapper.test.jsx
+2026-12-20	2026-12-20 14:35:05	genuine-backlog	src/components/common/concentrationPromptRoll.restore-balance.test.js
+2026-12-20	2026-12-20 11:29:25	genuine-backlog	src/services/combat/automation/automationInfoBuilder/starry.test.js
+2026-12-20	2026-12-20 11:29:34	genuine-backlog	src/services/shared/usesKey.test.js
+2026-12-20	2026-12-20 01:03:59	genuine-backlog	src/components/char-sheet/CharReactions.cantripPickerHost.test.jsx
+2026-12-20	2026-12-20 02:13:22	genuine-backlog	src/hooks/combat/handlers/handlePlainDamage.retire-echo.test.js
+2026-12-20	2026-12-20 02:11:36	genuine-backlog	src/hooks/combat/handlers/handleSanctuarySave.retire-echo.test.js
+2026-12-20	2026-12-20 02:11:03	genuine-backlog	src/hooks/combat/handlers/sanctuarySave.retire-echo.test.js
+2026-12-20	2026-12-20 02:12:46	genuine-backlog	src/hooks/combat/hitResolution.retire-echo.test.js
+2026-12-20	2026-12-20 00:21:33	genuine-backlog	src/services/automation/handlers/class-fighter-rogue/executeActionManeuvers.confirmSpend.test.js
+2026-12-21	2026-12-21 19:01:21	genuine-backlog	src/services/automation/handlers/class-cleric-paladin/relentlessAvengerHandler.test.js
+2026-12-21	2026-12-21 17:28:36	genuine-backlog	src/services/rules/core/attackCalc-5e-martial-arts-gate.test.js
+2026-12-21	2026-12-21 17:21:07	genuine-backlog	src/services/rules/magicItemsRawBonusAudit.test.js
+2026-12-21	2026-12-21 09:23:49	genuine-backlog	src/components/char-sheet/CharAbilities.saveBonusScope.test.jsx
+2026-12-21	2026-12-21 14:43:36	genuine-backlog	src/components/char-sheet/modals/SymbolGlyphModal.test.jsx
+2026-12-21	2026-12-21 09:26:35	genuine-backlog	src/components/char-sheet/modals/shared/SaveAttackAoeModal.corrupt-damage-gate.test.jsx
+2026-12-21	2026-12-21 14:46:52	genuine-backlog	src/components/initiative/CreatureCard.symbol-badge.test.jsx
+2026-12-21	2026-12-21 14:45:00	genuine-backlog	src/components/initiative/SymbolTriggerModal.test.jsx
+2026-12-21	2026-12-21 11:43:09	genuine-backlog	src/components/initiative/createConcentrationHandlers.restore-balance.test.jsx
+2026-12-21	2026-12-21 15:59:53	genuine-backlog	src/hooks/combat/handlers/handleNpcSaveDamage.condition-immunity-suppression.test.js
+2026-12-21	2026-12-21 15:05:54	genuine-backlog	src/hooks/combat/saveProcessing.condition-immunity-suppression.test.js
+2026-12-21	2026-12-21 10:48:13	genuine-backlog	src/services/automation/common/tricksterBlessingClock.test.js
+2026-12-21	2026-12-21 15:41:52	genuine-backlog	src/services/automation/contextBuilder-sync.symbol.test.js
+2026-12-21	2026-12-21 10:37:15	genuine-backlog	src/services/automation/handlers/spells/banishmentHandler.restore-balance.test.js
+2026-12-21	2026-12-21 09:55:10	genuine-backlog	src/services/automation/handlers/spells/crownOfMadnessHandler.restore-balance.test.js
+2026-12-21	2026-12-21 09:21:33	genuine-backlog	src/services/automation/handlers/spells/dominateHandler.restore-balance.test.js
+2026-12-21	2026-12-21 14:58:55	genuine-backlog	src/services/rules/core/attackCalc-5e-fallback-guard.test.js
+2026-12-21	2026-12-21 16:11:50	genuine-backlog	src/services/rules/features/commandService.test.js
+2026-12-21	2026-12-21 14:36:13	genuine-backlog	src/services/rules/rules-magicItems.test.js
+2026-12-21	2026-12-21 01:35:42	genuine-backlog	src/components/char-sheet/CharReactions.resumeFamilyHost.test.jsx
+2026-12-21	2026-12-21 01:36:18	genuine-backlog	src/components/char-sheet/CharSpecialActions.resumeFamilyHost.test.jsx
+2026-12-21	2026-12-21 01:34:38	genuine-backlog	src/components/char-sheet/useAttackDamageResolution.standaloneResumeFamily.test.js
+2026-12-21	2026-12-21 00:26:07	genuine-backlog	src/services/automation/handlers/spells/compulsionHandler.restore-balance.test.js
+2026-12-22	2026-12-22 21:46:31	genuine-backlog	src/components/char-sheet/char-spells/CreatureTargetPopups.aura-of-purity-copy.test.jsx
+2026-12-22	2026-12-22 20:45:03	genuine-backlog	src/services/automation/handlers/buffs/greaterInvisibilityHandler.test.js
+2026-12-22	2026-12-22 20:46:06	genuine-backlog	src/services/automation/handlers/buffs/hasteHandler.test.js
+2026-12-22	2026-12-22 20:46:30	genuine-backlog	src/services/automation/handlers/buffs/protectionFromEvilAndGoodHandler.test.js
+2026-12-22	2026-12-22 20:45:46	genuine-backlog	src/services/automation/handlers/buffs/shieldOfFaithHandler.test.js
+2026-12-22	2026-12-22 19:01:02	genuine-backlog	src/services/automation/handlers/reactions/reactionDebuffHandler.attacksVsAlly.test.js
+2026-12-22	2026-12-22 19:01:36	genuine-backlog	src/services/combat/automation/automationInfoBuilder/protection.test.js
+2026-12-22	2026-12-22 16:10:38	genuine-backlog	src/components/char-sheet/CharSpecialActions.elementalAttunement.test.jsx
+2026-12-22	2026-12-22 16:08:42	genuine-backlog	src/components/char-sheet/modals/ElementalAttunementModal.deactivation.test.jsx
+2026-12-22	2026-12-22 16:08:42	genuine-backlog	src/components/char-sheet/modals/ElementalAttunementModal.duration-clock.test.jsx
+2026-12-22	2026-12-22 16:08:52	genuine-backlog	src/components/char-sheet/modals/ElementalAttunementModal.elemental-data.test.jsx
+2026-12-22	2026-12-22 16:08:42	genuine-backlog	src/components/char-sheet/modals/ElementalAttunementModal.npc-save.test.jsx
+2026-12-22	2026-12-22 16:08:42	genuine-backlog	src/components/char-sheet/modals/ElementalAttunementModal.phase-flow.test.jsx
+2026-12-22	2026-12-22 16:08:42	genuine-backlog	src/components/char-sheet/modals/ElementalAttunementModal.player-save.test.jsx
+2026-12-22	2026-12-22 16:08:42	genuine-backlog	src/components/char-sheet/modals/ElementalAttunementModal.save-dismissed.test.jsx
+2026-12-22	2026-12-22 16:08:42	genuine-backlog	src/components/char-sheet/modals/ElementalAttunementModal.summary.test.jsx
+2026-12-22	2026-12-22 12:01:14	genuine-backlog	src/components/encounter/MonsterCardHelpers.s22-cantrip-character-ladder.test.js
+2026-12-22	2026-12-22 14:22:28	genuine-backlog	src/hooks/combat/handlers/handleNpcSaveDamage.potentCantrip2014.test.js
+2026-12-22	2026-12-22 12:15:28	genuine-backlog	src/hooks/combat/saveProcessing.typeless-save-damage-refusal.test.js
+2026-12-22	2026-12-22 12:33:31	genuine-backlog	src/services/automation/handlers/combat/attackRiderHandler.no-target-no-charge.test.js
+2026-12-22	2026-12-22 12:36:23	genuine-backlog	src/services/automation/handlers/combat/massFearHandler.saveResults.test.js
+2026-12-22	2026-12-22 15:36:19	genuine-backlog	src/services/rules/effects/turnStartEffects.elemental-attunement-incapacitated.test.js
+2026-12-22	2026-12-22 16:00:03	genuine-backlog	src/services/rules/effects/turnStartEffects.superior-defense-incapacitated.test.js
+2026-12-22	2026-12-22 12:56:41	genuine-backlog	src/services/rules/features/deathWardService.test.js
+2026-12-22	2026-12-22 11:30:02	genuine-backlog	src/components/encounter/MonsterCardModal.concentration-honest-absence.test.jsx
+2026-12-22	2026-12-22 11:43:07	genuine-backlog	src/components/encounter/MonsterCardModal.spell-attack-missing-damage-type.test.jsx
+2026-12-22	2026-12-22 11:20:59	genuine-backlog	src/services/combat/automation/automationPassives.discipleOfLife2014.test.js
+2026-12-22	2026-12-22 00:03:09	genuine-backlog	src/services/rules/features/charmImmunity.test.js
+2026-12-23	2026-12-23 20:38:19	genuine-backlog	src/components/char-sheet/CharSpecialActions.gnomishLineage.test.jsx
+2026-12-23	2026-12-23 20:11:22	genuine-backlog	src/hooks/combat/useActionSpellMetamagic.s293-unpaid-refusal.test.js
+2026-12-23	2026-12-23 20:40:56	genuine-backlog	src/services/automation/handlers/class-other/elfishLineageHandler.test.js
+2026-12-23	2026-12-23 20:37:48	genuine-backlog	src/services/automation/handlers/class-other/fiendishLegacyHandler.test.js
+2026-12-23	2026-12-23 20:35:35	genuine-backlog	src/services/automation/handlers/class-other/gnomishLineageHandler.test.js
+2026-12-23	2026-12-23 21:16:32	genuine-backlog	src/services/automation/handlers/reactions/reactionDamageHandler.polearmMaster2014Reach.test.js
+2026-12-23	2026-12-23 20:19:08	genuine-backlog	src/services/combat/conditions/hiddenRevealService.test.js
+2026-12-23	2026-12-23 20:18:32	genuine-backlog	src/services/combat/conditions/hideCheckService.test.js
+2026-12-23	2026-12-23 21:20:57	genuine-backlog	src/services/rules/features/psychicVeilService.test.js
+2026-12-23	2026-12-23 21:39:31	genuine-backlog	src/services/rules/spells/spellCastService/execution/savePath.psychic-veil.test.js
+2026-12-23	2026-12-23 21:40:12	genuine-backlog	src/services/rules/spells/spellPreparationService.raceGrantFreeCast.test.js
+2026-12-23	2026-12-23 19:03:47	genuine-backlog	src/components/char-sheet/modals/shared/AOEConditionModal.magical-ambush.test.jsx
+2026-12-23	2026-12-23 16:39:25	genuine-backlog	src/components/char-sheet/modals/shared/ColorSprayModal.test.jsx
+2026-12-23	2026-12-23 17:45:03	genuine-backlog	src/components/char-sheet/modals/shared/SaveAttackAoeModal.magical-ambush.test.jsx
+2026-12-23	2026-12-23 16:18:05	genuine-backlog	src/components/char-sheet/modals/shared/SleepModal.test.jsx
+2026-12-23	2026-12-23 19:51:24	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useMetamagicHandler.s293-unpaid-refusal.test.js
+2026-12-23	2026-12-23 19:50:58	genuine-backlog	src/hooks/combat/useSpellMetamagicGates.s293-unpaid-refusal.test.js
+2026-12-23	2026-12-23 16:59:44	genuine-backlog	src/services/combat/conditions/hiddenStateService.test.js
+2026-12-23	2026-12-23 17:19:56	genuine-backlog	src/services/rules/effects/restRules-constants.s295-spell-thief.test.js
+2026-12-23	2026-12-23 19:49:36	genuine-backlog	src/services/rules/effects/restRules-longRest.raceGrant.test.js
+2026-12-23	2026-12-23 16:39:10	genuine-backlog	src/services/rules/features/colorSprayService.hpPool.test.js
+2026-12-23	2026-12-23 16:14:23	genuine-backlog	src/services/rules/features/crownOfMadnessService.turnEnd.test.js
+2026-12-23	2026-12-23 16:04:54	genuine-backlog	src/services/rules/features/hpPoolResolution.test.js
+2026-12-23	2026-12-23 16:08:49	genuine-backlog	src/services/rules/features/sleepService.hpPool.test.js
+2026-12-23	2026-12-23 17:46:31	genuine-backlog	src/services/rules/spells/spellCastService/execution/index.magicalAmbushTransport.test.js
+2026-12-23	2026-12-23 16:39:46	genuine-backlog	src/services/rules/spells/spellCastService/execution/modalSpells.colorSpray.test.js
+2026-12-23	2026-12-23 13:58:05	genuine-backlog	src/components/char-sheet/modals/StepsOfTheFeyTauntModal.integration.test.jsx
+2026-12-23	2026-12-23 13:26:24	genuine-backlog	src/components/char-sheet/modals/StepsOfTheFeyTauntModal.noUses.test.jsx
+2026-12-23	2026-12-23 12:13:12	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow.greaseStamp.test.js
+2026-12-23	2026-12-23 15:13:05	genuine-backlog	src/services/automation/handlers/class-warlock/archfeyPresenceHandlers.test.js
+2026-12-23	2026-12-23 14:15:34	genuine-backlog	src/services/automation/handlers/class-warlock/mistyEscapeHandler.test.js
+2026-12-23	2026-12-23 09:24:32	genuine-backlog	src/services/rules/features/hypnoticPatternService.test.js
+2026-12-23	2026-12-23 01:15:48	genuine-backlog	src/hooks/combat/spellGates.stoneskin-routing.test.js
+2026-12-23	2026-12-23 02:38:11	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useMultiTargetHandler.test.js
+2026-12-23	2026-12-23 07:25:47	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useSimpleSpellHandlers.charm-runner-transport.test.js
+2026-12-23	2026-12-23 02:41:19	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useSimpleSpellHandlers.corrupt-pending.test.js
+2026-12-23	2026-12-23 01:03:22	genuine-backlog	src/services/combat/automation/automationService.buildAttackInfo.test.js
+2026-12-23	2026-12-23 01:03:58	genuine-backlog	src/services/combat/automation/automationService.core.test.js
+2026-12-23	2026-12-23 00:05:00	genuine-backlog	src/services/rules/effects/clearExpirationEffects.aura-of-purity.test.js
+2026-12-23	2026-12-23 00:44:49	genuine-backlog	src/services/rules/effects/clearExpirationEffects.holy-aura.test.js
+2026-12-24	2026-12-26 14:25:40	edited-since-maintained	src/components/hex-map/hooks/useHexMapSSESync.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/EncounterPlaytestButton.connected-clients.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/EncounterPlaytestButton.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/encounters/playtestService.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/chronicle/Chronicle.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/MonsterCardModal.print-card.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/handouts/EncounterSheetHandout.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/handouts/HandoutPreview.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/handouts/MonsterStatCard.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/handouts/NpcStatCard.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/handouts/QuestBoardHandout.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/TvToggleButton.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/TokenStatusLayer.condition-ring.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/music/MusicPlayer.empty-face.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/npcs/NPCListItem.print.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/quest-board/QuestBoard.print.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/quests/Quests.print-board.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/sessions/SessionListItem.print.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/config/tokenCosmetics.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/ui/useRailClipped.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/index.css.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/combat/conditions/tokenStatus.condition-ring.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ui/ambiencePlayer.dead-track-exhaustion.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ui/ambiencePlayer.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/InitiativeLoot.playtest.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/playtest/PlaytestBanner.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/ui/useHeldKeys.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/maps/cameraStep.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/maps-manager/MapsManager.rename-sibling-lock.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/CharSheet.modals.arm-affordance.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/TargetSelect.arm-target-focus.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ui/armTargetSignal.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/useTvPresentation.cross-tab-dismiss.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/character-creation/CharacterCreationWizard.over-cap-save-gate.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/Players.select-armed-cue.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/character/skillValidation/limits.attribution.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/wizard/useWizardNameGuard.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/config/utils.feat-cap.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/character/rulesetSwitchPreview.build-wiring.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/party-inventory/PartyInventory.item-qty-gate.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/party-inventory/PartyInventory.stale-save-banner.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/management/useReloadGuard.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/sessions/Sessions.mark-played-stamp.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/hooks/useMapLoader.pagehide-flush.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/CharSheet.modals.aoe-condition-results.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/AOEConditionModal.subcomponents.results-face.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/AreaEffectSaveFlow.live-consumer-registration.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/effects/expireStaleEffects.immunity-threading.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/DiceRollResult.extraAttackSwing.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/useCharActionsAttackHandlers.extraAttack.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/useExtraAttackChain.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/CreatureCard.tv-tier.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/TvNextUpStrip.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/common/AllySelectionModal.dismiss.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/character/extraAttacks.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/shared/featFinder.miss-log-dedupe.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/CreatureCard.inputs-a11y.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/rulesFactory.fightingStyles.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/trackedResources.secondWind.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/sidebar/Sidebar.nav-drawer.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/ui/useSmallScreen.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/TargetSelect.visitor-ownership.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/createCreatureHandlers.target-ownership.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/PlayerContextMenu.light.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/npcs/NPCs.kit-classes.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/quests/Quests.kit-classes.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/sessions/Sessions.kit-classes.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/EncounterBuilder.kit-classes.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/EncounterModal.kit-chrome.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/GMCopilot/DenialExplainer.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-admin/AiReadinessPanel.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/LightingOverlay.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/hooks/useLighting.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/common/campaignKeys.copilot-sound.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-builder/AiDesignerSection.pending-plan-freshness.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-builder/AiDesignerSection.rejected-plan-preservation.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ai/applyFailureCopy.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-enter-failed/CampaignEnterFailed.back-btn.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-selection/CampaignSelection.standard-modal-a11y.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/campaign/seededCampaign.seed-prefill.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/App.character-store-rescope.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/runtime/useRuntimeState.evictCharacterStores.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-admin/CampaignAdmin.delete-lock.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-admin/AiWorldConsole.ledger-incomplete.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ai/incompleteLedgerCopy.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-admin/AiWorldConsole.ledger-pending.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/DiceRollResult.directDamageDisclosure.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/sessions/SessionPlannerModal.recap-ai-gate.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/sessions/Sessions.recap-banner.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/log/LogEnforcementDenied.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/CoordinateLegend.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/coordinateLabels.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/log/LogNarrative.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ui/logService.cover.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/MonsterAction.first-press-map-gate.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/MonsterCardModal.first-press-map-gate.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/maps/spawnTokenPlacement.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/MonsterCardHelpers.resolve-attack-range.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/combat/rangeValidation.dual-range.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/dice/diceRoller.forced-roll.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/character-creation/CharacterCreationWizard.header.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/App.campaign-switch-wizards.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/spells/subclassSpellIntegrity.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/Map.ghost-flip.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/PlacedItems.last-known.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/PlacedItems.token-status.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/TokenStatusLayer.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/hooks/useLastKnownPositions.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/spells/spells5eSrdAudit.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/Players.token-status.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/character-creation/RulesetSwitchConfirmModal.capped-rows.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/music/MusicSfxControls.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/App.level-up-celebration.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/gm-screen/GMScreenPartyTable.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/gm-screen/partyRowData.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/TokenStatusIndicators.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/combat/conditions/conditionDisplay.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/combat/conditions/tokenStatus.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/TvRollPanel.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/encounters/monsterBestiarySearch.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/gm-screen/GMScreenQuickRef.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/char-summary/CharHitPoints.death-save-chip.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/EffectAdder.effects-zone-hint.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/DiceRollResult.savageChipByteExact.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/AttackRiderModal.option-aria-labels.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/runtime/useRuntimeState.deleteRuntimeKey.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/CharActions.damagePopupChainRetire.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/createCreatureHandlers.clearCombatLatches.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/useTvPresentation.victory-gate.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/combat/npcPlaceholder.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/DiceRollResult.roll-line-separation.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/common/SavePromptModal.consumerless-rescue.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/combat/steps/attackRollPostDamage.shieldBashRider.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/CharActions.attackDwell.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/maps-manager/MapsManager.rename-aria-label.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/MassHealModal.focus.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/common/popup.close-restore.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/common/MonsterNameAutocomplete.focus-intent.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/npcs/NpcUnarmedConfirmModal.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/campaign/characterCurrency.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/char-summary/CharSummary-AvatarZoomArming.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/MonsterCardModal.avatar.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/MonsterCardModal.header-layout.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/common/avatarSrc.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/common/popup.focus-retention.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/MonsterCardModal.target-arm.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/MonsterCardModal.unarmed-attack-refusal.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/factions/Factions.row-delete.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/settlements/Settlements.row-delete.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/npcs/NPCs.bestiary-name.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/npcs/bestiaryNameGuard.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/EncounterBuilder.toolbar-labels.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/maps-manager/MapsManager.activate-notice.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/combat/applyDamage.relentlessRage.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/DiceRollResult.hpTransition.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/CharBonusActions.cannotActPopup.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useTwoStageHandlers.enhanceAbility.pay.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/shared/reviveTargetHp.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/combat/spellGates.revivify-refused-row.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/combat/useSpellMetamagicGates.revivify-material-precedence.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/HandOfUltimateMercyModal.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/useCharActionsAutomation.houm-chooser.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/SecondaryTargetModal.inverted-hp.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/handlers/healing/healingHandler.handOfHealing.stale-snapshot-apply-leg.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/shared/hpModifier.heal-never-drains.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/HandOfHealingModal.picker-dismiss.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/handlers/healing/healingHandler.handOfHealing.live-cs-hp-echo.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/combat/conditions/savePromptService.death-save-evict-mirror.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/HandOfHealingModal.live-conditions-echo.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/char-summary/TrackedResourceInput.display-clamp.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/divine/HealingPoolModal.pool-clamp-hints.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/divine/HealingPoolModal.live-conditions-echo.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/divine/HealingPoolModal.amount-capacity.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/divine/HealingPoolModal.overheal.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/handlers/healing/healingHandler.handOfHealing.full-hp-refusal.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/handlers/healing/healingHandler.monk-actual-heal-payload.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/handlers/healing/healingHandler.touchTargetLiveHp.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-builder/AiDesignerSection.aria-labels.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ai/dressCapabilities.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/maps/dungeonGenerator.seeded-shuffle.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/maps/adjacentDungeonGenerator.seeded-shuffle.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/maps/rng.shuffle.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/maps/adjacentDungeonGenerator.room-size-corridor-options.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/CreatureCard.initiativeVisitorFace.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/management/useMapHistory.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/maps/backToMapLabel.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/encounters/encounterStagingService.activate-lane.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/hex-map/hooks/useTravelToolSync.parity.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/hex-map/hooks/useArrivalEchoNotice.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/PlacedItems-hidden-vs-fog.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/combat/applyDamage.charm-strip-meta.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/ShortRestModal.dialog-semantics.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/TurnEconomyStrip.gm-advisory.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/combat/useSpellMetamagicGates.enforcement-denial-no-spend.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/combat/useSpellMetamagicGates.material-refused.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/combat/useLoggedDiceRollAttack.ledger-dice.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/npcs/npcCombatService.pending-oa-drop.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/common/campaignKeys.pendingOas.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/combat/turnState.speed-resolution.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/navigationHandlers.pendingOas.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/combat/pendingOpportunityAttacks.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/TurnEconomyStrip.second-turn.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/encounters/initiativeService.active-creature-pointer.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/createAutoBreakConditionHandler.second-turn.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/ConditionEffectBadges.slasher-disadv-badge.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/useTvPresentation.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/encounters/initiativeService.second-turn.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/CreatureCard.name-a11y.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/VictoryBanner.no-capture.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/DiceRollResult.away-note.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/PartyPresenceModal.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/combat/initiativeProcessing.away.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/combat/assertCanAct.away.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/combat/canTakeAction.away.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/encounters/initiativeService.presence.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/MonsterCardModal.data-kind.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/combat/useLoggedDiceRollEventHandlers.drain-gm-ownership.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/VictoryBanner.modal-tier.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/EncounterBuilder.bounded-render.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/features/repeatSaveService.prompt-source.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/TvMusicTransport.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/character-creation/WizardStepMagicItems.custom-untick-guard.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/handlers/combat/attackRiderHandler.vt-primary-save.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/baseActionDescriptions.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/sidebar/SidebarShell.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-builder/AiDesignerSection.clear-conversation.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/combat/steps/attackRollDamageCalc-crit-ledger-shape.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/spells/spellValidation.prose-stoplist.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modalStateMerge.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/BlindnessDeafnessModal.save-dismissed.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/StepsOfTheFeyTauntModal.save-dismissed.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/AOEConditionModal.save-dismissed.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/AreaEffectTargetModalBase.save-dismissed.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/CalmEmotionsModal.save-dismissed.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/HypnoticPatternModal.save-dismissed.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/SaveAttackHealModal.save-dismissed.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/SetConditionModal.save-dismissed.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/shared/TashasLaughterModal.save-dismissed.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/common/savePrompt.log-save-dismissed.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/CharReactions.beguiling-twist-dismiss.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/handlers/combat/saveOnlyHandler.dismiss.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/CreatureCard.overlay-options.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/Map.unknown-item.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ui/storage.patch-coalesce.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/GenericPropSVG.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/PlacedItems.unknown-type.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/maps/itemSprites.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/campaign/seededCampaign.local-date.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/contextBuilder-sync.corona-attack-lane.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-selection/CampaignSelection.post-delete-notice.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/hooks/useEphemeralToast.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/campaign/seededCampaign.rumorArticles.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ui/formatUtils.weaponRange.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/common/savePrompt.drain-evict.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/common/savePrompt.drop-pending.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/char-summary/CharSummary-Ally-a11y.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-selection/CampaignSelection.sse-sync.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/common/campaignKeys.pending-heal.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-selection/CampaignSelection.type-badges.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/campaign/starterSeedService.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/encounters/creatureControl.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/common/useDeleteRequest.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/Map.indoor-pois.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/SpellOverlayConfirmModal.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/Map3D/map3dScene.hidden-dim.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/PlacedItems.tokens.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/DeleteFromMapModal.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-admin/AiWorldConsole.applied-state.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-admin/AiRefereeSection.no-actor.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ai/actorStats.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ai/proposedNoChange.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/common/DressPreviewOverlay.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-admin/CampaignAdmin.rollback-modal.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/log/LogSinks.sanitize.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/models/SpellOverlay.nonSecureOrigin.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/hooks/useMapLoader.rejected-load.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/maps/mapLoadNotice.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ui/storage.combat-summary-status.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/encounters/combatData.strict-load.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/MonsterAction.at-will-chip.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/encounters/monsterAbilityUses.at-will-sentinel.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/EffectAdder.effects-cancel-escape.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/EffectAdder.effects-search-order.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/initiative/EffectAdder.suppression-notice.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/EncounterGeneratorModal.planar.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/sidebar/Sidebar.delete-error.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/management/useCharacterManagement.delete-error.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/campaign/characterFileName.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/hooks/management/useCharacterManagement.delete-filename.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/common/CampaignReloadNotice/CampaignReloadNotice.reload-broadcast.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/error-boundary/ErrorBoundary.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/hex-map/hooks/useTravelToolSync.mount-window.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/hex-map/hooks/useTravelToolSync.shared-trip.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/campaign/sessionsService.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/common/MapContextSync.dedupe.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/common/MapDescriptionPanel.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/Map.description-panel.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/encounter/EncounterGeneratorModal.budget-history.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/map/hooks/useMapLoader.read-only.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/character-creation/RitualMasterModal.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/spells/spellCastService/execution/triggerSpells.removeCurse.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/popups/TargetPopupBase.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/common/CreatureBadge.test.jsx
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/combat/dc-success-half-leak-family.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/rules/core/senseUtils.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/useInitiativeEffects.targetEffectsPost.test.js
+2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/ui/utils.test.js
