@@ -8,10 +8,26 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import EncounterMonsterTable from './EncounterMonsterTable.jsx';
 
+// Fixtures carry real stat-block shapes (the Atk column reads `actions`):
+// goblin/orc are single-attack rows, the dragon rides a Multiattack clause.
+// Attack counts are chosen to stay clear of the literal-text assertions below
+// (no atk cell may render '2' — the goblin qty tile owns that text).
 const sampleMonsters = [
-  { index: 'goblin', name: 'Goblin', challenge_rating: 0.25, xp: 50, type: 'humanoid', environments: ['forest', 'underdark'] },
-  { index: 'orc', name: 'Orc', challenge_rating: 0.5, xp: 100, type: 'humanoid', environments: ['hill', 'mountain'] },
-  { index: 'dragon', name: 'Young Dragon', challenge_rating: 10, xp: 5900, type: 'dragon', environments: ['underground'] },
+  {
+    index: 'goblin', name: 'Goblin', challenge_rating: 0.25, xp: 50, type: 'humanoid', environments: ['forest', 'underdark'],
+    actions: [{ name: 'Scimitar', description: 'Melee Weapon Attack: +4 to hit, reach 5 ft.', attack_bonus: 4 }],
+  },
+  {
+    index: 'orc', name: 'Orc', challenge_rating: 0.5, xp: 100, type: 'humanoid', environments: ['hill', 'mountain'],
+    actions: [{ name: 'Greataxe', description: 'Melee Weapon Attack: +5 to hit, reach 5 ft.', attack_bonus: 5 }],
+  },
+  {
+    index: 'dragon', name: 'Young Dragon', challenge_rating: 10, xp: 5900, type: 'dragon', environments: ['underground'],
+    actions: [
+      { name: 'Multiattack', description: 'The dragon makes three Rend attacks.' },
+      { name: 'Bite', description: 'Melee Attack Roll: +9, reach 5 ft.', attack_bonus: 9 },
+    ],
+  },
 ];
 
 function renderTable(overrides = {}) {
@@ -114,7 +130,7 @@ describe('EncounterMonsterTable', () => {
   describe('columns and rows', () => {
     it('renders every column and cell text when showEnvironment is true', () => {
       const { container } = renderTable();
-      for (const header of ['Sel', 'Monster', 'CR', 'XP', 'Env', 'Qty', 'Details', 'Remove']) {
+      for (const header of ['Sel', 'Monster', 'CR', 'XP', 'Atk', 'Env', 'Qty', 'Details', 'Remove']) {
         expect(screen.getByText(header)).toBeInTheDocument();
       }
       const rows = screen.getAllByRole('row');
@@ -191,7 +207,37 @@ describe('EncounterMonsterTable', () => {
       expect(screen.queryByLabelText(/quantity of/)).not.toBeInTheDocument();
       expect(screen.queryByLabelText('Remove Goblin')).not.toBeInTheDocument();
       // One em-dash per row, from the qty>0 fallback (source: qty > 0 ? controls : &mdash;).
+      // The Atk cells render numbers here (the fixtures carry real actions),
+      // so the qty fallback stays the only em-dash source.
       expect(screen.getAllByText('\u2014')).toHaveLength(sampleMonsters.length);
+    });
+  });
+
+  describe('attacks-per-turn column', () => {
+    it('renders the derived attack count per row with a per-turn title', () => {
+      const { container } = renderTable();
+      const atkCells = container.querySelectorAll('td.col-atk');
+      expect(atkCells).toHaveLength(sampleMonsters.length);
+      // goblin 1 (single Scimitar), orc 1 (single Greataxe), dragon 3 (Multiattack).
+      expect(atkCells[0]).toHaveTextContent('1');
+      expect(atkCells[0]).toHaveAttribute('title', '1 attack per turn');
+      expect(atkCells[2]).toHaveTextContent('3');
+      expect(atkCells[2]).toHaveAttribute('title', '3 attacks per turn');
+      expect(screen.getByTestId('attacks-0')).toBeInTheDocument();
+    });
+
+    it('renders the honest em-dash face for a stub row (no actions array)', () => {
+      const stub = { index: 'gone', name: 'Gone', challenge_rating: 1, xp: 200, type: 'aberration' };
+      const { container } = renderTable({ filteredMonsters: [stub], selectedMonsters: [] });
+      const cell = container.querySelector('td.col-atk');
+      expect(cell).toHaveTextContent('\u2014');
+      expect(cell).toHaveAttribute('title', 'No determinate attack count in the stat block');
+    });
+
+    it('renders 0 for an authored empty actions array', () => {
+      const seaHorse = { index: 'sea-horse', name: 'Sea Horse', challenge_rating: 0, xp: 0, type: 'beast', actions: [] };
+      const { container } = renderTable({ filteredMonsters: [seaHorse], selectedMonsters: [] });
+      expect(container.querySelector('td.col-atk')).toHaveTextContent('0');
     });
   });
 
@@ -254,6 +300,7 @@ describe('EncounterMonsterTable', () => {
         ['Sort by monster name', 'name'],
         ['Sort by challenge rating', 'cr'],
         ['Sort by XP', 'xp'],
+        ['Sort by attacks per turn', 'atk'],
         ['Sort by environment', 'env'],
       ];
       for (const [label, columnKey] of sortableHeaders) {

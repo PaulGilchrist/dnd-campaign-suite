@@ -16,6 +16,8 @@
  * controls stay reachable.
  */
 
+import { getMonsterAttacksPerTurn } from './monsterAttackCount.js';
+
 export const BESTIARY_RENDER_CAP = 50;
 
 function crToNumber(cr) {
@@ -47,6 +49,13 @@ const monsterSortExtractors = {
   name: (m) => m.name.toLowerCase(),
   cr: (m) => m.challenge_rating || 0,
   xp: (m) => m.xp || 0,
+  // Attacks-per-turn (Encounter Builder's Atk column). An unknown count (a
+  // stub ref or an unparseable Multiattack) sorts FIRST — the anomaly rows
+  // stay visible to the GM instead of hiding as a fabricated 0.
+  atk: (m) => {
+    const count = getMonsterAttacksPerTurn(m);
+    return count === null ? Number.NEGATIVE_INFINITY : count;
+  },
   env: (m) => (m.environments || []).join(', ').toLowerCase(),
 };
 

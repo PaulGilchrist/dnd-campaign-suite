@@ -4,6 +4,7 @@ import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
 import useEncounterManagement from '../../hooks/management/useEncounterManagement.js';
 import EncounterFilterPanel from './EncounterFilterPanel.jsx';
 import EncounterSummaryPanel from './EncounterSummaryPanel.jsx';
+import EncounterActionEconomy from './EncounterActionEconomy.jsx';
 import EncounterMonsterTable from './EncounterMonsterTable.jsx';
 import EncounterSelectedMonsters from './EncounterSelectedMonsters.jsx';
 import EncounterModal from './EncounterModal.jsx';
@@ -829,6 +830,7 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
            onRemovePlayer={handleRemovePlayer}
            onPlayerLevelChange={handlePlayerLevelChange}
           />
+          <div className="encounter-summary-column">
           <EncounterSummaryPanel
            totalMonsterXP={totalMonsterXP}
            monsterCount={monsterCount}
@@ -840,6 +842,14 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
           selectedMonsters={selectedMonsters}
           onClearMonsters={() => setSelectedMonsters([])}
         />
+          {/* Action economy readout — party vs monster attacks per round. The
+              strip owns its data (usePartyAttacks + totalMonsterAttacks) so
+              this body stays at its statement ceiling. */}
+          <EncounterActionEconomy
+            characters={characters}
+            selectedMonsters={selectedMonsters}
+          />
+          </div>
       </div>
 
          {/* Selected Monsters Detail */}

@@ -105,4 +105,22 @@ describe('compareMonsters', () => {
     const sorted = [...MONSTERS].sort((a, b) => compareMonsters(a, b, 'sel', 'asc', [MONSTERS[4]]));
     expect(sorted[0].index).toBe('rat');
   });
+
+  describe('the "atk" field (attacks-per-turn column)', () => {
+    const ATK_MONSTERS = [
+      { index: 'single', name: 'Single', actions: [{ name: 'Scimitar', description: 'Melee Weapon Attack: +4 to hit.', attack_bonus: 4 }] },
+      { index: 'double', name: 'Double', actions: [{ name: 'Multiattack', description: 'It makes two Rend attacks.' }] },
+      { index: 'triple', name: 'Triple', actions: [{ name: 'Multiattack', description: 'It makes three Rend attacks.' }] },
+      { index: 'zero', name: 'Zero', actions: [] },
+      { index: 'stub', name: 'Stub' }, // no actions array — unknown
+    ];
+
+    it('sorts by the derived attack count, direction honored', () => {
+      const asc = [...ATK_MONSTERS].sort((a, b) => compareMonsters(a, b, 'atk', 'asc', []));
+      // Unknown (stub) sorts FIRST — anomaly rows stay visible, never a hidden 0.
+      expect(asc.map(m => m.index)).toEqual(['stub', 'zero', 'single', 'double', 'triple']);
+      const desc = [...ATK_MONSTERS].sort((a, b) => compareMonsters(a, b, 'atk', 'desc', []));
+      expect(desc.map(m => m.index)).toEqual(['triple', 'double', 'single', 'zero', 'stub']);
+    });
+  });
 });

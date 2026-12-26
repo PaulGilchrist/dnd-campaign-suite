@@ -249,6 +249,56 @@
 [data-theme="light"] .encounter-builder .summary-item-difficulty-hard .summary-value { color: #9a3412; }
 [data-theme="light"] .encounter-builder .summary-item-difficulty-deadly .summary-value { color: #b91c1c; }
 
+/* Summary column (encounter-top-row grid child): the summary card stacked
+   above the action-economy strip. The grid's min-width:0 law already covers
+   the wrapper as a grid child. */
+.encounter-builder .encounter-summary-column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Action-economy readout (GM encounter balancing) — party vs monster attack
+   totals below the summary card. Same surface language as .summary-item. */
+.encounter-builder .summary-action-economy {
+  background: var(--background-color-surface);
+  border: 1px solid var(--border-color-light);
+  border-radius: 4px;
+  padding: 8px;
+  text-align: center;
+}
+
+.encounter-builder .action-economy-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 0.85rem;
+  color: var(--color-text);
+}
+
+.encounter-builder .action-economy-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: default;
+}
+
+.encounter-builder .action-economy-side i {
+  color: var(--color-text-muted);
+}
+
+.encounter-builder .action-economy-side strong {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.encounter-builder .action-economy-versus {
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+}
+
 /* ============ Monster Table ============ */
 .encounter-builder .encounter-monster-table-section {
   margin-bottom: 16px;
@@ -402,6 +452,7 @@
 .encounter-builder .col-name { font-weight: 500; }
 .encounter-builder .col-cr { width: 50px; text-align: center; }
 .encounter-builder .col-xp { width: 70px; text-align: right; font-family: monospace; }
+.encounter-builder .col-atk { width: 44px; text-align: center; font-family: monospace; }
 .encounter-builder .col-env { max-width: 150px; font-size: 0.82rem; color: var(--color-text-secondary); }
 .encounter-builder .col-qty { width: 90px; text-align: center; }
 .encounter-builder .col-details { width: 36px; text-align: center; }
@@ -410,6 +461,7 @@
 /* Header alignment - overrides default th{text-align:left} */
 .encounter-builder .monster-table th.col-check,
 .encounter-builder .monster-table th.col-cr,
+.encounter-builder .monster-table th.col-atk,
 .encounter-builder .monster-table th.col-qty,
 .encounter-builder .monster-table th.col-details,
 .encounter-builder .monster-table th.col-remove {

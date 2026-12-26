@@ -1,4 +1,5 @@
 import './EncounterBuilder.css';
+import { getMonsterAttacksPerTurn } from '../../services/encounters/monsterAttackCount.js';
 
 const MONSTER_TYPES = [
   { value: '', label: 'All Types' },
@@ -58,6 +59,7 @@ function MonsterTableRow({
   onViewDetails,
 }) {
   const envLabel = (monster.environments || []).map(e => e.charAt(0).toUpperCase() + e.slice(1)).join(', ');
+  const attacks = getMonsterAttacksPerTurn(monster);
   return (
     <tr
       className={`monster-row ${selected ? 'monster-row-selected' : ''}`}
@@ -76,6 +78,16 @@ function MonsterTableRow({
       <td className="col-name">{monster.name}</td>
       <td className="col-cr">{monster.challenge_rating}</td>
       <td className="col-xp">{monster.xp.toLocaleString()}</td>
+      {/* Attacks per turn — runtime-derived from the stat block's Multiattack
+          clause (monsterAttackCount.js); "—" is the honest unknown face (a
+          variable count like the Hydra's, or an unresolvable stub ref). */}
+      <td
+        className="col-atk"
+        data-testid={`attacks-${rowIndex}`}
+        title={attacks === null ? 'No determinate attack count in the stat block' : `${attacks} attack${attacks === 1 ? '' : 's'} per turn`}
+      >
+        {attacks === null ? '—' : attacks}
+      </td>
       {showEnvironment && (
         <td className="col-env">{envLabel}</td>
       )}
@@ -247,6 +259,7 @@ function EncounterMonsterTable({
                 <SortableHeader field="name" label="Monster" className="col-name" ariaLabel="Sort by monster name" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
                 <SortableHeader field="cr" label="CR" className="col-cr" ariaLabel="Sort by challenge rating" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
                 <SortableHeader field="xp" label="XP" className="col-xp" ariaLabel="Sort by XP" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
+                <SortableHeader field="atk" label="Atk" className="col-atk" ariaLabel="Sort by attacks per turn" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
                 {showEnvironment && (
                   <SortableHeader field="env" label="Env" className="col-env" ariaLabel="Sort by environment" sortField={sortField} sortDirection={sortDirection} onSort={onSort} />
                 )}
