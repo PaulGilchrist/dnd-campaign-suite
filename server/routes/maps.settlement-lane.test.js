@@ -250,7 +250,7 @@ describe('maps - settlement create lane (GM)', () => {
 
     it.each([
         ['non-string cell', { cells: ['abc'] }, /"x,y" cell string/],
-        ['bad width', { width: 3 }, /"width" must be one of: 1, 2/],
+        ['bad width', { width: 3 }, /"width" must be one of: 1, 1\.5, 2/],
         ['bad surface', { surface: 'asphalt' }, /"surface" must be one of: dirt, cobble/],
         ['off-grid cell', { cells: ['99,99'] }, /outside the map's 60×60 grid/],
     ])('400s a road row with %s', async (_label, overrides, pattern) => {

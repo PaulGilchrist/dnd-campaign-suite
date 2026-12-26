@@ -48,8 +48,11 @@ export const TOOL_ERASE = 'erase';
 // ── Road law (owner ruling 2026-12-16: painted strokes, smoothed) ─────────
 // Roads store painted CELL runs raw (`cells: ['x,y', …]`) and render as
 // Catmull-Rom-smoothed ribbons (services/maps/settlementGeometry.js owns the
-// curve math). Width is in cells; surface is the render treatment.
-export const ROAD_WIDTHS = [1, 2];
+// curve math). Width is in cells; surface is the render treatment. The enum
+// carries a half-cell step: 1.5 is the generated main street's width (owner
+// 2026-12-26 — wider than the 1-cell alleys, but the double-wide 2 read as a
+// highway against the buildings).
+export const ROAD_WIDTHS = [1, 1.5, 2];
 export const DEFAULT_ROAD_WIDTH = 1;
 export const ROAD_SURFACES = ['dirt', 'cobble'];
 export const DEFAULT_ROAD_SURFACE = 'dirt';

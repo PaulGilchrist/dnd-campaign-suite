@@ -20,6 +20,7 @@ import {
     footprintFeet,
     isAdjacentToBuilding,
     findBuildingOverlap,
+    findRoadOverlap,
     smoothRoadCenterline,
     smoothRoads,
     roadMergeOrder,
@@ -193,9 +194,12 @@ describe('smoothRoads / nearestRoadPoint', () => {
         { id: 'r2', cells: ['20,2', '20,3', '20,4'] },          // vertical, far away
     ]);
 
-    it('carries the road id and a sampled centerline per row', () => {
+    it('carries the road id, its width (documented default when absent) and a sampled centerline per row', () => {
         expect(roads.map(r => r.id)).toEqual(['r1', 'r2']);
         expect(roads[0].points.length).toBeGreaterThan(4);
+        expect(roads[0].width).toBe(1); // DEFAULT_ROAD_WIDTH — the render law's default
+        const wide = smoothRoads([{ id: 'r3', cells: ['2,10', '3,10'], width: 2 }]);
+        expect(wide[0].width).toBe(2);
     });
 
     it('finds the nearest point with its segment tangent (horizontal road → unit x tangent)', () => {
@@ -206,6 +210,16 @@ describe('smoothRoads / nearestRoadPoint', () => {
         expect(Math.abs(hit.tangent.x)).toBeCloseTo(1, 6);
         expect(hit.tangent.y).toBeCloseTo(0, 6);
         expect(hit.distance).toBeCloseTo(2.5, 6);
+        expect(hit.halfWidth).toBeCloseTo(0.5, 6); // width-1 default
+    });
+
+    it('reports the winning road surface half width (the facing math clears the SURFACE)', () => {
+        const mixed = smoothRoads([
+            { id: 'thin', cells: ['2,10', '3,10', '4,10', '5,10'] },
+            { id: 'wide', cells: ['2,14', '3,14', '4,14', '5,14'], width: 2 },
+        ]);
+        expect(nearestRoadPoint(mixed, 3.5, 12).halfWidth).toBeCloseTo(0.5, 6);
+        expect(nearestRoadPoint(mixed, 3.5, 15).halfWidth).toBeCloseTo(1, 6);
     });
 
     it('picks the CLOSEST road when several qualify', () => {
@@ -243,34 +257,90 @@ describe('autoFacingRotation', () => {
 });
 
 describe('anchorForFacing', () => {
-    it('places a 180°-faced (door north) building a setback SOUTH of the road point', () => {
+    it('places a 180°-faced (door north) building behind the road SURFACE (half width + setback)', () => {
         const b = building({ x: 0, y: 0, w: 4, h: 3, rotation: 180 });
-        const anchor = anchorForFacing(b, { x: 10, y: 10 });
-        expect(anchor.x).toBeCloseTo(8, 6);   // center (10, 12) → anchor (8, 10.5)
-        expect(anchor.y).toBeCloseTo(10.5, 6);
-        // The whole footprint sits behind the road point's normal plane.
+        // A width-1 road: its surface reaches 0.5 cells from the centerline.
+        const anchor = anchorForFacing(b, { point: { x: 10, y: 10 }, halfWidth: 0.5 });
+        // support 1.5 + halfWidth 0.5 + setback 0.5 = 2.5 from the centerline
+        // → center (10, 12.5) → anchor (8, 11).
+        expect(anchor.x).toBeCloseTo(8, 6);
+        expect(anchor.y).toBeCloseTo(11, 6);
+        // The whole footprint sits behind the road's surface edge.
         for (const corner of buildingCorners({ ...b, ...anchor })) {
-            expect(corner.y).toBeGreaterThanOrEqual(10 + ROAD_SETBACK_CELLS - 1e-9);
+            expect(corner.y).toBeGreaterThanOrEqual(10 + 0.5 + ROAD_SETBACK_CELLS - 1e-9);
         }
+    });
+
+    it('clears a width-2 road by its FULL half width (the frontage never sits on the cobbles)', () => {
+        const b = building({ x: 0, y: 0, w: 4, h: 3, rotation: 180 });
+        const anchor = anchorForFacing(b, { point: { x: 10, y: 10 }, halfWidth: 1 });
+        // support 1.5 + halfWidth 1.0 + setback 0.5 = 3.0 → center (10, 13) → anchor (8, 11.5).
+        expect(anchor.x).toBeCloseTo(8, 6);
+        expect(anchor.y).toBeCloseTo(11.5, 6);
     });
 
     it('holds the setback guarantee at a free angle (32°)', () => {
         const b = building({ x: 0, y: 0, w: 3, h: 2, rotation: 32 });
         const roadPoint = { x: 20, y: 15 };
-        const anchor = anchorForFacing(b, roadPoint);
+        const anchor = anchorForFacing(b, { point: roadPoint, halfWidth: 0.5 });
         const placed = { ...b, ...anchor };
         const normal = doorNormal(placed.rotation);
         // Every corner's projection along the door normal stays ≤ roadPoint's
-        // projection minus the setback (the building never crosses the plane).
+        // projection minus the half width plus the setback (the building never
+        // crosses the road's surface edge plane).
         const roadProjection = roadPoint.x * normal.x + roadPoint.y * normal.y;
         for (const corner of buildingCorners(placed)) {
             const projection = corner.x * normal.x + corner.y * normal.y;
-            expect(projection).toBeLessThanOrEqual(roadProjection - ROAD_SETBACK_CELLS + 1e-9);
+            expect(projection).toBeLessThanOrEqual(roadProjection - 0.5 - ROAD_SETBACK_CELLS + 1e-9);
         }
     });
 
     it('returns null without a road point', () => {
         expect(anchorForFacing(building(), null)).toBeNull();
+    });
+
+    it('throws when the hit carries no half width (no fabricated zero — the no-fallback law)', () => {
+        const b = building({ rotation: 180 });
+        expect(() => anchorForFacing(b, { point: { x: 10, y: 10 } })).toThrow(/halfWidth/);
+    });
+});
+
+// The building-vs-road law (the overlap law's twin on the street side): the
+// generator's placement guard refuses any candidate whose occupied cells stand
+// ON a road's surface band (centerline ± half width).
+describe('findRoadOverlap — the building-vs-road law', () => {
+    const road = { id: 'r-main', cells: ['2,10', '3,10', '4,10', '5,10', '6,10'], width: 2, surface: 'cobble' };
+    const row = (over = {}) => ({ id: 'b1', type: 'inn', name: 'Inn', x: 3, y: 11, w: 2, h: 2, rotation: 0, autoFacing: true, visible: true, linkedMap: null, ...over });
+
+    it('refuses a row whose occupied cells sit inside the width-2 surface band', () => {
+        // Centerline y=10.5; the width-2 band reaches y=11.5. The row at
+        // y=11 occupies cell centers y=11.5/12.5 — its front row stands ON the
+        // cobbles (the exact artifact the 2026-12-26 owner report flagged).
+        expect(findRoadOverlap(row(), [road])).toBeTruthy();
+    });
+
+    it('accepts a row that stands clear beyond the surface edge', () => {
+        // Centers y=13.5/14.5 — two cells clear of the band's 11.5 reach.
+        expect(findRoadOverlap(row({ y: 13 }), [road])).toBeNull();
+    });
+
+    it('refuses a row standing on a width-1 centerline, accepts one clear of the band', () => {
+        const dirt = { id: 'r-dirt', cells: ['2,10', '3,10', '4,10', '5,10'], width: 1, surface: 'dirt' };
+        // Row y=10: centers y=10.5/11.5 — 10.5 sits ON the centerline (dist 0).
+        expect(findRoadOverlap(row({ y: 10 }), [dirt])).toBeTruthy();
+        // Row y=8: centers y=8.5/9.5 — the nearest center is 1.0 from the
+        // centerline, clear of the 0.5 band reach.
+        expect(findRoadOverlap(row({ y: 8 }), [dirt])).toBeNull();
+    });
+
+    it('a one-cell road has no ribbon and no band (the one-cell law)', () => {
+        const stub = { id: 'r-stub', cells: ['3,10'], width: 1, surface: 'dirt' };
+        expect(findRoadOverlap(row({ x: 2, y: 9 }), [stub])).toBeNull();
+    });
+
+    it('returns null for a null row and for an empty network', () => {
+        expect(findRoadOverlap(null, [road])).toBeNull();
+        expect(findRoadOverlap(row(), [])).toBeNull();
     });
 });
 

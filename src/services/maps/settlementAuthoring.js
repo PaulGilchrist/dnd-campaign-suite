@@ -101,7 +101,7 @@ export function refaceBuilding(building, roads, gridSize) {
   if (rotation === null) return building;
   const faced = { ...building, rotation };
   const nearest = nearestRoadPoint(smoothed, faced.x + faced.w / 2, faced.y + faced.h / 2);
-  const anchor = anchorForFacing(faced, nearest && nearest.point);
+  const anchor = anchorForFacing(faced, nearest);
   if (!anchor) return faced;
   const placed = { ...faced, x: Math.round(anchor.x), y: Math.round(anchor.y) };
   return { ...placed, ...clampAnchor(placed, gridSize) };

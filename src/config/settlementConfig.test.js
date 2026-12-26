@@ -111,7 +111,7 @@ describe('scale + road enums', () => {
     });
 
     it('road widths/surfaces are closed enums', () => {
-        expect(ROAD_WIDTHS).toEqual([1, 2]);
+        expect(ROAD_WIDTHS).toEqual([1, 1.5, 2]);
         expect(ROAD_SURFACES).toEqual(['dirt', 'cobble']);
     });
 

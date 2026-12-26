@@ -155,6 +155,33 @@ export function findBuildingOverlap(row, rows) {
   return null;
 }
 
+// The building-vs-road law (the overlap law's twin on the street side): a row
+// stands ON a road when any of its occupied cells' centers falls within that
+// road's surface band — the rendered ribbon's centerline ± half width (a
+// one-cell road has no ribbon and no band, the one-cell law).
+// findBuildingOverlap governs building-vs-building; this governs
+// building-vs-road. The generator's placement guard consumes it: a candidate
+// whose frontage still clips a jogged spine or a nearby alley is refused,
+// never forced. Returns the first collision { roadId, cells } or null when
+// the row stands clear.
+export function findRoadOverlap(row, roads) {
+  if (!row) return null;
+  const smoothed = smoothRoads(roads);
+  const cells = occupiedCells(row);
+  for (const road of smoothed) {
+    const halfWidth = (road.width || DEFAULT_ROAD_WIDTH) / 2;
+    const shared = [];
+    for (const key of cells) {
+      const cell = parseCellKey(key);
+      if (!cell) continue;
+      const proj = projectOnPolyline(road.points, { x: cell.x + 0.5, y: cell.y + 0.5 });
+      if (proj && proj.dist <= halfWidth + 1e-9) shared.push(key);
+    }
+    if (shared.length > 0) return { roadId: road.id, cells: shared };
+  }
+  return null;
+}
+
 // ── Roads ───────────────────────────────────────────────────────────────────
 // Roads store painted CELL runs raw; this smooths them into a centerline the
 // render ribbon, the nearest-road query and the generator all share.
@@ -201,10 +228,13 @@ export function smoothRoadCenterline(cells, samplesPerSegment = 6) {
   return out;
 }
 
-// Smooth every road row into { id, points } once per render/query pass.
+// Smooth every road row into { id, width, points } once per render/query pass
+// — the width rides along so the facing math can clear the road SURFACE (the
+// rendered ribbon spans centerline ± half width), never just its centerline.
 export function smoothRoads(roads) {
   return (roads || []).map((road) => ({
     id: road.id,
+    width: road.width || DEFAULT_ROAD_WIDTH,
     points: smoothRoadCenterline(road.cells),
   }));
 }
@@ -329,8 +359,9 @@ export function roadRenderPoints(road, allRoads) {
 
 // Nearest point on any smoothed road centerline to (x, y): point-segment
 // projection over every segment, global minimum wins. Returns
-// { roadId, point, tangent, distance } — tangent is the unit direction of
-// the winning segment (the auto-facing input) — or null when no road has
+// { roadId, halfWidth, point, tangent, distance } — tangent is the unit
+// direction of the winning segment (the auto-facing input), halfWidth is the
+// winning road's surface reach from its centerline — or null when no road has
 // any usable segment.
 export function nearestRoadPoint(smoothRoadsList, x, y) {
   let best = null;
@@ -350,7 +381,13 @@ export function nearestRoadPoint(smoothRoadsList, x, y) {
       const dist = Math.hypot(x - px, y - py);
       if (!best || dist < best.distance) {
         const len = Math.sqrt(lenSq);
-        best = { roadId: road.id, point: { x: px, y: py }, tangent: { x: abx / len, y: aby / len }, distance: dist };
+        best = {
+          roadId: road.id,
+          halfWidth: (road.width || DEFAULT_ROAD_WIDTH) / 2,
+          point: { x: px, y: py },
+          tangent: { x: abx / len, y: aby / len },
+          distance: dist,
+        };
       }
     }
   }
@@ -374,20 +411,30 @@ export function autoFacingRotation(building, roads) {
 }
 
 // Where a faced building's anchor sits so the WHOLE footprint stands at least
-// ROAD_SETBACK_CELLS behind the road point's normal plane: the center is
-// placed at roadPoint - normal·(support + setback), where `support` is the
+// ROAD_SETBACK_CELLS behind the road's SURFACE edge: the center is placed at
+// roadPoint - normal·(support + halfWidth + setback), where `support` is the
 // rectangle's farthest extent along the door normal (exact for any angle —
 // the projection guarantee holds at every rotation, not just the axis
-// families). The generator and the place-near-road snap both consume this;
+// families) and `halfWidth` is the winning road's surface reach from its
+// centerline (the rendered ribbon spans centerline ± half width — a setback
+// measured from the CENTERLINE alone parks the frontage ON a width-2 street's
+// surface). The generator and the place-near-road snap both consume this;
 // returns null without a road point, and never mutates the building. The
 // caller faces first (autoFacingRotation), then anchors, so the two agree.
-export function anchorForFacing(building, roadPoint) {
-  if (!roadPoint) return null;
+export function anchorForFacing(building, nearest) {
+  if (!nearest || !nearest.point) return null;
+  if (!Number.isFinite(nearest.halfWidth)) {
+    // Contract violation by the caller (nearestRoadPoint always carries it) —
+    // loud refusal, never a fabricated zero that would snap the frontage onto
+    // the road surface (the no-fallback law).
+    throw new Error('anchorForFacing: nearest.halfWidth required — the setback clears the road surface, not its centerline');
+  }
   const normal = doorNormal(rotationOf(building));
   const support = rectangleSupport(building, normal);
+  const offset = support + nearest.halfWidth + ROAD_SETBACK_CELLS;
   const center = {
-    x: roadPoint.x - normal.x * (support + ROAD_SETBACK_CELLS),
-    y: roadPoint.y - normal.y * (support + ROAD_SETBACK_CELLS),
+    x: nearest.point.x - normal.x * offset,
+    y: nearest.point.y - normal.y * offset,
   };
   return { x: center.x - building.w / 2, y: center.y - building.h / 2 };
 }

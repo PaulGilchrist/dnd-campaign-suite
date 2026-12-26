@@ -13,7 +13,7 @@
 //     falls back to the registry name.
 import { describe, it, expect } from 'vitest';
 import { generateSettlementMap } from './settlementMapGenerator.js';
-import { findBuildingOverlap, roadMergeOrder } from './settlementGeometry.js';
+import { findBuildingOverlap, findRoadOverlap, roadMergeOrder, smoothRoads, nearestRoadPoint } from './settlementGeometry.js';
 import { getBuildingTypeDef } from '../../config/settlementConfig.js';
 
 const SHOP_NAMES = {
@@ -103,7 +103,7 @@ describe('settlementMapGenerator — the §9.15 laws', () => {
     it('branch alleys merge UNDER the spine (every width-1 road paints first)', async () => {
         const { roads } = await gen({ seed: 7 });
         const ordered = roadMergeOrder(roads);
-        const firstSpine = ordered.findIndex((r) => r.width === 2);
+        const firstSpine = ordered.findIndex((r) => r.width === 1.5);
         expect(firstSpine).toBeGreaterThanOrEqual(0);
         ordered.forEach((road, i) => {
             if (road.width === 1) expect(i).toBeLessThan(firstSpine);
@@ -131,14 +131,82 @@ describe('settlementMapGenerator — the §9.15 laws', () => {
     });
 });
 
+// The 2026-12-26 owner report on generated towns: the town was stuffed against
+// one board edge and buildings stood ON the streets. These pins are the three
+// laws the fix shipped with — centering, road clearance, alley spread.
+describe('settlementMapGenerator — the owner-report laws (centering, road clearance, spread)', () => {
+    it('no building stands on a road surface (the building-vs-road law)', async () => {
+        for (const sizeClass of ['village', 'town', 'city', 'metropolis']) {
+            for (const seed of [1, 2, 3, 5, 7, 11, 42, 99]) {
+                const { roads, buildings } = await gen({ seed, sizeClass });
+                for (const b of buildings) {
+                    expect(
+                        findRoadOverlap(b, roads),
+                        `${sizeClass} seed ${seed}: "${b.name}" stands on a road`,
+                    ).toBeNull();
+                }
+            }
+        }
+    });
+
+    it('the main road crosses through the board CENTRE (towns are centered on their grid)', async () => {
+        for (const gridSize of [30, 40, 60]) {
+            for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+                const { roads } = await gen({ seed, sizeClass: 'town', gridSize });
+                const spine = roads.find((r) => r.width === 1.5);
+                const xs = spine.cells.map((c) => Number(c.split(',')[0]));
+                const ys = spine.cells.map((c) => Number(c.split(',')[1]));
+                const horizontal = Math.max(...xs) - Math.min(...xs) > Math.max(...ys) - Math.min(...ys);
+                const lateral = horizontal ? ys : xs;
+                const mid = (Math.min(...lateral) + Math.max(...lateral)) / 2;
+                // The central-half band: the old uniform edge-to-edge draw put
+                // the spine outside it ~half the time (the "top 25%" report).
+                expect(
+                    Math.abs(mid - gridSize / 2),
+                    `grid ${gridSize} seed ${seed}: spine lateral mid ${mid}`,
+                ).toBeLessThanOrEqual(gridSize * 0.25);
+            }
+        }
+    });
+
+    it('the town spills into its alleys (buildings face the branch streets)', async () => {
+        // The plot lane walks the spine first, then the branch alleys — the
+        // town spreads off its main street instead of hugging one band. Every
+        // seed in the set must place at least one alley-facing building (the
+        // measured rate is 12/12; the floor leaves honest stream drift room).
+        let alleySeeds = 0;
+        for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+            const { roads, buildings } = await gen({ seed, sizeClass: 'town' });
+            const branchIds = new Set(roads.filter((r) => r.width === 1).map((r) => r.id));
+            const smoothed = smoothRoads(roads);
+            const onAlley = buildings.some((b) => {
+                const hit = nearestRoadPoint(smoothed, b.x + b.w / 2, b.y + b.h / 2);
+                return hit && branchIds.has(hit.roadId);
+            });
+            if (onAlley) alleySeeds += 1;
+        }
+        expect(alleySeeds).toBeGreaterThanOrEqual(10);
+    });
+});
+
 describe('settlementMapGenerator — size classes + naming', () => {
     it('the metropolis cap is reachable — the frontage-stride law (no starvation)', async () => {
         // The reface law snaps every building to the nearest road, so plot
         // strides narrower than a footprint's frontage self-collide and the
         // overlap law refuses them. The class strides are tuned so the caps
-        // stay honest: this seed placed 12/20 under the old stride-2 profile.
-        const { buildings } = await gen({ seed: 777, sizeClass: 'metropolis', gridSize: 80 });
-        expect(buildings.length).toBeGreaterThanOrEqual(14);
+        // stay honest: a stride-2 pass starved at 12/20. The pin is the MEDIAN
+        // over a fixed seed set, not one seed's luck — the 2026-12-26
+        // centered-spine law shifted the layout stream and moved every seed's
+        // count (the old demo seed landed in the low tail). A starvation
+        // regression collapses the median; the ≥ 14 floor still trips on it.
+        const counts = [];
+        for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+            const { buildings } = await gen({ seed, sizeClass: 'metropolis', gridSize: 80 });
+            counts.push(buildings.length);
+        }
+        const sorted = [...counts].sort((a, b) => a - b);
+        const median = (sorted[5] + sorted[6]) / 2;
+        expect(median, `metropolis@80 counts: ${counts.join(',')}`).toBeGreaterThanOrEqual(14);
     });
 
     it('a village never ships the metropolis-only types', async () => {

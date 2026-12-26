@@ -22,7 +22,7 @@
 import { mulberry32, shuffle } from './rng.js';
 import { getBuildingTypeDef } from '../../config/settlementConfig.js';
 import { createBuildingRow, newBuildingId, newRoadId } from './settlementAuthoring.js';
-import { findBuildingOverlap } from './settlementGeometry.js';
+import { findBuildingOverlap, findRoadOverlap } from './settlementGeometry.js';
 
 // Registry type → the shop-names.json pool key. Types WITHOUT a pool keep
 // their registry name (the institutional faces — Town Hall, Warehouse, Jail —
@@ -42,11 +42,11 @@ const NAME_POOL_KEYS = {
 };
 
 // Size-class profiles (the planner's SIZE vocabulary, one source: the
-// SETTLEMENT_SIZE_CLASSES config list). stride = spine cells between plot
-// samples — tuned to BUILDING FRONTAGE: reface snaps every building to the
-// nearest road at the setback, so same-side plots closer than a footprint's
-// frontage collide and the overlap law refuses them (the starvation a
-// stride-2 pass showed: 12/19 placed). Wider strides keep the caps honest.
+// SETTLEMENT_SIZE_CLASSES config list). stride = cells between plot samples
+// along each street — tuned to BUILDING FRONTAGE: reface snaps every building
+// to the nearest road at the setback, so same-side plots closer than a
+// footprint's frontage collide and the overlap law refuses them (the starvation
+// a stride-2 pass showed: 12/19 placed). Wider strides keep the caps honest.
 // skip = the empty-plot probability (realism); cap = the building ceiling
 // (plus exactly one market square); types = the class-weighted pool,
 // metropolis being the only class that ships the hidden thieves_hideout.
@@ -82,12 +82,16 @@ const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 // The main-road spine: enter one edge, exit toward the opposite side, with
 // perpendicular momentum jogs every few cells — the fixture main road's shape
 // (long runs + 1–2 cell jogs), which reads as a town street after the
-// Catmull-Rom smoothing.
+// Catmull-Rom smoothing. The spine crosses through the board's CENTRE (owner
+// 2026-12-26: a town is centered on its grid and spreads from there) — a small
+// organic offset around the middle, never a uniform edge-to-edge draw that
+// could stuff the whole town against one border.
 function walkSpine(rng, gridSize) {
     const horizontal = rng() < 0.5;
     const lo = 2;
     const hi = gridSize - 3;
-    let along = lo + Math.floor(rng() * (hi - lo));
+    const offset = (rng() * 2 - 1) * gridSize * 0.08;
+    let along = clampInt(Math.round(gridSize / 2 + offset), lo, hi);
     let across = lo;
     const cells = [];
     let step = 0;
@@ -136,8 +140,8 @@ function walkBranch(rng, spineCells, spineHorizontal, gridSize) {
 // type's DEFAULT footprint (ruling 12 — the generator never resizes; the GLB
 // is authored at the default footprint, so 2D and 3D stay aligned), then
 // createBuildingRow re-faces it (rotation + setback + clamp) and the overlap
-// predicate gets the FINAL row. Null = refused (collision, off-board, or an
-// unknown type) — the caller skips the plot, never forces.
+// predicate gets the FINAL row. Null = refused (collision, off-board, on a
+// road surface, or an unknown type) — the caller skips the plot, never forces.
 function tryPlace({ typeId, center, roads, buildings, gridSize, idFactory }) {
     const def = getBuildingTypeDef(typeId);
     if (!def) return null;
@@ -146,6 +150,11 @@ function tryPlace({ typeId, center, roads, buildings, gridSize, idFactory }) {
     const row = createBuildingRow({ typeId, x, y, roads, gridSize, idFactory });
     if (!row) return null;
     if (findBuildingOverlap(row, buildings)) return null;
+    // The building-vs-road law: the setback snap keeps the frontage clear of
+    // the NEAREST road, but a jogged spine or a nearby alley can still clip
+    // the footprint — refuse those candidates rather than ship a building
+    // standing on a street (owner 2026-12-26).
+    if (findRoadOverlap(row, roads)) return null;
     return row;
 }
 
@@ -161,29 +170,39 @@ function spineNormal(cells, i) {
     return { nx: -ty, ny: tx };
 }
 
-// The road network: the spine first (width 2 cobble), then 1–3 branch alleys
+// The road network: the spine first (width 1.5 cobble — wider than the
+// 1-cell alleys but not double wide; owner 2026-12-26: the width-2 main
+// street read as a highway against the buildings), then 1–3 branch alleys
 // that START on a spine cell — the §9.15 junction law's merger end, so the
-// alleys paint UNDER the main road from the first render.
+// alleys paint UNDER the main road from the first render. The branches ride
+// back as their own list: the plot lane walks them after the spine, which is
+// how the town spreads off its main street instead of hugging one band.
 function buildRoadNetwork(rng, gridSize, roadIdFactory) {
     const spine = walkSpine(rng, gridSize);
     const roads = [{
         id: roadIdFactory(),
         cells: spine.cells.map(([x, y]) => `${x},${y}`),
-        width: 2,
+        width: 1.5,
         surface: 'cobble',
     }];
+    const branches = [];
     const branchCount = 1 + Math.floor(rng() * 3);
     for (let i = 0; i < branchCount; i++) {
         const cells = walkBranch(rng, spine.cells, spine.horizontal, gridSize);
         if (!cells) continue;
-        roads.push({
+        const road = {
             id: roadIdFactory(),
             cells: cells.map(([x, y]) => `${x},${y}`),
             width: 1,
             surface: 'dirt',
-        });
+        };
+        roads.push(road);
+        // The plot lane samples the RAW cell walk (the [x,y] pairs, the same
+        // shape as spine.cells) — the road row above is its document
+        // serialization, not its internal representation.
+        branches.push({ id: road.id, cells });
     }
-    return { roads, spine };
+    return { roads, spine, branches };
 }
 
 // The market square: exactly one, biased to the board center (the center-most
@@ -239,39 +258,47 @@ function makeNameChooser(names, rng) {
     };
 }
 
-// The plot lane: samples along both sides of the spine at the class stride,
-// rolls the empty-plot probability, and places the class-weighted type pool
-// in shuffled order. A colliding candidate leaves the plot empty — the
-// overlap law refuses, it never forces.
-function placeTownBuildings({ spine, roads, buildings, profile, gridSize, idFactory, nameFor, rng }) {
+// The plot lane: samples along both sides of EVERY street at the class stride
+// — the main spine first (the town's frontage), then the branch alleys — and
+// places the class-weighted type pool in shuffled order. The alley pass is how
+// the town spreads off its main street to use the grid instead of hugging one
+// band: the cap stops either pass, so the town fills its main street and spills
+// into the alleys with whatever capacity is left. A skipped or colliding
+// candidate leaves the plot empty — the overlap/road laws refuse, they never
+// force.
+function placeTownBuildings({ spine, branches, roads, buildings, profile, gridSize, idFactory, nameFor, rng }) {
     const poolOrder = shuffle(profile.types.slice(), rng);
     let typeCursor = 0;
-    for (let i = 0; i < spine.cells.length && buildings.length < profile.cap + 1; i += profile.stride) {
-        const [cx, cy] = spine.cells[i];
-        const { nx, ny } = spineNormal(spine.cells, i);
-        for (const side of [1, -1]) {
-            if (buildings.length >= profile.cap + 1) break;
-            if (typeCursor >= poolOrder.length) break;
-            if (rng() < profile.skip) continue; // the empty plot, for realism
-            const typeId = poolOrder[typeCursor];
-            const def = getBuildingTypeDef(typeId);
-            typeCursor += 1;
-            const depth = Math.max(def.defaultFootprint.w, def.defaultFootprint.h) / 2 + 1.5;
-            const jitter = rng() * 1.5;
-            const center = {
-                x: cx + nx * side * (depth + jitter),
-                y: cy + ny * side * (depth + jitter),
-            };
-            const row = tryPlace({ typeId, center, roads, buildings, gridSize, idFactory });
-            if (!row) continue; // collision — the plot stays empty
-            row.name = nameFor(typeId, def);
-            // The hideout ships hidden (the registry's own description: "ships
-            // hidden until the GM reveals it") — the hidden-building law's
-            // player face from the first render.
-            if (typeId === 'thieves_hideout') row.visible = false;
-            buildings.push(row);
+    const placeAlong = (cells) => {
+        for (let i = 0; i < cells.length && buildings.length < profile.cap + 1; i += profile.stride) {
+            const [cx, cy] = cells[i];
+            const { nx, ny } = spineNormal(cells, i);
+            for (const side of [1, -1]) {
+                if (buildings.length >= profile.cap + 1) break;
+                if (typeCursor >= poolOrder.length) break;
+                if (rng() < profile.skip) continue; // the empty plot, for realism
+                const typeId = poolOrder[typeCursor];
+                const def = getBuildingTypeDef(typeId);
+                typeCursor += 1;
+                const depth = Math.max(def.defaultFootprint.w, def.defaultFootprint.h) / 2 + 1.5;
+                const jitter = rng() * 1.5;
+                const center = {
+                    x: cx + nx * side * (depth + jitter),
+                    y: cy + ny * side * (depth + jitter),
+                };
+                const row = tryPlace({ typeId, center, roads, buildings, gridSize, idFactory });
+                if (!row) continue; // collision — the plot stays empty
+                row.name = nameFor(typeId, def);
+                // The hideout ships hidden (the registry's own description: "ships
+                // hidden until the GM reveals it") — the hidden-building law's
+                // player face from the first render.
+                if (typeId === 'thieves_hideout') row.visible = false;
+                buildings.push(row);
+            }
         }
-    }
+    };
+    placeAlong(spine.cells);
+    for (const road of branches) placeAlong(road.cells);
 }
 
 // The generator's single entry (the regenerate lane calls it with the STAMPED
@@ -320,11 +347,11 @@ export function generateSettlementMapSync({
     const effectiveSeed = seed !== undefined ? seed : Math.floor(Math.random() * 100000);
     const rng = mulberry32(effectiveSeed);
 
-    const { roads, spine } = buildRoadNetwork(rng, gridSize, roadIdFactory);
+    const { roads, spine, branches } = buildRoadNetwork(rng, gridSize, roadIdFactory);
     const buildings = [];
     placeMarketSquare(spine, roads, buildings, gridSize, idFactory);
     placeTownBuildings({
-        spine, roads, buildings, profile, gridSize, idFactory,
+        spine, branches, roads, buildings, profile, gridSize, idFactory,
         nameFor: makeNameChooser(shopNames, rng),
         rng,
     });
