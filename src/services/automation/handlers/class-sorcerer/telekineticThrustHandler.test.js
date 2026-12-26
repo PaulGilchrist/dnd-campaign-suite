@@ -1,13 +1,19 @@
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-25
 // Pins telekineticThrustHandler.js's OWN implementation copy (manual thrust row):
 // handle save-delegation, applyTelekineticThrust save flow, applyThrustEffect
 // prone-add + storage.set + own log composition. #925/#1017 log-honesty canon:
 // the no-options "ready" face commits nothing (no spend, no effect) and writes
 // NO ability_use row — the row is stamped only on the committed face (spend
-// committed upstream). Does NOT pin the CLA-355
-// telekineticThrustUses uses gate (owned by psionicStrikeHandler.thrustRestGate
-// .test.js — all handle tests run at implicit uses=1 with no spend assertions)
-// nor the CLA-273 round latches (psionicStrikeHandler.test.js).
+// committed upstream). Owned elsewhere, cited not re-probed:
+//   - CLA-355 telekineticThrustUses uses gate, the options-free "ready" face's
+//     full popup shape, and the handle no-target (W13=A) refusal:
+//     psionicStrikeHandler.thrustRestGate.test.js (all handle tests here run at
+//     implicit uses=1 with no spend assertions).
+//   - CLA-273 round latches: psionicStrikeHandler.test.js.
+//   - buildResultMessage's copy contract (Success/Failure faces + the
+//     unknown-effect option-name fallback): openHandTechniqueHandler.test.js —
+//     its header owns the ONLY coverage of that contract (no dedicated suite
+//     exists); this lane pins only the handler's chosenOption pass-through.
 // FLAG (source duplication, for final report): applyTelekineticThrust/
 // applyThrustEffect here are near-copies of psionicStrikeHandler.resolveThrustChain/
 // knockThrustTargetProne — this suite deliberately pins THIS copy's wording
@@ -96,31 +102,14 @@ describe('telekineticThrustHandler', () => {
     });
 
     describe('handle', () => {
-        it('returns info popup when no options available', async () => {
+        it('the no-options "ready" face commits NOTHING — no log row (#925/#1017 log-honesty canon)', async () => {
             const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', 'map');
 
+            // The ready popup's full shape + no-spend + no-prompt are byte-pinned
+            // in the gate lane (psionicStrikeHandler.thrustRestGate.test.js
+            // "options-free ready" test); this lane owns the log-honesty half: a
+            // face that commits no spend and no effect writes NO ability_use row.
             expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toContain('ready');
-            expect(result.payload.description).toContain('Psionic Strike');
-        });
-
-        it.each([
-            [true, 'Goblin'],
-            [false, null],
-        ])('writes NO ability_use row on the no-options "ready" face when target exists: %s (no commit — #925/#1017 canon)', async (hasTarget, targetName) => {
-            if (hasTarget) {
-                damageUtils.getCombatContext.mockResolvedValue({
-                    attacker: { nextTargetAttacking: targetName },
-                });
-                damageUtils.getTargetFromAttacker.mockReturnValue({ name: targetName });
-            }
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', 'map');
-
-            // The "ready" face commits NOTHING — no uses gate, no spend, no
-            // effect (the spend + effect live behind options.length > 0). No
-            // commit → no "used" row; the ready popup is the face's surface.
             expect(logService.addEntry).not.toHaveBeenCalled();
         });
 
@@ -145,21 +134,21 @@ describe('telekineticThrustHandler', () => {
             });
         });
 
-        it.each([
-            ['STR', 'STR'],
-            ['DEX', 'DEX'],
-        ])('uses %s saveType when specified in automation', async (autoSaveType, expectedType) => {
+        it('forwards the automation saveType to the save prompt (data-driven, not hardcoded)', async () => {
             setupSaveMock();
             damageUtils.getCombatContext.mockResolvedValue({
                 attacker: { nextTargetAttacking: 'Goblin' },
             });
             damageUtils.getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
 
-            await handle(makeActionWithOptions({ saveType: autoSaveType }), makePlayerStats(), 'test-campaign', 'map');
+            await handle(makeActionWithOptions({ saveType: 'DEX' }), makePlayerStats(), 'test-campaign', 'map');
 
+            // A non-default saveType proves the field is READ from the automation
+            // (the gate lane pins the STR value shape; a hardcoded 'STR' would
+            // pass that but fail here).
             expect(savePrompt.createSaveListener).toHaveBeenCalledWith('test-campaign', {
                 targetName: 'Goblin',
-                saveType: expectedType,
+                saveType: 'DEX',
                 saveDc: 13,
             });
         });
@@ -174,7 +163,9 @@ describe('telekineticThrustHandler', () => {
 
             // The committed face is the only row-writing face left in handle()
             // (the "ready" face writes no rows post-#1017) — the use row's
-            // rejection must still degrade gracefully there.
+            // rejection must still degrade gracefully there. A standing
+            // rejection exercises EVERY .catch site in the flow (use row,
+            // pre-save roll row, post-save roll-result row) in one run.
             const result = await handle(makeActionWithOptions(), makePlayerStats(), 'test-campaign', 'map');
 
             expect(result.type).toBe('popup');
@@ -196,7 +187,7 @@ describe('telekineticThrustHandler', () => {
             expect(result).toBeNull();
         });
 
-        it('returns popup with no-target message when targetName is null', async () => {
+        it('returns the family no-target notice when targetName is null', async () => {
             const result = await applyTelekineticThrust({
                     action: makeActionWithOptions(),
                     playerStats: makePlayerStats(),
@@ -207,29 +198,14 @@ describe('telekineticThrustHandler', () => {
                 });
 
             expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('No target selected');
+            // The family no-target idiom (byte-identical across the rider
+            // family — attackRiderHandler.no-target-no-charge.test.js cites
+            // THIS lane as the canonical pin): pin the full notice, not just
+            // its opening fragment.
+            expect(result.payload.description).toContain('No target selected — effect noted for manual application');
         });
 
-        it('creates a save listener and waits for the result', async () => {
-            setupSaveMock({ success: false, total: 10, roll: 8, saveBonus: 2 });
-
-            await applyTelekineticThrust({
-                    action: makeActionWithOptions(),
-                    playerStats: makePlayerStats(),
-                    campaignName: 'test-campaign',
-                    targetName: 'Goblin',
-                    saveDc: 13,
-                    saveType: 'STR',
-                });
-
-            expect(savePrompt.createSaveListener).toHaveBeenCalledWith('test-campaign', {
-                targetName: 'Goblin',
-                saveType: 'STR',
-                saveDc: 13,
-            });
-        });
-
-        it('returns a popup indicating success when save passes', async () => {
+        it('returns a popup indicating success when save passes — and applies NO effect', async () => {
             setupSaveMock({ success: true, total: 15, roll: 12, saveBonus: 3 });
 
             const result = await applyTelekineticThrust({
@@ -244,23 +220,9 @@ describe('telekineticThrustHandler', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Success');
             expect(result.payload.description).toContain('No effect applied');
-        });
-
-        it('returns a popup indicating failure and applies effect when save fails', async () => {
-            setupSaveMock({ success: false, total: 10, roll: 8, saveBonus: 2 });
-
-            const result = await applyTelekineticThrust({
-                    action: makeActionWithOptions(),
-                    playerStats: makePlayerStats(),
-                    campaignName: 'test-campaign',
-                    targetName: 'Goblin',
-                    saveDc: 13,
-                    saveType: 'STR',
-                });
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Failure');
-            expect(result.payload.description).toContain('Push');
+            // The behavioral half of "No effect applied": a passed save writes
+            // no condition (the copy alone would pass even if the effect fired).
+            expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
         });
 
         it('applies prone condition and push when save fails and target is not already prone', async () => {
@@ -284,6 +246,9 @@ describe('telekineticThrustHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Failure');
+            // The chosenOption pass-through to buildResultMessage (the copy
+            // contract itself is owned by openHandTechniqueHandler.test.js).
+            expect(result.payload.description).toContain('Push');
             expect(conditionSaveService.addCondition).toHaveBeenCalledWith(
                 expect.objectContaining({
                     combatSummary: combatContext,
@@ -306,15 +271,16 @@ describe('telekineticThrustHandler', () => {
             }));
         });
 
-        it('skips prone condition when target is already prone', async () => {
+        // The two early-return guards inside applyThrustEffect, parameterized:
+        // already-prone (the rules-relevant skip) and creature-absent-from-the-
+        // combat-context (data-integrity skip). Both stop BEFORE addCondition,
+        // the combatSummary write, AND the effect's ability_use row.
+        it.each([
+            ['already prone', [{ name: 'Goblin', conditions: [{ key: 'prone' }] }]],
+            ['absent from the combat context', []],
+        ])('applies NO condition, NO combatSummary write and NO effect row when the target is %s', async (_label, creatures) => {
             setupSaveMock({ success: false, total: 10, roll: 8, saveBonus: 2 });
-
-            const combatContext = {
-                creatures: [
-                    { name: 'Goblin', conditions: [{ key: 'prone' }] },
-                ],
-            };
-            damageUtils.getCombatContext.mockResolvedValue(combatContext);
+            damageUtils.getCombatContext.mockResolvedValue({ creatures });
 
             const result = await applyTelekineticThrust({
                     action: makeActionWithOptions(),
@@ -329,78 +295,11 @@ describe('telekineticThrustHandler', () => {
             expect(result.payload.description).toContain('Failure');
             expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
             expect(storage.set).not.toHaveBeenCalled();
-        });
-
-        it('uses option name in result message for unknown effect types', async () => {
-            setupSaveMock({ success: false, total: 10, roll: 8, saveBonus: 2 });
-
-            const combatContext = {
-                creatures: [
-                    { name: 'Goblin', conditions: [] },
-                ],
-            };
-            damageUtils.getCombatContext.mockResolvedValue(combatContext);
-
-            const actionWithUnknownEffect = {
-                name: 'Telekinetic Thrust',
-                automation: {
-                    type: 'telekinetic_thrust',
-                    saveType: 'STR',
-                    options: [{ name: 'Unique Effect', effect: 'custom_effect', value: 15 }],
-                },
-            };
-
-            const result = await applyTelekineticThrust({
-                    action: actionWithUnknownEffect,
-                    playerStats: makePlayerStats(),
-                    campaignName: 'test-campaign',
-                    targetName: 'Goblin',
-                    saveDc: 13,
-                    saveType: 'STR',
-                });
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Failure');
-            expect(result.payload.description).toContain('Unique Effect');
-        });
-
-        it('handles missing target creature gracefully on failure', async () => {
-            setupSaveMock({ success: false, total: 10, roll: 8, saveBonus: 2 });
-
-            const combatContext = {
-                creatures: [],
-            };
-            damageUtils.getCombatContext.mockResolvedValue(combatContext);
-
-            const result = await applyTelekineticThrust({
-                    action: makeActionWithOptions(),
-                    playerStats: makePlayerStats(),
-                    campaignName: 'test-campaign',
-                    targetName: 'Goblin',
-                    saveDc: 13,
-                    saveType: 'STR',
-                });
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Failure');
-            expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
-        });
-
-        it('handles addEntry rejection gracefully', async () => {
-            setupSaveMock({ success: true, total: 15, roll: 12, saveBonus: 3 });
-            logService.addEntry.mockRejectedValueOnce(new Error('log error')).mockResolvedValue(undefined);
-
-            const result = await applyTelekineticThrust({
-                    action: makeActionWithOptions(),
-                    playerStats: makePlayerStats(),
-                    campaignName: 'test-campaign',
-                    targetName: 'Goblin',
-                    saveDc: 13,
-                    saveType: 'STR',
-                });
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Success');
+            // The roll rows (type 'roll') are the only writes on these paths.
+            expect(logService.addEntry).not.toHaveBeenCalledWith(
+                'test-campaign',
+                expect.objectContaining({ type: 'ability_use' }),
+            );
         });
 
         it('refuses to fabricate a push distance when the option authors none — Prone still applies, log drops the push claim, LOUD (B5-13 / fixpass#1224 face (b))', async () => {
@@ -459,6 +358,8 @@ describe('telekineticThrustHandler', () => {
                 promise: Promise.reject(new Error('save failed')),
             });
 
+            // No fail-open: a broken save mechanism propagates — the handler
+            // must never surface a fabricated success/failure popup for it.
             await expect(
                 applyTelekineticThrust({
                         action: makeActionWithOptions(),

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 // Regression pin (fixpass#561 — ASYNC-COMMIT-FACE WITH STATE-FLAG-ONLY GUARD
 // family from the #559 latch-class scan, member 2): CharSpecialActions
 // handleEncouragingSongSkip — the CreatureSelectionModal picker-host onSkip
@@ -123,7 +123,7 @@ describe('CharSpecialActions - Encouraging Song skip latch', () => {
   });
 
   it('the settle releases the latch — a reopened picker skips again', async () => {
-    capturePopup();
+    const { setPopupHtml } = capturePopup();
     openSongPicker();
     await waitFor(() => {
       expect(screen.getByTestId('creature-selection-modal')).toBeInTheDocument();
@@ -147,5 +147,11 @@ describe('CharSpecialActions - Encouraging Song skip latch', () => {
       expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
     });
     expect(skipEncouragingSong).toHaveBeenCalledTimes(2);
+    // Both skips fully settled through the popup lane — a wedge that let the
+    // second skip dispatch but never display its result fails here. (Single-
+    // skip happy path incl. popup content is pinned stronger in
+    // CharSpecialActions.modalsInline.test.jsx; not re-pinned here.)
+    expect(setPopupHtml).toHaveBeenCalledTimes(2);
+    expect(setPopupHtml).toHaveBeenLastCalledWith(expect.stringContaining('Skipped.'));
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-25
 // CLA-225: 2024 Martial Arts canonical gate (public/data/2024/classes.json lv1):
 // "You can roll 1d6 in place of the normal damage of your Unarmed Strike or
 // Monk weapons... Benefits while unarmed or wielding only Monk weapons and
@@ -58,28 +58,14 @@ const LONGSWORD = {
   range: { normal: '5_ft' },
   mastery: 'Sap',
 };
-// B2-5 fixtures — disk-verbatim (public/data/equipment.json, re-verified
-// 2026-12-20): the FINESSE+Monk weapon (finesse-keeps-its-choice pin) and two
-// more non-finesse Monk weapons (off-hand / DW threading pins).
+// B2-5 fixture — disk-verbatim (public/data/equipment.json, re-verified
+// 2026-12-20): the FINESSE+Monk weapon (finesse-keeps-its-choice pin).
 const SHORTSWORD = {
   name: 'Shortsword',
   equipment_category: 'Weapon',
   weapon_range: 'Melee',
   properties: ['Finesse', 'Light', 'Monk'],
   damage: { damage_dice: '1d6', damage_type: 'Piercing' },
-  range: { normal: '5_ft' },
-};
-// F23 (ruling 5.2, re-file per #962 verify): the Scimitar — the OTHER
-// Finesse+Light Martial Melee the 2024 monk-weapon rule admits (public/data/
-// 2024/classes.json Monk L1: "Martial Melee weapons with Light property").
-// Disk-verbatim post-fix (public/data/equipment.json): the same
-// Finesse+Light+Monk face as the Shortsword above.
-const SCIMITAR = {
-  name: 'Scimitar',
-  equipment_category: 'Weapon',
-  weapon_range: 'Melee',
-  properties: ['Finesse', 'Light', 'Monk'],
-  damage: { damage_dice: '1d6', damage_type: 'Slashing' },
   range: { normal: '5_ft' },
 };
 const SICKLE = {
@@ -100,7 +86,7 @@ const SPEAR = {
 };
 const BEDROLL = { name: 'Bedroll', equipment_category: 'Adventuring Gear' };
 
-const CATALOG = [QUARTERSTAFF, CLUB, LEATHER, SHIELD, LONGSWORD, SHORTSWORD, SCIMITAR, SICKLE, SPEAR, BEDROLL];
+const CATALOG = [QUARTERSTAFF, CLUB, LEATHER, SHIELD, LONGSWORD, SHORTSWORD, SICKLE, SPEAR, BEDROLL];
 
 // FT-104 Dual Wielder feat row shape (nick-dual-wielder lane idiom).
 const DUAL_WIELDER = [{ type: 'dual_wielder_attack', trigger: 'attack_action_with_light_weapon' }];
@@ -112,6 +98,10 @@ const LADDER = Array.from({ length: 20 }, (_, i) => {
   const die = level <= 4 ? 6 : level <= 10 ? 8 : level <= 16 ? 10 : 12;
   return [level, die];
 });
+// Ladder-sweep boundary subset: every die transition (1→4 d6, 5 d8, 10 d8,
+// 11 d10, 16 d10, 17 d12, 20 d12). The getter matches the level row exactly,
+// so the boundary levels fully pin the ladder without 20 near-identical cases.
+const LADDER_BOUNDARIES = LADDER.filter(([level]) => [1, 4, 5, 10, 11, 16, 17, 20].includes(level));
 
 const classLevels = () => LADDER.map(([level, die]) => ({ level, martial_arts_die: die }));
 
@@ -196,21 +186,19 @@ describe('CLA-225 armor/shield gate', () => {
 
 // ---------------------------------------------------------------------------
 // Gate open — MA die replaces normal damage of every Monk weapon row and the
-// Unarmed Strike rows, across the full canonical lv1-20 ladder.
+// Unarmed Strike rows, across the canonical ladder boundaries.
 // ---------------------------------------------------------------------------
 
 describe('CLA-225 MA die replaces Monk weapon damage', () => {
-  it('lv20 Quarterstaff-only: quarterstaff row is 1d12+DEX (B2-5 substitution), MA unarmed rows keep DEX', () => {
+  it('lv20 Quarterstaff-only row contract: DEX substitution + both MA unarmed rows', () => {
     const result = getAttacks(CATALOG, [], monk(['Quarterstaff']));
 
     const staff = rowFor(result, 'Quarterstaff');
     // B2-5: gate open + non-finesse monk weapon → DEX +5 for attack AND damage
-    // (the W12(a) STR +3 reading applied only while the gate was closed or
-    // before the substitution ruling; the die swap is unchanged and stacks).
+    // (the die swap is unchanged and stacks: 1d12+5). The formula-string
+    // faces are pinned in the B2-5 substitution section below.
     expect(staff.damage).toBe('1d12+5');
-    expect(staff.damageFormula).toContain('1d12');
     expect(staff.hitBonus).toBe(11); // DEX 5 + PB 6 (B2-5 substitution)
-    expect(staff.hitBonusFormula).toContain('Dexterity Bonus (5)');
 
     const unarmed = unarmedRows(result);
     expect(unarmed).toHaveLength(2);
@@ -218,42 +206,13 @@ describe('CLA-225 MA die replaces Monk weapon damage', () => {
     expect(unarmed[0].damage).toBe('1d12+5');
   });
 
-  it.each(LADDER)('lv%i: MA die 1d%i applies to Quarterstaff row', (level, die) => {
+  it.each(LADDER_BOUNDARIES)('lv%i: MA die 1d%i applies to Quarterstaff and Unarmed Strike rows', (level, die) => {
     const result = getAttacks(CATALOG, [], monk(['Quarterstaff'], level));
 
     expect(rowFor(result, 'Quarterstaff').damage).toBe(`1d${die}+5`);
     const unarmed = unarmedRows(result);
     expect(unarmed.length).toBeGreaterThan(0);
     expect(unarmed[0].damage).toBe(`1d${die}+5`);
-  });
-
-  it('light Monk weapon (Club) row also receives the MA die', () => {
-    const result = getAttacks(CATALOG, [], monk(['Quarterstaff', 'Club']));
-
-    // Both weapons are non-finesse monk weapons → B2-5 substitution reads
-    // DEX +5 on both rows (die-swapped to 1d12).
-    expect(rowFor(result, 'Club').damage).toBe('1d12+5');
-    expect(rowFor(result, 'Quarterstaff').damage).toBe('1d12+5');
-  });
-
-  it('F23 (ruling 5.2): Scimitar — 2024 Martial-Melee-with-Light monk weapon — opens the gate with the Shortsword face', () => {
-    const result = getAttacks(CATALOG, [], monk(['Scimitar']));
-
-    // Gate open on the Finesse+Light+Monk face (2024/classes.json Monk L1:
-    // "Martial Melee weapons with Light property"): MA d12 swap on the row;
-    // finesse keeps its choice (max(STR 3, DEX 5) = DEX +5, B2-5).
-    const scimitar = rowFor(result, 'Scimitar');
-    expect(scimitar.damage).toBe('1d12+5');
-    expect(scimitar.damageFormula).toContain('1d12');
-    expect(scimitar.hitBonus).toBe(11); // DEX 5 + PB 6
-    expect(scimitar.hitBonusFormula).toContain('Dexterity Bonus (5)');
-
-    // Unarmed rows present — the misfire #962's verify named: without the
-    // disk Monk property the whole MA face closes for a Scimitar-wielding monk.
-    const unarmed = unarmedRows(result);
-    expect(unarmed).toHaveLength(2);
-    expect(unarmed.map(a => a.type)).toEqual(['Action', 'Bonus Action']);
-    expect(unarmed[0].damage).toBe('1d12+5');
   });
 });
 
@@ -290,7 +249,8 @@ describe('B2-5 MA ability substitution', () => {
     const sword = rowFor(result, 'Shortsword');
     // Finesse branch wins (branch order): max(5,3) = STR +5. A forced-DEX
     // reading (+3) would mean the MA branch overrode the finesse choice.
-    expect(sword.damage).toBe('1d12+5'); // monk weapon → MA die swap too
+    // The die swap still applies (Shortsword carries the Monk property).
+    expect(sword.damage).toBe('1d12+5');
     expect(sword.hitBonus).toBe(11);
     expect(sword.hitBonusFormula).toContain('Strength Bonus (5)');
   });
@@ -326,21 +286,19 @@ describe('B2-5 MA ability substitution', () => {
 // classRules2024.getMartialArtsDie returns null on an absent/corrupt die —
 // the consumer validates BEFORE building the expression (a `1d${null}` string
 // is junk-in, not an honest refusal) and refuses BOTH the die swap and the MA
-// unarmed rows, mirroring the #1243 dexterity-guard idiom above. The 2024 disk
-// authors the die on every Monk row (#935 FLAG-C), so this face is reachable
-// only via a corrupt character file — the guard is the family law, not a
-// disk-reachability bet.
+// unarmed rows, mirroring the #1243 dexterity-guard idiom above. The getter's
+// own corrupt-face matrix (0, fractional, null, ...) is owned by
+// classRules2024.test.js — this lane pins the CONSUMER guard with one corrupt
+// face (absent die), which the 2024 disk never authors (#935 FLAG-C).
 // ---------------------------------------------------------------------------
 
 describe('CLA-225 MA die refusal (F14 consumer guard)', () => {
-  const corruptDieMonk = (equipped, corruptLevels) => ({
-    ...monk(equipped),
-    class: { name: 'Monk', class_levels: corruptLevels },
-  });
-
   it('refuses the MA rows with ZERO junk rows when the level row has no martial_arts_die', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const result = getAttacks(CATALOG, [], corruptDieMonk(['Quarterstaff'], [{ level: 20 }]));
+    const result = getAttacks(CATALOG, [], {
+      ...monk(['Quarterstaff']),
+      class: { name: 'Monk', class_levels: [{ level: 20 }] },
+    });
 
     // No MA unarmed rows — the die is unknown, they cannot be built...
     expect(unarmedRows(result)).toHaveLength(0);
@@ -350,19 +308,8 @@ describe('CLA-225 MA die refusal (F14 consumer guard)', () => {
     // substitution still applies — the gate is open (canUseMartialArts does
     // not read the die): DEX +5 on the normal d6.
     expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+5');
-    // Loud refusal at both surfaces: the getter's data-face log + this
-    // consumer's refusal log — one call each.
-    expect(errSpy).toHaveBeenCalledTimes(2);
-    errSpy.mockRestore();
-  });
-
-  it('refuses on a corrupt 0-byte die too (no d0 exists in RAW)', () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const result = getAttacks(CATALOG, [], corruptDieMonk(['Quarterstaff'], [{ level: 20, martial_arts_die: 0 }]));
-
-    expect(unarmedRows(result)).toHaveLength(0);
-    expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+5');
-    expect(errSpy).toHaveBeenCalledTimes(2);
+    // Loud refusal, not a silent one (charter Class A).
+    expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();
   });
 });

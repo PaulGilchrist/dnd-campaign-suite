@@ -1,33 +1,33 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 // spellCastHandler .specialCases lane (#1971) — owns the named-feature special-case
 // intercepts + shared plumbing fall-throughs of spellCastHandler.js:
-// activateWarGodsBlessing (L142-158), the perSpellTracking reset block inside
-// handleChannelDivinity (L213-227), the FETCH branches of lookupSpellData
-// (URL ternary L393 + reject/miss legs L396-398), and the addEntry .catch paths
-// at L120 (majesty) / L150 (WGB) / L226 (reset). SEPTET SEAM MAP lives in
+// activateWarGodsBlessing (L142-157), the perSpellTracking reset block inside
+// handleChannelDivinity (L224-238), the FETCH branches of lookupSpellData
+// (URL ternary L404 + reject/miss legs L407-409), and the addEntry .catch paths
+// at L120 (majesty) / L150 (WGB) / L237 (reset). SEPTET SEAM MAP lives in
 // spellCastHandler.damage.test.js header (SEPTET HEAD — the law); this header
 // carries this lane's closure + drift notes.
 //
 // Production liveness (verified): sole prod caller is the automation dispatch
-// table `free_spell: handleSpellCast` (src/services/automation/index.js:316);
+// table `free_spell: handleSpellCast` (src/services/automation/index.js:328);
 // executeHandler passes action.automation verbatim (its array-entry selection
 // picks an ENTRY of a feature's automation array, never an entry of auto.spell —
 // the multi-spell arrays below reach handle intact). Prod rows per seam:
 //   • WGB intercept — LIVE, unique fingerprint carrier: War God's Blessing
-//     (2024/classes.json L3084): free_spell + ['Shield of Faith','Spiritual
+//     (2024/classes.json L3096): free_spell + ['Shield of Faith','Spiritual
 //     Weapon'] + channel_divinity + noConcentration. Mirrored verbatim below.
-//   • perSpellTracking reset (L213) — NO prod JSON caller today: the block
+//   • perSpellTracking reset (L224) — NO prod JSON caller today: the block
 //     lives INSIDE handleChannelDivinity (needs resourceCost channel_divinity),
 //     and no CD row carries perSpellTracking. Live, reachable code — pinned
 //     below as a live-code contract on honestly-synthetic CD fixtures.
 //   • Fetch URL legs — LIVE on both arms: rules '2024' + Fey Magic verbatim
-//     (2024/feats.json L1260: ['Misty Step'], no CD, no counters, length-1 →
+//     (2024/feats.json L1265: ['Misty Step'], no CD, no counters, length-1 →
 //     lookup, Misty Step absent from the sheet); rules '5e' + Favored Enemy
-//     automation verbatim (classes.json L8471: "Hunter's Mark", uses_expression
+//     automation verbatim (classes.json L8481: "Hunter's Mark", uses_expression
 //     but NO usesMax → both FREE_CAST_ROUTES miss, #1970 D3).
 //   • majesty reject leg — assigned HERE by the #1967 handoff ("specialCases
 //     #1971 owns the addEntry .catch path … happy-path log pin only there");
-//     fixture mirrors the prod Mantle of Majesty row (2024/classes.json L1960).
+//     fixture mirrors the prod Mantle of Majesty row (2024/classes.json L1970).
 //
 // Drift findings (locked AS-IS, flagged for consolidation):
 //   D1: the "named-feature" intercept is STRUCTURAL, not name-gated (L143 tests
@@ -48,8 +48,8 @@
 //       null. Locked.
 //   D4 (keys): action-name sanitizing replaces only \s — the colon survives
 //       ('Channel Divinity: Charm' → '_Channel_Divinity:_Charm_…'). Locked.
-//   Q1: lookupSpellData's find-miss returns UNDEFINED (L396), not the explicit
-//       null (L398 sits after the catch) — both flow onward to the #1969 popup;
+//   Q1: lookupSpellData's find-miss returns UNDEFINED (L407), not the explicit
+//       null (L409 sits after the catch) — both flow onward to the #1969 popup;
 //       the JSON-success miss is SILENT (console.warn fires only on reject).
 //       Locked.
 //   Q2: the URL ternary default arm sends EVERY non-'2024' value to
@@ -80,6 +80,13 @@
 //   test; the three addEntry-catch tests consolidated into one; the
 //   description-fallback pin folded into the D1 foreign-name test. Stale line
 //   refs re-verified against source.
+// • Trim notes (2026-12-25, 11 → 9 tests): the two perSpellTracking reset legs
+//   (array/string spell) consolidated into ONE parameterized test (same reset
+//   block, arm-varying fixture + continue-lane discriminator — the string arm
+//   now ALSO proves the null overwrite over stored true); the two lookup-URL
+//   legs ('2024'/'5e') consolidated into ONE parameterized test (same fetch
+//   path, arm-varying rules + URL, prod fixtures kept verbatim). Source/prod
+//   line refs re-verified against today's tree.
 // No game timers — turn-based handler; tests await directly, no setTimeout,
 // no vi.waitFor needed.
 // ──────────────────────────────────────────────────────────────────────────────
@@ -178,7 +185,7 @@ function noFetch() {
 // chooser freeCast-true stamps are #1968/#1969 — my reset block writes NULL.
 const nullWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(c => c[2] === null);
 
-// Prod verbatim: public/data/2024/classes.json L3084 (the unique fingerprint
+// Prod verbatim: public/data/2024/classes.json L3096 (the unique fingerprint
 // carrier of the activateWarGodsBlessing intercept, D1).
 function warGodsBlessing(overrides = {}) {
   return {
@@ -198,7 +205,7 @@ function warGodsBlessing(overrides = {}) {
   };
 }
 
-describe('spellCastHandler.specialCases - activateWarGodsBlessing intercept (L132-147, #1971 canonical)', () => {
+describe('spellCastHandler.specialCases - activateWarGodsBlessing intercept (L142-157, #1971 canonical)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     storedTable({});
@@ -241,7 +248,7 @@ describe('spellCastHandler.specialCases - activateWarGodsBlessing intercept (L13
     expect(expirations.addExpiration).not.toHaveBeenCalled();
     expect(storage.set).not.toHaveBeenCalled();
 
-    // Own log, exact full string (L139 interpolation).
+    // Own log, exact full string (L149 interpolation).
     expect(logService.addEntry).toHaveBeenCalledTimes(1);
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'ability_use',
@@ -251,7 +258,7 @@ describe('spellCastHandler.specialCases - activateWarGodsBlessing intercept (L13
     });
   });
 
-  it('D1: the gate is the structural fingerprint, not the name — any CD+noConc+multi row stamps the CONSTANT _War_Gods_Blessing_active key (and a missing description renders an empty segment, L144 fallback)', async () => {
+  it('D1: the gate is the structural fingerprint, not the name — any CD+noConc+multi row stamps the CONSTANT _War_Gods_Blessing_active key (and a missing description renders an empty segment, L154 fallback)', async () => {
     // No description on purpose: the `action.description || ''` fallback must
     // render an empty segment, never 'undefined' (folded in from the old
     // standalone fallback test).
@@ -277,7 +284,7 @@ describe('spellCastHandler.specialCases - activateWarGodsBlessing intercept (L13
     }));
   });
 
-  it('gate-arm table (L133): each failed arm skips the intercept — no stamp, no own log, flow continues (discriminators only)', async () => {
+  it('gate-arm table (L143): each failed arm skips the intercept — no stamp, no own log, flow continues (discriminators only)', async () => {
     const arms = [
       {
         // Arm: noConcentration missing → falls to #1968's non-tracking grant.
@@ -338,7 +345,7 @@ describe('spellCastHandler.specialCases - activateWarGodsBlessing intercept (L13
     }
   });
 
-  it('seam order (L178 before L182): WGB fingerprint + perSpellTracking → intercept returns BEFORE the reset — zero null writes, WGB prose logged', async () => {
+  it('seam order (L220 before L224): WGB fingerprint + perSpellTracking → intercept returns BEFORE the reset — zero null writes, WGB prose logged', async () => {
     const action = warGodsBlessing({ perSpellTracking: true });
 
     const result = await handle(action, ps(), campaignName, null);
@@ -354,7 +361,7 @@ describe('spellCastHandler.specialCases - activateWarGodsBlessing intercept (L13
   });
 });
 
-describe('spellCastHandler.specialCases - perSpellTracking reset inside handleChannelDivinity (L182-196)', () => {
+describe('spellCastHandler.specialCases - perSpellTracking reset inside handleChannelDivinity (L224-238)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     storedTable({});
@@ -365,82 +372,88 @@ describe('spellCastHandler.specialCases - perSpellTracking reset inside handleCh
     delete globalThis.fetch;
   });
 
-  it('array leg: nulls every used+freeKey in loop order over stored TRUE (D3), logs free-casts prose, continues to #1968 chooser', async () => {
+  it('reset legs (array vs string spell): nulls every used+freeKey in loop order over stored TRUE (D3), logs free-casts prose — the spell shape picks the continue lane (D4 colon key)', async () => {
     // SYNTHETIC (D-decl above): prod ships NO CD+perSpellTracking row — this
     // live, reachable block has no prod JSON caller today. Fingerprint:
-    // channel_divinity + perSpellTracking + 2-spell array (no uses/counters,
-    // no noConcentration → no upstream intercept).
-    const action = {
-      name: 'Channel Divinity: Charm',
-      automation: {
-        type: 'free_spell',
+    // channel_divinity + perSpellTracking (no uses/counters, no
+    // noConcentration → no upstream intercept). Arm-varying: the spell shape
+    // (2-spell array vs single string) — the block normalizes via
+    // Array.isArray, and the continue lane differs (#1968 chooser vs #1969
+    // grant).
+    const legs = [
+      {
+        label: 'array spell → #1968 chooser',
         spell: ['Charm Person', 'Shield of Faith'],
-        resourceCost: 'channel_divinity',
-        perSpellTracking: true,
+        // Spent state from a previous press (#1968 consumed them, a fresh
+        // channel must reopen them): stored true → unconditional null
+        // overwrite, visible to the continue lane's re-read via the live table.
+        initial: {
+          '_Channel_Divinity:_Charm_Charm_Person_used': true,
+          '_Channel_Divinity:_Charm_Charm_Person_freeCast': true,
+          '_Channel_Divinity:_Charm_Shield_of_Faith_used': true,
+          '_Channel_Divinity:_Charm_Shield_of_Faith_freeCast': true,
+        },
+        writes: [
+          ['TestWizard', '_Channel_Divinity:_Charm_Charm_Person_used', null, campaignName],
+          ['TestWizard', '_Channel_Divinity:_Charm_Charm_Person_freeCast', null, campaignName],
+          ['TestWizard', '_Channel_Divinity:_Charm_Shield_of_Faith_used', null, campaignName],
+          ['TestWizard', '_Channel_Divinity:_Charm_Shield_of_Faith_freeCast', null, campaignName],
+        ],
+        description: 'TestWizard activated Channel Divinity: Charm, gaining free casts of Charm Person or Shield of Faith. Channel Divinity charges: 1.',
+        discriminator: 'Available free casts:', // #1968 chooser phrase
       },
-    };
-    // Spent state from a previous press (#1968 consumed them, a fresh channel
-    // must reopen them): stored true → unconditional null overwrite, visible to
-    // the chooser's re-read via the live table.
-    liveTable({
-      '_Channel_Divinity:_Charm_Charm_Person_used': true,
-      '_Channel_Divinity:_Charm_Charm_Person_freeCast': true,
-      '_Channel_Divinity:_Charm_Shield_of_Faith_used': true,
-      '_Channel_Divinity:_Charm_Shield_of_Faith_freeCast': true,
-    });
-
-    const result = await handle(action, ps(), campaignName, null);
-
-    // My own writes, exact table in loop order, null sentinel (D3/D4 colon key).
-    expect(nullWrites()).toEqual([
-      ['TestWizard', '_Channel_Divinity:_Charm_Charm_Person_used', null, campaignName],
-      ['TestWizard', '_Channel_Divinity:_Charm_Charm_Person_freeCast', null, campaignName],
-      ['TestWizard', '_Channel_Divinity:_Charm_Shield_of_Faith_used', null, campaignName],
-      ['TestWizard', '_Channel_Divinity:_Charm_Shield_of_Faith_freeCast', null, campaignName],
-    ]);
-
-    // Own log, exact full string (L194; charges interpolation rides #1970 math).
-    expect(logService.addEntry).toHaveBeenCalledTimes(1);
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'ability_use',
-      characterName: 'TestWizard',
-      abilityName: 'Channel Divinity: Charm',
-      description: 'TestWizard activated Channel Divinity: Charm, gaining free casts of Charm Person or Shield of Faith. Channel Divinity charges: 1.',
-    });
-
-    // Continue-leg identity: reset returns null → #1968's chooser re-stamps
-    // freeKeys true (their content/stamp, discriminator phrase only).
-    expect(result.type).toBe('popup');
-    expect(result.payload.html).toContain('Available free casts:');
-  });
-
-  it('non-array spell leg: string spell gets the same used/free null pair and single-name prose, continues to #1969 grant', async () => {
-    const action = {
-      name: 'Channel Divinity: Charm',
-      automation: {
-        type: 'free_spell',
+      {
+        label: 'string spell → #1969 grant',
         spell: 'Charm Person',
-        resourceCost: 'channel_divinity',
-        perSpellTracking: true,
+        initial: {
+          '_Channel_Divinity:_Charm_Charm_Person_used': true,
+          '_Channel_Divinity:_Charm_Charm_Person_freeCast': true,
+        },
+        writes: [
+          ['TestWizard', '_Channel_Divinity:_Charm_Charm_Person_used', null, campaignName],
+          ['TestWizard', '_Channel_Divinity:_Charm_Charm_Person_freeCast', null, campaignName],
+        ],
+        description: 'TestWizard activated Channel Divinity: Charm, gaining free casts of Charm Person. Channel Divinity charges: 1.',
+        discriminator: 'Free cast of:', // #1969 canonical phrase
       },
-    };
+    ];
 
-    const result = await handle(action, ps(), campaignName, null);
+    for (const leg of legs) {
+      liveTable(leg.initial);
+      runtimeState.setRuntimeValue.mockClear();
+      logService.addEntry.mockClear();
 
-    expect(nullWrites()).toEqual([
-      ['TestWizard', '_Channel_Divinity:_Charm_Charm_Person_used', null, campaignName],
-      ['TestWizard', '_Channel_Divinity:_Charm_Charm_Person_freeCast', null, campaignName],
-    ]);
-    expect(logService.addEntry).toHaveBeenCalledTimes(1);
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      description: 'TestWizard activated Channel Divinity: Charm, gaining free casts of Charm Person. Channel Divinity charges: 1.',
-    }));
-    // Single spell → the bare grant (identity discriminator, content #1969).
-    expect(result.type).toBe('popup');
-    expect(result.payload.html).toContain('Free cast of:');
+      const result = await handle({
+        name: 'Channel Divinity: Charm',
+        automation: {
+          type: 'free_spell',
+          spell: leg.spell,
+          resourceCost: 'channel_divinity',
+          perSpellTracking: true,
+        },
+      }, ps(), campaignName, null);
+
+      // My own writes, exact table in loop order, null sentinel (D3/D4 colon key).
+      expect(nullWrites(), leg.label).toEqual(leg.writes);
+
+      // Own log, exact full string (L236; charges interpolation rides #1970 math).
+      expect(logService.addEntry, leg.label).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry, leg.label).toHaveBeenCalledWith(campaignName, {
+        type: 'ability_use',
+        characterName: 'TestWizard',
+        abilityName: 'Channel Divinity: Charm',
+        description: leg.description,
+      });
+
+      // Continue-leg identity: reset returns null → the spell shape picks the
+      // lane (chooser re-read vs bare grant; their content/stamp, discriminator
+      // phrase only).
+      expect(result.type, leg.label).toBe('popup');
+      expect(result.payload.html, leg.label).toContain(leg.discriminator);
+    }
   });
 
-  it('reset gate (L182): perSpellTracking falsy or spell absent → zero _used null writes and the block never logs', async () => {
+  it('reset gate (L224): perSpellTracking falsy or spell absent → zero _used null writes and the block never logs', async () => {
     const gates = [
       {
         label: 'no perSpellTracking',
@@ -478,7 +491,7 @@ describe('spellCastHandler.specialCases - perSpellTracking reset inside handleCh
   });
 });
 
-describe('spellCastHandler.specialCases - lookupSpellData FETCH branches (URL selection + reject/miss, L318-328)', () => {
+describe('spellCastHandler.specialCases - lookupSpellData FETCH branches (URL selection + reject/miss, L400-410)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     storedTable({});
@@ -488,55 +501,64 @@ describe('spellCastHandler.specialCases - lookupSpellData FETCH branches (URL se
     delete globalThis.fetch;
   });
 
-  it('prod Fey Magic + rules 2024: fetch fires against /data/2024/spells.json exactly once', async () => {
-    // Verbatim feat automation (2024/feats.json L1260). Length-1 array, no CD,
-    // no counters → both routes miss → lookup. Sheet is EMPTY so fetch fires.
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      json: vi.fn().mockResolvedValue([{ name: 'Misty Step', school: 'Conjuration' }]),
-    });
-
-    const result = await handle({
-      name: 'Fey Magic',
-      automation: {
-        type: 'free_spell',
-        spell: ['Misty Step'],
-        perSpellTracking: true,
-        recharge: 'long_rest',
-        casting_time: '1 bonus action',
+  it('lookup URL selection: rules "2024" fetches /data/2024/spells.json, every other rules value takes the default /data/spells.json — exactly one fetch per cast (prod fixtures pin both ternary arms)', async () => {
+    // Q2: '2024' is the only URL-switching value — '5e' stands for the whole
+    // default arm (an absent rules field hits the same branch, not a prod
+    // PlayerStats shape). Both fixtures use EMPTY sheets so the fetch fires.
+    const arms = [
+      {
+        // Verbatim feat automation (2024/feats.json L1265). Length-1 array, no
+        // CD, no counters → both routes miss → lookup.
+        label: "rules '2024' (prod Fey Magic)",
+        rules: '2024',
+        action: {
+          name: 'Fey Magic',
+          automation: {
+            type: 'free_spell',
+            spell: ['Misty Step'],
+            perSpellTracking: true,
+            recharge: 'long_rest',
+            casting_time: '1 bonus action',
+          },
+        },
+        url: '/data/2024/spells.json',
+        found: [{ name: 'Misty Step', school: 'Conjuration' }],
       },
-    }, makePlayerStats({ rules: '2024', spellAbilities: { spells: [] } }), campaignName, null);
-
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-    expect(globalThis.fetch).toHaveBeenCalledWith('/data/2024/spells.json');
-    // Found spell has no damage → #1969 popup lane receives it (their content).
-    expect(result.type).toBe('popup');
-  });
-
-  it('prod Favored Enemy + rules 5e: uses_expression WITHOUT usesMax misses both routes and fetches /data/spells.json', async () => {
-    // Verbatim automation (classes.json L8437) — #1970 D3 fall-through: this
-    // fetch ALSO pins that the '5e' arm of the L322 ternary takes the default
-    // URL (an absent rules field hits the same branch — not a prod shape).
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      json: vi.fn().mockResolvedValue([{ name: "Hunter's Mark", school: 'Divination' }]),
-    });
-
-    const result = await handle({
-      name: 'Favored Enemy',
-      automation: {
-        type: 'free_spell',
-        spell: "Hunter's Mark",
-        uses_expression: 'favored_enemy_min_1',
-        recharge: 'long_rest',
-        concentration: true,
-        noConcentration: false,
-        action: 'bonus_action',
-        casting_time: '1 bonus action',
+      {
+        // Verbatim automation (classes.json L8481) — #1970 D3 fall-through:
+        // uses_expression WITHOUT usesMax misses both counter routes → lookup.
+        label: "rules '5e' (prod Favored Enemy)",
+        rules: '5e',
+        action: {
+          name: 'Favored Enemy',
+          automation: {
+            type: 'free_spell',
+            spell: "Hunter's Mark",
+            uses_expression: 'favored_enemy_min_1',
+            recharge: 'long_rest',
+            concentration: true,
+            noConcentration: false,
+            action: 'bonus_action',
+            casting_time: '1 bonus action',
+          },
+        },
+        url: '/data/spells.json',
+        found: [{ name: "Hunter's Mark", school: 'Divination' }],
       },
-    }, makePlayerStats({ rules: '5e', spellAbilities: { spells: [] } }), campaignName, null);
+    ];
 
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-    expect(globalThis.fetch).toHaveBeenCalledWith('/data/spells.json');
-    expect(result.type).toBe('popup');
+    for (const arm of arms) {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        json: vi.fn().mockResolvedValue(arm.found),
+      });
+
+      const result = await handle(arm.action, makePlayerStats({ rules: arm.rules, spellAbilities: { spells: [] } }), campaignName, null);
+
+      expect(globalThis.fetch, arm.label).toHaveBeenCalledTimes(1);
+      expect(globalThis.fetch, arm.label).toHaveBeenCalledWith(arm.url);
+      // Found spell has no damage → #1969 popup lane receives it (their content).
+      expect(result.type, arm.label).toBe('popup');
+    }
   });
 
   it('lookup failure legs: fetch reject warns with the exact tag; fetch ok but spell absent is SILENT (Q1) — both fall through to the #1969 grant popup, neither logs nor errors', async () => {
@@ -593,7 +615,7 @@ describe('spellCastHandler.specialCases - lookupSpellData FETCH branches (URL se
   });
 });
 
-describe('spellCastHandler.specialCases - addEntry .catch paths (L120/L140/L195, "[spellCast] Error:")', () => {
+describe('spellCastHandler.specialCases - addEntry .catch paths (L120/L150/L237, "[spellCast] Error:")', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     storedTable({});
@@ -609,7 +631,7 @@ describe('spellCastHandler.specialCases - addEntry .catch paths (L120/L140/L195,
     const consoleErrorSpy = vi.spyOn(console, 'error').mockReturnValue();
     const cases = [
       {
-        // Prod row verbatim shape (2024/classes.json L1960) — the majesty gate
+        // Prod row verbatim shape (2024/classes.json L1970) — the majesty gate
         // (name + free_spell + concentration, #1967) still owns the happy path.
         label: 'Mantle of Majesty',
         action: {

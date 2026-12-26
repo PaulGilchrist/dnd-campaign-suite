@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Save-routing lane for SaveAttackHealModal: NPC auto-resolve vs player prompt routing,
 // the selection→results phase swap, NPC save arithmetic (lowercase saveBonuses key,
 // total = roll + bonus vs DC, honest half-on-success / full-on-failure), pending-player
@@ -184,7 +184,7 @@ describe('SaveAttackHealModal — save flows', () => {
   it.each([
     { label: 'meets DC exactly', roll: 7, saveBonus: 3, expectedSuccess: true, expectedText: 'Saved — takes 5 Radiant damage (rolled 10, halved)', expectedApplied: 5 },
     { label: 'misses DC', roll: 6, saveBonus: 3, expectedSuccess: false, expectedText: 'Failed — takes 10 Radiant damage (rolled 10)', expectedApplied: 10 },
-  ])('NPC save %s: total = roll + saveBonus vs DC 10, adjudicated amount reaches the engine', async ({ roll, saveBonus, expectedSuccess, expectedText, expectedApplied }) => {
+  ])('NPC save $label: total = roll + saveBonus vs DC 10, adjudicated amount reaches the engine', async ({ roll, saveBonus, expectedSuccess, expectedText, expectedApplied }) => {
     // Echoing sink: the row text is computed from the result object, so without
     // this pin a raw-vs-adjudicated split error would pass silently.
     const applySpy = spyOnDamageSink();
@@ -230,7 +230,7 @@ describe('SaveAttackHealModal — save flows', () => {
   it.each([
     { label: 'success', success: true, expectedText: 'Saved — takes 5 Radiant damage (rolled 10, halved)', expectedApplied: 5 },
     { label: 'failure', success: false, expectedText: 'Failed — takes 10 Radiant damage (rolled 10)', expectedApplied: 10 },
-  ])('resolves a pending player on save-result event (%s)', async ({ success, expectedText, expectedApplied }) => {
+  ])('resolves a pending player on save-result event ($label)', async ({ success, expectedText, expectedApplied }) => {
     // Resistance engine is not this lane's subject (npc-heal.test.jsx covers its
     // write-back integration); the sink echoes the adjudicated amount it receives.
     const applySpy = spyOnDamageSink();

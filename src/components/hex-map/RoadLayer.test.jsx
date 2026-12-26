@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import RoadLayer from './RoadLayer.jsx';
@@ -82,7 +82,7 @@ describe('RoadLayer', () => {
 
     it.each([
         { name: 'an empty array', roads: [] },
-        { name: 'null or undefined', roads: null },
+        { name: 'null', roads: null },
     ])('renders no layer when roads is $name', ({ roads }) => {
         const { container } = renderLayer({ roads });
         expect(container.querySelector('g.road-layer')).not.toBeInTheDocument();

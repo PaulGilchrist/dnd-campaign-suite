@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 // spellCastHandler .multiSpell lane (#1968) — owns handleMultiSpellFreeCast
 // (L336-387) of spellCastHandler.js: the perSpellTracking used/freeKey stamping +
 // availableSpells list + "All spells… used" popup, and the non-tracking grant
@@ -83,6 +83,10 @@
 //     continue→downstream-lane flow = popup.test.js "channel-divinity continue
 //     leg"; WGB/reset intercepts = specialCases.test.js — it asserted strictly
 //     less than the Star Map full pin).
+// Trim (2026-12-25): dropped the redundant ['Guidance'] leg of the Q3 latch
+//     test (any truthy array takes the same !storedSpells-false branch — only
+//     [] discriminates) and the Star Map not.toContain pair (subsumed by the
+//     full-html toEqual pin). Test count unchanged at 7; coverage unchanged.
 // No game timers — turn-based handler; tests await directly, no setTimeout,
 // no vi.waitFor needed.
 // ──────────────────────────────────────────────────────────────────────────────
@@ -280,32 +284,30 @@ describe('spellCastHandler.multiSpell - non-tracking branch (Star Map prod fixtu
   it('Star Map: uses_expression WITHOUT usesMax misses FREE_CAST_ROUTES, stamps _Star_Map_freeCast with the spell array — NEUTRAL copy, NO CD claim (full own-html pin, D1 FIXED #604)', async () => {
     const result = await handle(starMapAction(), makePlayerStats(), campaignName, null);
 
-    // My lane, not #1970's counter lane: no 'remaining' counter text, no
-    // '_Star_Map_freeCastCount' write — this route writes only the spell array.
-    // D1 FIXED (fixpass#604): Star Map pays NO resourceCost — the claim is
-    // data-gated, so the popup renders the neutral grant copy. This pin IS the
-    // regression: restoring the unconditional "Channel Divinity expended." goes RED.
+    // My lane, not #1970's counter lane: no 'remaining' counter text and no
+    // CD claim — both subsumed by the full-html pin below. D1 FIXED
+    // (fixpass#604): Star Map pays NO resourceCost — the claim is data-gated,
+    // so the popup renders the neutral grant copy. This pin IS the regression:
+    // restoring the unconditional "Channel Divinity expended." goes RED.
     expect(result).toEqual({
       type: 'popup',
       payload: {
         html: '<b>Star Map</b><br/><br/><br/>You can now cast <b>Guidance or Guiding Bolt</b> without expending a spell slot.<br/><br/><em>Open your spell sheet and cast Guidance or Guiding Bolt normally — no spell slot will be consumed.</em>',
       },
     });
-    expect(result.payload.html).not.toContain('remaining');
-    expect(result.payload.html).not.toContain('Channel Divinity');
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       ['TestWizard', '_Star_Map_freeCast', ['Guidance', 'Guiding Bolt'], campaignName],
     ]);
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
-  it('stored freeCast array (even []) is truthy — never re-stamped; popup still renders (Q3 latch, canonical home per #1969 handoff)', async () => {
-    for (const stored of [[], ['Guidance']]) {
-      storedTable({ '_Star_Map_freeCast': stored });
-      const result = await handle(starMapAction(), makePlayerStats(), campaignName, null);
-      expect(runtimeState.setRuntimeValue, JSON.stringify(stored)).not.toHaveBeenCalled();
-      expect(result.payload.html).toContain('You can now cast <b>Guidance or Guiding Bolt</b>');
-    }
+  it('stored freeCast [] is truthy — never re-stamped; popup still renders (Q3 latch, canonical home per #1969 handoff)', async () => {
+    // [] is the ONLY discriminating leg: any truthy stored array takes the same
+    // !storedSpells-false branch, so one non-empty variant adds no coverage.
+    storedTable({ '_Star_Map_freeCast': [] });
+    const result = await handle(starMapAction(), makePlayerStats(), campaignName, null);
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(result.payload.html).toContain('You can now cast <b>Guidance or Guiding Bolt</b>');
   });
 
   it('noConcentration + duration labels append to the multi-spell popup (castLabels, own html)', async () => {

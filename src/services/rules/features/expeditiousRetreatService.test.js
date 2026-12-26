@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // SP-128 cast lane: expeditiousRetreatService.triggerExpeditiousRetreat body.
 // Owns "cast stamp + grant flag" (delegated VERBATIM by dashHandler.test.js:5-6
 // "cast stamp + grant flag → rules/features/expeditiousRetreatService.test.js"
@@ -120,10 +120,12 @@ describe('expeditiousRetreatService.triggerExpeditiousRetreat', () => {
     });
 
     describe('name gate (zero side effects, early-return before lookups)', () => {
+        // Exact-match only. The superstring row pins that a name merely CONTAINING
+        // the target is refused (no `includes` tolerance); the missing-name row
+        // pins the `(spell.name || '')` guard. Other near-miss spellings ('Blur',
+        // 'expeditious retreats') take the identical single-comparison path.
         it.each([
-            [{ name: 'Blur' }, 'real disk near name (spells.json)'],
-            [{ name: 'expeditious retreats' }, 'plural near-miss'],
-            [{ name: 'not expeditious retreat' }, 'superstring'],
+            [{ name: 'not expeditious retreat' }, 'superstring containing the exact name'],
             [{}, 'no name property'],
         ])('returns null and touches nothing for %s (%s)', async (spell) => {
             const result = await triggerExpeditiousRetreat(spell, {}, { name: CASTER, proficiency: 2, abilities: [{ name: 'Constitution', totalScore: 10, bonus: 0 }] }, CAMPAIGN, MAP);
@@ -169,7 +171,7 @@ describe('expeditiousRetreatService.triggerExpeditiousRetreat', () => {
             [CASTER, 'turnStartEffects', [{ type: 'expeditious_retreat_dash_offer' }], CAMPAIGN],
         ]);
         expect(addEntry).toHaveBeenCalled();
-        expect(result?.type).toBe('popup');
+        expect(result.type).toBe('popup');
     });
 
     it('offer append: preserves other entries, dedupes an existing offer (tolerating null/junk), sanitizes non-array stored value', async () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // CLA-234 regression: Path of the Wild Heart Nature Speaker / Animal Speaker.
 // Commune with Nature / Beast Sense / Speak with Animals are castable ONLY as
 // Rituals (no spell slot) with WISDOM as the spellcasting ability. getSpellAbilities
@@ -43,6 +43,15 @@ const DISK_WILD_HEART = DISK_BARBARIAN.majors.find(m => m.name === 'Path of the 
 // major.spells entry is the lv10 UNLOCK gate, and the spells.json base detail is lv5.
 expect(DISK_WILD_HEART.spell_casting_ability).toBe('Wisdom');
 expect(DISK_WILD_HEART.spells.find(s => s.name === 'Commune with Nature').level).toBe(10);
+
+// The Berserker counter-example fixture is REAL disk bytes (fix#1362): the old
+// hand-shaped skeleton claimed features: [] but disk classes.json gives Berserker
+// Frenzy lv3, Mindless Rage lv6, Retaliation lv10, Intimidating Presence lv14
+// (all Rage automations, no spells) — and no spell_casting_ability. Pin that at
+// import so fixture drift fails loudly here, not as a mystery inside the test.
+const DISK_BERSERKER = DISK_BARBARIAN.majors.find(m => m.name === 'Path of the Berserker');
+expect(DISK_BERSERKER.spells).toEqual([]);
+expect(DISK_BERSERKER.spell_casting_ability).toBeUndefined();
 
 const RITUAL_DB_NAMES = ['Commune with Nature', 'Beast Sense', 'Speak with Animals'];
 
@@ -142,14 +151,9 @@ describe('spellCalc2024 — Path of the Wild Heart ritual grants (CLA-234)', () 
   it('does not stamp a non-Wild Heart barbarian casting the same spell from its own list', () => {
     // Falsifies the major-name guard around stampWildHeartRituals: same DB detail,
     // same player list — no Wild Heart major, no ritual stamps, casting_time stays
-    // disk bytes. Disk clone, not a hand-transcribed skeleton (fix#1362): the old
-    // fixture said features: [] but disk classes.json gives Berserker Frenzy lv3,
-    // Mindless Rage lv6, Retaliation lv10, Intimidating Presence lv14 (all Rage
-    // automations, no spells) — clone the real row so the falsifier runs against
-    // disk bytes, not an invention.
-    const berserker = cloneDeep(DISK_BARBARIAN.majors.find(m => m.name === 'Path of the Berserker'));
-    expect(berserker.spells).toEqual([]); // disk bytes: Berserker grants no spells, no spell_casting_ability
-    expect(berserker.spell_casting_ability).toBeUndefined();
+    // disk bytes. The Berserker fixture is a disk clone with its ground truth pinned
+    // at module level (fix#1362): the falsifier runs against disk bytes, not an invention.
+    const berserker = cloneDeep(DISK_BERSERKER);
     const stats = makeBarbarianStats({ level: 13, major: berserker });
     stats.spells = ['Commune with Nature'];
 

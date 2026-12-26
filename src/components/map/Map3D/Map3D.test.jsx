@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Map3D from './Map3D.jsx';
@@ -11,10 +11,11 @@ import Map3D from './Map3D.jsx';
 // counts + exit dispatch, the toolbar chrome contract (hint copy/placement,
 // accessible names, default-on toggles), scene lifecycle (viewport identity,
 // loading/error states, dispose incl. unmount-during-init), the exact
-// mapData→buildMap payload transform, toggle and top-down forwarding, the
-// overlays → updateSpellOverlays patch lane (an overlays prop change must
-// NEVER reach buildMap — camera-reset bug 2026-10-30), the keyboard
-// camera-lane arming, and dispose-on-unmount (incl. the mid-init race).
+// mapData→buildMap payload transform, the whole toolbar-lane dispatch
+// (toggle + top-down), the overlays → updateSpellOverlays patch lane (an
+// overlays prop change must NEVER reach buildMap — camera-reset bug
+// 2026-10-30), the keyboard camera-lane arming, and dispose-on-unmount
+// (incl. the mid-init race).
 // Overlay SHAPE geometry is owned by ./map3dSpellOverlays.test.js, the
 // census-line bytes and .map3d-counts wiring by Map3D.visitor-census.test.jsx
 // (+ map3dCensus.test.js for the rules) — only overlay forwarding and the
@@ -78,6 +79,7 @@ const createMapData = (overrides = {}) => ({
     walls: new Set(['0,0', '1,1']),
     players: [{ id: 'p1', name: 'Aria', gridX: 1, gridY: 1 }],
     bgFill: '#1a1a1a',
+    floorStyle: 'wood',
     ...overrides,
 });
 
@@ -120,7 +122,7 @@ describe('Map3D', () => {
         expect(screen.getByText('3D Map')).toBeInTheDocument();
     });
 
-    it('toolbar chrome: exact camera-hint copy outside the viewport, every control by accessible name, toggles default on', () => {
+    it('toolbar lane: chrome contract (hint copy/placement, accessible names, default-on toggles) and every control dispatching to the scene without a rebuild', async () => {
         const { container } = renderMap3D();
         const hint = container.querySelector('.map3d-hint');
         expect(hint.textContent).toBe('Left-drag to pan · Right-drag to orbit · Scroll to zoom · WASD/arrows rotate · +/- zoom · Shift+WASD pan · R top-down');
@@ -134,12 +136,30 @@ describe('Map3D', () => {
         // and title is kept for the hover tooltip.
         const exit = screen.getByRole('button', { name: 'Back to 2D map' });
         expect(exit).toHaveAttribute('title', 'Back to 2D map');
-        const topDown = screen.getByRole('button', { name: 'Top-down view' });
-        expect(topDown).toHaveAttribute('title', 'Top-down view');
+        const topDownBtn = screen.getByRole('button', { name: 'Top-down view' });
+        expect(topDownBtn).toHaveAttribute('title', 'Top-down view');
         // The only other controls are the label-wrapped checkboxes — visible
         // text names them — and both view flags start ON.
         expect(screen.getByRole('checkbox', { name: 'Labels' })).toBeChecked();
         expect(screen.getByRole('checkbox', { name: 'Torch light' })).toBeChecked();
+
+        // Once the scene is ready, every toolbar control dispatches to the
+        // scene as exact state — and none of them may full-rebuild or repaint
+        // the overlay sub-layer (the camera-reset bug class).
+        await act(async () => {});
+        setTogglesMock.mockClear();
+        buildMapMock.mockClear();
+        updateOverlaysMock.mockClear();
+
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Labels' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Torch light' }));
+        expect(setTogglesMock).toHaveBeenNthCalledWith(1, { showLabels: false, showTorch: true });
+        expect(setTogglesMock).toHaveBeenNthCalledWith(2, { showLabels: false, showTorch: false });
+        expect(buildMapMock).not.toHaveBeenCalled();
+        expect(updateOverlaysMock).not.toHaveBeenCalled();
+
+        fireEvent.click(topDownBtn);
+        expect(topDownMock).toHaveBeenCalledTimes(1);
     });
 
     it('holds the viewport loading state until init resolves, then builds the exact scene payload', async () => {
@@ -163,6 +183,7 @@ describe('Map3D', () => {
             npcImages: { Orc: 'https://example.com/orc.jpg' },
             playerAvatars: { p1: 'campaigns/test-campaign/avatars/aria.png' },
             bgFill: '#1a1a1a',
+            floorStyle: 'wood',
             // Last-seen ghost lane: no ghostCells prop (GM/no-mode default) → null.
             lastKnown: null,
         });
@@ -248,28 +269,6 @@ describe('Map3D', () => {
         // The camera-reset bug class: overlays must NEVER full-rebuild.
         expect(buildMapMock).not.toHaveBeenCalled();
         expect(setTogglesMock).not.toHaveBeenCalled();
-    });
-
-    it('forwards label and torch toggle changes to the scene as exact state', async () => {
-        renderMap3D();
-        await act(async () => {});
-        setTogglesMock.mockClear();
-        buildMapMock.mockClear();
-        updateOverlaysMock.mockClear();
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Labels' }));
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Torch light' }));
-        expect(setTogglesMock).toHaveBeenNthCalledWith(1, { showLabels: false, showTorch: true });
-        expect(setTogglesMock).toHaveBeenNthCalledWith(2, { showLabels: false, showTorch: false });
-        // The camera-reset bug class: toggles must NEVER full-rebuild or repaint.
-        expect(buildMapMock).not.toHaveBeenCalled();
-        expect(updateOverlaysMock).not.toHaveBeenCalled();
-    });
-
-    it('requests the top-down view from the scene once ready', async () => {
-        renderMap3D();
-        await act(async () => {});
-        fireEvent.click(screen.getByRole('button', { name: 'Top-down view' }));
-        expect(topDownMock).toHaveBeenCalledTimes(1);
     });
 
     it('arms the keyboard camera lane only once the scene is ready, routing frames to stepCamera and R to top-down', async () => {

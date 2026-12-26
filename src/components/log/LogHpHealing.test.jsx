@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-25
 // Healing lane (LogHpHealingEntry.jsx): owned contract = HEALING-side entry CONTENT
 // bytes for the reachable arms of both exports — HpChangeEntry player-heal rows
 // (bare 'Healed', source-paren '(<sourceName>)', note span, '— Dice maximized by
@@ -6,8 +6,9 @@
 // delta + current/max remaining bytes) and the hp_change resurrection face
 // ('Brought Back to Life' + fa-dove + Resurrection badge — HoUoM family since
 // 2026-11-14, W11(a)-extended 2026-12-18 to every resurrection-family writer:
-// Revivify + Revivification stamp the same discriminator). HealingEntry (type
-// healing) plain bytes.
+// Revivify + Revivification stamp the same discriminator; the renderer branch is
+// writer-blind, so one row pins the face for the whole family). HealingEntry
+// (type healing) plain bytes.
 // Trim pass 2026-12-13: HealingEntry healingName-fallback row REMOVED as a dead
 // branch. Producer census (every addEntry call site emitting type:'healing') is
 // exactly giantAncestryTraits.js (Stones of Endurance, live via the
@@ -24,6 +25,15 @@
 // HpChangeEntry); healingRoll.js:61-80 and spellCast helpers.js:244-253 carry
 // popupText/healingName on POPUP payloads only; no on-disk campaign-log.json
 // holds a healing row at all.
+// Trim pass 2026-12-25: (1) zero-delta-at-full-HP-with-producer-context row
+// REMOVED — every leg has a stronger owner elsewhere: bare zero neutral arm →
+// LogHpChange.test.jsx ('zero delta — honest neutral arm'), zero-with-sourceName
+// header → LogHpHealing.header-separators.test.jsx, rollInfo details leg → the
+// leg-rich heal row below. (2) The Revivify resurrection row REMOVED as
+// redundant — the resurrection renderer branch is writer-blind (one code path,
+// fixture bytes only), and the W11(a) producer-side resurrection:true stamp is
+// pinned in revivifyService.edge-cases.test.js; the HoUoM row (live producer
+// shape) remains the sole face owner.
 // CUT (owners cited): damage/temp legs + bare-zero arm + breakdown matrix →
 // LogHpChange.test.jsx; zero-with-source header bytes →
 // LogHpHealing.header-separators.test.jsx; type→component routing + healing vs
@@ -44,18 +54,13 @@ describe('Log > healing lane (LogHpHealingEntry)', () => {
     beforeEachSetup();
   });
 
-  // HpChangeEntry player-heal arm (type hp_change, delta >= 0, no threshold/
+  // HpChangeEntry player-heal arm (type hp_change, delta > 0, no threshold/
   // isTemp/resurrection): one row per reachable label branch, each leg-rich.
   // Exact root className equality simultaneously asserts the polarity class and
   // the absence of every sibling (log-hp-damage/log-temp-hp/log-hp-neutral) and
   // of the resurrection chrome. Row 2 is the SOLE owner of the maximize suffix
   // and the rendered BonusHealing ' plus N [name]' lane (house-wide grep: no
-  // other test pins either). Row 3 = clamp-at-full-HP producer shape —
-  // healingRoll.js logHealingToSSE stamps rollInfo even when the heal clamps to
-  // zero, so the neutral arm must still carry it (#880: zero delta is honest
-  // neutral, never 'Healed 0'); the bare zero twin lives in LogHpChange.test.jsx
-  // and the with-source header bytes in LogHpHealing.header-separators.test.jsx
-  // (cross-file owners, see header).
+  // other test pins either).
   it.each([
     ['bare heal arm — empty sourceName byte survives (#842 falsy leg)',
       { delta: 8 },
@@ -67,11 +72,6 @@ describe('Log > healing lane (LogHpHealingEntry)', () => {
       'log-entry log-hp-change log-healing', 'fa-heart',
       'Healed (Cleric), Cure Wounds — Dice maximized by Supreme Healing', [],
       '+11 HP 20/25 remaining (2d8+5 (13))2d8+5 plus 2 [Fortified Health]'],
-    ['zero delta at full HP with producer context — neutral arm, source paren + rollInfo (#880)',
-      { delta: 0, currentHp: 25, sourceName: 'Cleric', rollInfo: '2d8+5 (13)' },
-      'log-entry log-hp-change log-hp-neutral', 'fa-circle-info',
-      'No HP Change (Cleric)', [],
-      '0 HP 25/25 remaining (2d8+5 (13))'],
   ])('renders hp_change heal leg: %s', (_label, overrides, rootCls, iconCls, name, badges, detailsText) => {
     setup(Log, [hp({ timestamp: FIXED_TS, ...overrides })]);
     expect(q('.log-entry').className).toBe(rootCls);
@@ -91,7 +91,10 @@ describe('Log > healing lane (LogHpHealingEntry)', () => {
   // mirrors the live producer shape (handOfUltimateMercyHandler.js:175-187:
   // delta/currentHp/maxHp/sourceName/note/resurrection). Sole owner of the
   // resurrection face in the suite (house-wide grep: 'Brought Back to Life'
-  // and 'Dice maximized' pinned nowhere else).
+  // and 'Dice maximized' pinned nowhere else). The branch is writer-blind, so
+  // this one row pins the face for every resurrection-family writer (W11(a):
+  // HoUoM, Revivify, Revivification — their producer-side stamps are pinned in
+  // their own service tests, e.g. revivifyService.edge-cases.test.js).
   it('renders HpChangeEntry resurrection rows with the dove + badge face', () => {
     setup(Log, [hp({
       timestamp: FIXED_TS, delta: 31, currentHp: 31, maxHp: 112,
@@ -104,27 +107,6 @@ describe('Log > healing lane (LogHpHealingEntry)', () => {
     expect([...document.querySelectorAll('.log-resurrection-badge')].map((n) => n.textContent))
       .toEqual(['Resurrection']);
     expect(q('.log-hp-details').textContent).toBe('+31 HP 31/112 remaining');
-  });
-
-  // W11(a) ruling (2026-12-18): the resurrection face is FAMILY-WIDE — every
-  // resurrection-family writer stamps resurrection:true on its hp_change row
-  // (HoUoM since 2026-11-14; Revivify + Revivification since W11(a)). This row
-  // mirrors revivifyService.js's stamped producer shape (delta 1 / 1 HP / note
-  // 'Revivify') so the dove + badge contract is pinned for the Revivify family
-  // too — the defect class W11(a) fixed was a Revivify row rendering as a plain
-  // 'Healed' heart row with no dove/badge.
-  it('renders a Revivify-family resurrection row (W11(a) stamp) with the dove + badge face', () => {
-    setup(Log, [hp({
-      timestamp: FIXED_TS, delta: 1, currentHp: 1, maxHp: 30,
-      sourceName: 'Cleric', note: 'Revivify', resurrection: true,
-    })]);
-    expect(q('.log-entry').className).toBe('log-entry log-hp-change log-healing log-resurrection');
-    expect(q('.log-icon i')).toHaveClass('fa-dove');
-    expect(q('.log-character').textContent).toBe('Gimli');
-    expect(q('.log-name').textContent).toBe('Brought Back to Life, Revivify');
-    expect([...document.querySelectorAll('.log-resurrection-badge')].map((n) => n.textContent))
-      .toEqual(['Resurrection']);
-    expect(q('.log-hp-details').textContent).toBe('+1 HP 1/30 remaining');
   });
 
   // HealingEntry (type healing) reachable arm: plain heal bytes — source-paren

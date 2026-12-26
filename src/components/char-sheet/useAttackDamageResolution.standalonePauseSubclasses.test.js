@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-25
 // B4-8 (owner ruling 2026-12-20 — standalone-pause-subclass-census): the
 // SYNTHESIS-family pause subclasses (divineFury / damageTypeChoice) are now
 // ROUTED by the standalone damage seam (resolveAttackDamageStandalone). Before
@@ -128,7 +128,10 @@ const attack = { name: 'Longsword', damageType: 'Slashing' };
 const ctxOverrides = { targetName: 'Goblin 1' };
 
 const run = async (setModalState, rollDamage) => {
-  await resolveAttackDamageStandalone(attack, ctxOverrides, {
+  // FRESH attack copy per run: the pause snapshot carries ctx.attack by
+  // reference and the modifier/elementalStrikes faces rewrite attack.damageType
+  // IN PLACE — a shared object would leak the mutation into later tests.
+  await resolveAttackDamageStandalone({ ...attack }, ctxOverrides, {
     playerStats, campaignName: CAMPAIGN, setPopupHtml: vi.fn(), rollDamage, setModalState,
   });
 };
@@ -181,8 +184,8 @@ describe('B4-8 standalone seam — divineFury synthesis pause', () => {
     await run(setModalState, rollDamage);
     const payload = routedPayload(setModalState, 'divineFuryChoice');
     payload.onSkip();
-    // Skip stamps NOTHING (the bonus was never chosen/landed).
-    expect(srv).not.toHaveBeenCalledWith('Thorin', '_divineFuryUsedRound', expect.anything(), CAMPAIGN);
+    // Skip stamps NOTHING (the bonus was never chosen/landed) — zero writes at all.
+    expect(srv).not.toHaveBeenCalled();
     expect(setModalState).toHaveBeenCalledWith({ divineFuryChoice: null });
     const arg = rollDamage.mock.calls[0][0];
     expect(arg.formula).toBe('1d8 [bludgeoning]');
@@ -211,6 +214,7 @@ describe('B4-8 standalone seam — damageTypeChoice synthesis pause (generic wea
     expect(payload.title).toBe('Blessed Strikes — Damage Type');
     expect(payload.types).toEqual(['Necrotic', 'Radiant']);
     expect(typeof payload.onChoose).toBe('function');
+    expect(typeof payload.onSkip).toBe('function');
     expect(rollDamage).not.toHaveBeenCalled();
   });
 
@@ -265,17 +269,33 @@ describe('B4-8 standalone seam — damageTypeChoice synthesis pause (modifier + 
     expect(arg.total).toBe(5);
   });
 
-  it('modifier face skip: stamps the record latch + lands the base', async () => {
-    globalThis.__B48_PAUSE__ = {
+  // Modifier + rider skip faces are the same onSkip shape (stamp the derived
+  // latch key + land the base payload) — pinned as one parameterized row pair.
+  it.each([
+    {
+      face: 'modifier',
       data: { _damageTypeModifier: { name: 'Empowered Strikes' } },
-      modal: { type: 'damageTypeChoice', props: { title: 'Empowered Strikes — Damage Type', types: ['Force', 'Bludgeoning'] } },
+      latchKey: '_Empowered_Strikes_usedRound',
+    },
+    {
+      // Skip consumes only the rider NAME for the latch key — the options
+      // shape is irrelevant here (pinned on the choose face above).
+      face: 'unarmed-rider',
+      data: { _attackRider: { name: 'Enhanced Unarmed Strike' } },
+      latchKey: '_Enhanced_Unarmed_Strike_usedRound',
+    },
+  ])('$face face skip: stamps the derived record latch + lands the base', async ({ data, latchKey }) => {
+    globalThis.__B48_PAUSE__ = {
+      data,
+      modal: { type: 'damageTypeChoice', props: { title: 'Skip face', types: ['Force'] } },
     };
     await run(setModalState, rollDamage);
     const payload = routedPayload(setModalState, 'damageTypeChoice');
     payload.onSkip();
-    expect(srv).toHaveBeenCalledWith('Thorin', '_Empowered_Strikes_usedRound', { round: 3, activeCreature: 'Thorin' }, CAMPAIGN);
+    expect(srv).toHaveBeenCalledWith('Thorin', latchKey, { round: 3, activeCreature: 'Thorin' }, CAMPAIGN);
     const arg = rollDamage.mock.calls[0][0];
     expect(arg.formula).toBe('1d8 [bludgeoning]');
+    expect(arg.total).toBe(5);
   });
 
   it('unarmed-rider face: REPLACES the formula with the rolled rider + stamps the record latch', async () => {
@@ -295,21 +315,7 @@ describe('B4-8 standalone seam — damageTypeChoice synthesis pause (modifier + 
     // only the modifier face does), never the base '1d8 ...'.
     expect(arg.formula).toContain('[Bludgeoning]');
     expect(arg.formula).not.toContain('1d8');
-    expect(Array.isArray(arg.rolls)).toBe(true);
-    expect(arg.rolls.length).toBe(1);
-  });
-
-  it('unarmed-rider face skip: stamps the record latch + lands the base', async () => {
-    globalThis.__B48_PAUSE__ = {
-      data: { _attackRider: { name: 'Enhanced Unarmed Strike', options: [{ name: '1d6 Damage', effect: 'damage_bonus', damageExpression: '1d6 + STR modifier', damageType: 'Bludgeoning' }] } },
-      modal: { type: 'damageTypeChoice', props: { title: 'Enhanced Unarmed Strike', types: ['1d6 Damage'] } },
-    };
-    await run(setModalState, rollDamage);
-    const payload = routedPayload(setModalState, 'damageTypeChoice');
-    payload.onSkip();
-    expect(srv).toHaveBeenCalledWith('Thorin', '_Enhanced_Unarmed_Strike_usedRound', { round: 3, activeCreature: 'Thorin' }, CAMPAIGN);
-    const arg = rollDamage.mock.calls[0][0];
-    expect(arg.formula).toBe('1d8 [bludgeoning]');
+    expect(arg.rolls).toHaveLength(1);
   });
 
   // ── fixpass#1159 (S87) — the option-label gate legs on THIS twin ─────────
@@ -362,8 +368,38 @@ describe('B4-8 standalone seam — damageTypeChoice synthesis pause (modifier + 
       const arg = rollDamage.mock.calls[0][0];
       expect(arg.formula).toContain('[Enhanced Unarmed Strike]');
       expect(arg.formula).not.toContain('1d8');
-      expect(Array.isArray(arg.rolls)).toBe(true);
-      expect(arg.rolls.length).toBe(1);
+      expect(arg.rolls).toHaveLength(1);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  // The DECLARED same_as_weapon's SECOND authored leg (useAttackDamageResolution.js
+  // unarmedOptionDamageLabel): no rider name → the attack row's OWN damageType,
+  // lowercased. The rider name is the EMPTY STRING, not undefined — a truly
+  // nameless rider crashes the pre-existing latch-key construction
+  // (`_attackRider.name.replace`), a recorded pre-existing face in the hook
+  // twin's file; '' keeps the key construction valid (the hook twin pins the
+  // same shape).
+  it('unarmed-rider face resolves DECLARED same_as_weapon through the attack-row leg — borrowed type lowercased, quiet, replacement intact', async () => {
+    globalThis.__B48_PAUSE__ = {
+      data: { _attackRider: { name: '', options: [{ name: '1d6 Damage', effect: 'damage_bonus', damageExpression: '1d6 + STR modifier', damageType: 'same_as_weapon' }] } },
+      modal: { type: 'damageTypeChoice', props: { title: 'Enhanced Unarmed Strike', types: ['1d6 Damage'] } },
+    };
+    await run(setModalState, rollDamage);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const payload = routedPayload(setModalState, 'damageTypeChoice');
+      payload.onChoose('1d6 Damage');
+      expect(errSpy).not.toHaveBeenCalled();
+      // The nameless rider's latch key degenerates to '__usedRound' (the
+      // pre-existing key construction — the hook twin pins the identical shape).
+      expect(srv).toHaveBeenCalledWith('Thorin', '__usedRound', { round: 3, activeCreature: 'Thorin' }, CAMPAIGN);
+      const arg = rollDamage.mock.calls[0][0];
+      // The attack row's damageType 'Slashing' borrowed LOWERCASED.
+      expect(arg.formula).toContain('[slashing]');
+      expect(arg.formula).not.toContain('1d8');
+      expect(arg.rolls).toHaveLength(1);
     } finally {
       errSpy.mockRestore();
     }

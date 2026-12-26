@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-25
 //
 // ── HEALER-FEAT TEND-TO LANE — healingHandler.js handleFlatHeal healer_kit face ──
 // SUBJECT of this file: the 5e Healer feat's benefit-2 tend heal — the flat
@@ -28,8 +28,8 @@
 //
 // Sibling suites on this module (do NOT duplicate their lanes):
 //   healingHandler.targeted.test.js → handleUsesHealing / handleUsesExpression /
-//         handleFlatHeal general faces — its refusal family carries the
-//         healer_kit MISSING-HD-SOURCE face (no board row, no character file)
+//         handleFlatHeal general faces — its refusal family does NOT re-pin the
+//         healer_kit MISSING-HD-SOURCE face (removed there; owned here, stronger)
 //   healingHandler.battleMedic.test.js → the 2024 feat's handleHealersKit kit
 //         seam ('ally_hit_die + proficiency_bonus' — a DIFFERENT, already-
 //         resolvable lane; never touched here)
@@ -244,11 +244,12 @@ describe('healingHandler healer-feat tend lane (handleFlatHeal healer_kit face)'
     ]);
   });
 
-  it('PC target on a live board (player row, no monsterIndex): the addend is the character-file level', async () => {
-    combatData.getCombatSummary.mockReturnValue({
-      creatures: [{ name: 'Ally', type: 'player' }],
-    });
-    const fetchSpy = stubCharacterFetch({ name: 'Ally', level: 7 });
+  it.each([
+    { face: 'on a live board (player row, no monsterIndex)', row: { name: 'Ally', type: 'player' }, level: 7 },
+    { face: 'out of combat (no board row)', row: null, level: 4 },
+  ])('PC target $face: the addend is the character-file level', async ({ row, level }) => {
+    combatData.getCombatSummary.mockReturnValue(row ? { creatures: [row] } : null);
+    const fetchSpy = stubCharacterFetch({ name: 'Ally', level });
     runtimeBuckets({ Ally: { hitPoints: 30, currentHitPoints: 10 } });
 
     const ps = makePlayerStats();
@@ -258,27 +259,16 @@ describe('healingHandler healer-feat tend lane (handleFlatHeal healer_kit face)'
     // level) — the character file is the level's source (the same idiom
     // resolveTargetHitDieSize uses).
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d6 + 4 + 7');
-    // Player row: resolveTargetMaxHp falls to the bucket 'hitPoints' leg (30).
+    expect(diceRoller.rollExpression).toHaveBeenCalledWith(`1d6 + 4 + ${level}`);
+    // No monster-row max (player row / no row): resolveTargetMaxHp falls to the
+    // bucket 'hitPoints' leg (30).
     expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
       [ps, 'Ally', 5, campaignName, 30],
     ]);
-    expect(result.payload.description).toBe('Healer: 1d6 + 4 + 7=5 (5) — Regained 5 HP');
+    expect(result.payload.description).toBe(`Healer: 1d6 + 4 + ${level}=5 (5) — Regained 5 HP`);
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       ['Ally', HEALER_KIT_TENDED_KEY, true, campaignName],
     ]);
-  });
-
-  it('PC target out of combat (no board row): the addend is still the character-file level', async () => {
-    combatData.getCombatSummary.mockReturnValue(null);
-    stubCharacterFetch({ name: 'Ally', level: 4 });
-    runtimeBuckets({ Ally: { hitPoints: 30, currentHitPoints: 10 } });
-
-    const ps = makePlayerStats();
-    const result = await handle(makeHealerAction(), ps, campaignName, null);
-
-    expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d6 + 4 + 4');
-    expect(result.payload.description).toBe('Healer: 1d6 + 4 + 4=5 (5) — Regained 5 HP');
   });
 
   it('self target: the addend is playerStats.level — no character fetch, no board read', async () => {
@@ -435,29 +425,19 @@ describe('healingHandler healer-feat tend lane (handleFlatHeal healer_kit face)'
   });
 
   it('a zero-delta tend (target at full HP) still stamps the latch — the lane\'s spend-on-zero law', async () => {
+    // HD resolvable (character-file level) so the tend rolls through the REAL
+    // resolved formula — this pins the spend-on-zero law, not the roller mock's
+    // tolerance of an unresolvable token.
+    stubCharacterFetch({ name: 'Ally', level: 4 });
     runtimeBuckets({ Ally: { hitPoints: 30, currentHitPoints: 30 } });
 
     const ps = makePlayerStats();
     const result = await handle(makeHealerAction(), ps, campaignName, null);
 
+    expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d6 + 4 + 4');
     expect(result.payload.description).toContain('Already at full HP');
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       ['Ally', HEALER_KIT_TENDED_KEY, true, campaignName],
     ]);
-  });
-
-  it('a refused tend (unresolvable expression) does NOT stamp — zero latch mutation on refusal', async () => {
-    combatData.getCombatSummary.mockReturnValue(null);
-    runtimeBuckets({ Ally: { hitPoints: 30, currentHitPoints: 5 } });
-    // Inert fetch {} → no level → unresolvable; roller null (real contract).
-    diceRoller.rollExpression.mockReturnValue(null);
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const ps = makePlayerStats();
-    const result = await handle(makeHealerAction(), ps, campaignName, null);
-
-    expect(result).toBeNull();
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    consoleError.mockRestore();
   });
 });

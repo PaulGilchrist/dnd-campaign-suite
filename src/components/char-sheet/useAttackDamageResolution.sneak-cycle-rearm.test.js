@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Regression ledger — sneak-cycle degradation (bug-sheet-nick-mastery-hit-
 // drops-damage-stage). Pipeline seam of "cycle 2 after a completed cycle 1
 // in the same tab load": the Devious Strikes chooser must be offered again
@@ -172,6 +172,9 @@ describe('useAttackDamageResolution — cycle-2 sneak hit re-arms chooser + dama
     expect(resumeRef.current?._pausedStep).toBe('cunningStrike');
     await resumeAttackPipeline();
     expect(deps1.rollDamage).toHaveBeenCalledTimes(1);
+    // Cycle 1 dealt its sneak dice → the latch is stamped for round 1. This is
+    // the exact stored state cycle 2 must survive (re-seeded below).
+    expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, '_SneakAttack_usedRound', { round: 1, activeCreature: CHAR }, 'test-campaign');
     expect(resumeRef.current).toBeNull();
 
     // ── Cycle 2 (round 2, same tab load): round-scoped latches stamped in
@@ -201,9 +204,15 @@ describe('useAttackDamageResolution — cycle-2 sneak hit re-arms chooser + dama
     expect(resumeRef.current).toBeNull();
   });
 
-  it('a sneak-less hit (latch consumed this round → 0 dice) still dispatches base damage and does NOT stamp the sneak latch', async () => {
+  it('a sneak-less hit (0 dice from the damage-phase builder) still dispatches base damage and does NOT stamp the sneak latch', async () => {
     const resumeRef = { current: null };
-    setup({ lastAttack: { hit: true }, _SneakAttack_usedRound: { round: 1, activeCreature: CHAR } }, 1);
+    // Production causality of a 0-dice sneak hit: the damage-phase builder
+    // (contextBuilder-sync computeSneakAttackDice) reads the
+    // `_SneakAttack_usedRound` latch and reports 0 dice once it is consumed
+    // for the current round. buildCtxSync is MOCKED here to that exact
+    // outcome — the builder return value IS the scenario, so seeding the latch
+    // in the store would be inert decoration (nothing in this lane reads it).
+    setup({ lastAttack: { hit: true } }, 1);
     const deps = makeDeps(resumeRef, { sneakAttackDice: 0, targetName: TARGET });
     const { resolveAttackDamage } = useAttackDamageResolution(deps);
 

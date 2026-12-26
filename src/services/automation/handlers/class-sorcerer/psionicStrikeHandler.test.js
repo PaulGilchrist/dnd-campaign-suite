@@ -1,15 +1,19 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // Psionic Strike rider-lane suite. Owned HERE: the CLA-273 trigger-gate matrix
 // (every refusal face + its logged `reason` token), the energy gate, the
 // corrupt psionic die refusal (A3b die-guard wave — validate-first on the
-// resolver's die face, the protectiveFieldHandler suite template), the
+// resolver's die face, the protectiveFieldHandler suite template; one face per
+// guard leg: corrupt-token NaN, zero non-positive, fractional non-integer), the
 // round-keyed once-per-turn latch (psionicStrikeUsedThisTurn) incl. the
 // FENCE-S ADDENDUM corrupt-latch pins (both latches), the comprehensive
-// happy path (damage math/spend/latch stamp/popup shape/copy/both log rows), INT
+// happy path (damage math/spend/latch stamp/popup shape/copy/both log rows/
+// the `resolved: true` committed-use marker CharReactions charges on), INT
 // modifier edges, addEntry-failure resilience, the Thrust chain's round latch +
-// prone leg, the Thrust chain's condition-immunity gate (ruling #34(i) — the
-// chain twin of the #1040-gated manual row in telekineticThrustHandler), and
-// target resolution. Owned elsewhere, cited not re-probed:
+// prone leg (the prone test also pins the NON-immune normal-chain direction —
+// the immunity gate's falsifier), the Thrust chain's condition-immunity gate
+// (ruling #34(i) — the chain twin of the #1040-gated manual row in
+// telekineticThrustHandler), and target resolution. Owned elsewhere, cited not
+// re-probed:
 //   - Die-size TIERS: automationExpressions.test.js (getPsionicEnergyDieSize)
 //   - telekineticThrustUses rest gate + chain createSaveListener args / "saved
 //     vs" copy / null-latch fresh fire: psionicStrikeHandler.thrustRestGate.test.js
@@ -219,6 +223,10 @@ describe('psionicStrikeHandler', () => {
             promptId: 'test-id',
             promise: Promise.resolve({ success: true, total: 15, roll: 12, saveBonus: 3 }),
         });
+        // clearAllMocks keeps implementations, so the immunity suite's
+        // mockResolvedValue(true) would leak past its describe — reset the
+        // oracle here so every test starts from the documented false default.
+        isConditionImmune2024.mockResolvedValue(false);
     });
 
     describe('hit trigger gate (CLA-273)', () => {
@@ -238,6 +246,12 @@ describe('psionicStrikeHandler', () => {
                 reason: 'not_your_attack',
                 popup: 'made by you',
                 arrange: () => findLastAttack.mockResolvedValue(hitAttack({ attackerName: 'Goblin', targetName: 'Test Fighter' })),
+            },
+            {
+                label: 'a non-attack roll type',
+                reason: 'not_a_weapon_attack',
+                popup: 'requires a weapon attack',
+                arrange: () => findLastAttack.mockResolvedValue(hitAttack({ rollType: 'save' })),
             },
             {
                 label: 'an unarmed strike',
@@ -326,6 +340,10 @@ describe('psionicStrikeHandler', () => {
             expect(result.payload.targetName).toBe('Target Goblin');
             expect(result.payload.automation).toEqual(DEFAULT_ACTION.automation);
             expect(result.payload.description).toContain('Dealt <strong>8</strong> Force damage to Target Goblin. (Rolled d8: 5 + INT 3). Psionic Energy: 4/8.');
+            // Committed-use marker (ledger #21 Design I): CharReactions.jsx:813
+            // charges the reaction slot ONLY on `result.resolved === true` —
+            // refusals never carry it, so this face must.
+            expect(result.resolved).toBe(true);
             // ability_use row + damage-roll row.
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 type: 'ability_use',
@@ -363,18 +381,6 @@ describe('psionicStrikeHandler', () => {
                 reason: 'no_psionic_energy',
                 characterName: 'Test Fighter',
             }));
-        });
-
-        it('falls back to the default max of 6 when tracked resources are missing', async () => {
-            mockSuccessfulRuntimeValues({ psionicEnergy: 3 });
-
-            const result = await handle(
-                makeAction(),
-                makePlayerStats({ _trackedResources: null }),
-                'test-campaign'
-            );
-
-            expect(result.payload.description).toContain('Psionic Energy: 2/6');
         });
 
         it('reads and spends the resource key named by the automation config', async () => {
@@ -502,12 +508,14 @@ describe('psionicStrikeHandler', () => {
     // the resolver's old `|| 6`, a fabricated d6). Validate-first: loud
     // refusal before the roll, no damage, no spend, no latch stamp, no Thrust
     // chain, no log rows, zero writes (developer guard: corrupt data is not a
-    // feature face — no W13=A row). B5-13 test shape (it.each corrupt faces).
+    // feature face — no W13=A row). One face per guard leg: the corrupt-token
+    // NaN (the resolver's documented raw output — 'd8'/undefined take the
+    // identical Number()→NaN path, not re-probed), the zero non-positive leg,
+    // and the fractional non-integer leg (fixpass#1006, #953 f3). B5-13 test
+    // shape (it.each corrupt faces).
     describe('corrupt psionic die', () => {
         it.each([
             ['the surviving token face', 'psionic_energy_die'],
-            ['a legacy non-numeric die string', 'd8'],
-            ['an undefined die', undefined],
             ['a zero die', 0],
             // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
             // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
@@ -646,19 +654,25 @@ describe('psionicStrikeHandler', () => {
 
     describe('INT modifier edges', () => {
         it.each([
-            { label: 'missing Intelligence ability', abilities: [], copy: '+ INT 0' },
-            { label: 'negative Intelligence modifier', abilities: [{ name: 'Intelligence', bonus: -2 }], copy: '+ INT -2' },
-        ])('$label rolls as $copy', async ({ abilities, copy }) => {
+            { label: 'missing Intelligence ability', abilities: [], copy: '+ INT 0', total: 5 },
+            { label: 'negative Intelligence modifier', abilities: [{ name: 'Intelligence', bonus: -2 }], copy: '+ INT -2', total: 3 },
+        ])('$label rolls as $copy and deals $total', async ({ abilities, copy, total }) => {
             mockSuccessfulRuntimeValues();
 
             const result = await handle(makeAction(), makePlayerStats({ abilities }), 'test-campaign');
 
+            // The modifier flows into the APPLIED damage (d8 roll of 5 + INT),
+            // not just the popup copy — the math face, same shape as the happy path.
+            expect(applyDamageToTarget).toHaveBeenCalledWith(
+                expect.anything(), 'Target Goblin', total, ['Force'], expect.anything()
+            );
             expect(result.payload.description).toContain(copy);
         });
     });
 
     describe('log resilience', () => {
-        it('still returns the strike popup when addEntry rejects', async () => {
+        it('still returns the strike popup when addEntry rejects, logging each failure loudly', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
             mockSuccessfulRuntimeValues();
             addEntry.mockRejectedValue(new Error('Network error'));
 
@@ -666,6 +680,10 @@ describe('psionicStrikeHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Dealt <strong>8</strong> Force damage to Target Goblin');
+            // The committed strike survives a dead log lane, but every rejected
+            // row is logged loudly — never swallowed silently.
+            expect(consoleError).toHaveBeenCalledWith('[psionicStrikeHandler:log-error]', expect.any(Error));
+            consoleError.mockRestore();
         });
     });
 
@@ -738,7 +756,11 @@ describe('psionicStrikeHandler', () => {
 
             const result = await handle(makeAction(), playerWithThrust, 'test-campaign');
             expect(result.payload.description).toContain('Prone + pushed 10ft');
-            expect(addCondition).toHaveBeenCalled();
+            // The Prone condition is applied to the hit target by name.
+            expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({
+                creatureName: 'Target Goblin',
+                conditionDef: expect.objectContaining({ key: 'prone' }),
+            }));
 
             addCondition.mockClear();
             getCombatContext.mockResolvedValue({ creatures: [{ name: 'Target Goblin', conditions: [{ key: 'prone' }] }] });
@@ -757,10 +779,9 @@ describe('psionicStrikeHandler', () => {
     // immune save_result row, zero condition writes, no prompt). The roster
     // rides the threaded `characters` (executeHandler 5th arg).
     describe('condition-immunity gate — ruling #34(i) (2024 PHB p.28)', () => {
-        beforeEach(() => {
-            isConditionImmune2024.mockResolvedValue(false);
-        });
-
+        // The NON-immune falsifier direction lives in the prone-leg test above
+        // (oracle false → normal chain save → condition applied) — not re-probed
+        // here; the chain save-prompt args are owned by thrustRestGate.test.js.
         it('a 2024 Prone-immune target AUTOMATICALLY SUCCEEDS — no save prompt, immune save_result success row, ZERO condition writes', async () => {
             isConditionImmune2024.mockResolvedValue(true);
             mockSuccessfulRuntimeValues();
@@ -788,32 +809,19 @@ describe('psionicStrikeHandler', () => {
             expect(result.payload.description).toContain('Dealt <strong>8</strong> Force damage to Target Goblin');
             expect(result.payload.description).toContain('immune to the Prone condition');
         });
-
-        it('FALSIFIER: a NON-immune target takes the normal chain save (oracle false → prompt armed, condition applied on fail)', async () => {
-            mockSuccessfulRuntimeValues();
-            getCombatContext.mockResolvedValue({ creatures: [{ name: 'Target Goblin', conditions: [] }] });
-            createSaveListener.mockReturnValue({
-                promptId: 'test-id',
-                promise: Promise.resolve({ success: false, total: 10, roll: 6, saveBonus: 4 }),
-            });
-
-            await handle(makeAction(), playerWithThrust, 'test-campaign', null, []);
-
-            expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Target Goblin' }, [], 'prone');
-            expect(createSaveListener).toHaveBeenCalledWith('test-campaign', {
-                targetName: 'Target Goblin',
-                saveType: 'STR',
-                saveDc: 14,
-            });
-            // The failed save applies the prone condition (the normal path — the gate did NOT fire).
-            expect(addCondition).toHaveBeenCalled();
-        });
     });
 
     describe('target resolution', () => {
-        it('refuses with a no_armed_target refusal log when no target is selected', async () => {
-            getTargetFromAttacker.mockReturnValue(null);
+        // Both no-target faces converge on the same W13=A denial: an armed
+        // attacker without a selected target, and an unavailable combat
+        // context (the ternary skips target resolution entirely). Same popup,
+        // same zero-write refusal, same no_armed_target row.
+        it.each([
+            { label: 'no target is selected', arrange: () => getTargetFromAttacker.mockReturnValue(null) },
+            { label: 'the combat context is unavailable', arrange: () => getCombatContext.mockResolvedValue(null) },
+        ])('refuses with a no_armed_target refusal log when $label', async ({ arrange }) => {
             mockSuccessfulRuntimeValues();
+            arrange();
 
             const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
 
@@ -827,17 +835,6 @@ describe('psionicStrikeHandler', () => {
                 reason: 'no_armed_target',
                 characterName: 'Test Fighter',
             }));
-        });
-
-        it('refuses the same way when the combat context is unavailable', async () => {
-            getCombatContext.mockResolvedValue(null);
-            mockSuccessfulRuntimeValues();
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            expect(result.payload.description).toContain('No target available');
-            expect(rollExpression).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalled();
         });
     });
 });

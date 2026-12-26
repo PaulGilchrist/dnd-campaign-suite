@@ -1,15 +1,14 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 // spellCastHandler .resourceCost lane (#1970) — owns the resource-cost accounting
-// of spellCastHandler.js: handleChannelDivinity charge math (L166-206) +
-// resolveChannelDivinityMaxCharges (L160-162), FREE_CAST_ROUTES (L479-484,
-// evaluated L522) + both counter handlers (handleUsesExpressionFreeCast
-// L232-279, handleUsesRechargeFreeCast L287-334), and rechargeTextFor
-// (L281-285). SEPTET SEAM MAP lives in spellCastHandler.damage.test.js header
-// (SEPTET HEAD — the law). This lane's canonical holds: exact decrement tables,
-// persistence write values, block-at-zero payloads, and the rechargeTextFor
-// prose canon.
+// of spellCastHandler.js: handleChannelDivinity charge math +
+// resolveChannelDivinityMaxCharges, FREE_CAST_ROUTES (evaluated in handle()),
+// both counter handlers (handleUsesExpressionFreeCast,
+// handleUsesRechargeFreeCast), and rechargeTextFor. SEPTET SEAM MAP lives in
+// spellCastHandler.damage.test.js header (SEPTET HEAD — the law). This lane's
+// canonical holds: exact decrement tables, persistence write values,
+// block-at-zero payloads, and the rechargeTextFor prose canon.
 //
-// Production grounding: dispatch type is 'free_spell' (automation/index.js:316).
+// Production grounding: dispatch type is 'free_spell' (automation/index.js).
 // Route[1] live rows: 'Level 1 Spell [Instance 1]' Burning Hands {uses:1,
 // recharge:'long_rest'} and Shadow Magic {spell:['False Life','Invisibility'],
 // uses:1, recharge:'long_rest', perSpellTracking} (test-campaign HexWarlock).
@@ -21,7 +20,7 @@
 // intercepts the popup. Pinned as charge-first-write, content delegated.
 //
 // Drift findings (locked AS-IS, pinned honestly below):
-//   D1: handleUsesExpressionFreeCast's block text (L263) hardcodes 'Long Rest'
+//   D1: handleUsesExpressionFreeCast's block text hardcodes 'Long Rest'
 //     and never consults auto.recharge nor rechargeTextFor — a short_rest
 //     expression feature that hits zero still says 'Long Rest'.
 //   D2 (multiSpell lane's pin, not duplicated here): the multi exhausted
@@ -43,7 +42,7 @@
 //     normalizes the array to the spaced ' or ' label (the multi lane's own
 //     spellLabel join) before interpolation. Pinned below.
 //   Q1 (verified non-issue, no pin): getRuntimeValue(characterKey, propertyName)
-//     (useRuntimeState.js:141) takes exactly TWO params — the campaignName
+//     (useRuntimeState.js) takes exactly TWO params — the campaignName
 //     third argument at the 3-arg call sites is inert, so the 2-arg charge read
 //     behaves identically. No arity assertions anywhere in this file.
 //
@@ -53,7 +52,7 @@
 //   the counter popups' own-composition html (canonical HERE).
 // • #1968 (multiSpell.test.js) owns the multi chooser/exhausted popups —
 //   Shadow Magic below proves the route[1] intercept happens BEFORE the multi
-//   gate (L527) and that NO chooser/freeCast stamp fires.
+//   gate and that NO chooser/freeCast stamp fires.
 // • #1971 (specialCases.test.js) owns activateWarGodsBlessing content, the
 //   perSpellTracking reset block + its log, and fetch URL selection — the War
 //   God test below pins only that the charge write precedes their popup.
@@ -121,7 +120,7 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
-// Dispatch reality (automation/index.js:316): automation.type is 'free_spell', not 'spell'.
+// Dispatch reality (automation/index.js): automation.type is 'free_spell', not 'spell'.
 function makeAction(name, automation = {}) {
   return {
     name,
@@ -161,7 +160,16 @@ const counterKeys = () =>
 const chargeWrites = () =>
   runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'channelDivinityCharges');
 
-describe('spellCastHandler.resourceCost - Channel Divinity charge math (handleChannelDivinity L155-199, #1970 canonical)', () => {
+// NaN-GATE family PART 2(1) (fixpass⚠#360) shared inputs: the guard is
+// Number.isFinite after Number() coercion — one string→NaN face ('abc', also
+// covering {} and a literal NaN, which coerce identically) and one non-finite
+// non-NaN face (Infinity). Both sail past a pre-fix `<= 0` gate.
+const nonFiniteFaces = [
+  ['a non-numeric string', 'abc'],
+  ['an infinite number', Infinity],
+];
+
+describe('spellCastHandler.resourceCost - Channel Divinity charge math (handleChannelDivinity, #1970 canonical)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     storedTable({});
@@ -354,7 +362,7 @@ describe('spellCastHandler.resourceCost - Channel Divinity charge math (handleCh
     expect(result.payload.type).toBeUndefined();
     expect(result.payload.html).toBeDefined();
     // Neither the grant latch nor any counter is stamped — their interceptor
-    // returns before the multi gate (#1968) and before the counter routes (#mine).
+    // returns before the multi gate (#1968) and before the counter routes.
     const keys = runtimeState.setRuntimeValue.mock.calls.map(c => c[1]);
     expect(keys.filter(k => k.includes('freeCast'))).toEqual([]);
     expect(globalThis.fetch).not.toHaveBeenCalled();
@@ -366,12 +374,7 @@ describe('spellCastHandler.resourceCost - Channel Divinity charge math (handleCh
   // channelDivinityCharges. The guard refuses with the leg's own popup: loud
   // console.error, ZERO writes, NO W13=A refusal row (a corrupt store is NOT a
   // uses-exhausted row). Finiteness, not typeof.
-  it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
-    ['an infinite number', Infinity],
-  ])('refuses loudly with zero writes when stored channelDivinityCharges is %s — NaN would sail past `<= 0` into the spend', async (_label, charges) => {
+  it.each(nonFiniteFaces)('refuses loudly with zero writes when stored channelDivinityCharges is %s — NaN would sail past `<= 0` into the spend', async (_label, charges) => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       storedTable({ 'channelDivinityCharges': charges });
@@ -414,7 +417,7 @@ describe('spellCastHandler.resourceCost - Channel Divinity charge math (handleCh
   });
 });
 
-describe('spellCastHandler.resourceCost - FREE_CAST_ROUTES match + order (L387-392, evaluated L416)', () => {
+describe('spellCastHandler.resourceCost - FREE_CAST_ROUTES match + order', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     storedTable({});
@@ -427,7 +430,7 @@ describe('spellCastHandler.resourceCost - FREE_CAST_ROUTES match + order (L387-3
 
   it('route[0] beats route[1] when every counter field is present — count defaults from usesMax, not uses', async () => {
     // Both matches would pass route[1] (uses + recharge); FREE_CAST_ROUTES order
-    // (L387-392, find at L416) picks route[0]. Discriminator is the VALUE:
+    // (find in handle()) picks route[0]. Discriminator is the VALUE:
     // usesMax 3 → 2 remaining; a route[1] mistake would default from uses 1 → 0.
     const action = makeAction('Fey Step', {
       spell: 'Misty Step',
@@ -448,8 +451,8 @@ describe('spellCastHandler.resourceCost - FREE_CAST_ROUTES match + order (L387-3
   it('uses_expression-shaped misses (prod D3 row + falsy usesMax): the counter key is NEVER touched — the grant lane receives the cast (#1969)', async () => {
     const misses = [
       // prod feats.json row verbatim — D3: uses_expression blocks route[1]
-      // (L391's !uses_expression arm) even WITH uses+recharge present, and the
-      // missing usesMax blocks route[0] (L389).
+      // (its !uses_expression arm) even WITH uses+recharge present, and the
+      // missing usesMax blocks route[0].
       { label: 'uses + uses_expression, no usesMax (prod Detect Thoughts feat row, D3)',
         action: makeAction('Detect Thoughts', { spell: 'Detect Thoughts', uses: 1, uses_expression: '1', recharge: 'long_rest', action: 'action' }) },
       // usesMax: 0 is falsy → route[0] match fails even with an expression.
@@ -470,7 +473,7 @@ describe('spellCastHandler.resourceCost - FREE_CAST_ROUTES match + order (L387-3
   });
 });
 
-describe('spellCastHandler.resourceCost - route[0] uses_expression counter (handleUsesExpressionFreeCast L201-227)', () => {
+describe('spellCastHandler.resourceCost - route[0] uses_expression counter (handleUsesExpressionFreeCast)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     storedTable({});
@@ -534,7 +537,7 @@ describe('spellCastHandler.resourceCost - route[0] uses_expression counter (hand
       },
     });
 
-    // short_or_long_rest: same Long-Rest prose on this route (L212 ignores
+    // short_or_long_rest: same Long-Rest prose on this route (the route ignores
     // recharge entirely) — the short arms belong to rechargeTextFor (route[1]).
     action.automation.recharge = 'short_or_long_rest';
     result = await handle(action, ps(), campaignName, null);
@@ -546,12 +549,7 @@ describe('spellCastHandler.resourceCost - route[0] uses_expression counter (hand
   // coerces through Number(), and `NaN <= 0` is FALSE — pre-fix a corrupt
   // counter sailed past the gate and the spend line wrote NaN−1 into it. The
   // guard refuses with the leg's own popup: loud console.error, ZERO writes.
-  it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
-    ['an infinite number', Infinity],
-  ])('refuses loudly with zero writes when the stored counter is %s — NaN would sail past `<= 0` into the spend', async (_label, count) => {
+  it.each(nonFiniteFaces)('refuses loudly with zero writes when the stored route[0] counter is %s — NaN would sail past `<= 0` into the spend', async (_label, count) => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       storedTable({ '_Fey_Step_freeCastCount': count });
@@ -634,7 +632,7 @@ describe('spellCastHandler.resourceCost - route[0] uses_expression counter (hand
   });
 });
 
-describe('spellCastHandler.resourceCost - route[1] uses+recharge counter + rechargeTextFor canon (L229-261)', () => {
+describe('spellCastHandler.resourceCost - route[1] uses+recharge counter + rechargeTextFor canon (handleUsesRechargeFreeCast)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     storedTable({});
@@ -682,21 +680,21 @@ describe('spellCastHandler.resourceCost - route[1] uses+recharge counter + recha
         html: '<b>Shadow Magic</b><br/><br/><br/><b>Free cast of:</b> False Life or Invisibility (0 remaining).<br/><br/><em>Open your spell sheet and cast False Life or Invisibility normally — no spell slot will be consumed.</em>',
       },
     });
-    // The multi chooser and its stamps NEVER run (the counter route returns at
-    // L418, the multi gate at L421 is unreachable): only the counter is spent.
+    // The multi chooser and its stamps NEVER run (the counter route returns
+    // before the multi gate, which is unreachable here): only the counter is spent.
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       ['TestWizard', '_Shadow_Magic_freeCastCount', 0, campaignName],
     ]);
     expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
-  it('rechargeTextFor prose canon (L229-233): strict block-text table — short arms swap prose, long_rest and unknown take the caller fallback', async () => {
+  it('rechargeTextFor prose canon: strict block-text table — short arms swap prose, long_rest and unknown take the caller fallback', async () => {
     const arms = [
       { recharge: 'short_rest', text: 'No free casts remaining. Finish a Short Rest to regain them.' },
       { recharge: 'short_or_long_rest', text: 'No free casts remaining. Finish a Short or Long Rest to regain them.' },
       // long_rest matches no short arm — it lands on the caller's fallback too.
       { recharge: 'long_rest', text: 'No free casts remaining. Finish a Long Rest to regain them.' },
-      // truthy unknown recharge still matches route[1] (L391) — fallback prose.
+      // truthy unknown recharge still matches route[1] — fallback prose.
       { recharge: 'once_per_moon', text: 'No free casts remaining. Finish a Long Rest to regain them.' },
     ];
 
@@ -753,12 +751,7 @@ describe('spellCastHandler.resourceCost - route[1] uses+recharge counter + recha
   // NaN-GATE family PART 2(1) (fixpass⚠#360): same corrupt-counter leak as
   // route[0] — `NaN <= 0` is FALSE, the spend line would write NaN−1. The
   // short_rest prose discriminates this route's rechargeTextFor composition.
-  it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
-    ['an infinite number', Infinity],
-  ])('refuses loudly with zero writes when the stored counter is %s — NaN would sail past `<= 0` into the spend', async (_label, count) => {
+  it.each(nonFiniteFaces)('refuses loudly with zero writes when the stored route[1] counter is %s — NaN would sail past `<= 0` into the spend', async (_label, count) => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       storedTable({ '_Sacred_Charge_freeCastCount': count });

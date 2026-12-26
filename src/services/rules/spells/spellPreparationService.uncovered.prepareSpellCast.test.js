@@ -1,12 +1,12 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // ---------------------------------------------------------------------------
 // uncovered.prepareSpellCast.test.js — the CONSUME side of
 // spellPreparationService.prepareSpellCast: post-authorization decrement
 // internals, cleanupBuffsByName, the named-feature flag consumes and the
-// Warlock substitution ladder. Ownership ratified by the base MASTER table
-// (spellPreparationService.test.js:45-46): 'WGB Spiritual Weapon
-// cleanupBuffsByName, decrement internals, uses_expression/perSpell/type-
-// filter loop arms -> uncovered.*'.
+// Warlock substitution ladder. Ownership ratified by the sibling ceded-lists:
+// resource-flow.test.js:27-29 cedes 'warlock ladder, WGB, ...' to the named
+// siblings (verified 2026-12-12); the base MASTER table this header once cited
+// no longer exists in spellPreparationService.test.js.
 //
 // LANE BOUNDARIES — ceded to siblings, cited here, never re-grown:
 //   AUTHORIZE scan (isFreeCastAuthorized gates: spent-counter deny, pooled
@@ -270,7 +270,7 @@ describe('prepareSpellCast — WGB Spiritual Weapon cleanupBuffsByName (home lan
   // fixpass#61-census triage (adjacent case-strict list, ⚠ item): #1385 family
   // idiom — case-drift admission is real at the gate layer and rows/pending
   // preserve the RAW casing, so the WGB rule faces (isWarGodsBlessingSpell
-  // :1305 include + the :1210 cleanup branch + the :525 authorization check)
+  // :1644 include + the :1548 cleanup branch + the :782 authorization check)
   // must not be casing-dependent. Empirical red pre-fix: the drifted trigger
   // missed ALL THREE — no Shield of Faith cleanup (WGB trade-off rule unenforced),
   // casing-dependent free-cast verdict. Constants stay disk-canonical PascalCase;
@@ -278,7 +278,12 @@ describe('prepareSpellCast — WGB Spiritual Weapon cleanupBuffsByName (home lan
   // Shapes: (A) the PRODUCTION bare row — remapSpellRow/finalizeSpellList match
   // disk STRICTLY, so a drifted name never enriches and the row rides bare;
   // (B) the #1385-family enriched+drifted test shape. The flag is wired through
-  // the REAL isFreeCastAuthorized (the gateMetamagic :397 production wiring).
+  // the REAL isFreeCastAuthorized (the useSpellMetamagicGates.js:494 production
+  // wiring) AND its verdict is asserted below: the WGB cleanup arm intercepts
+  // BEFORE the free-cast lane, so without the verdict assertion a case-exact
+  // gate mutant (verdict false) would sail past every cleanup assertion. The
+  // exhaustive casing-invariance verdict matrix lives in
+  // isFreeCastAuthorized.test.js:334 — cited, never regrown.
   it.each([
     { label: 'A bare production row (drifted name — the enrichment-miss shape)', row: { name: 'spiritual weapon' }, slots: {} },
     { label: 'B enriched+drifted row (the #1385 family shape)', row: { ...DISK.spiritualWeapon, name: 'SPIRITUAL WEAPON' }, slots: { spell_slots_level_2: 1 } },
@@ -295,6 +300,9 @@ describe('prepareSpellCast — WGB Spiritual Weapon cleanupBuffsByName (home lan
 
     const stats = wizardStats({ spellAbilities: { spell_slots_level_2: slots.spell_slots_level_2 } });
     const freeCastAuthorized = isFreeCastAuthorized(TW, row.name, DISK.spiritualWeapon.level, stats, CAMPAIGN);
+    // The :782 WGB authorization face ADMITS the drifted name — asserted so this
+    // test actually pins the third WGB face its comment claims (see above).
+    expect(freeCastAuthorized, 'WGB authorization admits the case-drifted name').toBe(true);
     const result = await cast(row, stats, { freeCastAuthorized });
 
     // The W1 cleanup census — byte-identical, triggered by the DRIFTED name.
@@ -302,7 +310,7 @@ describe('prepareSpellCast — WGB Spiritual Weapon cleanupBuffsByName (home lan
       [TW, 'activeBuffs', [{ name: DISK.bless.name }], CAMPAIGN],
       ['Rival', 'activeBuffs', [], CAMPAIGN],
     ]);
-    // The :1210 cleanup branch is the FIRST consumeSpellResource arm — it
+    // The :1548 cleanup branch is the FIRST consumeSpellResource arm — it
     // consumes nothing (W1 parity): no slot ever read or written, no free-cast
     // stamp, and the WGB concentration-skip keeps every concentration service dark.
     expect(slotReads()).toEqual([]);

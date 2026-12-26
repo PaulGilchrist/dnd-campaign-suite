@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 /**
  * CharAbilities — click → roll contract (owner lane).
- * Owns the clicked-cell roll contract: which bonus reaches each roll fn (at
- * rest and exhaustion-penalized), the ability-description popup, and exactly
- * what context makeCheckContext / makeSaveContext stamp (or omit).
+ * Owns the clicked-cell roll contract: which bonus reaches each roll fn
+ * (exhaustion-penalized; at-rest baselines live in roll-chip-labels), the
+ * ability-description popup, check-replacement stamping (strCheckReplace /
+ * wisCheckReplace), and exactly what context makeCheckContext / makeSaveContext
+ * stamp (or omit).
  *
  * Exact-match assertions pin BOTH presence and absence of context keys, so
  * one parameterized row replaces a per-flag test without losing signal.
@@ -14,13 +16,15 @@
  * Covered by sibling lanes (do NOT re-add here):
  * - roll-chip-labels: chip accessible-name routing and rest-state press
  *   baselines (STR check / WIS save at penalty 0, with times(1) + negatives).
- * - missingCoverage: modifier stacking order, bardicInspirationDie stamping,
- *   luckyDisadvantageActive prop, advantage tooltip sources.
+ * - missingCoverage: the at-rest skill-click bonus (+8), modifier stacking
+ *   order, bardicInspirationDie stamping, luckyDisadvantageActive prop,
+ *   advantage tooltip sources.
  * - saveBonus: saveBonusExpression parsing (owns the AUTO FAIL click guard).
  * - event-context / contextFeatures: `internal-skill-check` event routing
- *   (owns wisCheckReplace floor via events, Powerful Build, strSaveReplace).
+ *   (owns the wisCheckReplace floor via EVENTS, Powerful Build, strSaveReplace).
  * - conditionEffects / display-save / rendering: display-only suffixes and
- *   AUTO FAIL text. reliableTalent (CLA-291) / psiBolsteredKnack (CLA-270).
+ *   AUTO FAIL text. reliableTalent (CLA-291) / psiBolsteredKnack (CLA-270)
+ *   own their click-lane gates.
  */
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -114,12 +118,6 @@ describe('clicked cells roll the displayed value', () => {
     expect(mockRoll.setPopupHtml).not.toHaveBeenCalledWith(expect.stringContaining('DEX desc'));
   });
 
-  it('clicking a skill rolls its computed bonus with no context', () => {
-    renderAbilities();
-    fireEvent.click(screen.getByText('Athletics (+8)'));
-    expect(mockRoll.rollSkillCheck).toHaveBeenCalledWith('Athletics', 8, {});
-  });
-
   it('clicked cells roll the exhaustion-penalized displayed value', () => {
     // Displayed cells read 4−2 / 6−2 / 8−2; the roll fns must receive the same
     // penalized numbers (the click handlers subtract the penalty themselves).
@@ -176,6 +174,20 @@ describe('makeCheckContext stamps feature flags exactly', () => {
       forcedMode: 'disadvantage',
       strCheckReplace: true,
       strScore: 14,
+    });
+  });
+
+  it('clicking the Charisma bonus rolls the wisCheckReplace-replaced bonus with the replacement context', () => {
+    // Wisdom +3 → the Charisma check rolls max(1, 3) = 3 (never the raw 0),
+    // stamped with the replacement keys — the click face of the floor the
+    // event lane pins, proving display and roll agree on the replaced bonus.
+    const stats = createPlayerStats();
+    stats.abilities = stats.abilities.map(a => (a.name === 'Wisdom' ? { ...a, bonus: 3 } : a));
+    renderAbilities({ playerStats: stats, conditionEffects: { wisCheckReplace: true } });
+    fireEvent.click(screen.getByLabelText('Charisma ability check'));
+    expect(mockRoll.rollAbilityCheck).toHaveBeenCalledWith('Charisma', 3, {
+      wisCheckReplace: true,
+      wisCheckMinBonus: 3,
     });
   });
 });

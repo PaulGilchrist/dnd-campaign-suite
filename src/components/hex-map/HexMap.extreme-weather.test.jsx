@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /*
  * HexMap — extreme-weather audit row + stale-prompt clear (bug 2026-10-27-G).
  *
@@ -241,13 +241,17 @@ describe('HexMap — extreme-weather audit row + stale-prompt clear', () => {
                 mapOverrides: { partyPosition: PARTY, weather: previousWeather },
             });
             fireEvent.click(screen.getByTestId('btn-reroll'));
-            // The re-roll itself ran (pace re-derived from the new roll) —
-            // only the prompt write is withheld.
-            expect(tm.changePace).toHaveBeenCalledWith('normal', expect.objectContaining({ condition: roll.condition }));
+            // The re-roll itself ran (pace re-derived from the new roll, which
+            // handleGenerateWeather hands through untransformed) — only the
+            // prompt write is withheld.
+            expect(tm.changePace).toHaveBeenCalledWith('normal', roll);
             expect(tm.setLastMessage).not.toHaveBeenCalled();
         });
 
-        it('writes nothing while travel is inactive even off a blocking roll', () => {
+        // The weather roll itself still runs (setWeather) even inactive — the
+        // real panel is unmounted when inactive, so this guard is defense in
+        // depth for the TRAVEL-MANAGEMENT writes only.
+        it('leaves travel management untouched while travel is inactive even off a blocking roll', () => {
             const { tm } = renderActive({
                 tmOverrides: { isTravelActive: false },
                 mapOverrides: { partyPosition: PARTY, weather: EXTREME },

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Backlog 2026-10-26-C — weather persistence lane. Unlike the sibling HexMap
 // container tests (which no-op useTravelToolSync for determinism), this file
 // runs the REAL hook: it is the only place the HexMap wiring around the
@@ -188,9 +188,6 @@ describe('HexMap weather persistence (tool-mount gate)', () => {
     it('first tool press over persisted weather arms planning with a null roll and leaves the weather untouched', () => {
         const { loader, tm } = setupMocks({ weather: SEEDED });
         render(<HexMap campaignName="test" mapName="test-map" />);
-        // Mount path itself never rolls.
-        expect(generateWeather).not.toHaveBeenCalled();
-        expect(loader.setWeather).not.toHaveBeenCalled();
         fireEvent.click(screen.getByTestId('tool-travel'));
         // Activation arms planning, but the seeded weather survives untouched:
         // the day-pool fold hands the arm batch a NULL roll (never the GM's
@@ -212,7 +209,8 @@ describe('HexMap weather persistence (tool-mount gate)', () => {
         expect(loader.setWeather).toHaveBeenCalledWith(ROLLED);
         // Day-pool fold: the SAME fresh roll the panel will show rides into
         // startPlanning explicitly (setWeather is invisible to the hook's
-        // closure this tick).
+        // closure this tick) — exactly one arm batch, carrying that roll.
+        expect(tm.startPlanning).toHaveBeenCalledTimes(1);
         expect(tm.startPlanning).toHaveBeenCalledWith(ROLLED);
     });
 

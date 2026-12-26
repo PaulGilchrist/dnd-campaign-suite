@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /**
  * campaignService — client-side fetch contract for campaign/character CRUD.
  *
@@ -43,6 +43,13 @@
  * 2026-12-13: success + missing-key fallback legs consolidated into one
  * table per lister; loadCharacters success census now pins the per-FILE
  * URL-encode leg (space-bearing file names) too.
+ * 2026-12-25: per-function error tables trimmed to legs that pin DISTINCT
+ * branches — the fetch-reject shape is pinned once file-wide in the
+ * getCharacterFolders table (this file's own convention), so the mirror
+ * network legs in loadCharacters/delete/create/update were dropped;
+ * updateCharacter's unflagged-409 leg folded into its error table;
+ * "console warning" test names corrected to console.error (only the
+ * flagged-409 leg warns).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
@@ -144,13 +151,12 @@ describe('campaignService', () => {
     // table): callers must distinguish an outage from a healthy-but-empty
     // file list — CampaignSelection's select lane routes a rejection to its
     // "Failed to load campaign" error screen (pinned in its own lane).
-    it.each([
-      ['API error', () => Promise.resolve({ ok: false, statusText: 'Not Found' }), 'Failed to fetch character files'],
-      ['network error', () => Promise.reject(new Error('Network error')), 'Network error']
-    ])('rethrows on %s and logs (failure ≠ healthy empty list)', async (_label, impl, message) => {
-      fetchSpy.mockImplementation(impl);
+    // One leg suffices: both triggers land in the same catch; the network-
+    // reject shape is pinned once file-wide in the getCharacterFolders table.
+    it('rethrows an API error and logs (failure ≠ healthy empty list)', async () => {
+      fetchSpy.mockResolvedValue({ ok: false, statusText: 'Not Found' });
 
-      await expect(getCharacterFiles('campaign1')).rejects.toThrow(message);
+      await expect(getCharacterFiles('campaign1')).rejects.toThrow('Failed to fetch character files');
       // Failure stays non-silent (AGENTS.md: console.error, not silence).
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
       expect(consoleErrorSpy).toHaveBeenCalledWith(
@@ -184,23 +190,22 @@ describe('campaignService', () => {
       ]);
     });
 
-    // Rethrow contract (fixpass#430): all-or-nothing is preserved, but a
-    // failure now REJECTS the whole batch instead of resolving [] — an
-    // outage or one corrupt file must not masquerade as "no characters".
-    // Both failure triggers hit the same Promise.all catch.
-    it.each([
-      [
-        'one non-2xx response',
-        (url) => url.endsWith('char2.json')
+    // Rethrow contract (fixpass#430): all-or-nothing is preserved — one
+    // non-2xx file REJECTS the whole batch instead of resolving [], so an
+    // outage or one corrupt file never masquerades as "no characters".
+    // The fetch-reject shape is pinned once file-wide in the
+    // getCharacterFolders table (same catch); this leg pins the per-file
+    // !ok throw AND the batch-wide rejection.
+    it('rejects the whole batch when one file fails and logs', async () => {
+      fetchSpy.mockImplementation((url) =>
+        url.endsWith('char2.json')
           ? Promise.resolve({ ok: false, statusText: 'Not Found' })
-          : Promise.resolve({ ok: true, json: () => Promise.resolve({ name: 'Character 1' }) }),
-        'Failed to load character: Not Found'
-      ],
-      ['network error', () => Promise.reject(new Error('Network error')), 'Network error']
-    ])('rejects the whole batch on %s and logs', async (_label, impl, message) => {
-      fetchSpy.mockImplementation(impl);
+          : Promise.resolve({ ok: true, json: () => Promise.resolve({ name: 'Character 1' }) })
+      );
 
-      await expect(loadCharacters('campaign1', ['char1.json', 'char2.json'])).rejects.toThrow(message);
+      await expect(
+        loadCharacters('campaign1', ['char1.json', 'char2.json'])
+      ).rejects.toThrow('Failed to load character: Not Found');
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         'Error loading characters:',
@@ -229,12 +234,14 @@ describe('campaignService', () => {
       );
     });
 
-    // This layer owns the single console warning for character-delete
+    // This layer owns the single console.error line for character-delete
     // failures (App.jsx wrapper alerts only — single-warn doctrine); every
     // failure trigger shares the log-and-rethrow branch. The {error}-body
     // row pins the server's explanatory copy verbatim (campaigns-character.js
     // DELETE 404 — 'Character file not found'; the caller's underscored
-    // filename form keeps characterFileDeletePointer's clause empty).
+    // filename form keeps characterFileDeletePointer's clause empty). The
+    // fetch-reject shape is pinned once file-wide in the getCharacterFolders
+    // table (same catch).
     it.each([
       [
         'statusText fallback when the 4xx carries no JSON body',
@@ -250,9 +257,8 @@ describe('campaignService', () => {
           json: () => Promise.resolve({ error: 'Character file not found' })
         }),
         'Character file not found'
-      ],
-      ['network error', () => Promise.reject(new Error('Network error')), 'Network error']
-    ])('rethrows on %s with exactly one console warning', async (_label, impl, message) => {
+      ]
+    ])('rethrows on %s with exactly one console.error', async (_label, impl, message) => {
       fetchSpy.mockImplementation(impl);
 
       await expect(
@@ -294,6 +300,9 @@ describe('campaignService', () => {
       });
     });
 
+    // Mirror of the deleteCharacter error table: statusText fallback vs
+    // server { error } body are the two extraction branches. The fetch-reject
+    // shape is pinned once file-wide in the getCharacterFolders table.
     it.each([
       [
         'statusText fallback when the 4xx carries no JSON body',
@@ -309,9 +318,8 @@ describe('campaignService', () => {
           json: () => Promise.resolve({ error: 'A character with that name already exists' })
         }),
         'A character with that name already exists'
-      ],
-      ['network error', () => Promise.reject(new Error('Network error')), 'Network error']
-    ])('rethrows on %s with exactly one console warning', async (_label, impl, message) => {
+      ]
+    ])('rethrows on %s with exactly one console.error', async (_label, impl, message) => {
       fetchSpy.mockImplementation(impl);
 
       await expect(
@@ -363,10 +371,29 @@ describe('campaignService', () => {
       });
     });
 
+    // Non-2xx legs: the no-JSON-body statusText fallback, and a 409 WITHOUT
+    // the conflict flag — a genuine failure that must stay on the red error
+    // channel (the flagged-409 test below owns the warn channel + the
+    // `conflict` discriminator the wizard's Reload-list recovery keys off).
+    // The fetch-reject shape is pinned once file-wide in the
+    // getCharacterFolders table (same catch).
     it.each([
-      ['API error', () => Promise.resolve({ ok: false, statusText: 'Conflict' }), 'Failed to update character: Conflict'],
-      ['network error', () => Promise.reject(new Error('Network error')), 'Network error']
-    ])('rethrows %s with exactly one console warning', async (_label, impl, message) => {
+      [
+        'statusText fallback when the 4xx carries no JSON body',
+        () => Promise.resolve({ ok: false, statusText: 'Conflict' }),
+        'Failed to update character: Conflict'
+      ],
+      [
+        'a 409 without the conflict flag stays a genuine failure',
+        () => Promise.resolve({
+          ok: false,
+          status: 409,
+          statusText: 'Conflict',
+          json: () => Promise.resolve({ error: 'Something else went wrong' })
+        }),
+        'Something else went wrong'
+      ]
+    ])('rethrows on %s with exactly one console.error', async (_label, impl, message) => {
       fetchSpy.mockImplementation(impl);
 
       await expect(
@@ -404,24 +431,6 @@ describe('campaignService', () => {
         CONFLICT_COPY
       );
       expect(consoleErrorSpy).not.toHaveBeenCalled();
-    });
-
-    it('a 409 body without the conflict flag stays a genuine failure (red line, no conflict flag)', async () => {
-      fetchSpy.mockResolvedValue({
-        ok: false,
-        status: 409,
-        statusText: 'Conflict',
-        json: () => Promise.resolve({ error: 'Something else went wrong' }),
-      });
-
-      await expect(
-        updateCharacter('campaign1', 'Thorin.json', { name: 'Thorin' })
-      ).rejects.toMatchObject({ message: 'Something else went wrong', conflict: false });
-
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        'Error updating character:',
-        expect.any(Error)
-      );
     });
   });
 });

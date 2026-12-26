@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Registry canon owner (#820 golden-once): TARGET_EFFECT_DEFINITIONS is imported by the
 // entire conditions family, the engine dispatch census, the save-roll seams, and the GM
 // manual-add UI (EffectAdder reads SOLELY from this registry). Dozens of consumer test
@@ -12,15 +12,18 @@
 // (deleteRuntimeKey eviction, row normalization, skipSync forwarding) are owned by
 // targetEffectsBucket.test.js; the register lane below pins only merge semantics +
 // the setRuntimeValue arg tuple.
-// Census re-verified 2026-12-13 programmatically against the live module: 139 defs,
-// zero shape drift, castArmedSaves set {grease, sleet_storm, stinking_cloud, web}
-// and group set match. S287 (2026-12-23) added ONE def — 'hidden' (the 2014
-// Hide-check state Magical Ambush keys on; owner ruling Decision 2 "model it")
-// → 140 defs, group set unchanged.
-// Trim 2026-12-13: merged the empty-[]/null store register rows (identical `|| []`
-// fallback path); dropped 3 abilitySaveDisadvantageActive rows whose branch a sibling
-// row already pins (lowercase-saveType fold, worded-ability mismatch, '' saveType
-// guard). Mock factory completed with deleteRuntimeKey (bucket module import surface).
+// Census: 145 defs, re-verified programmatically against the live module 2026-12-25
+// (zero shape drift; castArmedSaves set {grease, sleet_storm, stinking_cloud, web}).
+// Trim 2026-12-25: merged the #633-f/u-1 + #674 banned sweeps into ONE all-defs sweep
+// and their content-pin tables into one 'adjudicated description content' describe
+// (lair_dream_plane/lair_mud rows carry the merged phrases; the W8(b) describe dissolved
+// into it + the retired-claims table); merged the retired-claim negatives (#8B/#952/
+// S300/W8(b)) into one it.each; dropped the copy-guard 'indifferent' row (fully
+// subsumed by the adjudicated table's longer indifferent phrases); dropped 2
+// abilitySaveDisadvantageActive rows ('wrong ability' mirrors 'other save type' on the
+// same comparison branch; 'empty list' is subsumed by 'undefined list' — [].some is
+// false by JS semantics); replaced the census-fixture icon/cls regex (redundant with
+// the verbatim byte pins) with a live-data defaults-keys-declared-in-fields invariant.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TARGET_EFFECT_DEFINITIONS, getEffectDefinition, registerTargetEffect, getActiveTargetEffect, abilitySaveDisadvantageActive } from './targetEffectDefinitions.js';
 
@@ -227,12 +230,16 @@ describe('TARGET_EFFECT_DEFINITIONS golden census (#820)', () => {
       .toEqual(['Attack', 'Defensive', 'Lair', 'Movement', 'Saves & Checks', 'Spells']);
   });
 
-  it('golden rows are self-consistent: fa- icons, effect- cls, defaults keys declared in fields', () => {
-    for (const [effect, , icon, cls, , fields, defaults] of CENSUS) {
-      expect(icon, effect).toMatch(/^fa-/);
-      expect(cls, effect).toMatch(/^effect-/);
-      for (const key of Object.keys(defaults || {})) {
-        expect(fields, `${effect}.${key}`).toContain(key);
+  it('every def declares its defaults keys in fields (live-data invariant)', () => {
+    // EffectAdder renders editable config fields from `fields`; a defaults key
+    // missing there is a dead default. The census byte pins cannot catch this
+    // class when census + live are edited together carrying the same mistake —
+    // so the invariant runs over the LIVE defs. (The old fixture-side fa-/
+    // effect- regex pins were dropped 2026-12-25: the verbatim byte pins in
+    // the golden census above already pin icon/cls exactly.)
+    for (const def of TARGET_EFFECT_DEFINITIONS) {
+      for (const key of Object.keys(def.defaults || {})) {
+        expect(def.fields, `${def.effect}.${key}`).toContain(key);
       }
     }
   });
@@ -257,11 +264,12 @@ describe('TARGET_EFFECT_DEFINITIONS golden census (#820)', () => {
 
 // Advisory prose guards for copy consumers quote verbatim (badges, modals, tickets).
 // Full-byte description ownership stays in the consumer lanes that render them.
+// (The 'indifferent' copy-guard row was trimmed 2026-12-25 — its phrases are
+// subsumed by the longer indifferent pins in the adjudicated-content table.)
 describe('description copy guards', () => {
   it.each([
     ['concentration_disadvantage', ['Disadvantage on saving throws to maintain Concentration']],
     ['no_healing', ["can't regain Hit Points"]],
-    ['indifferent', ['GM-enforced advisory', 'takes damage']],
     ['rapport_spores', ['telepathy', 'GM-enforced']],
     ['attached', ["2d4) Necrotic damage at the start of each of the stirge's turns", '5 feet of movement', 'can detach it as an action', 'Darkmantle: Speed 0, moves with the target', 'DC 13 Strength (Athletics) action']],
     ['frozen_grip', ['Speed is reduced by N feet', "can't take Reactions", 'move or take one action on its turn, not both', 'GM-enforced']],
@@ -286,86 +294,57 @@ describe('description copy guards', () => {
     }
   });
 
-  it('#8B: the retired edition-blind "AC becomes 17" claim stays out of the barkskin copy', () => {
-    // 5e's floor is 16 and 2024's is 17 — one edition's number must never be
-    // re-asserted as THE value in ruleset-signal-less registry copy.
-    expect(getEffectDefinition('barkskin').description).not.toContain('AC becomes 17');
-  });
-
-  it('#952: the retired unconditional "It has the Charmed condition" claim stays out of the Otto\'s copy', () => {
-    // The 5e spell grants NO Charmed condition (ottosDanceHandler fix#37 book
-    // verify 2026-12-20 — no initial save, speed_zero only); the edition-blind
-    // grant claim must never return to ruleset-signal-less registry copy.
-    expect(getEffectDefinition('ottos_irresistible_dance').description).not.toContain('It has the Charmed condition');
-  });
-
-  it('S300: the retired edition-blind "become Prone and lose Concentration" fold claim stays out of the Sleet Storm copy', () => {
-    // The 2014 DEX failure grants PRONE ONLY (SRD 5.1 "On a failed save, it
-    // falls prone"; the turn-start CON save — PHB errata V2.0 — is the sole
-    // concentration-loss path); the 2024-only fold must never be re-asserted
-    // as the edition-blind outcome in ruleset-signal-less registry copy.
-    expect(getEffectDefinition('sleet_storm').description).not.toContain('become Prone and lose Concentration');
+  // Retired-claim guards: each bans one owner-retired false claim from ever
+  // returning to ruleset-signal-less registry copy (the positive pins above
+  // force the edition-aware rewrite; these kill the old claim's resurrection).
+  it.each([
+    // #8B (owner ruling, SESSION 29 handoff :2096): 5e's barkskin floor is 16,
+    // 2024's is 17 — one edition's number must never be re-asserted as THE
+    // value in ruleset-signal-less registry copy.
+    ['barkskin', 'AC becomes 17'],
+    // #952 (owner ruling 4.2, 2026-12-21): the 5e spell grants NO Charmed
+    // condition (ottosDanceHandler fix#37 book verify 2026-12-20 — no initial
+    // save, speed_zero only); the edition-blind grant claim must never return.
+    ['ottos_irresistible_dance', 'It has the Charmed condition'],
+    // S300 (owner doctrine 2026-12-23): the 2014 DEX failure grants PRONE ONLY
+    // (SRD 5.1 "On a failed save, it falls prone"; the turn-start CON save —
+    // PHB errata V2.0 — is the sole concentration-loss path); the 2024-only
+    // fold must never be re-asserted as the edition-blind outcome.
+    ['sleet_storm', 'become Prone and lose Concentration'],
+    // W8(b) ruling (2026-12-18 — gated addendum 16 + SESSION 25 wave 8): the
+    // initiative-20 event is the RAW HARDENING (the Strength DC to work free
+    // rises to 20), NOT a zone expiry — the vacuous cadence-clocked-expiry
+    // claim stays out (the restatement pins ride the adjudicated table below).
+    ['lair_mud', 'initiative-20 expiry is cadence-clocked'],
+  ])('the retired claim stays out of the %s copy', (effect, bannedPhrase) => {
+    expect(getEffectDefinition(effect).description).not.toContain(bannedPhrase);
   });
 });
 
-// #633-f/u-1 per-site adjudication guards (2026-12-18): the out-of-guard-class
-// model-absence residuals the adjudication rewrote stay rewritten. Clause-
-// specific pins ONLY (the #634 semantic-inverse shape) — deliberately NOT a
-// falsifier-regex extension (the #633 falsifier stays as-is per the dispatch;
-// the adjudication decides per site, not the guard). The KEPT cadence
-// divergences (fog_cloud/slimy_ground/spectral_eyes "advisory while
-// enforcement is off") and the unfiled consumer siblings (indifferent /
-// lair_sand_cloud / dream_plane contested-check) are NOT policed here.
-describe('#633-f/u-1 adjudicated residuals', () => {
+// Adjudicated-content guards, consolidated 2026-12-25 from three adjudication
+// waves: #633-f/u-1 (2026-12-18 — the out-of-guard-class model-absence
+// residuals), #674 (2026-12-18 — the three #640-F1 same-class siblings
+// indifferent / lair_dream_plane / lair_sand_cloud, adjudicated at current
+// bytes: consumer-absence framings out, operational content + GM-enforced
+// idiom kept), and the W8(b) ruling (2026-12-18 — lair_mud's vacuous cadence
+// claim replaced by the hardening restatement). Clause-specific pins ONLY —
+// deliberately NOT a falsifier-regex extension (the #633 falsifier in the
+// census describe stays byte-as-is; the adjudication decides per site, not the
+// guard). The KEPT cadence divergences (fog_cloud/slimy_ground/spectral_eyes
+// "advisory while enforcement is off") are NOT policed here. The lair_mud row
+// carries the W8(b) restatement pins; the lair_dream_plane row merges the #633
+// cadence pins with the #674 contested-check pins.
+describe('adjudicated description content', () => {
   it('the adjudicated consumer-absence framings stay out of every rendered description', () => {
     const banned = [
+      // #633-f/u-1
       'no auto-dismiss-on-recast consumer',
       'no turn-end zone-damage consumer exists',
       'no rescue-engine consumer',
       'no turn-start zone-save consumer',
       'rounds:1 matured',
       'legacy rounds:2',
-    ];
-    for (const def of TARGET_EFFECT_DEFINITIONS) {
-      for (const phrase of banned) {
-        expect(def.description, `${def.effect}: ${phrase}`).not.toContain(phrase);
-      }
-    }
-  });
-
-  it.each([
-    ['lair_insect_cloud', ['takes the same damage again', 'engine-consumed at the turn-end seam when zones enforcement is on', 'GM-adjudicated while off']],
-    ['lair_spike_growth', ['difficult terrain', 'Lasts until the dragon uses this lair action again or the dragon dies — GM-enforced']],
-    ['lair_mud', ['restrained until freed by a DC 15 Strength check action — GM-enforced']],
-    ['lair_volcanic_gas', ['starts its turn in the cloud repeats the save — GM-enforced']],
-    ['lair_dream_plane', ['initiative count 20 on the next round', 'nearest-seam approximation rather than the RAW cadence', 'GM-enforced']],
-  ])('te "%s" keeps its operational content after the adjudication', (effect, phrases) => {
-    const def = getEffectDefinition(effect);
-    for (const phrase of phrases) {
-      expect(def.description, `${effect}: ${phrase}`).toContain(phrase);
-    }
-  });
-});
-
-// #674 model-absence sibling adjudication (2026-12-18): the three #640-F1
-// same-class siblings the #633-f/u-1 block left unpoliced are ADJUDICATED at
-// current bytes — all three confessions TRUE (indifferent: zero attitude
-// consumers · dream_plane: zero contested-check consumers · sand_cloud: the
-// rows author boolean repeat_save with no repeat_turn_end, so the H3
-// zoneRepeatTurnEndService gate never arms — but the consumer INFRA exists,
-// so the framing goes anyway: the copy must not imply the class is absent).
-// All three get the #640 DROP-class rewrite: consumer-absence framing out of
-// the rendered copy, operational content + the GM-enforced idiom kept,
-// rationale in registry source comments (#616). The dream_plane cadence
-// clause is #640's KEEP — untouched. Clause-specific banned phrases over the
-// EXACT old clause strings (the #640 guard shape; the #633 falsifier stays
-// byte-as-is — no vocabulary-wide extension), + operational-content
-// toContain pins for the rewritten entries (clause-deletion mutants die on
-// the pins). The indifferent handler-note twin (calmEmotionsHandler.js)
-// rides its own exact-byte fixture pin in calmEmotionsHandler-effects.test.js.
-describe('#674 model-absence siblings adjudicated', () => {
-  it('the adjudicated consumer-absence framings stay out of every rendered description', () => {
-    const banned = [
+      // #674
       'no attitude consumer',
       'no contested-check consumer',
       'no NPC turn-end zone-save consumer',
@@ -378,36 +357,24 @@ describe('#674 model-absence siblings adjudicated', () => {
   });
 
   it.each([
+    // #633-f/u-1 residuals:
+    ['lair_insect_cloud', ['takes the same damage again', 'engine-consumed at the turn-end seam when zones enforcement is on', 'GM-adjudicated while off']],
+    ['lair_spike_growth', ['difficult terrain', 'Lasts until the dragon uses this lair action again or the dragon dies — GM-enforced']],
+    // lair_mud: #633 rescue clause + W8(b) hardening restatement (re-cast-
+    // bounded duration; initiative-20 = the DC hardening, not an expiry):
+    ['lair_mud', ['restrained until freed by a DC 15 Strength check action — GM-enforced', 'Lasts until the dragon uses this lair action again or the dragon dies', 'the mud hardens and the Strength DC to work free rises to 20 — GM-enforced']],
+    ['lair_volcanic_gas', ['starts its turn in the cloud repeats the save — GM-enforced']],
+    // lair_dream_plane: #633 cadence pins + #674 contested-check pins:
+    ['lair_dream_plane', ['initiative count 20 on the next round', 'nearest-seam approximation rather than the RAW cadence', 'Charisma check contested by the dragon', 'Reappearance placement is GM-enforced']],
+    // #674 model-absence siblings (the indifferent handler-note twin rides its
+    // own exact-byte fixture pin in calmEmotionsHandler-effects.test.js):
     ['indifferent', ['Indifferent toward creatures it was hostile toward', 'GM-enforced advisory', 'Indifference ends if the target takes damage']],
-    ['lair_dream_plane', ['Charisma check contested by the dragon', 'Reappearance placement is GM-enforced']],
     ['lair_sand_cloud', ['badge-click repeat save enforced for PCs', 'NPC turn-end auto-repeat and 1-minute expiry are GM-enforced']],
-  ])('te "%s" keeps its operational content after the adjudication', (effect, phrases) => {
+  ])('te "%s" keeps its adjudicated operational content', (effect, phrases) => {
     const def = getEffectDefinition(effect);
     for (const phrase of phrases) {
       expect(def.description, `${effect}: ${phrase}`).toContain(phrase);
     }
-  });
-});
-
-// W8(b) ruling (2026-12-18 — gated addendum 16 + SESSION 25 wave 8): lair_mud's
-// sentence-2 cadence claim was VACUOUS per #640's engine-verified trace — no
-// producer lane arms the te (registry-only; GM manual-add via EffectAdder), the
-// zoneDurationClock guard REFUSES to cadence-clock mud-shaped durations
-// ("bounded by re-cast"), and RAW's initiative-20 event is the HARDENING
-// (Strength DC rises to 20), not a zone expiry. The copy restates the hardening
-// + the re-cast-bounded duration. Banned pin over the EXACT old clause core (the
-// #640 guard shape — deliberately NOT vocabulary-wide) kills the claim's return;
-// content pins kill clause deletion.
-describe('lair_mud W8(b) hardening restatement', () => {
-  it('the vacuous cadence-clocked-expiry claim stays out of the description', () => {
-    expect(getEffectDefinition('lair_mud').description)
-      .not.toContain('initiative-20 expiry is cadence-clocked');
-  });
-
-  it('the restated hardening + re-cast-bounded duration stay in force', () => {
-    const { description } = getEffectDefinition('lair_mud');
-    expect(description).toContain('Lasts until the dragon uses this lair action again or the dragon dies');
-    expect(description).toContain('the mud hardens and the Strength DC to work free rises to 20 — GM-enforced');
   });
 });
 
@@ -519,14 +486,17 @@ describe('abilitySaveDisadvantageActive', () => {
     ['other save type stays unaffected', [abilityTe()], 'Bandit 1', 'DEX', false],
     ['other target stays unaffected', [abilityTe()], 'Other 1', 'Intelligence', false],
     ['te without an ability never matches', [{ target: 'Bandit 1', effect: 'ability_save_disadvantage', source: 'X' }], 'Bandit 1', 'Intelligence', false],
-    ['te with the wrong ability never matches', [abilityTe({ ability: 'dex' })], 'Bandit 1', 'Intelligence', false],
     // CLA-107: hex_save_disadvantage shares the matcher lane and stores the
     // chooser's UPPERCASE ability — one positive pins the key-list + case-fold;
     // saveType normalization and negatives are the equivalence classes pinned
     // by the abilityTe rows above (identical code path).
     ['CLA-107 hex folds its chosen ability (uppercase stored)', [hexTe()], 'Bandit 1', 'DEX', true],
     ['next_save te does not leak into the ability-scoped lane', [{ target: 'Bandit 1', effect: 'disadvantage_on_next_save', source: 'X' }], 'Bandit 1', 'Intelligence', false],
-    ['empty te-list is inert', [], 'Bandit 1', 'Intelligence', false],
+    // (Trimmed 2026-12-25: 'te with the wrong ability never matches' mirrored
+    // 'other save type stays unaffected' on the same comparison branch — the
+    // te-side case fold is pinned by the CLA-107 row; 'empty te-list is inert'
+    // is subsumed by 'undefined te-list is inert' — [].some is false by JS
+    // semantics, and the undefined row additionally pins the `|| []` guard.)
     ['undefined te-list is inert', undefined, 'Bandit 1', 'Intelligence', false],
     ['undefined saveType is inert', [abilityTe()], 'Bandit 1', undefined, false],
   ])('%s', (_name, targetEffects, target, saveType, expected) => {

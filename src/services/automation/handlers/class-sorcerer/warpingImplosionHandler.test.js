@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // CLA-384: the confirm leg was unreachable dead code — locked contract is now
 // resource spend (uses OR 5 SP restore) + teleport te marker + refusal logs.
 // Modal payload and log descriptions are pinned full-shape; Date.now is frozen so
@@ -7,6 +7,16 @@
 // verbatim 2024 disk row (restoreCost: 5, no resourceKey); 2026-12-13 trim dropped
 // rows that re-covered branches already pinned (NaN uses — unrepresentable in the
 // JSON store; duplicate custom-restoreCost refusals; duplicate non-area shape).
+// 2026-12-25 trim: dropped the plain unknown-shape range row (subsumed — the
+// unparseable-aquatic row hits the same fallback-10 branch and the emanation row
+// pins the null-aquatic skip), the shape-casing tolerance row (incidental, not
+// behavior — sphere/single_target rows pin both isAreaShape branches), and the
+// three mock-call wiring assertions in the picker-open contract pin (the payload
+// results plus the matrix maxSP rows and the apply uses-leg key rows already pin
+// that wiring — they were implementation-detail noise). The two corrupt-counter
+// faces (stored corrupt / uses-max corrupt with stored absent) BOTH stay: they
+// are distinct operand sources through the shared readImplosionUses guard, each
+// pinned by an owner ruling (fixpass#842 / SESSION 29 wave-77 digest #25).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle, applyWarpingImplosion } from './warpingImplosionHandler.js';
@@ -159,9 +169,6 @@ describe('warpingImplosionHandler', () => {
                     hasRemaining: true,
                 },
             });
-            expect(classFeatures.getClassFeatures).toHaveBeenCalledWith(playerStats);
-            expect(metamagic.getCurrentSorceryPoints).toHaveBeenCalledWith(playerName, 20);
-            expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(playerName, 'warpingImplosionUses', campaignName);
             expectNothingSpent();
         });
 
@@ -227,9 +234,8 @@ describe('warpingImplosionHandler', () => {
         it.each([
             { label: 'rangeToFeet wins when truthy', shape: 'sphere_20ft', feet: 60, aquatic: null, expected: 60 },
             { label: 'rangeToFeet falsy: emanation_30ft fallback', shape: 'emanation_30ft', feet: undefined, aquatic: null, expected: 30 },
-            { label: 'rangeToFeet falsy: unknown shape falls back to 10', shape: 'unknown_shape', feet: undefined, aquatic: null, expected: 10 },
             { label: 'aquaticAffinity range overrides fallback', shape: 'emanation_30ft', feet: undefined, aquatic: '60', expected: 60 },
-            { label: 'unparseable aquaticAffinity falls back', shape: 'unknown_shape', feet: undefined, aquatic: 'abc', expected: 10 },
+            { label: 'unparseable aquaticAffinity falls back to 10', shape: 'unknown_shape', feet: undefined, aquatic: 'abc', expected: 10 },
         ])('range resolution: $label', async ({ shape, feet, aquatic, expected }) => {
             rangeValidation.rangeToFeet.mockReturnValue(feet);
             if (aquatic != null) {
@@ -456,7 +462,6 @@ describe('warpingImplosionHandler', () => {
 
         it.each([
             { label: 'sphere_15ft is an area shape', shape: 'sphere_15ft', dark: true },
-            { label: 'shape casing is tolerated', shape: 'Emanation_30ft', dark: true },
             { label: 'single_target is not an area shape', shape: 'single_target', dark: false },
         ])('darkness dispelled note for area shapes only: $label', async ({ shape, dark }) => {
             runtimeState.getRuntimeValue.mockReturnValue(1);

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // SaveAttackAoeModal — fixpass#871 (:1127 BATCH-4 fleet adoption of the
 // fixpass#816 retire-echo honest-exit idiom). The admin-clear / campaign-
 // DELETE lanes null-echo every live savePrompt-* key before the wipe

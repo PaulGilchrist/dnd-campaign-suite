@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // Q14/#731 (E1+E2) DOM-seam fulfillment pin: the CharActions
 // PendingActionModalsHost seam for `secondaryTargetModal` must FULFILL the
 // config the producers set. The potent-spellcasting listener
@@ -12,6 +12,10 @@
 // the face); THIS file pins the seam renders it — the sibling
 // SecondaryTargetModals host fulfills the same config via spread
 // (SecondaryTargetModals.tricksterSkip.test.jsx pins that host's DOM).
+// Owner ruling 2026-12-19 (:1121) COMPLETED the seam to a whole-config
+// spread: ONE pin per dropped-field family below (the spread is
+// all-or-nothing, so per-producer duplication adds no mechanism coverage —
+// each producer's own config is pinned in its producer test).
 // Harness: the CharActions.rendering.test.jsx mock recipe + a STATEFUL
 // useCharActionModals mock mirroring the real merge semantics, so the bus
 // event's setModalState lands in the seam's modalState and the onDismiss
@@ -258,9 +262,9 @@ async function renderAndOpenPotentPicker() {
 // Queue a producer-shaped secondaryTargetModal config straight through the
 // hook's setModalState (the lane every producer writes) — the REAL
 // SecondaryTargetModal renders whatever the seam fulfills, so the pins are
-// DOM-level. Config shapes below are copied from the (report-only) producers:
-// Telepathic Speech (useCharActionsAutomation.js), the Flurry Hand-of-Healing
-// picker (useModalHandlers.js), Maneuvering Ally (useAttackDamageResolution.js).
+// DOM-level. Config shapes are copied from the (report-only) producers:
+// Telepathic Speech (useCharActionsAutomation.js), the Flurry
+// Hand-of-Healing picker (useModalHandlers.js).
 async function renderWithSecondaryTargetConfig(config) {
   await act(async () => {
     render(<CharActions playerStats={playerStats} campaignName={CAMPAIGN} />);
@@ -271,14 +275,16 @@ async function renderWithSecondaryTargetConfig(config) {
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
 
-describe('CharActions — secondaryTargetModal seam fulfills the config (Q14/#731 E1+E2)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    localStorage.clear();
-    _syncedStore.clear();
-    globalThis.fetch = vi.fn().mockResolvedValue({ json: () => Promise.resolve(['Hide', 'Dash', 'Disengage', 'Dodge', 'Grapple']) });
-  });
+// Shared reset for both describes: the stateful hook mock + synced store +
+// the action-list fetch lane every render reads.
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  _syncedStore.clear();
+  globalThis.fetch = vi.fn().mockResolvedValue({ json: () => Promise.resolve(['Hide', 'Dash', 'Disengage', 'Dodge', 'Grapple']) });
+});
 
+describe('CharActions — secondaryTargetModal seam fulfills the config (Q14/#731 E1+E2)', () => {
   it('E1: the seam passes skipLabel through — the commit face renders `Grant to self`, never the raw `Skip`', async () => {
     await renderAndOpenPotentPicker();
     // Mutant (seam drops skipLabel): the button reads the default `Skip` — a
@@ -287,11 +293,16 @@ describe('CharActions — secondaryTargetModal seam fulfills the config (Q14/#73
     expect(screen.getByRole('button', { name: 'Grant to self' })).toBeInTheDocument();
   });
 
-  it('E2: the seam passes onDismiss through — the zero-write Cancel tier renders', async () => {
+  it('E2: the zero-write Cancel tier renders, and clicking it closes the picker with no temp-HP write and no audit row', async () => {
     await renderAndOpenPotentPicker();
     // Mutant (seam drops onDismiss): the modal's dismiss tier never renders —
     // only the confirm + skip faces exist.
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    // Mutant (Cancel tier wired to the commit): the click pays temp HP + logs.
+    fireEvent.click(cancel);
+    expect(screen.queryByRole('button', { name: 'Grant to self' })).not.toBeInTheDocument();
+    expect(setTempHp).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
   });
 
   it('E2 rider: Escape = Cancel — Escape answers the zero-write onDismiss, never the onSkip commit', async () => {
@@ -312,36 +323,23 @@ describe('CharActions — secondaryTargetModal seam fulfills the config (Q14/#73
     expect(setTempHp).toHaveBeenCalledWith('TestCharacter', 5, CAMPAIGN);
     expect(addEntry).toHaveBeenCalledTimes(1);
   });
-
-  it('the Cancel tier closes zero-write: the picker unmounts, no temp-HP write, no audit row', async () => {
-    await renderAndOpenPotentPicker();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('button', { name: 'Grant to self' })).not.toBeInTheDocument();
-    expect(setTempHp).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
 });
 
 // Owner ruling 2026-12-19 (:1121): COMPLETE THE SEAM — the config spreads
 // through WHOLE (the sibling SecondaryTargetModals host's idiom), so EVERY
-// config field reaches the DOM. Render-level pins per dropped-field family,
-// with the producer config shapes copied from the (report-only, already
-// correct) producers: Telepathic Speech (useCharActionsAutomation.js), the
-// Flurry Hand-of-Healing picker (useModalHandlers.js), Maneuvering Ally
-// (useAttackDamageResolution.js). Note: SecondaryTargetModal's contract
-// reads `confirmIcon` for the icon face (header + confirm CTA); the
-// producers' extra `icon` key rides the spread and is ignored by the
-// component — the DOM face of the "icon" family IS confirmIcon (the
-// producers set both keys to the same value).
+// config field reaches the DOM. Producer config shapes are copied from the
+// (report-only, already correct) producers: Telepathic Speech
+// (useCharActionsAutomation.js), the Flurry Hand-of-Healing picker
+// (useModalHandlers.js), Maneuvering Ally (useAttackDamageResolution.js).
 describe('CharActions — secondaryTargetModal seam fulfills ALL config fields (owner ruling 2026-12-19 :1121)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    localStorage.clear();
-    _syncedStore.clear();
-    globalThis.fetch = vi.fn().mockResolvedValue({ json: () => Promise.resolve(['Hide', 'Dash', 'Disengage', 'Dodge', 'Grapple']) });
-  });
-
-  it('Telepathic Speech: the icon family reaches the DOM — fa-brain renders on the header + confirm, never the fa-crosshairs default', async () => {
+  // One pin per dropped-field family: the seam is a single whole-config
+  // spread (all-or-nothing), so a per-producer icon test for each family
+  // member (Telepathic Speech / Flurry HoH / Maneuvering Ally) would re-run
+  // the SAME mechanism with different data. This pin uses the Telepathic
+  // Speech producer shape (the richest: `icon` + `confirmIcon` keys,
+  // description, featureDescription) and asserts EVERY field family it sets
+  // reaches the DOM.
+  it('producer config reaches the DOM whole (Telepathic Speech shape): title, description, featureDescription, confirmLabel, the target row and the confirmIcon family render — never the fa-crosshairs default', async () => {
     await renderWithSecondaryTargetConfig({
       title: 'Telepathic Speech',
       icon: 'fa-brain',
@@ -353,35 +351,26 @@ describe('CharActions — secondaryTargetModal seam fulfills ALL config fields (
       onTargetSelected: vi.fn(),
       onSkip: vi.fn(),
     });
+    // Every family the producer sets renders its DOM face.
+    expect(screen.getByText('Telepathic Speech')).toBeInTheDocument();
+    expect(screen.getByText(/communicate with telepathically/)).toBeInTheDocument();
+    expect(screen.getByText('Range: 1 mile(s) | Duration: 5 minute(s)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Establish Link' })).toBeInTheDocument();
+    expect(screen.getByText('Ally1')).toBeInTheDocument();
     // Mutant (seam drops confirmIcon): iconClass falls back to fa-crosshairs.
+    // (The contract reads `confirmIcon`; the producer's extra `icon` key rides
+    // the spread and is ignored — both keys carry the same value.)
     expect(document.querySelectorAll('i.fa-solid.fa-brain')).toHaveLength(2); // header + confirm CTA
     expect(document.querySelector('i.fa-solid.fa-crosshairs')).toBeNull();
   });
 
-  it('Flurry Hand-of-Healing picker: confirmIcon reaches the DOM and showHp renders the full HP chips on the rows', async () => {
-    await renderWithSecondaryTargetConfig({
-      title: 'Select Target for Hand of Healing',
-      // Producer shape (useModalHandlers.js): combatSummary creatures mapped
-      // WITHOUT a `type` field — the row's HP gating reads exactly this shape.
-      targets: [{ name: 'Ally1', currentHp: 8, maxHp: 10 }],
-      description: 'Choose a creature to heal with Hand of Healing. Subsequent strikes will use Hand of Harm.',
-      confirmLabel: 'Heal',
-      confirmIcon: 'fa-heart',
-      showHp: true,
-      onTargetSelected: vi.fn(),
-      onSkip: vi.fn(),
-    });
-    // Mutant (seam drops confirmIcon): fa-crosshairs default.
-    expect(document.querySelectorAll('i.fa-solid.fa-heart')).toHaveLength(2);
-    expect(document.querySelector('i.fa-solid.fa-crosshairs')).toBeNull();
-    // The showHp:true leg renders the full chips. (A dropped showHp is
-    // DOM-MASKED in this direction — the modal's `showHp !== false` default
-    // treats undefined as "show" — so the discriminating direction is pinned
-    // in the next test.)
-    expect(screen.getByText('8/10 HP (80%)')).toBeInTheDocument();
-  });
-
-  it('showHp passage is live in both directions: showHp: false SUPPRESSES the full HP chip', async () => {
+  // The discriminating showHp direction: the modal's `showHp !== false`
+  // default treats undefined as "show", so a seam that DROPPED showHp could
+  // never fake a suppressed chip — this pin fails on any re-introduced
+  // per-field list that omits showHp (the ruling's silent-drop guard).
+  // Producer shape (useModalHandlers.js): combatSummary creatures mapped
+  // WITHOUT a `type` field — the row's HP gating reads exactly this shape.
+  it('showHp: false reaches the DOM — the full HP chip is suppressed, the percent-only fallback renders', async () => {
     await renderWithSecondaryTargetConfig({
       title: 'Select Target for Hand of Healing',
       targets: [{ name: 'Ally1', currentHp: 8, maxHp: 10 }],
@@ -392,28 +381,8 @@ describe('CharActions — secondaryTargetModal seam fulfills ALL config fields (
       onTargetSelected: vi.fn(),
       onSkip: vi.fn(),
     });
-    // Mutant (seam drops showHp): undefined !== false → the modal default
-    // renders the full chip anyway. A dropped field cannot fake THIS
-    // direction, so the pin fails on any re-introduced per-field list that
-    // omits showHp — the ruling's "prevents future silent drops" guard.
     expect(screen.queryByText('8/10 HP (80%)')).not.toBeInTheDocument();
     // The percent-only fallback chip still renders (the modal's default face).
     expect(screen.getByText('80%')).toBeInTheDocument();
-  });
-
-  it('Maneuvering Ally: the icon family reaches the DOM — fa-person-walking renders on the header + confirm, never the fa-crosshairs default', async () => {
-    await renderWithSecondaryTargetConfig({
-      title: 'Maneuvering — Choose Ally',
-      icon: 'fa-person-walking',
-      targets: [{ name: 'Ally1', currentHp: 8, maxHp: 10, type: 'player' }],
-      confirmLabel: 'Grant Movement',
-      confirmIcon: 'fa-person-walking',
-      description: 'Choose a willing creature within 30 feet who can see or hear you.',
-      onTargetSelected: vi.fn(),
-      onSkip: vi.fn(),
-    });
-    // Mutant (seam drops confirmIcon): iconClass falls back to fa-crosshairs.
-    expect(document.querySelectorAll('i.fa-solid.fa-person-walking')).toHaveLength(2);
-    expect(document.querySelector('i.fa-solid.fa-crosshairs')).toBeNull();
   });
 });

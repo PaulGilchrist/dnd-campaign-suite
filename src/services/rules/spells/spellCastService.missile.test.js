@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cloneDeep } from 'lodash'
 
@@ -19,8 +19,8 @@ import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js'
 /*  chain (block checks, resolveMagicalAmbushOrDegrade,               */
 /*  applyHostileCastSideEffects, lookupFullSpell fetch-merge,         */
 /*  computeSpellStats, logGenericSpellCast), the noSavePath missile   */
-/*  gate (isMagicMissile -> executeMagicMissile with a swallowed     */
-/*  rollDamage stub), and the helpers missile chain (dart ladder      */
+/*  gate (isMagicMissile -> executeMagicMissile with a swallowed      */
+/*  rollDamage stub), and the helper missile chain (dart ladder       */
 /*  derived from the disk row via deriveMagicMissileDarts,            */
 /*  rollTargetMissiles, applyMissileDamage, logMagicMissileSpell).    */
 /*  Mocked edges: dice (faithful queue + landmines), log, runtime     */
@@ -32,42 +32,58 @@ import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js'
 /*   - dart arithmetic, isMagicMissile case gate, empty-distribution  */
 /*     guard, Shield gate BOTH arms, resolveIgnoreResistance arms +   */
 /*     passives==null throw, dice-queue honesty, decorative-roll      */
-/*     discard ................ execution/helpers-magicMissile.test.js */
-/*     (module-direct sole runner)                                    */
+/*     discard, the FULL missile-log envelope (shieldImmune           */
+/*     silent-undefined quirk), multi-target allocation order +       */
+/*     zeroes-skip ............ execution/helpers-magicMissile.test.js */
+/*     (module-direct sole runner; its header delegates the explicit  */
+/*     not-called battery HERE)                                       */
 /*   - slotLevel->dart/formula/log ladder at EVERY disk tier (REAL    */
-/*     applyDamage tuple per tier; the REAL rollDamage payload pinned */
-/*     at the lv1 face) ...... execution/helpers.sp075-magicMissile- */
-/*     upcast.test.js                                                 */
+/*     applyDamage tuple per tier; per-dart '1d4 + 1' + 'Action'      */
+/*     castingTime pinned at every tier) ....                         */
+/*     execution/helpers.sp075-magicMissile-upcast.test.js (its       */
+/*     header cites THIS file for the hub routing + log-split face)   */
 /*   - delegation gate with mocked delegate (exact forward tuple,     */
 /*     swallowed stub, null return) . execution/noSavePath.test.js T7 */
+/*   - generic cast-log full key-set census + saveDC seam ........    */
+/*     execution/execution-early-resolutions.test.js +                */
+/*     spellCastService.execute.test.js                               */
+/*   - ruleset-aware lookupFullSpell URL selection (5e vs 2024 by     */
+/*     playerStats.rules) ......... spellCastService.noformula-       */
+/*     modals.test.js (:346 pins BOTH rulesets at the hub)            */
 /*   - hostile-cast endFriends/endInvisibility/lastActionSpellCast ... */
 /*     execution/execution-early-resolutions.test.js                   */
 /*   - picker allocation sums ....... hooks useSpellMetamagicFlow lanes */
-/*   - zero-count skip: family-closed by THIS file's upcast test      */
-/*     (zero-count target absent) + helpers-magicMissile (zeroes skip */
-/*     cleanly); the old healingEdgeCases MM row was DELETED per its  */
-/*     disposition header.                                            */
 /*                                                                    */
 /*  UNIQUE to this hub face:                                          */
-/*   - disk-row routing: the no-dc hub branch reaches the missile gate */
-/*   - the rollDamage no-op swap with the REAL delegate — the per-    */
-/*     target roll payload executeMagicMissile builds is swallowed by */
-/*     design; the spell re-publishes its numbers in its own          */
-/*     structured log (noSavePath gate comment, fix#300 census)       */
-/*   - hub-owned log envelopes: logGenericSpellCast (generic cast row) */
-/*     AND logMagicMissileSpell (missile row), exact key sets         */
+/*   - disk-row routing: the no-dc hub branch reaches the missile     */
+/*     gate end-to-end (REAL queue dice -> applyDamage -> the TWO     */
+/*     hub log rows)                                                  */
+/*   - the rollDamage no-op swap with the REAL delegate — the         */
+/*     per-target roll payload executeMagicMissile builds             */
+/*     (helpers.js:774) is swallowed by the gate stub, so the         */
+/*     CALLER's rollDamage never fires (T7 covers the mocked-delegate */
+/*     gate only; the numbers are re-published in the missile log)    */
+/*   - hub TWO-ROW log contract: the generic cast row FIRST (MM       */
+/*     values: aggregate '3d4 + 3' disk formula byte, saveDC null on  */
+/*     the no-dc row, joined disk description) and the missile row    */
+/*     SECOND (count/totals/targets)                                  */
 /*   - the spellLevel split quirk: the generic log keeps spell.level  */
 /*     while the missile log keeps the paid slotLevel (SP-075 hub     */
-/*     regression face)                                               */
-/*   - ruleset-aware lookupFullSpell fetch (5e vs 2024 URL by         */
-/*     playerStats.rules) + input purity                              */
+/*     regression face — the ONLY place both rows coexist)            */
 /*   - paid-slot upcast threading: metaCtx.slotLevel scales the dart  */
-/*     COUNT at the hub (2024 row, slot 2 -> 4 darts)                 */
-/*   - auto-hit stance vs hub bakes: rollAttack/rollD20/             */
-/*     rollExpressionMaximized/Doubled are landmines — the missile    */
-/*     gate returns before any crit/save pipeline can touch MM, and   */
-/*     every rollExpression call is the exact per-dart '1d4 + 1'      */
-/*     constant with no INT modifier in the totals                    */
+/*     COUNT at the hub (2024 row, slot 2 -> 4 darts, split 9+3, the  */
+/*     zero-count target absent)                                      */
+/*   - auto-hit stance battery: rollAttack/rollD20/                   */
+/*     rollExpressionMaximized/Doubled not-called (the siblings'       */
+/*     dice mocks landmine the bakes; THIS file owns the explicit      */
+/*     battery) — the missile gate returns before any crit/save       */
+/*     pipeline can touch MM, and dart totals carry no INT modifier   */
+/*   - input purity: the lookupFullSpell fetch-merge never mutates    */
+/*     the caller's spell row                                         */
+/*   - fetch honesty: the stub serves the REAL disk tables and        */
+/*     rejects unknown URLs (nothing observable in MM depends on the  */
+/*     merge RESULT — the fixtures are already full rows — so the     */
+/*     URL-selection pin itself lives in noformula-modals)            */
 /*                                                                    */
 /*  Disk law (2026-12-06 data fix): both catalogs store the AGGREGATE */
 /*  total ladder in damage_at_slot_level — '3d4 + 3' at lv1,          */
@@ -80,7 +96,9 @@ import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js'
 /*  Quirk pinned: logMagicMissileSpell fires a decorative summary     */
 /*  roll `${numMissiles}× ${missileDamage}` whose REAL parseExpression */
 /*  return is null ('×' is unparseable) — the queue consumes no       */
-/*  naturals for it.                                                  */
+/*  naturals for it, so the drain assertion pins darts-only honesty   */
+/*  (under-consumption leaves naturals behind; over-consumption       */
+/*  throws in the mock).                                              */
 /*                                                                    */
 /*  No-clock (mandatory): instantaneous spell; Date.now() appears only */
 /*  as log timestamps (benign). No HP-key writes this lane — the      */
@@ -273,16 +291,12 @@ function makeServices(overrides = {}) {
 
 /* ---------------- fetch stub — URL-aware ---------------- */
 
-let fetchCalls
-
 function jsonResponse(data) {
   return { ok: true, status: 200, statusText: 'OK', json: () => Promise.resolve(data) }
 }
 
 function installFetchStub() {
-  fetchCalls = []
   vi.stubGlobal('fetch', vi.fn((url) => {
-    fetchCalls.push(url)
     if (url === '/data/spells.json') return Promise.resolve(jsonResponse(spells5e))
     if (url === '/data/2024/spells.json') return Promise.resolve(jsonResponse(spells2024))
     return Promise.reject(new Error(`unexpected fetch in missile lane: ${url}`))
@@ -326,117 +340,96 @@ describe('executeSpellCast - Magic Missile hub lane (no-save routing, REAL disk 
     vi.unstubAllGlobals()
   })
 
-  it('routes the 5e disk row through the hub to the missile branch and auto-hits: 3 darts at the byte-constant per-dart formula, one exact forwarding tuple, no attack roll, no crit bake, rollDamage swallowed by the noSavePath gate, both logs exact', async () => {
+  it('routes the 5e disk row (no dc) through the hub to the missile gate: auto-hit stance, the caller rollDamage swallowed by the gate stub, the REAL queued total lands on the Goblin, generic + missile log rows fire in order, input pure', async () => {
     const spell = diskMagicMissile5e()
-    const summary = { creatures: [{ name: 'Goblin', maxHp: 15, currentHp: 15 }] }
-    combatData.getCombatSummary.mockReturnValue(summary)
-    hoisted.queue = [3, 4, 5]
+    hoisted.queue = [3, 4, 5] // darts roll 4 + 5 + 6 = 15 — no INT +5 baked into dart math
 
     const services = makeServices()
     await executeSpellCast(spell, { slotLevel: 1, magicMissileDistribution: { Goblin: 3 } }, services)
 
-    // exact dart sequence incl. the decorative summary roll logMagicMissileSpell
-    // discards: the REAL parseExpression returns null for 'N× ...' — the queue
-    // is drained by darts only
-    expect(dice.rollExpression.mock.calls).toEqual([
-      ['1d4 + 1'], ['1d4 + 1'], ['1d4 + 1'], ['3× 1d4 + 1'],
-    ])
-    expect(hoisted.queue).toEqual([])
-
-    // auto-hit stance: no attack roll, no crit/maximized bake, no save adjudication
+    // auto-hit stance: no attack roll, no crit/maximized bake, no save adjudication.
+    // The explicit not-called battery is hub-owned (the helpers-magicMissile header
+    // delegates it here); the landmine mocks above throw if a bake ever reaches MM.
     expect(services.rollAttack).not.toHaveBeenCalled()
     expect(dice.rollExpressionMaximized).not.toHaveBeenCalled()
     expect(dice.rollExpressionDoubled).not.toHaveBeenCalled()
     expect(dice.rollD20).not.toHaveBeenCalled()
 
     // hub-edge stance: the noSavePath missile gate delegates with rollDamage: () => {} —
-    // the per-target roll payload executeMagicMissile builds never reaches the roll
-    // pipeline (the numbers are re-published in the structured missile log below)
+    // the per-target roll payload executeMagicMissile builds (helpers.js:774) never
+    // reaches the caller's roll pipeline (the numbers are re-published in the missile
+    // log below). T7 owns the mocked-delegate gate; this is the REAL-delegate face.
     expect(services.rollDamage).not.toHaveBeenCalled()
 
-    // exact forwarding tuple: totals 4+5+6=15 — no INT +5 baked into dart math
+    // routing landed: ONE applyDamage call on the Goblin at the REAL queue-driven
+    // total. The exact forwarding tuple (damageType + options) is owned by
+    // helpers-magicMissile; the hub face pins target + total.
     expect(applyDamage.applyDamageToTarget).toHaveBeenCalledTimes(1)
-    expect(applyDamage.applyDamageToTarget.mock.calls[0][0]).toBe(summary)
-    expect(applyDamage.applyDamageToTarget.mock.calls[0].slice(1)).toEqual([
-      'Goblin', 15, ['Force'],
-      { campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: 'TestWizard' },
-    ])
+    expect(applyDamage.applyDamageToTarget.mock.calls[0].slice(1, 3)).toEqual(['Goblin', 15])
 
-    // both logs, exact key sets + values
+    // queue honesty: exactly the 3 dart naturals consumed — the decorative
+    // '3× 1d4 + 1' summary roll parses null and consumes nothing.
+    expect(hoisted.queue).toEqual([])
+
+    // hub TWO-ROW log contract: generic cast row FIRST, missile row SECOND. The
+    // generic row's full key-set census is owned by execution-early-resolutions;
+    // pinned here are the MM values (aggregate disk formula byte, saveDC null on
+    // the no-dc row, joined disk description, 5e castingTime bytes).
     const entries = castLogEntries()
     expect(entries).toHaveLength(2)
     const generic = withoutTimestamp(entries[0])
-    expect(Object.keys(entries[0])).toEqual(['type', 'characterName', 'targetName', 'spellName', 'spellLevel', 'castingTime', 'damageType', 'damageFormula', 'saveDC', 'concentration', 'description', 'timestamp'])
     expect(generic).toEqual({
       type: 'spell', characterName: 'TestWizard', targetName: 'Goblin', spellName: 'Magic Missile',
       spellLevel: 1, castingTime: '1 action', damageType: 'Force', damageFormula: '3d4 + 3',
       saveDC: null, concentration: false, description: spells5e.find((s) => s.name === 'Magic Missile').description.join(' '),
     })
+    // missile row: the FULL envelope is owned by helpers-magicMissile/sp075; the hub
+    // face pins the count/totals/targets row.
     const missile = withoutTimestamp(entries[1])
-    expect(Object.keys(entries[1])).toEqual(['type', 'characterName', 'spellName', 'spellLevel', 'castingTime', 'missileCount', 'missileDamage', 'damageType', 'targets', 'totalRawDamage', 'totalFinalDamage', 'timestamp'])
-    expect(missile).toEqual({
-      type: 'spell', characterName: 'TestWizard', spellName: 'Magic Missile', spellLevel: 1,
-      castingTime: '1 action', missileCount: 3, missileDamage: '1d4 + 1', damageType: 'Force',
-      targets: [{ name: 'Goblin', missiles: 3, rawDamage: 15, finalDamage: 15, shieldImmune: false }],
+    expect(missile).toMatchObject({
+      type: 'spell', spellName: 'Magic Missile', spellLevel: 1, missileCount: 3,
+      targets: [{ name: 'Goblin', missiles: 3, rawDamage: 15, finalDamage: 15 }],
       totalRawDamage: 15, totalFinalDamage: 15,
     })
 
-    // lookupFullSpell traversed once against the 5e disk, input pure
-    expect(fetchCalls).toEqual(['/data/spells.json'])
+    // input purity: the lookupFullSpell fetch-merge never mutates the caller's row.
     expect(spell).toEqual(diskMagicMissile5e())
   })
 
-  it('2024 disk row upcast in the hub: darts scale with the paid slot (dice bytes constant), allocation is order-stable, the zero-count target is absent from the log, and the generic log keeps spell.level while the missile log keeps slotLevel', async () => {
+  it('upcasts the 2024 disk row in the hub: the paid slot 2 scales the dart COUNT to 4 (missile log keeps slotLevel 2) while the generic log keeps spell.level 1 — the SP-075 split quirk — with an order-stable split and the zero-count target absent', async () => {
     const spell = diskMagicMissile2024()
-    const summary = { creatures: [] }
-    combatData.getCombatSummary.mockReturnValue(summary)
-    hoisted.queue = [1, 2, 3, 2]
+    hoisted.queue = [1, 2, 3, 2] // Goblin: (1+1)+(2+1)+(3+1) = 9, then Orc: (2+1) = 3
 
     const services = makeServices({ playerStats: makePlayerStats({ rules: '2024' }) })
     await executeSpellCast(spell, { slotLevel: 2, magicMissileDistribution: { Goblin: 3, Orc: 1, Troll: 0 } }, services)
 
-    // disk byte evidence: damage_at_slot_level is the AGGREGATE ladder ('3d4 + 3' at
-    // lv1, '4d4 + 4' at lv2 — both disks, 2026-12-06 data fix) — lv2 scales the COUNT
-    // (missileCount 4), the per-dart dice stay '1d4 + 1'; the Troll:0 target rolled nothing
-    expect(dice.rollExpression.mock.calls).toEqual([
-      ['1d4 + 1'], ['1d4 + 1'], ['1d4 + 1'], ['1d4 + 1'], ['4× 1d4 + 1'],
-    ])
+    // queue honesty: EXACTLY 4 naturals consumed at slot 2 (the COUNT scales with
+    // the paid slot; the per-dart '1d4 + 1' bytes and the decorative discard are
+    // owned by the sp075/helpers lanes at every tier).
     expect(hoisted.queue).toEqual([])
 
-    // order-stable allocation-by-index (executeMagicMissile's Object.entries walk):
-    // Goblin (2+3+4=9) then Orc (2+1=3)
-    expect(applyDamage.applyDamageToTarget.mock.calls.map((c) => c.slice(1))).toEqual([
-      ['Goblin', 9, ['Force'], { campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: 'TestWizard' }],
-      ['Orc', 3, ['Force'], { campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: 'TestWizard' }],
+    // order-stable allocation-by-index walk, the Troll:0 target skipped; totals are
+    // REAL queue arithmetic. Allocation order + zeroes-skip are owned by
+    // helpers-magicMissile; the hub face pins the slot-2 split.
+    expect(applyDamage.applyDamageToTarget.mock.calls.map((c) => c.slice(1, 3))).toEqual([
+      ['Goblin', 9],
+      ['Orc', 3],
     ])
-    expect(applyDamage.applyDamageToTarget.mock.calls[0][0]).toBe(summary)
-    expect(applyDamage.applyDamageToTarget.mock.calls[1][0]).toBe(summary)
 
+    // split quirk (SP-075 hub regression face — the ONLY place both rows coexist):
+    // the generic log under-reports the upcast (keeps spell.level 1); the missile
+    // log keeps the paid slotLevel 2.
     const entries = castLogEntries()
     expect(entries).toHaveLength(2)
-    // quirk pin (logMagicMissileSpell vs logGenericSpellCast): the generic log
-    // under-reports the upcast level — it keeps spell.level (1), the missile log
-    // keeps the paid slotLevel (2)
-    const generic = withoutTimestamp(entries[0])
-    expect(generic).toEqual({
-      type: 'spell', characterName: 'TestWizard', targetName: 'Goblin', spellName: 'Magic Missile',
-      spellLevel: 1, castingTime: 'Action', damageType: 'Force', damageFormula: '3d4 + 3',
-      saveDC: null, concentration: false, description: spells2024.find((s) => s.name === 'Magic Missile').description.join(' '),
-    })
+    expect(withoutTimestamp(entries[0])).toMatchObject({ spellName: 'Magic Missile', spellLevel: 1 })
     const missile = withoutTimestamp(entries[1])
-    expect(missile).toEqual({
-      type: 'spell', characterName: 'TestWizard', spellName: 'Magic Missile', spellLevel: 2,
-      castingTime: 'Action', missileCount: 4, missileDamage: '1d4 + 1', damageType: 'Force',
-      targets: [
-        { name: 'Goblin', missiles: 3, rawDamage: 9, finalDamage: 9, shieldImmune: false },
-        { name: 'Orc', missiles: 1, rawDamage: 3, finalDamage: 3, shieldImmune: false },
+    expect(missile).toMatchObject({
+      type: 'spell', spellName: 'Magic Missile', spellLevel: 2, missileCount: 4,
+      targets: [ // Troll:0 absent — the zero-count target rolled nothing and landed nowhere
+        { name: 'Goblin', missiles: 3, rawDamage: 9, finalDamage: 9 },
+        { name: 'Orc', missiles: 1, rawDamage: 3, finalDamage: 3 },
       ],
       totalRawDamage: 12, totalFinalDamage: 12,
     })
-
-    // ruleset-aware disk lookup (lookupFullSpell picks the URL by playerStats.rules)
-    // + input purity
-    expect(fetchCalls).toEqual(['/data/2024/spells.json'])
-    expect(spell).toEqual(diskMagicMissile2024())
   })
 })

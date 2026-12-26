@@ -1,7 +1,7 @@
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-25
 /**
- * ElementalAttunementModal — MAIN lane: mount contract (+ mount purity), backdrop
- * inertness, and the Cancel onClose contract — flipped to the BOOK-TRUE activation face.
+ * ElementalAttunementModal — MAIN lane: mount contract (+ mount purity) and the Cancel
+ * onClose contract — flipped to the BOOK-TRUE activation face.
  *
  * fixpass#1058 (ledger #26 — BOOK-TRUE completion, wave C): the shipped modal implemented
  * a FABRICATED feature — an element-picker "manifestation" that enumerated an area, rolled
@@ -14,7 +14,8 @@
  *
  * Ownership map (siblings, do not duplicate here):
  * - .elemental-data.test.jsx — the book-true feature-face content as RENDERED (the row's
- *   description single-source, sanitized; the fabricated picker/manifestation copy is dead).
+ *   description single-source, sanitized; the fabricated picker/manifestation copy is dead,
+ *   including the "no fabricated surface / exactly two buttons" negative census).
  * - .phase-flow.test.jsx     — the Activate commit lane (spend + flag + clock + log + close),
  *   the no-save-contract independence, and the double-tap exactly-once contract.
  * - .summary.test.jsx        — the expiration log row bytes (custom action names, variants).
@@ -22,7 +23,8 @@
  * - .player-save.test.jsx    — the no-prompt census (no save listeners, no prompts).
  * - .save-dismissed.test.jsx — the dismissed-lane deadness (no listener; events inert).
  * - .deactivation.test.jsx   — the exact CLA-113 arm payload + write ORDER through the live
- *   store + commit-exit discipline.
+ *   store + commit-exit discipline; ALSO owns backdrop inertness (the stronger live-store
+ *   version — a backdrop click commits nothing).
  * - .duration-clock.test.jsx — disk-anchored duration parsing and the release-clock drain
  *   matrix on the real expirationQueue.
  * - .error-handling.test.jsx — the refusal family (duration / corrupt FP / empty FP /
@@ -66,13 +68,11 @@ const CAMPAIGN = 'test-campaign';
 
 // Disk-true action row (public/data/2024/classes.json Elemental Attunement — the row
 // itself is book-true, verified 2026-12-21 against the 2024 PHB; fixpass#1058 completed
-// the modal to match). The description IS the book-true feature text the modal renders
-// single-source; handleActivate parses automation.duration into the owner-law clock.
-const BOOK_DESCRIPTION = 'At the start of your turn, you can expend 1 Focus Point to imbue yourself with elemental energy. The energy lasts for 10 minutes or until you have the Incapacitated condition. You gain the following benefits while this feature is active. <ul><li><b>Reach.</b> When you make an Unarmed Strike, your reach is 10 feet greater than normal, as elemental energy extends from you.</li><li><b>Elemental Strikes.</b> Whenever you hit with your Unarmed Strike, you can cause it to deal your choice of Acid, Cold, Fire, Lightning, or Thunder damage rather than its normal damage type. When you deal one of these types with it, you can also force the target to make a Strength saving throw. On a failed save, you can move the target up to 10 feet toward or away from you, as elemental energy swirls around it.</li></ul>';
-
+// the modal to match). The description content itself is owned by .elemental-data.test.jsx;
+// the fixture here only needs a valid row so the mount face renders.
 const baseAction = Object.freeze({
     name: 'Elemental Attunement',
-    description: BOOK_DESCRIPTION,
+    description: 'At the start of your turn, you can expend 1 Focus Point to imbue yourself with elemental energy.',
     automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', saveDc: 'ability', saveAbility: 'WIS' }),
 });
 const basePlayerStats = Object.freeze({
@@ -109,46 +109,23 @@ afterEach(() => {
 
 // ── Tests ──
 
-describe('ElementalAttunementModal mount contract and open/close', () => {
+describe('ElementalAttunementModal mount contract and Cancel', () => {
 
-    it('mounts on the activation face — exact header, the row book-true description, Activate and Cancel, nothing else; zero service calls and no save listeners armed', () => {
+    it('mounts on the bare activation face — header, Activate and Cancel — and is PURE: no listeners armed, zero service calls', () => {
         const addSpy = vi.spyOn(window, 'addEventListener');
-        const { container } = renderModal();
+        renderModal();
         expect(screen.getByText('Elemental Attunement')).toBeInTheDocument();
-        // The row's own description renders single-source (sanitized HTML) — the
-        // book-true feature text, never re-typed by the component.
-        expect(container.textContent).toContain('expend 1 Focus Point');
-        expect(container.textContent).toContain('Reach.');
-        expect(container.textContent).toContain('Elemental Strikes.');
-        expect(container.textContent).toContain('Strength saving throw');
         expect(screen.getByRole('button', { name: 'Activate' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-        // The fabricated manifestation faces are dead: no element picker, no area
-        // copy, no save-resolution copy, no results face.
-        expect(screen.queryByText(/Choose the element/)).not.toBeInTheDocument();
-        expect(screen.queryByText(/manifestation/i)).not.toBeInTheDocument();
-        expect(screen.queryByText(/Resolving/)).not.toBeInTheDocument();
-        expect(screen.queryByText(/— Results/)).not.toBeInTheDocument();
-        // Mount is pure: no listeners armed and no side effects before Activate.
+        // Mount is pure: no save listeners armed and no side effects before Activate.
+        // (The description single-source render and the dead fabricated-surface census
+        // are owned by .elemental-data.test.jsx — not re-asserted here.)
         expect(addSpy).not.toHaveBeenCalledWith('save-result', expect.any(Function));
         expect(addSpy).not.toHaveBeenCalledWith('save-dismissed', expect.any(Function));
         expect(runtime.getRuntimeValue).not.toHaveBeenCalled();
         expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
         expect(logService.addEntry).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
-    });
-
-    it('clicking the overlay or the modal content cannot dismiss the activation face', () => {
-        const props = makeProps();
-        render(<ElementalAttunementModal {...props} />);
-        // The activation face wires NO dismiss handler on the overlay or the modal —
-        // Cancel is the only no-commit exit and Activate the only commit exit.
-        fireEvent.click(document.querySelector('.sp-overlay'));
-        fireEvent.click(document.querySelector('.sp-modal'));
-        expect(props.onClose).not.toHaveBeenCalled();
-        // Still exactly the activation face — nothing advanced, nothing closed.
-        expect(screen.getByRole('button', { name: 'Activate' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     });
 
     it('Cancel invokes the onClose prop exactly once and never touches a service', () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /*
  * useTravelManagement — quiet-adopt reconciliation (bug-hex-quiet-adopt-stale-file-travelstate).
  *
@@ -23,10 +23,11 @@
  *   the file's own bytes after materialization, never a null wipe.
  * Lane map: snapshot shapes + mutation counts are owned by
  * useTravelManagement.map-writeback.test.js; this file owns the
- * store-vs-file settle reconciliation. Audited 2026-12-12: these four tests
- * are the intentional minimum set — each pins one contract bullet above and
- * no sibling (map-writeback, useMapLoader.quiet-adopt-reconcile,
- * cross-client-advance) covers the same hook-side lane.
+ * store-vs-file settle reconciliation. Re-audited 2026-12-25: these four
+ * tests remain the intentional minimum set — each pins one contract bullet
+ * above, and no sibling (map-writeback, navigation-restore,
+ * useMapLoader.quiet-adopt-reconcile, cross-client-advance) covers the same
+ * hook-side lane.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -186,6 +187,12 @@ describe('useTravelManagement — quiet-adopt reconciliation (store vs stale fil
       destination: STORE_DEST,
       path: STORE_PATH,
     }));
+
+    // Settle is idempotent: a later document re-render carrying the same
+    // file bytes under a NEW identity (the SSE-echo shape) must NOT
+    // re-publish — the reconciliation fires exactly once, not per render.
+    act(() => { rerender({ t: snapshot({ destination: FILE_DEST, path: FILE_PATH }) }); });
+    expect(onTravelStateChange).toHaveBeenCalledTimes(1);
   });
 
   it('stays byte-silent when the loaded file trip equals the store trip (quiet resume)', () => {

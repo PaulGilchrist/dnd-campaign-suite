@@ -1,8 +1,8 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /*
  * useTravelManagement — persisted (map-file) weather under the day-pool fold
  * (improve 2026-10-26-E, reforged by the run-BA fold of 2026-12-05, trimmed
- * 2026-12-13).
+ * 2026-12-13, re-trimmed 2026-12-25).
  *
  * History: a storm-seeded map used to show the un-modded base 4 until the
  * first pace/camp/reroll seam re-derived it, so a mount weather-seed effect
@@ -15,18 +15,22 @@
  * below IS that production lane. The panel only ever displays the budget
  * while a trip is armed, so arming is the first moment the value is read.
  *
- * Lane map after the trim: the roll-override arm lane and the store-first
- * press guard live in first-roll-budget.test.js; the arm batch census and the
- * cancel/re-press cycle live in quiet-arming.test.js / arm-budget.test.js.
- * What ONLY this file pins is the persisted-weather CLOSURE lane:
+ * Lane map after the trim: the roll-override arm lane and the arg-wins-over-
+ * stale-closure precedence live in first-roll-budget.test.js; the arm batch
+ * census and the cancel/re-press guard cycle live in quiet-arming.test.js /
+ * arm-budget.test.js. The clear-weather base 4 needs no row here: the CLEAR
+ * arg lane stamps it in first-roll-budget.test.js and the no-weather base in
+ * arm-budget.test.js — the closure+explicit-1.0 combination has no branch of
+ * its own (re-trim 2026-12-25 dropped the each-table's clear row). What ONLY
+ * this file pins is the persisted-weather CLOSURE lane:
  *
  * Pinned contract:
- * - quiet mount under persisted storm/wind/clear weather: ZERO writes of any
+ * - quiet mount under persisted storm/wind weather: ZERO writes of any
  *   lane (no per-key POST, no batch); the lazy base shows while idle and no
  *   budget key materializes;
  * - the argless press under that weather folds the MODDED budget into the
- *   single arm batch: storm floor(4×0.75)=3, wind floor(4×0.8)=3, clear base
- *   4 — and the armed panel reads it with no reload;
+ *   single arm batch: storm floor(4×0.75)=3, wind floor(4×0.8)=3 — and the
+ *   armed panel reads it with no reload;
  * - change-data authority (AC2 of the original): a stored travel-dailyBudget
  *   (live/resumed day) survives mount AND the press untouched — the press
  *   batch omits the key (the navigation-restore lane from 9f7114eff stands);
@@ -109,11 +113,11 @@ vi.mock('../runtime/useRuntimeState.js', () => {
 
 const { setRuntimeValue, setRuntimeObject, getStore } = await import('../runtime/useRuntimeState.js');
 
-// Canonical storm / wind / clear rows from weatherService.js WEATHER_EFFECTS
-// (TRUST SOURCE TABLE: storm 0.75, wind 0.8, clear 1.0).
+// Canonical storm / wind rows from weatherService.js WEATHER_EFFECTS
+// (TRUST SOURCE TABLE: storm 0.75, wind 0.8; clear 1.0 rides the sibling
+// lanes named in the lane map above).
 const STORM = { condition: 'storm', label: 'Storm', icon: 'bolt', moveCostMod: 1.5, budgetMod: 0.75 };
 const WIND = { condition: 'wind', label: 'High Wind', icon: 'wind', moveCostMod: 1.0, budgetMod: 0.8 };
-const CLEAR = { condition: 'clear', label: 'Clear', icon: 'sun', moveCostMod: 1.0, budgetMod: 1.0 };
 
 const baseArgs = (overrides = {}) => ({
   hexCols: 10,
@@ -148,7 +152,6 @@ describe('useTravelManagement — persisted weather under the day-pool fold', ()
   it.each([
     ['storm', STORM, 3],
     ['wind', WIND, 3],
-    ['clear', CLEAR, 4],
   ])('quiet mount under persisted %s weather; the argless press folds the modded budget into the ONE arm batch',
     (_label, weather, expected) => {
       const { result } = renderHook(() => useTravelManagement(baseArgs({ weather })));
@@ -202,6 +205,9 @@ describe('useTravelManagement — persisted weather under the day-pool fold', ()
     expect(budgetWrites()).toEqual([]);
 
     act(() => { rerender({ w: STORM }); });
+    // Arrival writes nothing on its own — not even a silent re-derivation of
+    // the displayed value: the lazy base 4 stands until a press stamps.
+    expect(result.current.dailyBudget).toBe(4);
     expect(budgetWrites()).toEqual([]);
     expect(armWrites()).toEqual([]);
 
@@ -213,8 +219,9 @@ describe('useTravelManagement — persisted weather under the day-pool fold', ()
 
   it('pace-chip toggle under storm still re-bakes per-key through the weather helper', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs({ weather: STORM })));
+    // Realistic premise: chips live on an ARMED trip, so the arm batch has
+    // already stamped the folded base (that value law is the each-table above).
     act(() => { result.current.startPlanning(); });
-    expect(result.current.dailyBudget).toBe(3); // folded arm stamp
 
     setRuntimeValue.mockClear();
     act(() => { result.current.changePace('slow'); });

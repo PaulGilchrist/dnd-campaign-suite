@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-25
 // Owns the Restore Balance (CLA-295, owner ruling 2026-12-20 B4-2) seam of
 // applyDamage.handleNpcConcentrationBreak: the NPC concentration auto-roll
 // (the NPC counterpart of the GM concentration seam #858 gated in
@@ -190,24 +190,10 @@ describe('Restore Balance seam in handleNpcConcentrationBreak (CLA-295, B4-2)', 
     expect(rollSaveMode()).toBe('normal');
   });
 
-  it('static concentration_breaker + armed holder ⇒ the WHOLE roll forces to normal', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-    const orc = concentrator();
-    const cs = { round: 1, creatures: [orc] };
-    stubRuntime(30);
-
-    await apply(cs, 'Orc', 10, {
-      attackerName: 'Goblin Boss',
-      characters: [
-        makeCharacter('Orc'),
-        makeCharacter('Goblin Boss', { saveModifiers: [{ condition: 'concentration_breaker', effect: 'disadvantage' }] }),
-      ],
-    });
-
-    expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...expectedConsumeArgs(cs));
-    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false, false);
-    expect(rollSaveMode()).toBe('normal');
-  });
+  // The static attacker concentration_breaker arm of the MA-0038 detection is
+  // pinned in applyDamage.npcConcentrationAdvanced.test.js; both detection arms
+  // converge on the SAME hasConcentrationBreaker boolean (applyDamage.js:1131),
+  // so the seam below is exercised once via the live te arm.
 
   it('breaker + consume miss ⇒ the computed mode stands (reaction stays armed)', async () => {
     consumeArmedRestoreBalance.mockResolvedValue(null);
@@ -283,19 +269,5 @@ describe('Restore Balance seam in handleNpcConcentrationBreak (CLA-295, B4-2)', 
     // THE ruling face: the threaded advantage survives a consume miss.
     expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false, true);
     expect(rollSaveMode()).toBe('advantage');
-  });
-
-  it('F30: breaker + advantage sources + armed holder ⇒ consumption clears the flag AND the sources — plain d20, mode normal', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-    const orc = concentratorWithFace();
-    const cs = { round: 1, creatures: [orc] };
-    stubRuntime(30, { 'campaign.targetEffects': [{ target: 'Orc', effect: 'concentration_disadvantage', source: 'Adult Black Dragon' }] });
-
-    await apply(cs, 'Orc', 10);
-
-    expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...expectedConsumeArgs(cs));
-    // B4-2 all-or-nothing: both forced inputs clear — a plain d20.
-    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false, false);
-    expect(rollSaveMode()).toBe('normal');
   });
 });

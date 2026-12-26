@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-25
 /**
  * ElementalAttunementModal — REFUSAL FAMILY + rejection survival (fixpass#1058 flip).
  *
@@ -12,22 +12,22 @@
  * The book-true refusal family, pinned here (EAQ-2 discipline — owner ruling
  * 2026-11-29: a refusal is console.error + a '<slug>_refused' campaign-log row + an
  * honest on-screen note, with ZERO state writes):
- *   1. duration refusal — an unparseable authored duration refuses BEFORE any write
- *      (no-clock law: never fabricate one);
- *   2. corrupt Focus Points — a non-finite stored bucket refuses loudly (the run2#360
+ *   1. corrupt Focus Points — a non-finite stored bucket refuses loudly (the run2#360
  *      NaN gate: NaN <= 0 is false, so the gate must refuse on FINITENESS);
- *   3. empty Focus pool at commit — the TOCTOU backstop to the handler's open-gate;
- *   4. already-active at commit (S127 / #1139, charter Class A) — the CROSS-tab
+ *   2. empty Focus pool at commit — the TOCTOU backstop to the handler's open-gate;
+ *   3. already-active at commit (S127 / #1139, charter Class A) — the CROSS-tab
  *      backstop: the modal opened while inactive, another activation landed before
  *      this commit ⇒ the stale commit refuses BEFORE the spend (no re-charge, no
- *      second clock);
- *   5. rejection survival — a rejecting addEntry (commit row OR refusal row) never
+ *      second clock), with the flag re-check preceding the pool face;
+ *   4. rejection survival — a rejecting addEntry (commit row OR refusal row) never
  *      crashes the lane: the commit still completes / the note still renders.
  *
  * Ownership map (siblings, do not duplicate):
  * - .test.jsx / .phase-flow.test.jsx — mount + commit writes.
  * - .duration-clock.test.jsx — the disk anchors + the DERIVATION proof (a re-authored
- *   duration re-shapes the clock) + the release-clock drain matrix.
+ *   duration re-shapes the clock) + the release-clock drain matrix + the DURATION
+ *   refusal ('3_rounds' loud abort, zero-write census — stronger there via the
+ *   live-cell store, so NOT duplicated here).
  */
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -96,43 +96,6 @@ afterEach(() => {
 
 describe('ElementalAttunementModal — refusal family (EAQ-2)', () => {
 
-    it('an unparseable authored duration refuses BEFORE any write — console.error + refusal row + honest note, zero spend/stamp/clock/close', () => {
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        seedFocusPoints(5);
-        const subMinuteAction = Object.freeze({
-            ...baseAction,
-            automation: Object.freeze({ ...baseAction.automation, duration: '3_rounds' }),
-        });
-        const props = makeProps({ action: subMinuteAction });
-        render(<ElementalAttunementModal {...props} />);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
-
-        // Loud: console.error names the feature + the authored duration byte.
-        expect(errSpy).toHaveBeenCalledWith(
-            '[ElementalAttunementModal] Elemental Attunement refused — the automation row carries no parseable ≥1-minute duration (authored duration byte: "3_rounds"). No effect applied — no Focus Point spent, no state stamped, no clock armed.',
-        );
-        // Table-visible refusal row (the ONLY write on the path).
-        const rows = refusalRows();
-        expect(rows).toHaveLength(1);
-        expect(rows[0][0]).toBe(CAMPAIGN);
-        expect(rows[0][1]).toMatchObject({
-            type: 'automation',
-            automationType: 'elemental_attunement_refused',
-            characterName: PLAYER,
-            abilityName: 'Elemental Attunement',
-        });
-        expect(rows[0][1].description).toContain('no parseable ≥1-minute duration');
-        expect(rows[0][1].description).toContain('authored duration byte: "3_rounds"');
-        expect(rows[0][1].description).toContain('No effect applied');
-        // Honest on-screen note; the modal stays open (Cancel is the exit).
-        expect(screen.getByText('The automation row carries no parseable ≥1-minute duration. Nothing was spent or stamped — cancel to close.')).toBeInTheDocument();
-        // Zero state writes: no spend, no flag, no clock, no close.
-        expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        expect(props.onClose).not.toHaveBeenCalled();
-    });
-
     it('a corrupt (non-finite) Focus Points bucket refuses loudly — the run2#360 NaN gate, zero writes', () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         seedFocusPoints('abc'); // Number('abc') → NaN; NaN <= 0 is FALSE — finiteness must gate
@@ -180,9 +143,15 @@ describe('ElementalAttunementModal — refusal family (EAQ-2)', () => {
     // owner ruling 2026-12-07; "not an editor-lane race"). The commit-time
     // re-read refuses the stale modal BEFORE the spend — addExpiration APPENDS,
     // so an unguarded stale commit would re-charge 1 FP AND queue a SECOND clock.
-    it('an attunement already active at commit refuses BEFORE the spend — the cross-tab re-charge backstop: zero spend/stamp/clock/close even with a valid pool', () => {
+    // The empty-pool leg pins the #1139 fix shape ("re-read elementalAttunementActive
+    // BEFORE the FP spend gates"): the stale-modal face is the most specific defect,
+    // so it names the refusal even when the pool is also empty.
+    it.each([
+        ['a VALID pool — the cross-tab re-charge backstop', 5],
+        ['an EMPTY pool — the re-check precedes the pool face', 0],
+    ])('an attunement already active at commit refuses BEFORE any spend — %s: zero spend/stamp/clock/close', (_label, pool) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        runtime.getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 5 : key === 'elementalAttunementActive' ? true : null));
+        runtime.getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? pool : key === 'elementalAttunementActive' ? true : null));
         const props = makeProps();
         render(<ElementalAttunementModal {...props} />);
 
@@ -206,29 +175,10 @@ describe('ElementalAttunementModal — refusal family (EAQ-2)', () => {
         });
         expect(rows[0][1].description).toContain('already active');
         expect(rows[0][1].description).toContain('No effect applied');
+        expect(rows[0][1].description).not.toContain('No Focus Points remaining');
         // Honest on-screen note; the modal stays open (Cancel is the exit).
         expect(screen.getByText('Elemental Attunement is already active. Nothing was spent or stamped — cancel to close.')).toBeInTheDocument();
         // ZERO state writes: no spend, no flag re-stamp, no second clock, no close.
-        expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        expect(props.onClose).not.toHaveBeenCalled();
-    });
-
-    it('the re-check precedes the pool face — an already-active attunement with an EMPTY pool still refuses on the stale-modal face, never the Focus-Points face', () => {
-        runtime.getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 0 : key === 'elementalAttunementActive' ? true : null));
-        const props = makeProps();
-        render(<ElementalAttunementModal {...props} />);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
-
-        // The flag re-check runs BEFORE the FP spend gates (the #1139 fix shape:
-        // "re-read elementalAttunementActive before the FP spend") — the stale-
-        // modal face is the most specific defect, so it names the refusal.
-        const rows = refusalRows();
-        expect(rows).toHaveLength(1);
-        expect(rows[0][1].description).toContain('already active');
-        expect(rows[0][1].description).not.toContain('No Focus Points remaining');
-        expect(screen.getByText('Elemental Attunement is already active. Nothing was spent or stamped — cancel to close.')).toBeInTheDocument();
         expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
         expect(props.onClose).not.toHaveBeenCalled();

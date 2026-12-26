@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // Deterministic contract tests for the Mantle of Inspiration lane: handle() route
 // detection, handleMantleOfInspiration (exhausted-uses refusal, CHA≤0 minimum-1
 // uses floor, modal payload, FIELD-AWARE amount),
@@ -98,17 +98,10 @@ function makeBardStats({ level = 3, die = 6, cha = 16 } = {}) {
 describe('handle — MantleOfInspiration route detection', () => {
   beforeEach(() => resetMocks());
 
-  it('routes to the mantleOfInspirationTarget modal for the Mantle automation shape', async () => {
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-
-    const result = await handle(makeMantleAction(), makeBardStats(), campaignName);
-
-    expect(result.type).toBe('modal');
-    expect(result.modalName).toBe('mantleOfInspirationTarget');
-  });
-
-  // Negative guards pin DISPATCH shape only — they fall through to the generic
-  // lane whose copy is owned by tempHpBuffHandler.handle.test.js.
+  // The POSITIVE route (modal + modalName + payload passthrough) is pinned in
+  // the modal-payload suite below; these negative guards pin DISPATCH shape
+  // only — non-Mantle shapes fall through to the generic lane whose copy is
+  // owned by tempHpBuffHandler.handle.test.js.
   it.each([
     ['bonusMovement is false', { bonusMovement: false, tempHpExpression: '2 * bardic_inspiration_die' }],
     ['the expression has no bardic_inspiration_die', { bonusMovement: true, tempHpExpression: '1d6 + 2' }],
@@ -203,15 +196,10 @@ describe('handleMantleOfInspiration — minimum-1 uses floor at CHA≤0', () => 
     expect(second.payload.description).toContain('no uses remaining');
     expect(second.payload.description).toContain('Long Rest');
     // The refusal spends nothing: across the whole flow the ONLY
-    // bardicInspirationUses write is the confirm spend, and the refusal row
-    // is logged.
+    // bardicInspirationUses write is the confirm spend. (The refusal-row shape
+    // is pinned once at each gate call site — the exhausted-uses suite (handle
+    // side) and the confirm gate suite; this flow rides the same shared gate.)
     expect(useRuntimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'bardicInspirationUses')).toHaveLength(1);
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'automation',
-      automationType: 'mantle_of_inspiration_refused',
-      reason: 'no_uses_remaining',
-      description: 'Mantle of Inspiration refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
-    }));
   });
 });
 
@@ -306,40 +294,9 @@ describe('handleMantleOfInspiration — modal payload', () => {
     }
   });
 
-  it('opens the picker spending NOTHING — the Bardic Inspiration spend is confirm-side (W10(a) spend-on-confirm)', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(2);
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-
-    await handle(makeMantleAction(), makeBardStats(), campaignName);
-
-    // W10(a) (artifact-678 rank 88 fleet audit): the picker-open leg is
-    // zero-write — a cancelled pick (onSkip) wastes no use. The decrement
-    // is pinned in the confirmMantleOfInspiration suite below.
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-  });
-
-  it('computes temp HP as 2× the rolled Bardic Inspiration die, resolved at the current level', async () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.5); // rollDie(8) → floor(0.5 × 8) + 1 = 5
-    useRuntimeState.getRuntimeValue.mockReturnValue(2);
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-
-    // Real data progression: d6 through level 4, d8 from level 5.
-    const level5Bard = makePlayerStats({
-      level: 5,
-      name: 'Bard',
-      class: {
-        name: 'Bard',
-        class_levels: [1, 2, 3, 4, 5].map(l => ({ level: l, bardic_die: l <= 4 ? 6 : 8 })),
-      },
-      abilities: [{ name: 'Charisma', score: 16 }],
-    });
-
-    const result = await handle(makeMantleAction(), level5Bard, campaignName);
-
-    expect(result.payload.bardicDieSize).toBe(8);
-    expect(result.payload.dieRoll).toBe(5);
-    expect(result.payload.tempHp).toBe(10);
-  });
+  // The 2×-rolled-die amount pin lives in the FIELD-AWARE suite below, where
+  // the SAME path runs on the REAL disk row's bytes (strictly stronger than a
+  // synthetic fixture mirror of that row).
 });
 
 // ────────────────────────────────────────────────────────────────

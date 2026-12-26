@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // Owns the Restore Balance (CLA-295, owner ruling 2026-12-19 BATCH-2) seam of
 // charmSpellUtils.charmOneTarget: the NPC branch auto-resolves at cast time —
 // this lane rolls the d20 itself (rollNpcSave), so it consults
 // consumeArmedRestoreBalance exactly like the two #777 save lanes
 // (useLoggedDiceRollSaves.restore-balance.test.js — the twin shape). All-or-
-// nothing: BOTH mode flags clear on consumption (no partial effects); a consume
+// nothing: EITHER flag set triggers ONE consumption that clears BOTH mode flags
+// (no partial effects — pinned parameterized per flag source); a consume
 // miss leaves the computed mode standing (the reaction stays armed); a normal
 // save is never consulted. rollNpcSave keeps the LOWER die when both flags are
 // set, so EITHER flag means the roll IS affected. The PLAYER branch routes
@@ -149,13 +150,18 @@ function castLine() {
     return logEntries.find(e => e.type === 'ability_use')?.description;
 }
 
+// The live combat summary the lane hands to the consume — captured so assertions
+// reference the SAME object rather than re-resolving the mock inside expects.
+let combatSummary;
+
 beforeEach(() => {
     vi.clearAllMocks();
     logEntries.length = 0;
     for (const k of Object.keys(runtimeStore)) delete runtimeStore[k];
 
     rollSaveForCreature.mockReturnValue({ roll: 15, total: 17, bonus: 2, success: true, rawRolls: [15, 4] });
-    getCombatContext.mockResolvedValue({ creatures: [bandit()] });
+    combatSummary = { creatures: [bandit()] };
+    getCombatContext.mockResolvedValue(combatSummary);
     createAutoResolvedSave.mockImplementation(() => ({
         promptId: null,
         promise: Promise.resolve(SAVED),
@@ -166,38 +172,26 @@ beforeEach(() => {
 });
 
 describe('Restore Balance seam in charmOneTarget (CLA-295, BATCH-2)', () => {
-    it('NPC + Heightened disadvantage + armed holder ⇒ the WHOLE roll forces to normal (roll + saveConfig + cast line)', async () => {
+    // One execution path per flag source: the OR gate consults when EITHER flag
+    // is set, and consumption clears BOTH (all-or-nothing — no partial effects).
+    // Each row proves the row's flag no longer reaches the roll, the saveConfig
+    // or the cast line: the standing computed mode is never what any surface sees.
+    it.each([
+        { label: 'Heightened disadvantage', metaCtx: { metamagicHeighten: true } },
+        { label: 'charmAdvantages advantage', metaCtx: { charmMonsterAdvantages: { 'Bandit 1': true } } },
+        { label: 'both flags', metaCtx: { charmMonsterAdvantages: { 'Bandit 1': true }, metamagicHeighten: true } },
+    ])('NPC + $label + armed holder ⇒ the WHOLE roll forces to normal', async ({ metaCtx }) => {
         consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
 
-        await cast({ metaCtx: { charmMonsterTargets: ['Bandit 1'], metamagicHeighten: true } });
+        await cast({ metaCtx: { charmMonsterTargets: ['Bandit 1'], ...metaCtx } });
 
-        expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...expectedConsumeArgs(await getCombatContext(CAMPAIGN)));
-        // All-or-nothing: both flags false — the standing computed mode is never
-        // what the roll receives (net-mode face: a plain d20).
+        expect(consumeArmedRestoreBalance).toHaveBeenCalledTimes(1);
+        expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...expectedConsumeArgs(combatSummary));
+        // Both flags false on the roll — the row's flag AND its partner are gone.
         expect(rollSaveForCreature).toHaveBeenCalledWith(banditMatcher('Bandit 1'), 'WIS', 14, false, false);
         // The generic save_result row reads the EFFECTIVE mode (honest row).
         expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1'), expect.anything());
         expect(castLine()).toBe('AasimarTest casts Charm Monster on Bandit 1! Bandit 1 must make a WIS save (DC 14) or become Charmed.');
-    });
-
-    it('NPC + charmAdvantages advantage + armed holder ⇒ the WHOLE roll forces to normal', async () => {
-        consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-
-        await cast({ metaCtx: { charmMonsterTargets: ['Bandit 1'], charmMonsterAdvantages: { 'Bandit 1': true } } });
-
-        expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...expectedConsumeArgs(await getCombatContext(CAMPAIGN)));
-        expect(rollSaveForCreature).toHaveBeenCalledWith(banditMatcher('Bandit 1'), 'WIS', 14, false, false);
-        expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1'), expect.anything());
-        expect(castLine()).toBe('AasimarTest casts Charm Monster on Bandit 1! Bandit 1 must make a WIS save (DC 14) or become Charmed.');
-    });
-
-    it('NPC + both flags + armed holder ⇒ BOTH clear — no partial effects', async () => {
-        consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-
-        await cast({ metaCtx: { charmMonsterTargets: ['Bandit 1'], charmMonsterAdvantages: { 'Bandit 1': true }, metamagicHeighten: true } });
-
-        expect(consumeArmedRestoreBalance).toHaveBeenCalledTimes(1);
-        expect(rollSaveForCreature).toHaveBeenCalledWith(banditMatcher('Bandit 1'), 'WIS', 14, false, false);
     });
 
     it('NPC + disadvantaged save + consume miss ⇒ the computed mode stands (reaction stays armed)', async () => {
@@ -205,7 +199,7 @@ describe('Restore Balance seam in charmOneTarget (CLA-295, BATCH-2)', () => {
 
         await cast({ metaCtx: { charmMonsterTargets: ['Bandit 1'], metamagicHeighten: true } });
 
-        expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...expectedConsumeArgs(await getCombatContext(CAMPAIGN)));
+        expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...expectedConsumeArgs(combatSummary));
         expect(rollSaveForCreature).toHaveBeenCalledWith(banditMatcher('Bandit 1'), 'WIS', 14, true, false);
         expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, promptFor('Bandit 1', { disadvantage: true }), expect.anything());
         expect(castLine()).toBe('AasimarTest casts Charm Monster on Bandit 1! Bandit 1 must make a WIS save (DC 14) with Disadvantage or become Charmed.');

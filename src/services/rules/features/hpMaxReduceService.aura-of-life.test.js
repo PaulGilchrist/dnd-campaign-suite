@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // SP-008: Aura of Life RAW — "your Hit Point maximums can't be reduced"
 // while in the aura. Covers the producer-side gate in applyHpMaxReduce
 // (preGateHpMaxReduce → isAuraOfLifeHpMaxProtected, strict === true): the
 // MA-1489 attack lane and MA-1547 save lane both ride this seam, and the
 // 'hp_max_reduce_blocked' log is pinned HERE ONLY (sibling-grep verified).
+// This file is ALSO the sole home of the drain-refusal family copy —
+// 'hp_max_reduce_refused' (corrupt-bucket + not-resolvable faces) is
+// pinned HERE ONLY (sibling-grep verified).
 //
 // Generic drain-core numerics (PC stamps, currentHp clamp, ledger shape,
 // 'until_cured', zero face, lethal clamp) already live in the sibling
@@ -127,10 +130,19 @@ afterEach(() => {
 });
 
 describe('SP-008 Aura of Life blocks HP max reduction (preGate seam)', () => {
-    it('flag true: honest refusal on BOTH faces — zero-write budget, exact block log, no save-face log, no console.error', async () => {
-        runtimeStore['ElderPaladin.auraOfLifeHpMaxProtected'] = true;
+    // One execution path (preGate → block log → null), two input faces:
+    // the PC victim carries a saveOutcome (the MA-1547 save lane rides the
+    // same seam — the exact log array proves no save-face log leaks), the
+    // NPC victim proves the gate is type-agnostic and mutates NOTHING on
+    // the NPC side (cs four-key bytes + the storage channel stay silent —
+    // a successful NPC drain would mutate both).
+    it.each([
+        ['a PC victim on the SAVE face', PALADIN, 10, 'failure'],
+        ['an NPC-class victim on the ATTACK face', NPC_ALLY, 8, null],
+    ])('flag true for %s: honest refusal — zero-write budget, exact block log, cs/storage untouched, no console.error', async (_label, target, damage, saveOutcome) => {
+        runtimeStore[`${target.name}.auraOfLifeHpMaxProtected`] = true;
 
-        const result = await call({ damage: 10, saveOutcome: 'failure' });
+        const result = await call({ target, damage, saveOutcome });
 
         expect(result).toBeNull();
         // zero-write budget: the fake records EVERY store write, so this
@@ -138,20 +150,10 @@ describe('SP-008 Aura of Life blocks HP max reduction (preGate seam)', () => {
         // refuse (saveOutcome present → no save-face log may leak).
         expect(writes).toEqual([]);
         expect(registered).toEqual([]);
-        expect(consoleError).toHaveBeenCalledTimes(0);
-        expect(logs).toEqual([blockLog('ElderPaladin', 10)]);
-    });
-
-    it('flag true for an NPC-class victim: gate is type-agnostic, cs four-key bytes untouched, storage channel silent', async () => {
-        runtimeStore['Bravo.auraOfLifeHpMaxProtected'] = true;
-
-        const result = await call({ target: NPC_ALLY, damage: 8 });
-
-        expect(result).toBeNull();
-        expect(cs.creatures[0]).toEqual({ name: 'Bravo', type: 'npc', maxHp: 22, currentHp: 18, maxHitPoints: 22, currentHitPoints: 18 });
         expect(storageSet).not.toHaveBeenCalled();
-        expect(registered).toEqual([]);
-        expect(logs).toEqual([blockLog('Bravo', 8)]);
+        expect(consoleError).toHaveBeenCalledTimes(0);
+        expect(cs.creatures[0]).toEqual({ name: 'Bravo', type: 'npc', maxHp: 22, currentHp: 18, maxHitPoints: 22, currentHitPoints: 18 });
+        expect(logs).toEqual([blockLog(target.name, damage)]);
     });
 
     it("non-boolean truthy flag (string 'true') is NOT protected: gate abstains (=== true) and the drain lands with its full artifact set", async () => {
@@ -200,16 +202,22 @@ describe('SP-008 Aura of Life blocks HP max reduction (preGate seam)', () => {
     });
 });
 
-describe('NaN-GATE family PART 2(3) — corrupt PC drain buckets (pcHpMaxDrainWrite guard)', () => {
-    // The `|| 0` default sits INSIDE Number(), so a TRUTHY non-numeric bucket
-    // ('abc'/{}/Infinity) coerces to NaN/Infinity — Math.min/Math.max RETURN NaN
-    // — and the drain would write NaN into currentHitPoints/hpMaxReduction. (The
-    // literal-NaN face is FALSY → `|| 0` coerces it to 0, so it never reaches the
-    // guard and the clamp writes 0, not NaN — the guard's job is the truthy
-    // non-finite buckets, hence only those three faces are pinned here.) The
-    // refusal rides writeHpMaxDrain's refuse-before-write contract →
-    // applyHpMaxReduce's refuseHpMaxReduce leg → ZERO writes, NO te-ledger stamp.
-    // The finite drain-lands face is pinned by the 'non-boolean truthy flag' test
+describe('HP-max drain refusal family — corrupt buckets + unresolvable max (zero writes, defect-naming copy)', () => {
+    // NaN-GATE family PART 2(3) (pcHpMaxDrainWrite guard): the `|| 0`
+    // default sits INSIDE Number(), so a TRUTHY non-numeric bucket
+    // ('abc'/{}/Infinity) coerces to NaN/Infinity — Math.min/Math.max
+    // RETURN NaN with a NaN argument — and the drain would write NaN into
+    // currentHitPoints/hpMaxReduction. The Infinity face pins the OTHER
+    // failure mode: without the guard it would be silently laundered into
+    // a plausible write instead of refused. (The literal-NaN face is FALSY
+    // → `|| 0` coerces it to 0, so it never reaches the guard and the
+    // clamp writes 0, not NaN — hence only these three faces are pinned.)
+    // The refusal rides writeHpMaxDrain's refuse-before-write contract →
+    // ZERO writes, NO te-ledger stamp, and BOTH loud errors: the guard's
+    // own + the defect-naming refusal leg's (the leg must NOT claim "max HP
+    // not resolvable" for a corrupt bucket — log-accuracy dispatch
+    // 2026-12-16; family law: corrupt ≠ unresolvable). The finite
+    // drain-lands face is pinned by the 'non-boolean truthy flag' test
     // above + the sibling producer lanes. Finiteness, not typeof.
     it.each([
         ['a non-numeric string', 'abc'],
@@ -222,42 +230,21 @@ describe('NaN-GATE family PART 2(3) — corrupt PC drain buckets (pcHpMaxDrainWr
         const result = await call({ damage: 10 });
 
         expect(result).toBeNull();
-        // THE FIX: zero store writes, no te-ledger stamp (the drain is refused,
-        // never partially applied).
+        // THE FIX: zero store writes, no te-ledger stamp (the drain is
+        // refused, never partially applied).
         expect(writes).toEqual([]);
         expect(registered).toEqual([]);
         expect(consoleError).toHaveBeenCalledWith(
             '[hpMaxReduceService] Refusing HP-max drain write — stored bucket is not a finite number:',
             'ElderPaladin',
         );
-        // The refusal rides writeHpMaxDrain's refuse-before-write contract →
-        // the PC-corrupt face now names the defect (refuseHpMaxReduceCorrupt-
-        // Buckets, log-accuracy dispatch 2026-12-16 — the old "max HP not
-        // resolvable" copy misattributed a corrupt bucket). The
-        // automationType census below is unchanged; the exact defect copy +
-        // the NPC missing-row face's unchanged copy are pinned next.
-        expect(logs.map(l => l.automationType)).toEqual(['hp_max_reduce_refused']);
-    });
-
-    it('corrupt-bucket refusal names the defect: exact corrupt-bucket copy (not the unresolvable-max copy)', async () => {
-        runtimeStore['ElderPaladin.auraOfLifeHpMaxProtected'] = false; // gate abstains → drain proceeds
-        runtimeStore['ElderPaladin.currentHitPoints'] = 'abc';
-
-        const result = await call({ damage: 10 });
-
-        expect(result).toBeNull();
-        expect(writes).toEqual([]);
-        expect(registered).toEqual([]);
-        // The pcHpMaxDrainWrite guard's loud error (pinned above) PLUS the
-        // refusal leg's own defect-naming error — the leg no longer claims
-        // "max HP not resolvable" for a corrupt bucket.
         expect(consoleError).toHaveBeenCalledWith(
             '[MA-1489] corrupt stored HP buckets for ElderPaladin — HP max drain not applied',
         );
         expect(logs).toEqual([{
             type: 'automation',
             automationType: 'hp_max_reduce_refused',
-            characterName: 'Specter 1',
+            characterName: SPECTER.name,
             abilityName: 'Life Drain',
             targetName: 'ElderPaladin',
             description: "Specter 1 Life Drain landed, but ElderPaladin's stored HP buckets are corrupt (not finite numbers) — drain not applied, nothing was written (GM-enforced).",
@@ -265,26 +252,38 @@ describe('NaN-GATE family PART 2(3) — corrupt PC drain buckets (pcHpMaxDrainWr
         }]);
     });
 
-    it('NPC missing-cs-row refusal keeps the EXISTING not-resolvable copy byte-identical (discriminator insurance)', async () => {
-        // GhostAlly resolves baseMax from target.maxHp (22) but has NO cs row
-        // → npcHpMaxDrainWrite's missing-row false — the NON-corrupt face of
-        // the same leg, which must keep the original copy verbatim.
-        runtimeStore['GhostAlly.auraOfLifeHpMaxProtected'] = false; // strict-store seed for the SP-008 read
-        const result = await call({ target: { name: 'GhostAlly', type: 'npc', maxHp: 22 }, damage: 10 });
+    // The not-resolvable copy's BOTH trigger faces, one parameterized test
+    // (discriminator insurance — the copy must stay byte-identical and the
+    // corrupt-bucket guard must NEVER fire here): (a) a PC whose hitPoints
+    // BASE bucket is corrupt — resolveHpMaxBase's integer validation
+    // refuses BEFORE the drain-write guard runs (exactly ONE console.error,
+    // the "not resolvable" copy); (b) an NPC whose baseMax resolves from
+    // target.maxHp (22) but has NO cs row — npcHpMaxDrainWrite's
+    // missing-row false.
+    it.each([
+        ['a PC whose hitPoints base bucket is corrupt', PALADIN, { 'ElderPaladin.hitPoints': 'abc' }],
+        ['an NPC with no cs row (GhostAlly)', { name: 'GhostAlly', type: 'npc', maxHp: 22 }, {}],
+    ])('unresolvable max — %s: not-resolvable copy, zero writes, no ledger', async (_label, target, seeds) => {
+        runtimeStore[`${target.name}.auraOfLifeHpMaxProtected`] = false; // strict-store seed for the SP-008 read
+        Object.assign(runtimeStore, seeds);
+
+        const result = await call({ target, damage: 10 });
 
         expect(result).toBeNull();
         expect(writes).toEqual([]);
         expect(registered).toEqual([]);
+        expect(storageSet).not.toHaveBeenCalled();
+        expect(consoleError).toHaveBeenCalledTimes(1); // the base face refuses BEFORE the drain guard — one error only
         expect(consoleError).toHaveBeenCalledWith(
-            '[MA-1489] max HP not resolvable for GhostAlly — HP max drain not applied',
+            `[MA-1489] max HP not resolvable for ${target.name} — HP max drain not applied`,
         );
         expect(logs).toEqual([{
             type: 'automation',
             automationType: 'hp_max_reduce_refused',
-            characterName: 'Specter 1',
+            characterName: SPECTER.name,
             abilityName: 'Life Drain',
-            targetName: 'GhostAlly',
-            description: "Specter 1 Life Drain landed, but GhostAlly's Hit Point maximum is not resolvable — drain recorded advisory only (GM-enforced).",
+            targetName: target.name,
+            description: `${SPECTER.name} Life Drain landed, but ${target.name}'s Hit Point maximum is not resolvable — drain recorded advisory only (GM-enforced).`,
             timestamp: FIXED_TS,
         }]);
     });

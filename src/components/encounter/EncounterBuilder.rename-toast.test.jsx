@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* Lane — rename FEEDBACK at the builder seam (backlog 2026-10-28-T: EB rename
  * success was the only silent lane — save/load/update/404 all toast).
  * OWNED HERE (the .encounter-toast chrome is builder-only; siblings never reach

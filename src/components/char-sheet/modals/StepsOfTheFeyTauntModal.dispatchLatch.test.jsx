@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 // Committed-latch regressions for the B-sev-3 modal-local commit-face fleet
 // (the filed ⚠ line test-maintain-backlog.md:1373 — the 7 modal-local commit
 // faces of StepsOfTheFeyTauntModal: applyRefreshingStep, applyDisappearingStep,
@@ -349,55 +349,32 @@ describe('StepsOfTheFeyTauntModal - committed latch (7-face fleet)', () => {
         expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
     });
 
-    it('CROSS-face Skip→Taunt (same tick): handleSkip dispatches and handleTauntConfirm stands down on the SHARED latch — zero save prompts, ONE decrement (the skip leg owns it — S274), one free-cast row (the picker Confirm re-entry guard mutant lane)', async () => {
+    // Skip→Confirm cross-press on BOTH picker faces is the same shape (the
+    // header's discriminating lane for the confirm faces): the picker's
+    // handleConfirm DID run — its own latch is untouched by Skip and
+    // confirmDisabled is stale in this tick — and reached onConfirm; this
+    // modal's ref guard on the confirm face is the only thing standing it
+    // down. One parameterized lane per face keeps both guards pinned.
+    it.each([
+        { step: 'Taunting Step', confirm: /Taunt/ },
+        { step: 'Dreadful Step', confirm: /Dreadful/ },
+    ])('CROSS-face Skip→$step Confirm (same tick): the confirm face stands down on the SHARED latch — zero save prompts, ONE decrement (the skip leg owns it — S274), one free-cast row', async ({ step, confirm }) => {
         const move = deferredMove();
         render(<StepsOfTheFeyTauntModal {...makeProps()} />);
-        fireEvent.click(screen.getByText('Taunting Step'));
+        fireEvent.click(screen.getByText(step));
         fireEvent.click(screen.getByRole('checkbox', { name: /Goblin1/ }));
 
         await act(async () => {
             screen.getByRole('button', { name: 'Skip' })
                 .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-            screen.getByRole('button', { name: /Taunt/ })
+            screen.getByRole('button', { name: confirm })
                 .dispatchEvent(new MouseEvent('click', { bubbles: true }));
         });
 
-        // The skip leg owns the whole window. The picker's handleConfirm DID
-        // run (its own latch is untouched by Skip; confirmDisabled is stale in
-        // this tick) and reached onConfirm — this modal's ref guard is the only
-        // thing standing the confirm leg down: no save prompt, no SECOND
+        // The skip leg owns the whole window: no save prompt, no SECOND
         // decrement (the skip resolution spends exactly one use — S274), one
-        // move.
+        // move — the stood-down confirm leg adds nothing.
         expect(createSaveListener).not.toHaveBeenCalled();
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith('FeyTrickster', 'stepsRemaining', 2, 'test-campaign');
-        expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
-
-        await act(async () => { move.resolve(DEGRADE); });
-        expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
-        expect(freeCastRows()).toHaveLength(1);
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(createSaveListener).not.toHaveBeenCalled();
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
-    });
-
-    it('CROSS-face Skip→Dreadful (same tick): handleDreadfulConfirm stands down on the SHARED latch — zero save prompts, ONE decrement (the skip leg owns it — S274), one free-cast row', async () => {
-        const move = deferredMove();
-        render(<StepsOfTheFeyTauntModal {...makeProps()} />);
-        fireEvent.click(screen.getByText('Dreadful Step'));
-        fireEvent.click(screen.getByRole('checkbox', { name: /Goblin1/ }));
-
-        await act(async () => {
-            screen.getByRole('button', { name: 'Skip' })
-                .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-            screen.getByRole('button', { name: /Dreadful/ })
-                .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        });
-
-        expect(createSaveListener).not.toHaveBeenCalled();
-        // S274: the skip leg's single decrement rides the window (3 → 2); the
-        // stood-down confirm leg adds no second spend.
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(setRuntimeValue).toHaveBeenCalledWith('FeyTrickster', 'stepsRemaining', 2, 'test-campaign');
         expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
@@ -407,7 +384,7 @@ describe('StepsOfTheFeyTauntModal - committed latch (7-face fleet)', () => {
         expect(freeCastRows()).toHaveLength(1);
         expect(addEntry).toHaveBeenCalledTimes(1);
         const body = screen.getByRole('button', { name: 'Done' }).closest('.sp-modal').querySelector('.sp-body');
-        expect(body.textContent).toContain('Dreadful Step: No targets selected.');
+        expect(body.textContent).toContain(`${step}: No targets selected.`);
         expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
     });
 

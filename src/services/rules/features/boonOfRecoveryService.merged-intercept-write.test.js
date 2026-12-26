@@ -1,22 +1,23 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Network-shape lock for the merged Boon of Recovery (Last Stand) intercept
-// write (backlog 2026-11-15 PW): the drop-to-0 rescue used to fire SIX
-// separate setRuntimeValue legs (currentHitPoints,
-// boonOfRecoveryLastStandUsed, deathSaves, deathFailures, isDead,
-// activeConditions — one full-bucket POST + SSE echo each), the same shape
-// fixed on the sheet-revive lane in db0ad4cf8. Rides the REAL
-// useRuntimeState/store with both setters spy-wrapped (the
+// write: the drop-to-0 rescue fires ONE setRuntimeBatch carrying all six keys
+// (currentHitPoints, boonOfRecoveryLastStandUsed, deathSaves, deathFailures,
+// isDead, activeConditions) — never the old six separate setRuntimeValue legs.
+// Rides the REAL useRuntimeState/store with both setters spy-wrapped (the
 // undyingSentinelService twin's template) so BOTH censuses are assertions:
-// exactly ONE setRuntimeBatch call carrying all six keys, ZERO per-key
-// setRuntimeValue calls, one scoped PATCH whose body is exactly the changed
-// slice (CLA-092 write-batching law + 2026-12-06 two-tab field-merge lane:
-// untouched neighbours like hitPoints/tempHp stay server-side, never
-// re-shipped). Functional bytes (1 + floor(maxHp/2) heal incl. the odd-floor
-// branch, death-bucket reset, case-insensitive Unconscious strip with
-// neighbours preserved, hp_change audit row with the W11(a)
-// resurrection:true stamp) are pinned in the census test;
-// latch no-refire, feature-absent silence and the missing-maxHp throw get
-// their own negative tests.
+// one batch call + zero per-key calls (CLA-092 write-batching law), and ONE
+// scoped PATCH whose body is exactly the changed slice (2026-12-06 two-tab
+// field-merge lane: untouched neighbours like hitPoints/tempHp stay
+// server-side, never re-shipped). Functional bytes (1 + floor(maxHp/2) heal
+// incl. the odd-floor branch, death-bucket reset, case-insensitive
+// Unconscious strip with neighbours preserved, hp_change audit row with the
+// W11(a) resurrection:true stamp) are pinned in the census test; latch
+// no-refire, feature-absent silence and the missing-maxHp throw get their own
+// negative tests.
+// NOT re-driven here (owners): dispatch registration →
+// applyDamage.lastStand.test.js; long-rest latch recharge →
+// restRules-longRest.boonOfRecoveryFT015.test.js; combat-summary mirror +
+// combat-summary-updated dispatch → applyDamage.relentlessEndurance.test.js.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { checkBoonOfRecoveryLastStand } from './boonOfRecoveryService.js';
@@ -163,7 +164,10 @@ describe('boonOfRecoveryService — merged Last Stand intercept write (one batch
     });
   });
 
-  it('functional bytes: an odd max HP floors the half (101 -> 51)', () => {
+  it('odd max HP floors the half (101 -> 51); a minimal store gets the full six-key set from nothing', () => {
+    // Minimal seed: the death-bucket keys and activeConditions do NOT exist in
+    // the store yet — the batch must create the full six-key write-set from
+    // scratch (conditions fall back to the empty strip, not undefined).
     seedCharStore({ currentHitPoints: 0, hitPoints: 101 });
 
     const result = checkBoonOfRecoveryLastStand(
@@ -172,11 +176,17 @@ describe('boonOfRecoveryService — merged Last Stand intercept write (one batch
       CAMPAIGN
     );
 
-    expect(result).toMatchObject({ intercepted: true, newHp: 51 });
+    expect(result).toMatchObject({ intercepted: true, finalDamage: 0, newHp: 51 }); // 1 + floor(101/2)
     expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
-    expect(setRuntimeBatch).toHaveBeenCalledWith(NAME, expect.objectContaining({
+    expect(setRuntimeBatch).toHaveBeenCalledWith(NAME, {
       currentHitPoints: 51,
-    }), CAMPAIGN);
+      boonOfRecoveryLastStandUsed: true,
+      deathSaves: [false, false, false],
+      deathFailures: [false, false, false],
+      isDead: 0,
+      activeConditions: [],
+    }, CAMPAIGN);
+    expect(charPosts()[0].body.value.currentHitPoints).toBe(51);
   });
 
   it('latch persists across falls: a second drop with boonOfRecoveryLastStandUsed set returns intercepted:false with zero writes and zero POSTs', () => {

@@ -1,18 +1,21 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-25
 // Unit coverage for the LIVE exports of healingRoll.js: applyHealingDirectly +
 // logHealingToSSE (heal choke points used by healingHandler, bonusAttacksHandler,
 // initiativeHandler, postCastHealService, CharActionModals).
 //
-// Scope notes (test-suite trim, 2026-12-10):
+// Scope notes (test-suite trims, 2026-12-10 / 2026-12-25):
 // - rollHealingForAction tests REMOVED: the export had zero call sites repo-wide
-//   and was deleted from healingRoll.js on 2026-12-14 (dead-export tier), along
-//   with its diceRoller/automationService/damageUtils/applyHealing imports and
-//   their load-guard mocks here.
+//   and was deleted from healingRoll.js on 2026-12-14 (dead-export tier).
 // - Heal-block refusal via the REAL applyHealingDirectly is covered in
 //   src/services/rules/combat/healingBlock.test.js (not duplicated here — the
 //   isHealingBlocked mock below is a hermetic load guard only).
 // - Infernal Wound close/bleed logic is covered in infernalWoundService.test.js;
 //   here we only assert the heal-seam wiring (called iff actualHeal > 0).
+// - 2026-12-25 trim: HP-calc/coercion/persist tables consolidated into one
+//   parameterized table (each row also asserts the setRuntimeValue write);
+//   the finite-numeric-string pass-through row subsumes the former standalone
+//   guard-skip test; the corrupt-face table keeps the two DISTINCT refusal
+//   modes (coercion-fail + non-finite) and drops the duplicate object face.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -21,9 +24,6 @@ import {
 } from './healingRoll.js';
 
 // ── Dependency mocks ──────────────────────────────────────────────
-
-// Live behavior under test uses: useRuntimeState, logService, healingBlock,
-// infernalWoundService.
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -92,31 +92,25 @@ describe('applyHealingDirectly', () => {
     const playerStats = makePlayerStats();
     const targetName = 'Ally';
 
-    describe('HP calculation', () => {
+    describe('HP calculation, coercion, and persistence', () => {
         it.each([
-            // [storedHp, amount, expectedNewHp, expectedActualHeal]
-            [15, 10, 25, 10], // full heal under max
-            [27, 10, 30, 3],  // capped at max, partial heal
-            [30, 10, 30, 0],  // already at max — nothing healed
-        ])('stored %i + %i → newHp %i (actualHeal %i)', (storedHp, amount, newHp, actualHeal) => {
+            // [label, storedHp, amount, expectedNewHp, expectedActualHeal]
+            ['full heal under max', 15, 10, 25, 10],
+            ['capped at max', 27, 10, 30, 3],
+            ['already at max heals nothing', 30, 10, 30, 0],
+            ['missing store entry treated as full HP', null, 10, 30, 0],
+            ['empty-string store entry treated as full HP', '', 10, 30, 0],
+            // Numeric string coerced (heal 7, not 10, proves parsing) — and this
+            // row proves a FINITE string face passes the NaN guard untouched.
+            ['numeric string coerced', '20', 7, 27, 7],
+        ])('%s: stored %s + %i → newHp %i, actualHeal %i, persisted', (_label, storedHp, amount, newHp, actualHeal) => {
             getRuntimeValue.mockReturnValue(storedHp);
 
             const result = applyHealingDirectly(playerStats, targetName, amount, campaignName);
 
             expect(result).toEqual({ maxHp: 30, newHp, actualHeal });
-        });
-
-        it.each([
-            // [storedHp, amount, expectedNewHp, expectedActualHeal]
-            [null, 10, 30, 0], // missing store entry → treated as full HP
-            ['', 10, 30, 0],
-            ['20', 7, 27, 7],  // numeric string coerced (heal 7, not 10, proves parsing)
-        ])('coerces stored HP %s + %i → newHp %i (actualHeal %i)', (storedHp, amount, newHp, actualHeal) => {
-            getRuntimeValue.mockReturnValue(storedHp);
-
-            const result = applyHealingDirectly(playerStats, targetName, amount, campaignName);
-
-            expect(result).toEqual({ maxHp: 30, newHp, actualHeal });
+            // The commit is unconditional: every leg writes the computed bucket.
+            expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'currentHitPoints', newHp, campaignName);
         });
 
         it('targetMaxHp argument overrides playerStats.hitPoints', () => {
@@ -135,23 +129,16 @@ describe('applyHealingDirectly', () => {
             expect(capped.newHp).toBe(143);
             expect(capped.actualHeal).toBe(3);
         });
-    });
-
-    describe('side effects', () => {
-        it('persists new HP via setRuntimeValue', () => {
-            getRuntimeValue.mockReturnValue(10);
-            applyHealingDirectly(playerStats, targetName, 15, campaignName);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'currentHitPoints', 25, campaignName);
-        });
 
         // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the
-        // validate-first guard at the coercion site: a PRESENT non-finite currentHitPoints
-        // bucket refuses with the blocked-leg shape (actualHeal 0 — callers' gates fail
-        // closed), ZERO writes, no W13=A row, and never reaches the block gates.
+        // validate-first guard at the coercion site: a PRESENT non-finite
+        // currentHitPoints bucket refuses with the blocked-leg shape (actualHeal 0
+        // — callers' gates fail closed), ZERO writes, no W13=A row, and never
+        // reaches the block gates. One row per DISTINCT refusal mode: coercion
+        // failure ('abc') and non-finite numerics (NaN would write back NaN;
+        // Infinity would silently self-heal to max without the guard).
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
             ['a literal NaN', NaN],
             ['an infinite number', Infinity],
         ])('refuses loudly with zero writes when currentHitPoints is %s', (_label, corrupt) => {
@@ -173,19 +160,6 @@ describe('applyHealingDirectly', () => {
                 expect(removeInfernalWoundOnHeal).not.toHaveBeenCalled();
                 // A corrupt store is NOT a W13 refusal row — no campaign-log row.
                 expect(addEntry).not.toHaveBeenCalled();
-            } finally {
-                consoleErrorSpy.mockRestore();
-            }
-        });
-
-        it('finite numeric-string face rides the historical path untouched', () => {
-            getRuntimeValue.mockReturnValue('20');
-            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            try {
-                const result = applyHealingDirectly(playerStats, targetName, 7, campaignName);
-                expect(result).toEqual({ maxHp: 30, newHp: 27, actualHeal: 7 });
-                expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'currentHitPoints', 27, campaignName);
-                expect(consoleErrorSpy).not.toHaveBeenCalled();
             } finally {
                 consoleErrorSpy.mockRestore();
             }
@@ -229,14 +203,16 @@ describe('applyHealingDirectly', () => {
 // ─── logHealingToSSE ─────────────────────────────────────────────
 
 describe('logHealingToSSE', () => {
-    it('posts correct hp_change log entry with all fields', () => {
-        logHealingToSSE(campaignName, {
+    it('posts exact hp_change log entry (incl. rollInfo/bonusDetails passthrough) and dispatches combat-summary-updated', () => {
+        const events = eventsDuring(() => logHealingToSSE(campaignName, {
             targetName: 'Goblin',
             sourceName: 'Cleric',
             actualHeal: 12,
             newHp: 27,
             maxHp: 30,
-        });
+            rollInfo: '1d8+4=12',
+            bonusDetails: [{ amount: 3, name: 'Divine Favor' }],
+        }), 'combat-summary-updated');
 
         expect(addEntry).toHaveBeenCalledWith(campaignName, {
             type: 'hp_change',
@@ -247,37 +223,10 @@ describe('logHealingToSSE', () => {
             maxHp: 30,
             isHealing: true,
             isUnconscious: false,
-            rollInfo: null,
+            rollInfo: '1d8+4=12',
             maximizeHealingDice: false,
-        });
-    });
-
-    it('passes bonusDetails through to the log entry', () => {
-        logHealingToSSE(campaignName, {
-            targetName: 'Ally',
-            sourceName: 'Divine Favor',
-            actualHeal: 8,
-            newHp: 28,
-            maxHp: 30,
-            rollInfo: '1d8=8',
             bonusDetails: [{ amount: 3, name: 'Divine Favor' }],
         });
-
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            rollInfo: '1d8=8',
-            bonusDetails: [{ amount: 3, name: 'Divine Favor' }],
-        }));
-    });
-
-    it('dispatches combat-summary-updated', () => {
-        const events = eventsDuring(() => logHealingToSSE(campaignName, {
-            targetName: 'T',
-            sourceName: 'S',
-            actualHeal: 5,
-            newHp: 20,
-            maxHp: 30,
-        }), 'combat-summary-updated');
-
         expect(events).toHaveLength(1);
     });
 

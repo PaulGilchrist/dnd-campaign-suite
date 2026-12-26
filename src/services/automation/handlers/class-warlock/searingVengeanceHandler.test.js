@@ -1,20 +1,29 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // SEARING VENGEANCE HANDLE/SKIP LANE (quad file 3/4). Canonical home of:
 // - handle() routing truth tables, each full-shape pinned: exhausted-uses popup,
 //   no-combat popup (the handle() twin — ConfirmPath owns the at-confirm one),
 //   0-HP gate table (alive / dead-flagged / out-of-range → popup, no use consumed),
-//   and the scan gate's caster-sourced range calls (strict (source,target) pairs).
+//   unresolvable-max-HP refusal (a 0-HP target whose real max HP cannot be resolved
+//   never opens a 0-heal modal), and the scan gate's caster-sourced range calls
+//   (strict (source,target) pairs).
 // - modal-open payload: full-shape toEqual of the whole result (NPC heal target,
-//   warlock + healed-target burst exclusion, out-of-range burst creature dropped).
+//   warlock + healed-target burst exclusion — load-bearing under a faithful range
+//   mock — out-of-range burst creature dropped), doubling as the byte-identity
+//   control for the row-data-hole censuses (the row's authored 60/30 ft ride the
+//   scan/burst gates).
 // - RAW self-inclusion: the warlock at 0 HP is a valid heal target and is excluded
 //   from its own burst (the max-HP placeholder math is heal-lane canonical).
+// - uses-bucket guard controls, one parameterized pair: the corrupt-bucket
+//   census's no-over-refusal twin (a numeric-string bucket rides the historical
+//   path) AND the bucket-absent first-use face (the row's authored cap is the
+//   only honest source — the usesMax census's healthy control).
 // - addExpiration full-args pin at confirm (ConfirmPath pins counts only) and the
-//   ability_use summary-log composition (handler :215-220) — pinned nowhere else.
+//   per-target condition-log row (ConfirmPath delegates its non-immune-face pin here).
 // - skip/refusal flow: declined reaction — full-shape popup + log, zero side effects.
 // NOT here (sibling-owned): confirm guards, uses/blinded ordered census, CHA
-// resolution table, popup full-string composition (ConfirmPath); getRealMaxHp
-// runtime-truth, source-keyed burst-center gate, real-applyHealingToTarget leg
-// (searingVengeance.heal.test.js).
+// resolution table, popup full-string composition, ability_use summary rows
+// (ConfirmPath); getRealMaxHp runtime-truth, source-keyed burst-center gate,
+// real-applyHealingToTarget leg (searingVengeance.heal.test.js).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -149,12 +158,13 @@ describe('searingVengeanceHandler.handle', () => {
   // the gate PASSED and the confirm lane's `currentUses - 1` spend would write
   // NaN into the runtime store. Validate-first: loud console.error, the
   // exhaustion popup, ZERO writes, no refusal-log row (a corrupt store is NOT
-  // a W13=A exhaustion row). Finite faces untouched. (The confirm lane's own
-  // re-read guard is pinned in searingVengeanceConfirmPath.test.js.)
+  // a W13=A exhaustion row). One face per distinct Number() coercion outcome
+  // (the ConfirmPath lane's census discipline): NaN ('abc', {} and a stored
+  // NaN all coerce identically) and Infinity — the only value isFinite catches
+  // that an isNaN-style check would miss. (The confirm lane's own re-read guard
+  // is pinned in searingVengeanceConfirmPath.test.js.)
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('refuses loudly with zero writes when searingVengeanceUses is %s', async (_label, corrupt) => {
     mockRuntimeValues({ searingVengeanceUses: corrupt });
@@ -186,11 +196,22 @@ describe('searingVengeanceHandler.handle', () => {
     }
   });
 
-  it('finite coercion faces are untouched: a numeric-string bucket rides the historical path to the modal, silently', async () => {
-    // The guard checks FINITENESS, not typeof — '1' coerces finite and must ride
-    // the historical path exactly (no over-refusal). handle() itself never writes
-    // (the spend lives at confirm — the ConfirmPath lane pins that write census).
-    mockRuntimeValues({ searingVengeanceUses: '1' });
+  // ── Healthy bucket faces (the guards' no-over-refusal controls) ───
+  // Two faces, one parameterized pair:
+  // - a numeric-string bucket: the NaN gate checks FINITENESS, not typeof — '1'
+  //   coerces finite and must ride the historical path exactly (no over-refusal).
+  //   (The confirm lane's finiteness twin is searingVengeanceConfirmPath.test.js.)
+  // - an absent bucket (first use — never written): the ternary's else arm rides
+  //   the row's authored usesMax (resolveRowUsesCap) — the healthy control for
+  //   the usesMax hole census below (the retired `|| 1` tail's only honest
+  //   replacement; a corrupt cap is the census's job, not this face's).
+  // handle() itself never writes either face (the spend lives at confirm — the
+  // ConfirmPath lane pins that write census).
+  it.each([
+    ['a numeric-string bucket', '1'],
+    ['an absent bucket (first use)', null],
+  ])('healthy uses-bucket face untouched: %s rides the historical path to the modal, silently', async (_label, bucket) => {
+    mockRuntimeValues({ searingVengeanceUses: bucket });
     damageUtils.getCombatContext.mockResolvedValue({
       creatures: [{ name: 'Ally', type: 'npc', currentHp: 0, maxHp: 50 }],
     });
@@ -283,6 +304,37 @@ describe('searingVengeanceHandler.handle', () => {
     });
   });
 
+  it('refuses loudly when the real max HP of the 0-HP target cannot be resolved (never a 0-heal modal)', async () => {
+    // A 0-HP creature whose real max HP resolves to 0 (NPC maxHp 0/absent) is a
+    // valid scan hit but an unhealable target — the guard refuses with a loud
+    // console.error instead of opening a modal that would heal 0.
+    mockRuntimeValues({ searingVengeanceUses: 1 });
+    damageUtils.getCombatContext.mockResolvedValue({
+      creatures: [{ name: 'Husk', type: 'npc', currentHp: 0, maxHp: 0 }],
+    });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Searing Vengeance',
+          description: "Cannot determine Husk's maximum Hit Points — Searing Vengeance not used.",
+          automation: makeAction().automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith('[searingVengeance] Cannot resolve real max HP for', 'Husk');
+      // routing popup consumes nothing: no writes, no log row
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
   it('opens the modal with a full payload: NPC heal target picked, warlock/healed/burst-out-of-range excluded from creatureTargets', async () => {
     mockRuntimeValues({ searingVengeanceUses: 1 });
     damageUtils.getCombatContext.mockResolvedValue({
@@ -293,11 +345,15 @@ describe('searingVengeanceHandler.handle', () => {
         { name: 'Far Goblin', type: 'npc', currentHp: 8, maxHp: 30 },
       ],
     });
-    // strict (source, target) pairs: the 0-HP scan must be caster-sourced and the
-    // burst gate healed-target-sourced; any other centre fails the pairs → popup.
+    // Strict (source, target) pairs: the 0-HP scan must be caster-sourced and the
+    // burst gate healed-target-sourced. From the healed target EVERYTHING is in
+    // range EXCEPT Far Goblin — so the burst list's exclusion of Ally (healed
+    // target) and TestWarlock (caster) is pinned by the name-skip lines
+    // themselves, not laundered by the range mock (a `target === 'Goblin'`-only
+    // mock would pass even with both skips deleted).
     rangeCheck.isWithinRange.mockImplementation(async (source, target) => {
       if (source === 'TestWarlock') return true;
-      if (source === 'Ally') return target === 'Goblin';
+      if (source === 'Ally') return target !== 'Far Goblin';
       return false;
     });
 
@@ -315,6 +371,12 @@ describe('searingVengeanceHandler.handle', () => {
         automation: makeAction().automation,
       },
     });
+    // Byte-identity control for the row-data-hole censuses below: the disk
+    // row's authored values flow through the validated resolver unchanged —
+    // the 0-HP scan rides the row's allyRange (60), the burst gate the row's
+    // range (30).
+    expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('TestWarlock', 'Ally', 60);
+    expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('Ally', 'Goblin', 30);
   });
 
   it('includes the warlock themselves as a 0 HP heal target (RAW: you or ally) and excludes self from the burst', async () => {
@@ -352,9 +414,11 @@ describe('searingVengeanceHandler.handle', () => {
   // (2024/classes.json, the ONLY row) authors usesMax 1, allyRange "60_ft",
   // range "30_ft", so every tail only ever fired on a corrupt row).
   // Validate-first: loud console.error + refusal row + popup, ZERO writes,
-  // BEFORE any combat read. The confirm-lane family guard is pinned in
-  // searingVengeanceConfirmPath.test.js. No pre-existing pin blessed any
-  // tail — this census is new.
+  // BEFORE any combat read. The confirm-lane family guard (which shares the
+  // usesMax resolver) is pinned in searingVengeanceConfirmPath.test.js; the
+  // healthy twins live above (the modal-payload test is the ranges' byte-identity
+  // control, the bucket-face pair is the cap's). One face per guard arm /
+  // call-site wiring distinction — mutation-unique faces only.
   describe('handle row data holes (residual tail family)', () => {
     function makeRowWith(overrides, dropKeys = []) {
       const automation = { ...makeAction().automation, ...overrides };
@@ -362,11 +426,14 @@ describe('searingVengeanceHandler.handle', () => {
       return automation;
     }
 
+    // The resolver's remaining arms (the non-numeric-string typeof face, the
+    // isFinite face) are mutation-pinned in ConfirmPath's resolver census —
+    // this lane pins its own call-site wiring: resolver-null → the cap-invalid
+    // popup (NOT the exhaustion popup — the zero face proves the gate order)
+    // before any combat read.
     it.each([
-      ['missing', []],
+      ['missing (the primary fabricate face — the retired `|| 1` tail granted a use from nothing)', []],
       ['zero (the retired tail GRANTED a use from a zero cap)', [0]],
-      ['a non-numeric string', ['abc']],
-      ['a literal NaN', [NaN]],
     ])('refuses loudly with zero writes when automation.usesMax is %s (bucket absent)', async (_label, capArgs) => {
       const automation = capArgs.length === 0
         ? makeRowWith({}, ['usesMax'])
@@ -405,14 +472,43 @@ describe('searingVengeanceHandler.handle', () => {
       }
     });
 
+    // One parameterized census for BOTH range fields — same resolver
+    // (resolveAutomationRangeFeet), same guard shape, same refusal-row idiom;
+    // only the field name, the popup copy and the reason token differ. One
+    // face per guard arm: the typeof arm (missing) and the regex arm
+    // (unparseable string) — the healthy twin (the row's authored 60/30 ft flow
+    // through the validated resolver into the gates) is the modal-payload
+    // test above, the byte-identity control.
     it.each([
-      ['missing', []],
-      ['an unparseable string', ['somewhere']],
-      ['a non-string', [60]],
-    ])('refuses loudly with zero writes when automation.allyRange is %s', async (_label, rangeArgs) => {
-      const automation = rangeArgs.length === 0
-        ? makeRowWith({}, ['allyRange'])
-        : makeRowWith({ allyRange: rangeArgs[0] });
+      {
+        label: 'allyRange is missing',
+        automation: makeRowWith({}, ['allyRange']),
+        field: 'allyRange',
+        human: 'ally range',
+        reason: 'ally_range_unparseable',
+      },
+      {
+        label: 'allyRange is an unparseable string',
+        automation: makeRowWith({ allyRange: 'somewhere' }),
+        field: 'allyRange',
+        human: 'ally range',
+        reason: 'ally_range_unparseable',
+      },
+      {
+        label: 'range is missing',
+        automation: makeRowWith({}, ['range']),
+        field: 'range',
+        human: 'burst range',
+        reason: 'range_unparseable',
+      },
+      {
+        label: 'range is an unparseable string',
+        automation: makeRowWith({ range: 'nearby' }),
+        field: 'range',
+        human: 'burst range',
+        reason: 'range_unparseable',
+      },
+    ])('refuses loudly with zero writes when $label (never fabricated feet)', async ({ automation, field, human, reason }) => {
       mockRuntimeValues({ searingVengeanceUses: 1 });
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
@@ -423,105 +519,28 @@ describe('searingVengeanceHandler.handle', () => {
           payload: {
             type: 'automation_info',
             name: 'Searing Vengeance',
-            description: "Searing Vengeance refused: the automation row's ally range could not be resolved. Nothing spent.",
+            description: `Searing Vengeance refused: the automation row's ${human} could not be resolved. Nothing spent.`,
             automation,
           },
         });
         expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
         expect(consoleErrorSpy).toHaveBeenCalledWith(
-          '[searingVengeance] Refusing — automation row carries no parseable allyRange (never fabricate):',
+          `[searingVengeance] Refusing — automation row carries no parseable ${field} (never fabricate):`,
           automation,
         );
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
           type: 'automation',
           automationType: 'searing_vengeance_refused',
-          reason: 'ally_range_unparseable',
-          description: "Searing Vengeance refused: the automation row's ally range could not be resolved Nothing spent.",
+          reason,
+          description: `Searing Vengeance refused: the automation row's ${human} could not be resolved Nothing spent.`,
         }));
+        // ZERO writes + fail fast before the combat read.
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
       } finally {
         consoleErrorSpy.mockRestore();
       }
-    });
-
-    it.each([
-      ['missing', []],
-      ['an unparseable string', ['nearby']],
-      ['a non-string', [30]],
-    ])('refuses loudly with zero writes when automation.range is %s', async (_label, rangeArgs) => {
-      const automation = rangeArgs.length === 0
-        ? makeRowWith({}, ['range'])
-        : makeRowWith({ range: rangeArgs[0] });
-      mockRuntimeValues({ searingVengeanceUses: 1 });
-      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const result = await handle({ name: 'Searing Vengeance', automation }, makePlayerStats(), campaignName, null);
-
-        expect(result).toEqual({
-          type: 'popup',
-          payload: {
-            type: 'automation_info',
-            name: 'Searing Vengeance',
-            description: "Searing Vengeance refused: the automation row's burst range could not be resolved. Nothing spent.",
-            automation,
-          },
-        });
-        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-        expect(consoleErrorSpy).toHaveBeenCalledWith(
-          '[searingVengeance] Refusing — automation row carries no parseable range (never fabricate):',
-          automation,
-        );
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-          type: 'automation',
-          automationType: 'searing_vengeance_refused',
-          reason: 'range_unparseable',
-          description: "Searing Vengeance refused: the automation row's burst range could not be resolved Nothing spent.",
-        }));
-        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
-      } finally {
-        consoleErrorSpy.mockRestore();
-      }
-    });
-
-    // Healthy byte-identity controls (the disk row's authored values flow
-    // through unchanged):
-    it('the disk row authored ranges flow through unchanged: 60 ft ally scan, 30 ft burst (byte-identity control)', async () => {
-      mockRuntimeValues({ searingVengeanceUses: 1 });
-      damageUtils.getCombatContext.mockResolvedValue({
-        creatures: [
-          { name: 'Ally', type: 'npc', currentHp: 0, maxHp: 50 },
-          { name: 'Goblin', type: 'npc', currentHp: 5, maxHp: 20 },
-        ],
-      });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('modal');
-      expect(result.modalName).toBe('searingVengeance');
-      // the 0-HP scan rides the row's allyRange (60), the burst gate the row's range (30)
-      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('TestWarlock', 'Ally', 60);
-      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('Ally', 'Goblin', 30);
-    });
-
-    it('the row-authored uses cap flows through when the bucket is absent — the modal opens, no write (byte-identity control)', async () => {
-      // First-use face: the bucket has never been written (null). The disk
-      // row's authored usesMax (1) is the only honest source — byte-identical
-      // to the historical healthy path; the retired `|| 1` tail only ever
-      // fabricated on a corrupt cap.
-      mockRuntimeValues({ searingVengeanceUses: null });
-      damageUtils.getCombatContext.mockResolvedValue({
-        creatures: [{ name: 'Ally', type: 'npc', currentHp: 0, maxHp: 50 }],
-      });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('modal');
-      expect(result.modalName).toBe('searingVengeance');
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
   });
 });
@@ -534,7 +553,7 @@ describe('confirmSearingVengeance/skip quad pins', () => {
     addEntry.mockResolvedValue(undefined);
   });
 
-  it('registers the blinded expiration with full args and logs the ability_use summary with heal + burst amounts', async () => {
+  it('registers the blinded expiration with full args and logs the per-target condition row', async () => {
     mockRuntimeValues({ searingVengeanceUses: 1 });
     damageUtils.getCombatContext.mockResolvedValue({
       creatures: [{ name: 'Goblin', type: 'npc', currentHp: 10, maxHp: 20 }],
@@ -570,13 +589,8 @@ describe('confirmSearingVengeance/skip quad pins', () => {
       campaignName,
       rounds: 1,
     });
-    // ability_use summary log composition (handler :215-220) — full-shape
-    expect(addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'ability_use',
-      characterName: 'TestWarlock',
-      abilityName: 'Searing Vengeance',
-      description: 'Searing Vengeance used on Ally — healed for 25 HP. 1 creatures take 12 Radiant damage and are Blinded until end of the current turn.',
-    });
+    // The ability_use summary composition is ConfirmPath's (its row-sourced-
+    // damageType pin and mixed-burst pins own the template) — not re-pinned here.
     // per-target condition log (sibling censuses pin writes and roll logs, not this)
     expect(addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'condition',

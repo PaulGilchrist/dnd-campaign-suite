@@ -1,6 +1,7 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // MAIN LANE #1978 (trio close; #1978-IMPROVE-AND-TRIM 2026-11-27, 46->25 titles;
-// 2026-12-13 IMPROVE-AND-TRIM pass, 25->22 titles — see TRIM LOG below) —
+// 2026-12-13 IMPROVE-AND-TRIM pass, 25->22 titles; 2026-12-25 IMPROVE-AND-TRIM
+// pass — see TRIM LOG below) —
 // summonSpiritHandler orchestration canonical: handle()/confirmSummonSpirit modal
 // dispatch, SP-015/SP-114 AC-HP ladder, CLA-066 Create Thrall rider, CLA-252
 // phantasmal free cast, SP-005 refusal + unique-name/markers, SP-120 Fey chooser,
@@ -65,6 +66,20 @@
 //     the cited default-lane control cla138 defers to);
 //   - CLA-066 automation-shape test slimmed (toBeDefined + concentration pins
 //     redundant with the legacy-thrall test's same-lane kills).
+// TRIM LOG (2026-12-25 pass — redundant-face trims, no coverage loss):
+//   - initiative-fallback pair consolidated into one it.each (blank-initiative
+//     + absent-caster faces of the same diceRoller fallback lane);
+//   - corrupt-latch matrix 5->2 faces: 'round-1' (non-record read path ->
+//     undefined -> NaN) + the Infinity record (the finiteness-vs-isNaN
+//     discriminator); the raw-number/'abc'/NaN faces all resolve the SAME
+//     non-finite path as a kept face;
+//   - MA-0551 pure-save disk matrix 3->1 face (the fold predicate is
+//     row-agnostic — one real-disk face proves the byte-identity law; the
+//     water/giant-spider faces were disk-data governance, not behavior) +
+//     the synthetic 'invent NO keys' test removed (the disk face pins the
+//     same key-absence law on a real row);
+//   - confirm-lane fold test's pure-save row assertion removed (redundant
+//     with the stronger MA-0551 disk pin); the attack-fold leg stays.
 import { handle, confirmSummonSpirit, resolveMonsterActions, resolveMonsterReactions, resolveCreateThrallRiderHit } from './summonSpiritHandler.js';
 import summonFeySpells from '../../../../../public/data/2024/spells.json' with { type: 'json' };
 import summonFeyMonsters from '../../../../../public/data/monsters.json' with { type: 'json' };
@@ -419,33 +434,20 @@ describe('summonSpiritHandler', () => {
         // raw Math.random. Sibling precedent: animateDeadHandler.confirm
         // .initiative.test.js pins the same fallback face via a Math.random
         // spy (this lane mocks the engine itself — the stronger pin).
-        it('rolls the summon initiative through diceRoller when the caster has not rolled (blank initiative + bonus)', async () => {
+        it.each([
+            { label: 'the caster rolled a blank initiative (bonus applies)', board: [{ name: 'TestCaster', initiative: '', initiativeBonus: 3 }], expected: '13.9' },
+            { label: 'the caster is absent from the board (no bonus to add)', board: [], expected: '10.9' },
+        ])('rolls the summon initiative through diceRoller when $label', async ({ board, expected }) => {
             loadMonsters.mockResolvedValue(mockMonsters);
-            getCombatSummary.mockReturnValue({
-                creatures: [{ name: 'TestCaster', initiative: '', initiativeBonus: 3 }],
-            });
+            getCombatSummary.mockReturnValue({ creatures: board });
             rollD20.mockReturnValue(11);
 
             await confirmSummonSpirit(singleVariantAction(), mockPlayerStats, mockCampaignName, 'Bestial Spirit (Air)');
 
             const storedSummary = storage.set.mock.calls.find(([key]) => key === 'combatSummary')[1];
             const added = storedSummary.creatures.find(c => c.name?.startsWith('Bestial Spirit (Air)'));
-            // rollD20() 11 + caster bonus 3 − 0.1 (acts-right-after offset) = 13.9
-            expect(added.initiative).toBe('13.9');
-            expect(rollD20).toHaveBeenCalledTimes(1);
-        });
-
-        it('rolls the summon initiative when the caster is absent from the board (no bonus to add)', async () => {
-            loadMonsters.mockResolvedValue(mockMonsters);
-            getCombatSummary.mockReturnValue({ creatures: [] });
-            rollD20.mockReturnValue(11);
-
-            await confirmSummonSpirit(singleVariantAction(), mockPlayerStats, mockCampaignName, 'Bestial Spirit (Air)');
-
-            const storedSummary = storage.set.mock.calls.find(([key]) => key === 'combatSummary')[1];
-            const added = storedSummary.creatures.find(c => c.name?.startsWith('Bestial Spirit (Air)'));
-            // casterCreature undefined → bonus 0 → rollD20() 11 − 0.1 = 10.9
-            expect(added.initiative).toBe('10.9');
+            // rollD20() 11 + caster bonus (3 or 0) − 0.1 (acts-right-after offset)
+            expect(added.initiative).toBe(expected);
             expect(rollD20).toHaveBeenCalledTimes(1);
         });
 
@@ -537,7 +539,10 @@ describe('summonSpiritHandler', () => {
             expect(mf.maxHp).toBe(40 + 5 * (5 - 4));
         });
 
-        it('resolves spell attack, WIS modifier and spell level placeholders end-to-end; pure-save rows fold byte-identical', async () => {
+        // The pure-save row's byte-identity law is pinned ONCE, stronger, by
+        // the MA-0551 disk-row test below (real disk row vs this mock's) —
+        // 2026-12-25 trim. The confirm lane's own fold leg stays here.
+        it('resolves spell attack, WIS modifier and spell level placeholders end-to-end on the confirm lane', async () => {
             loadMonsters.mockResolvedValue(mockMonsters);
             const combatSummary = getCombatSummary(mockCampaignName);
             const action = makeAction({ metaCtx: { slotLevel: 3 } });
@@ -548,15 +553,6 @@ describe('summonSpiritHandler', () => {
             expect(added.actions[0].description).toBe('Melee Weapon Attack: +6, reach 5 ft. Hit: 1d8+2+3 damage.');
             expect(added.actions[0].damage_dice_primary).toBe('1d8+2+3');
             expect(added.actions[0].attack_bonus).toBe(6);
-            // MA-0551 byte-identity (run2#3423): the pure-save row folds
-            // UNTOUCHED — the authored DC 20 wins (the save_dc===20 sentinel
-            // is retired), no fabricated attack_bonus, no invented keys.
-            expect(added.actions[1]).toEqual({
-                name: "Beast's Strike — Charge",
-                description: 'The target must succeed on a DC 20 Strength saving throw or be knocked prone.',
-                save_dc: 20,
-                save_type: 'Str',
-            });
         });
 
         describe('SP-114 Summon Aberration concentration + CLA-066 Create Thrall', () => {
@@ -814,11 +810,11 @@ describe('summonSpiritHandler', () => {
             // CLOSED: loud console.error + null face, ZERO writes (corrupt face
             // byte-untouched), no bonus row, no refused row. The finite
             // grant + second-hit refusal pins above stay byte-identical.
+            // Two discriminating faces suffice: a non-record face (missing
+            // .round read -> undefined -> NaN) and an Infinity record (kills
+            // an isNaN-only mutant — Number.isFinite is the law).
             it.each([
-                ['a non-numeric string face', 'round-1'],
-                ['a raw number face', 1],
-                ['a record with a non-numeric .round', { round: 'abc', activeCreature: 'Aberrant Spirit (Mind Flayer) 1' }],
-                ['a record with a NaN .round', { round: NaN, activeCreature: 'Aberrant Spirit (Mind Flayer) 1' }],
+                ['a non-record face', 'round-1'],
                 ['a record with an infinite .round', { round: Infinity, activeCreature: 'Aberrant Spirit (Mind Flayer) 1' }],
             ])('corrupt Create Thrall latch (%s): refuses the bonus fold, zero writes', async (_label, stored) => {
                 const store = {
@@ -1193,13 +1189,13 @@ describe('summonSpiritHandler', () => {
     describe('MA-0551 byte-identity: pure-save rows fold untouched, attack rows keep real stamps', () => {
         const mods = { slotLevel: 2, spellAttackMod: 6, spellSaveDc: 13, wisModifier: 3, spellcastingModifier: 3 };
 
-        it.each([
-            ['bestial-spirit-land', "Beast's Strike — Charge"],
-            ['bestial-spirit-water', "Beast's Strike — Grapple"],
-            ['giant-spider', 'Web'],
-        ])('disk pure-save row %s "%s" folds BYTE-IDENTICAL (no fabricated attack_bonus, authored DC kept, no invented keys)', (monsterIndex, rowName) => {
-            const monster = summonFeyMonsters.find(m => m.index === monsterIndex);
-            const authored = monster.actions.find(a => a.name === rowName);
+        // One real-disk face proves the byte-identity law: the fold predicate
+        // is row-agnostic (attack_bonus key absent -> never stamped), so the
+        // water/giant-spider sibling rows were disk-data governance, not
+        // behavior (2026-12-25 trim).
+        it('disk pure-save row bestial-spirit-land "Beast\'s Strike — Charge" folds BYTE-IDENTICAL (no fabricated attack_bonus, authored DC kept, no invented keys)', () => {
+            const monster = summonFeyMonsters.find(m => m.index === 'bestial-spirit-land');
+            const authored = monster.actions.find(a => a.name === "Beast's Strike — Charge");
             // Disk fingerprint: authored as a pure save row — the attack_bonus
             // key is ABSENT and a real save_dc is present.
             expect('attack_bonus' in authored).toBe(false);
@@ -1223,13 +1219,6 @@ describe('summonSpiritHandler', () => {
                 damage_dice_primary: '1d8+2+3',
                 damage_type_primary: 'bludgeoning/piercing/slashing',
             });
-        });
-
-        it('foldRowDice invents NO keys on a token-free row lacking dice/description', () => {
-            const row = { name: 'Save Only', save_dc: 20, save_type: 'Str' };
-            const [folded] = resolveMonsterActions({ actions: [row] }, mods);
-            expect(folded).toEqual(row);
-            expect(Object.keys(folded)).toEqual(Object.keys(row));
         });
     });
 

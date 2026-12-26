@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /*
  * useTravelManagement — extreme-weather prompt copy (bug 2026-10-27-G).
  *
@@ -47,9 +47,10 @@ vi.mock('../../services/campaign/travelService.js', () => ({
   applyExhaustionSpeedPenaltyToBudget: vi.fn((budget) => budget),
 }));
 
+// shouldTriggerEvent is consumed by useTravelChallengeLanes (the hook's
+// lanes sub-hook); generateRandomEvent was retired from the module graph.
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({

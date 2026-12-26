@@ -1,9 +1,16 @@
-// @maintained-by-ai 2026-12-13 — cast-lane handle() ownership: gate refusals,
-// zone-placement commits, per-creature save-driven effect application, and the
-// ordered commit/read censuses. Siblings own the adjacent lanes:
+// @maintained-by-ai 2026-12-25 — IMPROVE-AND-TRIM pass: 17→16 cases.
+// Consolidated the two spell.duration-fallback rows (same cast — the clock
+// shape AND the tracking-claim byte are two observables of one handle());
+// slimmed the multi-target row (dropped the dead heightenTarget fixture — the
+// exact savePrompt pin in 'target selection' fails on ANY re-added key — and
+// the savePrompt/addExpiration censuses already pinned by the sibling rows).
+// Cast-lane handle() ownership: gate refusals, zone-placement commits,
+// per-creature save-driven effect application, and the ordered commit/read
+// censuses. Siblings own the adjacent lanes:
 // stinkingCloudHandler.areaSave.test.js (turn-start sweep + turn-end shed),
 // stinkingCloudHandler.cast-immunity.test.js (cast-time immunity gate),
-// stinkingCloudHandler.results-payload.test.js (results records + envelope).
+// stinkingCloudHandler.results-payload.test.js (results records + envelope),
+// zoneDurationClock.test.js (duration parser math).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../common/savePrompt.js', () => ({
@@ -360,8 +367,6 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
         },
         campaignName,
       ]]);
-      expect(writesFor('TestWizard', '_stinkingCloud_TestWizard')[0][2].duration)
-        .toBe('Concentration, up to 1 minute');
       expect(writesFor('campaign', 'lastAttack')).toEqual([[
         'campaign', 'lastAttack', lastAttackStamp, campaignName,
       ]]);
@@ -541,28 +546,24 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
   describe('zone duration policy (finite owner-law count + marker ≥1 minute, finite rounds sub-minute)', () => {
     // Parser math (minutes×10 / hours×600, sub-minute rounds, unmatched text)
     // is owned by zoneDurationClock.test.js — this lane only pins its wiring:
-    // source precedence (auto.duration → action.spell.duration → default; the
-    // default 'Concentration, up to 1 minute' → (10,'combat') is pinned by the
-    // success census above) and which clock shape each branch arms.
+    // source precedence (auto.duration → action.spell.duration; NO handler
+    // default — a row without one refuses, pinned in the Class A #1089 guard
+    // above; the fixture default 'Concentration, up to 1 minute' → (10,'combat')
+    // is pinned by the success census) and which clock shape each branch arms.
     it('a sub-minute automation duration passes through as a finite rounds clock with no sweep marker', async () => {
       await handle(makeAction({ duration: '3_rounds' }), makePlayerStats(), campaignName, null);
 
       expect(addExpiration.mock.calls).toEqual([[zoneExpiration(3, null)]]);
     });
 
-    it('falls back to action.spell.duration when automation omits one', async () => {
+    it('falls back to action.spell.duration when automation omits one — the SAME authored byte drives the zone clock and the tracking claim (fixpass#663)', async () => {
       await handle(makeAction({}, {}, { duration: '4_minutes' }), makePlayerStats(), campaignName, null);
 
       // ≥1 minute ⇒ FINITE minutes×10 count (owner duration law
       // 2026-11-29: 1 round = 6 seconds) + until:'combat' marker.
       expect(addExpiration.mock.calls).toEqual([[zoneExpiration(40, 'combat')]]);
-    });
-
-    it('the tracking claim rides action.spell.duration when automation omits one (fixpass#663)', async () => {
-      await handle(makeAction({}, {}, { duration: '4_minutes' }), makePlayerStats(), campaignName, null);
-
-      // #482 idiom: the claim rides the SAME authored-byte parse as the clock
-      // above — the spell row's byte, never a laundered literal.
+      // #482 idiom: the tracking claim rides the SAME authored-byte parse as
+      // the clock — the spell row's byte, never a laundered literal.
       expect(writesFor('TestWizard', '_stinkingCloud_TestWizard')[0][2].duration)
         .toBe('4_minutes');
     });
@@ -577,30 +578,22 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
   });
 
   describe('multi-target adjudication', () => {
-    it('dead heightenTarget byte is inert; per-target save pairing still holds (B7-A #30/S268)', async () => {
+    // Prompt config exactness is pinned by 'target selection' above (the exact
+    // savePrompt toEqual fails on ANY re-added key — the dead heightenTarget
+    // read of B7-A #30/S268 can never reappear undetected); this row owns the
+    // mixed-outcome loop: per-target write isolation, promptId-paired ordered
+    // logs, and the combined summary tally.
+    it('mixed outcomes: only the failing target receives writes, and the per-target logs stay promptId-paired in roster order', async () => {
       getCombatContext.mockResolvedValue(multiTargetCombat);
       createSaveListener.mockImplementation((campaign, opts) => ({
         promptId: `prompt-${++promptSeq}`,
         promise: Promise.resolve({ success: opts.targetName === 'EnemyOrc' }),
       }));
 
-      const result = await handle(
-        makeAction({}, { heightenTarget: 'EnemyGoblin' }),
-        makePlayerStats(),
-        campaignName,
-        null
-      );
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      // B7-A #30 (S268 family sweep): the dead metaCtx.heightenTarget read was
-      // DELETED — producers (runStinkingCloud, stinkingCloudService) stamp
-      // metaCtx { targets } or none — so BOTH prompts carry the identical exact
-      // config with NO disadvantage key, even with the fixture-stamped byte.
-      expect(createSaveListener.mock.calls).toEqual([
-        savePrompt('EnemyGoblin'),
-        savePrompt('EnemyOrc'),
-      ]);
       // Only the failing goblin receives writes — and its rows carry its OWN
-      // prompt pairing (no cross-target drain).
+      // prompt pairing (no cross-target drain); the saving orc gets nothing.
       expect(writesFor('EnemyGoblin', 'activeConditions')).toEqual([[
         'EnemyGoblin', 'activeConditions', ['poisoned'], campaignName,
       ]]);
@@ -609,7 +602,6 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
         ['campaign', 'targetEffects', [stinkingTe], campaignName],
         ['campaign', 'targetEffects', [blockTe], campaignName, true],
       ]);
-      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(10, 'combat')], [concentrationExpiration]]);
       expect(addEntry.mock.calls).toEqual([
         castAbilityUse('EnemyGoblin', 'prompt-1'),
         conditionApplied('EnemyGoblin'),

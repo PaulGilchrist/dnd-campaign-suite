@@ -1,19 +1,20 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Spell-share HANDLER lane: owns the handler-direct branches of primalCompanionSpellShareHandler.js —
-// guard popups (type gate > strict-alive gate > spell gate), the 30-ft range-gate refusal with a
-// zero-spend census, the caster-effect match window (spellEffectKey normalization + `${spellKey}_`
-// guard, unpinned by the service/chain siblings), full write-envelope pins, and seeded dedupe.
-// (2026-11-29 dead-purge: the applySpellShare modal-confirm export + its three direct-call
-// tests were DEAD-DELETED — zero importers at cut bytes; automation/index.js registers handle
-// only, and no '<type>_confirm' dispatch key ever existed for it.) Service trigger gates live in
-// primalCompanionSpellShareService.test.js; the service->handler composition seam (real rangeToFeet,
-// read/write order census, chain re-share) lives in primalCompanionSpellShare.share-chain.test.js —
-// never re-grow those here (ownership split ratified #1395).
-// (2026-12-13 re-verify after the 2026-12-01 writeTargetEffectsBucket refactor: the te write now runs
-// through the REAL bucket module against the mocked setRuntimeValue — census unchanged; the mock also
-// mirrors deleteRuntimeKey; the no-spell guard gained its zero-spend + gate-order census.)
-// (2026-12-15 dead-guard purge: applyShareEffects' unreachable !companionType guard was deleted —
-// handle()'s type gate is the sole no-companion refusal; the type-gate pin below stands.)
+// guard popups (type gate > strict-alive gate > spell gate), the caster-effect match window
+// (spellEffectKey normalization + `${spellKey}_` guard, unpinned by the service/chain siblings),
+// full write-envelope pins, and seeded dedupe incl. cross-source safety.
+// (2026-12-25 trim: the 30-ft range-gate refusal MOVED OUT — the chain lane's 'range gate closed'
+// test owns it end-to-end with the same zero-spend census, and the chain's success test pins the
+// isWithinRange(player, companion, 30) consult; never re-grow it here. The alive-gate table
+// collapsed from three falsy rows to the one load-bearing state — the gate is a single
+// `!== true` comparison and the full false/null/undefined triple is pinned at the SERVICE level.)
+// (2026-11-29 dead-purge: the applySpellShare modal-confirm export + its three direct-call tests
+// were DEAD-DELETED — zero importers at cut bytes; automation/index.js registers handle only.
+// Service trigger gates live in primalCompanionSpellShareService.test.js; the service->handler
+// composition seam (real rangeToFeet, read/write order census, range refusal, chain re-share)
+// lives in primalCompanionSpellShare.share-chain.test.js — ownership split ratified #1395.)
+// (2026-12-13 re-verify after the 2026-12-01 writeTargetEffectsBucket refactor: the te write runs
+// through the REAL bucket module against the mocked setRuntimeValue — census unchanged.)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './primalCompanionSpellShareHandler.js';
 
@@ -93,7 +94,7 @@ describe('primalCompanionSpellShareHandler', () => {
 
     describe('handle', () => {
         // Positive control for the alive-gate family below: alive === true is the ONLY
-        // dispatching state (the old `=== false` gate detail lives in the fix#104(c) table).
+        // dispatching state (the old `=== false` gate detail lives in the fix#104(c) test).
         it('auto-applies the shared targetEffect with full commit envelopes and logs Share Spells', async () => {
             seedLiveCaster();
 
@@ -129,21 +130,6 @@ describe('primalCompanionSpellShareHandler', () => {
                     description: `Pass Without Trace shared with ${COMPANION}.`,
                 }),
             });
-        });
-
-        it('consults the 30-ft range gate and denies the share, writing nothing, when out of range', async () => {
-            seedLiveCaster();
-            isWithinRange.mockResolvedValue(false);
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
-
-            expect(isWithinRange).toHaveBeenCalledWith(PLAYER, COMPANION, 30);
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe(`${COMPANION} is more than 30 feet away. Spell not shared.`);
-            // Zero-spend census: refusal leaves the store and log untouched.
-            expect(store['campaign.targetEffects']).toEqual([PWT_TE]);
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
         });
 
         it('is a silent no-op when the spell effect has not landed on the caster yet', async () => {
@@ -184,35 +170,32 @@ describe('primalCompanionSpellShareHandler', () => {
             expect(store[`${PLAYER}.lastSpellShare`]).toBe(spellName);
         });
 
-        it('replaces an existing shared effect in place instead of duplicating it', async () => {
-            seedLiveCaster([
-                { ...PWT_TE },
-                { target: COMPANION, effect: 'pass_without_trace_bonus', source: PLAYER, slotLevel: 1, sharedBy: 'Share Spells' },
-            ]);
+        it('upgrades a stale shared row in place and leaves another source’s shared row untouched', async () => {
+            const staleShared = { target: COMPANION, effect: 'pass_without_trace_bonus', source: PLAYER, slotLevel: 1, sharedBy: 'Share Spells' };
+            // A second ranger's share of the same spell onto the same companion NAME (companion
+            // identity is the type string — names collide across owners). The dedupe findIndex
+            // must pin te.source === playerName so this row survives untouched.
+            const foreignShared = { target: COMPANION, effect: 'pass_without_trace_bonus', source: 'OtherRanger', slotLevel: 2, duration: 'concentration', bonusExpression: '+10', sharedBy: 'Share Spells' };
+            seedLiveCaster([{ ...PWT_TE }, staleShared, foreignShared]);
 
             await handle(makeAction(), makePlayerStats(), 'test-campaign');
 
-            // Full-array pin: stale slotLevel-1 row upgraded to 2 at its original index, no push.
-            expect(store['campaign.targetEffects']).toEqual([PWT_TE, SHARED_TE]);
+            // Full-array pin: stale slotLevel-1 row upgraded to 2 AT ITS ORIGINAL INDEX (no push),
+            // foreign-source row untouched.
+            expect(store['campaign.targetEffects']).toEqual([PWT_TE, SHARED_TE, foreignShared]);
         });
 
-        // fix#104(c) twin (#1348 four-arm table, mirroring the service alive-gate pin in
-        // primalCompanionSpellShareService.test.js): alive is STRICT !== true refuse at the
-        // handler too. Producer census: 'primalCompanionAlive' is written true only at
-        // summon/restore (primalCompanionHandler.js:308/:540) — never false — so the old
-        // `=== false` gate never armed for unknown-alive companions and the share dispatched.
-        // The true-dispatch arm is the top positive-control test above.
-        it.each([
-            ['false', false],
-            ['null', null],
-            ['undefined (key absent)', undefined],
-        ])('alive=%s refuses with the not-alive popup before the range gate, writing nothing', async (_label, alive) => {
+        // fix#104(c) twin (mirroring the service alive-gate pin in primalCompanionSpellShareService.test.js):
+        // alive is STRICT !== true refuse at the handler too. The gate is a single `!== true`
+        // comparison — every non-true value flows through the identical path, so ONE row pins the
+        // branch: the key-ABSENT state is the regression pin (producer census: 'primalCompanionAlive'
+        // is written true only at summon/restore in primalCompanionHandler.js — never false — so the
+        // old `=== false` gate never armed for unknown-alive companions and the share dispatched).
+        // The full false/null/undefined triple is pinned at the SERVICE level; the true-dispatch arm
+        // is the positive control above.
+        it('alive absent (key never set) refuses with the not-alive popup before the range gate, writing nothing', async () => {
             store[`${PLAYER}.primalCompanionType`] = 'Beast of the Land';
-            if (alive === undefined) {
-                delete store[`${PLAYER}.primalCompanionAlive`];
-            } else {
-                store[`${PLAYER}.primalCompanionAlive`] = alive;
-            }
+            // primalCompanionAlive deliberately ABSENT — getRuntimeValue yields undefined
             store['campaign.targetEffects'] = [{ ...PWT_TE }]; // caster effect PRESENT: without the gate the share would land
 
             const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');

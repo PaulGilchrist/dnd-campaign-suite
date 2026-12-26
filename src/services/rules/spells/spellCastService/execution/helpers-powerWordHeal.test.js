@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /* ------------------------------------------------------------------ */
@@ -29,6 +29,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 /*    strip + permission bytes are pinned here.                       */
 /*  - No-clock: heal is instantaneous; sinks carry only the fixed     */
 /*    Date.now timestamp (spied below for determinism).               */
+/*                                                                    */
+/*  2026-12-25 re-maintain pass: all seven tests re-verified as the   */
+/*  sole owners of their faces — the hub file re-maintained the same  */
+/*  day delegates the helper-chain bytes here verbatim, and heal.test */
+/*  /powerWordSpread/earlyReturns-modal own the faces cited above.    */
+/*  Strengthened: the monster-target test now asserts the no-dice     */
+/*  claim its name makes (explicit rollExpression-never-called pin).   */
+/*  Nothing removed: each test pins a distinct branch — gap-to-max    */
+/*  forward + producer over-report clamp, mixed-case strip + order    */
+/*  ledger, stand-permission arms, SP-002 empty shapes, #1481         */
+/*  validate-before-mutate, abort guards, delta-0 skip.               */
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
@@ -102,6 +113,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../../hooks/runtime/u
 import { addEntry } from '../../../../ui/logService.js';
 import { applyHealingToTarget } from '../../../combat/applyHealing.js';
 import { getCombatContext } from '../../../combat/damageUtils.js';
+import { rollExpression } from '../../../../dice/diceRoller.js';
 
 /* ------------------------------------------------------------------ */
 /*  Determinism + fixtures                                             */
@@ -158,7 +170,7 @@ describe('helpers.js applyPowerWordHealToTarget — module-direct PWH span', () 
     vi.restoreAllMocks();
   });
 
-  it('monster target: exact 4-arg forward tuple (snapshot identity + gap-to-max — no tiers, no dice); producer over-report folds into the clamp-to-maxHp hp_change log and popup; quiet console', async () => {
+  it('monster target: exact 4-arg forward tuple (snapshot identity + gap-to-max, ZERO dice rolled — the REAL 2024 row heals the full gap); producer over-report folds into the clamp-to-maxHp hp_change log and popup; quiet console', async () => {
     const summary = makeSummary(GOBLIN_50);
     getCombatContext.mockResolvedValue(summary);
     // Producer over-reports vs the 50 gap — pins the clamp-to-maxHp arm
@@ -168,8 +180,10 @@ describe('helpers.js applyPowerWordHealToTarget — module-direct PWH span', () 
     await applyPowerWordHealToTarget('Goblin', caster, CAMPAIGN);
 
     // Forward: fetched snapshot identity + computed gap-to-max, arity 4 vs
-    // the REAL signature.
+    // the REAL signature. No-dice law: the heal amount IS the gap, never a
+    // roll — the mocked roller stays untouched end to end.
     expect(vi.mocked(applyHealingToTarget).mock.calls).toEqual([[summary, 'Goblin', 50, CAMPAIGN]]);
+    expect(rollExpression).not.toHaveBeenCalled();
     // Fold-back + clamp: delta is the producer's 80, currentHp clamps to maxHp.
     expect(logTuples('hp_change')).toEqual([[CAMPAIGN, {
       type: 'hp_change', targetName: 'Goblin', delta: 80, currentHp: 100, maxHp: 100,

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // SavePromptModal — bonus folding & advantage-mode arithmetic at the roll seam.
 //
 // Owned HERE (each leg exact-pins the visible total AND the full
@@ -15,15 +15,17 @@
 //   the note renders outside the result conditional, no roll needed).
 // - Holy Nimbus seam wiring (Fiend attacker → advantage). The attacker-type/
 //   ally-list gate itself is unit-pinned in savePromptUtils.test.js.
-// - Bane + bless 1d4 effect-die stacking in production roll order (values 3/4
-//   so a sign or order swap changes the total AND both tokens), with the
-//   silent decoy leg proving the (target, effect) filter: foreign-target bane
-//   and an unlisted effect roll NO die at all.
-// - Warding Bond flat folds: truthy saveBonus only (missing → no token, no
-//   fabricated bonus) and first-TRUTHY-buff-wins selection (1 before 5 — a
-//   max/last/sum-wins reader all change the total).
+// - Bane/bless effect-die FILTER SILENCE: when NO (target, effect) row
+//   matches, NO 1d4 rolls at all and no token renders. The POSITIVE stacking
+//   (sign, production order, attacker attribution) is exact-pinned by
+//   special-handlers.test.jsx's 3-die leg — not restated here.
 //
 // Covered ELSEWHERE — do not re-add here:
+// - Warding Bond flat folds (truthy saveBonus gate + MAX single-bond
+//   selection) ... live-breakdown.test.jsx — its three-bond [3,5,1] leg
+//   discriminates first/sum/last/max AT THE ROLL SEAM through the real
+//   store (stronger than the old two-bond [1,5] pair here, where a
+//   last-wins reader tied the max); deleted from here 2026-12-25.
 // - Hold-until-Done submit + exact payload shape ... actions.test.jsx (#1935)
 // - Queue-counter copy: this lane NEVER mounts a multi-prompt queue, so it
 //   pins no '(N remaining)' face — promptQueueCounterText's own faces are
@@ -31,7 +33,8 @@
 // - Aura-of-Protection fold display ..... pre-roll-bonus.test.jsx:255 and
 //   live-breakdown.test.jsx:199 exact-pin the same resolved 'd20 (…) + N
 //   (+M aura from X)' string — stronger real-store reads, deleted from here.
-// - Attacker-side bane '+N [Bane]' .......... special-handlers.test.jsx
+// - Attacker-side bane '+N [Bane]' AND target-side bane/bless positive
+//   stacking (sign + order) .......... special-handlers.test.jsx
 // - Plain-d20 disadvantage min / DC boundary . rolling.test.jsx
 // - Beacon of Hope / cosmic omen ............ evasion-effects.test.jsx
 // - Zealous Presence ........................ zealous-presence.test.jsx
@@ -319,58 +322,27 @@ describe('SavePromptModal — save bonus sources', () => {
     // list rules) is unit-pinned in savePromptUtils.test.js — not restated.
   });
 
-  // ── Bane + bless effect dice (stacking, production order, filter silence) ──
+  // ── Bane/bless effect dice — (target, effect) filter silence ──
 
-  it.each`
-    label                | effects                                                                                                            | dice          | total    | breakdown
-    ${'stacked on target'} | ${[{ target: 'testTarget', effect: 'bane_penalty' }, { target: 'testTarget', effect: 'bless_bonus' }]}           | ${[3, 4]}     | ${'16'}  | ${'d20 (15) + 1 -3 [Bane] +4 [Bless]'}
-    ${'none matching'}     | ${[{ target: 'someoneElse', effect: 'bane_penalty' }, { target: 'testTarget', effect: 'shield_of_faith' }]}      | ${[]}         | ${'15'}  | ${'d20 (15) + 0'}
-  `('bane/bless effect dice — $label', async ({ effects, dice, total, breakdown }) => {
+  it('rolls NO effect die when no targetEffect matches (target, effect)', async () => {
     rigDice([15]);
-    mockStore({ 'campaign.targetEffects': effects });
-    if (dice.length) {
-      let i = 0;
-      vi.mocked(rollExpression).mockImplementation(() => ({ total: dice[i++] }));
-    }
+    mockStore({
+      'campaign.targetEffects': [
+        { target: 'someoneElse', effect: 'bane_penalty' },
+        { target: 'testTarget', effect: 'shield_of_faith' },
+      ],
+    });
 
     renderModal();
     await triggerPrompt();
     const result = await rollSave();
 
-    // Loud leg: target bane rolls before target bless, and the 3/4 values make
-    // any sign flip, order swap, or single-die collapse change the total AND
-    // both tokens. Silent leg: nothing matches (target, effect), so NO 1d4 is
-    // rolled and no token renders.
-    expect(rollExpression).toHaveBeenCalledTimes(dice.length);
-    expect(result.total).toBe(total);
-    expect(result.breakdown).toBe(breakdown);
-    if (dice.length) expect(rollExpression).toHaveBeenCalledWith('1d4');
-  });
-
-  // ── Warding Bond flat bonus (truthy gate + highest-buff selection — owner
-  //    ruling 2026-12-18, gated addendum 11: "They do not sum or take first.
-  //    The highest AC is used from any single warding bond.") ──
-
-  it.each`
-    label                       | buffs                                                          | total    | breakdown
-    ${'saveBonus: 1'}           | ${[{ effect: 'warding_bond', saveBonus: 1 }]}                  | ${'16'}  | ${'d20 (15) + 1 +1 [Warding Bond]'}
-    ${'missing saveBonus'}      | ${[{ effect: 'warding_bond' }]}                                | ${'15'}  | ${'d20 (15) + 0'}
-    ${'two buffs, highest wins'} | ${[{ effect: 'warding_bond', saveBonus: 1 }, { effect: 'warding_bond', saveBonus: 5 }]} | ${'20'}  | ${'d20 (15) + 5 +5 [Warding Bond]'}
-  `('warding_bond buff — $label', async ({ buffs, total, breakdown }) => {
-    rigDice([15]);
-    mockStore({ 'testTarget.activeBuffs': buffs });
-
-    renderModal();
-    await triggerPrompt();
-    const { total: visibleTotal, breakdown: visibleBreakdown } = await rollSave();
-
-    // The exact breakdown pin doubles as the no-fabrication check: a missing
-    // saveBonus must not render a Warding Bond token. The 1-before-5 pair pins
-    // the MAX single-bond read — the old first-wins `.find` reader totaled 16
-    // and a sum-wins reader 21, both RED against 20 (a last-wins reader also
-    // totals 20 on this pair — the three-bond pin in
-    // loggedDiceRollUtils.warding-bond.test.js covers that discrimination).
-    expect(visibleTotal).toBe(total);
-    expect(visibleBreakdown).toBe(breakdown);
+    // Foreign-target bane and an unlisted effect on the target itself both
+    // miss the filter — NO 1d4 rolls and no token renders. The positive
+    // stacking (sign, production order, attacker attribution) is exact-pinned
+    // by special-handlers.test.jsx — not restated here.
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(result.total).toBe('15');
+    expect(result.breakdown).toBe('d20 (15) + 0');
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 // MA-2021: Thunderbird "Wing Clap" legendary save — DC 23 Strength, 2d6 Thunder,
 // "Failure: pushed 20 ft. and knocked Prone". The row shipped save_dc/save_type/
 // damage_dice_primary + hit_conditions:["prone"] BAIT (buildHitConditionClause is
@@ -149,6 +149,11 @@ describe('MA-2021 live-lane: Prone lands on the failed save alongside damage (wa
   it('failed save (raw +0, nat 3 < DC 23): full 2d6 Thunder AND prone applied + grant log + meta stamp', async () => {
     const { saveSuccess } = await rollNpcInline({ targetName: 'Bandit 1', effectiveD20: 3, bonus: 0 });
     expect(saveSuccess).toBe(false);
+
+    // Formula transport: applySaveDamage rolls the context formula (the disk
+    // row's own damage_dice_primary) — the mock ignores its arg, so pin it
+    // (ma2022 sibling pattern) or a wrong-formula regression passes silently.
+    expect(rollExpression).toHaveBeenCalledWith('2d6');
 
     // Full damage face (computeDamageAfterEvasion: fail → total, no halve)
     expect(applyDamageToTarget).toHaveBeenCalledTimes(1);

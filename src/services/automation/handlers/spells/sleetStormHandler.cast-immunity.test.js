@@ -1,22 +1,22 @@
-// @maintained-by-ai 2026-12-21 — #34(iii) divergent-handlers batch (fixpass #1046)
+// @maintained-by-ai 2026-12-25 — test-audit pass (minimum-coverage trim)
 // ── Sleet Storm CAST-TIME condition-immunity gate (#34(iii), ledger cluster 34
 //    sub-item iii) ─
-// handle()'s per-target gate now runs the SAME player immunity the turn-start
+// handle()'s per-target gate runs the SAME player immunity the turn-start
 // area-save lane runs (shouldSkipSleetAreaSave → playerIsImmuneToCondition
 // 'prone'), so CAST time and TURN START agree on the same immunity — the #995
 // lane-divergence fix (the cast loop used to impose Prone on a creature the
 // recurring lane would skip). It sits BESIDE the pre-existing cs-row
-// isProneImmune face (monster damage/condition immunities) — the two faces are
-// complementary, not redundant. Roster-resolved stats
-// (`characters.find(...) → computedStats || character`, the
-// stinkingCloudHandler.resolveCastTargetStats / expireStaleEffects.resolveTargetStats
-// idiom) are threaded as handle()'s 5th argument (areaExecute → executeHandler
-// already forwards it — index.webDispatch.test.js pins the 5-arg call).
+// isProneImmune face (monster damage/condition immunities — that face is pinned
+// in sleetStormHandler.test.js), complementary not redundant. Roster-resolved
+// stats (`characters.find(...) → computedStats || character`, the
+// stinkingCloudHandler.resolveCastTargetStats / expireStaleEffects.
+// resolveTargetStats idiom) are threaded as handle()'s 5th argument (the 5-arg
+// forwarding itself is pinned in index.webDispatch.test.js).
 // Pins: immune PC → NO save prompt armed, NO Prone condition write, NO
-// concentration break, honest immune log row; non-immune PC → prompt armed +
-// failed save still Prones (adjacent behavior); an unthreaded roster NEVER
-// fabricates immunity; the new gate is PLAYER-ONLY (the cs-row isProneImmune
-// face is unchanged).
+// condition/save_result log claim, honest immune log row; non-immune PC →
+// prompt armed + failed save still Prones (the oracle's false face); an
+// unthreaded roster (undefined / []) NEVER fabricates immunity; the gate is
+// PLAYER-ONLY — even a roster-declared Prone immunity never skips a monster.
 // Mock rationale: automationImmunities is REAL (unmocked) — a mock-fed immunity
 // gate would not catch the data-starved-gate class (CLA-119 doctrine, the
 // stinkingCloudHandler.cast-immunity.test.js precedent). Everything else mirrors
@@ -80,7 +80,6 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
-import { breakConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 
 const campaignName = 'test-campaign';
@@ -108,8 +107,8 @@ function wardenCsRow() {
 
 // Roster row carrying a declared Prone immunity (staticImmunityMatches reads
 // computedStats.immunities — the real oracle's player face).
-function immuneRosterRow() {
-  return { name: WARDEN, computedStats: { name: WARDEN, immunities: ['prone'], allFeatures: [] } };
+function immuneRosterRow(name = WARDEN) {
+  return { name, computedStats: { name, immunities: ['prone'], allFeatures: [] } };
 }
 
 function notImmuneRosterRow() {
@@ -127,6 +126,17 @@ function emptyStore() {
   getRuntimeValue.mockReturnValue(null);
 }
 
+// Full mock baseline — beforeEach AND the unthreaded-roster test's mid-test
+// re-arm share ONE source of truth (no duplicated re-baseline blocks).
+function baselineMocks() {
+  vi.clearAllMocks();
+  buildSaveDc.mockReturnValue(15);
+  getCombatSummary.mockReturnValue(null);
+  getCombatContext.mockResolvedValue({ creatures: [wardenCsRow()] });
+  emptyStore();
+  failedSave();
+}
+
 function noConditionWriteFor(name) {
   const writes = setRuntimeValue.mock.calls.filter(
     call => call[0] === name && call[1] === 'activeConditions',
@@ -135,24 +145,14 @@ function noConditionWriteFor(name) {
 }
 
 describe('sleetStormHandler cast-time immunity gate (#34(iii))', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    buildSaveDc.mockReturnValue(15);
-    getCombatSummary.mockReturnValue(null);
-    addEntry.mockResolvedValue(undefined);
-    breakConcentration.mockReturnValue(null);
-    getCombatContext.mockResolvedValue({ creatures: [wardenCsRow()] });
-  });
+  beforeEach(baselineMocks);
 
-  it('immune PC: never arms a save prompt, writes no Prone, breaks no concentration', async () => {
-    emptyStore();
-    failedSave(); // falsifier: if the gate failed, this failure would Prone the Warden
-
+  it('immune PC: never arms a save prompt, writes no Prone, claims no condition/save row', async () => {
+    // failedSave is armed: if the gate failed, this failure would Prone the Warden.
     await handle(makeAction([WARDEN]), makeCaster(), campaignName, null, [immuneRosterRow()]);
 
     expect(createSaveListener).not.toHaveBeenCalled();
     noConditionWriteFor(WARDEN);
-    expect(breakConcentration).not.toHaveBeenCalled();
     // Honest immune skip row (every automation logs when triggered).
     expect(addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'ability_use',
@@ -167,10 +167,7 @@ describe('sleetStormHandler cast-time immunity gate (#34(iii))', () => {
     expect(conditionRows).toEqual([]);
   });
 
-  it('non-immune PC: still prompted and a failed save still Prones (adjacent behavior)', async () => {
-    emptyStore();
-    failedSave();
-
+  it('non-immune PC: still prompted and a failed save still Prones (the oracle false face)', async () => {
     await handle(makeAction([WARDEN]), makeCaster(), campaignName, null, [notImmuneRosterRow()]);
 
     expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
@@ -182,44 +179,31 @@ describe('sleetStormHandler cast-time immunity gate (#34(iii))', () => {
   });
 
   it('unthreaded roster NEVER fabricates immunity — the player is still prompted', async () => {
-    emptyStore();
-    failedSave();
-
     // characters undefined (lane without the 5th arg) and [] must both behave
     // byte-identically: no stats ⇒ no immunity ⇒ prompt armed.
     await handle(makeAction([WARDEN]), makeCaster(), campaignName, null);
     expect(createSaveListener).toHaveBeenCalledTimes(1);
 
-    vi.clearAllMocks();
-    buildSaveDc.mockReturnValue(15);
-    getCombatSummary.mockReturnValue(null);
-    addEntry.mockResolvedValue(undefined);
-    breakConcentration.mockReturnValue(null);
-    getCombatContext.mockResolvedValue({ creatures: [wardenCsRow()] });
-    emptyStore();
-    failedSave();
+    baselineMocks();
     await handle(makeAction([WARDEN]), makeCaster(), campaignName, null, []);
     expect(createSaveListener).toHaveBeenCalledTimes(1);
   });
 
-  it('new gate is PLAYER-ONLY: a monster without cs-row Prone immunity is never skipped by it', async () => {
-    emptyStore();
-    failedSave();
+  it('gate is PLAYER-ONLY: a monster with roster-declared Prone immunity is never skipped by it', async () => {
     getCombatContext.mockResolvedValue({
       creatures: [{ name: 'Goblin', type: 'monster', weaknessesAndResistivities: { immunities: [] } }],
     });
 
-    await handle(makeAction(['Goblin']), makeCaster(), campaignName, null, []);
+    // The roster row declares Prone immunity, but the gate consults the oracle
+    // only for type==='player' — the monster (no cs-row immunity either)
+    // proceeds to its save, and the failed save Prones it.
+    await handle(makeAction(['Goblin']), makeCaster(), campaignName, null, [immuneRosterRow('Goblin')]);
 
-    // The player gate consults the oracle only for type==='player'; the monster
-    // (no cs-row Prone immunity either) proceeds to its save.
     expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName: 'Goblin' }));
     expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['prone'], campaignName);
   });
 
   it('mixed target list: immune PC skipped, the monster still saves (per-target gate)', async () => {
-    emptyStore();
-    failedSave();
     getCombatContext.mockResolvedValue({
       creatures: [wardenCsRow(), { name: 'Goblin', type: 'monster' }],
     });
@@ -232,9 +216,10 @@ describe('sleetStormHandler cast-time immunity gate (#34(iii))', () => {
       [immuneRosterRow()],
     );
 
-    // Only the non-immune monster is put through a save.
+    // Only the non-immune monster is put through a save — and fully processed.
     expect(createSaveListener).toHaveBeenCalledTimes(1);
     expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName: 'Goblin' }));
     noConditionWriteFor(WARDEN);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['prone'], campaignName);
   });
 });

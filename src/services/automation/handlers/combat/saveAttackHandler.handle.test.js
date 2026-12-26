@@ -1,13 +1,22 @@
-// @maintained-by-ai 2026-12-13
-// Deterministic unit contract for handle()'s resource-cost consumption and
-// variable damage/shape resolution (channel divinity & wild shape refusal
-// popups, optionDetails merging, area-buff expiration arming, AoE-modal overlay
-// lane incl. the awaited-getCombatContext regression pin). Pure logic through
-// module-boundary mocks; stable unless runtime keys, popup copy, modal names,
-// or payload shape change. isExhausted() booleans live in
-// saveAttackHandler.exhausted.test.js; heal/condition/effect/damage-roll routing
-// in saveAttackHandler.handle-2.test.js; expirationQueue drain/maturity sweep
-// semantics in rules/effects/expirationQueue.test.js — do not cross-remove.
+// @maintained-by-ai 2026-12-25
+// Deterministic unit contract for handle()'s variable damage/shape resolution
+// (subrace damage type, optionDetails merging) and its channel-divinity /
+// wild-shape cost lanes: W13=A refusal popups + rows, NaN-GATE corrupt-bucket
+// guards, the spend faces the confirm leg does NOT pin (class_specific
+// max-charges fallback, doubleEmanation cost-2), area-buff expiration arming
+// (underscore shape split, until-absent face), and the AoE-modal overlay lane
+// incl. the awaited-getCombatContext regression pin. Pure logic through
+// module-boundary mocks (the zoneDurationClock parsers run REAL); stable
+// unless runtime keys, popup copy, modal names, or payload shape change.
+// Cross-file lanes — do not cross-remove: the tracked-uses cost lane (recharge
+// copy family, rage fallback, uses/rage NaN-GATE guards, lane-inactive law),
+// heal/condition/effect routing and the roll payload live in
+// saveAttackHandler.handle-2.test.js; the W10(a) spend-on-confirm split lane
+// (picker gate, confirm-leg spends — incl. the channel-divinity/wild-shape
+// 1-step decrements and confirm-time expiration arming — and immediate-route
+// handle-time spend) lives in saveAttackHandler.spend-on-confirm.test.js;
+// expirationQueue drain/maturity sweep semantics in
+// rules/effects/expirationQueue.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -370,15 +379,13 @@ describe('saveAttackHandler - handle', () => {
       }
     });
 
+    // The 1-step decrements on a STORED bucket (channel divinity 2→1, wild
+    // shape 2→1) are pinned at the confirm leg in
+    // saveAttackHandler.spend-on-confirm.test.js — the same consume functions,
+    // and the handle-time consumeUses flag is route-derived (resource-
+    // independent, pinned there for the immediate route). This table keeps the
+    // two spend faces that lane does NOT pin.
     it.each([
-      {
-        title: 'channel divinity decrements by 1',
-        ps: { level: 1, class: { class_levels: [{ level: 1, channel_divinity: 2 }] } },
-        automation: { resourceCost: 'channel_divinity' },
-        seed: { channelDivinityCharges: 2 },
-        key: 'channelDivinityCharges',
-        written: 1,
-      },
       {
         // Fallback retained for TRUE absence: absent channel_divinity falls
         // through to class_specific (3) → pays down to 2.
@@ -388,14 +395,6 @@ describe('saveAttackHandler - handle', () => {
         seed: {},
         key: 'channelDivinityCharges',
         written: 2,
-      },
-      {
-        title: 'wild shape decrements by 1',
-        ps: { class: { class_levels: [{ level: 5, wild_shape: 2 }] } },
-        automation: { resourceCost: 'wild_shape' },
-        seed: { wildShapeUses: 2 },
-        key: 'wildShapeUses',
-        written: 1,
       },
       {
         title: 'doubleEmanation wild shape decrements by 2',
@@ -417,26 +416,15 @@ describe('saveAttackHandler - handle', () => {
   });
 
   describe('handle - area-effect duration expiration', () => {
+    // The minute-clause face ('1_minute_rounds' → FINITE rounds:10 + derived
+    // 'combat' marker, owner ruling D6=A) is pinned byte-identically at the
+    // confirm leg in saveAttackHandler.spend-on-confirm.test.js — same
+    // canonical parser pair (zoneDurationClock.js, REAL here), same
+    // addExpiration payload. This table keeps the faces that pin does NOT
+    // cover: the underscore-suffixed shape split + the until-ABSENT branch,
+    // and the non-area negative. Queue-side drain/maturity semantics of the
+    // markers are pinned in rules/effects/expirationQueue.test.js.
     it.each([
-      {
-        title: 'minute-clause duration converts to the finite ladder clock (D6=A canonical)',
-        shape: 'cone',
-        duration: '1_minute_rounds',
-        // LANE G4 (owner ruling D6=A, 2026-11-29 — parseDurationRounds RETIRED):
-        // the authored byte routes straight through the CANONICAL ladder parser
-        // clauseDurationClock (zoneDurationClock.js) — '1_minute_rounds' converts
-        // to FINITE rounds:10 + the DERIVED sweepClassForRounds marker ('combat'
-        // at 10 rounds). Queue-side drain/maturity semantics of that marker are
-        // pinned in rules/effects/expirationQueue.test.js.
-        expected: {
-          attackerName: 'TestCaster',
-          targetName: 'TestCaster',
-          effects: [{ type: 'remove_active_buff', buffName: 'Breath Weapon' }],
-          campaignName,
-          rounds: 10,
-          until: 'combat',
-        },
-      },
       {
         title: 'underscore-suffixed area shape with explicit rounds',
         shape: 'emanation_30ft',

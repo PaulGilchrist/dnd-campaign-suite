@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /*
  * useTravelManagement — over-budget MOUNT flag (improve 2026-10-26-E backlog).
  *
@@ -35,14 +35,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
-// Real anchors: plains 0.75, hills 1.5 (travelService.js TERRAIN_MOVE_COST),
-// normal-pace budget 4. Cost mock keys off terrain so the adjacency scan is
-// exercised with genuinely mixed neighbors.
+// Real anchors (travelService.js): TERRAIN_MOVE_COST plains 0.75 / mountains 2
+// (the real hills cost is 1 — a fabricated "hills 1.5" once lived in this mock
+// and the adjacency math rode it), getDailyHexBudget('normal') 4. The cost
+// mock keys off terrain so the adjacency scan runs mixed neighbors at REAL
+// table values — aligning it with the service can never flip a pin.
 vi.mock('../../services/campaign/travelService.js', () => ({
   calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn((paceId) => (paceId === 'slow' ? 2 : paceId === 'fast' ? 5 : 4)),
   getHexMoveCostWithRoad: vi.fn((terrainType) => (
-    terrainType === 'plains' ? 0.75 : terrainType === 'hills' ? 1.5 : null
+    terrainType === 'plains' ? 0.75 : terrainType === 'mountains' ? 2 : null
   )),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
@@ -57,9 +59,10 @@ vi.mock('../../services/campaign/travelService.js', () => ({
   )),
 }));
 
+// shouldTriggerEvent is consumed by useTravelChallengeLanes (the hook's
+// lanes sub-hook); generateRandomEvent was retired from the module graph.
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
@@ -167,7 +170,8 @@ describe('useTravelManagement — over-budget mount flag (exhausted-day arrival)
     // BEFORE any route is planned (the pre-fix state showed false + a dead
     // "Advance" button with Camp/Forced-March unreachable).
     expect(result.current.dayExhausted).toBe(true);
-    // AC3: persisted through the SAME synced lane the reject-and-flag uses.
+    // AC1 persistence + AC3 exactly-once: ONE write, through the SAME synced
+    // lane the reject-and-flag producer uses (full census — no duplicates).
     expect(exhaustedWrites()).toEqual([
       ['campaign', 'travel-dayExhausted', true, 'test-campaign-init-exhaust'],
     ]);
@@ -202,23 +206,23 @@ describe('useTravelManagement — over-budget mount flag (exhausted-day arrival)
 
   // Adjacency economics: the scan prices every IN-BOUNDS neighbor from the
   // terrain dict and flags only when the CHEAPEST legal step busts the day.
-  // At accrued 3 (budget 4): plains 0.75 → 3.75 stays open; hills 1.5 → 4.5
+  // At accrued 3 (budget 4): plains 0.75 → 3.75 stays open; mountains 2 → 5
   // is over. A terrain-blind scan would answer "no flag" for every case but
   // the first; a bounds-blind scan would answer "no flag" for the third.
   it.each([
     {
-      name: 'one affordable neighbor anywhere keeps the day open (cheapest wins)',
-      terrain: { '1,0': 'plains', '-1,0': 'hills', '0,1': 'hills' },
+      name: 'cheapest in-bounds step wins (one affordable neighbor keeps the day open)',
+      terrain: { '1,0': 'plains', '-1,0': 'mountains', '0,1': 'mountains' },
       expected: false,
     },
     {
-      name: 'every in-bounds neighbor expensive flags (hills priced, not defaulted)',
-      terrain: { '1,0': 'hills', '0,1': 'hills' },
+      name: 'every in-bounds neighbor expensive flags (mountains priced, not defaulted)',
+      terrain: { '1,0': 'mountains', '0,1': 'mountains' },
       expected: true,
     },
     {
       name: 'an out-of-bounds cheap neighbor does not rescue the day (bounds filter)',
-      terrain: { '1,0': 'hills', '0,1': 'hills', '-1,0': 'plains' },
+      terrain: { '1,0': 'mountains', '0,1': 'mountains', '-1,0': 'plains' },
       expected: true,
     },
   ])('adjacency: $name', ({ terrain, expected }) => {

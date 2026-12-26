@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // giantAncestry-cloudsJaunt — Cloud's Jaunt lane seam map (simplest trait:
 // no attack gate, no damage, no targetEffects — pure uses-consumption).
 //
@@ -135,7 +135,11 @@ describe("Cloud's Jaunt", () => {
         });
 
         it('refuses at zero uses with the full Long-Rest message, logs clouds_jaunt_refused, zero writes', async () => {
-            getRuntimeValue.mockReturnValue(0);
+            // Keyed (family idiom, as in USES_ROWS + the corrupt row): the zero
+            // face must come from the cloudsJauntUses read — a blanket 0 would
+            // pass even if the resolver read the WRONG key (every key → 0 →
+            // the same refusal), masking a key-wiring regression.
+            getRuntimeValue.mockImplementation((_name, key) => (key === 'cloudsJauntUses' ? 0 : null));
 
             const result = await invoke(makePlayerStats());
 

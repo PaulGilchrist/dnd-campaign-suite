@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // MA-1436: Fey Melody variant picker — the GM-chosen variant threaded via the
 // saveVariant prop drives per-variant outcomes on the emanation picker:
 // Charming fail = charmed+incapacitated + ONE rounds:10 clock + ZERO damage
@@ -20,6 +20,11 @@
 //     mapping incl. the until marker). The retired Q3 whichever-first /
 //     sweep-early legs were pure compositions of those proofs riding bytes
 //     the two tests below already pin exactly (trim 2026-12-13).
+// 2026-12-25 pass: split re-verified against the named siblings (all exist,
+//     all cover their claimed faces; the sweepClassForRounds mock mirrors
+//     durationLadder.js exactly). Both tests kept — two distinct GM-chosen
+//     outcome stories (zero-damage dc_success:none vs half-damage
+//     dc_success:half) are the minimum here; do not consolidate or re-grow.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';

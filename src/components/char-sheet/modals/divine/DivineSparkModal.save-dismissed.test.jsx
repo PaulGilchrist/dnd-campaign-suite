@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // DivineSparkModal — dismiss-softlock regression (bug 2026-11-05). The Harm
 // branch parks the modal on the `save-result` window event; a GM Dismiss on
 // the un-rolled save prompt never dispatches one (dismiss doctrine — a
@@ -147,7 +147,7 @@ describe('DivineSparkModal — dismissed save prompt', () => {
     renderModal({ onClose });
     await armHarmPrompt();
 
-    dispatch('save-dismissed', { targetName: 'Orc Warrior' });
+    dispatch('save-dismissed');
 
     // Modal escapes "Rolling…" and shows the refusal with a Done button —
     // the softlock was exactly this state (zero buttons, forever).
@@ -186,7 +186,7 @@ describe('DivineSparkModal — dismissed save prompt', () => {
     );
   });
 
-  it('a save-dismissed for a different promptId stays inert (mismatch guard)', async () => {
+  it('a save-dismissed for a different promptId stays inert and leaves the real listener armed', async () => {
     renderModal();
     await armHarmPrompt();
 
@@ -200,6 +200,14 @@ describe('DivineSparkModal — dismissed save prompt', () => {
 
     expect(screen.getByText(/Rolling/i)).toBeInTheDocument();
     expect(refusalCalls()).toHaveLength(0);
+
+    // The mismatched event must NOT consume the listener: the matching
+    // dismissal still refuses afterwards — a guard that detached on mismatch
+    // (or double-fired) would strand the modal at "Rolling…" here.
+    await act(async () => {
+      dispatch('save-dismissed');
+    });
+    expect(screen.getByText('save was dismissed — no damage dealt')).toBeInTheDocument();
   });
 
   it('dismissed handling is single-shot: a late save-result for the same promptId never applies damage', async () => {

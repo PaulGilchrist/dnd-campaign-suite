@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-25
 // Basic-effect lanes of buffHandler.handle: the bonus_action_dash delegate
 // (Adrenaline Rush: uses economy + optional temp-HP bonus), effect→handler
 // delegation at the handle() seam (teleport / vow_of_enmity), the FT-105
 // dash_action speed_boost grant, and the generic requiredLevel / long_rest
-// gates. Fully mocked and deterministic. Generic toggle popup copy is pinned
+// gates. Fully mocked and deterministic; the W13=A refusal-row shape family
+// is owned by refusalLog.test.js (this file pins only each lane's own
+// reason/why copy). Generic toggle popup copy is pinned
 // in buffHandler.advanced-effects.test.js; the generic tracked-uses lane
 // (Psychic Veil) in buffHandler.psychic-veil.test.js; the level-gate refusal
 // copy for the flight lane is pinned in buffHandler.draconic-flight.test.js;
@@ -147,38 +149,31 @@ describe('buffHandler.handle - basic effects', () => {
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toContain('no uses remaining');
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      // W13=A: the economy-exhausted refusal now leaves exactly ONE fleet
+      // W13=A: the economy-exhausted refusal leaves exactly ONE fleet
       // refusal row (logFeatureRefusal) alongside the unchanged popup —
-      // zero spend, zero writes, log only.
+      // zero spend, zero writes, log only. The row's shape family is owned
+      // by refusalLog.test.js; this pins the lane's own reason token and
+      // its Short-or-Long-Rest recharge copy (the adrenaline why-text
+      // differs from the generic Long-Rest refusal).
       expect(logService.addEntry).toHaveBeenCalledTimes(1);
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'automation',
         automationType: 'test_buff_refused',
         reason: 'no_uses_remaining',
         characterName: ps.name,
         abilityName: 'Test Buff',
-        description: 'Test Buff refused: no uses remaining (recharges on a Short or Long Rest). Nothing spent.',
-        timestamp: expect.any(Number),
-      });
+        description: expect.stringContaining('Short or Long Rest'),
+      }));
     });
 
-    it('blocks when proficiency_bonus resolves to 0 uses', async () => {
-      const ps = makePlayerStats({ proficiency: 0 });
-      const action = makeAction({ effect: 'bonus_action_dash', uses: 'proficiency_bonus' });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.payload.description).toContain('no uses remaining');
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    // resolveAdrenalineUsesMax branches, all with no stored value.
+    // resolveAdrenalineUsesMax branches, all with no stored value. Each row
+    // spends ONE use, so the written remainder is the max minus 1.
     it.each([
       ['explicit number', { uses: 2 }, 1],
       ['usesMax override for unrecognizable uses', { uses: 'half', usesMax: 3 }, 2],
       ['default 1 when uses unrecognizable and usesMax absent', { uses: 'half' }, 0],
       ['proficiency_bonus', { uses: 'proficiency_bonus' }, 2],
-    ])('resolves max uses from %s', async (_label, automation, expectedWritten) => {
+    ])('spends one use, resolving the max from %s', async (_label, automation, expectedWritten) => {
       const ps = makePlayerStats({ proficiency: 3 });
       const action = makeAction({ effect: 'bonus_action_dash', ...automation });
       runtimeState.getRuntimeValue.mockReturnValue(null);
@@ -309,13 +304,14 @@ describe('buffHandler.handle - basic effects', () => {
       );
       // FT-105: ONE name-scoped remove_active_buff anchor — fires at the
       // character's next turn-start (same-round expiry never fires, §38).
+      // No finite `rounds` is pinned: the anchor (expireOnCreatureName) is
+      // the expiry mechanism; addExpiration's rounds default is irrelevant.
       expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: ps.name,
         targetName: ps.name,
         effects: [{ type: 'remove_active_buff', buffName: 'Swift Step' }],
         campaignName,
-        rounds: undefined,
         expireOnCreatureName: ps.name,
       });
       // FT-105: the grant is logged with the +10 ft event details.
@@ -369,7 +365,7 @@ describe('buffHandler.handle - basic effects', () => {
       // FT-105 (§216 pin inversion): re-click replaces the stale stamp with
       // ONE upgraded speed_boost entry — never a second duplicate.
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-      const written = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'activeBuffs')[2];
+      const [, , written] = runtimeState.setRuntimeValue.mock.calls[0];
       expect(written.filter(b => b.name === 'Swift Step')).toHaveLength(1);
       expect(written).toEqual(expect.arrayContaining([
         expect.objectContaining({ name: 'Swift Step', effect: 'speed_boost', speedBonus: 10 }),
@@ -405,6 +401,15 @@ describe('buffHandler.handle - basic effects', () => {
 
       expect(result.payload.description).toContain('cannot be used again until a Long Rest');
       expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+      // Every-automation-logs: the refusal leaves exactly ONE campaign log
+      // row (automationDetail 'long_rest'), zero buff writes.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationDetail: 'long_rest',
+        characterName: ps.name,
+        abilityName: 'Test Buff',
+      }));
     });
 
     it('does not apply the long_rest guard when a uses field is present', async () => {

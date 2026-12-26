@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Regression (backlog 2026-11-13 ZC: double-reject race-loser raw copy): two
 // GM tabs reject/approve one draft simultaneously — the loser's DELETE 404s
 // with the server's verbatim `NPC not found` and the banner resurfaced that
@@ -7,8 +7,10 @@
 // encounters/sessions/maps routes) onto planner-conflict-shaped copy that
 // NAMES the draft and STATES the list already refreshed (runAction re-fetches
 // before surfacing), while the raw error still reaches console.error for the
-// audit trail. Every other failure (500, name-law refusal) passes its real
-// server copy through verbatim. Sibling scope: error-path reload mechanics in
+// audit trail. Every other failure (500s, validation, name-law refusals)
+// passes its real server copy through verbatim — pinned with the name-law
+// refusal, the realistic non-404 copy this lane produces. Sibling scope:
+// error-path reload mechanics in
 // CampaignBuilder.action-error-reload.test.jsx, banner persistence in
 // CampaignBuilder.error-persistence.test.jsx, success-path silence in
 // CampaignBuilder.reject-confirm.test.jsx.
@@ -132,13 +134,13 @@ describe('CampaignBuilder drafts-lane action-failure copy', () => {
     );
   });
 
-  it.each([
-    { label: 'a 500', serverCopy: 'Internal server error' },
-    { label: 'a name-law refusal', serverCopy: NAME_LAW_COPY },
-  ])('non-not-found failure ($label) surfaces its real server copy verbatim', async ({ serverCopy }) => {
+  // One case suffices: the 500 and the name-law refusal exercise the SAME
+  // passthrough branch (no `<Noun> not found` match → verbatim), and the
+  // name-law copy is the realistic regression it must not swallow.
+  it('non-not-found failure (name-law refusal) surfaces its real server copy verbatim', async () => {
     const alert = await raceLoserBanner(await renderBuilder(), {
-      name: 'QA Race NPC', action: 'reject', serverCopy,
+      name: 'QA Race NPC', action: 'reject', serverCopy: NAME_LAW_COPY,
     });
-    expect(alert.textContent).toBe(serverCopy);
+    expect(alert.textContent).toBe(NAME_LAW_COPY);
   });
 });

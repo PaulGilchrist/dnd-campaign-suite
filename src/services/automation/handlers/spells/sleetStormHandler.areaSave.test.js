@@ -1,119 +1,103 @@
-// @maintained-by-ai 2026-12-13 — IMPROVE-AND-TRIM pass: 20→19 cases (lane-delta guards describe folded into the failed-save ordered-census test — identical execution path, its 4 not-called pins added there; redundant write-census block trimmed from the consumes-ONLY test; all header/inline source line refs re-verified vs current bytes: process :529-606, gates :395-434, reads :531/:406/:443/:486, handle tracking :83-112, expiry :133-137, index dispatch :539/:561)
-// @maintained-by-ai 2026-12-23 — S297 [#1347 S249 follow-on 1]: ruleset-
-//   conditional DEX-fail outcome (owner ruling 2026-12-23 "all book written
-//   rules honestly implemented"). BOOK VERIFY at current bytes: the 2014 SRD
-//   (open5e wotc-srd, PHB 276) — DEX failure = "it falls prone" ONLY, the
-//   turn-start CON save is the SOLE concentration-loss path (official PHB
-//   errata V2.0 trigger); the 2024 text (public/data/2024/spells.json
-//   verbatim; D&D Beyond / DungeonLib / Wikidot / Roll20 mirrors) — "must
-//   succeed on a Dexterity saving throw or have the Prone condition and lose
-//   Concentration", the fold covers BOTH the entry AND the start-of-turn
-//   seam. The lane delta is now EDITION-CONDITIONAL: the 2014/default area
-//   DEX-fail break omission is BOOK-TRUE (the CON leg owns the loss) and its
-//   census pins stand UNREVERSED; the 2024 fold's break is BOOK-MANDATED at
-//   this seam and rides applySleetAreaSaveFailure behind the S249 rules
-//   discriminant (pinned in the S297 describe below). The prose faces are
-//   edition-aware — the 2014/default DEX-fail rows no longer over-claim the
-//   break; the 2024 rows state the book outcome the lane now delivers.
-// ── sleetStorm QUARTET seam map (shared subject: sleetStormHandler.js) ──
-// lane (this) — .areaSave: processSleetStormAreaSave ONLY — the recurring
+// @maintained-by-ai 2026-12-25 — IMPROVE-AND-TRIM re-maintain (22→20 it
+//   definitions; 27 cases — no coverage removed, every case pins a distinct
+//   branch): the S249 'ABSENT rules ⇒ settled 5e default' leg folded into the
+//   CON-leg full-census test as a parameterized discriminant input (identical
+//   execution path, stronger assertions than the standalone minimal test);
+//   the condition-merge + concentration-dedup write tests consolidated into
+//   one it.each (the dedup test's extra read pin was redundant with the
+//   failed-save full read census); the error-handling it.each strengthened
+//   from a condition-write length pin to an exact write census; afterEach
+//   added to the vitest import (the S249/S297 describes relied on the
+//   global); header rewritten — function-name references replace rotting
+//   source line numbers (the 2026-12-23 S249/S297 source commits shifted
+//   every cited line). The concentrationService mock KEEPS addConcentration
+//   although this lane never calls it — the unmocked areaSpellUtils.js in
+//   the import graph imports it (a mock missing an imported export fails
+//   the link).
+// ── sleetStormHandler.areaSave.test.js — lane map & contracts ──────────────
+// Lane (this) — .areaSave: processSleetStormAreaSave ONLY — the recurring
 //   per-creature DEX-save lane, fired at the caster-turn initiative seam by
-//   expireStaleEffects.js:57 (Phase 3, re-verified 2026-11-27). LIVE-wired —
-//   SP-111 precedent, grease's tracking-store lane joined it 2026-11-19.
-//   In-area enumeration itself lives in expireStaleEffects (targetEffects
-//   filter effect==='sleet_storm' && source===caster → per-target re-force,
-//   :46-48); pinned over there in expirations_expireStaleEffects.test.js.
-// RAW check (2024 Essentials, sleetStormHandler.js:529-606): weather area
-//   spell, 20-ft-radius / 40-ft-tall cylinder, heavily obscured, difficult
-//   terrain, Concentration ≤ 1 minute. Save is DEX (NOT CON) and there is NO
-//   damage — appliedDamage: 0 on every addTargetResult, no damage dice in the
-//   module ("2d8 cold + 1d4 bludgeoning" is ice storm, not sleet storm).
-//   Fail = Prone; the 2024 fold adds "and lose Concentration" (S297 — the
-//   2014/default face is Prone-only, the CON leg owns the loss). Turn-based:
-//   the area persists via runtime-store tracking + concentration, expired
-//   only at round seams — no clocks here (grep-verified: zero timers in
-//   module).
-// Siblings (split verified by CONTENT, honest):
-//   #1961 .handle         — handle() cast-time application: per-target
-//     applySleetStormProneTarget (activeConditionMeta, breakConcentration,
+//   expireStaleEffects.js (the in-area enumeration lives THERE: targetEffects
+//   filter effect==='sleet_storm' && source===caster → per-target re-force;
+//   pinned in expirations_expireStaleEffects.test.js). LIVE-wired. This is
+//   the ONLY quartet file that imports processSleetStormAreaSave; the
+//   siblings all import handle():
+//   • sleetStormHandler.handle.test.js        — cast-time application: per-
+//     target applySleetStormProneTarget (activeConditionMeta, breakConcentration,
 //     targetEffects, condition/concentration_lost logs), tracking-key write,
 //     duration→rounds parsing, addExpiration, registerSpellConcentration
-//   #1962 .handleResults  — handle() outcome reporting: storeSpellLastAttack,
-//     per-target ability_use entries, summary popup text, mixed multi-target
-//   #1963 .test (main)    — handle() early returns, target selection, save
-//     prompt shape (dead heightenTarget byte inert — B7-A #30/S268), prone immunity via
-//     weaknessesAndResistivities (isProneImmune, cast-time lane)
-// Split is honest by content: this is the ONLY quartet file that imports
-// processSleetStormAreaSave; siblings all import handle().
-// Gate ORDER (sleet-DISTINCT bytes; do not family-merge blindly): sleet's
-//   shouldSkipSleetAreaSave runs map/in-area (:396-404) → already-prone
-//   (:406-408) → player immunity (:413-431). The grease twin (#1921) runs
-//   immunity BEFORE the prone read — the exact-array read censuses below
-//   fail if either lane re-orders. Where an assertion is identical except
-//   the handler name, a family-wide it.each consolidation is a REPORT-ONLY
+//   • sleetStormHandler.handleResults.test.js — cast outcome reporting:
+//     storeSpellLastAttack, per-target ability_use entries, summary popup
+//   • sleetStormHandler.test.js               — handle() early returns, target
+//     selection, save-prompt shape, prone immunity via weaknessesAndResistivities
+//   • sleetStormHandler.cast-immunity.test.js — the CAST-time player-immunity
+//     gate (handle() lane; automationImmunities REAL there — no overlap with
+//     this file's AREA-lane immunity contract)
+// RAW check (sleetStormHandler.js): weather area spell, 20-ft-radius / 40-ft-
+//   tall cylinder, heavily obscured, difficult terrain, Concentration ≤ 1
+//   minute. The area save is DEX (NOT CON) and there is NO damage
+//   (appliedDamage: 0 on every addTargetResult — "2d8 cold + 1d4 bludgeoning"
+//   is ice storm). Fail = Prone. Turn-based: the area persists via runtime-
+//   store tracking + concentration; zero timers in the module (grep-verified).
+//   This lane stores NO durations/expirations (the handle lane owns those).
+// Gate ORDER (sleet-DISTINCT bytes; do not family-merge blindly):
+//   shouldSkipSleetAreaSave runs map/in-area → already-prone (case-
+//   insensitive) → player immunity. The grease twin (#1921) runs immunity
+//   BEFORE the prone read — the exact-array read censuses below fail if
+//   either lane re-orders. Where an assertion is identical except the
+//   handler name, a family-wide it.each consolidation is a REPORT-ONLY
 //   recommendation (owner sign-off pending on the shared guard table).
-// Field consumption (prose verdict, #1891 audit; UPDATED fixpass#442): the
-//   lane reads tracking.saveDc, tracking.radius AND — since #442 —
-//   tracking.saveType, FORWARDED (grease-twin idiom, greaseAreaSaveHandler
-//   :276/:284) into createSaveListener, both save_result rows and every prose
-//   surface (raw ability token — no registry derivation applies; saveType is
-//   'DEX'/'CON'/'STR'/…, never a condition name). The sole producer (handle
-//   :83-112) always writes saveType:'DEX' (the 2024 rows author
-//   saveType:'DEX'; the 5e row authors no automation), so prod bytes are
-//   unchanged. The CONDITION prose is EDITION-AWARE since S297 — the
-//   2014/default DEX-fail face states Prone only (the CON leg's rows carry
-//   the loss); the 2024 fold face states the book's full outcome. The old HONEST BYTE pin ('consumes ONLY saveDc/radius') was
-//   flipped in place below per its own "re-pin if the lane ever
-//   parameterises" note. tracking.duration/timestamp/mapName are stored by
-//   handle but never read by this lane (persistence lives in expiration +
-//   concentration instead).
-// Duration policy: this lane stores NO durations/expirations (handle-lane
-//   owns those). Cross-file note: handle's '1_minute' duration now rides the
-//   owner duration law (AGENTS.md 2026-11-29: ≥1 minute ⇒ FINITE minutes×10
-//   rounds + until:'combat' marker) — #1961 handle.test.js pins the bytes.
+// Immunity contract: shouldSkipSleetAreaSave AWAITS getCombatContext (an
+//   un-awaited Promise has no .creatures — the 2026-11-23 production defect:
+//   the player-immunity branch was structurally unreachable and immune PCs
+//   took Prone from the recurring area save; fixed, grease twin). The gate
+//   receives the roster-resolved targetStats PARAMETER verbatim — the runtime
+//   'computedStats' bucket had NO producer and its read is DELETED (one
+//   canonical shape). monsterContext/playerContext resolve a row ONLY when
+//   awaited, so a dropped await reddens the immunity pins. The immunity leg
+//   is PLAYER-ONLY: a monster row skips the check even with an immunity-
+//   carrying stats arg threaded.
+// Edition discriminant (S249 F2 + S297 — owner rulings 2026-12-23 "all book
+//   written rules honestly implemented"): tracking.rules stamps the cast
+//   ruleset ('5e' | '2024'; ABSENT ⇒ the settled 5e default — the rulesFactory
+//   `rules || '5e'` idiom). 2014/default: the DEX failure is Prone ONLY; the
+//   turn-start CON save (processSleetStormConcentrationSave — the official
+//   PHB errata V2.0 trigger: "If a creature STARTS ITS TURN in the spell's
+//   area and is concentrating...") is the SOLE concentration-loss path, and
+//   the area DEX-fail delta (no activeConditionMeta/targetEffects write, no
+//   addExpiration, no breakConcentration/getCombatSummary, no 'condition'/
+//   'concentration_lost' rows, no storeSpellLastAttack) is BOOK-TRUE and its
+//   census pins stand UNREVERSED. 2024: the text FOLDS "and lose
+//   Concentration" into the DEX failure at BOTH seams —
+//   applySleetAreaSaveFailure breaks via the shared breakSleetConcentration
+//   (self-gating: a non-concentrating target breaks nothing — no persist, no
+//   concentration_lost row) and NO CON leg runs. Prose faces are
+//   edition-aware throughout (the lose/loses verb forms).
+// Field consumption (fixpass#442, grease-twin idiom): the lane reads
+//   tracking.saveDc, tracking.radius AND tracking.saveType, FORWARDED into
+//   createSaveListener, both save_result rows and every prose surface (a raw
+//   ability token — no registry derivation). The sole producer (handle)
+//   writes saveType:'DEX', so prod bytes are unchanged; the divergent-'CON'
+//   test proves the forwarding. tracking.duration/timestamp/mapName are
+//   stored by handle but never read by this lane.
 // Arity (per #1878): every getRuntimeValue CALL this lane makes is 3-arg in
-//   source bytes (:531 tracking, :406+:443 activeConditions, :486
-//   concentration) while the real getRuntimeValue is 2-param (read-side
-//   campaignName is inert) — censuses below match the source calls, not the
-//   signature. setRuntimeValue writes ARE 4-arg with campaignName threaded.
-// Lane-delta guards (EDITION-CONDITIONAL since S297 — positive pins live in
-//   #1961): the 2014/default area DEX-fail keeps the ORIGINAL delta —
-//   applySleetAreaSaveFailure omits the handle lane's heavy side effects (no
-//   activeConditionMeta/targetEffects write, no addExpiration, no
-//   breakConcentration/getCombatSummary, no 'condition'/'concentration_lost'
-//   log entries, no storeSpellLastAttack) — BOOK-TRUE for 2014 (the SRD's
-//   DEX failure = prone only; the turn-start CON leg is the loss path), and
-//   its census pins stand UNREVERSED. The 2024 fold's
-//   breakConcentration/getCombatSummary/concentration_lost ride the SAME
-//   function behind the S249 rules discriminant (the 2024 text folds the loss
-//   into the DEX failure at BOTH seams); pinned in the S297 describe below.
+//   source (the read-side campaignName is inert vs the real 2-param
+//   signature); setRuntimeValue writes ARE 4-arg with campaignName threaded.
+// Mock factories carry BASE implementations inline (vi.fn(async…)) so they
+//   survive vi.resetAllMocks() — no *Once chains; outcome-keyed impls
+//   (mockSavesByType, rejectType-keyed addEntry) instead.
 // Flags (reported, not silently kept):
-//   • PRODUCTION DEFECT FIXED 2026-11-23 (await census finale):
-//     shouldSkipSleetAreaSave :310 called async getCombatContext WITHOUT
-//     await, so ?.creatures was undefined in prod and the playerIsImmuneToCondition
-//     branch was UNREACHABLE — immune PCs took Prone from the recurring area
-//     save. Now awaited (grease twin) AND, per the Option A landing
-//     (bug-zone-save-computedstats-bucket-has-no-producer, 2026-11-23), the
-//     roster-resolved targetStats PARAMETER is passed to
-//     playerIsImmuneToCondition AS the stats object — the runtime
-//     'computedStats' BUCKET had NO producer (data-starved gate) and its read
-//     is DELETED (one canonical shape). Pins below exercise the async
-//     contract: immunity-skips / non-immune-resolves / NPC-unaffected.
-//   • WIRED 2026-11-19 (owner "WIRE IT"): remove_sleet_storm_area expiration
-//     (finite minutes×10 rounds:10 + until:'combat' marker since the owner
-//     duration law 2026-11-29 — 1 round = 6 seconds; the 2026-10 Infinity
-//     sentinel is RETIRED) is PRODUCED at
-//     sleetStormHandler.js:133-137 (handle lane) and consumed by
+//   • WIRED 2026-11-19 (owner "WIRE IT"): the remove_sleet_storm_area
+//     expiration (finite rounds×10 + until:'combat' marker per the 2026-11-29
+//     duration law — 1 round = 6 seconds; the 2026-10 Infinity sentinel is
+//     RETIRED) is PRODUCED by the handle lane and consumed by
 //     clearExpirationEffects.js EXPIRATION_HANDLERS — the clock nulls the
 //     tracking key (pin: clearExpirationEffects.grease-sleet-zone-expiry.test.js).
-//   • registry note (re-verified 2026-12-13): automation/index.js dispatches
-//     BOTH 'sleet_storm_area_save' (539) and 'sleet_storm' (561) to handle()
-//     — not to this export; trio dispatch is owned by index.webDispatch.test.js.
-// Mock factories carry BASE implementations inline (vi.fn(async…)) so they
-//   survive vi.resetAllMocks() — no *Once chains, no mid-test re-harness
-//   beyond the exact-key runtime router.
+//   • registry note: automation/index.js dispatches BOTH 'sleet_storm_area_save'
+//     and 'sleet_storm' keys to handle() — not to this export; trio dispatch
+//     is owned by index.webDispatch.test.js.
 // ──────────────────────────────────────────────────────────────────────────────
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
 
@@ -274,7 +258,7 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
       routeRuntime({ tracking: { caster: casterName } }); // no saveDc
       expect(await processSleetStormAreaSave(casterName, targetName, campaignName, mapName)).toBeNull();
 
-      // both guard legs: read census is the tracking read ONLY (:392, 3-arg) —
+      // both guard legs: read census is the tracking read ONLY (3-arg) —
       // no later channel (range, conditions, context, prompt, log, write) touched
       expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([
         [casterName, TRACKING_KEY, campaignName],
@@ -488,8 +472,8 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
         [casterName, CONCENTRATION_KEY, [targetName], campaignName],
       ]);
 
-      // exact read census: tracking, skip-gate conditions, re-read on apply,
-      // concentration list — nothing else (:392, :303, :334, :350)
+      // exact read census: tracking (process), skip-gate conditions
+      // (shouldSkip), re-read on apply, concentration list — nothing else
       expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([
         [casterName, TRACKING_KEY, campaignName],
         [targetName, 'activeConditions', campaignName],
@@ -583,15 +567,15 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
       // fixpass#442 — the old HONEST BYTE pin ('consumes ONLY saveDc/radius —
       // saveType stays hardcoded DEX … latent-only vs grease twin') FLIPPED
       // WITH the fix, per its own "re-pin if the lane ever parameterises"
-      // note: the lane now FORWARDS tracking.saveType (grease twin
-      // greaseAreaSaveHandler :276/:284 idiom) into the listener, both log
-      // rows and every prose surface — a raw ability token, no registry
-      // derivation. The sole producer (handle :88) writes 'DEX', so the
-      // shipped-DEX legs (the full censuses above) stay byte-identical; the
-      // divergent-'CON' leg proves the forwarding (the #441 divergent-census
-      // shape). The CONDITION prose is EDITION-AWARE since S297 — this
-      // tracking carries NO rules byte (the settled 5e default), so the
-      // divergent-token face states Prone only.
+      // note: the lane now FORWARDS tracking.saveType (the grease twin
+      // greaseAreaSaveHandler idiom) into the listener, both log rows and
+      // every prose surface — a raw ability token, no registry derivation.
+      // The sole producer (handle) writes 'DEX', so the shipped-DEX legs
+      // (the full censuses above) stay byte-identical; the divergent-'CON'
+      // leg proves the forwarding (the #441 divergent-census shape). The
+      // CONDITION prose is EDITION-AWARE since S297 — this tracking carries
+      // NO rules byte (the settled 5e default), so the divergent-token face
+      // states Prone only.
       routeRuntime({ tracking: makeTracking({ saveType: 'CON', radius: 30 }) });
       monsterContext();
       mockSave(false);
@@ -631,31 +615,32 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
       //  the failed-save ordered-census test above — not restated here)
     });
 
-    it('preserves existing conditions and appends concentration-tracker entries without duplicating', async () => {
-      routeRuntime({ activeConditions: ['blinded', 'restrained'], concentration: ['Orc'] });
+    // The two failed-save write-merge facets (append vs dedup) share one
+    // execution path — parameterized as a single it.each.
+    it.each([
+      {
+        title: 'existing conditions and concentration entries are preserved and appended to',
+        runtime: { activeConditions: ['blinded', 'restrained'], concentration: ['Orc'] },
+        expectedWrites: [
+          [targetName, 'activeConditions', ['blinded', 'restrained', 'prone'], campaignName],
+          [casterName, CONCENTRATION_KEY, ['Orc', targetName], campaignName],
+        ],
+      },
+      {
+        title: 'target already in the concentration-loss list: the list is NOT rewritten, the condition write still lands',
+        runtime: { concentration: [targetName] },
+        expectedWrites: [
+          [targetName, 'activeConditions', ['prone'], campaignName],
+        ],
+      },
+    ])('failed-save write merge — $title', async (c) => {
+      routeRuntime(c.runtime);
       monsterContext();
       mockSave(false);
 
       await processSleetStormAreaSave(casterName, targetName, campaignName, mapName);
 
-      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
-        [targetName, 'activeConditions', ['blinded', 'restrained', 'prone'], campaignName],
-        [casterName, CONCENTRATION_KEY, ['Orc', targetName], campaignName],
-      ]);
-    });
-
-    it('target already in the concentration-loss list: list NOT rewritten, condition write still lands', async () => {
-      routeRuntime({ concentration: [targetName] });
-      monsterContext();
-      mockSave(false);
-
-      await processSleetStormAreaSave(casterName, targetName, campaignName, mapName);
-
-      // exact write census: ONLY the activeConditions write survives
-      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
-        [targetName, 'activeConditions', ['prone'], campaignName],
-      ]);
-      expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(casterName, CONCENTRATION_KEY, campaignName);
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual(c.expectedWrites);
     });
 
     it('caster whitespace normalises into BOTH keys (reader mirrors the writer)', async () => {
@@ -683,7 +668,9 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
   // The leg rides THIS lane's turn-start seam; failure BREAKS (the cast-lane
   // break idiom), success KEEPS. The 2024 rows fold concentration loss into
   // the DEX save — no CON leg (tracking.rules discriminant; absent ⇒ the
-  // settled 5e default, rulesFactory.js:27). Non-concentrating targets: the
+  // settled 5e default, the rulesFactory `rules || '5e'` idiom — both
+  // discriminant inputs run as one parameterized it.each below).
+  // Non-concentrating targets: the
   // existing censuses above ARE the gate proof (every fixture row here is
   // non-concentrating and pins createSaveListener ×1 — a removed gate would
   // double the listener spend and redden them). ───
@@ -718,8 +705,15 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
       vi.restoreAllMocks();
     });
 
-    it('2014 zone + concentrating target, DEX success + CON failure: the CON leg fires at the same seam — break + concentration_lost + save_result, popup carries the CON clause', async () => {
-      routeRuntime({ tracking: makeTracking({ rules: '5e' }) });
+    // Discriminant coverage: BOTH the explicit '5e' stamp and the ABSENT-rules
+    // default execute the SAME CON-leg path — one parameterized it.each (the
+    // former standalone 'rules ABSENT ⇒ 5e default' test had an identical
+    // execution path with weaker assertions; folded in here).
+    it.each([
+      { label: "explicit rules '5e'", rules: '5e' },
+      { label: 'ABSENT rules ⇒ the settled 5e default', rules: undefined },
+    ])('2014 zone ($label) + concentrating target, DEX success + CON failure: the CON leg fires at the same seam — break + concentration_lost + save_result, popup carries the CON clause', async ({ rules }) => {
+      routeRuntime({ tracking: makeTracking({ rules }) });
       seedConcentratingTarget();
       mockSavesByType({ dex: { success: true, roll: 14, total: 14 }, con: { success: false, roll: 3, total: 3 } });
 
@@ -833,17 +827,6 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
       expect(concentrationService.breakConcentration).not.toHaveBeenCalled();
       expect(combatData.getCombatSummary).not.toHaveBeenCalled();
       expect(result.payload.description).toBe('Goblin succeeded the DEX save (DC 15). Unaffected.');
-    });
-
-    it('zone rules ABSENT ⇒ the settled 5e default (rulesFactory.js:27) — the CON leg fires', async () => {
-      routeRuntime(); // makeTracking() — NO rules byte
-      seedConcentratingTarget();
-      mockSavesByType({ dex: { success: true, roll: 14, total: 14 }, con: { success: false, roll: 3, total: 3 } });
-
-      await processSleetStormAreaSave(casterName, targetName, campaignName, mapName);
-
-      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(2);
-      expect(concentrationService.breakConcentration).toHaveBeenCalledTimes(1);
     });
 
     it('2014 zone + concentrating target, DEX failure + CON failure: BOTH saves land at the seam — Prone (DEX) AND concentration loss (CON)', async () => {
@@ -1007,11 +990,16 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
 
   describe('error handling (floating addEntry catches, save promise)', () => {
     // No *Once chains: keyed impl targets the rejected call by entry.type,
-    // immune to call-order drift.
+    // immune to call-order drift. Exact write censuses (not lengths) — a
+    // wrong write shape would pass a length pin.
+    const FAILED_AREA_WRITES = [
+      [targetName, 'activeConditions', ['prone'], campaignName],
+      [casterName, CONCENTRATION_KEY, [targetName], campaignName],
+    ];
     it.each([
-      { outcome: 'failed', success: false, rejectType: 'ability_use', condWrites: 1 },
-      { outcome: 'failed', success: false, rejectType: 'save_result', condWrites: 1 },
-      { outcome: 'successful', success: true, rejectType: 'save_result', condWrites: 0 },
+      { outcome: 'failed', success: false, rejectType: 'ability_use', expectedWrites: FAILED_AREA_WRITES },
+      { outcome: 'failed', success: false, rejectType: 'save_result', expectedWrites: FAILED_AREA_WRITES },
+      { outcome: 'successful', success: true, rejectType: 'save_result', expectedWrites: [] },
     ])('addEntry rejection on $rejectType during a $outcome save is caught — exactly-1 console.error, commits complete independently', async (c) => {
       setupAreaSave(c.success);
       logService.addEntry.mockImplementation((campaign, entry) =>
@@ -1027,9 +1015,8 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
       expect(consoleError).toHaveBeenCalledTimes(1);
       expect(consoleError).toHaveBeenCalledWith('[sleetStormAreaSave] Error:', expect.any(Error));
       // failure application completed before/independent of the log rejection;
-      // success leg commits nothing
-      const condWrites = useRuntimeState.setRuntimeValue.mock.calls.filter((w) => w[1] === 'activeConditions');
-      expect(condWrites.length).toBe(c.condWrites);
+      // success leg commits nothing — EXACT write census
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual(c.expectedWrites);
       expect(damageRollback.addTargetResult).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
     });

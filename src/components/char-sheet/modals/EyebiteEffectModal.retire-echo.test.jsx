@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // EyebiteEffectModal — fixpass#871 (:1127 BATCH-4 fleet adoption of the
 // fixpass#816 retire-echo honest-exit idiom). The admin-clear / campaign-
 // DELETE lanes null-echo every live savePrompt-* key before the wipe
@@ -6,15 +6,16 @@
 // its queued prompt SILENTLY on that echo — no save-result / save-dismissed
 // reaches the producer, so the pending row used to strand with NO face at all
 // (the SecondaryTargetModal face stays inert and the spell silently resolves
-// nothing). The modal now detects a null echo naming a PENDING prompt and
-// exits honestly: refuse-drain (queue drain + save_refused per-prompt log row)
-// + this file's OWN popup terminal (the dismiss lane's vocabulary — the
-// refusal popup + the Done exit; no condition applied) + the once-per-face
-// synchronous claim gate (the aggregate disclosure row never doubles). The
-// detection's false-positive guard is the live-queue membership check — the
-// post-drain falsifier pin below proves a normal resolve is never mistaken
-// for a clear. Harness mirrors EyebiteEffectModal.player-save (the
-// SecondaryTargetModal stub + the pinned-guid flow).
+// nothing). The modal detects a null echo naming a PENDING prompt and exits
+// honestly: refuse-drain (queue drain + save_refused per-prompt log row) +
+// this file's OWN popup terminal (the dismiss lane's vocabulary — the refusal
+// popup + the Done exit; no condition applied) + the once-per-face
+// synchronous claim gate (the aggregate disclosure row never doubles — pinned
+// same-flush below). The detection's false-positive guard is the live-queue
+// membership check — the post-drain falsifier pin below proves a normal
+// resolve is never mistaken for a clear. Harness mirrors
+// EyebiteEffectModal.player-save (the SecondaryTargetModal stub + the
+// pinned-guid flow).
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import EyebiteEffectModal from './EyebiteEffectModal.jsx';
@@ -84,17 +85,12 @@ vi.mock('../../../services/combat/auras/auraConditionImmunity.js', () => ({
 // fixpass#871: the detection lane rides the ONE shared campaign SSE
 // connection via Subscriber — mocked here so the lane can DRIVE the
 // cleared-key echo (the established subscribeToSSE handler-capture idiom).
-// The unsubscribe spies pin this file's falsifier mechanism: the detection
-// lane MOUNTS only on the pending face and RELEASES its subscription when
-// the popup terminal takes over — a resolved prompt's trailing hygiene echo
-// can never reach a disarmed lane.
-const sseMocks = vi.hoisted(() => ({ unsubscribes: [] }));
+// Subscriber holds the handler in a ref and stays mounted across the popup
+// terminal, so the captured wrapper always routes to the component's LIVE
+// handler — a resolved prompt's trailing hygiene echo misses the drained
+// queue's membership check and stays inert (the falsifier below).
 vi.mock('../../../services/ui/sseClient.js', () => ({
-    subscribeToSSE: vi.fn(() => {
-        const unsubscribe = vi.fn();
-        sseMocks.unsubscribes.push(unsubscribe);
-        return unsubscribe;
-    }),
+    subscribeToSSE: vi.fn(() => vi.fn()),
 }));
 
 import * as runtime from '../../../hooks/runtime/useRuntimeState.js';
@@ -140,18 +136,20 @@ function retireEchoHandler() {
     return subscribeToSSE.mock.calls.at(-1)[1];
 }
 
+const retireEchoKey = (promptData) => `change-${CAMPAIGN}-savePrompt-${promptData.targetName}-${promptData.promptId}`;
+
 const dispatchRetireEcho = (promptData) => act(async () => {
-    retireEchoHandler()({ key: `change-${CAMPAIGN}-savePrompt-${promptData.targetName}-${promptData.promptId}`, data: null });
+    retireEchoHandler()({ key: retireEchoKey(promptData), data: null });
     await new Promise(resolve => setTimeout(resolve, 0));
 });
 
 const automationRows = () => logService.addEntry.mock.calls.map(c => c[1]).filter(e => e && e.type === 'automation');
 const refusedRows = () => automationRows().filter(e => e.automationType === 'save_refused');
+const aggregateRows = () => refusedRows().filter(e => /the campaign was cleared or deleted externally while a save prompt was in flight\. The outstanding prompt/.test(e.description));
 
 describe('EyebiteEffectModal — external-clear retire-echo honest exit (fixpass#871)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        sseMocks.unsubscribes.length = 0;
         logService.addEntry.mockResolvedValue(undefined);
     });
 
@@ -220,26 +218,33 @@ describe('EyebiteEffectModal — external-clear retire-echo honest exit (fixpass
         expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
     });
 
-    it('a second retire echo for the SAME prompt never doubles the face — the aggregate disclosure row is raised EXACTLY ONCE (the once-per-face claim gate)', async () => {
+    it('two retire echoes for the SAME pending prompt in ONE flush raise the aggregate disclosure EXACTLY ONCE — the once-per-face claim gate (the same-flush doctrine)', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
         const onClose = vi.fn();
         const prompt = await armPlayerPrompt(onClose);
 
-        await dispatchRetireEcho(prompt);
-        const aggregateAfterFirst = refusedRows().filter(e => /the campaign was cleared or deleted externally while a save prompt was in flight\. The outstanding prompt/.test(e.description));
-        expect(aggregateAfterFirst).toHaveLength(1);
-        const popupAfterFirst = screen.getByText(/save was refused/).textContent;
+        // BOTH echoes land inside ONE act flush: React has not re-rendered
+        // yet, so the handler's closure still sees the prompt as PENDING and
+        // BOTH calls pass the membership check — only the synchronous
+        // clearedExternallyRaisedRef gate can keep the aggregate disclosure
+        // row from doubling (the claimedPromptIdsRef same-flush doctrine).
+        const echo = { key: retireEchoKey(prompt), data: null };
+        act(() => {
+            retireEchoHandler()(echo);
+            retireEchoHandler()(echo);
+        });
+        await act(async () => {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        });
 
-        // A second echo for the SAME key arrives (single-target file: the
-        // gate's job is the FACE + the aggregate never doubling — the
-        // per-match refusal row is the proven shape's own per-drain record,
-        // shared with the landed #816 reference).
-        await dispatchRetireEcho(prompt);
-
-        const aggregateAfterSecond = refusedRows().filter(e => /the campaign was cleared or deleted externally while a save prompt was in flight\. The outstanding prompt/.test(e.description));
-        expect(aggregateAfterSecond).toHaveLength(1);
-        expect(screen.getByText(/save was refused/).textContent).toBe(popupAfterFirst);
-        // Done-only exit still stands — terminal, never stranded.
+        // The aggregate disclosure row: EXACTLY ONCE despite two detections.
+        expect(aggregateRows()).toHaveLength(1);
+        // The per-prompt refuse-drain record rides EACH detection (the proven
+        // shape's own per-drain record, shared with the landed #816
+        // reference) — two detections = two per-prompt rows + one aggregate.
+        expect(refusedRows()).toHaveLength(3);
+        // The terminal face stands: honest refusal copy, Done-only exit.
+        expect(screen.getByText(`${PLAYER}'s save was refused — the campaign state was cleared or deleted externally while the save prompt was in flight. No effect applied.`)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
     });

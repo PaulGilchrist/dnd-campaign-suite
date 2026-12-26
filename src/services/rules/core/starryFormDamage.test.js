@@ -1,14 +1,17 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect } from 'vitest';
 import classes2024 from '../../../../public/data/2024/classes.json' with { type: 'json' };
 import { buildStarryFormLuminousArrow } from './starryFormDamage.js';
 import { canRollExpression } from '../../dice/diceRoller.js';
 
-// Starry Form Archer (2024 Circle of Stars, public/data/2024/classes.json):
+// Starry Form Archer (2024 Circle of the Stars, public/data/2024/classes.json):
 // ranged spell attack, 1d8 + Wisdom modifier Radiant; Twinkling Constellations
 // (lv10) turns that 1d8 into 2d8 — there is no third tier on disk.
-// Handler orchestration / attack_roll integration is owned by
-// starryFormArrowHandler.test.js and attackCalc2024-special-attacks.test.js.
+// This file owns attack CONSTRUCTION only. Handler orchestration / attack_roll
+// integration → starryFormArrowHandler.test.js; getAttacks wiring (the row
+// appearing from playerStats.activeBuffs via the single-argument production
+// call, toHit passthrough, '60_ft') → attackCalc2024-special-attacks.test.js
+// and attackCalc-5e-attacks.test.js.
 
 function makePlayerStats(overrides = {}) {
   return {
@@ -78,22 +81,21 @@ describe('buildStarryFormLuminousArrow', () => {
 
   it('returns null unless an Archer Starry Form buff is active', () => {
     expect(buildStarryFormLuminousArrow(makePlayerStats(), [])).toBeNull();
+    // Constellation clause falsifier: right name, wrong constellation.
     expect(buildStarryFormLuminousArrow(makePlayerStats(), [
       { name: 'Starry Form', effect: 'starry_form', constellation: 'Chalice' },
     ])).toBeNull();
-  });
-
-  it('falls back to playerStats.activeBuffs when no buffs argument is given', () => {
-    // Production path: attackCalc2024.js calls this with playerStats only.
-    const result = buildStarryFormLuminousArrow(makePlayerStats({ activeBuffs: ARCHER_BUFF }));
-    expect(result).not.toBeNull();
-    expect(result.damage).toBe('2d8+3');
+    // Name clause falsifier: right constellation, wrong name — a foreign
+    // buff must never mint the arrow.
+    expect(buildStarryFormLuminousArrow(makePlayerStats(), [
+      { name: 'Some Other Form', constellation: 'Archer' },
+    ])).toBeNull();
   });
 
   it('fix#351(a)(ii) 60ft disk-law arm: range token is DERIVED from the disk Starry Form row BY-name, not transcribed', () => {
     // Read the disk feature, do not trust this lane's memory of it: locate the
-    // 2024 Druid 'Circle of Stars' major BY-name (classes.json shape:
-    // classes[Druid].majors[Circle of Stars].features), then extract the feet
+    // 2024 Druid 'Circle of the Stars' major BY-name (classes.json shape:
+    // classes[Druid].majors[Circle of the Stars].features), then extract the feet
     // number from the 'Starry Form' prose and require the module token to match.
     const druid = classes2024.find(c => c.name === 'Druid');
     expect(druid, '2024 classes.json missing the Druid').toBeTruthy();
@@ -113,8 +115,8 @@ describe('buildStarryFormLuminousArrow', () => {
     // The defect shape: Archer active AND the stats object has NO abilities
     // key — a bare playerStats.abilities.find threw a TypeError mid-attack-
     // build; the ?? [] degrade must produce a lawful plain-damage arrow.
-    const { abilities, ...noAbilities } = makePlayerStats();
-    expect(abilities).toBeTruthy(); // fixture sanity: the key existed before deletion
+    const noAbilities = { ...makePlayerStats() };
+    delete noAbilities.abilities;
 
     let result;
     expect(() => { result = buildStarryFormLuminousArrow(noAbilities, ARCHER_BUFF); }).not.toThrow();
@@ -122,8 +124,5 @@ describe('buildStarryFormLuminousArrow', () => {
     expect(result.damage).toBe('2d8+0');           // wisMod degrades to 0
     expect(result.autoDamageFormula).toBe('2d8+0');
     expect(result.damageFormula).toBe('Damage Formula = 2d8 + Wisdom Modifier (0)');
-
-    // A missing key and an empty array behave identically (both ?? []-degrade).
-    expect(buildStarryFormLuminousArrow({ ...noAbilities, abilities: [] }, ARCHER_BUFF).damage).toBe('2d8+0');
   });
 });

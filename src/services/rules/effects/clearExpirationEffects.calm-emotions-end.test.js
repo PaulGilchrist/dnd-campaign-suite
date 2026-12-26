@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /**
  * Lane: the 'calm_emotions_end' expiration handler (SP-020 B5) in
  * clearExpirationEffects.js, dispatched via the public clearExpirationEffects
@@ -7,22 +7,26 @@
  * Pinned here (exact payloads, no find()/some()/length>0):
  *  - caster-owned calm_emotions + indifferent targetEffects stripped as one
  *    exact surviving array; foreign-caster tes survive (scoping negative);
+ *  - the 'Calm Emotions' immunity buff stripped from calm_emotions targets by
+ *    name+source — a same-named buff from a DIFFERENT source survives — while
+ *    unrelated buffs survive, and NO buff write when the target carries no
+ *    matching buff (per-target write gate);
  *  - restoreSuppressedConditions called once per owned te, in stored order,
  *    with the te verbatim + campaignName (condition RESTORE semantics live in
  *    cleanupConcentrationEffects.test.js — this lane pins only the dispatch);
- *  - the 'Calm Emotions' immunity buff stripped from calm_emotions targets by
- *    name+source while unrelated buffs survive, and NO buff write when the
- *    target carries no matching buff (per-target write gate);
- *  - with the owned set empty (every target saved, or a re-fire after the
- *    concentration break already swept the te) the te/buff/restore/log legs
- *    short-circuit; only the concentration leg writes, and only when the
- *    caster still holds the concentration (already-null concentration →
- *    zero writes anywhere — idempotent);
+ *  - with the owned set empty (only a foreign te stands: every target saved,
+ *    or a re-fire after the concentration break already swept the te) the
+ *    te/buff/restore/log legs short-circuit and the foreign bucket is never
+ *    rewritten; the concentration leg writes ONLY when the caster still holds
+ *    THIS spell's concentration (already-null → idempotent zero writes; a
+ *    different spell's concentration → untouched);
  *  - full log bytes for automationType 'calm_emotions_ended'.
  *
  * 'charmed'/'dominated' condition-clear types are the
  * condition-expiry-log lane (delegated from additional_types) —
  * this handler never touches activeConditions, pinned via exact write arrays.
+ * The drain-to-evict law of writeTargetEffectsBucket (empty surviving bucket
+ * → deleteRuntimeKey) is pinned in the bucket's many consumer lanes, not here.
  * No timers: Date.now() inside the mocked log payloads is benign.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -101,6 +105,10 @@ const foreignTe = {
     duration: 'concentration',
 };
 
+// Same name AND effect as the caster's immunity buff, foreign source: the
+// strip is name+source scoped, so this one must survive.
+const rivalCalmBuff = { name: 'Calm Emotions', effect: 'calm_emotions', sourceCharacter: 'RivalCaster' };
+
 const calmEndLog = {
     type: 'automation',
     automationType: 'calm_emotions_ended',
@@ -125,6 +133,7 @@ describe('calm_emotions_end expiration (SP-020 B5)', () => {
         runtimeStore['campaign.targetEffects'] = [calmImmunityTe, indifferentTe, foreignTe];
         runtimeStore['Bandit 1.activeBuffs'] = [
             { name: 'Calm Emotions', effect: 'calm_emotions', sourceCharacter: CASTER },
+            rivalCalmBuff,
             { name: 'Bless', sourceCharacter: 'Other' },
         ];
         runtimeStore['Bandit 1.activeConditions'] = ['poisoned'];
@@ -137,10 +146,12 @@ describe('calm_emotions_end expiration (SP-020 B5)', () => {
             [calmImmunityTe, CAMPAIGN],
             [indifferentTe, CAMPAIGN],
         ]);
-        // Buff strip on the calm_emotions target only; the indifferent target
-        // carries no buffs, so its activeBuffs stays unwritten (write gate).
+        // Buff strip on the calm_emotions target only, scoped by name+source:
+        // the rival caster's same-named immunity buff survives. The indifferent
+        // target carries no buffs, so its activeBuffs stays unwritten (write
+        // gate — an ungated strip would write [] there and break this array).
         expect(runtimeWrites).toEqual([
-            ['Bandit 1', 'activeBuffs', [{ name: 'Bless', sourceCharacter: 'Other' }], CAMPAIGN],
+            ['Bandit 1', 'activeBuffs', [rivalCalmBuff, { name: 'Bless', sourceCharacter: 'Other' }], CAMPAIGN],
             ['campaign', 'targetEffects', [foreignTe], CAMPAIGN],
         ]);
         // activeConditions untouched — this handler never strips conditions directly.
@@ -150,50 +161,42 @@ describe('calm_emotions_end expiration (SP-020 B5)', () => {
         expect(storageWrites).toEqual([['combatSummary', combatSummaryRef.cs, CAMPAIGN]]);
         // Exactly one log entry, full bytes (timestamp is the only free field).
         expect(logs).toHaveLength(1);
-        expect(logs[0]).toMatchObject(calmEndLog);
-        expect(typeof logs[0].timestamp).toBe('number');
-    });
-
-    it('leaves a foreign caster’s calm_emotions entirely untouched — no writes, no restores, no log', () => {
-        runtimeStore['campaign.targetEffects'] = [foreignTe];
-
-        clearExpirationEffects([{ type: 'calm_emotions_end', source: CASTER }], CASTER, CASTER, CAMPAIGN);
-
-        expect(runtimeWrites).toEqual([]);
-        expect(storageWrites).toEqual([]);
-        expect(restoreCalls).toEqual([]);
-        expect(logs).toEqual([]);
-        expect(runtimeStore['campaign.targetEffects']).toEqual([foreignTe]);
+        expect(logs[0]).toEqual({ ...calmEndLog, timestamp: expect.any(Number) });
     });
 
     it.each([
         {
-            label: 'caster still holds concentration',
+            label: 'caster still holds the Calm Emotions concentration — it is released and persisted',
             cs: { creatures: [{ name: CASTER, concentration: { spell: 'Calm Emotions' } }] },
-            persistedSummary: { creatures: [{ name: CASTER, concentration: null }] },
+            expectedSummary: { creatures: [{ name: CASTER, concentration: null }] },
+            persists: true,
         },
         {
-            label: 'concentration already broken (idempotent re-fire)',
+            label: 'concentration already broken (idempotent re-fire) — zero writes anywhere',
             cs: { creatures: [{ name: CASTER, concentration: null }] },
-            persistedSummary: null,
+            expectedSummary: { creatures: [{ name: CASTER, concentration: null }] },
+            persists: false,
         },
-    ])('owned set empty — $label: only the concentration leg acts, never te/buff/restore/log', ({ cs, persistedSummary }) => {
+        {
+            label: 'caster concentrating on a DIFFERENT spell — that concentration is untouched',
+            cs: { creatures: [{ name: CASTER, concentration: { spell: 'Spirit Guardians' } }] },
+            expectedSummary: { creatures: [{ name: CASTER, concentration: { spell: 'Spirit Guardians' } }] },
+            persists: false,
+        },
+    ])('owned set empty (only a foreign te stands) — $label', ({ cs, expectedSummary, persists }) => {
+        runtimeStore['campaign.targetEffects'] = [foreignTe];
         combatSummaryRef.cs = cs;
 
         clearExpirationEffects([{ type: 'calm_emotions_end', source: CASTER }], CASTER, CASTER, CAMPAIGN);
 
-        // te/buff/restore/log legs all short-circuit on the empty owned set.
+        // te/buff/restore/log legs all short-circuit on the empty owned set;
+        // the foreign bucket is never rewritten.
         expect(runtimeWrites).toEqual([]);
         expect(restoreCalls).toEqual([]);
         expect(logs).toEqual([]);
-        if (persistedSummary) {
-            // Concentration released with the mutated summary persisted verbatim.
-            expect(combatSummaryRef.cs).toEqual(persistedSummary);
-            expect(storageWrites).toEqual([['combatSummary', persistedSummary, CAMPAIGN]]);
-        } else {
-            // Already-null concentration: the storage.set guard holds — zero writes anywhere.
-            expect(combatSummaryRef.cs).toEqual({ creatures: [{ name: CASTER, concentration: null }] });
-            expect(storageWrites).toEqual([]);
-        }
+        expect(runtimeStore['campaign.targetEffects']).toEqual([foreignTe]);
+        // Concentration leg: writes only for THIS spell's live concentration.
+        expect(combatSummaryRef.cs).toEqual(expectedSummary);
+        expect(storageWrites).toEqual(persists ? [['combatSummary', expectedSummary, CAMPAIGN]] : []);
     });
 });

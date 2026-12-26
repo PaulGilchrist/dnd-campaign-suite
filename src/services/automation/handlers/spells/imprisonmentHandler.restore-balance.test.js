@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-25
 // Owns the Restore Balance (CLA-295, owner ruling 6.1 2026-12-21 — #911
 // observation; mirrors fixpass#907's landed compulsionHandler shape) seam of
 // imprisonmentHandler.handle: NPC targets auto-resolve at cast time — this
@@ -20,6 +20,18 @@
 // Balance is a 2024 PHB Clockwork Sorcery feature (level 3) — the app's
 // 2024/classes.json row; the 2014/5e data carries none — but the seam is
 // ruleset-agnostic (it reads the armed flag off any holder in range).
+//
+// Re-audit 2026-12-25 (trim pass, 8 → 4 runs-groups, same behavioral surface):
+//  - CONSOLIDATED the three armed-holder clears (advantage-only / Heightened-
+//    only / both) into one it.each — identical corridor; the unique assertion
+//    of the 'both' case (ONE consumption, toHaveBeenCalledTimes(1)) now runs
+//    for every case (stronger).
+//  - FOLDED the 'no second log row' test into the same it.each — its setup was
+//    byte-identical to the advantage+armed case; the log-funnel assertion now
+//    pins all three flag shapes.
+//  - CONSOLIDATED the two consume-miss stands (advantage / Heightened) into
+//    one it.each; STRENGTHENED: the saveConfig now pins BOTH flags (the old
+//    advantage-only case never asserted disadvantage:false).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/savePrompt.js', () => ({
@@ -123,12 +135,25 @@ describe('Restore Balance seam in imprisonmentHandler.handle (CLA-295, ruling 6.
     consumeArmedRestoreBalance.mockResolvedValue(null);
   });
 
-  it('NPC + advantage + armed holder ⇒ the WHOLE roll forces to normal (dice + saveConfig)', async () => {
+  // Ruling 6.1's core face (#911 observation): the consult gates on EITHER
+  // flag the roll carries (the Heightened disadvantage transports to the NPC
+  // dice — CLA-219 — so a Heightened-only save IS an affected roll) and
+  // consumption clears BOTH (all-or-nothing — the #777/charm-lane doctrine:
+  // ONE consumption per armed reaction, no partial effects). The lane's own
+  // log funnel stamps NO reaction row — the consume owns the Restore Balance
+  // row (restoreBalanceState.test.js pins it there; the mocked consume never
+  // doubles it here).
+  it.each([
+    ['advantage only', { automation: { advantage: true } }],
+    ['Heightened-only', { metaCtx: { metamagicHeighten: true } }],
+    ['advantage + Heightened', { automation: { advantage: true }, metaCtx: { metamagicHeighten: true } }],
+  ])('NPC + %s + armed holder ⇒ ONE consumption clears BOTH flags to a plain d20 (roll + saveConfig), no second log row', async (_label, actionOverrides) => {
     consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
     const cs = setupBaseMocks({ success: true }, true);
 
-    await handle(makeAction({ automation: { advantage: true } }), makePlayerStats(), campaignName, null);
+    await handle(makeAction(actionOverrides), makePlayerStats(), campaignName, null);
 
+    expect(consumeArmedRestoreBalance).toHaveBeenCalledTimes(1);
     expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...EXPECTED_CONSUME_ARGS(cs));
     // All-or-nothing: BOTH flags the roll carries clear — net-mode face: a plain d20.
     expect(rollSaveForCreature).toHaveBeenCalledWith(
@@ -141,88 +166,33 @@ describe('Restore Balance seam in imprisonmentHandler.handle (CLA-295, ruling 6.
       advantage: false,
       disadvantage: false,
     }), expect.anything());
+    // The success leg's own rows (ability_use cast + save_result) are the
+    // ONLY log rows — no reaction row from this lane.
+    expect(logEntries.map(e => e.type)).toEqual(['ability_use', 'save_result']);
+    expect(logEntries.some(e => e.abilityName === 'Restore Balance')).toBe(false);
   });
 
-  // Ruling 6.1's core face (#911 observation): the Heightened disadvantage
-  // transports to the NPC dice (CLA-219), so a Heightened-only NPC save IS an
-  // affected roll — the consult gates on EITHER flag and the armed holder
-  // cancels BOTH to a plain d20 (all-or-nothing, the #777/charm-lane doctrine).
-  it('NPC + Heightened-only save + armed holder ⇒ consults on the disadvantage and cancels BOTH flags to a plain d20 (ruling 6.1)', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-    const cs = setupBaseMocks({ success: true }, true);
-
-    await handle(makeAction({ metaCtx: { metamagicHeighten: true } }), makePlayerStats(), campaignName, null);
-
-    expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...EXPECTED_CONSUME_ARGS(cs));
-    expect(rollSaveForCreature).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Goblin' }),
-      'WIS', DC, false, false,
-    );
-    expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      targetName: 'Goblin',
-      advantage: false,
-      disadvantage: false,
-    }), expect.anything());
-  });
-
-  // Strongest form: with no armed holder the Heightened disadvantage RIDES
-  // THE NPC DICE (rollSaveForCreature's 4th positional — 2d20 keep-low) and
-  // rides EVERYTHING downstream — the honest saveConfig row.
-  it('NPC + Heightened-only save + consume miss ⇒ the disadvantage rides the NPC dice and the saveConfig', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue(null);
-    setupBaseMocks({ success: true }, true);
-
-    await handle(makeAction({ metaCtx: { metamagicHeighten: true } }), makePlayerStats(), campaignName, null);
-
-    expect(consumeArmedRestoreBalance).toHaveBeenCalled();
-    expect(rollSaveForCreature).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Goblin' }),
-      'WIS', DC, true, false,
-    );
-    expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      targetName: 'Goblin',
-      advantage: false,
-      disadvantage: true,
-    }), expect.anything());
-  });
-
-  // All-or-nothing across BOTH flags (the #777/charm-lane doctrine): ONE
-  // consumption per armed reaction cancels the whole affected roll — no
-  // partial effects (the advantage-only flag does not survive a disadvantage
-  // consumption, and vice versa).
-  it('NPC + advantage + Heightened + armed holder ⇒ ONE consumption clears BOTH flags (all-or-nothing)', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-    const cs = setupBaseMocks({ success: true }, true);
-
-    await handle(makeAction({ automation: { advantage: true }, metaCtx: { metamagicHeighten: true } }), makePlayerStats(), campaignName, null);
-
-    expect(consumeArmedRestoreBalance).toHaveBeenCalledTimes(1);
-    expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...EXPECTED_CONSUME_ARGS(cs));
-    expect(rollSaveForCreature).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Goblin' }),
-      'WIS', DC, false, false,
-    );
-    expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      targetName: 'Goblin',
-      advantage: false,
-      disadvantage: false,
-    }), expect.anything());
-  });
-
-  it('NPC + advantage + consume miss ⇒ the computed mode stands (reaction stays armed)', async () => {
+  // Strongest form of the miss leg: with no armed holder the computed mode
+  // RIDES THE NPC DICE (rollSaveForCreature's 4th positional is the
+  // disadvantage, the 5th the advantage — 2d20 keep-low for the Heightened
+  // leg) and rides EVERYTHING downstream — the honest saveConfig row.
+  it.each([
+    ['advantage', { automation: { advantage: true } }, { advantage: true, disadvantage: false }],
+    ['Heightened-only', { metaCtx: { metamagicHeighten: true } }, { advantage: false, disadvantage: true }],
+  ])('NPC + %s + consume miss ⇒ the computed mode stands on the dice and saveConfig (reaction stays armed)', async (_label, actionOverrides, effectiveFlags) => {
     consumeArmedRestoreBalance.mockResolvedValue(null);
     const cs = setupBaseMocks({ success: true }, true);
 
-    await handle(makeAction({ automation: { advantage: true } }), makePlayerStats(), campaignName, null);
+    await handle(makeAction(actionOverrides), makePlayerStats(), campaignName, null);
 
     expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...EXPECTED_CONSUME_ARGS(cs));
     expect(rollSaveForCreature).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Goblin' }),
-      'WIS', DC, false, true,
+      'WIS', DC, effectiveFlags.disadvantage, effectiveFlags.advantage,
     );
     expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, expect.objectContaining({
       targetName: 'Goblin',
-      advantage: true,
+      ...effectiveFlags,
     }), expect.anything());
   });
 
@@ -255,19 +225,5 @@ describe('Restore Balance seam in imprisonmentHandler.handle (CLA-295, ruling 6.
       expect.objectContaining({ name: 'Goblin' }),
       'WIS', DC, false, false,
     );
-  });
-
-  // Sanity: the lane's own log funnel carries NO reaction row — the consume owns
-  // the Restore Balance row (restoreBalanceState.test.js pins it there; the
-  // mocked consume never doubles it here). The success leg's own rows
-  // (ability_use cast + save_result) are untouched.
-  it('the lane stamps no second log row for the reaction (consume owns the row)', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-    setupBaseMocks({ success: true }, true);
-
-    await handle(makeAction({ automation: { advantage: true } }), makePlayerStats(), campaignName, null);
-
-    expect(logEntries.map(e => e.type)).toEqual(['ability_use', 'save_result']);
-    expect(logEntries.some(e => e.abilityName === 'Restore Balance')).toBe(false);
   });
 });

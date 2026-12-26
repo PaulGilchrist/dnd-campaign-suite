@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-25
 // Wiring-only lane for SaveAttackAoeModal: pins that the modal applies the SHARED
 // trap-blocking core (TRAP_BLOCKING_EFFECTS / trapEffectBlocksAttack imported from
 // AreaEffectTargetModalBase.jsx — pass #1992 clone dedup) through its own
@@ -7,21 +7,21 @@
 // no targetName on playerStats). The core's own logic (same-source cage semantics,
 // per-key membership) is owned by AreaEffectTargetModalBase.targets.test.jsx —
 // this lane must NOT re-test it.
+//
+// Mock surface matches the family's real-mount picker idiom
+// (SaveAttackAoeModal.creature-selection.test.jsx): data seams ONLY. The
+// dispatch-time services (dice, damage, log, rollback, save prompts) are never
+// touched by a picker-only render — no mocks, no fake implementations to drift.
 
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
 
-// ── Mocked modules (services only — writes/network kept out of the harness) ──
+// ── Mocked modules (data seams only) ──
 
-vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
-  ...(await importActual()),
-  rollExpression: vi.fn(() => ({ total: 10, rolls: [10], modifier: 0, formula: '1d20' })),
-  rollExpressionMaximized: vi.fn(() => ({ total: 10, rolls: [10], modifier: 0, formula: '1d20', maximized: true })),
-}));
-
-vi.mock('../../../../services/combat/automation/automationExpressions.js', () => ({
-  resolveScaling: vi.fn(() => ({})),
+vi.mock('../../../../services/encounters/combatData.js', () => ({
+  getCombatSummary: vi.fn(),
+  setCombatSummaryCache: vi.fn(),
 }));
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -29,41 +29,8 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   setRuntimeValue: vi.fn(),
 }));
 
-vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({
-  sendSavePrompt: vi.fn(),
-}));
-
-vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
-  resolveSaveLaneDefenses: vi.fn(async ({ creature }) => ({ resistances: creature?.resistances || [], immunities: creature?.immunities || [] })),
-  applyDamageToTarget: vi.fn(),
-  computeDamageAfterSave: vi.fn((raw, _success, dcSuccess) => {
-    if (!_success) return raw;
-    return dcSuccess === 'half' ? Math.floor(raw / 2) : 0;
-  }),
-  computeDamageAfterEvasion: vi.fn((raw, _success, dcSuccess) => {
-    return dcSuccess === 'half' ? Math.floor(raw / 2) : raw;
-  }),
-  computeDamageAfterResistancesWithDetails: vi.fn(({ rawDamage }) => ({ finalDamage: rawDamage })),
-  hasEvasionForSave: vi.fn(() => false),
-  normalizeSaveType: vi.fn((t) => t),
-}));
-
-vi.mock('../../../../services/ui/logService.js', () => ({
-  addEntry: vi.fn(() => Promise.resolve()),
-}));
-
-vi.mock('../../../../services/encounters/combatData.js', () => ({
-  getCombatSummary: vi.fn(),
-  setCombatSummaryCache: vi.fn(),
-}));
-
 vi.mock('../../../../hooks/useAllySelection.js', () => ({
   getAllyList: vi.fn(() => null),
-}));
-
-vi.mock('../../../../services/automation/common/damageRollback.js', () => ({
-  storeSpellLastAttack: vi.fn(),
-  addTargetResult: vi.fn(),
 }));
 
 // ── Re-import mocked modules ──

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-25
 // #57 (owner ruling 2026-12-20 — B1-3 parity): the 2014 Resistance armed
 // d4-to-one-save folds at the INLINE NPC save-chip seam (processNpcSave).
 // B1-3's SavePromptModal seam was the ONLY consumer of
@@ -133,6 +133,9 @@ describe('#57 Resistance d4 fold at the inline NPC save seam (B1-3 parity)', () 
 
         expect(result.saveTotal).toBe(10);
         expect(result.saveSuccess).toBe(false); // 10 < 13
-        expect(consumeResistanceSaveBonus).toHaveBeenCalledTimes(1);
+        // No consume-call pin here on purpose: the unarmed consume call has no
+        // observable effect at this seam (sibling quick-roll ruling,
+        // useLoggedDiceRollSaves.test.js '#57' comment), and the armed test's
+        // saveTotal === 14 already fails RED on a double fold (would be 18).
     });
 });

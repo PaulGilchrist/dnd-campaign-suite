@@ -1,8 +1,17 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // SUBCLASS/ANCESTRY-KEYED seed lane for src/services/rules/trackedResources.js.
 // Owns the 8 subclass/ancestry-keyed seed adders + the applyServerOverride
-// EXTRA arms (computed-not-in-registry override, null-for-new-key, registry-
-// gap non-re-addability, shallow-copy purity identity, non-object fresh copy).
+// EXTRA arms (computed-not-in-registry override, falsy-0 registry add, null-
+// for-new-key, registry-gap non-re-addability, input-immutability purity,
+// non-object fresh copy).
+// 2026-12-25 maintain pass (7 -> 7 its, trims only): entry-level copy-
+//   strategy identity asserts (untouched-shared / touched-fresh toBe) and the
+//   subsumed sorceryPoints toBeUndefined REMOVED — the behavioral contract is
+//   input-immutability + distinct output, which the snapshot/not.toBe asserts
+//   pin; entry reference sharing would break a legitimate deep-copy refactor
+//   with zero behavior change. Junk-input loop collapsed 4 -> 2 variants
+//   (null kills the falsy guard, 42 the typeof arm; 'not an object' and
+//   undefined exercise the same two arms).
 // Lane split (siblings — nothing here is re-pinned there and vice versa):
 //   trackedResources.test.js        -> registry golden, two-way Venn, core/
 //     feature/martial ladders, override MERGE CONTRACT (registry-key override,
@@ -65,7 +74,7 @@
 //   values; drop is2024 -> 5e rows; drop override-arm registry check ->
 //   _Star_Map override row; drop new-key truthiness arm -> naturesVeilUses:0
 //   row; drop non-object guard -> junk rows; drop shallow-copy freshness ->
-//   identity asserts.
+//   input-immutability snapshot assert.
 
 import { describe, it, expect } from 'vitest';
 
@@ -326,7 +335,7 @@ describe('subclass-gated seeds', () => {
 //    falsy-0-apply / registry adds / unknown ignore). ──
 
 describe('applyServerOverride extra arms', () => {
-  it('computed-not-in-registry key overrides (max preserved), null-for-new-key stays absent, registry-gap key not re-addable, shallow-copy purity, non-object fresh copies', () => {
+  it('computed-not-in-registry key overrides (max preserved), falsy-0 registry add, null-for-new-key stays absent, registry-gap key not re-addable, input-immutability purity, non-object fresh copies', () => {
     const computed = {
       hitPoints: { current: 20, max: 20 },
       _Star_Map_freeCastCount: { current: 3, max: 3 },
@@ -342,23 +351,23 @@ describe('applyServerOverride extra arms', () => {
       _Star_Map_freeCastCount: { current: 7, max: 3 },
       naturesVeilUses: { current: 0, max: 0 },
     });
-    expect(result.sorceryPoints).toBeUndefined();
+    // (sorceryPoints absent-from-result is proven by the full-set toEqual above.)
     // The registry gap has an owner-side consequence: _Star_Map free-cast can be
     // OVERRIDDEN but never RE-ADDED once absent from computed.
     expect(applyServerOverride({}, { _Star_Map_freeCastCount: 5 })).toEqual({});
 
-    // Purity: input never mutated; untouched entries shared; touched entries fresh.
+    // Purity: input never mutated; output is a distinct object. (Entry-level
+    // reference sharing is an implementation detail — not pinned; a deep-copy
+    // refactor must not fail this lane.)
     expect(computed).toEqual(snapshot);
     expect(result).not.toBe(computed);
-    expect(result.hitPoints).toBe(computed.hitPoints);
-    expect(result._Star_Map_freeCastCount).not.toBe(computed._Star_Map_freeCastCount);
 
-    // Non-object serverData: fresh shallow copy of computed, same entries.
-    for (const junk of ['not an object', null, undefined, 42]) {
+    // Non-object serverData: fresh copy of computed, no throw. Two variants
+    // cover both guard arms: null the falsy guard, 42 the typeof arm.
+    for (const junk of [null, 42]) {
       const out = applyServerOverride(computed, junk);
       expect(out).toEqual(computed);
       expect(out).not.toBe(computed);
-      expect(out.hitPoints).toBe(computed.hitPoints);
     }
   });
 });

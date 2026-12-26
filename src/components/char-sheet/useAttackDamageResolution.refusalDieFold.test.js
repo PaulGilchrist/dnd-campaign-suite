@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-25
 // fixpass#332 — die fabrication on no-dice / not-found refusals (the die-fold
 // lane's refusal face). The producer is the REAL executeAttackRider chain:
 // only the DATA/IO boundaries are mocked (registry fetch, runtime store, log,
@@ -89,7 +89,9 @@ import { evaluateAutoExpression } from '../../services/combat/automation/automat
 const CHAR = 'TestFighter';
 const CAMPAIGN = 'test-campaign';
 const ATTACK = { name: 'Longsword', damage: '1d8+3', damageType: 'slashing', weaponType: 'melee' };
-const HIT_CONTEXT = { isMiss: false, hit: true, targetName: 'Goblin' };
+// PP103 census: NO producer ever stamped `isMiss` on popupHtmlData — the
+// precision gate reads hit/isCrit/isAutoMiss only, so the fixture omits it.
+const HIT_CONTEXT = { hit: true, targetName: 'Goblin' };
 const CURRENT = { formula: '1d8+3', total: 8, rolls: [5, 3] };
 
 // Real registry rows copied from public/data/2024/maneuvers.json — the producer

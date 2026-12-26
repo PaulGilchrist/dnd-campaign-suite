@@ -1,34 +1,38 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 /**
  * CharAbilities — saveBonusExpression TAGGED-TOKEN lane (owner ruling
  * 2026-12-18 SESSION 25 Wave 6): value folding (numeric tokens +
  * wisdom_modifier resolution against the WIS bonus), the #477 chip gates
  * (truthy numeric tokens chip their TRUE source; zero and expression tokens
- * chip nothing), and the AUTO FAIL interaction.
+ * chip nothing), and the AUTO FAIL interaction (only the listed save flips
+ * while the others keep folding and rolling).
  *
  * Owned by sibling lanes (do NOT re-add here):
  * - saveBonusScope: per-token `abilities` scope, unscoped-bond fold into all
- *   saves, chip lane ability-blindness, roll-side fold.
- * - conditionEffects: AUTO FAIL display, exhaustion penalty, (Adv) suffixes.
- * - missingCoverage: null saveBonusExpression, saveModifiers tooltip sources.
- * - roll-chip-labels / clickHandlers: chip labels, AUTO FAIL no-roll guard,
- *   save roll context matrix.
+ *   saves, chip lane ability-blindness, fold → roll value.
+ * - conditionEffects: exhaustion penalty on saves, (Adv) suffixes.
+ * - missingCoverage: null saveBonusExpression, saveModifiers tooltip sources
+ *   in isolation.
+ * - roll-chip-labels: AUTO FAIL text flip, label stability, no-roll guard.
+ * - clickHandlers: save roll context matrix, base save roll value.
  */
 import { render, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharAbilities from './CharAbilities';
-import useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
 
-vi.mock('../../hooks/combat/useLoggedDiceRoll.js', () => {
-  const mockFn = vi.fn(() => ({
+// Stable roll mock (missingCoverage pattern) — direct assertions instead of
+// per-render vi.mocked(...).mock.results[0] lookups.
+const { rollSavingThrow } = vi.hoisted(() => ({ rollSavingThrow: vi.fn() }));
+
+vi.mock('../../hooks/combat/useLoggedDiceRoll.js', () => ({
+  default: vi.fn(() => ({
     popupHtml: null,
     setPopupHtml: vi.fn(),
     rollAbilityCheck: vi.fn(),
-    rollSavingThrow: vi.fn(),
+    rollSavingThrow,
     rollSkillCheck: vi.fn(),
-  }));
-  return { default: mockFn };
-});
+  })),
+}));
 
 vi.mock('../../hooks/combat/DiceRollContext.js', () => ({
   useDiceRollPopup: vi.fn(() => ({ setPopupHtml: vi.fn() })),
@@ -104,10 +108,6 @@ function statsWithWisdomBonus(wisBonus) {
   });
 }
 
-function getMocks() {
-  return vi.mocked(useLoggedDiceRoll).mock.results[0].value;
-}
-
 describe('CharAbilities saveBonusExpression tagged-token lane', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -117,30 +117,24 @@ describe('CharAbilities saveBonusExpression tagged-token lane', () => {
   describe('save column value folding', () => {
     it.each([
       {
-        name: 'sums numeric tokens with wisdom_modifier resolved against the WIS bonus across every save',
+        name: 'folds numeric and wisdom_modifier tokens across every save, resolving wisdom_modifier against the WIS bonus',
         tokens: [{ source: 'Test Feature', expression: '2' }, { source: 'Test Feature', expression: 'wisdom_modifier' }],
         wisBonus: 5,
         expected: ['+13', '+11', '+10', '+7', '+11', '+9'],
       },
       {
-        name: 'lets a negative wisdom modifier reduce the bonus without clamping to zero',
+        // A negative modifier must fold as a reduction — a positive-only guard
+        // on the WIS bonus would pass the positive case and silently fail here.
+        name: 'folds a negative wisdom modifier as a reduction',
         tokens: [{ source: 'Test Feature', expression: '3' }, { source: 'Test Feature', expression: 'wisdom_modifier' }],
         wisBonus: -1,
         expected: ['+8', '+6', '+5', '+2', '+6', '+4'],
       },
-      {
-        name: 'subtracts the exhaustion penalty after applying the bonus',
-        tokens: [{ source: 'Test Feature', expression: '2' }, { source: 'Test Feature', expression: 'wisdom_modifier' }],
-        wisBonus: 3,
-        exhaustionPenalty: 2,
-        expected: ['+9', '+7', '+6', '+3', '+7', '+5'],
-      },
-    ])('$name', ({ tokens, wisBonus, exhaustionPenalty = 0, expected }) => {
+    ])('$name', ({ tokens, wisBonus, expected }) => {
       const { container } = render(
         <CharAbilities
           {...defaultProps}
           playerStats={statsWithWisdomBonus(wisBonus)}
-          exhaustionPenalty={exhaustionPenalty}
           conditionEffects={{ saveBonusExpression: tokens }}
         />
       );
@@ -206,7 +200,12 @@ describe('CharAbilities saveBonusExpression tagged-token lane', () => {
     });
   });
 
-  it('AUTO FAIL saves flip to text and block the roll while other saves keep the bonus', () => {
+  it('flips ONLY the listed save to AUTO FAIL while the others fold the bonus and still roll it', () => {
+    // The no-roll guard on the failed cell itself is owned by
+    // roll-chip-labels; this lane pins the interaction: the flag stays scoped
+    // to the listed save, and the fold still reaches a surviving save's roll
+    // value (a guard that leaked — e.g. blocking EVERY save — fails the DEX
+    // press here and nowhere else).
     const { container } = render(
       <CharAbilities
         {...defaultProps}
@@ -218,10 +217,7 @@ describe('CharAbilities saveBonusExpression tagged-token lane', () => {
     );
     // STR is auto-failed; every other save folds the +2.
     expect(getSaveTexts(container)).toEqual(['AUTO FAIL', '+6', '+5', '+2', '+6', '+4']);
-    const mockRoll = getMocks().rollSavingThrow;
-    fireEvent.click(getSaveCells(container)[0]);
-    expect(mockRoll).not.toHaveBeenCalled();
     fireEvent.click(getSaveCells(container)[1]);
-    expect(mockRoll).toHaveBeenCalledWith('Dexterity', 6, expect.any(Object));
+    expect(rollSavingThrow).toHaveBeenCalledWith('Dexterity', 6, expect.any(Object));
   });
 });

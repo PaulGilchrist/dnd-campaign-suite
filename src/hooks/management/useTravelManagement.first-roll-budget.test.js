@@ -1,7 +1,8 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /*
  * useTravelManagement — first-travel auto-roll lands INSIDE the arm batch
- * (bug-hex-first-roll-unseeded-budget; trimmed by improve 2026-12-13).
+ * (bug-hex-first-roll-unseeded-budget; trimmed by improve 2026-12-13,
+ * re-trimmed 2026-12-25).
  *
  * History: on a fresh outdoor map with NO persisted weather, pressing the
  * travel tool armed planning and the auto-roll landed one render LATER; the
@@ -20,16 +21,17 @@
  *   per-key writes, and the arg WINS over a stale closure weather
  *   (`rolledWeather ?? weather` — the stamp rides the weather the panel
  *   will show, not the pre-roll one);
- * - store-first carry guard: a travel-dailyBudget key that pre-exists in
- *   change-data (spent day / resume) makes the batch OMIT the key — the
- *   carried value rides untouched (spent day stays spent BY DESIGN);
  * - file trip (initialTravelState) keeps the adoption lane: the stamped
  *   budget is written once from the file, and later weather churn never
  *   re-derives it (camp / manual re-roll / pace seams own it — ff52b0907).
  *
  * Lane map (sibling owners — do NOT re-pin here):
  * - persisted-weather value table (wind 0.8→3 / clear 1.0→4), quiet mount,
- *   late weather arrival, pace/camp seams: weather-budget-init.test.js;
+ *   late weather arrival, pace/camp seams, AND the store-first carry guard
+ *   (a pre-existing travel-dailyBudget key makes the press batch omit it —
+ *   weather-budget-init.test.js AC2; re-trim 2026-12-25 dropped this file's
+ *   synthetic-seed duplicate of that single guard branch):
+ *   weather-budget-init.test.js;
  * - arm batch census + the guard reading the batch's OWN write across the
  *   arm/cancel seam: arm-budget.test.js, quiet-arming.test.js.
  */
@@ -174,22 +176,6 @@ describe('useTravelManagement — first-travel auto-roll folds into the arm batc
     expect(armWrites()).toHaveLength(1);
     expect(armWrites()[0][1]['travel-dailyBudget']).toBe(4);
     expect(stale.result.current.dailyBudget).toBe(4);
-    expect(budgetWrites()).toEqual([]);
-  });
-
-  it('store-first on the press lane: a carried travel-dailyBudget survives the first roll untouched', () => {
-    // Spent-day carry BY DESIGN: prior trips today left the budget key in
-    // change-data; a fresh (no-weather) map press with a forced storm roll
-    // must NOT re-derive it — the batch omits the key.
-    getStore('campaign').set('travel-dailyBudget', 1);
-
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-    act(() => { result.current.startPlanning(STORM); });
-
-    expect(armWrites()).toHaveLength(1);
-    expect(armWrites()[0][1]).not.toHaveProperty('travel-dailyBudget');
-    expect(result.current.dailyBudget).toBe(1);
-    expect(getStore('campaign').get('travel-dailyBudget')).toBe(1);
     expect(budgetWrites()).toEqual([]);
   });
 

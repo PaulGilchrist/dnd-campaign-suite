@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
@@ -104,73 +104,65 @@ beforeEach(() => {
 });
 
 // ── Sorcerer gate: cantrip auto-leveling ────────────────────────────────────────
-// Non-Sorcerer cantrip behavior is covered in the other-paths lane.
+// Non-Sorcerer cantrip behavior is covered in the other-paths lane. The four rows
+// are the FULL branch matrix of resolveCantripAutoLevel as queueSorceryMetamagic
+// applies it: character-level table / slot-level-table fallback / no damage / no
+// applicable level. One shared execution path, asserted as ONE parameterized test
+// (the gate.test.js aggregated-table house pattern — per-row `it`s add count, not
+// confidence).
+
+const CANTRIP_AUTOLEVEL_CASES = [
+  {
+    name: 'auto-levels a damage cantrip from damage_at_character_level',
+    spell: { name: 'Firebolt', level: 0, damage: { damage_at_character_level: { 5: '1d10', 11: '2d10' } } },
+    expectedLevel: 5,
+    expectedBaseLevel: 0,
+  },
+  {
+    name: 'falls back to damage_at_slot_level when damage_at_character_level is absent',
+    spell: { name: 'Firebolt', level: 0, damage: { damage_at_slot_level: { 1: '1d10', 5: '2d10' } } },
+    expectedLevel: 5,
+    expectedBaseLevel: 0,
+  },
+  {
+    name: 'queues a no-damage cantrip at its original level — no auto-leveling',
+    spell: { name: 'Friends', level: 0 },
+    expectedLevel: 0,
+    expectedBaseLevel: undefined,
+  },
+  {
+    name: 'does not auto-level when the character level is below all damage levels',
+    spell: { name: 'Firebolt', level: 0, damage: { damage_at_character_level: { 5: '1d10', 11: '2d10' } } },
+    casterLevel: 4,
+    expectedLevel: 0,
+    expectedBaseLevel: undefined,
+  },
+];
 
 describe('useSpellMetamagicFlow — Sorcerer cantrip auto-leveling', () => {
-  it('auto-levels a damage cantrip from damage_at_character_level', () => {
-    const { result, onExecute } = renderSorcererFlow();
+  it.each(CANTRIP_AUTOLEVEL_CASES)('$name', ({ spell, casterLevel = 5, expectedLevel, expectedBaseLevel }) => {
+    const { result, onExecute } = renderSorcererFlow({ level: casterLevel });
 
     act(() => {
-      result.current.gateMetamagic(makeSpell({
-        name: 'Firebolt',
-        level: 0,
-        damage: { damage_at_character_level: { 5: '1d10', 11: '2d10' } },
-      }));
+      result.current.gateMetamagic(makeSpell(spell));
     });
 
+    // The Sorcerer lane QUEUES the cantrip for the metamagic picker — it never
+    // executes it directly (the non-Sorcerer bypass is pinned in other-paths).
     expect(onExecute).not.toHaveBeenCalled();
     expect(result.current.pendingMetamagic).not.toBeNull();
-    expect(result.current.pendingMetamagic.spellName).toBe('Firebolt');
-    expect(result.current.pendingMetamagic.spell.level).toBe(5);
-    expect(result.current.pendingMetamagic.spell.baseLevel).toBe(0);
-  });
-
-  it('falls back to damage_at_slot_level when damage_at_character_level is absent', () => {
-    const { result, onExecute } = renderSorcererFlow();
-
-    act(() => {
-      result.current.gateMetamagic(makeSpell({
-        name: 'Firebolt',
-        level: 0,
-        damage: { damage_at_slot_level: { 1: '1d10', 5: '2d10' } },
-      }));
-    });
-
-    expect(onExecute).not.toHaveBeenCalled();
-    expect(result.current.pendingMetamagic.spell.level).toBe(5);
-    expect(result.current.pendingMetamagic.spell.baseLevel).toBe(0);
-  });
-
-  it('does not auto-level cantrip without damage (queues at original level)', () => {
-    const { result, onExecute } = renderSorcererFlow();
-
-    act(() => {
-      result.current.gateMetamagic(makeSpell({ name: 'Friends', level: 0 }));
-    });
-
-    expect(onExecute).not.toHaveBeenCalled();
-    expect(result.current.pendingMetamagic).not.toBeNull();
-    expect(result.current.pendingMetamagic.spell.level).toBe(0);
-  });
-
-  it('does not auto-level when character level is below all damage levels', () => {
-    const { result, onExecute } = renderSorcererFlow({ level: 4 });
-
-    act(() => {
-      result.current.gateMetamagic(makeSpell({
-        name: 'Firebolt',
-        level: 0,
-        damage: { damage_at_character_level: { 5: '1d10', 11: '2d10' } },
-      }));
-    });
-
-    expect(onExecute).not.toHaveBeenCalled();
-    expect(result.current.pendingMetamagic).not.toBeNull();
-    expect(result.current.pendingMetamagic.spell.level).toBe(0);
+    expect(result.current.pendingMetamagic.spellName).toBe(spell.name);
+    expect(result.current.pendingMetamagic.spell.level).toBe(expectedLevel);
+    expect(result.current.pendingMetamagic.spell.baseLevel).toBe(expectedBaseLevel);
   });
 });
 
 // ── Sorcerer gate: pendingMetamagic payload stamping ─────────────────────────────
+// The NON-psionic stamp face (psionicCost 0) + the _currentSP read + the
+// spellLevel ladder's default/baseLevel faces live here. The PSIONIC-TRUE face
+// (isPsionic && hasPsionic ⇒ psionicCost = spellLevel, stamped from the RAW
+// level) is pinned end-to-end in useSpellMetamagicFlow.spellConfirm.test.js
+// (gate→confirm integration) — not duplicated here.
 
 describe('useSpellMetamagicFlow — Sorcerer pendingMetamagic payload', () => {
   it('stores current SP, psionic flags, and the spell level as default spellLevel', () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ArcaneVigorModal from './ArcaneVigorModal.jsx';
@@ -87,35 +87,30 @@ describe('ArcaneVigorModal', () => {
     expect(screen.queryByText(/HP healed/)).not.toBeInTheDocument();
   });
 
-  it('reads the hit dice pool from the runtime store in preference to diceCount', () => {
-    withStoredHitDice(5);
-    renderModal({ diceCount: 6 });
-    expect(screen.getByText(/5 of 5 remaining/)).toBeInTheDocument();
-    expect(screen.getByText(/up to 6 dice/)).toBeInTheDocument();
+  it.each([
+    ['stored pool wins over diceCount', 5, 6, '5 of 5 remaining', 'up to 6 dice'],
+    ['falls back to diceCount when the store has no pool', null, 4, '4 of 4 remaining', 'up to 4 dice'],
+  ])('hit-dice pool display: %s', (_label, stored, diceCount, poolText, capText) => {
+    if (stored !== null) withStoredHitDice(stored);
+    renderModal({ diceCount });
+    expect(screen.getByText(new RegExp(poolText))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(capText))).toBeInTheDocument();
   });
 
-  it('falls back to diceCount when the store has no recorded pool', () => {
-    renderModal({ diceCount: 4 });
-    expect(screen.getByText(/4 of 4 remaining/)).toBeInTheDocument();
-    expect(screen.getByText(/up to 4 dice/)).toBeInTheDocument();
-  });
-
-  it('rolls one configured die per click, shows the projection, and decrements the pool', () => {
+  // One die per click, projection arithmetic (negative modifier included), and
+  // pool decrement. Cross-roll accumulation is pinned by the SP-007 cap test
+  // below (two rolls → total 8).
+  it.each([
+    ['positive modifier', 3, 'Roll Total: 4 \\+ 3 = 7 HP'],
+    ['negative modifier', -1, 'Roll Total: 4 \\+ -1 = 3 HP'],
+  ])('rolls one configured die per click with a %s', (_label, modifier, totalText) => {
     withStoredHitDice(3);
-    renderModal();
+    renderModal({ spellcastingAbilityModifier: modifier });
     fireEvent.click(rollButton());
     expect(mockRollDice).toHaveBeenCalledWith(1, 8);
     expect(screen.getByText('d8 = 4')).toBeInTheDocument();
-    expect(screen.getByText(/Roll Total: 4 \+ 3 = 7 HP/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(totalText))).toBeInTheDocument();
     expect(screen.getByText(/2 of 3 remaining/)).toBeInTheDocument();
-  });
-
-  // Negative-modifier arithmetic only; cross-roll accumulation is pinned by
-  // the SP-007 cap test below (two rolls → total 8).
-  it('applies a negative ability modifier to the healing projection', () => {
-    renderModal({ spellcastingAbilityModifier: -1 });
-    fireEvent.click(rollButton());
-    expect(screen.getByText(/Roll Total: 4 \+ -1 = 3 HP/)).toBeInTheDocument();
   });
 
   it('stops rolling once the last available hit die is used', () => {

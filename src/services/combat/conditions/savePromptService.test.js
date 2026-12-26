@@ -1,11 +1,14 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // savePromptService lane: this file owns the transport bytes produced by the
 // service itself — exact POST/DELETE URLs (campaign encodeURIComponent'd,
 // '<family>-<targetName>' and per-promptId keys), exact { value } JSON
 // envelopes, DELETEs with no body/headers, fire-and-forget non-propagation,
-// the result lanes' POST→ack→DELETE self-sweep ordering, the first-write-wins
-// 409 receipts, and the post-POST CustomEvent envelopes (flesh-to-stone /
-// prismatic indigo / violet). Consumers (CreatureCard, SavePromptModal*,
+// the result lanes' POST→ack→DELETE self-sweep ordering, the receipt lanes'
+// non-2xx faces (409 false / other error true, neither sweeps — the server's
+// first-write-wins claim only exists for the three result prefixes,
+// campaigns-changedata.js SAVE_RESULT_KEY_PREFIXES), and the post-POST
+// CustomEvent envelopes (flesh-to-stone / prismatic indigo / violet).
+// Consumers (CreatureCard, SavePromptModal*,
 // useLoggedDiceRollSaves, automation savePrompt.js) all mock this module, so
 // they verify CALL-ARGS only; endpoint bytes are here.
 // Turn-based canon: the source uses no timers — adjudication prompts wait
@@ -87,17 +90,18 @@ const CLEARS = [
 /** Result self-sweep lanes: POST the result, then DELETE the same key ONLY
  * after the POST's ack — never in parallel (a parallel DELETE could let the
  * null echo outrank the value echo on any SSE socket). Every result lane
- * returns a Promise<boolean> adjudication ticket; the death-save key is
- * target-wide: a promptId in the payload must NOT leak into the key. */
+ * returns a Promise<boolean> adjudication ticket (always true on the 2xx
+ * face; the non-2xx faces are pinned in RECEIPT_LANES below); the death-save
+ * key is target-wide: a promptId in the payload must NOT leak into the key. */
 const RESULT_SELF_SWEEPS = [
-  { lane: 'save', send: sendSaveResult, target: 'Goblin', result: { promptId: 'prompt-abc', success: true }, key: 'saveResult-Goblin-prompt-abc', receipt: true },
+  { lane: 'save', send: sendSaveResult, target: 'Goblin', result: { promptId: 'prompt-abc', success: true }, key: 'saveResult-Goblin-prompt-abc' },
   // promptId-less fallback (countercharm/staged results) — bare-target key.
-  { lane: 'save bare-target (promptId-less)', send: sendSaveResult, target: 'Goblin', result: { success: true }, key: 'saveResult-Goblin', receipt: true },
-  { lane: 'concentration', send: sendConcentrationResult, target: 'Wizard', result: { promptId: 'prompt-abc', success: false }, key: 'concentrationResult-Wizard-prompt-abc', receipt: true },
+  { lane: 'save bare-target (promptId-less)', send: sendSaveResult, target: 'Goblin', result: { success: true }, key: 'saveResult-Goblin' },
+  { lane: 'concentration', send: sendConcentrationResult, target: 'Wizard', result: { promptId: 'prompt-abc', success: false }, key: 'concentrationResult-Wizard-prompt-abc' },
   // promptId-less fallback (staged results) — bare-target key.
-  { lane: 'concentration bare-target (promptId-less)', send: sendConcentrationResult, target: 'Wizard', result: { success: true }, key: 'concentrationResult-Wizard', receipt: true },
+  { lane: 'concentration bare-target (promptId-less)', send: sendConcentrationResult, target: 'Wizard', result: { success: true }, key: 'concentrationResult-Wizard' },
   // Target-wide key even when the payload carries a promptId.
-  { lane: 'death save (payload promptId never leaks into the key)', send: sendDeathSaveResult, target: 'Fighter', result: { promptId: 'stage-1', success: false }, key: 'deathSaveResult-Fighter', receipt: true },
+  { lane: 'death save (payload promptId never leaks into the key)', send: sendDeathSaveResult, target: 'Fighter', result: { promptId: 'stage-1', success: false }, key: 'deathSaveResult-Fighter' },
 ];
 
 /** POST families that dispatch a window CustomEvent once the POST resolves. */
@@ -107,11 +111,10 @@ const RESULT_EVENTS = [
   { fn: sendPrismaticSprayVioletResult, key: 'prismaticSprayVioletResult-Goblin', event: 'prismatic-spray-violet-result', result: { transported: true } },
 ];
 
-/** Receipt-returning lanes only (bug-two-tab-simultaneous-roll-race): the
- * server claims the first result POST per promptId in-process and 409s every
- * later one; false tells the roller to void its roll locally — no log row, no
- * counter write, no result face (pinned in the modal tests). */
-const STALE_RECEIPTS = [
+/** The receipt-returning lanes only (bug-two-tab-simultaneous-roll-race):
+ * the server claims the first result POST per promptId in-process (its claim
+ * covers exactly these three result-key prefixes) and 409s every later one. */
+const RECEIPT_LANES = [
   { lane: 'save', send: sendSaveResult, target: 'Goblin', result: { promptId: 'prompt-abc', success: true } },
   { lane: 'concentration', send: sendConcentrationResult, target: 'Wizard', result: { promptId: 'prompt-abc', success: true } },
   { lane: 'death save', send: sendDeathSaveResult, target: 'Fighter', result: { promptId: 'stage-1', success: false } },
@@ -179,7 +182,7 @@ describe('savePromptService', () => {
 
   it.each(RESULT_SELF_SWEEPS)(
     '$lane result: posts the exact envelope to $key, then self-sweeps it ONLY after the POST ack',
-    async ({ send, target, result, key, receipt }) => {
+    async ({ send, target, result, key }) => {
       let resolvePost;
       globalThis.fetch.mockImplementationOnce(() => new Promise((res) => { resolvePost = res; }));
 
@@ -191,7 +194,7 @@ describe('savePromptService', () => {
       expect(globalThis.fetch).toHaveBeenCalledTimes(1);
 
       resolvePost({ ok: true, json: () => Promise.resolve({}) });
-      if (receipt) await expect(ticket).resolves.toBe(true);
+      await expect(ticket).resolves.toBe(true);
       await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
       expect(globalThis.fetch.mock.calls[0]).toEqual([url(key), postEnvelope(result)]);
       expect(globalThis.fetch.mock.calls[1]).toEqual([url(key), { method: 'DELETE' }]);
@@ -215,15 +218,24 @@ describe('savePromptService', () => {
     }
   );
 
-  it.each(STALE_RECEIPTS)(
-    '$lane result: resolves false on the server 409 and sweeps NOTHING (the winning broadcast must survive)',
+  it.each(RECEIPT_LANES)(
+    "$lane result: a 409 claim resolves false, a validator/infra error resolves true — and NEITHER sweeps (the winner's broadcast must survive)",
     async ({ send, target, result }) => {
+      // 409 = the server's first-write-wins claim is already held: false tells
+      // the roller to void its roll locally — no log row, no counter write, no
+      // result face (pinned in the modal tests).
       globalThis.fetch.mockResolvedValueOnce({ ok: false, status: 409, json: () => Promise.resolve({ staleAdjudication: true }) });
-
       await expect(send(CAMPAIGN, target, result)).resolves.toBe(false);
-      // One request only: no chained hygiene DELETE (the loser never sweeps
-      // the WINNER's result key).
-      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+
+      // Any OTHER error face (validator/infra 4xx): nothing was claimed, so the
+      // caller keeps its pre-race local-adjudication behavior (true).
+      globalThis.fetch.mockResolvedValueOnce({ ok: false, status: 422, json: () => Promise.resolve({ error: 'validator refused' }) });
+      await expect(send(CAMPAIGN, target, result)).resolves.toBe(true);
+
+      // Two requests total — neither face chains a hygiene DELETE: the loser
+      // never sweeps the WINNER's result key, and a refused write stores
+      // nothing to sweep.
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
     }
   );
 

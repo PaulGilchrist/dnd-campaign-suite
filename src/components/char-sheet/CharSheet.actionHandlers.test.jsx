@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13 — action-handler wiring lane: popup-confirm dispatch args, SoF cast threading, prepared-spell cap writes, latch-reset gate, sheet event listeners
+// @maintained-by-ai 2026-12-25 — action-handler wiring lane: popup-confirm dispatch args, SoF cast threading, prepared-spell cap writes, latch-reset gate, sheet event listeners
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -481,36 +481,8 @@ describe('shape-change popup confirms dispatch to their services', () => {
     expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledTimes(1);
     expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledWith(null);
   });
-
-  it('a refused object transform ({ok:false, no_target}) surfaces the failure popup (W13a)', async () => {
-    const spell = { name: 'True Polymorph' };
-    setPopup(sharedPopupReturnValue, {
-      type: 'true_polymorph_object',
-      targetName: 'Ally One',
-      casterName: CHARACTER,
-      spell,
-      campaignName: POPUP_CAMPAIGN,
-    });
-    vi.mocked(applyObjectTransform).mockResolvedValue({ ok: false, reason: 'no_target' });
-    await renderSheet();
-
-    const modalProps = await lastModalProps('./modals/ObjectTransformModal.jsx');
-    await act(async () => { await modalProps.onConfirm('statue'); });
-
-    // The refusal is the service's (the host does not pre-check combat); the
-    // host's job is to SURFACE the {ok:false} settle — the lane's refusal idiom.
-    expect(applyObjectTransform).toHaveBeenCalledTimes(1);
-    expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledWith(null);
-    expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledWith({
-      type: 'automation_info',
-      name: 'True Polymorph',
-      description: 'Ally One is not in combat — the transformation was not applied. Add them to the initiative tracker first.',
-    });
-    // Honest-copy law: the surfaced copy never claims the transform happened.
-    const refusalCall = sharedPopupReturnValue.setPopupHtml.mock.calls
-      .find(([payload]) => payload?.type === 'automation_info');
-    expect(refusalCall[0].description).not.toMatch(/transformed/i);
-  });
+  // The {ok:false} object-transform refusal leg is pinned in the Q14
+  // refusal-surface table below (same lane idiom, parameterized).
 });
 
 // ---------------------------------------------------------------------------
@@ -686,6 +658,25 @@ describe('confirm-handler refusals surface as automation_info popups (Q14 #696 f
         description: 'The chosen creature form could not be found — the creature was not summoned. Choose a different form.',
       },
     },
+    {
+      label: 'Object transform (no_target)',
+      popupHtml: {
+        type: 'true_polymorph_object',
+        targetName: 'Ally One',
+        casterName: CHARACTER,
+        spell: { name: 'True Polymorph' },
+        campaignName: POPUP_CAMPAIGN,
+      },
+      modalPath: './modals/ObjectTransformModal.jsx',
+      confirmArg: 'statue',
+      service: applyObjectTransform,
+      refusal: { ok: false, reason: 'no_target' },
+      expectedPopup: {
+        type: 'automation_info',
+        name: 'True Polymorph',
+        description: 'Ally One is not in combat — the transformation was not applied. Add them to the initiative tracker first.',
+      },
+    },
   ])('a refused $label surfaces the failure popup', async ({ popupHtml, modalPath, confirmArg, service, refusal, expectedPopup }) => {
     setPopup(sharedPopupReturnValue, popupHtml);
     vi.mocked(service).mockResolvedValue(refusal);
@@ -695,14 +686,12 @@ describe('confirm-handler refusals surface as automation_info popups (Q14 #696 f
     await act(async () => { await modalProps.onConfirm(confirmArg); });
 
     // The refusal is the service's (the host does not pre-check); the host's
-    // job is to SURFACE the {ok:false} settle — the lane's refusal idiom.
+    // job is to SURFACE the {ok:false} settle — the lane's refusal idiom. The
+    // exact payload pin fixes the honest copy byte-for-byte, so the copy law
+    // (never claims the action happened) holds by construction.
     expect(service).toHaveBeenCalledTimes(1);
     expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledWith(null);
     expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledWith(expectedPopup);
-    // Honest-copy law: the surfaced copy never claims the action happened.
-    const refusalCall = sharedPopupReturnValue.setPopupHtml.mock.calls
-      .find(([payload]) => payload?.type === 'automation_info');
-    expect(refusalCall[0].description).not.toMatch(/was applied\.|has been applied/);
   });
 });
 
@@ -756,19 +745,16 @@ describe('Animal Shapes cast-event stamp (B4-6d)', () => {
     expect(writes[0][2].round).toBe(1);
   });
 
-  it('the {ok:false} no_targets face stamps NOTHING (B3-3 honest-refusal boundary)', async () => {
+  it('both {ok:false} faces (no_targets and the aggregate refuse) stamp NOTHING (B3-3 honest-refusal boundary)', async () => {
+    // One guard (`if (!result.ok) return;` before the stamp) covers both
+    // refusal contract shapes — pin each shape against it in one pass.
     vi.mocked(applyAnimalShapes).mockResolvedValue({ ok: false, reason: 'no_targets' });
     await confirmBeastSelection();
-
-    expect(applyAnimalShapes).toHaveBeenCalledTimes(1);
     expect(castEventWrites()).toHaveLength(0);
-  });
 
-  it('the {ok:false} aggregate-refusal face stamps NOTHING (B3-3 honest-refusal boundary)', async () => {
     vi.mocked(applyAnimalShapes).mockResolvedValue({ ok: false, results: [{ ok: false, reason: 'no_target' }] });
     await confirmBeastSelection();
-
-    expect(applyAnimalShapes).toHaveBeenCalledTimes(1);
+    expect(applyAnimalShapes).toHaveBeenCalledTimes(2);
     expect(castEventWrites()).toHaveLength(0);
   });
 });

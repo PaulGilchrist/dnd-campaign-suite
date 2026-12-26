@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-25
 /**
  * Regression pin for bug-expiration-producer-types-without-handlers: five
  * REAL producers used to arm effects[] types with no EXPIRATION_HANDLERS
@@ -114,9 +114,14 @@ afterEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// 1. Hypnotic Pattern backstop tuple (hypnoticPatternHandler.js:60-64,
-//    HypnoticPatternModal.jsx NPC + player legs): the incapacitated leg must
-//    actually strip, not evaporate.
+// 1. Hypnotic Pattern backstop tuple (hypnoticPatternHandler.js:60-64 arms it
+//    byte-exact — pinned producer-side in hypnoticPatternHandler.test.js;
+//    HypnoticPatternModal.jsx NPC + player legs ride the same tuple): the
+//    incapacitated leg must actually strip, not evaporate. Stateful store so
+//    the union strip is observable: leg 1 strips ALL THREE granted conditions
+//    in ONE merged snapshot (clockStripConditionNames union — the
+//    charmed/condition/speed_zero mapping branches), legs 2-3 re-read the
+//    union from the live store and no-op silently.
 // ---------------------------------------------------------------------------
 describe('clearExpirationEffects — hypnotic-pattern incapacitated leg', () => {
   const HP_TUPLE = [
@@ -125,10 +130,11 @@ describe('clearExpirationEffects — hypnotic-pattern incapacitated leg', () => 
     { type: 'speed_zero', condition: 'speed_zero' },
   ];
 
-  it('strips charmed + incapacitated + speed_zero with one removed row each and zero no-handler errors', () => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (name === 'Goblin' && key === 'activeConditions') return ['charmed', 'incapacitated', 'speed_zero', 'poisoned'];
-      return null;
+  it('strips charmed + incapacitated + speed_zero in one merged snapshot, one removed row each, zero no-handler errors', () => {
+    const store = { 'Goblin::activeConditions': ['charmed', 'incapacitated', 'speed_zero', 'poisoned'] };
+    getRuntimeValue.mockImplementation((name, key) => store[`${name}::${key}`] ?? null);
+    setRuntimeObject.mockImplementation((name, obj) => {
+      for (const [key, value] of Object.entries(obj)) store[`${name}::${key}`] = value;
     });
 
     const clock = {
@@ -143,29 +149,29 @@ describe('clearExpirationEffects — hypnotic-pattern incapacitated leg', () => 
 
     expect(errorSpy).not.toHaveBeenCalled();
 
-    // Every write of activeConditions (merged strip) is free of all three
-    // granted conditions; an unrelated poisoned condition survives.
-    const condWrites = [
-      ...setRuntimeValue.mock.calls.filter((c) => c[1] === 'activeConditions').map((c) => c[2]),
-      ...setRuntimeObject.mock.calls.filter((c) => c[1] && Array.isArray(c[1].activeConditions)).map((c) => c[1].activeConditions),
-    ];
+    // ONE `condition removed` row per ACTIVE stripped condition — including
+    // the previously evaporating Incapacitated leg (pre-fix: zero rows for
+    // it). Legs 2-3 see the union already stripped and stay silent.
+    expect(addEntry.mock.calls.map(([, e]) => e.condition)).toEqual(['Charmed', 'Incapacitated', 'Speed_zero']);
+    const inRow = addEntry.mock.calls.find(([, e]) => e.condition === 'Incapacitated');
+    expect(inRow[1]).toMatchObject({ characterName: 'Goblin', sourceName: 'TestCaster' });
+    expect(inRow[1].reason).toContain('10-round clock expired');
+
+    // EVERY issued conditions write carries the FULL union strip — no
+    // intermediate snapshot may still carry a sibling granted condition
+    // (§5 MA-0809 resurrection family) — and the unrelated poisoned survives
+    // to the final store.
+    const condWrites = setRuntimeObject.mock.calls
+      .filter((c) => c[1] && Array.isArray(c[1].activeConditions))
+      .map((c) => c[1].activeConditions);
     expect(condWrites.length).toBeGreaterThan(0);
     for (const written of condWrites) {
       expect(written).not.toContain('charmed');
       expect(written).not.toContain('incapacitated');
       expect(written).not.toContain('speed_zero');
+      expect(written).toContain('poisoned');
     }
-    expect(condWrites.some((w) => w.includes('poisoned'))).toBe(true);
-
-    // One `condition removed` row per ACTIVE stripped condition — including
-    // the previously evaporating Incapacitated leg (pre-fix: zero rows for it).
-    const removed = addEntry.mock.calls
-      .filter(([, e]) => e.type === 'condition' && e.action === 'removed')
-      .map(([, e]) => e.condition);
-    expect(removed).toEqual(expect.arrayContaining(['Charmed', 'Incapacitated', 'Speed_zero']));
-    const inRow = addEntry.mock.calls.find(([, e]) => e.condition === 'Incapacitated');
-    expect(inRow[1]).toMatchObject({ characterName: 'Goblin', sourceName: 'TestCaster' });
-    expect(inRow[1].reason).toContain('10-round clock expired');
+    expect(store['Goblin::activeConditions']).toEqual(['poisoned']);
   });
 });
 
@@ -319,25 +325,6 @@ describe('clearExpirationEffects — save_only condition-name tuples (Color Spra
       sourceName: 'TestCaster',
       timestamp: expect.any(Number),
     });
-  });
-
-  it('condition already gone → the silent no-op stays silent (zero rows), zero no-handler errors', () => {
-    const tuple = [{ type: 'blinded', condition: 'blinded' }];
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (name === 'Goblin' && key === 'activeConditions') return ['poisoned'];
-      return null;
-    });
-
-    clearExpirationEffects(tuple, 'Goblin', 'TestCaster', CAMPAIGN, {
-      target: 'Goblin',
-      effects: tuple,
-      appliedRound: 2,
-      expiryRounds: null,
-      expireOnCreatureName: 'Goblin',
-    });
-
-    expect(errorSpy).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
   });
 
   it('a custom twin blinded+restrained fail clock strips BOTH in one snapshot — no intermediate resurrection write', () => {

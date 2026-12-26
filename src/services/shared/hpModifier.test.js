@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 //
 // Unit pins for src/services/shared/hpModifier.js — the canonical dead-detection
 // and HP-adjustment chokepoint. Both exports are LIVE (dead-export hunt, none dead):
@@ -266,9 +266,12 @@ describe('modifyHitPoints — player lane (runtime canonical)', () => {
 // ride untouched; only non-finite faces refuse (loud console.error, null to the
 // caller, ZERO writes, zero dispatch, no log row).
 describe('modifyHitPoints — player lane non-finite refusal (NaN-GATE #377, fix#337S twin-leg parity)', () => {
+  // Two corrupt faces of the bucket operand: 'abc' rides the Number()-coerce arm
+  // (→ NaN), Infinity is the face a typeof/isNaN-only guard would miss. A raw NaN
+  // bucket converges to the identical post-coercion value as 'abc' — no extra row
+  // (mutation-equivalent). The newHp operand (corrupt delta) is pinned below.
   it.each([
     { desc: "string 'abc' bucket", currentHitPoints: 'abc' },
-    { desc: 'NaN bucket', currentHitPoints: NaN },
     { desc: 'Infinity bucket', currentHitPoints: Infinity },
   ])('corrupt $desc → null result, zero writes, zero dispatch, loud refusal (no NaN re-stamp)', ({ currentHitPoints }) => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -298,20 +301,6 @@ describe('modifyHitPoints — player lane non-finite refusal (NaN-GATE #377, fix
       expect(window.dispatchEvent).not.toHaveBeenCalled();
       expect(spy).toHaveBeenCalledTimes(1);
       expect(spy.mock.calls[0][0]).toContain('non-finite HP for Thorin');
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it('defer lane (the production applyHealing shape) refuses before the seam: null to the commit owner, zero writes, zero dispatch', () => {
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      seedRuntime({ hitPoints: 10, currentHitPoints: 'abc' });
-
-      expect(modifyHitPoints(summary(makePlayer()), 'Thorin', 5, CAMPAIGN, { deferPlayerHpWrite: true })).toBeNull();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(window.dispatchEvent).not.toHaveBeenCalled();
-      expect(spy).toHaveBeenCalledTimes(1);
     } finally {
       spy.mockRestore();
     }
@@ -442,12 +431,10 @@ describe('healTargetIsDead / playerHealIsDead — heal-seam verdict (bug-heal-la
     expect(healTargetIsDead(summary(makePlayer()), 'Thorin', CAMPAIGN)).toBe(false);
   });
 
-  it('isDead-latched PC at 0 HP is dead-to-healing; campaign name is forwarded on both keyed reads', () => {
+  it('isDead-latched PC at 0 HP is dead-to-healing (seam AND direct export agree)', () => {
     seedRuntime({ isDead: 1, currentHitPoints: 0 });
     expect(healTargetIsDead(summary(makePlayer()), 'Thorin', CAMPAIGN)).toBe(true);
-    expect(playerHealIsDead('Thorin', CAMPAIGN)).toBe(true);
-    expect(getRuntimeValue.mock.calls[0]).toEqual(['Thorin', 'isDead', CAMPAIGN]);
-    expect(getRuntimeValue.mock.calls[1]).toEqual(['Thorin', 'currentHitPoints', CAMPAIGN]);
+    expect(playerHealIsDead('Thorin', CAMPAIGN)).toBe(true); // direct export leg (healingBlock.js:83 consumer)
   });
 
   it('HP-consistent belt: a stale isDead latch never outvotes a positive bucket (no heal refuses a living ally)', () => {

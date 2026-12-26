@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 /**
  * CharSpells — Restoration spell popups (Greater Restoration / Lesser Restoration).
  *
@@ -296,7 +296,7 @@ describe('CharSpells - Restoration Spells', () => {
   }
 
   describe('Greater Restoration — effect detection and confirm payloads', () => {
-    it('detects every removable effect once, merging runtime store and combat summary case-insensitively', async () => {
+    it('detects every removable effect once (runtime + combat summary, case-insensitive, scope-filtered), then confirms selections with the right payloads', async () => {
       castGreaterRestoration();
       targetRuntimeState({
         activeConditions: ['CHARMED', 'petrified', 'frightened'],
@@ -320,15 +320,7 @@ describe('CharSpells - Restoration Spells', () => {
       expect(screen.getByRole('radio', { name: 'Hit Point maximum reduction' })).toBeInTheDocument();
       // Only Greater Restoration's removable set is offered — other conditions stay out.
       expect(screen.queryByRole('radio', { name: /Frightened/i })).not.toBeInTheDocument();
-    });
 
-    it('confirms the chosen effect with the right selection payload and returns to the target step', async () => {
-      castGreaterRestoration();
-      targetRuntimeState({ activeConditions: ['Charmed'], exhaustionLevel: 3 });
-      renderCharSpells();
-
-      choose('Orc', 'Cast Greater Restoration');
-      await screen.findByRole('radio', { name: 'Charmed condition' });
       choose('Charmed condition', 'Remove Effect');
 
       expect(flow.handleGreaterRestorationConfirm).toHaveBeenCalledWith({
@@ -341,8 +333,8 @@ describe('CharSpells - Restoration Spells', () => {
 
       // Second pass proves the detail-free exhaustion shape.
       choose('Orc', 'Cast Greater Restoration');
-      await screen.findByRole('radio', { name: 'Exhaustion level (current: 3)' });
-      choose('Exhaustion level (current: 3)', 'Remove Effect');
+      await screen.findByRole('radio', { name: 'Exhaustion level (current: 2)' });
+      choose('Exhaustion level (current: 2)', 'Remove Effect');
 
       expect(flow.handleGreaterRestorationConfirm).toHaveBeenLastCalledWith({
         targetName: 'Orc',

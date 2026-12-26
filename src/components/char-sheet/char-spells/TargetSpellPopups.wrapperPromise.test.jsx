@@ -1,27 +1,22 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 // fixpass#550 follow-on (HOST-LANE OBSERVATIONS batch, Observation 1) —
-// SP-005-sublane REGRESSION GUARD for the HYBRID spell lane. The filed
-// observation claimed these thin closures were promise-dropping; the census
-// at current bytes found every cited closure is an EXPRESSION-BODY arrow
-// (`(targetName) => p.handleXConfirm(...)`) — the implicit return already
-// propagates the async host promise (every underlying handler is async:
-// createConfirmHandler / useCustomHandlers / useTwoStageHandlers), so
-// fireCommit sees a thenable and its settle-release already fires. Zero host
-// edits were needed (stale premise); this pin closes the observation's TRUE
-// gap — "no pin exists for that sublane": a promise-dropping BLOCK-BODY
-// regression in any of these closures would HOLD the committed latch past
-// settle and strand the picker behind the committed face
-// ("Effects are being applied") until Skip/Escape — exactly the SP-005
-// unpaid-refusal shape, where the host promise resolves with the picker
-// STILL MOUNTED (concurrent-tab slot drain during dwell keeps the lane
-// armed). One lane per handler family is pinned:
-//   - Healing Word / Aura of Vitality: createConfirmHandler (SP-005 lane,
-//     object-transport {targetName} / array-transport [targetName])
-//   - Sanctuary: createConfirmHandler raw-string transport
-//   - Barkskin: useCustomHandlers (pay-at-confirm custom lane)
-//   - Enhance Ability: useTwoStageHandlers (target stage)
-// Template: the #550 thenable settle-release pin in
-// modals/shared/SecondaryTargetModal.test.jsx.
+// SP-005-sublane REGRESSION GUARD for the HYBRID spell lane. Every
+// `onTargetSelected` wrapper in TargetSpellPopups.jsx is an EXPRESSION-BODY
+// arrow (`(targetName) => p.handleXConfirm(...)`) whose implicit return
+// propagates the async host promise, so SecondaryTargetModal's fireCommit
+// sees a thenable and its settle-release fires. A promise-dropping BLOCK-BODY
+// regression in any wrapper would HOLD the committed latch past settle and
+// strand the picker behind the committed face ("Effects are being applied")
+// until Skip/Escape — the SP-005 unpaid-refusal shape, where the host promise
+// resolves with the picker STILL MOUNTED (the host keeps the lane armed).
+//
+// One representative lane is pinned (Healing Word — the most production-
+// complex renderer: reanchorTargetsToLiveBoard + liveHp/fullHpCue + object
+// transport). All wrapper closures here share the one expression-body shape,
+// so the class property is pinned once; per-spell payload shapes are pinned
+// for every renderer in CharSpells.Popups.targetSelection.test.jsx, and the
+// modal's own latch semantics (thenable settle-release / non-thenable hold /
+// rejection release) in modals/shared/SecondaryTargetModal.test.jsx.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import TargetSpellPopups from './TargetSpellPopups.jsx';
@@ -33,69 +28,32 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 // Empty board: reanchorTargetsToLiveBoard keeps the snapshot candidates
-// byte-identically (no row → no HP pair, no dead stamp) — the radios render
+// byte-identically (no row → no HP pair, no dead stamp) — the radio renders
 // the bare `Select <Name>` face.
 vi.mock('../../../services/encounters/combatData.js', () => ({
     getCombatSummary: () => ({ creatures: [] }),
 }));
 
-const LANES = [
-    {
-        name: 'Healing Word',
-        handlerKey: 'handleHealingWordConfirm',
-        laneProps: () => ({ pendingHealingWord: { creatureTargets: ['Ally2'] }, handleHealingWordSkip: vi.fn() }),
-        confirmLabel: 'Cast Healing Word',
-        expectedCall: [{ targetName: 'Ally2' }],
-    },
-    {
-        name: 'Aura of Vitality',
-        handlerKey: 'handleAuraOfVitalityConfirm',
-        laneProps: () => ({ pendingAuraOfVitality: { creatureTargets: ['Ally2'] }, handleAuraOfVitalitySkip: vi.fn() }),
-        confirmLabel: 'Cast Aura of Vitality',
-        expectedCall: [['Ally2']],
-    },
-    {
-        name: 'Sanctuary',
-        handlerKey: 'handleSanctuaryConfirm',
-        laneProps: () => ({ pendingSanctuary: { creatureTargets: ['Ally2'] }, handleSanctuarySkip: vi.fn() }),
-        confirmLabel: 'Cast Sanctuary',
-        expectedCall: ['Ally2'],
-    },
-    {
-        name: 'Barkskin',
-        handlerKey: 'handleBarkskinConfirm',
-        laneProps: () => ({ pendingBarkskin: { creatureTargets: ['Ally2'] }, handleBarkskinSkip: vi.fn() }),
-        confirmLabel: 'Cast Barkskin',
-        expectedCall: [['Ally2']],
-    },
-    {
-        name: 'Enhance Ability',
-        handlerKey: 'handleEnhanceAbilityConfirm',
-        laneProps: () => ({ pendingEnhanceAbility: { creatureTargets: ['Ally2'] }, enhanceAbilityStage: 'target', handleEnhanceAbilitySkip: vi.fn() }),
-        confirmLabel: 'Cast Enhance Ability',
-        expectedCall: [['Ally2']],
-    },
-];
-
 describe('TargetSpellPopups — thin-closure promise propagation (fixpass#550 follow-on)', () => {
-    it.each(LANES)('$name: the closure returns the async host promise — settle releases the committed latch (SP-005 refusal shape)', async ({ handlerKey, laneProps, confirmLabel, expectedCall }) => {
+    it('Healing Word: the closure returns the async host promise — settle releases the committed latch (SP-005 refusal shape)', async () => {
         let settleCommit;
-        const handler = vi.fn(() => new Promise((resolve) => { settleCommit = resolve; }));
+        const handleHealingWordConfirm = vi.fn(() => new Promise((resolve) => { settleCommit = resolve; }));
         render(
             <TargetSpellPopups
                 campaignName="test-campaign"
                 playerStats={{ name: 'TestCaster' }}
-                {...laneProps()}
-                {...{ [handlerKey]: handler }}
+                pendingHealingWord={{ creatureTargets: ['Ally2'] }}
+                handleHealingWordSkip={vi.fn()}
+                handleHealingWordConfirm={handleHealingWordConfirm}
             />
         );
 
         fireEvent.click(screen.getByRole('radio', { name: 'Select Ally2' }));
-        const confirm = screen.getByRole('button', { name: confirmLabel });
+        const confirm = screen.getByRole('button', { name: 'Cast Healing Word' });
         await act(async () => { fireEvent.click(confirm); });
 
-        expect(handler).toHaveBeenCalledTimes(1);
-        expect(handler).toHaveBeenCalledWith(...expectedCall);
+        expect(handleHealingWordConfirm).toHaveBeenCalledTimes(1);
+        expect(handleHealingWordConfirm).toHaveBeenCalledWith({ targetName: 'Ally2' });
 
         // Pending window: the committed face holds while the host promise is
         // unsettled (the #550 pending-window face).
@@ -113,6 +71,6 @@ describe('TargetSpellPopups — thin-closure promise propagation (fixpass#550 fo
 
         // Released latch: the next press is a fresh dispatch (never wedged).
         fireEvent.click(confirm);
-        expect(handler).toHaveBeenCalledTimes(2);
+        expect(handleHealingWordConfirm).toHaveBeenCalledTimes(2);
     });
 });

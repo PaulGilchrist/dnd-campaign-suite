@@ -1,29 +1,23 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 // Regression pin (fixpass#558 follow-on 3 — the SECOND host of the #546
 // double-consume class): CharSpecialActions handleMoonlightStepFallbackConfirm
 // — the grid-hosted MoonlightStepFallbackBlock "Yes, Consume Slot" face
-// (CharSpecialActionsModals.jsx). UNMOUNT-FIRST + NULLISH-GUARD-ONLY: the
-// handler cleared the lane state and THEN awaited confirmTeleport, and the
-// guard read the closure state — the same-tick window between the press and
-// React's unmount flush leaves the button rendered and unlatched, so a
-// double-press re-enters confirmTeleport against the stale closure and
-// DOUBLE-CONSUMES a spell slot (consumeSpellSlot decrements the runtime store
-// synchronously per dispatch). The lane-level WeakSet carrier
-// (moonlightStepSlotInFlight, the InlineChoiceModals #546 idiom — same
-// feature, same seam shape) is the guard: claimed synchronously before the
-// await, released in finally on settle. #519 reject-trace: confirmTeleport CAN
-// reject (resolveTarget / applyTeleportTokenMove / applySharedMoonlight
-// awaits), but the host unmounts the modal BEFORE the dispatch and never
-// re-renders it — a reject settles only after this instance is gone, so no
-// observable settle exists to release against (#528 HOLDS, no catch leg), and
-// a new popup builds a fresh payload object, free by construction. Mock's
+// (CharSpecialActionsModals.jsx). The handler is UNMOUNT-FIRST + NULLISH-GUARD-
+// ONLY: it clears the lane state and THEN awaits confirmTeleport, and the
+// guard reads the closure state — in the same-tick window between the press
+// and React's unmount flush a double-press re-enters confirmTeleport against
+// the stale closure and DOUBLE-CONSUMES a spell slot (consumeSpellSlot
+// decrements the runtime store synchronously per dispatch). The lane-keyed
+// WeakSet claim (moonlightStepSlotInFlight, the InlineChoiceModals #546
+// idiom) is the guard: claimed synchronously before the await, released in
+// finally on settle. No catch leg (#519/#528 reject-trace): the host unmounts
+// the modal BEFORE the dispatch, so a reject settles only after this instance
+// is gone — no observable settle exists to release against. The mock's
 // confirmTeleport stands in for the real handler 1:1 — each dispatch consumes
-// ONE slot (tempTeleportHandler.consumeSpellSlot), so dispatch count =
-// slot-consumption count. Raw-dispatchEvent double-press shape (#511/#521/
-// #526 mutant-discriminating discipline, #548/#555 harness template;
-// deferred-promise hanging-await leg per #553 — React suppresses synthetic
-// clicks on re-rendered/disabled faces, so the same-tick lane is pinned with
-// raw dispatchEvent inside act, honestly).
+// ONE slot, so dispatch count = slot-consumption count. Raw-dispatchEvent
+// double-press shape (#511/#521/#526 mutant-discriminating discipline):
+// React suppresses synthetic clicks on re-rendered/disabled faces, so the
+// same-tick lane is pinned with raw dispatchEvent inside act, honestly.
 // Shared mocks must be imported BEFORE the component so every vi.mock
 // registration wins the module graph (mocks-first ordering law).
 import './CharSpecialActions.modalMocks.jsx';
@@ -95,7 +89,7 @@ describe('CharSpecialActions - Moonlight Step slot-fallback latch', () => {
     Object.keys(mockRuntimeStore).forEach(k => delete mockRuntimeStore[k]);
   });
 
-  it('a same-tick double-press consumes ONE slot — the second press stands down, and the claim releases on settle (never wedged)', async () => {
+  it('a same-tick double-press consumes ONE slot — the second press stands down and the single settle lands exactly one popup', async () => {
     const { setPopupHtml } = capturePopup();
     let resolveTeleport;
     confirmTeleport.mockImplementationOnce(() => new Promise((resolve) => { resolveTeleport = resolve; }));
@@ -144,12 +138,11 @@ describe('CharSpecialActions - Moonlight Step slot-fallback latch', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Yes, Consume Slot/i }));
+    // Settle signal: the prompt unmounted AND the popup leg fired — the
+    // finally's release ran in the same microtask continuation (popup build →
+    // finally delete).
     await waitFor(() => {
       expect(screen.queryByText(/Consume a level 3 spell slot/)).not.toBeInTheDocument();
-    });
-    // Settle signal: the popup leg fired — the finally's release ran in the
-    // same microtask continuation (popup build → finally delete).
-    await waitFor(() => {
       expect(setPopupHtml).toHaveBeenCalledTimes(1);
     });
     expect(confirmTeleport).toHaveBeenCalledTimes(1);
@@ -166,9 +159,13 @@ describe('CharSpecialActions - Moonlight Step slot-fallback latch', () => {
       expect(screen.getByText(/No Moonlight Step uses remaining/)).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole('button', { name: /Yes, Consume Slot/i }));
+    // One waitFor for BOTH counts: confirmTeleport(2) is satisfied
+    // synchronously at the click, so the popup leg (one microtask later) is
+    // what waitFor must actually wait for — a bare synchronous assertion
+    // after a single-count waitFor would race the microtask continuation.
     await waitFor(() => {
       expect(confirmTeleport).toHaveBeenCalledTimes(2);
+      expect(setPopupHtml).toHaveBeenCalledTimes(2);
     });
-    expect(setPopupHtml).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,40 +1,41 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // SIGNATURE UPCAST-PAYMENT lane — CLA-312 (2024 Wizard lv20 'Signature Spells'), PAYMENT face of
-// spellPreparationService: which EFFECTIVE cast levels ride free (exactly lv3, once per spell) and
-// which PAY a slot (every higher level).
+// spellPreparationService: which EFFECTIVE cast levels ride free (exactly lv3, once per spell,
+// rest re-arm) and which PAY a slot (every higher level).
 //
 // OTHER LANES, owned elsewhere (not re-grown here): authorization-oracle internals
-// (isFreeCastAuthorized.test.js), lv1/lv2 Mastery pair (spellMasteryPayment.test.js),
-// generic slot ladder + refuted-flag mechanism (resource-flow.test.js, featFreeCastBaseLevel.test.js),
+// (isFreeCastAuthorized.test.js — it cedes the Mastery+Signature faces TO this file), lv1/lv2
+// Mastery pair (spellMasteryPayment.test.js), generic slot ladder + banked-0 refusal + refuted-
+// flag mechanism (resource-flow.test.js), feat-level gate (featFreeCastBaseLevel.test.js),
 // rollback producer (incrementFreeCastResource.test.js — restoreSignatureLatch is LEVEL-UNGATED
-// after the #1512 follow-up; the old spellLevel===3 restore gate is gone), rest re-arm null writes
-// (restRules-shortRest/longRest.test.js), NR-granted stamp ride + one-log-row pin
+// after the #1512 follow-up; the old spellLevel===3 restore gate is gone), rest re-arm null
+// writes (restRules-shortRest/longRest.test.js), NR-granted lv3 stamp ride + one-log-row pin
 // (uncovered.prepareSpellCast.test.js X1).
 //
 // DISK LAW (read at load, drift-throw): public/data/2024/classes.json Wizard .class_levels[19]
 // (level 20) .features[0] 'Signature Spells' (automation.type 'signature_spells'): "Choose two
 // level 3 spells in your spellbook as your signature spells. You always have these spells
 // prepared, and you can cast each of them once at level 3 without expending a spell slot. When
-// you do so, you can't cast them in this way again until you finish a Short or Long Rest. To cast
-// either spell at a higher level, you must expend a spell slot." FREE set = lv3-exact, once per
-// spell, latch fresh = null (rest re-arm; NO CLOCK here). PAID set = every effective level > 3.
-// Caller law: gateLevel = isUpcast ? upcastLevel : spell.level
-// (hooks/combat/useSpellMetamagicFlow/useCustomHandlers.js:19-20).
+// you do so, you can't cast them in this way again until you finish a Short or Long Rest. To
+// cast either spell at a higher level, you must expend a spell slot." FREE set = lv3-exact, once
+// per spell, latch fresh = null (rest re-arm; NO CLOCK here). PAID set = every effective level
+// > 3. Caller law: gateLevel = isUpcast ? upcastLevel : spell.level (the gateLevel rows in
+// useCustomHandlers.js / useComplexSpellHandlers.js / useTwoStageHandlers.js).
 //
-// LIVE SEAMS (spellPreparationService.js, verified on disk 2026-12-12):
-//   authorize — masteryOrSavantFreeCast :327; signature branch :333-339 (selection includes &&
-//     spellLevel === 3 :334, !used :337); consumed via FREE_CAST_CHECKS :505. Caller-flag
-//     intersection resolveFreeCastPayment :571-578 (flag && LIVE list re-read — a lying flag
-//     pays normally; the mechanism itself is resource-flow's, ceded).
-//   stamp — consumeSpecialFreeCastFlags :736, signature branch :770-774 (gate :771, stamp :773);
-//     reached ONLY on the free lane (consumeSpellResource chain :1164-1190). fixpass#72 facet (b):
-//     the stamp's level input is the EFFECTIVE cast level — consumeFreeCast :1072 threads
-//     effectiveSpellLevel through decrementFreeCastResource :797 — so a free upcast never burns
-//     the lv3 entitlement; the cross-lane regression face is pinned at the foot of this file.
-//   pay — consumeUpcastSlot :1035-1043 (cast-level key :1036, banked-0 deny :1040), consumeBaseSlot
-//     :1090; effectiveSpellLevel :1304; modifiedSpell ternary :1344-1346; metaCtx payment stamps
-//     :1362-1363 (SP-005 carries the refusal truth).
-//   Latch bytes: 'SignatureSpells_selection' [spell1, spell2] (signatureSpellsHandler.js:116);
+// LIVE SEAMS (by FUNCTION — line refs drift, function names don't):
+//   authorize — masteryOrSavantFreeCast (selection includes && spellLevel === 3 && !used);
+//     consumed via FREE_CAST_CHECKS. Caller-flag intersection resolveFreeCastPayment (flag &&
+//     LIVE list re-read — a lying flag pays normally; the mechanism itself is resource-flow's,
+//     ceded).
+//   stamp — consumeSpecialFreeCastFlags signature arm, reached ONLY on the free lane
+//     (consumeSpellResource chain). fixpass#72 facet (b): the stamp's level input is the
+//     EFFECTIVE cast level — consumeFreeCast threads effectiveSpellLevel through
+//     decrementFreeCastResource — so a free upcast never burns the lv3 entitlement; the
+//     cross-lane regression face is pinned at the foot of this file.
+//   pay — consumeUpcastSlot (cast-level key spell_slots_level_${effectiveSpellLevel}, banked-0
+//     deny), consumeBaseSlot; the modifiedSpell {level, baseLevel} stamp and the metaCtx
+//     payment envelope (SP-005 carries the refusal truth).
+//   Latch bytes: 'SignatureSpells_selection' [spell1, spell2] (signatureSpellsHandler.js);
 //     used-key SignatureSpells_<spellName.replace(/\s+/g,'_')>_used; fresh = null (rest re-arm).
 //     Slot keys + lv20 max bank are disk bytes: class_levels[19].spellcasting 4/3/3/3/3/2/2/1/1.
 //
@@ -42,24 +43,21 @@
 // store — consume reads what it wrote; campaign locked 'test-campaign'):
 //   lv3 free fresh      | write exactly [latch,true]                 | ZERO spell_slots reads/writes
 //   lv3 second, spent   | write [spell_slots_level_3, 3->2]          | latch stays true (no re-stamp)
-//   lv4 / lv9 upcast    | [spell_slots_level_4, 3->2] / [spell_slots_level_9, 1->0] | latch null
-//   lv5 banked 0 DENY   | ZERO writes (:1040 <=0 honored)            | latch null; lv3 entitlement
-//     survives every paid/refused upcast (re-authorization against the SAME live store).
+//   lv4 / lv9 upcast    | [spell_slots_level_4, 3->2] / [..._9, 1->0] | latch null; lv3 entitlement survives
+//   lv5 banked 0 DENY   | ZERO writes                                | modifiedSpell stays upcast (caller aborts)
 //
-// KILL MATRIX (mutant -> killing row; line refs current 2026-12-12):
-//   :334 `=== 3` -> `>= 3`        | matrix lv4-9 deny loop flips true; upcast rows' gate echo fails
-//   :337 `!used` -> true          | matrix spent-deny row fails
-//   :771 stamp gate dropped       | upcast rows' latch-null pins fail
-//   :773 stamp dropped            | pair-row exact-of-1 + store byte fail
-//   :830 effective->base level    | cross-lane free lv5 upcast row: Signature stamp fires — its latch-null + write-census pins fail (fixpass#72 facet b)
-//   :1159 drop `!isFreeCast`      | free lv3 also pays — pair-row zero-slot-read census fails
-//   :1036 key spell.level         | lv4/lv9 rows' write tuple fails
-//   :1040 `<=0` -> `<0`           | DENY row writes -1 — zero-writes census fails
-//   :1344 ternary drop            | modifiedSpell level/baseLevel pins fail on the upcast rows
-//   :1362-1363 envelope drop      | metaCtx toStrictEqual fails on EVERY row
+// KILL MATRIX (mutant -> killing row):
+//   authorize `=== 3` -> `>= 3`         | matrix lv4-9 deny loop flips true (needs the FRESH latch)
+//   authorize `!used` -> true           | matrix spent-deny row fails
+//   stamp level gate dropped            | upcast rows' latch-null pins fail
+//   stamp effective->base level         | cross-lane free lv5 upcast row fails (fixpass#72 facet b)
+//   free lane also pays (drop `!isFreeCast`) | pair-row zero-slot-read census fails
+//   pay key = base level                | lv4/lv9 rows' write tuple fails
+//   pay guard `<=0` -> `<0`             | DENY row writes -1 — zero-writes census fails
+//   pay guard `<=0` -> `<=1`            | lv9 bank-1->0 row refuses
 //
 // MOCK CENSUS: 5 mocked module boundaries — useRuntimeState (LIVE mem store: a missing key answers
-// null, REAL useRuntimeState.js getRuntimeValue :141/:152-153), combatData(null),
+// null, REAL useRuntimeState.js getRuntimeValue semantics), combatData(null),
 // concentrationService(trio), storage, logService. REAL: metamagicRules (canned-hollowing ban —
 // isPsionicSpell/hasPsionicSorcery compute over the fixture passives []), castingTimeUtils (never
 // reached on these rows). Fixture ships an automation skeleton + spellAbilities so passive/psionic
@@ -160,7 +158,7 @@ function makeStats() {
 // null (REAL useRuntimeState getRuntimeValue), so the falsy-map rows see store truth.
 function liveRuntime(initial = {}) {
   const store = {
-    SignatureSpells_selection: [diskFireball.name, diskSlow.name], // signatureSpellsHandler.js:116 [spell1, spell2]
+    SignatureSpells_selection: [diskFireball.name, diskSlow.name], // signatureSpellsHandler.js writes [spell1, spell2]
     ...cloneDeep(lv20Bank),
     ...initial,
   };
@@ -169,7 +167,7 @@ function liveRuntime(initial = {}) {
   return store;
 }
 
-// Caller-faithful effective-level gate (useCustomHandlers.js:19-20).
+// Caller-faithful effective-level gate (the gateLevel law: isUpcast ? upcastLevel : spell.level).
 const gate = (spellName, effectiveLevel, stats) =>
   isFreeCastAuthorized(CASTER, spellName, effectiveLevel, stats, CAMPAIGN);
 
@@ -196,6 +194,8 @@ describe('CLA-312 — Signature Spells upcast payment (2024 Wizard lv20)', () =>
     expect(gate(diskCounterspell.name, 3, stats)).toBe(false);        // name-exact: off-list lv3 denies
     expect(gate('fireball', 3, stats)).toBe(false);                   // case trail: selection is case-exact
     // Level gate: EXACTLY lv3 rides free — every upcast level denies even with a fresh latch
+    // (the fresh re-arm above is load-bearing: against a spent latch even a `>= 3` mutant denies
+    // via the used-check, so only a fresh store kills the level-gate mutant).
     for (const lv of [4, 5, 6, 7, 8, 9]) {
       expect(gate('Fireball', lv, stats)).toBe(false);
     }
@@ -241,9 +241,10 @@ describe('CLA-312 — Signature Spells upcast payment (2024 Wizard lv20)', () =>
     expect(r2.metaCtx).toStrictEqual({ oldConcentrationSpell: null, shouldSetConcentration: false, freeCastUsed: false, slotConsumed: true });
   });
 
-  // Rows: lv4 = nearest the free boundary (bank 3->2), lv9 = top of the ladder (bank 1->0).
-  // The write key is level-generic (spell_slots_level_${effectiveSpellLevel}) — middle levels
-  // re-execute the identical path and kill no additional mutant.
+  // Rows: lv4 = nearest the free boundary (bank 3->2), lv9 = top of the ladder (bank 1->0 — the
+  // only row that kills a `<=0` -> `<=1` pay-guard mutant). The write key is level-generic
+  // (spell_slots_level_${effectiveSpellLevel}) — middle levels re-execute the identical path and
+  // kill no additional mutant.
   it.each([4, 9])('lv%d upcast pays spell_slots_level_%d exactly once and leaves the lv3 entitlement intact', async (lv) => {
     const stats = makeStats();
     const store = liveRuntime();
@@ -267,27 +268,27 @@ describe('CLA-312 — Signature Spells upcast payment (2024 Wizard lv20)', () =>
     expect(r.metaCtx).toStrictEqual({ oldConcentrationSpell: null, shouldSetConcentration: false, freeCastUsed: false, slotConsumed: true });
   });
 
-  it('lv5 banked at 0: payment refused, zero writes, lv3 free entitlement survives', async () => {
+  // The generic banked-0 denial (zero writes, metaCtx refusal truth, purity) is pinned on the
+  // SAME execution path by resource-flow.test.js row U-zero; this row keeps only the faces that
+  // are unique HERE: a refused upcast still returns the UPCAST modifiedSpell (the caller aborts
+  // via metaCtx.slotConsumed=false — SP-005) and nothing at all is written, so the lv3
+  // entitlement cannot be burned by a refusal.
+  it('lv5 banked at 0: refusal writes nothing and the modifiedSpell stays upcast — caller aborts via metaCtx', async () => {
     const stats = makeStats();
-    const store = liveRuntime({ spell_slots_level_5: 0 });
+    liveRuntime({ spell_slots_level_5: 0 });
     const freeCastAuthorized = gate('Fireball', 5, stats);
     expect(freeCastAuthorized).toBe(false);
 
-    const spell = { ...diskFireball };
-    const r = await prepareSpellCast(spell, {}, {
+    const r = await prepareSpellCast({ ...diskFireball }, {}, {
       playerName: CASTER, playerStats: stats, campaignName: CAMPAIGN,
       isUpcast: true, upcastLevel: 5, freeCastAuthorized,
     });
 
     expect(r.slotConsumed).toBe(false);
     expect(r.freeCastUsed).toBe(false);
-    expect(setRuntimeValue).toHaveBeenCalledTimes(0);               // :1040 <=0 deny — never writes -1
-    expect(store.spell_slots_level_5).toBe(0);
-    expect(store[LATCH] ?? null).toBe(null);                     // refusal did not consume the free cast
-    expect(gate('Fireball', 3, stats)).toBe(true);
-    expect(r.metaCtx).toStrictEqual({ oldConcentrationSpell: null, shouldSetConcentration: false, freeCastUsed: false, slotConsumed: false }); // SP-005 carries the refusal truth
-    expect(r.modifiedSpell.level).toBe(5);                       // modifiedSpell still upcast — abort is caller-side via metaCtx
-    expect(spell.level).toBe(3);
+    expect(setRuntimeValue).toHaveBeenCalledTimes(0);               // consumeUpcastSlot `<= 0` guard — never writes -1
+    expect(r.metaCtx).toStrictEqual({ oldConcentrationSpell: null, shouldSetConcentration: false, freeCastUsed: false, slotConsumed: false });
+    expect(r.modifiedSpell.level).toBe(5);                          // still upcast — abort is caller-side via metaCtx
   });
 
   // CLA-312 CROSS-LANE regression (fixpass#72 facet b): a free UPCAST of a Signature-selected

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 //
 // SKIP AUTHORITY — metamagic gate lane.
 // Owns the gate → pending (UNPAID) → skip contract for the gated spells below
@@ -34,6 +34,11 @@
 // only write channels are setRuntimeValue (slot ledger) and
 // incrementFreeCastResource (free-cast), so these three spies are exhaustive.
 //
+// 2026-12-25 STRENGTHEN: the census also pins the CAST-NEVER-HAPPENED legs —
+// onExecute / executeHandler / prepareSpellCast must stay untouched, so a
+// skip miswired to a confirm-style handler fails even if the silent variant
+// logs nothing. Verified un-polluted: gate arming calls none of the three.
+//
 // 2026-12-13 CONSOLIDATION + DISK AUTHORITY: the 18 per-spell rows shared ONE
 // execution path (createSkipHandler's unpaid branch), so they aggregate into a
 // single offenders-style sweep (the gate.test.js / handler-guards.test.js house
@@ -50,7 +55,8 @@ import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { setRuntimeValue } from '../runtime/useRuntimeState.js';
-import { incrementFreeCastResource } from '../../services/rules/spells/spellPreparationService.js';
+import { incrementFreeCastResource, prepareSpellCast } from '../../services/rules/spells/spellPreparationService.js';
+import { executeHandler } from '../../services/automation/index.js';
 import spells5e from '../../../public/data/spells.json';
 
 vi.mock('./useMetamagic.js', () => ({
@@ -234,17 +240,18 @@ const CASTER = 'TestSorcerer';
 
 function renderFlow() {
   const setPopupHtml = vi.fn();
+  const onExecute = vi.fn();
   const { result } = renderHook(() =>
     useSpellMetamagicFlow({
       playerStats: { name: CASTER, class: { name: 'Sorcerer' }, level: 5 },
       campaignName: CAMPAIGN,
-      onExecute: vi.fn(),
+      onExecute,
       setSecondaryTargetModal: null,
       characters: [],
       setPopupHtml,
     })
   );
-  return { result, setPopupHtml };
+  return { result, setPopupHtml, onExecute };
 }
 
 // ── Authority table ────────────────────────────────────────────────────────────
@@ -303,12 +310,12 @@ describe('useSpellMetamagicFlow — skip lane authority', () => {
   // regression lists EVERY affected spell in one failure message, while a
   // per-spell wiring bug (a skip handler bound to the wrong pending type)
   // leaves that spell's pending armed and fails its row.
-  it('every gated spell — armed unpaid skip clears pending with zero writes (no log, no refund)', async () => {
+  it('every gated spell — armed unpaid skip clears pending with zero writes (no log, no refund, no dispatch, no pay)', async () => {
     const failures = [];
     for (const tc of skipCases) {
       try {
         vi.clearAllMocks();
-        const { result } = renderFlow();
+        const { result, onExecute } = renderFlow();
 
         // Gate arms pending for the sorcerer — UNPAID (makePending spends
         // nothing). Non-vacuity: without this the skip census could pass on
@@ -327,6 +334,12 @@ describe('useSpellMetamagicFlow — skip lane authority', () => {
         if (addEntry.mock.calls.length > 0) failures.push(`${tc.spell}: skip logged ${addEntry.mock.calls.length} entr(ies)`);
         if (setRuntimeValue.mock.calls.length > 0) failures.push(`${tc.spell}: skip wrote runtime state ${setRuntimeValue.mock.calls.length} time(s)`);
         if (incrementFreeCastResource.mock.calls.length > 0) failures.push(`${tc.spell}: skip credited the free-cast resource`);
+        // Cast-never-happened legs: a miswired skip bound to a confirm-style
+        // handler must not dispatch the cast or pay for it. (addEntry above
+        // already catches the logging variant; these pin the silent variant.)
+        if (onExecute.mock.calls.length > 0) failures.push(`${tc.spell}: skip dispatched the cast via onExecute`);
+        if (executeHandler.mock.calls.length > 0) failures.push(`${tc.spell}: skip dispatched the cast via executeHandler`);
+        if (prepareSpellCast.mock.calls.length > 0) failures.push(`${tc.spell}: skip paid for the cast (prepareSpellCast)`);
       } catch (e) {
         failures.push(`${tc.spell}: threw ${e?.message}`);
       }

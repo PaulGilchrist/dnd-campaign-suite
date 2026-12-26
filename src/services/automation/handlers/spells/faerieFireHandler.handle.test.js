@@ -1,58 +1,56 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 /**
  * faerieFire TRIO lane #1907 — handle() orchestration (faerieFireHandler.js).
- * TRIO SEAM MAP (this header is the trio's canonical map; siblings back-to-back):
+ * Canonical TRIO SEAM MAP (this header is the trio's map; siblings back-to-back):
  *  - #1907 THIS FILE — handle orchestration: combat-context validation popup
- *        (three input classes: null context, context missing .creatures, empty creatures),
- *        target selection via selectFaerieTargets (default-all-except-caster,
- *        metaCtx.targets filter, caster excluded FROM an explicit selection, empty-after-
- *        filter popup), storeSpellLastAttack payload, per-target loop
- *        SHAPE: immunity gate counts and prompt-skip (hasDexImmunity case
- *        normalization 'dex'/'Dexterity' — the trio has no helpers lane, so the variant
- *        table pins here), exact-key createSaveListener option pins incl. dead
- *        heightenTarget byte inert (B7-A #30/S268), and mixed-outcome branch dispatch proven by reaches-applier
- *        smoke (failed leg lands the campaign targetEffects write, saved leg lands none).
- *  - #1908 faerieFireHandler.save-handling.test.js — owns save-handling OUTCOMES:
- *        outlineTarget internals (te SHAPE, activeBuffs shape, addExpiration
- *        enqueue, Invisible-condition removal, addTargetResult payloads, log envelopes),
- *        recordFaerieFireSaveSuccess internals, and registerSpellConcentration
- *        content (areaSpellUtils.js L25-31 via its combatData/concentrationService mocks).
- *  - #1909 faerieFireHandler.summary.test.js — owns faerieFireSummary template
- *        composition (full-string/contains pins, immune-note omission, all-saved branch)
- *        plus null/non-array runtime-store fallbacks and addEntry .catch() exercises.
+ *        (null context / missing .creatures / empty creatures), target selection
+ *        (default-all-except-caster in board order, metaCtx.targets filter, caster
+ *        dropped from an explicit selection, no-survivor popup), exact-key
+ *        createSaveListener option pins incl. the dead heightenTarget byte inert
+ *        (B7-A #30/S268), immunity-gate per-target skip + plural-count evidence
+ *        ('DEX'/'dex'/'Dexterity' normalization table — the trio has no helpers
+ *        lane, so the variants pin here), and the mixed-outcome loop dispatch
+ *        (failed leg lands the campaign targetEffects write, saved leg lands none).
+ *  - #1908 faerieFireHandler.save-handling.test.js — save-outcome INTERNALS:
+ *        outlineTarget writes (te shape, activeBuffs, backstop expiration,
+ *        Invisible-condition removal), recordFaerieFireSaveSuccess, log envelopes,
+ *        registerSpellConcentration wiring (its mocked lane).
+ *  - #1909 faerieFireHandler.summary.test.js — faerieFireSummary full-string
+ *        templates, runtime-store fallbacks, addEntry .catch() sites,
+ *        concentration-DC proficiency fallback, and the hasDexImmunity NEGATIVE
+ *        leg (non-DEX immunities array) — the trio's only negative gate row.
  *
- * Caller liveness (re-verified at source 2026-12-18): dispatched via automation/index.js
- * (handleFaerieFire import + the `faerie_fire: handleFaerieFire` HANDLER_MAP registration)
- * — faerie_fire is NOT routed via automationRouter.js (the 2026-10-16 header's L255
- * specialActions cite was wrong; dispatch is the index.js HANDLER_MAP, per #1908's
- * header). Automation meta produced by rules/features/faerieFireService.js. Live
- * consumers of the te this handler emits: conditionEffects.js's faerie_fire lane,
- * clearExpirationEffects.js's handleRemoveFaerieFire ('remove_faerie_fire'),
- * concentrationService.js's clearFaerieFire, ConditionEffectBadges.jsx's faerie_fire
- * teTypes.
+ * Caller liveness (verified at source 2026-12-18): dispatched via automation/index.js
+ * HANDLER_MAP (`faerie_fire: handleFaerieFire`); meta from
+ * rules/features/faerieFireService.js. Live consumers of the emitted te:
+ * conditionEffects.js, clearExpirationEffects.js ('remove_faerie_fire'),
+ * concentrationService.js (clearFaerieFire), ConditionEffectBadges.jsx.
  *
- * Sibling-overlap flags (exact test names):
- *  - #1909 'should handle all targets being the caster' duplicates this lane's
- *        'should return early when all creatures are the caster' (selection is handle's
- *        orchestration — owned HERE; recommend dropping it from #1909).
- *  - this lane's former 'should report all targets saving successfully' was TRIMMED
- *        2026-10-16: fully owned by #1909 'should generate summary when no creatures
- *        affected (all saved)' (same setup, superset pins).
- *  - immune-count SUMMARY wording pins live in #1909 ('should include immune count in
- *        summary when some are immune', singular leg); this lane pins only the prompt-
- *        skip orchestration and the plural-count evidence of gate dispatch.
+ * Re-maintained 2026-12-25 (13→8 blocks, consolidations only — no leg lost):
+ *  - the three combat-context validation tests → one it.each over the three input
+ *    classes (each row now ALSO asserts the popup envelope + no-prompt guard the
+ *    old rows 2-3 skipped — strictly stronger);
+ *  - 'all creatures are the caster' + 'empty after filtering' (same
+ *    targets.length===0 guard, different selection inputs) → one it.each;
+ *  - 'metaCtx.targets filter' + 'exclude caster from selected targets' (selection
+ *    filter + caster-drop on the same guard) → one it.each;
+ *  - the two immunity-gate tests → one combat carrying all three immunity-name
+ *    variants ('DEX'/'dex'/'Dexterity', count 3) — variant normalization and
+ *    plural-count evidence in a single row.
+ * The #1909 'all targets are the caster' duplicate this header once flagged was
+ * already dropped there (2026-12-18), so the selection lane here is unique.
  *
- * Lane patterns: exact-key pins on save-prompt options and storeSpellLastAttack payload;
- * mockGetRuntimeValue router over positional then-chains; makeSaveListener helper returns
- * a fresh resolved listener; makeAction MERGES automation overrides (saveType/saveDc stay
- * at the authored defaults unless overridden). spellNoticePopup runs live — its popup
- * envelope shape is asserted through its real composition. areaSpellUtils stays live
- * deliberately; concentration content is NOT pinned here (#1908's mocked lane).
- * No setTimeout / vi.waitFor needed — handle awaits its own promise chain.
+ * Lane patterns: mockGetRuntimeValue router over positional then-chains;
+ * makeSaveListener returns a fresh pre-resolved listener; makeAction MERGES
+ * automation overrides. spellNoticePopup + areaSpellUtils run live deliberately —
+ * concentration content is NOT pinned here (#1908's mocked lane). The
+ * useRuntimeState mock carries deleteRuntimeKey because targetEffectsBucket.js
+ * (LIVE here) imports it for the drain-to-evict branch (same surface as #1908);
+ * no test here empties the bucket. No timers: handle awaits its own promise chain.
  *
- * Turn-based: 'concentration' / 'Concentration, up to 1 minute' are latch strings cleared
- * at concentration/initiative/rest seams via addExpiration — never a wall-clock; no
- * timers in this file.
+ * Turn-based: 'concentration' / 'Concentration, up to 1 minute' are latch strings
+ * cleared at concentration/initiative/rest seams via addExpiration — never a
+ * wall-clock; no timers in this file.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -75,9 +73,13 @@ vi.mock('../../../ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
 
+// deleteRuntimeKey included because targetEffectsBucket.js (LIVE here) imports it
+// for the drain-to-evict empty-bucket branch — no test here empties the bucket,
+// but the mock surface must match the module's imports (same as #1908).
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../common/damageRollback.js', () => ({
@@ -114,8 +116,14 @@ const baseCombatContext = {
   placedItems: [],
 };
 
-function makeSaveListener(promiseResult, promptId) {
-  return { promptId: promptId || 'faerie-prompt', promise: Promise.resolve(promiseResult) };
+const onlyCasterCombat = {
+  creatures: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
+  players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
+  placedItems: [],
+};
+
+function makeSaveListener(promiseResult) {
+  return { promptId: 'faerie-prompt', promise: Promise.resolve(promiseResult) };
 }
 
 function mockGetRuntimeValue(dispatch) {
@@ -137,28 +145,19 @@ describe('faerieFireHandler.handle', () => {
   });
 
   describe('combat context validation', () => {
-    it('should return popup when no combat context exists', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(null);
+    it.each([
+      ['a null context', null],
+      ['a context with an empty creatures array', { creatures: [] }],
+      ['a context missing the creatures property', {}],
+    ])('should return the no-creatures popup for %s', async (_label, context) => {
+      damageUtils.getCombatContext.mockResolvedValue(context);
+
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toContain('No creatures in combat');
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('should return popup when combat context has no creatures', async () => {
-      damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('No creatures in combat');
-      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('should return popup when combat context has no creatures property', async () => {
-      damageUtils.getCombatContext.mockResolvedValue({});
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('No creatures in combat');
     });
   });
 
@@ -178,55 +177,29 @@ describe('faerieFireHandler.handle', () => {
         2, campaignName, expect.objectContaining({ targetName: 'Orc' }));
     });
 
-    it('should return early when all creatures are the caster', async () => {
-      const onlyPlayerCombat = {
-        creatures: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
-        players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
-        placedItems: [],
-      };
-      damageUtils.getCombatContext.mockResolvedValue(onlyPlayerCombat);
+    it.each([
+      { label: 'only the caster is in combat', combat: onlyCasterCombat, metaCtx: null },
+      { label: 'the explicit selection is empty', combat: baseCombatContext, metaCtx: { targets: [] } },
+    ])('should return the no-creatures-selected popup when $label', async ({ combat, metaCtx }) => {
+      damageUtils.getCombatContext.mockResolvedValue(combat);
       savePrompt.createSaveListener.mockReturnValue(makeSaveListener({ success: true }));
+      const action = metaCtx ? { ...makeAction(), metaCtx } : makeAction();
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-      expect(result.payload.description).toContain('No creatures selected');
-    });
-
-    it('should filter targets when metaCtx.targets is provided', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(14);
-      mockEmptyStores();
-      savePrompt.createSaveListener.mockReturnValue(makeSaveListener({ success: false }));
-
-      const action = { ...makeAction(), metaCtx: { targets: ['Goblin'] } };
-      await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({ targetName: 'Goblin' }),
-      );
-    });
-
-    it('should return early when selected targets are empty after filtering', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(14);
-
-      const action = { ...makeAction(), metaCtx: { targets: [] } };
       const result = await handle(action, makePlayerStats(), campaignName, null);
 
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('No creatures selected');
     });
 
-    it('should exclude caster from selected targets', async () => {
+    it.each([
+      { label: 'names a single target', targets: ['Goblin'] },
+      { label: 'names the caster plus a target', targets: ['TestCaster', 'Goblin'] },
+    ])('should prompt only the selected non-caster target when the selection $label', async ({ targets }) => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(14);
       savePrompt.createSaveListener.mockReturnValue(makeSaveListener({ success: true }));
 
-      const action = { ...makeAction(), metaCtx: { targets: ['TestCaster', 'Goblin'] } };
-      await handle(action, makePlayerStats(), campaignName, null);
+      await handle({ ...makeAction(), metaCtx: { targets } }, makePlayerStats(), campaignName, null);
 
       expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
       expect(savePrompt.createSaveListener).toHaveBeenCalledWith(
@@ -237,17 +210,22 @@ describe('faerieFireHandler.handle', () => {
   });
 
   describe('immunity gate (per-target, before prompt)', () => {
-    it('should skip creatures with DEX immunity', async () => {
+    it('should skip every DEX-immunity variant and report the plural immune count', async () => {
+      // 'DEX'/'dex'/'Dexterity' all normalize to a skip (hasDexImmunity lowercases);
+      // the non-immune Goblin is still prompted, and the summary carries the count.
       const combatWithImmune = {
         ...baseCombatContext,
         creatures: [
           { name: 'Goblin', type: 'monster' },
           { name: 'IronGolem', type: 'monster', weaknessesAndResistivities: { immunities: ['DEX'] } },
+          { name: 'SteelGolem', type: 'monster', weaknessesAndResistivities: { immunities: ['dex'] } },
+          { name: 'MithrilGolem', type: 'monster', weaknessesAndResistivities: { immunities: ['Dexterity'] } },
           { name: 'TestCaster', gridX: 5, gridY: 10 },
         ],
       };
       damageUtils.getCombatContext.mockResolvedValue(combatWithImmune);
       savePrompt.buildSaveDc.mockReturnValue(14);
+      mockEmptyStores();
       savePrompt.createSaveListener.mockReturnValue(makeSaveListener({ success: false }));
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
@@ -257,36 +235,12 @@ describe('faerieFireHandler.handle', () => {
         campaignName,
         expect.objectContaining({ targetName: 'Goblin' }),
       );
-      expect(result.payload.description).toContain('1 creature(s) immune');
-    });
-
-    it('should skip creatures with dex and Dexterity immunity variants', async () => {
-      const combatWithImmune = {
-        ...baseCombatContext,
-        creatures: [
-          { name: 'Goblin', type: 'monster' },
-          { name: 'IronGolem', type: 'monster', weaknessesAndResistivities: { immunities: ['dex'] } },
-          { name: 'SteelGolem', type: 'monster', weaknessesAndResistivities: { immunities: ['Dexterity'] } },
-          { name: 'TestCaster', gridX: 5, gridY: 10 },
-        ],
-      };
-      damageUtils.getCombatContext.mockResolvedValue(combatWithImmune);
-      savePrompt.buildSaveDc.mockReturnValue(14);
-      savePrompt.createSaveListener.mockReturnValue(makeSaveListener({ success: false }));
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({ targetName: 'Goblin' }),
-      );
-      expect(result.payload.description).toContain('2 creature(s) immune');
+      expect(result.payload.description).toContain('3 creature(s) immune');
     });
   });
 
   describe('save prompt wiring', () => {
-    it('should build exact DEX save-prompt options per target; dead heightenTarget byte never reaches them (B7-A #30/S268)', async () => {
+    it('should build exact DEX save-prompt options per target and never read a stamped heightenTarget (B7-A #30 dead-byte guard)', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(14);
       mockEmptyStores();
@@ -295,11 +249,10 @@ describe('faerieFireHandler.handle', () => {
       const action = { ...makeAction(), metaCtx: { heightenTarget: 'Goblin' } };
       await handle(action, makePlayerStats(), campaignName, null);
 
-      // B7-A #30 (S268 family sweep): the metaCtx.heightenTarget disadvantage
-      // read was DELETED as dead — the lane's producer (triggerFaerieFire ←
-      // handleFaerieFire) forwards the cast-flow metaCtx, which never carries
-      // heightenTarget — so BOTH prompts carry the identical exact config with
-      // NO disadvantage key, even when a fixture stamps the dead byte.
+      // B7-A #30 (S268 family sweep): the metaCtx.heightenTarget disadvantage read
+      // was DELETED as dead — the lane's producer forwards a cast-flow metaCtx that
+      // never carries heightenTarget — so BOTH prompts carry the identical exact
+      // config with NO disadvantage key, even when a fixture stamps the dead byte.
       expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(
         1,
         campaignName,

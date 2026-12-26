@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // MA-0102/MA-0212 lanes: Gold Dragon Weakening Breath picker — damageless STR
 // cone. The picker seam owns: weakening-clause copy (never the MA-0090 "null
 // null damage" / half-damage boilerplate), the RAW "isn't currently affected
@@ -145,7 +145,6 @@ beforeEach(() => {
 
 describe('MA-0102 Adult Gold Weakening Breath picker', () => {
   it('RAW exclusion: creatures already carrying this dragon\'s weakening_breath te are excluded; same-effect te from another source never excludes', async () => {
-    spyRandom([0.5]);
     runtime.store['campaign.targetEffects'] = [
       { target: 'Thug 1', effect: 'weakening_breath', source: 'Adult Gold Dragon 1' },
       { target: 'Acolyte 2', effect: 'weakening_breath', source: 'Ancient Gold Dragon 9' },

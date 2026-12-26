@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Deterministic unit tests for savePrompt.js's CONSTRUCTION/DISPATCH lane:
 // buildSaveDc arithmetic, createSaveListener's exact sendSavePrompt payload
 // (the modal contract) + promptId routing, and the registerLiveSaveListener/
@@ -6,7 +6,12 @@
 // use to project liveness — the ONLY pin of the pair's suppress/re-arm
 // interaction with resolveConsumerlessSavePrompt anywhere (the consequence
 // file uses the pair as SETUP for its own module; AreaEffectTargetModalBase
-// pins hasLiveSaveListener at component level).
+// pins hasLiveSaveListener at component level). The middle blocks pin DISK
+// CANON at buildSaveDc's consumer boundary: the migrated races.json rows
+// (fixpass#1238) and the 5e Radiance of the Dawn row (fixpass#1242) must
+// author their book-verified saveAbility faces — this file is the ONLY
+// test-side reader of those disk rows (the handler tests use mirrored
+// fixtures).
 // Downstream lanes live in the sibling files: drain-to-evict
 // (savePrompt.drain-evict), dropPendingSavePrompt (…drop-pending),
 // consumerless lapse copies + owner-tab stamp/pagehide (…consumerless-
@@ -172,15 +177,30 @@ describe('buildSaveDc', () => {
             expect(buildSaveDc({ saveDc: 0 }, basePlayerStats)).toBe(0);
         });
 
-        it('returns default 10 when saveDc is undefined, null, or empty', () => {
-            expect(buildSaveDc({}, basePlayerStats)).toBe(10);
-            expect(buildSaveDc({ saveDc: null }, basePlayerStats)).toBe(10);
-            expect(buildSaveDc({ saveDc: '' }, basePlayerStats)).toBe(10);
+        it('returns default 10 when saveDc is undefined, null, or empty — loud console.error refusal, never a silent sentinel', () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                expect(buildSaveDc({}, basePlayerStats)).toBe(10);
+                expect(buildSaveDc({ saveDc: null }, basePlayerStats)).toBe(10);
+                expect(buildSaveDc({ saveDc: '' }, basePlayerStats)).toBe(10);
+                expect(errSpy).toHaveBeenCalledTimes(3);
+                expect(String(errSpy.mock.calls[0][0])).toContain('no saveDc defined');
+            } finally {
+                errSpy.mockRestore();
+            }
         });
 
-        it('returns default 10 for a missing playerStats (guard branch)', () => {
-            expect(buildSaveDc({ saveDc: 'ability' }, null)).toBe(10);
-            expect(buildSaveDc({ saveDc: 'spell_save_dc' }, undefined)).toBe(10);
+        it('returns default 10 for a missing playerStats — loud console.error guard with ZERO ability lookups', () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                expect(buildSaveDc({ saveDc: 'ability' }, null)).toBe(10);
+                expect(buildSaveDc({ saveDc: 'spell_save_dc' }, undefined)).toBe(10);
+                expect(errSpy).toHaveBeenCalledTimes(2);
+                expect(String(errSpy.mock.calls[0][0])).toContain('playerStats');
+                expect(getAbilityModifier).not.toHaveBeenCalled();
+            } finally {
+                errSpy.mockRestore();
+            }
         });
     });
 });
@@ -190,7 +210,7 @@ describe('buildSaveDc', () => {
 // executeHandler → saveAttackHandler.js:551 buildSaveDc(auto) — the disk
 // automation rides through UNCHANGED, so a row's authored saveAbility IS the
 // DC face it rolls. #1233 face (c) left the `|| 'CON'` fallback
-// load-bearing on these three rows — the 2024 Aasimar face BOOK-WRONG (the
+// load-bearing on these rows — the 2024 Aasimar face BOOK-WRONG (the
 // fallback rolled 8+CON+prof against the book's 8+CHA+prof). #1238 migrated
 // them to their book-verified authored faces (2024 PHB: Necrotic Shroud
 // "DC 8 plus your Charisma modifier and Proficiency Bonus"; Dragonborn
@@ -198,55 +218,40 @@ describe('buildSaveDc', () => {
 // Bonus" — both editions). These pins are the migration falsifiers:
 // reverting a row to the pre-migration shape (no saveAbility) reddens the
 // structural leg, and the behavioral leg proves the resolution reads the
-// AUTHORED face (the Dragonborn decoupling: 8+CON+prof now comes from the
-// authored 'CON', not the fallback's coincidence). The CON fallback itself is
-// RETIRED (#1244 — the B5-13 guard landed: a typeless 'ability' row now
-// refuses with the sentinel 10 + a loud console.error + ZERO ability lookups,
-// pinned in the buildSaveDc block above). #1238 migrated the races rows and
-// #1242 authored the 5e "Channel Divinity: Radiance of the Dawn" WIS face;
-// the seam-parity fixture (radianceOfDawnHandler.test.js) migrated with the
-// guard, so NO pin depends on the fallback anymore.
+// AUTHORED face. The CON fallback itself is RETIRED (#1244 — the B5-13
+// guard landed: a typeless 'ability' row refuses with the sentinel 10 + a
+// loud console.error + ZERO ability lookups, pinned in the buildSaveDc
+// block above); no pin depends on the fallback anymore.
 describe('migrated races.json rows resolve their authored saveAbility (fixpass#1238)', () => {
-    const findTraitAutomation = (races, raceName, traitName) => {
-        const race = races.find(r => r.name === raceName);
-        const trait = race.traits.find(t => t.name === traitName);
-        return trait.automation;
+    // A trait's automation is a single row object or an array of rows; the
+    // save-bearing row is the one the DC lane reads (first for arrays).
+    const findSaveAutomation = (races, raceName, traitName) => {
+        const race = races.find((r) => r.name === raceName);
+        const trait = race.traits.find((t) => t.name === traitName);
+        return Array.isArray(trait.automation) ? trait.automation[0] : trait.automation;
     };
 
-    it('2024 Aasimar Necrotic Shroud rolls 8 + CHA + prof — the book face, never the CON fallback', () => {
-        const shroudAuto = findTraitAutomation(races2024, 'Aasimar', 'Necrotic Shroud')[0];
+    // Stand-in modifiers make every face discriminating: the authored face
+    // rolls +2 (DC 13 = 8 + 2 + 3); ANY other face rolls +9 (DC 20) — a
+    // misroute, a re-authored row, or a resurrected fallback redden the DC
+    // AND the exact-call leg together.
+    it.each([
+        ['2024 Aasimar Necrotic Shroud rolls 8 + CHA + prof — the book face, never the CON fallback', races2024, 'Aasimar', 'Necrotic Shroud', 'CHA'],
+        ['5e Dragonborn Breath Weapon rolls 8 + CON + prof from the AUTHORED face — decoupled from the retired fallback coincidence', races5e, 'Dragonborn', 'Breath Weapon', 'CON'],
+        ['2024 Dragonborn Breath Weapon rolls 8 + CON + prof from the AUTHORED face — decoupled from the retired fallback coincidence', races2024, 'Dragonborn', 'Breath Weapon', 'CON'],
+    ])('%s', (_label, races, raceName, traitName, authoredFace) => {
+        const auto = findSaveAutomation(races, raceName, traitName);
 
         // Structural leg — the migration itself: the row authors its face.
-        expect(shroudAuto.saveDc).toBe('ability');
-        expect(shroudAuto.saveAbility).toBe('CHA');
+        expect(auto.saveDc).toBe('ability');
+        expect(auto.saveAbility).toBe(authoredFace);
 
-        // Behavioral leg — the resolution reads the authored face (a non-CHA
-        // modifier stands in at 1: a fallback misroute would roll 12, not 16).
-        getAbilityModifier.mockImplementation((_abilities, ability) => (ability === 'CHA' ? 5 : 1));
+        // Behavioral leg — the resolution reads the AUTHORED face, exactly once.
+        getAbilityModifier.mockImplementation((_abilities, ability) => (ability === authoredFace ? 2 : 9));
         const stats = makePlayerStats();
-        expect(buildSaveDc(shroudAuto, stats)).toBe(16); // 8 + 5 + 3
-        expect(getAbilityModifier).toHaveBeenCalledWith(stats.abilities, 'CHA');
-        expect(getAbilityModifier).not.toHaveBeenCalledWith(stats.abilities, 'CON');
-    });
-
-    it('5e + 2024 Dragonborn Breath Weapon roll 8 + CON + prof from the AUTHORED face — decoupled from the fallback coincidence', () => {
-        const bw5e = findTraitAutomation(races5e, 'Dragonborn', 'Breath Weapon');
-        const bw2024 = findTraitAutomation(races2024, 'Dragonborn', 'Breath Weapon');
-
-        // Structural leg — the decoupling: both editions author 'CON'
-        // explicitly (the pre-#1238 rows relied on the fallback's coincidence).
-        expect(bw5e.saveDc).toBe('ability');
-        expect(bw5e.saveAbility).toBe('CON');
-        expect(bw2024.saveDc).toBe('ability');
-        expect(bw2024.saveAbility).toBe('CON');
-
-        // Behavioral leg — the resolution reads the authored face (a non-CON
-        // modifier stands in at 9: a misroute would roll 20, not 13).
-        getAbilityModifier.mockImplementation((_abilities, ability) => (ability === 'CON' ? 2 : 9));
-        const stats = makePlayerStats();
-        expect(buildSaveDc(bw5e, stats)).toBe(13); // 8 + 2 + 3
-        expect(buildSaveDc(bw2024, stats)).toBe(13);
-        expect(getAbilityModifier).toHaveBeenCalledWith(stats.abilities, 'CON');
+        expect(buildSaveDc(auto, stats)).toBe(13); // 8 + 2 + 3
+        expect(getAbilityModifier).toHaveBeenCalledTimes(1);
+        expect(getAbilityModifier).toHaveBeenCalledWith(stats.abilities, authoredFace);
     });
 });
 

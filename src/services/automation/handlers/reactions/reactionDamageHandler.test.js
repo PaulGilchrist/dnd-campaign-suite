@@ -1,18 +1,29 @@
-// @maintained-by-ai 2026-12-13 — deterministic full-mock lane over the stable
+// @maintained-by-ai 2026-12-25 — deterministic full-mock lane over the stable
 // handle() trigger-dispatch table, the generic save / no-save paths, the generic
 // damage-application envelope (save-prompt + save-result wiring), resource-cost
 // validation (Focus Points + uses), Physicians' Touch poison fail-rider, Energy
-// Redirection and CLA-297 Retaliation. Test-trim audit 2026-12-13 (44→39):
-// dropped the FT-103 'other trigger never consults isPolearmWeapon' leg (the
-// generic no-save dispatch pin below catches the same mutation), the Energy
-// 'chosen types is null' row (same Array.isArray coercion branch as the bare
-// string row), the no-melee 'null' row (identical to undefined under `|| []`),
-// the target-refusal '{}' row (same !targetInfo?.target branch as null), and
-// 'applies nothing on save failure when damageExpression is missing' (the
-// alsoInflicts fail row carries NO damageExpression and pins the exact
-// [commit, condition] log census — a broken guard adds a roll row and fails
-// it). Energy save-success log upgraded to the full-shape toEqual census
-// matching the fail leg.
+// Redirection, CLA-297 Retaliation, and the fixpass#398/#399/#402 + PP173
+// trigger gates (Mage Slayer / Sentinel Guardian). Test-trim audit 2026-12-25
+// (95→81 cases): dropped the Mage Slayer 'monster utility cast' twin (the gate
+// legs carry NO creature-kind branch — identical execution of the utility-cast
+// fire pin), the cast-event-leg 'not adjacent' refusal (shared adjacency loop —
+// the gate-order it.each row pins the out_of_range face), the 'holder cast does
+// not mask' leg (same candidate self-exclusion as the holder-own-cast refusal,
+// and it passed under the mutation it named), the Guardian gate-order 'attack
+// missed' row (same hit !== true branch + copy as the stronger production
+// save-stamp row), and the FP-exhaustion 'unset' row (indistinguishable from
+// stored-0 here — maxFocus is 0 with no class row). Corrupt-latch families
+// (Retaliation / Mage Slayer / Guardian) cut 4→2 rows: the old bare values ALL
+// lost `.round` (undefined → NaN), ONE identical execution that never exercised
+// the documented "finiteness, not typeof" law — the new pair (bare scalar;
+// {round: Infinity}) discriminates the `.round` read and the isFinite guard.
+// Resource NaN-GATE families cut 4→2 rows on the same equivalence-class logic
+// ('abc' → NaN coercion; Infinity → the typeof-number non-finite face).
+// STRENGTHENED: the Mage Slayer weapon-stamp + cast-event test now carries a
+// DISTINCT attacker (Orc 2) on the weapon stamp, so a broken spell-origin
+// filter would fire against it and redden the target assertion; the FP 'unset
+// bucket' face became a real default-ladder pin (unset store + non-zero class
+// max → charges max−1, prompt arms — previously unpinned anywhere).
 //
 // TRIO MAP on reactionDamageHandler.js (test-trim audit 2026-10-15):
 // - THIS file owns the generic save-type/no-save paths, Energy Redirection
@@ -742,11 +753,16 @@ describe('reactionDamageHandler', () => {
         // writes, NO retaliation_refused row (a corrupt store is NOT an
         // already_used_this_round row). The finite spent-face pin above stays
         // byte-identical.
+        // Trim audit 2026-12-25: the old four rows ('abc' / {} / NaN / bare
+        // Infinity) were ONE identical execution — the guard reads
+        // storedLatch.round, and every bare scalar lacks it, so all four
+        // coerced to NaN and never exercised the "finiteness, not typeof"
+        // law. Two DISCRIMINATING rows now: a bare non-record scalar (catches
+        // a `?? 0`-style fail-open mutation of the read) and a record whose
+        // round is typeof-number non-finite (the real isFinite face).
         it.each([
-            ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
-            ['an infinite number', Infinity],
+            ['bare non-record scalar', 'abc'],
+            ['non-finite round in record', { round: Infinity }],
         ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
             armTrigger();
             getRuntimeValue.mockImplementation((_name, key) =>
@@ -1096,11 +1112,13 @@ describe('reactionDamageHandler', () => {
             ]);
         });
 
+        // Trim audit 2026-12-25: same discrimination fix as the Retaliation
+        // family — the old four bare values all lost `.round` (undefined →
+        // NaN), one identical execution. Bare scalar + non-finite-round record
+        // are the two distinct faces of the finiteness guard.
         it.each([
-            ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
-            ['an infinite number', Infinity],
+            ['bare non-record scalar', 'abc'],
+            ['non-finite round in record', { round: Infinity }],
         ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
             armCast();
             getRuntimeValue.mockImplementation((_name, key) =>
@@ -1172,20 +1190,13 @@ describe('reactionDamageHandler', () => {
             ]]);
         });
 
-        it('a monster utility cast (the B4-5 seams — monsterUtilitySpellCast.js, the MonsterCardModal CLA-325 advisory route, and the lair/legendary advisory faces — now stamp this record) fires the reaction against the monster caster: the gate legs are creature-kind-agnostic (the Wave 19 "any creature" intent)', async () => {
-            // findLastAttack stays at its lane default (attackEvent null) — the
-            // monster utility cast stamped NO lastAttack record; the cast-event
-            // leg is its ONLY gate visibility.
-            armCastEvent({ casterName: 'Ice Devil 1', spellName: 'Wall of Ice', round: 1, timestamp: FROZEN_NOW });
-
-            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
-
-            expect(result).toEqual({
-                type: 'attack_roll',
-                payload: { attack: LONGSWORD, targetName: 'Ice Devil 1', sourceName: 'Mage Slayer' },
-            });
-            expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Ice Devil 1', 5]]);
-        });
+        // Trim audit 2026-12-25: the 'monster utility cast (Ice Devil 1)'
+        // twin was dropped — the gate legs carry NO creature-kind branch
+        // (readFreshSpellCastCaster / spellCastTriggerCandidates treat the
+        // caster as a name string), so it was an identical execution of the
+        // utility-cast fire pin above with a different string. The monster
+        // PRODUCER lanes (monsterUtilitySpellCast.js / CLA-325 advisory) own
+        // their own stamp tests.
 
         it('a cast from a previous combat (record round above the board round) does not satisfy existence — refuses with the no-cast face, zero spend', async () => {
             armCastEvent({ ...CAST_EVENT, round: 5 }); // board is at round 1 (lane default)
@@ -1218,18 +1229,16 @@ describe('reactionDamageHandler', () => {
             expect(isWithinRange).not.toHaveBeenCalled();
         });
 
-        it('refuses a cast-event-leg caster who is not adjacent — out_of_range face, zero spend', async () => {
-            armCastEvent(CAST_EVENT);
-            isWithinRange.mockResolvedValue(false);
-
-            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
-
-            expect(result).toEqual(mageSlayerRefusal('Cultist is not within 5 feet of you. Mage Slayer requires the caster to be adjacent.'));
-            expect(setRuntimeValue.mock.calls).toEqual([]);
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Cultist', 5]]);
-        });
-
+        // Trim audit 2026-12-25: the standalone 'cast-event-leg caster not
+        // adjacent' refusal was dropped — the shared adjacency loop's
+        // out_of_range face is pinned by the gate-order it.each row 'the
+        // caster is not adjacent', and the cast-event leg feeding that loop
+        // is pinned by the utility-cast fire test. The 'holder's own cast
+        // does not mask' leg was dropped for the same reason: the candidate
+        // self-exclusion is pinned by the holder-own-cast refusal above, and
+        // the mask leg PASSED under the mutation it named (the lastAttack
+        // leg's candidate is checked first, so a missing exclusion filter
+        // still fired against the right caster).
         it('dedupes a PC damage cast that stamped BOTH legs (same caster) — one adjacency consult, fires', async () => {
             armCast(); // lastAttack: Cultist Fireball — the spell-origin leg
             armCastEvent({ ...CAST_EVENT, spellName: 'Fireball' });
@@ -1241,9 +1250,17 @@ describe('reactionDamageHandler', () => {
             expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Cultist', 5]]); // deduped — single consult
         });
 
-        it("the holder's own cast on the cast-event leg does not mask another creature's spell on the lastAttack leg", async () => {
-            armCast(); // lastAttack: Cultist Fireball — spell-origin, adjacent
-            armCastEvent({ ...CAST_EVENT, casterName: 'TestHero', spellName: 'Shield' });
+        it('a utility cast after a weapon-attack stamp by ANOTHER creature still fires against the caster (the weapon stamp is no candidate and does not mask the cast leg)', async () => {
+            // STRENGTHENED (trim audit 2026-12-25): the weapon stamp carries
+            // a DISTINCT attacker (Orc 2) — leg order puts the lastAttack leg
+            // FIRST, so a spell-origin filter that ever let a weapon stamp
+            // become a candidate would consult Orc 2's adjacency first and
+            // fire against it; the full-shape target assertion reddens.
+            armCast({
+                attackEvent: { attackerName: 'Orc 2', targetName: 'TestHero', rollType: 'attack', isSpellDamage: false, saveType: null, saveDc: null, attackName: 'Longsword', weaponType: 'melee', hit: true },
+                result: { attackerName: 'Orc 2', targetName: 'TestHero' },
+            });
+            armCastEvent(CAST_EVENT);
 
             const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
 
@@ -1251,16 +1268,6 @@ describe('reactionDamageHandler', () => {
                 type: 'attack_roll',
                 payload: { attack: LONGSWORD, targetName: 'Cultist', sourceName: 'Mage Slayer' },
             });
-        });
-
-        it('a utility cast after a weapon-attack stamp still fires (the weapon stamp is no candidate and does not mask the cast leg)', async () => {
-            armCast({ attackEvent: { rollType: 'attack', isSpellDamage: false, saveType: null, saveDc: null, attackName: 'Longsword', weaponType: 'melee', hit: true } });
-            armCastEvent(CAST_EVENT);
-
-            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
-
-            expect(result.type).toBe('attack_roll');
-            expect(result.payload.targetName).toBe('Cultist');
         });
 
         it('a corrupt cast-event record (non-finite round) fails closed as stale — loud console.error, the no-cast face, zero spend', async () => {
@@ -1407,11 +1414,13 @@ describe('reactionDamageHandler', () => {
             ]);
         });
 
+        // Trim audit 2026-12-25: same discrimination fix as the Retaliation
+        // family — the old four bare values all lost `.round` (undefined →
+        // NaN), one identical execution. Bare scalar + non-finite-round record
+        // are the two distinct faces of the finiteness guard.
         it.each([
-            ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
-            ['an infinite number', Infinity],
+            ['bare non-record scalar', 'abc'],
+            ['non-finite round in record', { round: Infinity }],
         ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
             armAllyHit();
             getRuntimeValue.mockImplementation((_name, key) =>
@@ -1476,15 +1485,10 @@ describe('reactionDamageHandler', () => {
                 refusalReason: 'target_was_you',
                 refusalWhy: 'the last attack targeted you, not another creature.',
             },
-            {
-                label: 'the last attack missed',
-                arm: { attackEvent: { hit: false } },
-                isWithinRangeResult: true,
-                rangeConsulted: false,
-                description: 'The last attack by Goblin 1 missed — Guardian requires a hit on a target other than you with an attack.',
-                refusalReason: 'attack_missed',
-                refusalWhy: 'the last attack missed.',
-            },
+            // Trim audit 2026-12-25: the plain 'attack missed' (hit: false)
+            // row was dropped — the save-stamp row below runs the SAME
+            // `hit !== true` branch with the SAME copy, and is strictly
+            // stronger (a `hit === false` mutation slips past the plain row).
             {
                 label: 'the last recorded event was a save-based spell cast (the production storeSpellLastAttack shape — no attack-roll hit)',
                 arm: { attackEvent: { rollType: 'spell-save', hit: undefined, attackName: 'Fireball' } },
@@ -1703,16 +1707,16 @@ describe('reactionDamageHandler', () => {
             });
         });
 
-        // FP read is `stored ?? maxFocus` — an unset row defaults to the class
-        // level's focus_points (no class row here → 0 → refuse).
-        it.each([
-            { label: 'the stored count is 0', stored: 0 },
-            { label: 'the stored count is unset (defaults to max, which is 0)', stored: undefined },
-        ])('refuses a focus-point reaction when $label — zero spend', async ({ stored }) => {
+        // FP read is `stored ?? maxFocus` — a spent-out bucket refuses. The
+        // old it.each 'unset' twin was dropped: with no class row maxFocus is
+        // 0, so it ran the SAME branch with the SAME value as stored-0. The
+        // default leg's real face (unset bucket spends from a NON-ZERO class
+        // max — a first-press monk) is pinned by the test below.
+        it('refuses a focus-point reaction when the stored count is 0 — zero spend', async () => {
             const action = saveAction({ resourceCost: 'focus_point' });
             resolveTarget.mockResolvedValue({ target: { name: 'Enemy' } });
             getRuntimeValue.mockImplementation((_name, key) =>
-                key === 'focusPoints' ? stored : undefined);
+                key === 'focusPoints' ? 0 : undefined);
 
             const result = await handle(action, makePlayerStats(), 'test-campaign', null);
 
@@ -1738,6 +1742,23 @@ describe('reactionDamageHandler', () => {
             }));
         });
 
+        it('defaults an unset focusPoints bucket to the class max and charges it (first press)', async () => {
+            const action = saveAction({ resourceCost: 'focus_point' });
+            resolveTarget.mockResolvedValue({ target: { name: 'Enemy' } });
+            const ps = makePlayerStats({
+                level: 1,
+                class: { class_levels: [{ level: 1, focus_points: 4 }] },
+            });
+
+            const result = await handle(action, ps, 'test-campaign', null);
+
+            // `stored ?? maxFocus` → 4 → charge 3, prompt arms (no refusal).
+            expect(setRuntimeValue.mock.calls).toEqual([
+                ['TestHero', 'focusPoints', 3, 'test-campaign'],
+            ]);
+            expect(result.resolved).toBe(true);
+        });
+
         // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): consumeResourceCost's
         // focus_point arm. A non-numeric focusPoints bucket coerces to NaN, and
         // `NaN <= 0` is FALSE — pre-fix a corrupt bucket sailed the gate and the
@@ -1753,8 +1774,6 @@ describe('reactionDamageHandler', () => {
         // row (addEntry never called).
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
             ['an infinite number', Infinity],
         ])('NaN-GATE corrupt focusPoints (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
             const action = saveAction({ resourceCost: 'focus_point' });
@@ -1862,8 +1881,6 @@ describe('reactionDamageHandler', () => {
         // popup, NO campaign-log row. Finiteness, not typeof.
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
             ['an infinite number', Infinity],
         ])('NaN-GATE corrupt uses counter (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
             const action = saveAction({ uses_expression: '1d4' });

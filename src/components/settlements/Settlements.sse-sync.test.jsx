@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Live-sync contract for the Settlements manager (improve settlements-
 // sessions-no-list-sse; payload adoption 2026-12-07): every
 // settlements-list-<campaign> SSE frame (per server/routes/settlements.js
@@ -14,7 +14,7 @@
 // unmount) is pinned against the REAL client in common/subscriber.test.jsx —
 // so only the campaign wiring is pinned here, at the adoption test.
 // Mirrors Notes.sse-sync.test.jsx.
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Settlements from './Settlements';
 
@@ -99,8 +99,9 @@ describe('Settlements live SSE sync', () => {
     expect(loadCallCount).toBe(1);
 
     capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'deleted', id: 'Ironhaven' } });
-    await findByText('Fallcrest');
-    expect(screen.queryByText('Ironhaven')).not.toBeInTheDocument();
+    // Wait for the removal itself (not just a flush yield) so the assertion
+    // cannot race the commit of the deleted row.
+    await waitFor(() => expect(screen.queryByText('Ironhaven')).not.toBeInTheDocument());
     expect(loadCallCount).toBe(1);
   });
 

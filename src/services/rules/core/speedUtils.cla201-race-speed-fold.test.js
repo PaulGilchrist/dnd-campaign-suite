@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // CLA-201 lane — owns applySpeedIncreasePassives and resolveHalfSpeedFeet as pure units.
 // Bug this lane pins: the automation-layer playerStats may carry no speed (the sheet's
 // canonical Speed is derived from the race JSON at the display layer), so a 2014-saved
@@ -41,6 +41,21 @@ const heavyArmorKit = {
     equipment: [{ name: 'Plate Armor', equipment_category: 'Armor', armor_category: 'Heavy' }],
 };
 
+// Owner ruling 2026-12-18 (test-maintain-gated.md Wave 6 — the Shield quirk): the
+// disk Shield row's equipment_category is corrected 'Armor' → 'Shield' (a shield is
+// not armor). The corrected row must trip NEITHER condition leg into a wrong verdict.
+const correctedShieldKit = {
+    inventory: { equipped: ['Shield'] },
+    equipment: [{ name: 'Shield', equipment_category: 'Shield', armor_category: 'Shield' }],
+};
+
+// #2883 (triage head #24): a magic-suffixed equipped armor name resolves through the
+// shared catalog lookup (findCatalogEntry strips "( +1 )"), so the gates see the armor.
+const suffixedPlateKit = {
+    inventory: { equipped: ['Plate Armor ( +1 )'] },
+    equipment: [{ name: 'Plate Armor', equipment_category: 'Armor', armor_category: 'Heavy' }],
+};
+
 describe('applySpeedIncreasePassives (CLA-201)', () => {
     it('folds the bonus onto the base ladder: explicit speed > subrace JSON > race JSON', () => {
         // Explicit summary speed outranks every race-JSON rung (magic-item layer wins).
@@ -80,55 +95,66 @@ describe('applySpeedIncreasePassives (CLA-201)', () => {
         expect(applySpeedIncreasePassives(junk)).toBe(30);
     });
 
-    it('gates speed_bonus by armor condition but applies speed_increase unconditionally', () => {
-        // no_heavy_armor: heavy armor worn denies the bonus.
-        expect(applySpeedIncreasePassives(barbarian({}, heavyArmorKit))).toBeUndefined();
-        // speed_increase never consults the condition — same heavy armor still folds.
-        const increase = barbarian({ effect: 'speed_increase' }, heavyArmorKit);
-        expect(applySpeedIncreasePassives(increase)).toBe(40);
-        // no_armor_no_shield (classes.json Fast Strike-style gating): a bare Shield denies.
-        const shieldOnly = barbarian({ condition: 'no_armor_no_shield' }, { inventory: { equipped: ['Shield'] } });
-        expect(applySpeedIncreasePassives(shieldOnly)).toBeUndefined();
-        // Same passive unarmoured and shield-less: folds onto the race JSON base.
-        expect(applySpeedIncreasePassives(barbarian({ condition: 'no_armor_no_shield' }))).toBe(40);
-    });
-
-    // Owner ruling 2026-12-18 (test-maintain-gated.md Wave 6 — the Shield quirk):
-    // the disk Shield row's equipment_category is corrected 'Armor' → 'Shield'
-    // (a shield is not armor). The gate's armor leg (equipment_category ===
-    // 'Armor', speedUtils.js isWearingArmor) therefore resolves FALSE for a
-    // shield-only character; the no_armor_no_shield denial is unchanged — the
-    // shield leg (checkShieldEquipped, name-based) already denied. This pin
-    // flows the corrected disk shape through the gate: shield-only still denies,
-    // and the corrected row trips NEITHER leg into a wrong grant.
-    it('flows the corrected disk Shield row through both condition legs', () => {
-        const shieldKit = {
-            inventory: { equipped: ['Shield'] },
-            equipment: [{ name: 'Shield', equipment_category: 'Shield', armor_category: 'Shield' }],
-        };
-        // no_armor_no_shield: shield-only denies (the shield leg).
-        expect(applySpeedIncreasePassives(barbarian({ condition: 'no_armor_no_shield' }, shieldKit))).toBeUndefined();
-        // no_heavy_armor: the corrected row is not Heavy — the bonus still folds.
-        expect(applySpeedIncreasePassives(barbarian({ condition: 'no_heavy_armor' }, shieldKit))).toBe(40);
-    });
-
-    it('gates no_armor_no_shield on suffixed equipped armor — same parseItemName normalization as checkHeavyArmor (#2883)', () => {
-        // Triage head #24: isWearingArmor used exact equippedItems.includes(eq.name)
-        // while armorCategoryOf/checkShieldEquipped strip the "( +1 )" suffix — an
-        // equipped "Plate Armor ( +1 )" was Heavy-armor-detected but invisible to
-        // the gate, silently allowing the bonus while wearing (magic) armor.
-        const kit = {
-            inventory: { equipped: ['Plate Armor ( +1 )'] },
-            equipment: [{ name: 'Plate Armor', equipment_category: 'Armor', armor_category: 'Heavy' }],
-        };
-        // Regression leg: the gate now resolves the suffixed name → armor worn →
-        // bonus denied → speed passes through undefined. Mutant-discriminating:
-        // reverting to exact-match makes the gate pass and this returns 40.
-        expect(applySpeedIncreasePassives(barbarian({ condition: 'no_armor_no_shield' }, kit))).toBeUndefined();
-        // Twin leg: both condition legs now agree on the same suffixed name —
-        // no_heavy_armor denies too (the asymmetry's other half was already
-        // normalized; this pins the two gates in agreement).
-        expect(applySpeedIncreasePassives(barbarian({ condition: 'no_heavy_armor' }, kit))).toBeUndefined();
+    // Condition-gate truth table — every leg of speedConditionAllows plus the
+    // speed_increase bypass, over all three equipped-name shapes the gates must
+    // handle (bare name, corrected Shield row, magic-suffixed name).
+    it.each([
+        {
+            label: 'Heavy armor worn denies no_heavy_armor',
+            passive: {},
+            kit: heavyArmorKit,
+            expected: undefined,
+        },
+        {
+            label: 'speed_increase folds even in Heavy armor — the condition is never consulted',
+            passive: { effect: 'speed_increase' },
+            kit: heavyArmorKit,
+            expected: 40,
+        },
+        {
+            label: 'a bare Shield denies no_armor_no_shield (name-based shield leg)',
+            passive: { condition: 'no_armor_no_shield' },
+            kit: { inventory: { equipped: ['Shield'] } },
+            expected: undefined,
+        },
+        {
+            label: 'unarmoured and shield-less folds no_armor_no_shield onto the race JSON base',
+            passive: { condition: 'no_armor_no_shield' },
+            kit: { inventory: { equipped: [] } },
+            expected: 40,
+        },
+        {
+            // Ruling 2026-12-18: shield-only still denies — the shield leg fires
+            // on the corrected row; the armor leg does not mis-trip it.
+            label: 'corrected Shield row (equipment_category "Shield") still denies no_armor_no_shield',
+            passive: { condition: 'no_armor_no_shield' },
+            kit: correctedShieldKit,
+            expected: undefined,
+        },
+        {
+            // Ruling 2026-12-18: the corrected row is not Heavy — the bonus still folds.
+            label: 'corrected Shield row is not Heavy — no_heavy_armor still folds',
+            passive: {},
+            kit: correctedShieldKit,
+            expected: 40,
+        },
+        {
+            // #2883 regression leg: reverting to exact-match equippedItems.includes()
+            // makes the gate invisible to the suffixed name and returns 40.
+            label: 'suffixed "Plate Armor ( +1 )" denies no_armor_no_shield (#2883 normalization)',
+            passive: { condition: 'no_armor_no_shield' },
+            kit: suffixedPlateKit,
+            expected: undefined,
+        },
+        {
+            // Twin leg: both condition legs agree on the same suffixed name.
+            label: 'suffixed "Plate Armor ( +1 )" denies no_heavy_armor too — both legs agree (#2883)',
+            passive: {},
+            kit: suffixedPlateKit,
+            expected: undefined,
+        },
+    ])('condition gate: $label', ({ passive, kit, expected }) => {
+        expect(applySpeedIncreasePassives(barbarian(passive, kit))).toBe(expected);
     });
 
     it('logs an error and returns undefined when a bonus has no base to fold into', () => {
@@ -141,9 +167,9 @@ describe('applySpeedIncreasePassives (CLA-201)', () => {
 
     // Loud posture (#204-class apex guards): every data-hole arm console.errors, then throws.
     // The rules.js getPlayerStats consumer is pre-gated; only direct misuse reaches these arms.
+    // (null and undefined both hit the one `!playerStats` branch — one row suffices.)
     it.each([
-        { label: 'playerStats is undefined', stats: undefined, throwPattern: /Missing playerStats/, logPattern: /missing playerStats/ },
-        { label: 'playerStats is null', stats: null, throwPattern: /Missing playerStats/, logPattern: /missing playerStats/ },
+        { label: 'playerStats is missing', stats: undefined, throwPattern: /Missing playerStats/, logPattern: /missing playerStats/ },
         { label: 'automation.passives is missing', stats: { name: 'Broken' }, throwPattern: /passives.*Broken/, logPattern: /expected passives to be an array/ },
     ])('throws a readable error when $label', ({ stats, throwPattern, logPattern }) => {
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});

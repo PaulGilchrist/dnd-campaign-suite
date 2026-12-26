@@ -1,8 +1,10 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Owner of the Stone Skin automation handler contract: activeBuffs/stoneSkinDamageTypes
-// runtime writes, buff replace/append semantics, the expiry backstop clock wiring
+// runtime writes, buff replace/append merge semantics, the expiry backstop clock wiring
 // (authored duration → clauseDurationClock, owner duration law), concentration
-// save-DC sourcing, and the cast log row. Fully mocked and deterministic.
+// save-DC sourcing, the validate-first refusal guards (duration + damageTypes
+// faces — zero writes, never fabricate), and the cast log row. Fully mocked and
+// deterministic.
 // Two-stage flow wiring lives in useSpellMetamagicFlow suites (which mock this
 // handler); concentration clearing lives in cleanupConcentrationEffects;
 // CharSummary resistance merging reads the real getter but owns display-side
@@ -106,6 +108,22 @@ function stubApplyReads(storedBuffs = []) {
   combatData.getCombatSummary.mockReturnValue(makeCombatContext([PLAYER_NAME, TARGET_NAME]));
 }
 
+// Shared refusal contract: honest popup + ZERO writes of any kind (no buff,
+// no key, no clock, no concentration, no log row). The POST-SPEND doctrine
+// (S66/#1119 + W13=A header): the confirm lane pays the lv4 slot + Diamond
+// Dust BEFORE applyStoneSkin, so a "Nothing spent." logFeatureRefusal row
+// would be a false claim — the guards stay console-only, loud.
+function expectRefusalWithZeroWrites(result) {
+  expect(result.type).toBe('popup');
+  expect(result.payload.type).toBe('automation_info');
+  expect(result.payload.name).toBe('Stone Skin');
+  expect(result.payload.description).toContain('refused');
+  expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+  expect(expirations.addExpiration).not.toHaveBeenCalled();
+  expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+  expect(logService.addEntry).not.toHaveBeenCalled();
+}
+
 // ── Tests ─────────────────────────────────────────────────────────
 
 describe('stoneSkinHandler', () => {
@@ -125,7 +143,7 @@ describe('stoneSkinHandler', () => {
       expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    it('writes the resistance buff, damage-type key, hour-scale expiry backstop, and confirmation popup for a fresh target', async () => {
+    it('a valid apply writes the buff + damage-type key + hour-scale backstop + cast log row + confirmation popup for a fresh target', async () => {
       const action = makeAction();
       stubApplyReads([]);
 
@@ -142,13 +160,15 @@ describe('stoneSkinHandler', () => {
         },
       });
 
+      // Exactly two store writes — the buff list and the damage-type key;
+      // no spurious extras (the refusal tests pin the zero-write opposite).
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         TARGET_NAME,
         'activeBuffs',
         [makeExpectedBuff()],
         CAMPAIGN_NAME,
       );
-
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         TARGET_NAME,
         'stoneSkinDamageTypes',
@@ -156,57 +176,66 @@ describe('stoneSkinHandler', () => {
         CAMPAIGN_NAME,
       );
 
+      // G2 D1=B: authored 'Concentration, up to 1 hour' ⇒ {600,'rest'}
+      // backstop (owner duration ladder, 1 round = 6 seconds). BACKSTOP ONLY
+      // — concentration remains the primary ender.
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: PLAYER_NAME,
         targetName: TARGET_NAME,
         effects: [{ type: 'remove_active_buff', buffName: 'Stone Skin' }],
         campaignName: CAMPAIGN_NAME,
-        // G2 D1=B: authored 'Concentration, up to 1 hour' ⇒ {600,'rest'} backstop.
         rounds: 600,
         until: 'rest',
       });
+
+      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+        type: 'ability_use',
+        characterName: PLAYER_NAME,
+        abilityName: 'Stone Skin',
+        description: 'TestWizard cast Stone Skin on Ally1. Target has Resistance to Bludgeoning, Piercing, and Slashing damage.',
+        targetName: TARGET_NAME,
+        timestamp: expect.any(Number),
+      });
     });
 
-    it('takes duration and damage types from the automation end-to-end (buff fields AND the expiry backstop re-derived from the authored duration)', async () => {
-      // Custom values are honoured end-to-end: buff fields AND the expiry
-      // backstop clock re-derived from the authored duration.
-      useRuntimeState.setRuntimeValue.mockClear();
+    it('threads a non-default automation end-to-end: buff fields, the 10-minute clock rung, and the resistance claims derived from the proven types', async () => {
+      // The variant row's buff fields AND the expiry backstop re-derive from
+      // the authored duration (owner ladder: 10 minutes ⇒ 100 rounds,
+      // 'combat' class), and the popup + log claims name the EXACT stamped
+      // types — never the hardcoded trio (Class D #1153: same row class →
+      // same stamps/claims; a variant row would make the log claim types the
+      // ward does not grant).
       stubApplyReads([]);
-      await applyStoneSkin(
+
+      const result = await applyStoneSkin(
         makeAction({ duration: 'Concentration, up to 10 minutes', damageTypes: ['Cold'] }),
         makePlayerStats(),
         CAMPAIGN_NAME,
         TARGET_NAME
       );
+
       expect(activeBuffsWritten()).toEqual([
         makeExpectedBuff({ duration: 'Concentration, up to 10 minutes', resistanceTypes: ['Cold'] }),
       ]);
-      // Owner duration law ladder: 10 minutes ⇒ 100 rounds, combat-class sweep.
       expect(expirations.addExpiration).toHaveBeenCalledWith(
         expect.objectContaining({ rounds: 100, until: 'combat' })
       );
+      expect(result.payload.description).toBe('Stone Skin applied to Ally1. They now have Resistance to Cold damage.');
+      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        description: 'TestWizard cast Stone Skin on Ally1. Target has Resistance to Cold damage.',
+      }));
     });
 
-    it('Class A #1153: refuses with zero writes when the automation carries no usable damageTypes (the retired `|| [B,P,S]` fabrication is DELETED)', async () => {
-      // validate-first guard inside applyStoneSkin — before ANY store write
-      // (the #1089 duration-guard sibling; the #1131 gate-lane validator).
-      // POST-SPEND SITE: the W13=A refusal row (logFeatureRefusal) would mint
-      // a false "Nothing spent." claim (refusalLog.js:44 is TRUE only BEFORE
-      // a spend), so the guard stays console-only per the #1119/S66 doctrine +
-      // the W13=A header (data-hole guards) — NO log row at all (cast log AND
-      // refusal log), loud console.error + honest popup with no spend claim.
-      // Corrupt faces: absent, EMPTY ARRAY (the retired `||` never caught [] —
-      // it is truthy — the validator does), blank element, non-string element,
-      // non-array.
+    it('refuses with zero writes when the automation carries no usable damageTypes (corrupt faces)', async () => {
+      // Class A #1153 validate-first guard — the retired `|| [B,P,S]`
+      // fabrication is DELETED (never fabricate). Corrupt faces: absent,
+      // EMPTY ARRAY (the retired `||` never caught [] — it is truthy — the
+      // validator does), blank element, non-string element, non-array.
       const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+      stubApplyReads([]);
       const corruptFaces = [undefined, [], [''], ['Bludgeoning', 42], 'Bludgeoning'];
 
       for (const damageTypes of corruptFaces) {
-        useRuntimeState.setRuntimeValue.mockClear();
-        expirations.addExpiration.mockClear();
-        logService.addEntry.mockClear();
-        stubApplyReads([]);
-
         const result = await applyStoneSkin(
           makeAction({ damageTypes }),
           makePlayerStats(),
@@ -214,12 +243,7 @@ describe('stoneSkinHandler', () => {
           TARGET_NAME
         );
 
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('refused');
-        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        expect(concentrationService.addConcentration).not.toHaveBeenCalled();
-        expect(logService.addEntry).not.toHaveBeenCalled();
+        expectRefusalWithZeroWrites(result);
       }
 
       expect(consoleSpy).toHaveBeenCalledWith(
@@ -229,85 +253,70 @@ describe('stoneSkinHandler', () => {
       consoleSpy.mockRestore();
     });
 
-    it('Class D #1153: the log + popup resistance claim DERIVES from the proven damageTypes (a variant row never claims the hardcoded trio)', async () => {
-      // The cast log + the confirmation popup name the EXACT types stamped
-      // onto the buff/key — the Oxford join keeps the production trio
-      // byte-identical (pinned in the fresh-target + log tests above); a
-      // variant row claims what the ward actually grants.
-      stubApplyReads([]);
-
-      const result = await applyStoneSkin(
-        makeAction({ damageTypes: ['Cold'] }),
-        makePlayerStats(),
-        CAMPAIGN_NAME,
-        TARGET_NAME
-      );
-
-      expect(result.payload.description).toBe('Stone Skin applied to Ally1. They now have Resistance to Cold damage.');
-      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-        description: 'TestWizard cast Stone Skin on Ally1. Target has Resistance to Cold damage.',
-      }));
-    });
-
-    it('S66/#1119 re-shape: refuses console-only with zero writes when the automation carries no duration (the retired `|| \'Concentration, up to 1 hour\'` fabrication is DELETED)', async () => {
-      // validate-first guard inside applyStoneSkin — before ANY store write
-      // (automation omitted entirely = no duration = corrupt). POST-SPEND SITE
-      // (the confirm lane pays the lv4 slot + Diamond Dust before the apply), so
-      // the console-only shape per the #1119/S66 doctrine: loud console.error +
-      // honest popup with NO spend claim + NO logFeatureRefusal row (a "Nothing
-      // spent." W13=A row is a false claim once the slot is paid) — the #1153
-      // refuseMissingStoneSkinDamageTypes sibling shape; the fabricated duration
-      // never launders onto the buff row.
+    it('refuses with zero writes when the duration is missing or blank (corrupt faces)', async () => {
+      // Class A #1089 validate-first guard (the #1153 damageTypes sibling) —
+      // the retired `|| 'Concentration, up to 1 hour'` fabrication is
+      // DELETED; a fabricated duration never launders onto the buff row or
+      // the backstop clock. Corrupt faces: automation omitted entirely,
+      // duration key absent, empty string, whitespace-only.
       const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+      stubApplyReads([]);
+      const corruptFaces = [
+        { name: 'Stone Skin' },
+        { name: 'Stone Skin', automation: { damageTypes: DEFAULT_DAMAGE_TYPES } },
+        { name: 'Stone Skin', automation: { damageTypes: DEFAULT_DAMAGE_TYPES, duration: '' } },
+        { name: 'Stone Skin', automation: { damageTypes: DEFAULT_DAMAGE_TYPES, duration: '   ' } },
+      ];
 
-      const result = await applyStoneSkin({ name: 'Stone Skin' }, makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME);
+      for (const action of corruptFaces) {
+        const result = await applyStoneSkin(action, makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME);
 
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.name).toBe('Stone Skin');
-      expect(result.payload.description).toContain('refused');
+        expectRefusalWithZeroWrites(result);
+      }
+
       expect(consoleSpy).toHaveBeenCalledWith(
         '[stoneSkinHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):',
-        { name: 'Stone Skin' }
+        expect.objectContaining({ name: 'Stone Skin' })
       );
-      expect(logService.addEntry).not.toHaveBeenCalled();
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
-      expect(concentrationService.addConcentration).not.toHaveBeenCalled();
       consoleSpy.mockRestore();
     });
 
-    it('replaces an existing Stone Skin buff at the tail, preserving unrelated buffs', async () => {
-      stubApplyReads([
-        { name: 'Mage Armor', effect: 'ac_bonus', acValue: 12 },
-        { name: 'Stone Skin', effect: 'damage_resistance', resistanceTypes: ['Bludgeoning'] },
-      ]);
+    it.each([
+      {
+        label: 'replaces an existing Stone Skin buff at the tail, preserving unrelated buffs',
+        stored: [
+          { name: 'Mage Armor', effect: 'ac_bonus', acValue: 12 },
+          { name: 'Stone Skin', effect: 'damage_resistance', resistanceTypes: ['Bludgeoning'] },
+        ],
+        expected: [
+          { name: 'Mage Armor', effect: 'ac_bonus', acValue: 12 },
+          makeExpectedBuff(),
+        ],
+      },
+      {
+        label: 'appends the buff after existing unrelated buffs when no Stone Skin is present',
+        stored: [
+          { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
+          { name: 'Bless', effect: 'ability_check_bless' },
+        ],
+        expected: [
+          { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
+          { name: 'Bless', effect: 'ability_check_bless' },
+          makeExpectedBuff(),
+        ],
+      },
+    ])('$label', async ({ stored, expected }) => {
+      stubApplyReads(stored);
 
       await applyStoneSkin(makeAction(), makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME);
 
-      expect(activeBuffsWritten()).toEqual([
-        { name: 'Mage Armor', effect: 'ac_bonus', acValue: 12 },
-        makeExpectedBuff(),
-      ]);
-    });
-
-    it('appends the buff after existing unrelated buffs when no Stone Skin is present', async () => {
-      stubApplyReads([
-        { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
-        { name: 'Bless', effect: 'ability_check_bless' },
-      ]);
-
-      await applyStoneSkin(makeAction(), makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME);
-
-      expect(activeBuffsWritten()).toEqual([
-        { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
-        { name: 'Bless', effect: 'ability_check_bless' },
-        makeExpectedBuff(),
-      ]);
+      expect(activeBuffsWritten()).toEqual(expected);
     });
 
     it('treats a missing or non-array activeBuffs store as empty', async () => {
       for (const stored of [null, undefined, 'not-an-array']) {
+        // Clear per iteration: activeBuffsWritten() finds the FIRST
+        // activeBuffs call, so each face must assert its own write.
         useRuntimeState.setRuntimeValue.mockClear();
         stubApplyReads(stored);
 
@@ -317,7 +326,7 @@ describe('stoneSkinHandler', () => {
       }
     });
 
-    it('registers concentration with the spell save DC, falling back to 8 + proficiency when spellAbilities is missing', async () => {
+    it('sources the concentration save DC from spellAbilities.saveDc, falling back to 8 + proficiency', async () => {
       const summary = makeCombatContext([PLAYER_NAME, TARGET_NAME]);
       stubApplyReads([]);
 
@@ -349,21 +358,6 @@ describe('stoneSkinHandler', () => {
         12,
         TARGET_NAME
       );
-    });
-
-    it('logs the cast to the campaign log', async () => {
-      stubApplyReads([]);
-
-      await applyStoneSkin(makeAction(), makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-        type: 'ability_use',
-        characterName: PLAYER_NAME,
-        abilityName: 'Stone Skin',
-        description: 'TestWizard cast Stone Skin on Ally1. Target has Resistance to Bludgeoning, Piercing, and Slashing damage.',
-        targetName: TARGET_NAME,
-        timestamp: expect.any(Number),
-      });
     });
   });
 

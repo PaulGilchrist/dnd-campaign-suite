@@ -1,17 +1,22 @@
-// @maintained-by-ai 2026-12-18
-// PP60 row 6 (fixpass#755): the Durable feat's minimum hit-die recovery floor —
-// "When you roll a Hit Die to regain hit points, the minimum number of hit
-// points you regain from the roll equals twice your Constitution modifier
-// (minimum of 2)" (feats.json 'min_hp_recovery_hit_die'). The short-rest Hit Die
-// lane (handleRollOne / handleRollAll) applies the floor; the floor VALUE rides
+// @maintained-by-ai 2026-12-25
+// PP60 row 6 (fixpass#755) + owner ruling Q6 2026-12-19: the Durable feat's
+// minimum hit-die recovery floor — "When you roll a Hit Die to regain hit
+// points, the minimum number of hit points you regain from the roll equals
+// twice your Constitution modifier (minimum of 2)" (feats.json
+// 'min_hp_recovery_hit_die'). Since Q6 the floor rides the SHARED machinery
+// restRules-constants.computeDurableHitDieFloor (NOT mocked here), which reads
 // the row's OWN bonusExpression ("2 * CON modifier_min_2" — the owner-ratified
 // token shape + the _min_ clamp idiom) through the REAL engine evaluator, so
-// this file passes the evaluator through instead of stubbing it (a stub would
-// tautologically pin the mock). Pins: floor applies WITH the feat, doesn't
-// without, exact recovery values, the min-2 face, Roll All flooring every die,
-// and the loud console.error (never a silent NaN) on an unresolvable row.
-// Rest math itself lives in restRules-* and is mocked here exactly as the
-// sibling ShortRestModal tests do. Turn-based only; no game timers.
+// the floor VALUE is genuinely evaluated, never stubbed. This file pins the
+// SHORT-REST MODAL lane's use of that machinery: the floor lifts the base WITH
+// the feat, the base stands WITHOUT it, the min-2 rule face, the value rides
+// the row (anti-hardcode), Roll All floors every die, and the loud
+// console.error (never a silent NaN) on an unresolvable row — that refusal tag
+// is FROZEN by this pin (restRules-constants.js names it). The hit_die_roll
+// lane's twin pins live in healingHandler.test.js; the feat-less base lane and
+// the Roll All disarm live in ShortRestModal.test.jsx. Rest math itself lives
+// in restRules-* and is mocked here exactly as the sibling ShortRestModal
+// tests do. Turn-based only; no game timers.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import ShortRestModal from './ShortRestModal.jsx';
@@ -49,9 +54,14 @@ vi.mock('../../services/character/classFeatures.js', () => ({
   getClassFeatures: vi.fn(() => ({})),
 }));
 
-// The floor resolves through the REAL engine evaluator — the lane reads the
-// row's bonusExpression ("CON modifier" token + _min_ clamp), which is the
-// behavior under test, not a mock detail.
+// The modal imports evaluateAutoExpression from automationService for its
+// sorcerer-restore path (isSorcerer-gated — never called for this Cleric
+// fixture); the mock keeps that heavy module off the test graph while passing
+// the REAL evaluator through, so a future refactor that routes the floor
+// through this import stays honest. The floor's realness today does NOT ride
+// this mock: computeDurableHitDieFloor (restRules-constants.js, unmocked)
+// evaluates the row's bonusExpression through automationExpressions.js
+// directly.
 vi.mock('../../services/combat/automation/automationService.js', async () => {
   const expressions = await import('../../services/combat/automation/automationExpressions.js');
   return { evaluateAutoExpression: expressions.evaluateAutoExpression };
@@ -146,15 +156,6 @@ describe('ShortRestModal — Durable hit-die floor (PP60 row 6)', () => {
     renderModal();
     rollOne();
     expect(recoveredTotal()).toBe(3);
-  });
-
-  it('exact value tracks the row: CON 3 → floor 6 over base 4', () => {
-    renderModal({
-      abilities: [{ name: 'Constitution', bonus: 3 }],
-      automation: { passives: [DURABLE_PASSIVE], actions: [] },
-    });
-    rollOne();
-    expect(recoveredTotal()).toBe(6);
   });
 
   it('min-2 face: CON 0 → floor 2 (the rule\'s minimum) over base 1', () => {

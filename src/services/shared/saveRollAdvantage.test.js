@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 // W15(a) shared-module pins — saveRollAdvantage.js is the ONE canonical
 // save-roll advantage lane (owner ruling, test-maintain-gated.md SESSION 25
 // Wave 15: "REROLLS READ ALL ADVANTAGE SOURCES"). This file pins:
@@ -191,26 +191,22 @@ describe('computeSaveAdvantage — the full census (W15(a))', () => {
     expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'wis' } })).toBe(false);
   });
 
-  // #20(a) Foresight (owner ruling 2026-12-20 — RAW-backed census extension):
-  // "advantage on attack rolls, ability checks, and saving throws" (2014) /
-  // "Advantage on D20 Tests" (2024) — ANY save, root te + target match.
-  it('Foresight grants advantage on ANY save (root te, target match)', () => {
-    runtimeStore['campaign:targetEffects'] = [{ target: 'Hero', effect: 'foresight' }];
+  // #20(a) Foresight + #20(b) Empyrean Bolster (owner rulings 2026-12-20 —
+  // RAW-backed census extensions) share ONE shape: campaign root targetEffects
+  // + te.target match, ANY save — Foresight ("advantage on attack rolls,
+  // ability checks, and saving throws" 2014 / "Advantage on D20 Tests" 2024)
+  // and Empyrean Bolster ("the empyrean and each ally within 30 feet of it
+  // gain Advantage on D20 Tests" — monsters.json legendary action). One table
+  // pins both tokens' grant + cross-target deny faces.
+  it.each([
+    { label: 'Foresight (#20(a))', effect: 'foresight' },
+    { label: 'Empyrean Bolster (#20(b))', effect: 'bolster_advantage' },
+  ])('$label grants advantage on ANY save (root te, target match)', ({ effect }) => {
+    runtimeStore['campaign:targetEffects'] = [{ target: 'Hero', effect }];
     expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'dex' } })).toBe(true);
     expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'wis' } })).toBe(true);
     // cross-target never grants:
-    runtimeStore['campaign:targetEffects'] = [{ target: 'Someone Else', effect: 'foresight' }];
-    expect(computeSaveAdvantage(BASE)).toBe(false);
-  });
-
-  // #20(b) Empyrean Bolster (owner ruling 2026-12-20 — RAW-backed): "the
-  // empyrean and each ally within 30 feet of it gain Advantage on D20 Tests"
-  // (monsters.json legendary action) — ANY save, root te + target match.
-  it('Empyrean Bolster grants advantage on ANY save (root te, target match)', () => {
-    runtimeStore['campaign:targetEffects'] = [{ target: 'Hero', effect: 'bolster_advantage', source: 'Empyrean 1' }];
-    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'con' } })).toBe(true);
-    // cross-target never grants:
-    runtimeStore['campaign:targetEffects'] = [{ target: 'Someone Else', effect: 'bolster_advantage' }];
+    runtimeStore['campaign:targetEffects'] = [{ target: 'Someone Else', effect }];
     expect(computeSaveAdvantage(BASE)).toBe(false);
   });
 
@@ -240,12 +236,13 @@ describe('computeSaveAdvantage — the full census (W15(a))', () => {
     expect(computeSaveAdvantage(BASE)).toBe(true);
   });
 
-  it('Holy Aura grants advantage to warded targets', () => {
+  // The savePromptUtils seams are consulted INDEPENDENTLY — one live at a
+  // time, either alone grants (the real selectors are pinned by
+  // savePromptUtils.test.js + the SavePromptModal.holy-aura lane).
+  it('the wired Holy Aura / Holy Nimbus seams grant independently', () => {
     getHolyAuraSaveAdvantage.mockReturnValue(true);
     expect(computeSaveAdvantage(BASE)).toBe(true);
-  });
-
-  it('Holy Nimbus grants source-restricted advantage', () => {
+    getHolyAuraSaveAdvantage.mockReturnValue(false);
     getHolyNimbusSaveAdvantage.mockReturnValue(true);
     expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, attackerName: 'Pit Fiend' } })).toBe(true);
   });
@@ -275,12 +272,9 @@ describe('rollSaveDice — the consolidated RAW-offset arithmetic', () => {
 });
 
 describe('saveRollMode — the mode matches the die actually rolled', () => {
-  it('normal when the flags are equal (a lone die is never adv/dis)', () => {
+  it('all four flag faces — equal flags are never adv/dis', () => {
     expect(saveRollMode(true, true)).toBe('normal');
     expect(saveRollMode(false, false)).toBe('normal');
-  });
-
-  it('advantage / disadvantage faces', () => {
     expect(saveRollMode(true, false)).toBe('advantage');
     expect(saveRollMode(false, true)).toBe('disadvantage');
   });

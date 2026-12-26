@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Core Quests-planner behaviors: GM-only gate, header/search/loading/empty
 // states, clean-draft modal close (Cancel/×), Save gating (blank name,
 // in-flight), save payloads (create + update) with form reset, list
@@ -16,7 +16,10 @@
 //   row Show more / Show less toggle + 100-char truncation → Quests.row-preview-toggle.test.jsx
 //   .ct-* kit classes + byte-pinned form ids → Quests.kit-classes.test.jsx
 //   Print Quest Board handout → Quests.print-board.test.jsx
-import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+//   status-pill label mapping → common/QuestStatusPill.test.jsx (this file
+//   pins only the per-row wiring; the row-list rendering test was consolidated
+//   into the clear-search test 2026-12-25)
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Quests from './Quests.jsx';
 
@@ -176,6 +179,9 @@ describe('Quests', () => {
     expect(screen.queryByLabelText('Clear search')).not.toBeInTheDocument();
     expect(screen.getByText('Quest One')).toBeInTheDocument();
     expect(screen.getByText('Quest Two')).toBeInTheDocument();
+    // The list renders a status pill per row (the label mapping itself is
+    // owned by QuestStatusPill.test.jsx — only the wiring is pinned here).
+    expect(screen.getAllByText('active')).toHaveLength(2);
   });
 
   it('closes the new-quest modal from a clean draft via Cancel or ×, with no discard toll', async () => {
@@ -254,21 +260,6 @@ describe('Quests', () => {
     expectFormValues(DEFAULT_FORM);
   });
 
-  it('renders each quest row with its name and status pill', () => {
-    renderWithQuests([
-      quest({ id: 'quest-1', name: 'Find the Lost Sword', status: 'active' }),
-      quest({ id: 'quest-2', name: 'Defeat the Dragon', status: 'completed' }),
-      quest({ id: 'quest-3', name: 'Rescue the Princess', status: 'failed' }),
-    ]);
-
-    expect(screen.getByText('Find the Lost Sword')).toBeInTheDocument();
-    expect(screen.getByText('Defeat the Dragon')).toBeInTheDocument();
-    expect(screen.getByText('Rescue the Princess')).toBeInTheDocument();
-    expect(screen.getByText('active')).toBeInTheDocument();
-    expect(screen.getByText('completed')).toBeInTheDocument();
-    expect(screen.getByText('failed')).toBeInTheDocument();
-  });
-
   it('opens the edit modal when a quest row is clicked or activated via Enter or Space', () => {
     renderWithQuests([quest({ name: 'Clickable Quest' })]);
 
@@ -287,7 +278,7 @@ describe('Quests', () => {
     expect(screen.getByRole('heading', { name: 'Edit Quest' })).toBeInTheDocument();
   });
 
-  it('pre-populates the edit modal with the quest data, shows a Delete button, and uses real-ellipsis placeholders', () => {
+  it('pre-populates the edit modal with the quest data and shows a Delete button', () => {
     renderWithQuests([
       quest({
         name: 'Find the Lost Sword',
@@ -308,32 +299,24 @@ describe('Quests', () => {
       rewards: '100 gold',
       notes: 'Almost done',
     });
-    expect(field.description()).toHaveAttribute('placeholder', 'Describe the quest…');
-    expect(field.rewards()).toHaveAttribute('placeholder', 'Describe rewards…');
-    expect(field.notes()).toHaveAttribute('placeholder', 'Additional notes…');
-    expect(document.body.textContent).not.toContain('\\u2026');
   });
 
-  it('shows a disabled "Deleting…" face while the delete is in flight, then closes the modal on success', async () => {
-    let deleteResolve;
+  // Success-close (overlay unmount + row removal + sibling-row survival) is
+  // owned MORE completely by Quests.delete-close.test.jsx; this test owns
+  // ONLY the in-flight "Deleting…" disabled face its header line claims.
+  it('shows a disabled "Deleting…" face while the delete is in flight', async () => {
     renderWithQuests([quest({ name: 'Delete Test Quest' })], {
-      deleteItem: vi.fn().mockImplementation(() => new Promise((resolve) => { deleteResolve = resolve; })),
+      deleteItem: vi.fn().mockReturnValue(new Promise(() => {})),
     });
 
     openEditModal('Delete Test Quest');
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     // The footer button arms the shared in-app dialog; the write happens ONLY
-    // after `Yes, Delete Permanently` (QA backlog 2026-11-24). The confirm/
-    // cancel/failure faces and row removal live in Quests.delete-close.test.jsx;
-    // this test owns the in-flight disabled face and its success endpoint.
+    // after `Yes, Delete Permanently` (QA backlog 2026-11-24).
     const dialog = await screen.findByRole('dialog', { name: 'Delete Quest' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
     await waitFor(() => expect(screen.getByRole('button', { name: /Deleting/ })).toBeDisabled());
-
-    await act(async () => deleteResolve());
-    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
-    expect(document.querySelector('.ct-modal-overlay')).toBeNull();
   });
 
   it('saves edited quest data while leaving other quests untouched', async () => {

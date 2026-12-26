@@ -1,15 +1,18 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Canonical home for versatileTricksterHandler.applyVersatileTrickster's own
-// behaviour: popup/log composition, inline size-order guard (this handler does
-// NOT call the shared validateSizeLimit validator — that lives in
+// behaviour: popup/log composition (including custom action names across the
+// popup, effect source, and log lanes), inline size-order guard (this handler
+// does NOT call the shared validateSizeLimit validator — that lives in
 // validateSizeLimit.mn015.test.js), Trip descriptor append to an existing
 // targetEffects store, save-success descriptor eviction — including the
 // drain-to-DELETE seam when the bucket empties (the bucket helper itself is
 // pinned in combat/conditions/targetEffectsBucket.test.js) — CLA-376
-// secondary target DEX save dispatch + fail-face prone application, and
-// zero-spend refusal censuses. The modal wiring (which mocks this handler)
-// lives in AttackRiderModal.versatileTrickster.test.jsx; the primary leg lives
-// in attackRiderHandler.vt-primary-save.test.js — neither belongs in this suite.
+// secondary target DEX save dispatch + fail-face prone application, the #34(i)
+// condition-immunity gate's consultation (oracle faces pinned in
+// charmImmunity.test.js), and zero-spend refusal censuses. The modal wiring
+// (which mocks this handler) lives in AttackRiderModal.versatileTrickster.test.jsx;
+// the primary leg lives in attackRiderHandler.vt-primary-save.test.js —
+// neither belongs in this suite.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -122,9 +125,17 @@ const TRIP_DESCRIPTOR = {
 
 describe('versatileTricksterHandler', () => {
     describe('applyVersatileTrickster', () => {
-        it('returns an automation_info popup and spends nothing at all when no secondary target is selected', async () => {
+        // The early return is a prefix-bearing call site (fixpass#328, #323
+        // coexistence law): the description prefix must honor action.name on
+        // BOTH the default and a custom name — the production writer is
+        // NAMELESS (attackRiderHandler.stampVersatileTricksterTargets), so the
+        // fallback renders identical production bytes.
+        it.each([
+            { label: 'row-name action', action: makeAction(), expectedName: 'Versatile Trickster' },
+            { label: 'custom action name', action: makeAction({ name: 'MyFeature' }), expectedName: 'MyFeature' },
+        ])('returns an automation_info popup and spends nothing at all when no secondary target is selected ($label)', async ({ action, expectedName }) => {
             const result = await applyVersatileTrickster(
-                makeAction(),
+                action,
                 makePlayerStats(),
                 'test-campaign',
                 null
@@ -134,9 +145,9 @@ describe('versatileTricksterHandler', () => {
                 type: 'popup',
                 payload: {
                     type: 'automation_info',
-                    name: 'Versatile Trickster',
+                    name: expectedName,
                     automationType: 'versatile_trickster',
-                    description: 'Versatile Trickster: No secondary target selected.',
+                    description: `${expectedName}: No secondary target selected.`,
                     automation: { type: 'versatile_trickster' },
                 },
             });
@@ -150,7 +161,14 @@ describe('versatileTricksterHandler', () => {
             expect(addEntry).not.toHaveBeenCalled();
         });
 
-        it('propagates a custom action name to the popup fields and the effect source', async () => {
+        // fixpass#328/#⚠#326 coexistence family (#323 law): a CUSTOM action
+        // name must reach every lane on the success face — the popup name and
+        // automation passthrough, the description prefix, the descriptor-row
+        // source stamp, and the log's abilityName/description (mirroring the
+        // hoisted `action.name || 'Versatile Trickster'` idiom). The stock
+        // name pins pass with or without the interpolation, so the custom name
+        // is what makes these assertions falsifiable.
+        it('honors a custom action name across the popup fields, effect source, and log lane', async () => {
             getCombatContext.mockResolvedValue(
                 makeCombatMediumContext('Goblin')
             );
@@ -171,66 +189,18 @@ describe('versatileTricksterHandler', () => {
                 type: 'custom_type',
                 extra: 'data',
             });
-            // fixpass#328: the success-face description prefix honors the
-            // same hoisted name the popup name field shows — exact bytes.
-            // fixpass#1095: the save-type word is the lane's row-sourced
-            // 'DEX' in the savePrompt.js:137 raw-code idiom ("DEX save" —
-            // never the author-remembered prose "Dexterity save").
+            // fixpass#1095: the save-type word is the lane's row-sourced 'DEX'
+            // in the savePrompt.js:137 raw-code idiom ("DEX save" — never the
+            // author-remembered prose "Dexterity save").
             expect(result.payload.description).toBe(
                 'MyFeature: Trip attempted on Goblin but Goblin succeeded its DEX save (DC 16) — no trip.'
             );
             // Source stamps the descriptor row (the log's characterName leg is
-            // pinned by the full log lines in the success/fail-face tests).
+            // pinned by the full log line here and the fail-face test).
             const teWrites = setRuntimeValue.mock.calls.filter(
                 (c) => c[1] === 'targetEffects'
             );
             expect(teWrites[0][2][0].source).toBe('MyFeature');
-        });
-
-        // fixpass#328 (coexistence family, #323 law): the no-target early
-        // return is the OTHER prefix-bearing call site — the custom name must
-        // reach the description there too (exact popup bytes). The stock
-        // no-target pin (makeAction() defaults to the row name) passes via
-        // the fallback and stays; the production writer is NAMELESS
-        // (attackRiderHandler stampVersatileTricksterTargets), so the
-        // fallback renders identical production bytes.
-        it('popup description prefix honors a custom action name on the no-target early return', async () => {
-            const result = await applyVersatileTrickster(
-                makeAction({ name: 'MyFeature' }),
-                makePlayerStats(),
-                'test-campaign',
-                null
-            );
-
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'MyFeature',
-                    automationType: 'versatile_trickster',
-                    description: 'MyFeature: No secondary target selected.',
-                    automation: { type: 'versatile_trickster' },
-                },
-            });
-        });
-
-        // Regression pin (fixpass⚠#326 coexistence family, #323/#325 law):
-        // the disk-row-name log pins in the face tests below pass with or
-        // without the interpolation (makeAction() defaults to the row name),
-        // so this pin exercises a CUSTOM name — the popup and effect source
-        // already honor action.name; the log lane now mirrors the file's own
-        // hoisted `action.name || 'Versatile Trickster'` idiom (tricksterName).
-        it('log lane frames a custom action name, not a hardcoded one', async () => {
-            getCombatContext.mockResolvedValue(
-                makeCombatMediumContext('Goblin')
-            );
-
-            await applyVersatileTrickster(
-                makeAction({ name: 'MyFeature' }),
-                makePlayerStats(),
-                'test-campaign',
-                'Goblin'
-            );
 
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith('test-campaign', {
@@ -498,8 +468,17 @@ describe('versatileTricksterHandler', () => {
                     makeAction(),
                     makePlayerStats(),
                     'test-campaign',
-                    'Thug 2'
+                    'Thug 2',
+                    []
                 );
+
+                // fixpass#1064 FALSIFIER folded in (ruling #34(i)): the
+                // immunity gate is CONSULTED (empty roster → oracle returns
+                // the factory false) and the save still runs — a non-immune
+                // target on a failed save IS Prone'd, the gate never
+                // false-positives. The full fail-face behavior below doubles
+                // as the gate's strongest-form preservation proof.
+                expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Thug 2' }, [], 'prone');
 
                 // Ordered commit census on the fail face: descriptor append
                 // first (no eviction — save failed), then deduped condition
@@ -575,70 +554,10 @@ describe('versatileTricksterHandler', () => {
                     success: true,
                     description: 'Goblin automatically succeeds on the save against Versatile Trickster (immune to the Prone condition).',
                 }));
-                expect(addEntry.mock.calls[0][1].type).toBe('save_result');
                 // The honest popup.
                 expect(result.payload.description).toBe(
                     'Versatile Trickster: Goblin is immune to the Prone condition and automatically succeeds on the saving throw.'
                 );
-            });
-
-            it('FALSIFIER: a NON-immune target on a FAILED save IS Prone\'d — the strongest form is preserved', async () => {
-                isConditionImmune2024.mockResolvedValue(false);
-                createSaveListener.mockReturnValue({
-                    promptId: 'p-test',
-                    promise: Promise.resolve({ success: false, roll: 5, saveBonus: 2, total: 7 }),
-                });
-                getCombatContext.mockResolvedValue(
-                    makeCombatMediumContext('Goblin')
-                );
-                getRuntimeValue.mockImplementation((scope, key) => {
-                    if (scope === 'campaign' && key === 'targetEffects') return [];
-                    if (scope === 'Goblin' && key === 'activeConditions') return [];
-                    return null;
-                });
-
-                await applyVersatileTrickster(
-                    makeAction(),
-                    makePlayerStats(),
-                    'test-campaign',
-                    'Goblin',
-                    []
-                );
-
-                expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'prone');
-                expect(createSaveListener).toHaveBeenCalledTimes(1);
-                // The failed save applies the prone condition (the gate did NOT fire).
-                expect(setRuntimeValue).toHaveBeenCalledWith(
-                    'Goblin', 'activeConditions', ['prone'], 'test-campaign'
-                );
-            });
-
-            it('roster-miss (empty roster) degrades honestly through the oracle — the normal save path runs, nothing fabricated either way', async () => {
-                // The factory default (false) IS the oracle's roster-miss law:
-                // no roster hit is NOT immune — the handler fabricates neither
-                // immunity nor non-immunity, it honors the oracle.
-                getCombatContext.mockResolvedValue(
-                    makeCombatMediumContext('Goblin')
-                );
-                installTargetEffectsStore();
-
-                const result = await applyVersatileTrickster(
-                    makeAction(),
-                    makePlayerStats(),
-                    'test-campaign',
-                    'Goblin',
-                    []
-                );
-
-                expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'prone');
-                expect(createSaveListener).toHaveBeenCalledTimes(1);
-                // fixpass#1095: the save-type word states the lane's
-                // row-sourced 'DEX' (raw-code idiom) — the prose "Dexterity
-                // save" never reappears in the popup copy.
-                expect(result.payload.description).toContain(
-                    'succeeded its DEX save'
-                );
-                expect(result.payload.description).not.toContain('Dexterity save');
             });
         });
     });

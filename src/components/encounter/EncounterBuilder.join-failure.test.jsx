@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Regression: bug-eb-join-empty-combatsummary-silent-fail — handleJoinEncounter
 // once pre-wrote the `encounter/joined` campaign-log row BEFORE awaiting
 // addMonstersToInitiative with no try/catch, so a rejected join died as an
@@ -6,18 +6,16 @@
 // claimed a join the board never received. Fix: await the join FIRST; on
 // failure log nothing, show the error toast, keep the draft; only on success
 // clear + navigate.
-// 2026-12-14 (fixpass#74 follow-on): the join leg converged onto the
-// single-layer logging canon (c5d784d1f) — the builder wrapper's
-// 'Failed to join encounter:' console.error is GONE (the failing layer below
-// already owns the one app line: [storage:error] on a network drop, the
-// 409-refusal line in encounterToInitiative, or getCombatContext's fetch
-// line). This file's console pin flipped from to-have-been-called to the
-// silence census, mirroring the delete lane's EncounterModal.delete-close.
-// This file owns ONLY the failure lane. The success lane (exact joined-payload
-// dispatch, qty propagation, selection cleanup, navigation) is owned by
-// EncounterBuilder.additional-interactions.test.jsx; the board-write
+// Single-layer logging canon (c5d784d1f, fixpass#74): the builder wrapper adds
+// NO console.error of its own on failure — the failing layer below already owns
+// the one app line ([storage:error] on a network drop, the 409-refusal line in
+// encounterToInitiative, or getCombatContext's fetch line). Hence the console
+// pin below is a SILENCE census (mirrors the delete lane's
+// EncounterModal.delete-close), not a to-have-been-called pin.
+// This file owns ONLY the join FAILURE lane. The success lane (exact
+// joined-payload dispatch, qty propagation, selection cleanup, navigation) is
+// owned by EncounterBuilder.additional-interactions.test.jsx; the board-write
 // { logEntries } ack window by encounterToInitiative.joined-row-ack-window.test.js.
-// Mock setup mirrors those siblings.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -63,13 +61,6 @@ vi.mock('../../services/encounters/encounterToInitiative.js', () => ({
 vi.mock('../../services/ui/logService.js', () => ({
   addEntry: vi.fn(async () => {}),
 }));
-
-vi.mock('../../hooks/runtime/useSyncedState.js', async () => {
-  const React = await import('react');
-  return {
-    useSyncedState: (_key, _runtimeKey, initial) => React.useState(initial),
-  };
-});
 
 vi.mock('./MonsterCardModal.jsx', () => ({ default: () => null }));
 

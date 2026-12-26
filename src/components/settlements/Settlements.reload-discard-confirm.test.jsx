@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Regression lock for improve 2026-10-28-T: the Settlements lane must share
 // the NPC reload-discard guard (ba51c25ee → shared useReloadGuard) — with
 // the editor open and DIRTY under a 409 banner, "Reload list" NAMES the
@@ -12,7 +12,10 @@
 // (Settlements.conflict-reload.test.jsx), the verbatim 409 copy + console
 // census (Settlements.save-error-single-log.test.jsx). Legs mirror
 // NPCs/Sessions.reload-discard-confirm.test.jsx; harness mirrors
-// Settlements.conflict-reload.test.jsx.
+// Settlements.conflict-reload.test.jsx. 2026-12-25 pass: re-verified against
+// siblings — no other rig exercises the Reload-button forced stale-close
+// (handleReloadList's missedListBroadcast arm) or the lane's clean-draft
+// silent fast path; both kept, the Keep leg now also pins WRITE silence.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Settlements from './Settlements';
@@ -112,7 +115,8 @@ describe('Settlements 409 recovery: Reload list names the discard', () => {
     await openConflictWithDraft('my unsaved draft');
 
     // Phase 1 — Keep: the ask is NAMED, and Cancel leaves EVERYTHING inert:
-    // banner verbatim, editor open, draft intact, zero network.
+    // banner verbatim, editor open, draft intact, zero network — no read AND
+    // no write (saveCallCount stays at the one rejected save).
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
     const toll = await openToll();
     keepToll(toll);
@@ -120,6 +124,7 @@ describe('Settlements 409 recovery: Reload list names the discard', () => {
     expect(screen.getByTestId('preview-toggle-settlement-notes')).toBeInTheDocument();
     expect(screen.getByTestId('preview-toggle-settlement-notes').value).toBe('my unsaved draft');
     expect(loadCallCount).toBe(1);
+    expect(saveCallCount).toBe(1);
 
     // Phase 2 — Discard: what the other tab persisted surfaces on the refetch.
     settlementsFixture = [{ name: 'Ironhaven', size: 'town', notes: 'other-tab notes', updatedAt: 2 }];

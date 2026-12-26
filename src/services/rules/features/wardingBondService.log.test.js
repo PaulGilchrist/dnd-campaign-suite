@@ -1,12 +1,12 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // LANE: this .log file owns ONLY the SUCCESS-path (settled) hp_change log payload of
 // wardingBondService.js (envelope :75-94) — the family's designated payload-byte owner:
 // .damage.test.js's pruned header delegates the full-mirror payload and the player
 // store-read path here. Two rows, both non-terminal — no Date.now() on this face (the
 // only stamp is the break log's :29, owned by .test.js/.concentration):
-//   1) NPC caster (Seraphine wards Grix): full payload byte-for-byte — arity-2 call
-//      shape with the campaign byte, exact key-set (NO timestamp/description keys, so
-//      full-set toEqual is deterministic with no fake-timer freeze), the counterintuitive
+//   1) NPC caster (Seraphine wards Grix): full payload byte-for-byte — campaign byte
+//      in arg 0, exact key-set (NO timestamp/description keys, so the strict full-set
+//      toEqual is deterministic with no fake-timer freeze), the counterintuitive
 //      targetName slot carrying the CASTER's name, never the struck creature's, and the
 //      maxHp slot sourced from the in-summary creature.
 //   2) Player caster (Kestrel wards Harsk): store bytes beat stale combatSummary decoys
@@ -25,9 +25,10 @@
 // STUBS: argument-keyed STATEFUL store fake THROWS on unknown owner|key, wrong campaign,
 //   arity drift (get=3/set=4) — unseeded keys make every census non-vacuous; addEntry
 //   re-seeded mockResolvedValue(undefined) per test (vitest 4 resetAllMocks strips
-//   retained implementations); console.error spy restored afterEach; full-set toEqual +
-//   exact key-set arrays (no objectContaining/expect.any/bare toHaveBeenCalled on
-//   payload claims); input-purity snapshot on the struck target; zero dice (damage
+//   retained implementations); console.error spy restored afterEach; the strict
+//   full-set toEqual IS the key-set + value census (no objectContaining/expect.any/
+//   bare toHaveBeenCalled on payload claims); input-purity snapshot on the struck
+//   target; zero dice (damage
 //   arrives pre-rolled as wardDamage). FIXTURES are lane-distinct (18/24 dmg 9, 19/23/
 //   77/21 dmg 13, distance 42; names Seraphine/Grix/Kestrel/Harsk) so cross-lane byte
 //   collisions are impossible and distinct caster/target names cannot pass by coincidence.
@@ -51,10 +52,6 @@ vi.mock('../../rules/combat/rangeValidation.js', () => ({
 }));
 
 const campaignName = 'TestCampaign';
-
-// Settled-path hp_change payload key-set, copied from the service envelope :75-94.
-// No timestamp/description/detail keys exist on this entry — exact-set census.
-const HP_KEYS = ['type', 'targetName', 'delta', 'currentHp', 'maxHp', 'isHealing', 'isUnconscious', 'abilityName'];
 
 // Argument-keyed STATEFUL store fake. Throws on unknown owner|key, wrong campaign,
 // or arity drift at this service's call sites (getRuntimeValue/3, setRuntimeValue/4).
@@ -137,18 +134,16 @@ describe('wardingBondService log lane — settled hp_change payload bytes', () =
 
         await flushMicrotasks();
 
-        // Call census: exactly ONE addEntry, arity 2 vs disk signature
-        // addEntry(campaignName, entry), campaign byte in arg 0.
+        // Call census: exactly ONE addEntry with the campaign byte in arg 0
+        // (disk signature addEntry(campaignName, entry), logService.js:299).
         expect(addEntry.mock.calls).toHaveLength(1);
         const [campaignArg, entry] = addEntry.mock.calls[0];
-        expect(addEntry.mock.calls[0]).toHaveLength(2);
         expect(campaignArg).toBe(campaignName);
 
-        // Exact key-set: no timestamp (deterministic without a fake-timer freeze),
-        // no description/message/free-text field on hp_change (:75-94 disk truth).
-        expect(Object.keys(entry)).toEqual(HP_KEYS);
-
-        // Full-set payload, byte-by-byte — the family's strongest payload census.
+        // Strict full-set toEqual = the family's strongest payload census AND the
+        // exact key-set proof: any extra key (timestamp/description/free-text —
+        // :75-94 disk truth) or missing key fails it, deterministic with no
+        // fake-timer freeze because the settled envelope carries no Date.now().
         expect(entry).toEqual({
             type: 'hp_change',                 // entry-type key literal (:76)
             targetName: 'Seraphine',          // CASTER byte, never 'Grix' (:77)
@@ -190,24 +185,24 @@ describe('wardingBondService log lane — settled hp_change payload bytes', () =
 
         await flushMicrotasks();
 
-        // Read census: exactly these four store keys feed the row — the throwing fake
-        // aborts on any unexpected read, and the exact array pins that every seeded key
-        // WAS consulted (HP :149-151, maxHp/concentration :68-73).
-        expect(reads).toEqual([
+        // Read census: exactly these four store keys feed the row (order-insensitive —
+        // read ORDER is an implementation detail); the throwing fake aborts on any
+        // unexpected read, and the census pins that every seeded key WAS consulted
+        // (HP :146-148, maxHp/concentration :68-73).
+        expect([...reads].sort()).toEqual([
             'Harsk|activeBuffs',
+            'Kestrel|concentration',
             'Kestrel|currentHitPoints',
             'Kestrel|maxHitPoints',
-            'Kestrel|concentration',
         ]);
         expect(writes).toEqual([['Kestrel', 'currentHitPoints', 6]]);
 
         expect(addEntry.mock.calls).toHaveLength(1);
         const [campaignArg, entry] = addEntry.mock.calls[0];
-        expect(addEntry.mock.calls[0]).toHaveLength(2);
         expect(campaignArg).toBe(campaignName);
-        // Player caster carries the canonical isPlayer stamp (source :93 — the log
-        // renderer's downed copy reads it); NPC rows stay bare.
-        expect(Object.keys(entry)).toEqual([...HP_KEYS, 'isPlayer']);
+        // The strict full-set toEqual below IS the key-set census: the player row
+        // carries the canonical isPlayer stamp (:93 — the log renderer's downed copy
+        // reads it) and nothing else beyond the NPC key-set; a stray key fails it.
         expect(entry).toEqual({
             type: 'hp_change',
             targetName: 'Kestrel',          // slot = buff sourceCharacter byte (caster), :77

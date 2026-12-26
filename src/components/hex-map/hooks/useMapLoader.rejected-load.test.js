@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /**
  * Regression lock for backlog map-fresh-fallback-silent (hex producer lane):
  * a named outdoor map whose load THROWS (404 "Map not found", abort, corrupt
@@ -140,17 +140,16 @@ describe('hex useMapLoader — rejected-load fallback (notice + zero-PUT gate)',
 
     // Backlog map-fresh-fallback-silent, contrast legs: the notice belongs to
     // the REJECTED lane ONLY. The falsy-resolve "no document yet" create lane
-    // is legitimate and direct-saves once; a successful load applies quietly.
-    // Save censuses/payloads live in useMapLoader.createNew.test.js and
-    // useMapLoader.api.test.js — the counts here (null = not asserted: the
-    // unsettled fixture's settling write is api.test.js territory) are only
-    // lane-execution witnesses so a no-op hook cannot pass vacuously.
+    // is legitimate (its save census/payload is pinned exactly once, with the
+    // exact payload, in useMapLoader.createNew.test.js — not re-counted here);
+    // a successful load applies quietly. The loadMapData witness keeps a no-op
+    // hook from passing vacuously.
     it.each([
-        ['falsy-resolve "no document yet" create lane', null, 1],
+        ['falsy-resolve "no document yet" create lane', null],
         // A real doc shape: the census'd canonical geometry (gridSize + the
         // doc's own hexCols) — the loader fabricates neither (fixpass#50).
-        ['successful load', { type: 'outdoor', displayName: 'Good Map', terrain: {}, gridSize: 12, hexCols: 10 }, null],
-    ])('%s stays silent: no notice, no console error', async (_label, resolved, expectedSaves) => {
+        ['successful load', { type: 'outdoor', displayName: 'Good Map', terrain: {}, gridSize: 12, hexCols: 10 }],
+    ])('%s stays silent: no notice, no console error', async (_label, resolved) => {
         mapsService.loadMapData.mockResolvedValue(resolved);
 
         renderLoader();
@@ -159,9 +158,6 @@ describe('hex useMapLoader — rejected-load fallback (notice + zero-PUT gate)',
 
         // Lane-execution witness: the load ran under the live name.
         expect(mapsService.loadMapData).toHaveBeenCalledWith(CAMPAIGN, MAP);
-        if (expectedSaves !== null) {
-            expect(mapsService.saveMapData).toHaveBeenCalledTimes(expectedSaves);
-        }
         expect(noticeSpy).not.toHaveBeenCalled();
         expect(consoleErrorSpy).not.toHaveBeenCalled();
     });

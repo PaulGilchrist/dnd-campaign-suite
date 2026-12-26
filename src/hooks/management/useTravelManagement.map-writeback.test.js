@@ -1,7 +1,10 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /*
  * useTravelManagement — map-file write-back publisher (improve 2026-10-26-D,
- * trimmed 2026-12-12).
+ * trimmed 2026-12-12, re-maintained 2026-12-25: 6 → 5 tests — the standalone
+ * byte-identical-churn test consolidated into the mutation-discipline test;
+ * the final isEqual guard stays independently pinned by
+ * quiet-adopt-reconcile.test.js's quiet-resume settle lane).
  *
  * The server-first refactor (4497e99ad) moved live travel state to the
  * change-data keys but dropped the old onTravelStateChange publisher, so the
@@ -13,9 +16,8 @@
  * - every committed travel mutation publishes EXACTLY ONE snapshot with the
  *   exact buildTravelInit round-trip shape (null = no-trip), day-state flags
  *   included (over-budget flag, forced-march reset) so a reload resumes the
- *   same day economics;
- * - value churn that produces identical bytes (SSE echoes re-rendering with
- *   new array identities) never re-publishes;
+ *   same day economics — and value churn that produces identical bytes (SSE
+ *   echoes re-rendering with new array identities) never re-publishes;
  * - BOTH trip exits (arrival, cancel) clear the map file to null;
  * - a late-arriving file trip is adopted into a WORKING trip (advance refs
  *   repopulated) exactly ONCE — later travelInit churn never re-adopts over
@@ -158,7 +160,7 @@ describe('useTravelManagement — map-file write-back publisher', () => {
     expect(onTravelStateChange).not.toHaveBeenCalled();
   });
 
-  it('publishes planning and each advance exactly once with the exact snapshot shape', () => {
+  it('publishes planning and each advance exactly once with the exact snapshot shape — identical-byte churn adds nothing', () => {
     const { result, onTravelStateChange } = renderPublishing();
 
     act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
@@ -167,6 +169,15 @@ describe('useTravelManagement — map-file write-back publisher', () => {
       destination: { col: 2, row: 0 },
       path: [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }],
     }));
+
+    // Same bytes, new array/object identities — exactly what an SSE echo
+    // round-trip through the store produces. The isEqual guard against the
+    // last-published snapshot must swallow it (quiet-adopt-reconcile pins the
+    // same guard on the settle lane; this is the mutation-churn lane).
+    act(() => {
+      result.current.setDestinationAndPath({ col: 2, row: 0 });
+    });
+    expect(onTravelStateChange).toHaveBeenCalledTimes(1);
 
     act(() => { result.current.advanceOneHex(); });
     expect(onTravelStateChange).toHaveBeenCalledTimes(2);
@@ -231,20 +242,6 @@ describe('useTravelManagement — map-file write-back publisher', () => {
       forcedMarchHours: 1,
       accruedCost: 0,
     }));
-  });
-
-  it('does NOT re-publish when a churn writes byte-identical values (SSE echo lane)', () => {
-    const { result, onTravelStateChange } = renderPublishing();
-    calculatePath.mockImplementation(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]);
-    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
-    expect(onTravelStateChange).toHaveBeenCalledTimes(1);
-
-    // Same bytes, new array/object identities — exactly what an SSE echo
-    // round-trip through the store produces.
-    act(() => {
-      result.current.setDestinationAndPath({ col: 2, row: 0 });
-    });
-    expect(onTravelStateChange).toHaveBeenCalledTimes(1);
   });
 
   it('adopts a late file trip into a working trip and never re-adopts churn', () => {

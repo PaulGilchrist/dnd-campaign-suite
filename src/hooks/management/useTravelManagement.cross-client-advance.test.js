@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /*
  * useTravelManagement — cross-client shared-trip adoption keeps the advance
  * refs in lockstep with the SYNCED path/pathIndex (bug-travel-cross-client-
@@ -19,14 +19,21 @@
  * - an external path REPLACEMENT is adopted too (advance walks the new route,
  *   never the stale one).
  *
- * Local idempotency needs no dedicated test: every press's own write echoes
- * back through the store rig below (setRuntimeValue's same-byte skip mirrors
- * useSyncedState's short-circuit), so the adoption effect's no-op-on-echo leg
- * is exercised by every advance in this file.
+ * Local idempotency needs no dedicated test: every press's own pathIndex
+ * write echoes back through the store rig and re-runs the adoption effect
+ * with the refs already parked on the press's values (the advance sets them
+ * directly), so the effect's no-op-on-echo leg is exercised by every
+ * advance in this file.
  *
  * Lane map: mount/resume ref-seeding is owned by navigation-restore.test.js
  * (Leg 5), the map-file adoption by map-writeback.test.js, cleared-key null
  * echoes by null-echo.test.js; this file owns the SSE-echo adoption lane.
+ *
+ * Re-maintained 2026-12-25: both tests re-verified against the source — no
+ * consolidation. The two pin DIFFERENT legs of the adoption effect: a
+ * progress-only bump exercises the pathIndex leg, a path replacement the
+ * path leg (effect removed → test 1 fails; deps narrowed to [path] → test 2
+ * fails). No sibling file simulates an external mid-trip store write.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -186,9 +193,11 @@ describe('useTravelManagement — cross-client echo adoption re-seeds the advanc
     // …and the shared index advances 1→2 (stuck-at-1 was the fingerprint).
     expect(getStore('campaign').get('travel-pathIndex')).toBe(2);
 
-    // The second press completes the live repro's two-hex remainder: the
-    // hook's own write from press one already echoed back through the rig
-    // (same bytes → refs untouched), so this press walks the LAST hex once.
+    // The second press completes the live repro's two-hex remainder: press
+    // one's own write already parked the refs on the values its echo will
+    // carry (the advance sets pathIndexRef directly), so the adoption
+    // effect's re-run on that echo is a no-op and this press walks the
+    // LAST hex exactly once.
     let res2;
     act(() => { res2 = result.current.advanceOneHex(); });
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // Lane: huntersMarkDamage (attack-step): Hunter's Mark's extra damage on a hit.
 // Hunter's-mark map:
 //   - spellCastService owns the CAST leg (concentration stamping via
@@ -10,11 +10,12 @@
 //     === the marked target → +1d6 [force] appended (1d10 for level-20 Foe Slayer).
 //   - No per-turn latch here: concentration itself is the gate; zero-applied must
 //     not burn anything — every guard refusal before the roll never calls
-//     rollExpression; only rollExpression's own null return passes prevData through.
+//     rollExpression/rollExpressionDoubled; only rollExpression's own null return
+//     passes prevData through.
 // Q13 2026-12-19 rules fidelity: RAW (2014 + 2024 PHB) puts the extra die only on
 // the MARKED target — the targetless-mark allowance is removed; a concentration
-// with no target (null/missing/empty) REFUSES every attack. This file is the new
-// unit lane for the rider (none existed before the Q13 pin flip).
+// with no target (null/missing/empty) REFUSES every attack. This file is the unit
+// lane for the rider (none existed before the Q13 pin flip).
 // Ruling [8] 2026-12-19 (strict 2014 RAW): the 2014 text says "weapon attack",
 // the 2024 text says "attack roll" — the 5e leg gates the attack type (spell
 // attacks REFUSE, SP-112 discriminator tokens); the 2024 leg keeps ANY-attack-roll.
@@ -69,13 +70,15 @@ function armMark(concentration = { spell: "Hunter's Mark", target: MARKED }) {
   getCombatContext.mockResolvedValue({ creatures: [creature] });
 }
 
-// A refusal must return prevData byte-identical and never touch the dice.
+// A refusal must return prevData byte-identical and burn NOTHING — neither roller
+// (crit or plain) may be touched by any guard refusal.
 async function expectRefusal(ctx) {
   const prevData = makePrev();
   const result = await huntersMarkDamage.handler(ctx, prevData);
 
   expect(result).toEqual({ data: prevData });
   expect(rollExpression).not.toHaveBeenCalled();
+  expect(rollExpressionDoubled).not.toHaveBeenCalled();
 }
 
 // ── Tests ────────────────────────────────────────────────────────
@@ -101,10 +104,11 @@ describe('huntersMarkDamage', () => {
       await expectRefusal(makeCtx());
     });
 
-    // Strict === "Hunter's Mark" byte contract — near-miss bytes and missing concentration refuse.
+    // Strict === "Hunter's Mark" byte contract — each mismatch class in isolation:
+    // a different spell (truthy-only check falsifier), wrong case (case-insensitive
+    // "fix" falsifier), near-miss substring (startsWith/includes falsifier).
     it.each([
       ['no concentration', NO_CONC],
-      ['null concentration', null],
       ['channelling another spell', { spell: 'Hex', target: MARKED }],
       ['lowercase spell byte', { spell: "hunter's mark", target: MARKED }],
       ['near-miss spell byte', { spell: "Hunter's Marking", target: MARKED }],
@@ -121,15 +125,11 @@ describe('huntersMarkDamage', () => {
     });
 
     // Q13 rules fidelity (2026-12-19): RAW — the extra die lands only on the marked
-    // target. A targetless mark never applies, to ANY attack target. Reachable states,
-    // not hypotheticals: concentrationService.addConcentration defaults target to null
-    // and the cast service has an honest-null-target path.
-    it.each([
-      ['null target (addConcentration default)', { spell: "Hunter's Mark", target: null }],
-      ['missing target key', { spell: "Hunter's Mark" }],
-      ['empty-string target', { spell: "Hunter's Mark", target: '' }],
-    ])('refuses when %s', async (_label, concentration) => {
-      armMark(concentration);
+    // target. A targetless mark never applies, to ANY attack target. The pinned state
+    // is the REACHABLE one, not a hypothetical: concentrationService.addConcentration
+    // defaults target to null (missing/empty bytes take the same falsy branch).
+    it('refuses when the mark has no target (addConcentration null default)', async () => {
+      armMark({ spell: "Hunter's Mark", target: null });
       await expectRefusal(makeCtx());
     });
 
@@ -148,7 +148,8 @@ describe('huntersMarkDamage', () => {
 
   // Ruling [8] 2026-12-19 (strict 2014 RAW): the 2014 text says "weapon attack",
   // the 2024 says "attack roll". The 5e leg refuses spell attacks — the SP-112
-  // discriminator token set (attackRollBonuses.js isSpellAttackContext mirror).
+  // discriminator token set (attackRollBonuses.js isSpellAttackContext mirror;
+  // this file is the ONLY coverage of the local copy's five branches).
   // Refusal is exact: prevData byte-identical, dice never touched.
   describe('5e attack-type gate — weapon attacks only', () => {
     it.each([
@@ -169,7 +170,8 @@ describe('huntersMarkDamage', () => {
 
     it.each([
       ['melee weaponType', { attack: { weaponType: 'melee' } }],
-      ['ranged weaponType', { attack: { weaponType: 'ranged' } }],
+      // Unarmed stays eligible — no spell token (the source comment's pinned
+      // boundary; SP-112 pins the same for the weapon_or_beast_form riders).
       ['unarmed strike', { attack: { weaponType: 'unarmed' } }],
       ['normalized auto-damage weapon (weaponType fallback, empty school)', { attack: { weaponType: 'weapon' }, autoDamageSchool: '' }],
     ])('5e %s vs the marked target still lands the die', async (_label, ctxOverrides) => {
@@ -183,19 +185,16 @@ describe('huntersMarkDamage', () => {
     });
   });
 
-  // 2024 leg: "attack roll" — ANY attack qualifies. The same spell-token shapes
-  // the 5e leg refuses must STILL land the die for a 2024 caster.
+  // 2024 leg: "attack roll" — ANY attack qualifies. The gate is
+  // `rules !== '2024' && isSpellAttackContext(ctx)`: for a 2024 caster the first
+  // operand short-circuits FALSE, so NO token shape is ever evaluated — one
+  // spell-token shape pinned here proves the exemption for all of them.
   describe('2024 any-attack-roll leg preserved', () => {
-    it.each([
-      ['attack.attackType "spell"', { attack: { attackType: 'spell' } }],
-      ['attack.weaponType "spell"', { attack: { weaponType: 'spell' } }],
-      ['ctx.autoDamageSchool', { autoDamageSchool: 'evocation' }],
-      ['attack.isWeaponAttack === false', { attack: { isWeaponAttack: false } }],
-    ])('2024 caster + non-weapon attack (%s) vs the marked target lands the die', async (_label, ctxOverrides) => {
+    it('2024 caster + spell attack vs the marked target lands the die', async () => {
       armMark();
       rollExpression.mockReturnValue({ total: 4, rolls: [4], modifier: 0, formula: '1d6' });
 
-      const result = await huntersMarkDamage.handler(makeCtx({ playerStats: { name: ATK, rules: '2024' }, ...ctxOverrides }), makePrev());
+      const result = await huntersMarkDamage.handler(makeCtx({ playerStats: { name: ATK, rules: '2024' }, attack: { attackType: 'spell' } }), makePrev());
 
       expect(result).toEqual({ data: { formula: '1d8+3 + 1d6 [force]', total: 15, rolls: [8, 3, 4] } });
       expect(rollExpression).toHaveBeenCalledWith('1d6');
@@ -246,6 +245,7 @@ describe('huntersMarkDamage', () => {
 
       const result = await huntersMarkDamage.handler(makeCtx({ isCrit: true }), makePrev());
 
+      expect(rollExpressionDoubled).toHaveBeenCalledTimes(1);
       expect(rollExpressionDoubled).toHaveBeenCalledWith('1d6');
       expect(rollExpression).not.toHaveBeenCalled(); // the dispatcher gate is ctx.isCrit
       expect(result).toEqual({

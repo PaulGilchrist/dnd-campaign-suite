@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 // PP103 lane (owner ruling 2026-12-17 — REVIVE): the popup-inline miss-maneuver
 // adjudication seam (resolveMissManeuverStandalone) — the ruling's (b) shape.
 // Owns: the miss-face guards (the step's own idiom attackRollRiders.js:34 +
@@ -18,8 +18,13 @@
 // stash/resume semantics → .maneuvers.test.js; the die-math faces themselves
 // (tri-state, equality boundary, effectiveAc authority, #33b/#33b refusal) →
 // .mn014.test.js; the popup offer button + converted-total fold →
-// DiceRollResult.missManeuver.test.jsx.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// DiceRollResult.missManeuver.test.jsx; the persistConvertedAttackHit helper
+// itself (records, markers, mode-selected log faces) →
+// CharSheet.handlers.miss-conversion.test.jsx.
+// 2026-12-25 trim: the failed-conversion + no-record-launder tests consolidated
+// (one execution path); the effect-gate refusal folded into the guard census
+// it.each; afterEach spy hygiene replaces the inline mockRestore leak hazard.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { resolveMissManeuverStandalone } from './useAttackDamageResolution.js';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -121,6 +126,13 @@ describe('PP103 — resolveMissManeuverStandalone (popup-inline miss-maneuver se
         setRuntimeValue.mockReturnValue(undefined);
     });
 
+    // Spy hygiene: console.error spies armed inside refusal tests must be
+    // restored even when an assertion fails mid-test (inline mockRestore
+    // would be skipped).
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     it('applies the fired executor die through the seam with the honest total, the spend+conversion ledger, and the popup updated in place', async () => {
         const logEntries = [
             { type: 'ability_use', characterName: CHAR, abilityName: 'Precision Attack', description: 'Rolled d8 for 5.' },
@@ -164,8 +176,15 @@ describe('PP103 — resolveMissManeuverStandalone (popup-inline miss-maneuver se
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('keeps the standing miss when the honest arithmetic does not reach the AC', async () => {
+    it('a FAILED conversion keeps the standing miss and its honest record — no rewrite, no laundered hit', async () => {
         executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue: 3, logEntries: [] });
+        // The stale hit:false record IS present — the gate must still refuse to
+        // launder it (12 + 3 + 3 = 18 < AC 20: the attack still misses, the
+        // record stays honest).
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (name === 'campaign' && key === 'lastAttack') return { attackerName: CHAR, targetName: 'Goblin', d20: 12, bonus: 3, total: 15, hit: false };
+            return undefined;
+        });
         const { setPopupHtml, result } = runStandalone();
 
         const resolved = await result;
@@ -173,31 +192,30 @@ describe('PP103 — resolveMissManeuverStandalone (popup-inline miss-maneuver se
         expect(resolved.hit).toBe(false);
         expect(resolved.description).toBe('Precision Attack: Added 3 to the attack roll (12 + 3 + 3 = 18). The attack still misses.');
         expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ hit: false, total: 18, superiorityDieAdded: 3 }));
+        // #763(1) negative gate: only a FLIPPED conversion rewrites the records.
+        expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
     it.each([
-        { branch: 'a HIT popup is not a miss face', popupHtml: { ...MISS_POPUP, hit: true } },
-        { branch: 'an auto-miss has no adjudicated attack roll to convert', popupHtml: { ...MISS_POPUP, hit: false, isAutoMiss: true } },
-        { branch: 'a null popup never adjudicates', popupHtml: null },
-    ])('refuses WITHOUT expending a die on $branch', async ({ popupHtml }) => {
-        const { result } = runStandalone({ popupHtml });
+        { branch: 'a HIT popup is not a miss face', popupHtml: { ...MISS_POPUP, hit: true }, expectError: false },
+        { branch: 'an auto-miss has no adjudicated attack roll to convert', popupHtml: { ...MISS_POPUP, hit: false, isAutoMiss: true }, expectError: false },
+        { branch: 'a null popup never adjudicates', popupHtml: null, expectError: false },
+        { branch: "a non-conversion miss effect is refused (effect gate)", popupHtml: MISS_POPUP, maneuver: { name: 'Some Miss Maneuver', effect: 'next_attack_advantage', dieExpression: 'superiority_die' }, expectError: true },
+    ])('refuses WITHOUT expending a die on $branch', async ({ popupHtml, maneuver, expectError }) => {
+        // The effect-gate guard is synchronous — the spy must be armed BEFORE
+        // the seam runs.
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { result } = runStandalone({ popupHtml, ...(maneuver ? { maneuver } : {}) });
 
         expect(await result).toBeNull();
         // The guards run BEFORE the executor — nothing spent, nothing rolled.
         expect(executeAttackRiderManeuver).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('refuses a non-conversion miss effect WITHOUT expending a die', async () => {
-        // The guard is synchronous — the spy must be armed BEFORE the seam runs.
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const { result } = runStandalone({ maneuver: { name: 'Some Miss Maneuver', effect: 'next_attack_advantage', dieExpression: 'superiority_die' } });
-
-        expect(await result).toBeNull();
-        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('no inline conversion adjudication'));
-        expect(executeAttackRiderManeuver).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-        errorSpy.mockRestore();
+        if (expectError) {
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('no inline conversion adjudication'));
+        } else {
+            expect(errorSpy).not.toHaveBeenCalled();
+        }
     });
 
     it('refuses the conversion loudly when the executor result carries no fired die — the PP102 gate through the standalone', async () => {
@@ -219,7 +237,6 @@ describe('PP103 — resolveMissManeuverStandalone (popup-inline miss-maneuver se
         expect(setPopupHtml).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        errorSpy.mockRestore();
     });
 
     // ── #763 follow-on (1): the converted-hit persisted-record rewrite ──────
@@ -252,22 +269,6 @@ describe('PP103 — resolveMissManeuverStandalone (popup-inline miss-maneuver se
         expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, 'lastAttackRoll', {
             ...staleRoll, hit: true, missConverted: true, convertedBy: 'Precision Attack',
         }, CAMPAIGN);
-    });
-
-    it('a FAILED conversion keeps the standing miss record — no rewrite on a die that never reaches the AC', async () => {
-        executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue: 3, logEntries: [] });
-        // The stale record IS present — the gate must still refuse to launder it
-        // (12 + 3 + 3 = 18 < AC 20: the attack still misses, the record stays honest).
-        getRuntimeValue.mockImplementation((name, key) => {
-            if (name === 'campaign' && key === 'lastAttack') return { attackerName: CHAR, hit: false };
-            return undefined;
-        });
-        const { result } = runStandalone();
-
-        const resolved = await result;
-
-        expect(resolved.hit).toBe(false);
-        expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
     // ── #763 follow-on (2): the MODE-SELECTED base die ──────────────────────

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // MassSuggestionModal — fixpass#871 (:1127 BATCH-4 fleet adoption of the
 // fixpass#816 retire-echo honest-exit idiom). The admin-clear / campaign-
 // DELETE lanes null-echo every live savePrompt-* key before the wipe
@@ -60,6 +60,8 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { sendSavePrompt } from '../../../../services/combat/conditions/savePromptService.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
+import { addTargetResult } from '../../../../services/automation/common/damageRollback.js';
+import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 import { subscribeToSSE } from '../../../../services/ui/sseClient.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -112,8 +114,24 @@ function retireEchoHandler() {
     return subscribeToSSE.mock.calls.at(-1)[1];
 }
 
+const retireEchoEvent = (promptData) => ({
+    key: `change-${CAMPAIGN}-savePrompt-${promptData.targetName}-${promptData.promptId}`,
+    data: null,
+});
+
 const dispatchRetireEcho = (promptData) => act(async () => {
-    retireEchoHandler()({ key: `change-${CAMPAIGN}-savePrompt-${promptData.targetName}-${promptData.promptId}`, data: null });
+    retireEchoHandler()(retireEchoEvent(promptData));
+    await new Promise(resolve => setTimeout(resolve, 0));
+});
+
+// BOTH echoes inside ONE act — one flush, no re-render in between: the
+// claim gate must be SYNCHRONOUS (a ref, not state) for the face + its
+// aggregate row to be raised EXACTLY ONCE. A state-based gate would
+// survive sequential re-dispatch and fail here — the same-flush dispatch
+// is the pin that catches it (the source's claimedPromptIdsRef doctrine).
+const dispatchRetireEchoes = (...promptDatas) => act(async () => {
+    const handler = retireEchoHandler();
+    for (const promptData of promptDatas) handler(retireEchoEvent(promptData));
     await new Promise(resolve => setTimeout(resolve, 0));
 });
 
@@ -148,9 +166,11 @@ describe('MassSuggestionModal — external-clear retire-echo honest exit (fixpas
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
         // Zero game-state writes — the refusal wrote the log and NOTHING
-        // else: no charm applied.
+        // else: no charm condition, no expiration clock, no target result.
         const charmedWrites = setRuntimeValue.mock.calls.filter(c => c[1] === 'activeConditions');
         expect(charmedWrites).toHaveLength(0);
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(addTargetResult).not.toHaveBeenCalled();
         // The durable record — EXACTLY two rows: the per-prompt save_refused
         // refusal + the once-per-face aggregate disclosure.
         expect(refusedRows()).toHaveLength(2);
@@ -210,13 +230,12 @@ describe('MassSuggestionModal — external-clear retire-echo honest exit (fixpas
         expect(prompts).toHaveLength(2);
         expect(prompts[0].promptId).not.toBe(prompts[1].promptId);
 
-        await dispatchRetireEcho(prompts[0]);
-        expect(screen.getByTestId('external-clear-refusal')).toBeInTheDocument();
-
-        // Echo 2 — ClericAlly's key: refuse P2; the face (and its aggregate
-        // row) is raised EXACTLY ONCE — the synchronous ref gate survives the
-        // flush (the claimedPromptIdsRef same-flush doctrine).
-        await dispatchRetireEcho(prompts[1]);
+        // BOTH echoes land INSIDE ONE flush (no re-render between them):
+        // PlayerAlly's key refuses P1 and raises the face; ClericAlly's key
+        // refuses P2 against the SAME pre-flush closure — the face (and its
+        // aggregate row) is raised EXACTLY ONCE because the claim gate is a
+        // SYNCHRONOUS ref (the claimedPromptIdsRef same-flush doctrine).
+        await dispatchRetireEchoes(prompts[0], prompts[1]);
 
         expect(screen.getByTestId('external-clear-refusal')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();

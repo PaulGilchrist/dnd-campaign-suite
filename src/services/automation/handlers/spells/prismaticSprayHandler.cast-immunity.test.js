@@ -1,19 +1,36 @@
-// @maintained-by-ai 2026-12-21 — #34(iii) follow-on #1 (fixpass #1049, SESSION 34 wave 2)
+// @maintained-by-ai 2026-12-25
 // ── Prismatic Spray Indigo/Violet PER-RAY CONDITION-immunity gate ─
-// The ruling (ORCHESTRATOR, fixpass #1049): condition immunity is EDITION-WIDE
-// (2024 PHB p.28), so the status rays' application seam (queueRaySave) now
-// consults isConditionImmune2024 with the #1037 auto-success face — MIRRORING
-// the damage rays' per-ray elemental immunity (#1046-verified): immune target
-// → immune save_result row naming the condition + zero condition writes + no
-// save prompt + all-or-nothing per #34(iv) (the cast continues with the
-// remaining rays/targets); non-immune target → the save still arms and a
-// failed save still applies the condition (strongest form, the
-// webAreaSaveHandler/sleetStormHandler cast-immunity precedent).
-// Roster = the THREADED 5th arg (handleGenericAutomation → executeHandler);
-// the oracle is REAL (unmocked — CLA-119 doctrine: a mock-fed gate would not
-// catch a data-starved gate; the chain is import-safe: charmImmunity →
-// monsterUtils → dataLoader/npcStatBlockUtils, no top-level side effects, and
-// the player face never touches the bestiary).
+// The ruling (fixpass #1049): condition immunity is EDITION-WIDE (2024 PHB
+// p.28), so the status rays' application seam (queueRaySave) consults
+// isConditionImmune2024 with the #1037 auto-success face — MIRRORING the
+// damage rays' per-ray elemental immunity: immune target → immune
+// save_result row naming the condition + zero condition writes + no save
+// prompt + all-or-nothing per #34(iv) (the cast continues with the remaining
+// rays/targets); non-immune target → the save still arms and a failed save
+// still applies the condition (the webAreaSaveHandler/sleetStormHandler
+// cast-immunity precedent). Roster = the THREADED 5th arg
+// (handleGenericAutomation → executeHandler); the oracle is REAL (unmocked —
+// a mock-fed gate would not catch a data-starved gate; the chain is
+// import-safe and the player face never touches the bestiary).
+// Seam map: damage-regression.test.js — READ FIRST. Sibling lanes: .rays
+// owns the status-write shapes + the "rows never consult the cs-row immunity
+// list" half of the table contract; .save-results owns damage-row immunity +
+// the ability_use entries; .summaries owns the summary prose (the
+// '1 ray(s) immune.' template and the damage-immunity sentence).
+// Trimmed/merged here (2026-12-25 pass — same-execution-path consolidation):
+//   • immune Indigo + immune Violet → 1 parameterized pair (identical shape,
+//     row data only). The Violet case carries the unique falsifier: the
+//     consulted condition is the ray's IMPOSED condition (Blinded —
+//     STATUS_RAY_META.outcome), NOT the row type 'banished'; a 'Blinded'
+//     immunity that fails to suppress Violet proves the wiring.
+//   • condition-specific (Blinded-immune still takes Indigo) + non-immune
+//     saves normally → 1 test, 2 runs (identical handler path: oracle false
+//     → prompt → failed save Restrains). The '1 ray(s) immune' summary re-pin
+//     moved out: immuneCount++ is pinned in the mixed-cast test alongside the
+//     lane-unique status-immunity sentence.
+//   • dropped the failed-save condition-log-line pin from the non-immune run:
+//     the full condition entry is .rays' lane ("logs the full condition
+//     entry").
 // Pins: immune PC auto-succeeds on Indigo (Restrained) and on Violet
 // (Blinded — the ray's IMPOSED condition, not 'banished'); immunity is
 // condition-specific, NOT a spell-level pre-gate (the #1046 disposition's
@@ -21,8 +38,7 @@
 // fabricates immunity; a mixed cast suppresses the immune PC all-or-nothing
 // while the non-immune monster still saves.
 // Mock rationale: charmImmunity.js deliberately NOT mocked. Everything else
-// mirrors prismaticSprayHandler.save-results.test.js (the SEXTET seam map in
-// prismaticSprayHandler.damage-regression.test.js — READ FIRST).
+// mirrors the SEXTET seam map.
 // ── Mocks BEFORE imports ───────────────────────────────────────
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -139,65 +155,51 @@ describe('prismaticSprayHandler per-ray condition immunity — Indigo/Violet sta
     Math.random = originalRandom;
   });
 
-  it('immune PC auto-succeeds on the Indigo ray: no prompt, zero writes, immune save_result row naming Restrained', async () => {
-    forceRoll(6, 8); // Indigo
-    failedSave(); // falsifier: if the gate failed, this failure would Restrained the Warden
+  it.each([
+    { roll: 6, ray: 'Indigo', condition: 'Restrained' },
+    { roll: 7, ray: 'Violet', condition: 'Blinded' },
+  ])(
+    'immune PC auto-succeeds on the $ray ray: no prompt, zero writes, immune save_result row naming $condition',
+    async ({ roll, ray, condition }) => {
+      forceRoll(roll, 8);
+      failedSave(); // falsifier: if the gate failed, this failure would apply the condition
 
-    const result = await handle(makeAction([WARDEN]), makePlayerStats(), campaignName, null, [immuneRosterRow('restrained')]);
+      // Violet's declared immunity is 'Blinded' — the ray's IMPOSED condition
+      // (STATUS_RAY_META.outcome), NOT its row type 'banished'.
+      await handle(makeAction([WARDEN]), makePlayerStats(), campaignName, null, [immuneRosterRow(condition)]);
 
-    // No save prompt armed.
-    expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-    // #1037 auto-success face, all-or-nothing per #34(iv): ZERO writes of any
-    // kind — no activeConditions/activeConditionMeta, no targetEffects te, no
-    // _prismaticSprayIndigo_* tracking key.
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    // Exactly one log row: the immune save_result naming the condition. No
-    // ability_use "hit by Indigo ray — DEX save" claim, no rollback-ledger row.
-    expect(logService.addEntry).toHaveBeenCalledTimes(1);
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'save_result',
-      characterName: casterName,
-      rollType: 'save-prismatic-spray',
-      targetName: WARDEN,
-      saveDc: 15,
-      saveType: 'DEX',
-      success: true,
-      description: `${WARDEN} automatically succeeds on the save against the Indigo ray (immune to the Restrained condition).`,
-    });
-    expect(damageRollback.addTargetResult).not.toHaveBeenCalled();
-    // Summary reports the suppressed ray.
-    expect(result.payload.description).toContain('1 ray(s) immune');
-  });
+      // No save prompt armed.
+      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      // #1037 auto-success face, all-or-nothing per #34(iv): ZERO writes of any
+      // kind — no activeConditions/activeConditionMeta, no targetEffects te, no
+      // _prismaticSprayIndigo_* tracking key.
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      // Exactly one log row: the immune save_result naming the condition. No
+      // ability_use "hit by $ray ray — DEX save" claim, no rollback-ledger row.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'save_result',
+        characterName: casterName,
+        rollType: 'save-prismatic-spray',
+        targetName: WARDEN,
+        saveDc: 15,
+        saveType: 'DEX',
+        success: true,
+        description: `${WARDEN} automatically succeeds on the save against the ${ray} ray (immune to the ${condition} condition).`,
+      });
+      expect(damageRollback.addTargetResult).not.toHaveBeenCalled();
+    },
+  );
 
-  it('immune PC auto-succeeds on the Violet ray: the consulted condition is Blinded (the imposed condition), not banished', async () => {
-    forceRoll(7, 8); // Violet
-    failedSave(); // falsifier: if the gate failed, this failure would Blinded the Warden
-
-    const result = await handle(makeAction([WARDEN]), makePlayerStats(), campaignName, null, [immuneRosterRow('blinded')]);
-
-    expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(logService.addEntry).toHaveBeenCalledTimes(1);
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'save_result',
-      characterName: casterName,
-      rollType: 'save-prismatic-spray',
-      targetName: WARDEN,
-      saveDc: 15,
-      saveType: 'DEX',
-      success: true,
-      description: `${WARDEN} automatically succeeds on the save against the Violet ray (immune to the Blinded condition).`,
-    });
-    expect(result.payload.description).toContain('1 ray(s) immune');
-  });
-
-  it('immunity is condition-specific, NOT a spell-level pre-gate: a Blinded-immune PC still takes the Indigo ray', async () => {
-    forceRoll(6, 8); // Indigo — the Warden is immune to Blinded, NOT Restrained
+  it('only the exact declared condition suppresses: a Blinded-immune PC still takes the Indigo ray, and a non-immune PC saves normally — failed saves Restrained', async () => {
+    // Run 1: the Warden IS immune to Blinded — but the Indigo ray imposes
+    // Restrained. Condition-specificity, NOT a spell-level pre-gate.
+    forceRoll(6, 8);
     failedSave();
+    await handle(makeAction([WARDEN]), makePlayerStats(), campaignName, null, [immuneRosterRow('Blinded')]);
 
-    await handle(makeAction([WARDEN]), makePlayerStats(), campaignName, null, [immuneRosterRow('blinded')]);
-
-    // The Indigo ray is fully live for her: prompt armed, failed save Restrains.
+    // The Indigo ray is fully live for her: prompt armed with the status-ray
+    // config, and the failed save still applies the imposed condition.
     expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
       targetName: WARDEN,
       saveType: 'DEX',
@@ -205,30 +207,18 @@ describe('prismaticSprayHandler per-ray condition immunity — Indigo/Violet sta
       dcSuccess: 'none',
     }));
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(WARDEN, 'activeConditions', ['restrained'], campaignName);
-  });
 
-  it('non-immune PC still saves normally — a failed Indigo save still Restrains (adjacent behavior)', async () => {
-    forceRoll(6, 8); // Indigo
+    // Run 2: no declared immunity at all — the same live-ray path.
+    armLane([wardenCsRow()]);
+    forceRoll(6, 8);
     failedSave();
-
     await handle(makeAction([WARDEN]), makePlayerStats(), campaignName, null, [notImmuneRosterRow()]);
 
-    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      targetName: WARDEN,
-      saveType: 'DEX',
-      saveDc: 15,
-      dcSuccess: 'none',
-    }));
+    expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(WARDEN, 'activeConditions', ['restrained'], campaignName);
-    // The failed-save path still logs the Restrained condition row.
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'condition',
-      characterName: WARDEN,
-      condition: 'Restrained',
-    }));
   });
 
-  it('unthreaded roster NEVER fabricates immunity — the PC is still prompted (4-arg and [] are byte-identical)', async () => {
+  it('unthreaded roster NEVER fabricates immunity — the PC is still prompted (4-arg and [] are identical)', async () => {
     forceRoll(6, 8); // Indigo
     failedSave();
 
@@ -249,10 +239,11 @@ describe('prismaticSprayHandler per-ray condition immunity — Indigo/Violet sta
     forceRoll(6, 8); // Indigo for every target
     failedSave();
 
-    const result = await handle(makeAction([WARDEN, 'Goblin']), makePlayerStats(), campaignName, null, [immuneRosterRow('restrained')]);
+    const result = await handle(makeAction([WARDEN, 'Goblin']), makePlayerStats(), campaignName, null, [immuneRosterRow('Restrained')]);
 
-    // Only the non-immune Goblin is put through a save (the Warden is not in
-    // the immunity roster; the Goblin — a monster — never hits the roster).
+    // Only the non-immune Goblin is put through a save: the Warden IS in the
+    // immunity roster (suppressed); the Goblin is not — a roster miss is never
+    // immune, so it still saves.
     expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
     expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName: 'Goblin' }));
     // The immune Warden: immune save_result row + zero condition writes for her.
@@ -268,8 +259,9 @@ describe('prismaticSprayHandler per-ray condition immunity — Indigo/Violet sta
     expect(wardenConditionWrites).toEqual([]);
     // The cast continued: the Goblin still fails and is Restrained.
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['restrained'], campaignName);
-    // Summary reports both outcomes (results join + immune count).
-    expect(result.payload.description).toContain(`immune to Indigo ray (Restrained immunity)`);
+    // Summary reports both outcomes (the lane-unique status-immunity sentence +
+    // the immune count).
+    expect(result.payload.description).toContain('immune to Indigo ray (Restrained immunity)');
     expect(result.payload.description).toContain('1 ray(s) immune');
   });
 });

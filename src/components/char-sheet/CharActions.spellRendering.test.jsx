@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // CharActions spell-ROW lane: the action-bar spell rows' columns (name/level/
 // range/hit/damage/type), cell clickability and click dispatch (hit chip →
 // handleSpellAttackClick; damage cell → resolveSpellDamage vs the metamagic
@@ -256,25 +256,29 @@ describe('CharActions spell rendering', () => {
       label: 'shows the damage_type from a structured damage object',
       s: spell('Fireball', { level: 3, damage: { amount: '8d6', damage_type: 'Fire' } }),
       expectedType: 'Fire',
+      // The amount from the structured object must land in the damage column.
+      expectedDamage: '8d6',
     },
     {
       label: 'shows Healing for heal_at_slot_level spells',
       s: spell('Cure Wounds', { level: 1, heal_at_slot_level: true }),
       expectedType: 'Healing',
+      // The heal FORMULA lane is pinned by CharActions.spellDisplay, not here.
+      expectedDamage: null,
     },
     {
       label: 'shows Utility for non-damage cantrips',
       s: spell('Minor Illusion', { level: 0, damage: 'Utility' }),
       expectedType: 'Utility',
+      expectedDamage: null,
     },
-  ])('Type column: $label', async ({ s, expectedType }) => {
+  ])('Type column: $label', async ({ s, expectedType, expectedDamage }) => {
     await renderActions(statsWithSpells([s]));
 
     expect(screen.getByText(s.name)).toBeInTheDocument();
     expect(screen.getByText(expectedType)).toBeInTheDocument();
-    if (expectedType === 'Fire') {
-      // The amount from the structured object must land in the damage column.
-      expect(screen.getByText('8d6')).toBeInTheDocument();
+    if (expectedDamage) {
+      expect(screen.getByText(expectedDamage)).toBeInTheDocument();
     }
   });
 
@@ -433,7 +437,12 @@ describe('CharActions spell rendering', () => {
     await act(async () => { fireEvent.click(screen.getByText('1d12')); });
 
     expect(resolveSpellDamage).toHaveBeenCalledTimes(1);
-    expect(resolveSpellDamage).toHaveBeenCalledWith(expect.objectContaining({ name: 'Witch Bolt', saveDc: 14 }));
+    // The attack row's own item rides whole into resolveSpellDamage (attackItem
+    // = { ...attack }) — name alone would pass even if the row dropped its
+    // save readout or damage formula.
+    expect(resolveSpellDamage).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Witch Bolt', saveDc: 14, saveType: 'CON', damage: '1d12', damageType: 'Lightning', type: 'Action',
+    }));
   });
 
   // Roll-chip accessible names (improvement backlog 2026-11-30 run C): bare-text

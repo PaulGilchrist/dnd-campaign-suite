@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // CLA-138 STAMP LANE (#1976-IMPROVE-AND-TRIM 2026-12-13) — Fey Reinforcements'
 // arm-time "Skip Concentration" choice rides the modified-spell stamp
 // (_noConcentrationChoice) produced by spellPreparationService.cla138. This
@@ -8,14 +8,17 @@
 //     kill — pre-fix only Create Thrall was clocked), under the owner duration
 //     law (AGENTS.md 2026-11-29: 1 round = 6 seconds): ≥1-minute ⇒ FINITE
 //     minutes×10 / hours×600 + the universal-ladder class marker (lane C:
-//     'combat' <1h, 'rest' ≥1h); sub-minute "N rounds" ⇒ finite rounds:N
-//     (until null); 'Instantaneous' ⇒ ZERO clock; unparseable ⇒ LOUD console.error
-//     refusal with NO fabricated default (fix#351(b) deleted the `|| 10`);
+//     'combat' <1h, 'rest' ≥1h — the it.each matrix rides every rung:
+//     10 minutes ⇒ combat, 1 hour ⇒ rest, 2 rounds ⇒ null);
+//     'Instantaneous' ⇒ ZERO clock, SILENT (lawful RAW verdict, not a defect);
+//     unparseable ⇒ LOUD console.error refusal with NO fabricated default
+//     (fix#351(b) deleted the `|| 10`);
 //   • the free-cast / no-Concentration log label (Bug C kill).
 //   • the te marker + cast label state the STAMPED duration (run2#1972 —
 //     pre-fix BOTH hardcoded '1_minute'/'1 minute' regardless of the stamp):
 //     '1 minute' ⇒ '1_minute', 'Up to 10 minutes' ⇒ '10_minutes',
-//     '2 rounds' ⇒ '2_rounds'; Instantaneous/unparseable ⇒ NO duration key
+//     'Up to 1 hour' ⇒ '1_hour', '2 rounds' ⇒ '2_rounds';
+//     Instantaneous/unparseable ⇒ NO duration key
 //     (the claim rides the same parser verdict as the clock).
 // Fix commit 7f73b4a1b reverted-bug surface (A/B/C) is killed by the tests below.
 // Scope boundaries (siblings read-only, homes honored — do NOT restate here):
@@ -143,8 +146,10 @@ function summonLogCalls() {
 
 // CLA-138 label face (buildSummonCastLabel): free-cast pay truth + no-Conc
 // prose carrying the STAMPED duration clause (run2#1972 — derived from the
-// stamp, never hardcoded; this row stamps '1 minute').
-const CLA138_LABEL = `${CASTER} casts Summon Fey (free cast — no spell slot consumed), summoning ${VARIANT} (30/30 HP) — does not require Concentration (duration 1 minute).`;
+// stamp, never hardcoded). ONE fixture template for every duration face:
+// clause null ⇒ no parenthetical (Instantaneous/refused claims carry none).
+const freeCastLabel = (clause) => `${CASTER} casts Summon Fey (free cast — no spell slot consumed), summoning ${VARIANT} (30/30 HP) — does not require Concentration${clause ? ` (duration ${clause})` : ''}.`;
+const CLA138_LABEL = freeCastLabel('1 minute');
 
 function teWrites() {
     return setRuntimeValue.mock.calls.filter(c => c[0] === 'campaign' && c[1] === 'targetEffects');
@@ -250,6 +255,7 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
 
     it.each([
         { label: '≥1 minute scales (10 minutes ⇒ 100 rounds — not a hardcoded 10)', duration: 'Up to 10 minutes', rounds: 100, until: 'combat', marker: '10_minutes', clause: '10 minutes' },
+        { label: '≥1 hour rides the rest ladder (1 hour ⇒ 600 rounds, until rest — not combat)', duration: 'Up to 1 hour', rounds: 600, until: 'rest', marker: '1_hour', clause: '1 hour' },
         { label: 'sub-minute stays a finite rounds:N clock (until null, no marker)', duration: '2 rounds', rounds: 2, until: null, marker: '2_rounds', clause: '2 rounds' },
     ])('stamped no-Conc finite duration — $label', async ({ duration, rounds, until, marker, clause }) => {
         const action = summonFeyAction(
@@ -279,9 +285,7 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
         // Label face: the prose claims the stamped clause too.
         const summonLogs = summonLogCalls();
         expect(summonLogs).toHaveLength(1);
-        expect(summonLogs[0][1].description).toBe(
-            `${CASTER} casts Summon Fey (free cast — no spell slot consumed), summoning ${VARIANT} (30/30 HP) — does not require Concentration (duration ${clause}).`
-        );
+        expect(summonLogs[0][1].description).toBe(freeCastLabel(clause));
     });
 
     it('_noConcentrationChoice with an instantaneous stamped duration: ZERO clock, board still commits (#351(b) guard)', async () => {
@@ -299,6 +303,13 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
         expect(result.type).toBe('popup');
         expect(addConcentration).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
+        // SILENT-legitimate pin: Instantaneous is a lawful RAW verdict (disk
+        // Find Steed), not a data defect — the LOUD-refusal console.error must
+        // NOT fire here (contrast the unparseable test below). A mutant that
+        // drops the instantaneous guard falls through to the parser's loud
+        // refusal with the SAME zero-clock/zero-claim outcome; the silent
+        // console is the only observable difference, so it is pinned here.
+        expect(consoleSpy).not.toHaveBeenCalled();
         // run2#1972: Instantaneous claims NO duration — the marker carries no
         // duration key at all (pre-fix it hardcoded '1_minute' here too) and
         // the label prose carries no parenthetical.
@@ -308,9 +319,7 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
         ]);
         const summonLogs = summonLogCalls();
         expect(summonLogs).toHaveLength(1);
-        expect(summonLogs[0][1].description).toBe(
-            `${CASTER} casts Summon Fey (free cast — no spell slot consumed), summoning ${VARIANT} (30/30 HP) — does not require Concentration.`
-        );
+        expect(summonLogs[0][1].description).toBe(freeCastLabel(null));
     });
 
     it('_noConcentrationChoice with an unparseable stamped duration: LOUD refusal, no clock, no fabricated default (fix#351(b))', async () => {

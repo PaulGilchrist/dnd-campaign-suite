@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Ownerless minor effects at the createLogAndShow roll seam: Sundering Blow,
 // target-SELF-applied bane branch, Bless attack fold, target-side + attacker-side
 // Lucky feat consumption, Sacred Weapon labelling, maneuver preload, Bardic
@@ -302,8 +302,11 @@ describe('createLogAndShow - Sundering Blow (target-side next_attack_bonus)', ()
             bonusDetail: expect.not.stringContaining('Sundering Blow'),
         }));
 
+        // The check leg carries the SAME target the te sits on, so the
+        // rollType gate (not the incidental no-target early-return) is what
+        // refuses the fold — Sundering Blow is "next ATTACK against the target".
         mockTargetEffects([{ target: 'Goblin', effect: 'next_attack_bonus', value: '10' }]);
-        await fn('Athletics', 3, 'check', {});
+        await fn('Athletics', 3, 'check', { targetName: 'Goblin' });
         expect(defaultDeps.logEntry).toHaveBeenLastCalledWith(expect.objectContaining({
             bonus: 3,
             bonusDetail: expect.not.stringContaining('Sundering Blow'),
@@ -400,8 +403,8 @@ describe('createLogAndShow - Lucky feat consumption', () => {
 
     it('consumes the attacker-side luckyAdvantageActive flag once the popup is shown', async () => {
         // Lucky Point (luckyPointHandler.js) arms the roller's own flag; the
-        // caller seam disarms it after the popup renders (line 607 lane —
-        // no other lane in the family covers this consumption).
+        // caller seam disarms it after the popup renders (the post-popup
+        // disarm lane — no other lane in the family covers this consumption).
         mockRuntimeValue({ 'TestFighter:luckyAdvantageActive': true });
         mockGoblinTarget(12);
         const fn = createFn();
@@ -418,7 +421,7 @@ describe('createLogAndShow - Sacred Weapon bonus detail', () => {
         getDefaultMocks();
     });
 
-    it('labels the passed-through sacredWeaponBonus as +N Sacred Weapon in bonusDetail', async () => {
+    it('carves the passed-through sacredWeaponBonus out of the hit bonus for labelling — no double-count into the row bonus', async () => {
         mockGoblinTarget(12);
         const fn = createFn();
         await fn('Longsword', 5, 'attack', {
@@ -426,8 +429,12 @@ describe('createLogAndShow - Sacred Weapon bonus detail', () => {
             sacredWeaponBonus: 4,
         });
 
+        // sacredWeaponBonus is ALREADY inside the caller-passed bonus (5):
+        // the row bonus stays 5 (never 5+4) and the detail splits it into
+        // the base hit part + '+4 Sacred Weapon' (hand-derived bytes).
         expect(defaultDeps.logEntry).toHaveBeenLastCalledWith(expect.objectContaining({
-            bonusDetail: expect.stringContaining('+4 Sacred Weapon'),
+            bonus: 5,
+            bonusDetail: '(+1 to hit, +4 Sacred Weapon)',
         }));
     });
 });
@@ -486,7 +493,7 @@ describe('createLogAndShow - Bardic Inspiration Defense context', () => {
         };
     }
 
-    it('sets bardicInspirationDefense context flags when attack hits and target has defense — without auto-prompting', async () => {
+    it('on a hit vs a defended target, stamps the full BI-defense context — flag, die, target, seeded uses face — to context AND popupHtml, without auto-prompting', async () => {
         mockBardicInspiration(true, 'd6', 3);
         const context = attackContext();
         const fn = createLogAndShow(wizardDeps);
@@ -495,6 +502,15 @@ describe('createLogAndShow - Bardic Inspiration Defense context', () => {
         expect(context.bardicInspirationDefense).toBe(true);
         expect(context.bardicInspirationDefenseDieSize).toBe('d6');
         expect(context.bardicInspirationDefenseTargetName).toBe('Bard');
+        // S284 (BI-defense popup spend convergence): the gate stamps the
+        // resolved uses face — the seeded runtime bucket wins — and it rides
+        // BOTH the contextKeys whitelist (back to the caller context) and the
+        // popup flags copy (into popupHtml), so AttackResultPopup's spend
+        // fallback can decrement an unseeded bucket from the book pool.
+        expect(context.bardicInspirationDefenseUses).toBe(3);
+        expect(defaultDeps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+            bardicInspirationDefenseUses: 3,
+        }));
         // ARG-SHAPE caller pin (bug-bi-offense-modal-rider-gate-arg-shape): the
         // offense gate must be consulted with the FULL playerStats object, never
         // the name string — the deleted modal rider's string arg read .name off a
@@ -505,24 +521,6 @@ describe('createLogAndShow - Bardic Inspiration Defense context', () => {
         // campaign-store key lane was deleted 2026-11-18 with the dead
         // modal rider — popup-inline is the single BI adjudication lane).
         expect(setRuntimeValue.mock.calls.filter((call) => typeof call[1] === 'string' && (call[1] === 'biPrompt' || call[1].endsWith('-biPrompt')))).toHaveLength(0);
-    });
-
-    // S284 (BI-defense popup spend convergence): the gate stamps the resolved
-    // uses face — the SAME face its offer consumed (runtime bucket ??
-    // _trackedResources mirror ?? 0) — and the stamp rides BOTH the
-    // contextKeys whitelist (back to the caller context, asserted below) and
-    // the popup flags copy (into popupHtml), so AttackResultPopup's spend
-    // fallback can decrement an unseeded bucket from the book pool.
-    it('stamps the resolved uses face — the seeded runtime bucket wins, and it rides to context + popupHtml', async () => {
-        mockBardicInspiration(true, 'd6', 3);
-        const context = attackContext();
-        const fn = createLogAndShow(wizardDeps);
-        await fn('Fire Bolt', 3, 'attack', context);
-
-        expect(context.bardicInspirationDefenseUses).toBe(3);
-        expect(defaultDeps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
-            bardicInspirationDefenseUses: 3,
-        }));
     });
 
     it('stamps the _trackedResources face for an unseeded bucket (mid-session-add) — the offer stays live', async () => {
@@ -594,6 +592,10 @@ describe('createLogAndShow - Pending Skill Check Bonus (Ambush maneuver)', () =>
         await fn('Longsword', 5, 'attack', { targetName: 'Goblin' });
         await fn('DEX', 3, 'save', {});
         mockRuntimeValue({ 'TestFighter:pendingSkillCheckBonus': 0 });
+        await fn('Stealth', 2, 'skill', {});
+        // truthy non-number (string) — the typeof guard refuses it too
+        // (folding would concatenate: 2 + '4' = '24' and eat the stamp).
+        mockRuntimeValue({ 'TestFighter:pendingSkillCheckBonus': '4' });
         await fn('Stealth', 2, 'skill', {});
         mockRuntimeValue({});
         await fn('Stealth', 2, 'skill', {});

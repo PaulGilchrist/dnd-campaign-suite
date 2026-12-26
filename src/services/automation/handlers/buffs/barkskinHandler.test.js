@@ -1,18 +1,21 @@
-// @maintained-by-ai 2026-12-18
-// barkskinHandler contract: selection popup shape, the RULESET-AWARE AC-floor
-// gate — 5e floor 16 ("can't be less than 16") / 2024 floor 17, owner ruling
-// W5(a) SESSION 25 (with the combat-summary AC fallback for EB-joined
-// combatants, SP-013), buff registration/duration clock, and campaign log
-// entries (the log line speaks the TRUE floor per ruleset). Re-application to
-// a target that already has Barkskin is a NO-OP (triage #15 re-application
-// family): no clock re-arm, no log row, no "gained" count — the popup states
-// the honest no-effect. Duration law
-// (AGENTS.md, 1 round = 6 s): disk durations 'Up to 1 hour' (5e) / '1 hour'
-// (2024) ⇒ finite 600 rounds + until:'rest'; '10 minutes' ⇒ 100/'combat';
-// sub-minute 'N rounds' stays a plain finite countdown; unparseable ⇒ NO
-// clock armed (designed-immortal — the buff stands until manual removal,
-// no dead hold entry is written). AC-floor arithmetic lives in
-// targetAcComputation.test.js; confirm-lane wiring in
+// @maintained-by-ai 2026-12-25
+// barkskinHandler contract: selection popup shape + the Class A range guard
+// (a missing range REFUSES with zero writes — the retired Touch default is
+// DELETED) and the LOUD-null duration leg; the RULESET-AWARE AC-floor gate —
+// 5e floor 16 ("can't be less than 16") / 2024 floor 17, owner ruling W5(a)
+// SESSION 25, with the combat-summary AC fallback for EB-joined combatants
+// (SP-013); buff registration/duration clock; and campaign log entries (the
+// log line speaks the TRUE floor per ruleset). Re-application to a target
+// that already has Barkskin is a NO-OP (triage #15 re-application family):
+// no clock re-arm, no log row, no "gained" count — detection is NAME-ONLY.
+// Duration law (AGENTS.md, 1 round = 6 s): disk durations 'Up to 1 hour'
+// (5e) / '1 hour' (2024) ⇒ finite 600 rounds + until:'rest'; '10 minutes' ⇒
+// 100/'combat'; sub-minute 'N rounds' stays a plain finite countdown;
+// unparseable/invalid ⇒ NO clock armed (designed-immortal — the buff stands
+// until manual removal, no dead hold entry is written). The queue-side drain
+// matrix and maturity arithmetic are owned by expirationQueue.test.js; the
+// producer→consumer handoff for the produced stamp is pinned here. AC-floor
+// arithmetic lives in targetAcComputation.test.js; confirm-lane wiring in
 // useCustomHandlers.barkskin.test.js. rangeToFeet is a pure function and is
 // used UNMOCKED (Touch ⇒ 8 ft per MELEE_RANGE_FT, '60 feet' ⇒ 60).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -137,6 +140,9 @@ describe('barkskinHandler.handle', () => {
             automationType: 'barkskin_refused',
             reason: 'range_missing',
         }));
+        // The refusal writes NOTHING — no buff, no clock.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
 
         // Healthy control: range authored but duration missing → duration rides
         // as LOUD null (the MA-1215 leg), range rides verbatim. (Literal action
@@ -188,11 +194,15 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('applies barkskin buff to a target below the 5e AC floor of 16 (registers buff, expiration, log — the log speaks the true 5e floor)', async () => {
+    it.each([
+        ['5e (default floor 16)', undefined, 15, 16],
+        ['2024 (floor 17)', '2024', 16, 17],
+    ])('applies to a target one below the %s floor — buff + clock + log, and the log speaks the true floor', async (_label, rules, ac, floor) => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
         const result = await applyFor({
+            playerStats: makePlayerStats({ rules }),
             targetNames: ['Ally1'],
-            characters: [{ name: 'Ally1', computedStats: { armorClass: 14 } }],
+            characters: [{ name: 'Ally1', computedStats: { armorClass: ac } }],
         });
 
         expect(result).not.toBeNull();
@@ -207,62 +217,34 @@ describe('barkskinHandler.applyBarkskin', () => {
         // Owner duration law: the disk duration 'Up to 1 hour' is ≥1 hour ⇒
         // FINITE hours×600 = 600 rounds + the ladder class until:'rest'.
         expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestWizard', targetName: 'Ally1', effects: expect.arrayContaining([expect.objectContaining({ type: 'remove_active_buff', buffName: 'Barkskin' })]), campaignName, rounds: 600, until: 'rest' });
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, { type: 'ability_use', characterName: 'TestWizard', abilityName: 'Barkskin', description: expect.stringContaining("TestWizard cast Barkskin on Ally1. Target's AC becomes 16.") });
-    });
-
-    it('5e caster (default rules): skips targets with AC >= 16 (boundary inclusive) with no side effects', async () => {
-        useRuntimeState.getRuntimeValue.mockReturnValue([]);
-        const result = await applyFor({
-            targetNames: ['Ally1', 'Ally2'],
-            characters: [{ name: 'Ally1', computedStats: { armorClass: 16 } }, { name: 'Ally2', computedStats: { armorClass: 20 } }],
-        });
-        expect(result.payload.description).toContain('Barkskin failed on all 2 target(s)');
-        expect(result.payload.description).toContain('they already have AC 16 or higher');
-        expect(result.payload.description).toContain('Ally1 (AC 16)');
-        expect(result.payload.description).toContain('Ally2 (AC 20)');
-        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        expect(logService.addEntry).not.toHaveBeenCalled();
-    });
-
-    it('2024 caster: skips targets with AC >= 17 (boundary inclusive) with no side effects', async () => {
-        useRuntimeState.getRuntimeValue.mockReturnValue([]);
-        const result = await applyFor({
-            playerStats: makePlayerStats({ rules: '2024' }),
-            targetNames: ['Ally1', 'Ally2'],
-            characters: [{ name: 'Ally1', computedStats: { armorClass: 17 } }, { name: 'Ally2', computedStats: { armorClass: 20 } }],
-        });
-        expect(result.payload.description).toContain('Barkskin failed on all 2 target(s)');
-        expect(result.payload.description).toContain('they already have AC 17 or higher');
-        expect(result.payload.description).toContain('Ally1 (AC 17)');
-        expect(result.payload.description).toContain('Ally2 (AC 20)');
-        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        expect(logService.addEntry).not.toHaveBeenCalled();
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, { type: 'ability_use', characterName: 'TestWizard', abilityName: 'Barkskin', description: expect.stringContaining(`TestWizard cast Barkskin on Ally1. Target's AC becomes ${floor}.`) });
     });
 
     it.each([
-        ['5e (default floor 16)', undefined, 15, 16],
-        ['2024 (floor 17)', '2024', 16, 17],
-    ])('floor boundary: %s — AC one below the floor applies and the log speaks the true floor', async (_label, rules, ac, floor) => {
+        ['5e (default floor 16)', undefined, 16, [16, 20]],
+        ['2024 (floor 17)', '2024', 17, [17, 20]],
+    ])('skips targets at/above the %s floor (boundary inclusive) with no side effects', async (_label, rules, floor, skipACs) => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
         const result = await applyFor({
             playerStats: makePlayerStats({ rules }),
-            targetNames: ['Ally1'],
-            characters: [{ name: 'Ally1', computedStats: { armorClass: ac } }],
+            targetNames: ['Ally1', 'Ally2'],
+            characters: skipACs.map((armorClass, i) => ({ name: `Ally${i + 1}`, computedStats: { armorClass } })),
         });
-        expect(result.payload.description).toContain('1 target(s) gained Barkskin');
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            description: expect.stringContaining(`Target's AC becomes ${floor}.`),
-        }));
+        expect(result.payload.description).toContain('Barkskin failed on all 2 target(s)');
+        expect(result.payload.description).toContain(`they already have AC ${floor} or higher`);
+        expect(result.payload.description).toContain(`Ally1 (AC ${skipACs[0]})`);
+        expect(result.payload.description).toContain(`Ally2 (AC ${skipACs[1]})`);
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    it('resolves target AC from computedStats, armorClass, combat summary, or the default 10', async () => {
-        // Every AC source below lands under the ruleset AC floor (5e 16 /
-        // 2024 17 — the default caster is 5e), so the buff applies; the cases
-        // pin the resolution chain (computedStats → direct armorClass →
-        // absent-from-characters default 10) without crashing on empty/null
-        // character lists.
+    it('resolves target AC from computedStats, then direct armorClass, then the default 10 (empty/null character lists safe)', async () => {
+        // Every AC source below lands under the 5e floor (16 — the default
+        // caster), so the buff applies; the cases pin the resolution chain
+        // (computedStats → direct armorClass → absent-from-characters default
+        // 10) without crashing on empty/null character lists. The combat-
+        // summary AC source (EB-joined combatants) is SP-013 below.
         const cases = [
             ['computedStats.armorClass', [{ name: 'Ally1', computedStats: { armorClass: 14 } }]],
             ['direct armorClass fallback', [{ name: 'Ally1', armorClass: 15 }]],
@@ -281,29 +263,6 @@ describe('barkskinHandler.applyBarkskin', () => {
         }
     });
 
-    it('re-application to a target that already has Barkskin has NO side effects (name match, effect value irrelevant)', async () => {
-        for (const existing of [
-            [{ name: 'Barkskin', effect: 'barkskin' }],
-            [{ name: 'Barkskin', effect: 'other_effect' }],
-        ]) {
-            vi.clearAllMocks();
-            useRuntimeState.getRuntimeValue.mockReturnValue(existing);
-            const result = await applyFor({
-                targetNames: ['Ally1'],
-                characters: [{ name: 'Ally1', computedStats: { armorClass: 14 } }],
-            });
-            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-            // Triage #15 re-application family: no expiry-clock re-arm and no
-            // log row for the existing-buff target.
-            expect(expirations.addExpiration).not.toHaveBeenCalled();
-            expect(logService.addEntry).not.toHaveBeenCalled();
-            // Not counted as "gained" — the popup states the honest no-effect.
-            expect(result.payload.description).not.toContain('gained');
-            expect(result.payload.description).toContain('Barkskin has no effect on Ally1');
-            expect(result.payload.description).toContain('the target already has Barkskin');
-        }
-    });
-
     it('mixed cast: the existing-buff target gets NO clock/log/gained claim while the fresh target keeps the full legs', async () => {
         // S73: keyed (name, key) mock — the former sequential
         // mockReturnValueOnce pair was read-ORDER fragile: the S73
@@ -315,8 +274,10 @@ describe('barkskinHandler.applyBarkskin', () => {
         // honest no-op for this pin) — immune to read ordering.
         useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
             if (key === 'activeBuffs') {
-                if (name === 'Ally2') return [{ name: 'Barkskin', effect: 'barkskin' }]; // already has it
-                return [];                                                              // Ally1 — fresh
+                // Detection is NAME-ONLY (effect value irrelevant — triage
+                // #15), so the off-name variant also pins that.
+                if (name === 'Ally2') return [{ name: 'Barkskin', effect: 'other_effect' }]; // already has it
+                return [];                                                                   // Ally1 — fresh
             }
             return [];
         });
@@ -332,6 +293,7 @@ describe('barkskinHandler.applyBarkskin', () => {
         // would list Ally2 and add a second clock/log for it).
         expect(result.payload.description).toContain('1 target(s) gained Barkskin from a cast: Ally1.');
         expect(result.payload.description).toContain('Barkskin has no effect on Ally2');
+        expect(result.payload.description).toContain('the target already has Barkskin');
         // One buff write, one clock, one log row — all for Ally1 only.
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', expect.any(Array), campaignName);
@@ -344,7 +306,11 @@ describe('barkskinHandler.applyBarkskin', () => {
     });
 
     it('applies to multiple targets, skips high AC, logs each applied target only', async () => {
-        useRuntimeState.getRuntimeValue.mockReturnValueOnce([]).mockReturnValueOnce([]).mockReturnValueOnce([]);
+        // A FRESH array per read (target activeBuffs AND the caster's
+        // pendingExpirations drop-leg reads) — order-immune, and the
+        // handler's buffs.push cannot bleed between targets (a shared
+        // mockReturnValue([]) instance would make Ally3 see Ally1's push).
+        useRuntimeState.getRuntimeValue.mockImplementation(() => []);
         const result = await applyFor({
             targetNames: ['Ally1', 'Ally2', 'Ally3'],
             characters: [{ name: 'Ally1', computedStats: { armorClass: 14 } }, { name: 'Ally2', computedStats: { armorClass: 20 } }, { name: 'Ally3', computedStats: { armorClass: 15 } }],
@@ -376,16 +342,15 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(buffsArg).toContainEqual(expect.objectContaining({ name: 'Barkskin', effect: 'barkskin' }));
     });
 
-    it('stamps the authored duration text on the buff and parses the clock (≥1min finite+marker, sub-minute finite rounds:N)', async () => {
+    it('stamps the authored duration text on the buff and parses the non-REST clock rungs (≥1min <1h ⇒ finite+combat; sub-minute ⇒ plain finite rounds:N)', async () => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
-        // Owner duration law flip table (AGENTS.md, 1 round = 6 s): ≥1-minute
-        // durations ride clauseDurationClock's FINITE minutes×10 / hours×600
-        // conversion + the ladder class (≥1m <1h 'combat', ≥1h <24h 'rest');
-        // "N rounds" stays a plain finite countdown. The unparseable face
-        // arms NO clock at all — pinned in the no-arm test below.
+        // Owner duration law flip table (AGENTS.md, 1 round = 6 s): the ≥1h
+        // 'rest' rung is pinned by the happy-path tests above (disk 'Up to
+        // 1 hour' ⇒ 600/'rest'); the parser law itself lives in
+        // zoneDurationClock.test.js. These rows pin the handler wiring for
+        // the OTHER two rungs the ladder defines. The unparseable face arms
+        // NO clock at all — pinned in the no-arm test below.
         for (const [duration, clock] of [
-            ['1 hour', { rounds: 600, until: 'rest' }],
-            ['Up to 1 hour', { rounds: 600, until: 'rest' }],
             ['10 minutes', { rounds: 100, until: 'combat' }],
             ['2 rounds', { rounds: 2, until: null }],
         ]) {
@@ -431,12 +396,11 @@ describe('barkskinHandler.applyBarkskin', () => {
 
     it.each([
         ['missing', {}],
-        ['null', { duration: null }],
-        ['empty string', { duration: '' }],
         ['whitespace-only', { duration: '   ' }],
-        ['non-string', { duration: 3600 }],
     ])('B5-13 no-fallback: %s duration is LOUD — buff stamped with duration null, NO clock, cast still logged', async (_label, spellFields) => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
+        // The two rows cover BOTH sides of the guard (typeof leg / trim leg);
+        // null, '' and non-string numbers ride the same branches.
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const result = await applyFor({
             action: { name: 'Barkskin', spell: { ...spellFields }, automation: { type: 'barkskin' } },
@@ -498,23 +462,16 @@ describe('barkskinHandler.isBarkskinActive', () => {
         useRuntimeState.getRuntimeValue.mockReset();
     });
 
-    it('returns true when a Barkskin/barkskin buff is present, alone or among others', () => {
-        for (const buffs of [
-            [{ name: 'Barkskin', effect: 'barkskin', duration: '1_hour' }],
-            [{ name: 'Shield', effect: 'shield' }, { name: 'Barkskin', effect: 'barkskin' }, { name: 'Haste', effect: 'haste' }],
-        ]) {
+    it('matches ONLY on name Barkskin AND effect barkskin — true alone or among others, false on any mismatch', () => {
+        const cases = [
+            [[{ name: 'Barkskin', effect: 'barkskin', duration: '1_hour' }], true],
+            [[{ name: 'Shield', effect: 'shield' }, { name: 'Barkskin', effect: 'barkskin' }, { name: 'Haste', effect: 'haste' }], true],
+            [[{ name: 'Stone Skin', effect: 'barkskin' }], false],
+            [[{ name: 'Barkskin', effect: 'mage_armor' }], false],
+        ];
+        for (const [buffs, expected] of cases) {
             useRuntimeState.getRuntimeValue.mockReturnValue(buffs);
-            expect(isBarkskinActive('Ally1', campaignName)).toBe(true);
-        }
-    });
-
-    it('returns false when name or effect does not match', () => {
-        for (const buffs of [
-            [{ name: 'Stone Skin', effect: 'barkskin' }],
-            [{ name: 'Barkskin', effect: 'mage_armor' }],
-        ]) {
-            useRuntimeState.getRuntimeValue.mockReturnValue(buffs);
-            expect(isBarkskinActive('Ally1', campaignName)).toBe(false);
+            expect(isBarkskinActive('Ally1', campaignName)).toBe(expected);
         }
     });
 
@@ -526,12 +483,14 @@ describe('barkskinHandler.isBarkskinActive', () => {
     });
 });
 
-// DURATION POLICY regression (wardingBondHandler twin): feed the PRODUCED
-// stamp through the REAL expirationQueue consumer — 'Up to 1 hour' ⇒ 600
-// rounds, class 'rest' matures exactly at appliedRound + 600, SURVIVES a new
-// initiative roll, and drains at the rest seams (lane C).
+// DURATION POLICY producer→consumer handoff (wardingBondHandler twin): feed
+// the PRODUCED stamp through the REAL expirationQueue consumer — the
+// handler's args arm a well-formed entry (appliedRound anchored at the
+// current round) that matures exactly at appliedRound + 600. The sweep-seam
+// drain matrix and the maturity arithmetic itself are owned by
+// expirationQueue.test.js — not re-pinned here.
 describe('barkskin owner-law finite+marker clock (duration-law regression)', () => {
-    it('matures at appliedRound + 600 (not before), SURVIVES newCombat, and drains at the short-rest seam', async () => {
+    it('the produced stamp arms a well-formed entry through the real queue that matures at appliedRound + 600', async () => {
         vi.clearAllMocks();
         const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
         // Fresh array PER READ (a shared mockReturnValue([]) instance would
@@ -544,9 +503,6 @@ describe('barkskin owner-law finite+marker clock (duration-law regression)', () 
         });
 
         const args = expirations.addExpiration.mock.calls[0][0];
-        expect(args.rounds).toBe(600);
-        expect(args.until).toBe('rest');
-
         // Producer args feed the real queue (runtime store mocked;
         // getCurrentCombatRound mock anchors appliedRound at 1).
         queue.addExpiration(args);
@@ -558,29 +514,11 @@ describe('barkskin owner-law finite+marker clock (duration-law regression)', () 
             target: 'Ally1', appliedRound: 1, expiryRounds: 600, until: 'rest', expireOnCreatureName: null,
         });
 
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        // 1 + 600 = 601 is the maturity seam: round 600 is still armed.
-        expect(queue.processExpirationList(armed, 600, 'TestWizard', campaignName, 'Ally1'))
-            .toEqual({ processed: armed, expiredCount: 0, changed: false });
-        expect(spy).not.toHaveBeenCalled();
-        spy.mockRestore();
-
-        // The round seam matures the finite clock exactly at 601.
+        // End-to-end consumability: the armed entry matures at the 601 seam.
         const matured = queue.processExpirationList(armed, 601, 'TestWizard', campaignName, 'Ally1');
         expect(matured.expiredCount).toBe(1);
         expect(matured.changed).toBe(true);
         expect(matured.processed).toEqual([]);
-
-        useRuntimeState.getRuntimeValue.mockImplementation((name, key) =>
-            (name === 'TestWizard' && key === 'pendingExpirations' ? armed : []));
-        // Drain matrix (universal elapsed-time ladder, lane C): 'rest' class
-        // SURVIVES a new initiative roll / board clear, drains at a rest.
-        expect(queue.entryDrainsAtSweepSeam(armed[0], 'newCombat')).toBe(false);
-        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestWizard' })).toBe(0);
-        expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestWizard', seam: 'shortRest' })).toBe(1);
-        expect(useRuntimeState.setRuntimeValue.mock.calls
-            .filter(c => c[1] === 'pendingExpirations')
-            .at(-1)[2]).toEqual([]);
     });
 });
 

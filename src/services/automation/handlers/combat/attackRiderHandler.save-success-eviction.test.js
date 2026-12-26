@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // attackRiderHandler.handleRiderSave ROW-LIFECYCLE lane: a SAVE SUCCESS evicts
 // the pre-save descriptor row from the campaign-root targetEffects store —
 // tuple-scoped (target+source+option+effect) so every other rider's rows

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 /**
  * Ownership: AspectOfTheWildsModal.jsx — the ranger aspect chooser UI: the
  * three animal aspects as exclusive radios dispatching the host confirm prop,
@@ -7,12 +7,13 @@
  * SYNC trio member 3).
  *
  * Deferred (canon lives upstream): the host dispatch lane
- * useAspectOfTheWildsHandlers (CharSpecialActions.jsx:480-517 — buff-array
- * write, aspectOfTheWildsOption/UsedThisRest keys, host unmount, ability_use
- * log row, popup) is the CharSpecialActions suite's lane against a MOCKED
- * modal; this file only pins the modal's own faces and that the confirm prop
- * is reached exactly once per committed choice. Verbatim literals, never
- * derived from the component's aspectOptions (drift-pin discipline).
+ * useAspectOfTheWildsHandlers (CharSpecialActions.jsx — buff-array write,
+ * aspectOfTheWildsOption/UsedThisRest keys, host unmount, ability_use log
+ * row, popup) is pinned end-to-end by CharSpecialActions.handlers.test.jsx,
+ * which drives the REAL modal through the grid host. This file pins the
+ * modal's own faces in isolation and that the confirm prop is reached
+ * exactly once per committed choice. Verbatim literals, never derived from
+ * the component's aspectOptions (drift-pin discipline).
  */
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
@@ -100,25 +101,22 @@ describe('AspectOfTheWildsModal', () => {
 
     // ── Committed latch during dispatch (fixpass#481 held-latch family —
     // 2026-12-17 #540-scan adjudication, B-sev-4 SYNC trio member 3): the
-    // radio onChange dispatches the host handleAspectOfTheWildsConfirm — a
-    // SYNC body that unmounts this modal on the same beat
-    // (setAspectOfTheWildsModal(null), CharSpecialActions.jsx:499), so the
-    // exposure is the same-tick double-press window before the unmount flush
-    // (#531 B1 shape). State drives the disabled faces; the ref guards
-    // same-tick re-entry. The latch HOLDS (#519 discipline): the host confirm
-    // cannot reject observably (its log leg is .catch'd) and no retry face
-    // exists — the host unmounts the modal.
+    // radio onChange dispatches the SYNC host confirm, which unmounts this
+    // modal on the same beat — so the exposure is the same-tick double-press
+    // window before the unmount flush (#531 B1 shape: idempotent buff writes
+    // + a DUPLICATE ability_use log row). State drives the disabled faces;
+    // the ref guards same-tick re-entry. The latch HOLDS (#519 discipline):
+    // the host confirm cannot reject observably (its log leg is .catch'd)
+    // and no retry face exists — the host unmounts the modal.
     describe('Committed latch during dispatch', () => {
         it('same-tick double-press (cross-option) dispatches ONCE, commits every face inert, and holds', async () => {
             const props = makeProps();
             render(<AspectOfTheWildsModal {...props} />);
 
-            // Same-tick double-press: both raw clicks dispatch BEFORE React can
-            // re-render the committed state — the ref latch is the only guard
-            // in this window. Mutant-discriminating against a
+            // Both raw clicks dispatch BEFORE React can re-render the
+            // committed state — mutant-discriminating against a
             // disabled-attribute-only fix: without the ref guard the second
-            // (cross-option) click re-dispatches the host confirm (times(2):
-            // idempotent buff writes + a DUPLICATE ability_use log row).
+            // (cross-option) click re-dispatches the host confirm.
             await act(async () => {
                 radioFor(ASPECT_PINS[0]).dispatchEvent(new MouseEvent('click', { bubbles: true }));
                 radioFor(ASPECT_PINS[1]).dispatchEvent(new MouseEvent('click', { bubbles: true }));

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-25
 // Generic temp_buff tracked-uses lane of buffHandler.handle: the
 // gateTrackedBuffUses / gateBuffUses / consumeBuffUse / resolveBuffUsesMax
 // contract (Psychic Veil once-per-long-rest gate, psionic-energy-die escape
@@ -159,12 +159,7 @@ describe('buffHandler.handle - Psychic Veil once-per-long-rest gate', () => {
   it('grant arms no _activeInvisibility_ latch — the veil\'s own ender family governs', async () => {
     const ps = makeSoulknife();
     const action = makePsychicVeil();
-    runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
-      if (key === 'psychicVeilUses') return 1;
-      if (key === 'activeBuffs') return [];
-      if (key === 'activeConditions') return [];
-      return undefined;
-    });
+    stubUses(1);
 
     await handle(action, ps, campaignName, null);
 
@@ -279,19 +274,21 @@ describe('buffHandler.handle - Psychic Veil once-per-long-rest gate', () => {
   });
 
   // NaN-GATE family PART 2(1) (fixpass⚠#360): a corrupt uses bucket coerces
-  // to NaN through Number(), and `NaN > 0` is FALSE — but Psychic Veil's
-  // psionic escape hatch still let the NaN ride the gate (paying one die),
-  // and consumeBuffUse's Math.max(0, NaN − 1) clamp RETURNS NaN (Math.max
-  // with a NaN argument is NaN) and WRITES it to psychicVeilUses. The guard
-  // refuses before ANY spend: loud console.error, ZERO writes, NO W13=A
-  // refusal row (a corrupt store is NOT a uses-exhausted row).
+  // through Number(), and pre-fix TWO DISTINCT fail faces existed — the NaN
+  // face ('abc' / {} / literal NaN all coerce to NaN; `NaN > 0` is FALSE)
+  // rode the psionic hatch (paying a die) into consumeBuffUse's
+  // Math.max(0, NaN − 1) clamp, which RETURNS NaN and WROTE it to
+  // psychicVeilUses; the Infinity face FAILED THE GATE OPEN (Infinity > 0 →
+  // Infinity − 1 = Infinity written permanently). The validate-first guard
+  // refuses before ANY spend on both faces: loud console.error, ZERO writes,
+  // NO W13=A refusal row (a corrupt store is NOT a uses-exhausted row). Two
+  // faces pin both pre-fix paths — the remaining corrupt faces coerce
+  // identically to 'abc' through the same guard line (2026-12-25 trim).
   // Finiteness, not typeof.
   it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
-    ['an infinite number', Infinity],
-  ])('refuses loudly with zero writes when psychicVeilUses is %s and the psionic hatch could pay — NaN pre-fix rode the gate into the clamp write', async (_label, uses) => {
+    ['a non-numeric string (coerces NaN — rode the hatch into the clamp write)', 'abc'],
+    ['an infinite number (Infinity > 0 rode the gate OPEN — fail-open face)', Infinity],
+  ])('refuses loudly with zero writes when psychicVeilUses is %s and the psionic hatch could pay', async (_label, uses) => {
     const ps = makeSoulknife();
     const action = makePsychicVeil();
     runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
@@ -330,19 +327,21 @@ describe('buffHandler.handle - Psychic Veil once-per-long-rest gate', () => {
 
   // No-fallback law (charter Class A — A10 psionic pool-fallback wave, the
   // hitResolution PART 2(5) two-operand gate template, fixpass⚠#371): a
-  // corrupt STORED psionicEnergy bucket fed getPsionicEnergy. `NaN > 0`
-  // fails the hatch's spend gate CLOSED, but +Infinity is the FAIL-OPEN face
-  // (Infinity > 0 → the spend would stamp Infinity − 1 = Infinity into the
+  // corrupt STORED psionicEnergy bucket fed getPsionicEnergy, with TWO
+  // DISTINCT pre-fix fail faces — the NaN face ('abc' / {} / literal NaN
+  // coerce to NaN; `NaN > 0` fails the hatch's spend gate CLOSED) fell
+  // through to a FALSE uses-exhausted refusal row, while +Infinity FAILED
+  // OPEN (Infinity > 0 → the spend stamps Infinity − 1 = Infinity into the
   // store, permanently). The landed validate-first guard refuses ALL
   // non-finite present faces: loud console.error, ZERO writes, no
   // activation, and NO W13=A no_uses_remaining row (a corrupt store is NOT
-  // a uses-exhausted face). Finiteness, not typeof.
+  // a uses-exhausted face). Two faces pin both pre-fix paths — the
+  // remaining corrupt faces coerce identically to 'abc' through the same
+  // guard line (2026-12-25 trim). Finiteness, not typeof.
   it.each([
-    ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
-    ['an infinite number', Infinity],
-  ])('refuses loudly with zero writes when the stored psionicEnergy bucket is %s — the +Infinity face was fail-OPEN pre-fix', async (_label, corrupt) => {
+    ['a non-numeric string (coerces NaN — fell through to a false exhaustion row)', 'abc'],
+    ['an infinite number (Infinity > 0 — the fail-OPEN face)', Infinity],
+  ])('refuses loudly with zero writes when the stored psionicEnergy bucket is %s', async (_label, corrupt) => {
     const ps = makeSoulknife();
     const action = makePsychicVeil();
     runtimeState.getRuntimeValue.mockImplementation((_name, key) => {

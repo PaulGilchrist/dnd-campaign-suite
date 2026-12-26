@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 // shieldBash step lane map (owner cites):
 //  - THIS file owns src/services/combat/steps/features/shieldBash.js:
 //    condition gate (FT-103), handler gate table, save-DC resolution
@@ -20,7 +20,14 @@
 // (ruling 13b): the dead buildSaveDc(.automation) branch pins replaced — the
 // collector never emitted an .automation sub-object, so the helpers carry the
 // ACTUAL collector shape (flat row + saveDcExpression) and the DC resolves
-// through the REAL expression engine (no mock — end-to-end).
+// through the REAL expression engine (no mock — end-to-end). 2026-12-25 pass
+// (minimum-count audit): dropped the dead step-name pin (no name-based
+// consumer exists — the export binding fails at import on rename), merged the
+// two single-style saveDcExpression legs into one parameterized table, shed
+// the redundant happy-path fallback row (the malformed-expression test pins
+// the same fallback computation with real values), and folded the
+// oracle-consult pins (undefined-roster degrade + not-consulted Push/skip
+// legs) into their owning tests.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -168,10 +175,6 @@ beforeEach(() => {
 // ── Tests ────────────────────────────────────────────────────────
 
 describe('shieldBash', () => {
-  it('step name contract', () => {
-    expect(shieldBash.name).toBe('shieldBash');
-  });
-
   describe('condition (FT-103: rides the Attack action, never a reaction)', () => {
     it.each([
       ['passives present, not an opportunity attack', { automation: { passives: [oldPassive()] } }, undefined, true],
@@ -265,30 +268,24 @@ describe('shieldBash', () => {
       expect(result.modal.props.saveDc).toBe(13);
     });
 
-    it('old-style saveDcExpression drives the DC when it is the only style', async () => {
-      // 9+6+3=18 — discriminates the data-driven path from the retired
-      // hardcoded 8+STR+PB (17): a silent fallback revert would give 17.
+    // Single-style rows: the resolver consults the old-style (trigger) row
+    // when no new-style row exists. The '9 + …' row discriminates the
+    // data-driven path from the retired hardcoded 8+STR+PB: a silent hardcode
+    // revert would give 17 where the row authors 18. The '8 + …' row is the
+    // REAL 2024 Shield Master expression — its result must equal the
+    // rules-correct DC (row text: "DC 8 plus your Strength modifier and
+    // Proficiency Bonus"; STR +6 + PB +3 → 17).
+    it.each([
+      ['8 + STR modifier + proficiency_bonus', 17, 'real 2024 row — rules-correct 8+STR+PB'],
+      ['9 + STR modifier + proficiency_bonus', 18, 'distinguishable — a hardcode revert would give 17'],
+    ])('old-style-only row expression "%s" → saveDc %d (%s)', async (saveDcExpression, expectedDc) => {
       stubStore({ 'campaign.lastAttack': { ...LAST_ATTACK } });
       createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 5, roll: 5, saveBonus: 0 }) });
-      const ctx = makeCtx([oldPassive({ saveDcExpression: '9 + STR modifier + proficiency_bonus' })]);
+      const ctx = makeCtx([oldPassive({ saveDcExpression })]);
 
       await shieldBash.handler(ctx, PREV_DATA);
 
-      expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ saveDc: 18 }));
-    });
-
-    it('the real 2024 row expression resolves rules-correct end-to-end (8+STR+PB = 17)', async () => {
-      // The driving row (2024 Shield Master "Shield Bash" benefit) authors
-      // '8 + STR modifier + proficiency_bonus' — the data-driven result MUST
-      // equal the rules-correct DC (the row text: "DC 8 plus your Strength
-      // modifier and Proficiency Bonus"). STR +6 + PB +3 → 17.
-      stubStore({ 'campaign.lastAttack': { ...LAST_ATTACK } });
-      createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 5, roll: 5, saveBonus: 0 }) });
-      const ctx = makeCtx();
-
-      await shieldBash.handler(ctx, PREV_DATA);
-
-      expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ saveDc: 17 }));
+      expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ saveDc: expectedDc }));
     });
 
     it('a malformed saveDcExpression logs loudly and falls to the rules-correct family default', async () => {
@@ -304,11 +301,14 @@ describe('shieldBash', () => {
       errSpy.mockRestore();
     });
 
+    // Rows carrying NO saveDcExpression fall to the 8+STR+PB family default.
+    // The happy-path arithmetic (real ability values → 17) is pinned by the
+    // malformed-expression test above — these two rows pin the missing-field
+    // guards of the same fallback.
     it.each([
-      ['STR bonus + proficiency → 8+4+2', [{ name: 'Strength', bonus: 4 }], 2, 14],
       ['STR missing → bonus 0, 8+0+2', [{ name: 'Dexterity', bonus: 3 }], 2, 10],
       ['proficiency missing → 8+4+0', [{ name: 'Strength', bonus: 4 }], undefined, 12],
-    ])('authors-nothing fallback (row carries no saveDcExpression): %s', async (_label, abilities, proficiency, expectedDc) => {
+    ])('authors-nothing fallback: %s', async (_label, abilities, proficiency, expectedDc) => {
       stubStore({ 'campaign.lastAttack': { ...LAST_ATTACK } });
       createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 5, roll: 5, saveBonus: 0 }) });
       const ctx = makeCtx(
@@ -501,6 +501,8 @@ describe('applyShieldBashEffect', () => {
     ]);
     expect(getCombatContext).not.toHaveBeenCalled();
     expect(addCondition).not.toHaveBeenCalled();
+    // skip imposes no condition — the Prone-immunity oracle is not consulted
+    expect(isConditionImmune2024).not.toHaveBeenCalled();
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
       type: 'ability_use', characterName: 'Fighter1', abilityName: 'Shield Bash',
@@ -519,6 +521,8 @@ describe('applyShieldBashEffect', () => {
       { target: 'Goblin1', source: 'Shield Bash', option: 'Push', effect: 'push', value: 5, duration: 'instant' },
     ], CAMPAIGN]);
     expect(teWrite[2][0]).toBe(existing); // existing entries kept by reference, appended not merged
+    // Push imposes no condition — the Prone-immunity oracle is not consulted
+    expect(isConditionImmune2024).not.toHaveBeenCalled();
     // FT-074: latch owner is the holder, not the stale cs mirror
     expect(setRuntimeValue).toHaveBeenCalledWith('Fighter1', '_Shield_Bash_usedRound', { round: 7, activeCreature: 'Fighter1' }, CAMPAIGN);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
@@ -535,6 +539,10 @@ describe('applyShieldBashEffect', () => {
   it('Prone → NO targetEffect row (the condition lane is the sole book-true expression), addCondition wired to the resolved combat context, latch + log + popup', async () => {
     const cs = { round: 7, activeCreatureName: 'StaleMirrorName' };
     const result = await setup('Prone', { targetName: 'Orc1', saveDc: 16, cs });
+
+    // No roster threaded → the oracle is consulted with the undefined roster
+    // and degrades honestly (false → the unchanged Prone writes below).
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Orc1' }, undefined, 'prone');
 
     // fixpass#1222 (S198 face (b)): the Prone leg writes NO targetEffect row.
     // The book's Prone option grants the Prone CONDITION (2024 PHB Shield
@@ -600,20 +608,6 @@ describe('applyShieldBashEffect', () => {
     ]);
     // The immune face returns before the combat-context read (skip face's law).
     expect(getCombatContext).not.toHaveBeenCalled();
-  });
-
-  it('Prone with no threaded roster → the oracle is consulted with the undefined roster and degrades honestly (false → unchanged Prone writes)', async () => {
-    const result = await setup('Prone', { targetName: 'Orc1', saveDc: 16 });
-
-    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Orc1' }, undefined, 'prone');
-    expect(addCondition).toHaveBeenCalledTimes(1);
-    expect(result.payload.description).toBe('Shield Bash: Orc1 has Prone condition.');
-  });
-
-  it.each(['Push', 'skip'])('%s leg → the oracle is NOT consulted (no condition imposed)', async (option) => {
-    await setup(option);
-
-    expect(isConditionImmune2024).not.toHaveBeenCalled();
   });
 
   it('missing combat context → latch falls back to round 1, still stamped to holder', async () => {

@@ -1,22 +1,33 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Quick mob spawn service (roadmap Item 4). The heart of the acceptance is
 // REUSE: quickSpawnMonster runs the REAL encounterToInitiative join lane
 // (only its network/dice/log boundaries are mocked — same harness shape as
 // encounterToInitiative.test.js), proving the "+ Monster" picker's cards get
 // the exact join-lane bytes: quantity expansion, numbering continuation, real
-// HP/AC/IRV/save stats, initiative roll + sort and the turn-pointer re-anchor.
+// HP/AC/save stats, initiative roll + sort and the turn-pointer re-anchor.
 // Division of labor with the join-lane suite (do NOT re-pin their laws here):
-// the joined-row shape, per-instance roll rows, the no-per-row-POST law and
-// the post-ack throw live in encounterToInitiative.joined-row-ack-window.
-// test.js (which drives this same service); the plain-row renumber law lives
-// in encounterToInitiative.series-renumber.test.js. This file pins only what
-// quickSpawnMonster ITSELF adds: the encounter-seam opener link, the
-// npcs.json wire census (the ONLY keys written are combatSummary +
-// activeCreatureName — no NPC row is ever created) and the opt-in stamp lane.
-// The 2026-11-20 CCC opt-in leg pins the map-token stamp law: OFF = zero map
-// traffic and zero pre-reads; ON = one full-doc PUT on the GM map lane whose
-// token names EXACTLY equal the board names the join mints (suffix + renumber
-// follow), skipped loudly with no active map / outdoor map / board race.
+// the joined-row shape, per-instance roll rows and the no-per-row-POST law
+// live in encounterToInitiative.joined-row-ack-window.test.js (which drives
+// this same service); the failed-write throw in join-write-failure.test.js;
+// the quick-spawn seam shape — started rides the companion just before joined
+// — in joined-row-ack-window (order + the producer's joined bytes) +
+// encounter-seam.test.js (started-row bytes, foe-free/new-board opener); the
+// plain-row renumber law in encounterToInitiative.series-renumber.test.js,
+// which delegates the empty-board qty fan-out, the qty>1 series continuation
+// and the pointer re-anchor to this file. This file pins only what
+// quickSpawnMonster ITSELF adds: the npcs.json wire census (the ONLY keys
+// written are combatSummary + activeCreatureName — no NPC row is ever
+// created) and the opt-in stamp lane. The 2026-11-20 CCC opt-in leg pins the
+// map-token stamp law: OFF = zero map traffic and zero pre-reads; ON = one
+// full-doc PUT on the GM map lane whose token names EXACTLY equal the board
+// names the join mints (suffix + renumber follow), a truncated batch placed
+// with its shortfall logged loudly, and the skips — silent with no active
+// map, loud with an outdoor map / board race / failed PUT.
+// 2026-12-25 trim: the seam-opener-link test removed as sibling-owned (every
+// facet it asserted — started→joined order, the producer's disclosure bytes,
+// the foe-free opener — is pinned by the ack-window + encounter-seam suites
+// through this same producer and lane); added the one previously unpinned
+// reachable stamp branch: the partial-saturation shortfall.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports (mirrors encounterToInitiative.test.js) ──────────
@@ -53,7 +64,7 @@ vi.mock('../maps/mapsService.js', () => ({
 
 // ── Imports ───────────────────────────────────────────────────────────────
 
-import { quickSpawnMonster, QUICK_SPAWN_ENCOUNTER_NAME } from './quickMonsterSpawn.js';
+import { quickSpawnMonster } from './quickMonsterSpawn.js';
 import { rollD20 } from '../dice/diceRoller.js';
 import storage from '../ui/storage.js';
 import { loadCombatSummary } from './combatData.js';
@@ -122,21 +133,6 @@ describe('quickSpawnMonster — spawn through the shared encounter-join lane', (
       .toEqual(['Goblin 1', 'Goblin 2', 'Goblin 3', 'Goblin 4']);
   });
 
-  // Owner ruling 2026-12-08: a foes-free pre-read board means this spawn
-  // OPENS the encounter seam. The seam's lane law + the joined-row shape are
-  // pinned in the sibling suite; the quick-spawn INTEGRATION link is here —
-  // started rides the companion immediately before joined, same disclosure.
-  it('a foes-free quick spawn opens the seam: started rides the companion just before joined, same disclosure shape', async () => {
-    await quickSpawnMonster(GOBLIN, 5, [], 'test-campaign');
-
-    const companion = storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1)[3].logEntries;
-    expect(companion.filter((e) => e.type === 'encounter').map((e) => [e.action, e.encounterName, e.monsters]))
-      .toEqual([
-        ['started', QUICK_SPAWN_ENCOUNTER_NAME, ['5x Goblin']],
-        ['joined', QUICK_SPAWN_ENCOUNTER_NAME, ['5x Goblin']],
-      ]);
-  });
-
   it('writes ZERO NPC rows — only combatSummary + activeCreatureName hit the store', async () => {
     await quickSpawnMonster(GOBLIN, 3, [], 'test-campaign');
 
@@ -160,6 +156,10 @@ const indoorDoc = (over = {}) => ({
 
 const putBody = () => mapsService.saveMapData.mock.calls.at(-1)[2];
 
+// The stamp lane's only runtime-store read: the active map's name.
+const mockActiveMap = (name) => getRuntimeValue.mockImplementation(
+  (entity, key) => (entity === '__map__' && key === 'activeMapName') ? name : null);
+
 describe('quickSpawnMonster — opt-in map-token stamp', () => {
   let errorSpy;
 
@@ -179,8 +179,7 @@ describe('quickSpawnMonster — opt-in map-token stamp', () => {
   });
 
   it('ON + active indoor map: ONE full-doc PUT adds fixture-shaped tokens named EXACTLY after the board (suffix law)', async () => {
-    getRuntimeValue.mockImplementation((entity, key) =>
-      (entity === '__map__' && key === 'activeMapName') ? 'qa-sandbox' : null);
+    mockActiveMap('qa-sandbox');
     mapsService.loadMapData.mockResolvedValue(indoorDoc());
     mapsService.saveMapData.mockResolvedValue({ ok: true });
 
@@ -204,8 +203,7 @@ describe('quickSpawnMonster — opt-in map-token stamp', () => {
     loadCombatSummary.mockResolvedValue({ round: 1, creatures: [
       { name: 'Goblin', type: 'npc', initiative: '5' },
     ] });
-    getRuntimeValue.mockImplementation((entity, key) =>
-      (entity === '__map__' && key === 'activeMapName') ? 'qa-sandbox' : null);
+    mockActiveMap('qa-sandbox');
     mapsService.loadMapData.mockResolvedValue(indoorDoc({ placedItems: [
       { id: 'quick-spawn-goblin-5-4', type: 'npc', name: 'Goblin', gridX: 5, gridY: 4, visible: true },
     ] }));
@@ -232,8 +230,7 @@ describe('quickSpawnMonster — opt-in map-token stamp', () => {
   });
 
   it('ON with an OUTDOOR active map logs the skip loudly and writes nothing', async () => {
-    getRuntimeValue.mockImplementation((entity, key) =>
-      (entity === '__map__' && key === 'activeMapName') ? 'hex-board' : null);
+    mockActiveMap('hex-board');
     mapsService.loadMapData.mockResolvedValue({ name: 'hex-board', type: 'outdoor', gridSize: 20 });
 
     await quickSpawnMonster(GOBLIN, 1, [], 'test-campaign', { placeToken: true });
@@ -242,9 +239,37 @@ describe('quickSpawnMonster — opt-in map-token stamp', () => {
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('indoor grid maps'));
   });
 
+  it('ON with a saturated neighbourhood: the truncated batch is placed, the shortfall logged loudly (1 of 2), held items untouched', async () => {
+    // 2×2 grid, party at (1,1): every cell but (0,0) is held — a 2-name batch
+    // truncates to 1 and the caller must say so instead of stamping silently.
+    mockActiveMap('qa-sandbox');
+    mapsService.loadMapData.mockResolvedValue(indoorDoc({
+      gridSize: 2,
+      players: [{ id: 'alice', name: 'Alice', gridX: 1, gridY: 1 }],
+      placedItems: [
+        { id: 'held-1', type: 'npc', name: 'Orc', gridX: 0, gridY: 1, visible: true },
+        { id: 'held-2', type: 'npc', name: 'Orc 1', gridX: 1, gridY: 0, visible: true },
+      ],
+    }));
+    mapsService.saveMapData.mockResolvedValue({ ok: true });
+
+    const summary = await quickSpawnMonster(GOBLIN, 2, [], 'test-campaign', { placeToken: true });
+
+    expect(summary.creatures.map(c => c.name).sort()).toEqual(['Goblin 1', 'Goblin 2']);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('no free cell within scan range'));
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('1 of 2 token(s) not placed'));
+    expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+    const rows = putBody().placedItems;
+    // Only the FIRST name of the batch is placed; the held items survive the
+    // whole-doc write (cell math itself is spawnTokenPlacement.test.js's).
+    const placed = rows.filter(r => r.name.startsWith('Goblin'));
+    expect(placed).toHaveLength(1);
+    expect(placed[0]).toMatchObject({ name: 'Goblin 1', type: 'npc', visible: true });
+    expect(rows.filter(r => r.name.startsWith('Orc'))).toHaveLength(2);
+  });
+
   it('a failed map PUT never falsifies the committed board join', async () => {
-    getRuntimeValue.mockImplementation((entity, key) =>
-      (entity === '__map__' && key === 'activeMapName') ? 'qa-sandbox' : null);
+    mockActiveMap('qa-sandbox');
     mapsService.loadMapData.mockResolvedValue(indoorDoc());
     mapsService.saveMapData.mockRejectedValue(new Error('403'));
 
@@ -258,8 +283,7 @@ describe('quickSpawnMonster — opt-in map-token stamp', () => {
     loadCombatSummary
       .mockResolvedValueOnce(null) // pre-read: series looks brand new
       .mockResolvedValue({ round: 1, creatures: [{ name: 'Goblin', type: 'npc', initiative: '9' }] }); // another tab joined mid-flight
-    getRuntimeValue.mockImplementation((entity, key) =>
-      (entity === '__map__' && key === 'activeMapName') ? 'qa-sandbox' : null);
+    mockActiveMap('qa-sandbox');
 
     const summary = await quickSpawnMonster(GOBLIN, 1, [], 'test-campaign', { placeToken: true });
 
@@ -282,8 +306,7 @@ describe('quickSpawnMonster — opt-in map-token stamp', () => {
     loadCombatSummary.mockResolvedValue({ round: 1, creatures: [
       { name: 'Goblin', type: 'player', initiative: '15', targetName: null },
     ] });
-    getRuntimeValue.mockImplementation((entity, key) =>
-      (entity === '__map__' && key === 'activeMapName') ? 'qa-sandbox' : null);
+    mockActiveMap('qa-sandbox');
     mapsService.loadMapData.mockResolvedValue(indoorDoc());
     mapsService.saveMapData.mockResolvedValue({ ok: true });
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Sole owner of dreadAmbushHandler.handle() runtime composition (5e Ranger): uses gate
 // (incl. unrecorded-uses → evaluated-max init), oncePerTurn gate, row-face validation
 // (S47 face [a] — damageType/damageExpression/canRoll validate-first refusals + the
@@ -10,7 +10,7 @@
 // dread_ambush_damage info-builder metadata (automationInfoBuilder/reaction.test.js),
 // dreadAmbushUses rest regrant (restRules / trackedResources), rogue stealthAttackHandler
 // (stealth-gated sneak dice — separate feature). Uses shared dreadAmbush.test-utils fixtures.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handle } from './dreadAmbushHandler.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -81,6 +81,12 @@ describe('dreadAmbushHandler', () => {
         // the happy-path log write so a rejection test cannot leak into the next test.
         addEntry.mockResolvedValue(undefined);
         vi.spyOn(Date, 'now').mockReturnValue(FROZEN_NOW);
+    });
+
+    // One restore site for every vi.spyOn in this file (console.error, Date.now)
+    // — no per-test mockRestore() calls to forget.
+    afterEach(() => {
+        vi.restoreAllMocks();
     });
 
     it('commits a full round trip: rolls, damages the last-attack target, decrements uses, logs, and returns the success popup', async () => {
@@ -154,17 +160,11 @@ describe('dreadAmbushHandler', () => {
         );
         // No uses_expression → no resource bookkeeping at all.
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Dread Ambush',
-                targetName: 'Orc',
-                description: 'Dread Ambush: Dealt <strong>7</strong> Force damage to Orc. (Rolled 2d6.)',
-                automation,
-            },
-            resolved: true, // ledger #21 Design I — damage applied (committed use); resolution-leg pin
-        });
+        // Popup SHAPE is owned by the round-trip test; pin only the row-sourced
+        // face substitution (Force type / Orc target) reaching the success copy.
+        expect(result.payload.description).toBe(
+            'Dread Ambush: Dealt <strong>7</strong> Force damage to Orc. (Rolled 2d6.)',
+        );
     });
 
     it('refuses an unrollable roll with nothing spent — the fabricated 0-damage claim is gone (S47 face [a], the #1111 face-[e] sibling)', async () => {
@@ -208,8 +208,6 @@ describe('dreadAmbushHandler', () => {
             abilityName: 'Dread Ambush',
             description: "Dread Ambush refused: the automation row's damage expression could not be rolled Nothing spent.",
         }));
-
-        consoleSpy.mockRestore();
     });
 
     // S47 face [a]: the retired "absent damageExpression falls back to 2d6"
@@ -282,8 +280,6 @@ describe('dreadAmbushHandler', () => {
             abilityName: 'Dread Ambush',
             description: `Dread Ambush refused: ${why} Nothing spent.`,
         }));
-
-        consoleSpy.mockRestore();
     });
 
     it.each([
@@ -420,8 +416,6 @@ describe('dreadAmbushHandler', () => {
         expect(applyDamageToTarget).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
-
-        consoleSpy.mockRestore();
     });
 
     it('allows a once-per-turn use in a later round and marks the new round', async () => {
@@ -434,14 +428,13 @@ describe('dreadAmbushHandler', () => {
 
         const result = await handle({ automation }, makePlayerStats(), campaignName, null);
 
-        expect(rollExpression).toHaveBeenCalledWith('2d6');
         // Exact write census: round mark only — automation has no uses_expression.
+        // The roll/damage/popup faces are owned by the round-trip test; the latch
+        // write sits DOWNSTREAM of them, so this census alone proves the full pass.
         expect(setRuntimeValue.mock.calls).toEqual([
             [playerName, 'dreadAmbushUsedThisTurn', { round: 2, activeCreature: playerName }, campaignName],
         ]);
-        expect(result.payload.description).toBe(
-            'Dread Ambush: Dealt <strong>7</strong> Psychic damage to Goblin. (Rolled 2d6.)',
-        );
+        expect(result.resolved).toBe(true);
     });
 
     it('propagates the action name into the popup and the campaign log', async () => {
@@ -472,7 +465,5 @@ describe('dreadAmbushHandler', () => {
             'Dread Ambush: Dealt <strong>7</strong> Psychic damage to Goblin. (Rolled 2d6.)',
         );
         expect(consoleSpy).toHaveBeenCalledWith('[dreadAmbushHandler] Error:', expect.any(Error));
-
-        consoleSpy.mockRestore();
     });
 });

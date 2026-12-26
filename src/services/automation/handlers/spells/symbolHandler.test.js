@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-25
 // THEME 3 (owner ruling 2026-12-21 — Symbol build, "scope as its own wave")
 // — symbolHandler pins. Disk rows QUOTED (both carry NO automation block —
 // the GZ leg synthesizes the token; the glyph tables were cross-checked
@@ -10,11 +10,12 @@
 //   2024 2024/spells.json:13247 — "Until dispelled or triggered", 6 glyphs /
 //        2 save types (Hopelessness+Insanity cut, Discord CON→WIS, Fear's
 //        drops clause removed), dc {WIS}, damage {Necrotic 10d10}.
-// Division of labor: clauseDurationClock runs REAL (the duration law —
-// '10 minutes' ⇒ 100/'combat', '1 minute' ⇒ 10/'combat'; its own arithmetic
-// is owned by zoneDurationClock.test.js); computeDamageAfterSave runs REAL
-// (guardian harness twin); the latch internals are owned by oncePerTurn.test.js
-// — here only the handler seam is pinned.
+// Division of labor: clauseDurationClock runs REAL (the duration law — its own
+// arithmetic is owned by zoneDurationClock.test.js); computeDamageAfterSave
+// runs REAL (guardian harness twin); the latch internals are owned by
+// oncePerTurn.test.js; the registry census of the three symbol_* te keys is
+// owned by targetEffectDefinitions.test.js — here only the handler seam is
+// pinned.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -110,7 +111,6 @@ import {
     dispelSymbolGlyph,
     triggerSymbolGlyph,
     resolveSymbolTargetSave,
-    getSymbolGlyphs,
     SYMBOL_GLYPHS_5E,
     SYMBOL_GLYPHS_2024,
 } from './symbolHandler.js';
@@ -185,6 +185,12 @@ const FEAR_RECORD = armedRecord({
     durationText: '1 minute', condition: 'frightened',
 });
 
+const SLEEP_RECORD = armedRecord({
+    name: 'Symbol (Sleep)', glyph: 'sleep', label: 'Sleep', saveType: 'WIS',
+    dcSuccess: 'none', damageExpression: null, damageType: null,
+    durationText: '10 minutes', condition: 'unconscious',
+});
+
 const DISCORD_RECORD = armedRecord({
     name: 'Symbol (Discord)', glyph: 'discord', label: 'Discord', saveType: 'CON',
     dcSuccess: 'none', damageExpression: null, damageType: null,
@@ -225,22 +231,11 @@ describe('Symbol glyph tables (edition split from the rows\' own glyph data)', (
         expect(new Set(SYMBOL_GLYPHS_2024.map(g => g.saveType))).toEqual(new Set(['CON', 'WIS']));
     });
 
-    it("Fear's drops-holding clause rides the 2014 chooser only (the 2024 row removed it)", () => {
-        const fear5e = SYMBOL_GLYPHS_5E.find(g => g.key === 'fear');
-        const fear2024 = SYMBOL_GLYPHS_2024.find(g => g.key === 'fear');
-        expect(fear5e.chooserText).toMatch(/drops whatever it is holding/);
-        expect(fear2024.chooserText).not.toMatch(/drops/i);
-    });
-
-    it('Sleep authors the 10-minute clause in both editions (the 100-round face)', () => {
+    it('edition diffs: Fear\'s drops-holding clause rides the 2014 chooser only; Sleep authors the 10-minute clause in BOTH editions', () => {
+        expect(SYMBOL_GLYPHS_5E.find(g => g.key === 'fear').chooserText).toMatch(/drops whatever it is holding/);
+        expect(SYMBOL_GLYPHS_2024.find(g => g.key === 'fear').chooserText).not.toMatch(/drops/i);
         expect(SYMBOL_GLYPHS_5E.find(g => g.key === 'sleep').durationText).toBe('10 minutes');
         expect(SYMBOL_GLYPHS_2024.find(g => g.key === 'sleep').durationText).toBe('10 minutes');
-    });
-
-    it('getSymbolGlyphs splits on the edition token (explicit-wins, defaults 5e)', () => {
-        expect(getSymbolGlyphs('2024')).toBe(SYMBOL_GLYPHS_2024);
-        expect(getSymbolGlyphs('5e')).toBe(SYMBOL_GLYPHS_5E);
-        expect(getSymbolGlyphs(undefined)).toBe(SYMBOL_GLYPHS_5E);
     });
 });
 
@@ -266,13 +261,30 @@ describe('symbolHandler.handle — the cast face (chooser modal)', () => {
 
     it('2024 caster: the 6-glyph table + the ROW\'S OWN damage ladder wins for Death (Data Authority)', async () => {
         const stats = makePlayerStats({ rules: '2024' });
-        const spell = { level: 7, damage: { damage_type: 'Necrotic', damage_at_slot_level: { '7': '10d10', '8': '10d10', '9': '10d10' } } };
+        // A DISTINGUISHABLE rung ('8d10' ≠ the book constant '10d10') — proves
+        // the resolver reads the row's ladder, not the constant.
+        const spell = { level: 7, damage: { damage_type: 'Necrotic', damage_at_slot_level: { '7': '8d10', '8': '10d10', '9': '10d10' } } };
 
         const result = await handle(makeAction(spell), stats, CAMPAIGN, null);
 
         expect(result.payload.edition).toBe('2024');
         expect(result.payload.glyphs).toBe(SYMBOL_GLYPHS_2024);
-        expect(result.payload.deathDamageExpression).toBe('10d10');
+        expect(result.payload.deathDamageExpression).toBe('8d10');
+    });
+
+    it('the Death ladder reads the highest rung AT or BELOW the cast level; with no rung below it the book constant stands (never a fabricated higher rung)', async () => {
+        const stats = makePlayerStats({ rules: '2024' });
+        const ladderAction = (ladder) => ({
+            name: 'Symbol',
+            spell: { level: 7, damage: { damage_type: 'Necrotic', damage_at_slot_level: ladder } },
+            automation: { type: 'symbol' },
+        });
+
+        const below = await handle(ladderAction({ '5': '6d10', '8': '12d10', '9': '14d10' }), stats, CAMPAIGN, null);
+        expect(below.payload.deathDamageExpression).toBe('6d10');
+
+        const noneBelow = await handle(ladderAction({ '8': '12d10', '9': '14d10' }), stats, CAMPAIGN, null);
+        expect(noneBelow.payload.deathDamageExpression).toBe('10d10');
     });
 
     it('falls back to buildSaveDc when the caster carries no spellAbilities.saveDc', async () => {
@@ -402,14 +414,6 @@ describe('symbolHandler.armSymbolGlyph — the armed-state write', () => {
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('missing from the registry'));
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
-
-    it('the live registry carries all three symbol te keys (registry-first census at the write seam)', async () => {
-        // No mock override — the REAL registry answers: the three THEME 3 keys
-        // exist, so every te-bearing glyph passes the gate.
-        for (const key of ['symbol_discord', 'symbol_hopelessness', 'symbol_insanity']) {
-            expect(teDefs.getEffectDefinition(key), key).toBeDefined();
-        }
-    });
 });
 
 describe('symbolHandler.dispelSymbolGlyph — the class-5 GM-manual ender', () => {
@@ -537,25 +541,21 @@ describe('symbolHandler.triggerSymbolGlyph — the GM trigger (round latch + glo
         expect(triggerRow.description).toMatch(/glowing Symbol \(Death\) fires again/);
     });
 
-    it('empty selection refuses (zero writes, no latch stamp)', async () => {
+    it('selection guard: an empty selection refuses BEFORE the latch stamp (zero writes); an unknown name is skipped loud while the known rows dispatch', async () => {
         runtimeByStore({ [`${CASTER}.activeBuffs`]: [armedRecord()] });
 
-        const result = await triggerSymbolGlyph({ casterName: CASTER, glyphKey: 'death', campaignName: CAMPAIGN, targetNames: [] });
-
-        expect(result.triggered).toBe(false);
-        expect(result.description).toMatch(/No creatures were selected/);
+        // Empty selection: refused before markOncePerTurn, zero state writes.
+        const empty = await triggerSymbolGlyph({ casterName: CASTER, glyphKey: 'death', campaignName: CAMPAIGN, targetNames: [] });
+        expect(empty.triggered).toBe(false);
+        expect(empty.description).toMatch(/No creatures were selected/);
         expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
 
-    it('an unknown selected name is skipped LOUD (zero write for that row) while the known rows dispatch', async () => {
-        runtimeByStore({ [`${CASTER}.activeBuffs`]: [armedRecord()] });
-
-        const result = await triggerSymbolGlyph({ casterName: CASTER, glyphKey: 'death', campaignName: CAMPAIGN, targetNames: ['NotOnBoard', 'Goblin'] });
-
-        expect(result.triggered).toBe(true);
+        // Partial selection: the unknown name is skipped loud; the known row dispatches.
+        const partial = await triggerSymbolGlyph({ casterName: CASTER, glyphKey: 'death', campaignName: CAMPAIGN, targetNames: ['NotOnBoard', 'Goblin'] });
+        expect(partial.triggered).toBe(true);
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('"NotOnBoard" is not on the combat summary'));
-        expect(result.results).toHaveLength(1);
+        expect(partial.results).toHaveLength(1);
     });
 
     it('monsters auto-roll (fixpass#728 routing) — the Death glyph applies the rolled 10d10 Necrotic through the verified damage lane', async () => {
@@ -614,6 +614,10 @@ describe('symbolHandler.resolveSymbolTargetSave — per-glyph effect faces', () 
         combatData.loadCombatSummary.mockResolvedValue(csOf([{ name: 'Goblin', type: 'monster' }]));
         dice.rollExpression.mockReturnValue({ total: 55, rolls: [], modifier: 0, formula: '10d10' });
         applyDamage.applyDamageToTarget.mockResolvedValue({ finalDamage: 55 });
+        // Explicit per-test defaults — the immunity mocks are mutated by their
+        // own tests and clearAllMocks does NOT strip mockReturnValue.
+        automationService.playerIsImmuneToCondition.mockReturnValue(false);
+        auraImmunity.auraCoversCondition.mockReturnValue(false);
         errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     });
 
@@ -654,39 +658,29 @@ describe('symbolHandler.resolveSymbolTargetSave — per-glyph effect faces', () 
         expect(result.text).toMatch(/the Discord effect takes hold/);
     });
 
-    it('Fear FAILED (condition glyph): the Tasha\'s-idiom stamp — condition + meta + {type:condition} clock (10 rounds / combat) + the applied row', async () => {
+    it.each([
+        ['Fear', FEAR_RECORD, 'frightened', 'Frightened', 10, '1 minute'],
+        ['Sleep', SLEEP_RECORD, 'unconscious', 'Unconscious', 100, '10 minutes'],
+    ])('condition glyph FAILED (%s): the Tasha\'s-idiom stamp — condition + meta + the %i-round combat clock (the duration law) + the applied row', async (_name, record, condition, label, rounds, durationText) => {
         runtimeByStore({ 'Goblin.activeConditions': [], 'Goblin.activeConditionMeta': {} });
 
-        const result = await resolveSymbolTargetSave({ record: FEAR_RECORD, targetName: 'Goblin', success: false, detail: { roll: 4, total: 5 }, characters: [], campaignName: CAMPAIGN });
+        const result = await resolveSymbolTargetSave({ record, targetName: 'Goblin', success: false, detail: { roll: 4, total: 5 }, characters: [], campaignName: CAMPAIGN });
 
         const condWrites = runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'activeConditions');
-        expect(condWrites[0][2]).toEqual(['frightened']);
+        expect(condWrites[0][2]).toEqual([condition]);
         const metaWrites = runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'activeConditionMeta');
-        expect(metaWrites[0][2].frightened).toEqual({ dc: 17, ability: 'wis' });
+        expect(metaWrites[0][2][condition]).toEqual({ dc: 17, ability: String(record.saveType).toLowerCase() });
         expect(expirations.addExpiration).toHaveBeenCalledWith({
             attackerName: CASTER,
             targetName: 'Goblin',
-            effects: [{ type: 'condition', condition: 'frightened' }],
+            effects: [{ type: 'condition', condition }],
             campaignName: CAMPAIGN,
-            rounds: 10,
+            rounds,
             until: 'combat',
         });
         const appliedRow = logPoster.addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'condition' && e.action === 'applied');
-        expect(appliedRow).toMatchObject({ characterName: 'Goblin', condition: 'Frightened', reason: 'Symbol spell' });
-        expect(result.text).toMatch(/Frightened for 1 minute/);
-    });
-
-    it('Sleep FAILED: the 10-minute clause ⇒ the 100-round clock (the duration-law Sleep face)', async () => {
-        runtimeByStore({ 'Goblin.activeConditions': [], 'Goblin.activeConditionMeta': {} });
-        const sleepRecord = armedRecord({ name: 'Symbol (Sleep)', glyph: 'sleep', label: 'Sleep', saveType: 'WIS', durationText: '10 minutes', condition: 'unconscious' });
-
-        await resolveSymbolTargetSave({ record: sleepRecord, targetName: 'Goblin', success: false, detail: { roll: 4, total: 5 }, characters: [], campaignName: CAMPAIGN });
-
-        expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-            effects: [{ type: 'condition', condition: 'unconscious' }],
-            rounds: 100,
-            until: 'combat',
-        }));
+        expect(appliedRow).toMatchObject({ characterName: 'Goblin', condition: label, reason: 'Symbol spell' });
+        expect(result.text).toMatch(new RegExp(`${label} for ${durationText}`));
     });
 
     it('a condition-immune target suppresses the stamp on a failed save (CLA-019 gate — Eyebite twin) and logs the auto-success', async () => {
@@ -713,6 +707,19 @@ describe('symbolHandler.resolveSymbolTargetSave — per-glyph effect faces', () 
 
         expect(auraImmunity.logAuraConditionImmunity).toHaveBeenCalledWith(expect.objectContaining({ targetName: 'Goblin', conditionKey: 'frightened' }));
         expect(result.text).toMatch(/immune/);
+    });
+
+    it('an aura-immunity lookup rejection aborts the resolution LOUD — no fail-open (no save_result row, no condition stamp)', async () => {
+        auraImmunity.getAuraConditionImmunities.mockRejectedValueOnce(new Error('aura store down'));
+
+        const result = await resolveSymbolTargetSave({ record: FEAR_RECORD, targetName: 'Goblin', success: false, detail: { roll: 4, total: 5 }, characters: [], campaignName: CAMPAIGN });
+
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Aura immunity lookup failed'), expect.any(Error));
+        expect(result.resolved).toBe(false);
+        const saveRows = logPoster.addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'save_result');
+        expect(saveRows).toHaveLength(0);
+        const condWrites = runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'activeConditions');
+        expect(condWrites).toHaveLength(0);
     });
 
     it('a non-Death SUCCESS lands no effect (save_result + the success target-result only)', async () => {

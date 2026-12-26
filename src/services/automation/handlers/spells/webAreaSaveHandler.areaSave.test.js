@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-12-13 — IMPROVE-AND-TRIM pass: 19→18 cases. Immunity-contract it.each collapsed to the single non-immune case (the stinkingCloud-twin shape): the undefined-stats leg's title claimed "the rule guard answers false" but the gate is MOCKED — the real guard's undefined answer is not this file's contract, and the no-wrap pass-through is already pinned by the roster-stats leg's exact toHaveBeenCalledWith. Redundant per-call `every` censuses shed from skip gates (subsumed by the exact-array toEqual). Header 127→compact seam map; ALL line refs re-verified vs current bytes — the source shifted ~24 lines since the 2026-11-27 pass.
+// @maintained-by-ai 2026-12-25 — IMPROVE-AND-TRIM pass: 18→18 cases kept — every leg re-audited and each kills a DISJOINT mutant set (restrained-lowercase kills gate-removal/prose-exact; restrained-mixed kills missing-toLowerCase; roll-less legs pin ??0 at BOTH callees; the 3 log-reject legs pin the 3 distinct catch sites), so no prune/consolidation was justified. All ~35 source line refs re-verified vs current bytes: the handle()-lane commits (2026-12-22/23 duration-validation + cast-time immunity gate) shifted processWebAreaSave ~107 lines, but git diff 85226c21c..HEAD shows ZERO behavioral hunks in processWebAreaSave or its callees. TRACKING_RADIUS constant dedups the 20-foot byte between the fixture and the range-gate assertion.
 // ── webAreaSave QUINTET seam map (shared subject: webAreaSaveHandler.js) ──
 // Lane (this file, .areaSave — #1989): RECURRING area-save CONTENT. The ONLY
-// quintet file importing processWebAreaSave (:340) and its private callees
-// webTargetIsImmune(:281), restrainRecurringWebTarget(:292),
-// recordWebAreaSaveSuccess(:319) — the other four import handle() only.
+// quintet file importing processWebAreaSave (:447) and its private callees
+// webTargetIsImmune(:388), restrainRecurringWebTarget(:399),
+// recordWebAreaSaveSuccess(:426) — the other four import handle() only.
 // WIRED: expireStaleEffects.js:7 imports processWebAreaSave; :129 Phase 5
 // consumes it via processZoneTurnStartSaves({ effectKey:'web',
 // trackingPrefix:'web' }) at each carrier's turn-start seam. The shared
@@ -14,33 +14,33 @@
 // monster leg, roster-threading leg, negatives).
 // Family map (areaSave twins):
 //   saveType: grease FORWARDS tracking.saveType; sleet HARDCODES 'DEX';
-//   stinkingCloud HARDCODES 'CON'; web HARDCODES 'STR' (:366/:313/:334)
+//   stinkingCloud HARDCODES 'CON'; web HARDCODES 'STR' (:473/:420/:441)
 //   AND is the only member whose sole producer stores a CONTRADICTORY byte —
-//   handle writes saveType:'DEX' into _web_<caster> (:197), so the DEX→STR
+//   handle writes saveType:'DEX' into _web_<caster> (:287), so the DEX→STR
 //   contradiction is PROD-normal here: a forwarding implementation would
 //   silently re-force the cast-time DEX save. Pinned honestly below.
-//   gate ORDER: web = tracking(:342) → mapName-gated range(:348-356) →
-//   already-restrained(:358-360) → awaited immunity(:362) — the sleet-twin
+//   gate ORDER: web = tracking(:449) → mapName-gated range(:455-463) →
+//   already-restrained(:465-467) → awaited immunity(:469) — the sleet-twin
 //   ordering (condition gate BEFORE immunity); grease runs immunity first,
 //   stinkingCloud has NO already-condition gate. Exact read censuses below
 //   FAIL on re-ordering.
-//   reject contract: all three addEntry sites (:376/:316/:337) carry
+//   reject contract: all three addEntry sites (:483/:423/:444) carry
 //   .catch→console.error '[webAreaSave] Error:' — log rejections SWALLOWED;
-//   the awaited save promise (:378) sits OUTSIDE any try — a rejected prompt
+//   the awaited save promise (:485) sits OUTSIDE any try — a rejected prompt
 //   PROPAGATES (sleet/stinkingCloud twins; the grease twin swallows to null
 //   — family divergence, pinned honestly).
-//   popup: composed INLINE at :386-393, NOT via spellNoticePopup (handle-
-//   lane only). Prose is display-case 'Restrained' (:315/:391) while the
-//   stored condition byte is lowercase 'restrained' (:296); the skip/filter
-//   guards are case-insensitive (:295/:359).
+//   popup: composed INLINE at :493-500, NOT via spellNoticePopup (handle-
+//   lane only). Prose is display-case 'Restrained' (:422/:498) while the
+//   stored condition byte is lowercase 'restrained' (:403); the skip/filter
+//   guards are case-insensitive (:402/:466).
 // RAW check (2024 Essentials Web — 60-ft range, 20-ft cube, Concentration
-//   ≤ 1 hour): cast-time DEX save per creature in area (:237-243),
-//   Restrained on fail (:104-162). Recurring (this lane): STR save at each
+//   ≤ 1 hour): cast-time DEX save per creature in area (:349-354),
+//   Restrained on fail (:147-205). Recurring (this lane): STR save at each
 //   turn start while the zone persists; already-Restrained creatures SKIP
-//   (:358-360) — break-free is a GM-adjudicated STR (Athletics) ACTION
+//   (:465-467) — break-free is a GM-adjudicated STR (Athletics) ACTION
 //   (:25-26), NOT the recurring save. NO fire mechanics (accepted gap,
 //   :31-33). NO damage anywhere in the module: appliedDamage: 0 on every
-//   addTargetResult (:44/:128/:304/:326).
+//   addTargetResult (:44/:171/:411/:433).
 // Siblings (exact split by filename-content):
 //   #1990 .edgeCases — handle() guards/odd shapes (incl. the cast-lane
 //     roll-less saveResult; the recurring lane's roll-less ??0 ledger legs
@@ -52,21 +52,21 @@
 //   this file — recurring turn-start STR-save lane, all pins below.
 //   index.webDispatch.test.js (#1999) — registry dispatch; trio dispatch
 //   not re-pinned here.
-// Liveness of handle(): automation/index.js:266 import, :538 dispatches
-//   'web_area_save' → handle; fired by useSimpleSpellHandlers.js:412
-//   areaExecute('web_area_save','DEX').
+// Liveness of handle(): automation/index.js:274 import, :560 dispatches
+//   'web_area_save' → handle; fired by useSpellMetamagicFlow/
+//   useSimpleSpellHandlers.js:580 areaExecute('web_area_save','DEX').
 // Arity (per #1878): every getRuntimeValue CALL this lane makes is 3-arg in
-//   source bytes (:342 tracking, :358/:293 activeConditions) while the real
+//   source bytes (:449 tracking, :465/:400 activeConditions) while the real
 //   getRuntimeValue is 2-param (useRuntimeState.js:141 — read-side
 //   campaignName is inert); censuses match the source calls, not the
 //   signature. setRuntimeValue writes ARE 4-arg with campaignName threaded.
-//   getCombatContext is awaited 1-arg (:282).
+//   getCombatContext is awaited 1-arg (:389).
 // Flags:
 //   • PRODUCTION DEFECT FIXED 2026-11-23 (same class as sleetStorm's old
 //     un-awaited getCombatContext): webTargetIsImmune called getCombatContext
 //     WITHOUT await → ?.creatures undefined in prod → the immunity branch was
 //     UNREACHABLE (immune PCs took Restrained; live-witnessed). The predicate
-//     is now async + awaited at the single caller (:362), and the
+//     is now async + awaited at the single caller (:469), and the
 //     roster-resolved targetStats PARAMETER is passed to
 //     playerIsImmuneToCondition AS the stats object — the runtime
 //     computedStats bucket had NO producer, its read is deleted (Option A
@@ -147,13 +147,14 @@ const campaignName = 'test-campaign';
 const casterName = 'TestCaster';
 const targetName = 'Goblin';
 const mapName = 'test-map';
+const TRACKING_RADIUS = 20; // 20-foot cube — the byte the range gate must forward
 
 // Reader mirrors the writer's key normalisation (handle stores
-// `_web_${caster.replace(/\s+/g,'_')}` at :191): 'Weird  Caster' → _web_Weird_Caster
+// `_web_${caster.replace(/\s+/g,'_')}` at :281): 'Weird  Caster' → _web_Weird_Caster
 const trackingKeyFor = (caster) => `_web_${caster.replace(/\s+/g, '_')}`;
 const TRACKING_KEY = trackingKeyFor(casterName);
 
-// HONEST producer shape (handle :192-201 writes EVERY key below, including
+// HONEST producer shape (handle :282-294 writes EVERY key below, including
 // the saveType:'DEX' byte this lane contradicts with its hardcoded 'STR').
 function makeTracking(overrides = {}) {
   return {
@@ -162,7 +163,7 @@ function makeTracking(overrides = {}) {
     campaignName,
     saveDc: 15,
     saveType: 'DEX',
-    radius: 20, // 20-foot cube
+    radius: TRACKING_RADIUS, // 20-foot cube
     timestamp: 1700000000000,
     duration: 'Concentration, up to 1 hour',
     ...overrides,
@@ -228,7 +229,7 @@ describe('webAreaSaveHandler.processWebAreaSave', () => {
       routeRuntime({ tracking: { caster: casterName } }); // no saveDc
       expect(await processWebAreaSave(casterName, targetName, campaignName, mapName)).toBeNull();
 
-      // both guard legs: read census is the tracking read ONLY (:342, 3-arg) —
+      // both guard legs: read census is the tracking read ONLY (:449, 3-arg) —
       // no later channel (range, conditions, context, prompt, log, write) touched
       expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([
         [casterName, TRACKING_KEY, campaignName],
@@ -258,7 +259,7 @@ describe('webAreaSaveHandler.processWebAreaSave', () => {
         ],
       },
       {
-        title: 'already Restrained (mixed-case prose byte — :359 lowercases)',
+        title: 'already Restrained (mixed-case prose byte — :466 lowercases)',
         activeConditions: ['Restrained'],
         expectReads: [
           [casterName, TRACKING_KEY, campaignName],
@@ -301,9 +302,9 @@ describe('webAreaSaveHandler.processWebAreaSave', () => {
       // out-of-radius case fires the gate by answering false — call #1 — at
       // the stored radius byte)
       expect(rangeCheck.isWithinRange).toHaveBeenCalledTimes(1);
-      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(casterName, targetName, 20);
+      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(casterName, targetName, TRACKING_RADIUS);
       if (c.immunePlayer) {
-        // awaited async context (:282) + the param IS the stats object the
+        // awaited async context (:389) + the param IS the stats object the
         // gate reads — passed directly, never re-wrapped under a
         // computedStats key
         expect(damageUtils.getCombatContext).toHaveBeenCalledWith(campaignName);
@@ -383,7 +384,7 @@ describe('webAreaSaveHandler.processWebAreaSave', () => {
     it('immunity leg is player-only: monster row with an immunity-carrying stats arg still saves', async () => {
       // Awaited contract + defect-incompatible: the resolved MONSTER row keeps
       // the check out EVEN with the gate mock answering true (lookup by cs-row
-      // TYPE at :283, never by the passed stats).
+      // TYPE at :390, never by the passed stats).
       routeRuntime();
       monsterContext();
       automationImmunities.playerIsImmuneToCondition.mockReturnValue(true);
@@ -407,7 +408,7 @@ describe('webAreaSaveHandler.processWebAreaSave', () => {
 
       // re-forced at the turn-start seam: HARDCODED 'STR' at the tracked DC
       // even though the fixture's stored saveType byte is 'DEX' (what handle
-      // :197 actually writes) — a saveType-forwarding read would issue DEX.
+      // :287 actually writes) — a saveType-forwarding read would issue DEX.
       // Exact request keys: tracking extras (radius/duration/timestamp/
       // mapName/campaignName/caster) are never forwarded.
       expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
@@ -417,10 +418,10 @@ describe('webAreaSaveHandler.processWebAreaSave', () => {
         saveDc: 15,
       });
 
-      // reads: tracking, then activeConditions read by the skip gate (:358)
-      // AND re-read by the commit callee (:293) — ONLY these keys (no
+      // reads: tracking, then activeConditions read by the skip gate (:465)
+      // AND re-read by the commit callee (:400) — ONLY these keys (no
       // activeConditionMeta, no targetEffects, 3-arg each —
-      // restrainRecurringWebTarget omits the cast-lane meta write :112-120)
+      // restrainRecurringWebTarget omits the cast-lane meta write :154-163)
       expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([
         [casterName, TRACKING_KEY, campaignName],
         [targetName, 'activeConditions', campaignName],
@@ -466,7 +467,7 @@ describe('webAreaSaveHandler.processWebAreaSave', () => {
         }],
       ]);
 
-      // popup composed INLINE (:386-393), not via spellNoticePopup
+      // popup composed INLINE (:493-500), not via spellNoticePopup
       expect(result).toEqual({
         type: 'popup',
         payload: {
@@ -532,7 +533,7 @@ describe('webAreaSaveHandler.processWebAreaSave', () => {
     it.each([
       { outcome: 'failure', success: false },
       { outcome: 'success', success: true },
-    ])('roll-less saveResult on $outcome ledger leg normalises roll/total to 0 (:301-302/:323-324)', async ({ success }) => {
+    ])('roll-less saveResult on $outcome ledger leg normalises roll/total to 0 (:408-409/:430-431)', async ({ success }) => {
       routeRuntime();
       monsterContext();
       savePrompt.createSaveListener.mockReturnValue({
@@ -572,8 +573,8 @@ describe('webAreaSaveHandler.processWebAreaSave', () => {
   });
 
   describe('error handling (log rejects swallow; save promise propagates)', () => {
-    // Recurring-lane catch legs ('[webAreaSave] Error:' prefix at :376/:316/
-    // :337 — the cast lane's '[web] Error:' catches in #1991 are DIFFERENT
+    // Recurring-lane catch legs ('[webAreaSave] Error:' prefix at :483/:423/
+    // :444 — the cast lane's '[web] Error:' catches in #1991 are DIFFERENT
     // source sites; the trio covers all three independently). No *Once
     // chains: keyed impl targets the rejected call by entry.type, immune to
     // call-order drift.
@@ -605,7 +606,7 @@ describe('webAreaSaveHandler.processWebAreaSave', () => {
 
     it('save promise rejects → PROPAGATES with ONLY the paired ability_use logged and zero writes', async () => {
       // Reject contract census (web = sleet/stinkingCloud twin: `await
-      // promise` :378 sits outside any try; the grease twin swallows to null).
+      // promise` :485 sits outside any try; the grease twin swallows to null).
       routeRuntime();
       monsterContext();
       savePrompt.createSaveListener.mockReturnValue({

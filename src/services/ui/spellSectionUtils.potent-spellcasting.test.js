@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // Q13 signed-fold lane for applyPotentSpellcasting (spellSectionUtils.js:127) — the
 // char-sheet cantrip-formula DISPLAY fold consumed by CharActions/CharBonusActions/
 // CharReactions getSpell*DamageDisplay (those lanes mock this module; this file owns
@@ -8,8 +8,10 @@
 // signed term (damageCalculation.js appendBonusTerm is the LIVE twin; the
 // directSpellDamageSteps.js signedModifierTerm twin was DELETED in
 // fixpass#1149/S72; diceRoller.js:87 parses [+-]\d+ segments only).
-// Gate law cited, not regrown: the feature/option selection gates (:128-135) are the
-// same Blessed-Strikes selection damageCalculation.test.js pins for the rolled lane.
+// Gate law cited, not regrown: the selection gates below are the same Blessed-Strikes
+// selection the rolled lanes pin in damageCalculation.test.js / cantripBonuses.test.js;
+// here EVERY conjunct of the find predicate (:128-130) carries a falsifier — dropping
+// the type test, the !upgrades guard, or the spellcasting-option test fails a test.
 // NO-CLOCK: pure string fold + one runtime read, zero timers.
 // Campaign lockdown: the getRuntimeValue read is asserted to target 'test-campaign'.
 import { describe, it, expect, vi } from 'vitest';
@@ -25,9 +27,10 @@ import { applyPotentSpellcasting } from './spellSectionUtils.js';
 
 const CAMPAIGN = 'test-campaign';
 
-// Collector-flattened shape twin of damageCalculation.test.js BS_ACTION (disk:
-// 2024 classes.json Cleric lv7 'Blessed Strikes' — two options, spellcasting half wins).
-const POTENT = { name: 'Blessed Strikes', type: 'damage_bonus', options: ['Potent Spellcasting', 'Divine Strike'] };
+// Collector-flattened shape twin of damageCalculation.test.js BS_ACTION — disk
+// 2024 classes.json Cleric lv7 'Blessed Strikes', options order verbatim (the
+// spellcasting half is the one that wins).
+const POTENT = { name: 'Blessed Strikes', type: 'damage_bonus', options: ['Divine Strike', 'Potent Spellcasting'] };
 
 const caster = (wisBonus, actions = [POTENT]) => ({
   name: 'TestCleric',
@@ -45,16 +48,26 @@ describe('spellSectionUtils — applyPotentSpellcasting Q13 signed fold (display
     // NONZERO gate falsifiers — mod 0 and an absent Wisdom ability stay byte-inert.
     expect(applyPotentSpellcasting('1d8', caster(0), CAMPAIGN)).toBe('1d8');
     expect(applyPotentSpellcasting('1d8', caster(undefined), CAMPAIGN)).toBe('1d8');
-    // The choice read is keyed to this campaign (option storage law).
+    // The choice read is keyed to this campaign AND to the exact storage key the
+    // option modal WRITES (CharActionModals.jsx:502 '_<Feature>_option') — a
+    // divergent key would silently never see the player's stored choice.
     expect(grv).toHaveBeenLastCalledWith('TestCleric', '_Blessed_Strikes_option', CAMPAIGN);
   });
 
-  it('denies the fold outside the Potent Spellcasting choice (feature/option gates unchanged)', () => {
+  it('denies the fold outside the Potent Spellcasting choice (every find-gate conjunct falsified)', () => {
     // No damage_bonus spellcasting feature at all.
     expect(applyPotentSpellcasting('1d8', caster(5, []), CAMPAIGN)).toBe('1d8');
     // Upgraded feature rows are excluded (!a.upgrades guard — the lv14 twin never matches).
     const upgraded = { ...POTENT, name: 'Improved Blessed Strikes', upgrades: 'Blessed Strikes' };
     expect(applyPotentSpellcasting('1d8', caster(5, [upgraded]), CAMPAIGN)).toBe('1d8');
+    // Wrong-type row carrying the spellcasting option never folds (type conjunct).
+    const wrongType = { type: 'heal', options: ['Potent Spellcasting'] };
+    expect(applyPotentSpellcasting('1d8', caster(5, [wrongType]), CAMPAIGN)).toBe('1d8');
+    // damage_bonus row WITHOUT the spellcasting half never folds (options.some
+    // conjunct) — single-option so the length>1 gate below cannot mask the refusal:
+    // if the find wrongly matched, this would fold to '1d8 + 5' and fail here.
+    const weaponOnly = { type: 'damage_bonus', options: ['Primal Strike'] };
+    expect(applyPotentSpellcasting('1d8', caster(5, [weaponOnly]), CAMPAIGN)).toBe('1d8');
     // Multi-option feature with no stored choice yet skips.
     grv.mockReturnValue(null);
     expect(applyPotentSpellcasting('1d8', caster(5), CAMPAIGN)).toBe('1d8');

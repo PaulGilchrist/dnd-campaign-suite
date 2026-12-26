@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /*
  * useMapLoader — API & persistence lane (post-load public surface).
  *
@@ -6,13 +6,15 @@
  * persists to mapsService.saveMapData as one exact full snapshot envelope;
  * byte-identical churn never re-PUTs (dirty gate, and re-baseline after a
  * settling flush); the mount-write census (unsettled doc -> exactly ONE
- * settling PUT, settled doc -> ZERO PUTs across repeated mounts — backlog
+ * settling PUT carrying the adopted defaults, view reset and the
+ * seed/generationOpts stamp verbatim — live-proved 2026-11-12 regenerate-lane
+ * clobber; settled doc -> ZERO PUTs across repeated mounts — backlog
  * 2026-11-12 VX); setTravelStateRef publishes the ref + bumps
  * travelSaveVersion + persists travelState; a loaded trip is CARRIED, never
  * clobbered, by the first unrelated edit; an in-place mapName switch drops
- * cross-map bytes and resumes saving under the new name (#801); a load
- * resolving after unmount never saves; seed/generationOpts ride deliberate
- * edit envelopes verbatim (live-proved 2026-11-12 regenerate-lane clobber).
+ * cross-map bytes and resumes saving under the new name (#801), its MISS
+ * target zeroing every trip-shaped AND collection slot (#21/#603); a load
+ * resolving after unmount never saves.
  *
  * Lane map (do NOT duplicate across these files):
  * - mount/load args + loaded-field application -> useMapLoader.loadExisting.test.js
@@ -52,8 +54,7 @@ vi.mock('../../../services/campaign/travelService.js', () => ({
 
 import * as mapsService from '../../../services/maps/mapsService.js';
 import { hexGridPixelBounds, clampHexPan, centerHexView, VIEW_RESET_ZOOM, HEX_FIT_VERSION } from '../../../services/maps/hexViewMath.js';
-import { DEFAULT_GRID_SIZE, DEFAULT_MI_PER_HEX, hexColsForSquare, MIN_ZOOM, DEFAULT_TERRAIN } from '../../../config/outdoorConfig.js';
-import { hexKey } from '../../../services/maps/hexMapUtils.js';
+import { DEFAULT_GRID_SIZE, DEFAULT_MI_PER_HEX, hexColsForSquare, MIN_ZOOM } from '../../../config/outdoorConfig.js';
 
 const CAMPAIGN = 'test-campaign';
 const MAP = 'test-map';
@@ -127,20 +128,6 @@ const savedSnapshot = (overrides = {}) => ({
     fitVersion: HEX_FIT_VERSION,
     ...overrides,
 });
-
-// The fresh create lane's terrain: a full grid of the config default terrain
-// over hexColsForSquare(DEFAULT_GRID_SIZE) × DEFAULT_GRID_SIZE cells —
-// exactly what buildInitialMapData stamps for a renderFreshMap document.
-const freshPlains = () => {
-    const terrain = {};
-    const cols = hexColsForSquare(DEFAULT_GRID_SIZE);
-    for (let row = 0; row < DEFAULT_GRID_SIZE; row++) {
-        for (let col = 0; col < cols; col++) {
-            terrain[hexKey(col, row)] = DEFAULT_TERRAIN;
-        }
-    }
-    return terrain;
-};
 
 // Renders the hook against an already-loaded map and waits for the load to
 // settle with waitFor (no raw timers), so tests exercise the post-load API.
@@ -380,17 +367,24 @@ describe('useMapLoader - API & persistence', () => {
         });
     });
 
-    // Triage #21 — the in-place switch's MISS target (the renderFreshMap
-    // lane, shared with the reject lane): A carries a live trip + trail; B's
-    // load misses, so the create lane's renderFreshMap must zero EVERY
-    // trip-shaped slot the way the adopt path's no-trip branch does —
-    // travelStateRef collapses to the pristine null shape through the SAME
-    // trail seam, travelInit is rebuilt as buildTravelInit's zero shape — so
-    // the new map's first envelope carries a NULL travelState instead of
-    // riding the previous map's bytes. Removing either reset leg turns this
-    // RED. (A's rivers/roads/pois/weather deliberately COINCIDE with the
-    // fresh map's values so the census stays about the trip slots.)
-    it('in-place switch to a MISS target: renderFreshMap zeroes the trip slots — null travelState ref, zero travelInit, first PUT under B travel-clean', async () => {
+    // Triage #21 + fixpass#603 follow-on — the in-place switch's MISS target
+    // (the renderFreshMap lane, shared with the reject lane) must zero EVERY
+    // slot the previous map carried, both groups in ONE law:
+    //  • trip-shaped slots (#21): travelStateRef collapses to the pristine
+    //    null shape through the SAME trail seam the adopt path stamps with,
+    //    travelInit is rebuilt as buildTravelInit's zero shape — so the new
+    //    map's first envelope carries a NULL travelState instead of riding the
+    //    previous map's bytes;
+    //  • collection slots (#603): the persistence effect reads the LIVE
+    //    rivers/roads/pois/weather slots into every envelope while
+    //    renderFreshMap's buildEnvelope baseline hardcodes the fresh empties —
+    //    without the four resets the settling PUT fires immediately under B's
+    //    URL carrying A's stale bytes.
+    // Fixture: A differs from the fresh document on ALL slots under test (all
+    // four collections AND a live trip with a trail), so a missing reset leg
+    // turns the census RED (a settling PUT fires), its slot assertion RED,
+    // and the wire-face envelope RED (A's bytes ride B's edit).
+    it('in-place switch to a MISS target: renderFreshMap zeroes the trip AND collection slots — B stays travel-clean and collection-fresh, first PUT under B carries neither', async () => {
         const tripBytes = {
             travelMode: 'traveling',
             travelPace: 'normal',
@@ -409,7 +403,7 @@ describe('useMapLoader - API & persistence', () => {
         };
         mapsService.loadMapData.mockImplementation((_campaign, name) =>
             (name === MAP
-                ? Promise.resolve({ ...loadedMap(), rivers: [], pois: [], weather: null, travelState: tripBytes })
+                ? Promise.resolve({ ...loadedMap(), roads: [{ hexes: ['1,1'] }], travelState: tripBytes })
                 : Promise.resolve(null)));
 
         const { result, rerender } = renderHook(
@@ -417,21 +411,25 @@ describe('useMapLoader - API & persistence', () => {
             { initialProps: { mapName: MAP } },
         );
         await waitFor(() => expect(result.current.loading).toBe(false));
-        // The trip is live in BOTH slots before the switch (adopt-path canon).
+        // Both groups are live in state before the switch (adopt-path canon).
         expect(result.current.travelStateRef.current).toEqual(tripBytes);
         expect(result.current.travelInit.travelMode).toBe('traveling');
+        expect(result.current.rivers).toEqual([{ hexes: ['2,2'] }]);
+        expect(result.current.roads).toEqual([{ hexes: ['1,1'] }]);
+        expect(result.current.pois).toEqual([{ name: 'Watchtower' }]);
+        expect(result.current.weather).toBe('fog');
 
         rerender({ mapName: 'map-b' });
         await waitFor(() => expect(result.current.loading).toBe(false));
 
         // The miss lane ran under B: the create lane's direct save fired and
         // nothing else — zero-edit B stays quiet past the debounce window
-        // (the reset envelope == the persistence envelope).
+        // (the reset envelopes == the persistence envelope, BOTH groups).
         expect(mapsService.saveMapData.mock.calls.map(call => call[1])).toEqual(['map-b']);
         await settleAutosave();
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
 
-        // THE LAW (triage #21): renderFreshMap zeroed BOTH trip slots.
+        // THE LAW: renderFreshMap zeroed every slot A carried.
         expect(result.current.travelStateRef.current).toBeNull();
         expect(result.current.resumedTripRef.current).toBe(false);
         // buildTravelInit({}, null) — the adopt path's own builder, empty
@@ -448,84 +446,14 @@ describe('useMapLoader - API & persistence', () => {
             pathIndex: 0,
             dayExhausted: false,
         });
-
-        // The wire face: B's first real edit PUTs the fresh envelope with a
-        // NULL travelState — never the previous map's bytes.
-        act(() => { result.current.setWeather('rain'); });
-        await settleAutosave();
-        expect(mapsService.saveMapData).toHaveBeenCalledTimes(2);
-        expect(mapsService.saveMapData).toHaveBeenLastCalledWith(CAMPAIGN, 'map-b', {
-            type: 'outdoor',
-            displayName: 'map-b',
-            gridSize: DEFAULT_GRID_SIZE,
-            hexCols: hexColsForSquare(DEFAULT_GRID_SIZE),
-            miPerHex: DEFAULT_MI_PER_HEX,
-            terrain: freshPlains(),
-            rivers: [],
-            roads: [],
-            pois: [],
-            zoom: MIN_ZOOM,
-            panX: 0,
-            panY: 0,
-            marchingOrder: ['Thorin', 'Gandalf'],
-            partyPosition: {
-                col: Math.floor(hexColsForSquare(DEFAULT_GRID_SIZE) / 2),
-                row: Math.floor(DEFAULT_GRID_SIZE / 2),
-            },
-            weather: 'rain',
-            travelState: null,
-        });
-    });
-
-    // fixpass#603 follow-on — the COLLECTION-slot twin of the #21 pin above.
-    // #603's fixture deliberately gave A's rivers/roads/pois/weather values
-    // that COINCIDED with fresh; this pin gives them that DIFFER (roads too —
-    // loadedMap's default roads:[] would coincide). The persistence effect
-    // reads the LIVE rivers/roads/pois/weather slots into every envelope while
-    // renderFreshMap's buildEnvelope baseline hardcodes the fresh empties, so
-    // without the four resets the in-place switch's envelope ≠ baseline: the
-    // settling PUT fires immediately under B's URL carrying A's stale bytes.
-    // Mutant-discriminating per reset leg: remove one reset and its slot
-    // assertion goes RED, the settling-PUT census goes RED (a second write
-    // fires), and the wire-face envelope goes RED (A's bytes ride B's edit).
-    it('in-place switch to a MISS target: renderFreshMap zeroes the collection slots — fresh rivers/roads/pois/weather, zero settling PUT under B, edit envelope carries no stale bytes', async () => {
-        // A's collections DIFFER from fresh on ALL FOUR slots (roads included).
-        mapsService.loadMapData.mockImplementation((_campaign, name) =>
-            (name === MAP
-                ? Promise.resolve({ ...loadedMap(), roads: [{ hexes: ['1,1'] }] })
-                : Promise.resolve(null)));
-
-        const { result, rerender } = renderHook(
-            ({ mapName }) => useMapLoader(CAMPAIGN, mapName, characters),
-            { initialProps: { mapName: MAP } },
-        );
-        await waitFor(() => expect(result.current.loading).toBe(false));
-        // A's non-fresh collection values are live in state before the switch.
-        expect(result.current.rivers).toEqual([{ hexes: ['2,2'] }]);
-        expect(result.current.roads).toEqual([{ hexes: ['1,1'] }]);
-        expect(result.current.pois).toEqual([{ name: 'Watchtower' }]);
-        expect(result.current.weather).toBe('fog');
-
-        rerender({ mapName: 'map-b' });
-        await waitFor(() => expect(result.current.loading).toBe(false));
-
-        // THE LAW: renderFreshMap dropped all four collection slots to the
-        // fresh defaults its baseline hardcodes.
         expect(result.current.rivers).toEqual([]);
         expect(result.current.roads).toEqual([]);
         expect(result.current.pois).toEqual([]);
         expect(result.current.weather).toBeNull();
 
-        // Baseline == envelope: the create lane's direct save is the ONLY
-        // write — zero-edit B emits NO settling PUT past the debounce window
-        // (A's stale bytes never ride under B's URL).
-        expect(mapsService.saveMapData.mock.calls.map(call => call[1])).toEqual(['map-b']);
-        await settleAutosave();
-        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-
-        // The wire face: B's first real edit (terrain — deliberately NOT
-        // weather, so the fresh weather:null leg stays visible on the wire)
-        // PUTs the fully fresh envelope with every collection slot empty.
+        // The wire face: B's first real edit (terrain) PUTs the fully fresh
+        // envelope — every collection slot empty, weather null (A's 'fog'
+        // never rides) and a NULL travelState (never A's trip bytes).
         act(() => { result.current.setTerrain({ '0,0': 'forest' }); });
         await settleAutosave();
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(2);
@@ -638,6 +566,16 @@ describe('useMapLoader - API & persistence', () => {
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });
 
+    // Generation-stamp carry (VG backlog 2026-11-12): the board must never
+    // strip seed/generationOpts from the doc it re-saves — opening a generated
+    // map used to clobber the stamp on the mount flush, silently killing the
+    // Maps-manager Regenerate lane for that map (live-proved 2026-11-12). The
+    // exact settling body below IS the carry pin: deliberate edits re-emit the
+    // stamp through the SAME single builder (CARRIED_DOC_KEYS spread), and the
+    // quiet-open baseline leg is pinned by the settled-doc census above (the
+    // same pickCarriedDocKeys path, via fitVersion) — so no separate
+    // edit-leg stamp test is needed here.
+    //
     // Mount-write coalescing (backlog 2026-11-12 VX): a zero-edit open of an
     // UNSETTLED document (create-stamped bytes: no marchingOrder/roads/
     // rivers/weather/travelState, legacy zoom/pan) must flush AT MOST ONE
@@ -704,30 +642,5 @@ describe('useMapLoader - API & persistence', () => {
         });
         await settleAutosave();
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-    });
-
-    // Generation-stamp carry (VG backlog 2026-11-12): the board must never
-    // strip seed/generationOpts from the doc it re-saves — opening a generated
-    // map used to clobber the stamp on the mount flush, silently killing the
-    // Maps-manager Regenerate lane for that map (live-proved 2026-11-12). The
-    // settling-write leg rides the unsettled-doc test above; this pins the
-    // DELIBERATE-EDIT envelope on a stamped, otherwise-clean doc.
-    it('carries seed + generationOpts verbatim into the save envelope', async () => {
-        const stamp = { mode: 'terrain', gridSize: 30, seed: 7 };
-        mapsService.loadMapData.mockResolvedValue({ ...loadedMap(), seed: 7, generationOpts: stamp });
-        const utils = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
-        await waitFor(() => expect(utils.result.current.loading).toBe(false));
-        // Zero-edit open stays clean: the stamp bytes ride the baseline too.
-        expect(mapsService.saveMapData).not.toHaveBeenCalled();
-
-        act(() => { utils.result.current.setWeather('rain'); });
-        await settleAutosave();
-
-        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-        // Exact envelope: the deliberate edit changes ONLY weather; the whole
-        // settled doc — stamps and carried fitVersion included — re-emits byte-
-        // for-byte (a partial field check would miss envelope drift).
-        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP,
-            savedSnapshot({ weather: 'rain', seed: 7, generationOpts: stamp }));
     });
 });

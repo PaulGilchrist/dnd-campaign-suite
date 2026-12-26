@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /**
  * Keep/drop classification for the ruleset-switch confirm modal (roadmap
  * Item 2). Pure-service lane: every case feeds target-ruleset data shaped
@@ -103,27 +103,16 @@ function classify(overrides, targetRuleset = '2024') {
 const droppedByName = (group, name) => group.dropped.find(row => row.name === name);
 
 describe('classifyRulesetSwitch — spells', () => {
-  it('keeps a spell that exists in the target data and is on the class list', () => {
-    const preview = classify({ formData: { spells: ['Fire Bolt'] } });
+  it('classifies each spell against the target class list: on-list kept, off-list and absent dropped with named reasons', () => {
+    // Shield is Wizard-only (the draft is a Fighter); Sleep has no 2024 row at all.
+    const preview = classify({ formData: { spells: ['Fire Bolt', 'Shield', 'Sleep'] } });
     expect(preview.spells.kept).toEqual(['Fire Bolt']);
-    expect(preview.spells.dropped).toEqual([]);
-    expect(preview.keptCount).toBe(1);
-    expect(preview.droppedCount).toBe(0);
-  });
-
-  it('drops a spell that exists but is not on the class list, naming class and ruleset', () => {
-    const preview = classify({ formData: { spells: ['Shield'] } }); // Shield is Wizard-only, class is Fighter
-    expect(preview.spells.kept).toEqual([]);
-    const row = droppedByName(preview.spells, 'Shield');
-    expect(row.reason).toBe(DROP_REASONS.NOT_ON_CLASS_LIST);
-    expect(row.detail).toBe('not on the Fighter 2024 Rules spell list');
-  });
-
-  it('drops a spell missing from the target data as missing', () => {
-    const preview = classify({ formData: { spells: ['Sleep'] } });
-    const row = droppedByName(preview.spells, 'Sleep');
-    expect(row.reason).toBe(DROP_REASONS.MISSING);
-    expect(row.detail).toBe('not in the 2024 Rules spell data');
+    const offList = droppedByName(preview.spells, 'Shield');
+    expect(offList.reason).toBe(DROP_REASONS.NOT_ON_CLASS_LIST);
+    expect(offList.detail).toBe('not on the Fighter 2024 Rules spell list');
+    const missing = droppedByName(preview.spells, 'Sleep');
+    expect(missing.reason).toBe(DROP_REASONS.MISSING);
+    expect(missing.detail).toBe('not in the 2024 Rules spell data');
   });
 
   it('classifies a row whose target data carries no class list as unverifiable (never a guessed keep)', () => {
@@ -140,14 +129,9 @@ describe('classifyRulesetSwitch — spells', () => {
 });
 
 describe('classifyRulesetSwitch — 2024 structured feat prerequisites', () => {
-  it('keeps a feat whose target row declares no prerequisites', () => {
-    const preview = classify({ formData: { feats: ['Alert'] } });
-    expect(preview.feats.kept).toEqual(['Alert']);
-  });
-
-  it('keeps a level-gated feat the character meets and drops one it does not', () => {
-    const preview = classify({ formData: { feats: ['LevelGated', 'LevelTooHigh'] } });
-    expect(preview.feats.kept).toEqual(['LevelGated']);
+  it('keeps feats with no prerequisites or a met level gate, drops an unmet level gate', () => {
+    const preview = classify({ formData: { feats: ['Alert', 'LevelGated', 'LevelTooHigh'] } });
+    expect(preview.feats.kept).toEqual(['Alert', 'LevelGated']);
     const row = droppedByName(preview.feats, 'LevelTooHigh');
     expect(row.reason).toBe(DROP_REASONS.PREREQUISITE);
     expect(row.detail).toContain('requires 8th level (the character is 4th)');
@@ -171,11 +155,6 @@ describe('classifyRulesetSwitch — 2024 structured feat prerequisites', () => {
     const row = droppedByName(plain.feats, 'DexOnly');
     expect(row.reason).toBe(DROP_REASONS.PREREQUISITE);
     expect(row.detail).toContain('your Dexterity is 12');
-  });
-
-  it('treats multiple ability_scores entries as alternatives (Str OR Dex)', () => {
-    const preview = classify({ formData: { feats: ['Grappler'], abilities: abilities({ strength: 16, dexterity: 8 }) } });
-    expect(preview.feats.kept).toEqual(['Grappler']);
   });
 
   it('checks MIXED-MINIMUM ability_scores alternatives per-entry, not against the group minimum', () => {
@@ -228,6 +207,12 @@ describe('classifyRulesetSwitch — 2024 structured feat prerequisites', () => {
     const row = droppedByName(martial.feats, 'CasterFeat');
     expect(row.reason).toBe(DROP_REASONS.PREREQUISITE);
     expect(row.detail).toContain('the Fighter has no spellcasting at level 4');
+
+    // Class row absent from the target data → honest unverifiable, never a guessed keep.
+    const noRow = classify({ formData: { feats: ['CasterFeat'], class: { name: 'Barbarian', subclass: { name: '' } } } });
+    const noRowRow = droppedByName(noRow.feats, 'CasterFeat');
+    expect(noRowRow.reason).toBe(DROP_REASONS.PREREQUISITE_UNVERIFIABLE);
+    expect(noRowRow.detail).toContain('was not found in the target class data');
   });
 
   it('honours required_major spellcasting rows (Arcane Trickster)', () => {
@@ -246,7 +231,8 @@ describe('classifyRulesetSwitch — 2024 structured feat prerequisites', () => {
     const met = classify({ formData: { feats: ['ShieldMastery'] } });
     expect(met.feats.kept).toEqual(['ShieldMastery']);
 
-    // Halfling-style grant: the training name matching a held feat satisfies it.
+    // Held-feat-name grant: the Cleric row exists but grants no armor training —
+    // a held feat named exactly like the training satisfies the prereq.
     const viaFeat = classifyRulesetSwitch({
       formData: draft({
         feats: ['HeavyOddity', 'Heavy Armor Training'],
@@ -255,7 +241,7 @@ describe('classifyRulesetSwitch — 2024 structured feat prerequisites', () => {
       targetRuleset: '2024',
       targetSpells: [],
       targetFeats: TARGET_FEATS,
-      targetClasses: TARGET_CLASSES, // Cleric row absent → found: false, but held feat names match
+      targetClasses: TARGET_CLASSES,
       targetBackgrounds: [],
     });
     expect(viaFeat.feats.kept).toContain('HeavyOddity');
@@ -269,13 +255,9 @@ describe('classifyRulesetSwitch — 2024 structured feat prerequisites', () => {
     expect(row.detail).toContain('requires Heavy Armor Training');
   });
 
-  it('classifies an unmodelled feature prerequisite as unverifiable', () => {
-    const preview = classify({ formData: { feats: ['WeirdFeature'] } });
+  it('classifies unmodelled-feature and missing feats as honest drops', () => {
+    const preview = classify({ formData: { feats: ['WeirdFeature', 'Mobile'] } });
     expect(droppedByName(preview.feats, 'WeirdFeature').reason).toBe(DROP_REASONS.PREREQUISITE_UNVERIFIABLE);
-  });
-
-  it('drops a feat missing from the target feat data', () => {
-    const preview = classify({ formData: { feats: ['Mobile'] } });
     const row = droppedByName(preview.feats, 'Mobile');
     expect(row.reason).toBe(DROP_REASONS.MISSING);
     expect(row.detail).toBe('not in the 2024 Rules feat data');
@@ -307,15 +289,16 @@ describe('classifyRulesetSwitch — 5e free-text feat prerequisites', () => {
     targetBackgrounds: [],
   });
 
-  it('checks single-ability prerequisites against the draft', () => {
-    expect(toFive(['Grappler']).feats.kept).toEqual(['Grappler']); // Str 16 ≥ 13
-    const row = droppedByName(toFive(['Skulker']).feats, 'Skulker'); // Dex 12 < 13
+  it('checks single-ability and OR-pair ability prerequisites against the draft', () => {
+    // Grappler "Strength 13" is met (Str 16); Skulker "Dexterity 13" is not
+    // (Dex 12); Ritual Caster "Intelligence or Wisdom 13" is not at Int 8 / Wis 8.
+    const preview = toFive(['Grappler', 'Skulker', 'Ritual Caster']);
+    expect(preview.feats.kept).toEqual(['Grappler']);
+    const row = droppedByName(preview.feats, 'Skulker');
     expect(row.reason).toBe(DROP_REASONS.PREREQUISITE);
     expect(row.detail).toContain('your Dexterity is 12');
-  });
+    expect(droppedByName(preview.feats, 'Ritual Caster').reason).toBe(DROP_REASONS.PREREQUISITE);
 
-  it('checks OR-pair ability prerequisites', () => {
-    expect(toFive(['Ritual Caster']).feats.kept).toEqual([]); // Int 8 / Wis 8
     const raised = toFive(['Ritual Caster'], { abilities: abilities({ wisdom: 13 }) });
     expect(raised.feats.kept).toEqual(['Ritual Caster']);
   });
@@ -353,15 +336,13 @@ describe('classifyRulesetSwitch — 5e free-text feat prerequisites', () => {
 });
 
 describe('classifyRulesetSwitch — background', () => {
-  it('2024 → 5e always drops the background: the step is 2024-only here', () => {
-    const preview = classify({ formData: { background: 'Soldier' }, targetSpells: [], targetFeats: [] }, '5e');
-    expect(preview.background.kept).toBeNull();
-    const row = droppedByName(preview.background, 'Soldier');
-    expect(row.reason).toBe(DROP_REASONS.RULESET_UNSUPPORTED);
-    expect(row.detail).toContain('only exists under 2024 Rules');
-  });
+  it('always drops the background toward 5e; toward 2024 keeps it only when it exists there', () => {
+    const toward5e = classify({ formData: { background: 'Soldier' }, targetSpells: [], targetFeats: [] }, '5e');
+    expect(toward5e.background.kept).toBeNull();
+    const unsupported = droppedByName(toward5e.background, 'Soldier');
+    expect(unsupported.reason).toBe(DROP_REASONS.RULESET_UNSUPPORTED);
+    expect(unsupported.detail).toContain('only exists under 2024 Rules');
 
-  it('a lingering background is kept toward 2024 only when it exists there', () => {
     const kept = classify({ formData: { background: 'Acolyte' } }, '2024');
     expect(kept.background.kept).toBe('Acolyte');
     const dropped = classify({ formData: { background: 'Haunted One' } }, '2024');
@@ -370,11 +351,23 @@ describe('classifyRulesetSwitch — background', () => {
 });
 
 describe('classifyRulesetSwitch — summary shape', () => {
-  it('an untouched draft has no selections and needs no confirmation', () => {
-    const preview = classify({});
-    expect(preview.hasSelections).toBe(false);
-    expect(preview.keptCount).toBe(0);
-    expect(preview.droppedCount).toBe(0);
+  it('reports an honest zero-state for an untouched draft, and flags unloaded target data', () => {
+    const untouched = classify({});
+    expect(untouched.hasSelections).toBe(false);
+    expect(untouched.keptCount).toBe(0);
+    expect(untouched.droppedCount).toBe(0);
+    expect(untouched.targetDataLoaded).toBe(true);
+
+    const unloaded = classifyRulesetSwitch({
+      formData: draft({ spells: ['Fire Bolt'] }),
+      targetRuleset: '2024',
+      targetSpells: [],
+      targetFeats: [],
+      targetClasses: [],
+      targetBackgrounds: [],
+    });
+    expect(unloaded.targetDataLoaded).toBe(false);
+    expect(unloaded.droppedCount).toBe(1); // the spell has no target row to keep
   });
 
   it('counts kept and dropped across every lane', () => {
@@ -384,19 +377,6 @@ describe('classifyRulesetSwitch — summary shape', () => {
     expect(preview.droppedCount).toBe(3); // Sleep, LevelTooHigh, Soldier
     expect(preview.targetRuleset).toBe('2024');
     expect(preview.targetDataLoaded).toBe(true);
-  });
-
-  it('reports targetDataLoaded=false when no target class data was supplied', () => {
-    const preview = classifyRulesetSwitch({
-      formData: draft({ spells: ['Fire Bolt'] }),
-      targetRuleset: '2024',
-      targetSpells: [],
-      targetFeats: [],
-      targetClasses: [],
-      targetBackgrounds: [],
-    });
-    expect(preview.targetDataLoaded).toBe(false);
-    expect(preview.droppedCount).toBe(1);
   });
 });
 
@@ -486,35 +466,6 @@ describe('classification against the REAL rules data', () => {
     expect(droppedByName(preview.feats, 'Actor').reason).toBe(DROP_REASONS.PREREQUISITE);
     expect(droppedByName(preview.feats, 'Actor').detail).toContain('Charisma');
     expect(preview.background.kept).toBe('Acolyte'); // exists in the 2024 data → survives
-  });
-
-  it('2024 Charger mixed-minimum prereq: a draft satisfying neither alternative is dropped, either one alone keeps it', () => {
-    // Real 2024 Charger row on disk: ability_scores [{Strength,15},{Dexterity,13}].
-    const classifyCharger = (strength, dexterity) => classifyRulesetSwitch({
-      formData: draft({
-        level: 4,
-        class: { name: 'Fighter', subclass: { name: '' } },
-        abilities: abilities({ strength, dexterity }),
-        feats: ['Charger'],
-      }),
-      targetRuleset: '2024',
-      targetSpells: realSpells2024,
-      targetFeats: realFeats2024,
-      targetClasses: realClasses2024,
-      targetBackgrounds: realBackgrounds2024,
-      targetFeatAllowed: 1,
-    });
-
-    // Str 14 / Dex 12 satisfies NEITHER {Str 15} nor {Dex 13} → dropped.
-    const neither = classifyCharger(14, 12);
-    expect(neither.feats.kept).toEqual([]);
-    const row = droppedByName(neither.feats, 'Charger');
-    expect(row.reason).toBe(DROP_REASONS.PREREQUISITE);
-    expect(row.detail).toContain('requires Strength 15 or higher or Dexterity 13 or higher');
-
-    // Each alternative satisfied on its own → kept.
-    expect(classifyCharger(15, 12).feats.kept).toEqual(['Charger']);
-    expect(classifyCharger(14, 13).feats.kept).toEqual(['Charger']);
   });
 
   it('2024 → 5e: names that exist in both survive; legality beyond existence is honestly unverifiable where 5e data cannot express it', () => {

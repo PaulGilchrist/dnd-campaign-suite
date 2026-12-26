@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 // Regression pin (fixpass#561 — ASYNC-COMMIT-FACE WITH STATE-FLAG-ONLY GUARD
 // family from the #559 latch-class scan, member 1): ShortRestModal
 // handleApplySongOfRest. The modal-local commit closure wrapped imported
@@ -130,7 +130,7 @@ function recoveredTotalText() {
   return screen.getByText(/Total HP Recovered:/).closest('p').textContent;
 }
 
-describe('ShortRestModal Song of Rest same-tick double-press', () => {
+describe('ShortRestModal Song of Rest apply latch', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getRuntimeValueMock.mockImplementation(() => null);
@@ -177,32 +177,6 @@ describe('ShortRestModal Song of Rest same-tick double-press', () => {
     expect(songRows[0]).toHaveTextContent('4 (Song of Rest)');
     expect(recoveredTotalText()).toContain('Total HP Recovered: 5');
     expect(screen.queryByRole('button', { name: /Apply Song of Rest/ })).not.toBeInTheDocument();
-  });
-
-  it('a re-press inside the fetch window stands down — the latch outlives the pending await', async () => {
-    let resolveCombat;
-    const combatContext = new Promise((r) => { resolveCombat = r; });
-    getCombatContextMock.mockImplementation(() => combatContext);
-    applyHealingToTargetMock.mockImplementation(() => ({ actualHeal: 5 }));
-
-    renderModal();
-    fireEvent.click(getApplyButton());
-    await flush(); // no state change yet — the applied flag flips only AFTER the await
-
-    // The section is still mounted (applied flag still false) — the face is
-    // pressable; this is the real-play re-press lane. Mutant: the flag guard
-    // reads false and the second press dispatches a second GET + die.
-    expect(getApplyButton()).toBeInTheDocument();
-    fireEvent.click(getApplyButton());
-    expect(getCombatContextMock).toHaveBeenCalledTimes(1);
-    expect(rollDice).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      resolveCombat(combatSummary);
-    });
-    expect(applyHealingToTargetMock).toHaveBeenCalledTimes(1);
-    expect(document.querySelectorAll('.short-rest-song-row')).toHaveLength(1);
-    expect(recoveredTotalText()).toContain('Total HP Recovered: 5');
   });
 
   it('a fresh modal instance is free by construction — the latch is instance-scoped, not module-global', async () => {

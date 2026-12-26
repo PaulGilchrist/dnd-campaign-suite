@@ -1,38 +1,41 @@
-// @maintained-by-ai 2026-12-12
-// LANE: wardingBondService.js — the HP-arithmetic faces NO sibling owns (pruned to the
-// minimum 2026-12-12): (1) NPC caster whose summary creature LACKS maxHp — the hp_change
-// envelope's maxHp slot falls back to 10 (`(casterCreature.maxHp || 10)`; no sibling seeds
-// a maxHp-less caster); (2) the terminal overkill mirror — clamps to 0, delta = ACTUAL
-// loss, and carries the family's ONLY isUnconscious:true envelope byte (grep-verified:
-// every sibling hp_change row is non-terminal); (3) the caster-already-at-0 gate — mirror
-// skipped entirely, zero writes/logs. Face (3) is explicitly delegated HERE by
-// applyDamage.warding-bond.test.js:15-16 ("dead-caster casterHp>0 gate —
-// wardingBondService.damage.test.js").
-// PRUNED 2026-12-12 — faces verified stronger elsewhere, DO NOT re-grow here:
+// @maintained-by-ai 2026-12-25
+// LANE: wardingBondService.js — the HP-arithmetic faces NO sibling owns (re-audited
+// 2026-12-25: still the minimum strong set, 3 rows): (1) NPC caster whose summary
+// creature LACKS maxHp — the hp_change envelope's maxHp slot falls back to 10
+// (`(casterCreature.maxHp || 10)`, :70; no sibling seeds a maxHp-less caster);
+// (2) the terminal overkill mirror — clamps to 0, delta = ACTUAL loss, and carries
+// the family's ONLY isUnconscious:true envelope byte (grep-verified: every sibling
+// hp_change row is non-terminal); (3) the caster-already-at-0 gate (:149-151) —
+// mirror skipped entirely, zero writes/logs. Face (3) is explicitly delegated HERE
+// by applyDamage.warding-bond.test.js:15-16 ("dead-caster casterHp>0 gate —
+// wardingBondService.damage.test.js") and cited by .test.js:10.
+// RE-ANCHORED 2026-12-25: this file's former delegation of the overkill/exact-drop
+// rows to a ".edgeCases sign-convention it.each" cited a table pruned from
+// .edgeCases on 2026-12-12 — the terminal clamp arithmetic (delta = actual loss +
+// isUnconscious:true) is owned HERE by face (2), the 'terminal mirror (overkill)'
+// row; .edgeCases owns the -0 artifact, the #1427 refuse gates, and multi-buff
+// first-match only. (.edgeCases's LEDGER NOTE pointing back at this header is now
+// stale — reported for the orchestrator.)
+// PRUNED earlier — faces verified stronger elsewhere, DO NOT re-grow here:
 //   Full-mirror arithmetic ("you take the SAME amount of damage", both spells.json;
 //     sharedDamage === wardDamage, never /2) — .log.test.js Seraphine row pins the full
 //     hp_change payload byte-for-byte (exact key-set + caster-name kill-literals);
-//     .test.js gate-pass rows witness 64-6=58; applyDamage.warding-bond.test.js pins the
-//     end-to-end mirror (raw 11 -> caster 5).
-//   Overkill-clamp / exact-drop arithmetic rows — .edgeCases.test.js sign-convention
-//     it.each ([17,5,12,-5] / [10,10,0,-10] / [10,25,0,-10]).
+//     .test.js gate-pass rows witness 64-6=58; applyDamage.warding-bond.test.js pins
+//     the end-to-end mirror (raw 11 -> caster 5).
 //   Terminal strip census on drop-to-0 — .test.js SP-125 lethal row (PRESERVED_BUFF
 //     proves non-bond buffs survive the strip) + .concentration lethal row (em-dash
 //     description byte).
 //   Player-caster store-read paths (store beats stale summary HP; isPlayer stamp; 4-key
 //     read census; write tuple; caster-absent-from-summary mirror) — .log.test.js Kestrel
 //     decoy row (decoy 77/21 vs store 19/23, exact key order) + .concentration player row.
-//   Success-path console-clean census — .log/.test.js/.edgeCases pin empty console behind
-//     a bounded microtask flush.
+//   Success-path console-clean census — .log/.test.js pin empty console behind a bounded
+//     microtask flush; .edgeCases pins it synchronously (no async legs there).
 // FAMILY MAP: .test.js buff gates / distance gate / SP-125 ends; .concentration dc stamp;
-//   .log payload bytes; .edgeCases -0 / negative / NaN / multi-buff; .errors collaborator
-//   failures. NOTE: family service-line anchors re-anchored 2026-12-17 — the
-//   2026-12-15 dead-guard removal (feb9829ee) shifted applyWardingBond's tail;
-//   current: clamp :60, dead-caster gate :149-151, caster read paths :145-148,
-//   hp_change envelope :75-94, distance gate/end :138-143. The pre-prune .damage
-//   faces delegation tangle (.damage PRUNED overkill rows ↔ .edgeCases pruned
-//   sign-convention it.each — the cited table exists in neither file) stays
-//   REPORTED for an ownership ruling, not re-anchored here.
+//   .log payload bytes; .edgeCases -0 / refuse gates / multi-buff; .errors collaborator
+//   failures. Service-line anchors re-anchored 2026-12-17 (the 2026-12-15 dead-guard
+//   removal, feb9829ee, shifted applyWardingBond's tail): clamp :60, dead-caster gate
+//   :149-151, caster read paths :145-148, hp_change envelope :75-94, distance
+//   gate/end :138-143.
 // STUBS: argument-keyed STATEFUL store fake throws on unknown owner|key, wrong campaign,
 //   or arity drift (get=3/set=4) — unseeded caster keys make every census non-vacuous.
 //   addEntry re-seeded mockResolvedValue(undefined) per test; console.error spy restored
@@ -115,10 +118,11 @@ describe('wardingBondService damage lane — maxHp-fallback envelope, terminal i
     });
 
     it('NPC caster WITHOUT maxHp in combatSummary: hp_change envelope maxHp falls back to 10', () => {
-        // Provenance pin: same arithmetic as the .edgeCases sign-convention row
-        // (17 - 5 = 12) but the summary creature carries NO maxHp — the envelope byte
-        // maxHp: 10 can only come from `(casterCreature.maxHp || 10)`, never from a
-        // store read (the reads census proves the NPC lane touches no caster keys).
+        // Provenance pin: the ordinary full-mirror arithmetic (17 - 5 = 12, delta -5,
+        // witnessed family-wide) but the summary creature carries NO maxHp — the
+        // envelope byte maxHp: 10 can only come from `(casterCreature.maxHp || 10)`,
+        // never from a store read (the reads census proves the NPC lane touches no
+        // caster keys).
         getDistanceFeet.mockReturnValue(30);
         const paladin = { name: 'Paladin', currentHp: 17 }; // no maxHp — the fallback face
         const goblin = { name: 'Goblin' };

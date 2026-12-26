@@ -1,17 +1,22 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Sheet-attack no-target refusal at the createLogAndShow seam (monster-chip
 // TA-1116 parity): an in-combat attack press whose attacker initiative row
 // carries NO targetName refuses LOUD — one `.mc-no-target-refusal` popup
 // ({ html, armTargetName }) + one `<weapon>_refused` automation row, and
-// NOTHING else: no d20, no roll row, no dice popup, no blocker/sanctuary
-// pre-phase, no runtime writes. The armed press, the explicit-targetName
-// presses (chips, OA marked-movers, automation), the row-less/board-less
-// presses and every non-attack input rollType (check/skill/save/initiative)
-// must stay byte-unchanged. The refusal COPY is byte-pinned in
-// services/combat/noTargetRefusal.test.js (owner of the builders/predicate) —
-// this seam owns only the wiring: which press reaches the gate, and what the
-// gate aborts. Mock family is the base lane harness
-// (useLoggedDiceRollAttack.test.js) verbatim.
+// NOTHING else: no d20, no roll row, no dice popup, no runtime writes — and
+// the refusal lands BEFORE the hostile-action ends (proven by arming the
+// attacker's Sanctuary: endSanctuary stays silent ONLY because the gate runs
+// first). The armed press, the explicit-targetName presses (chips, OA
+// marked-movers, automation), the row-less/board-less presses and every
+// non-attack input rollType (check/skill/save/initiative) must stay
+// byte-unchanged. Ownership: the refusal COPY + predicate truth table are
+// byte-pinned in services/combat/noTargetRefusal.test.js; the normal roll
+// chain by the base harness (useLoggedDiceRollAttack.test.js). This seam
+// owns only the wiring: which press reaches the gate, what the gate aborts,
+// and where it sits in the pre-phase. (The blocker/sanctuary-save pre-phase
+// is NOT asserted here: those call sites require a targetName the refusing
+// press never carries, so they are unreachable in this scenario by
+// construction.) Mock family is the base lane harness verbatim.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -168,8 +173,6 @@ import { rollD20 } from '../../services/dice/diceRoller.js';
 import { getTargetFromAttacker } from '../../services/rules/combat/damageUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
-import { checkAttackBlockers } from './attackBlockers.js';
-import { handleSanctuarySave } from './handlers/sanctuarySave.js';
 import { endSanctuary } from '../../services/automation/handlers/spells/sanctuaryHandler.js';
 import { createLogAndShow } from './useLoggedDiceRollAttack.js';
 
@@ -181,7 +184,6 @@ describe('no-target attack refusal at the createLogAndShow seam (sheet-lane TA-1
     let fn;
 
     const entries = () => deps.logEntry.mock.calls.map(c => c[0]);
-    const rollRow = () => entries().find(e => e.type === 'roll');
     // Refusal detector covering both faces: the legacy string lane and the
     // sheet's { html, armTargetName } deep-link popup value.
     const refusalPopupShown = () => deps.setPopupHtml.mock.calls.some(
@@ -213,7 +215,14 @@ describe('no-target attack refusal at the createLogAndShow seam (sheet-lane TA-1
         mockBoard({ armed: false });
     });
 
-    it('unarmed in-combat attack press → loud refusal, zero roll, zero spend', async () => {
+    it('unarmed in-combat attack press → loud refusal before the hostile-action ends, zero roll, zero spend', async () => {
+        // Arm the attacker's Sanctuary so the refusal's POSITION in the
+        // pre-phase is provable: the gate must land BEFORE the sanctuary-end
+        // seam (useLoggedDiceRollAttack.js runAttackPrePhase) — with the gate
+        // intact endSanctuary never fires; remove the gate and it does.
+        getRuntimeValue.mockImplementation((scope, key) =>
+            key === 'targetEffects' ? [{ effect: 'sanctuary', target: CHARACTER, source: 'Cleric 1' }] : null);
+
         await fn('Glaive', 5, 'attack', {});
 
         // ONE popup on the shared `.mc-no-target-refusal` lane, carried as
@@ -225,8 +234,8 @@ describe('no-target attack refusal at the createLogAndShow seam (sheet-lane TA-1
         expect(popup.html).toContain('mc-no-target-refusal');
         expect(popup.armTargetName).toBe(CHARACTER);
 
-        // ONE log row: the <weapon-slug>_refused zero-spend truth (description
-        // copy pinned in noTargetRefusal.test.js)…
+        // ONE log row — the refusal — and NOTHING else: no roll row ever
+        // appears (exactly one entry, and it is the refusal automation row).
         expect(entries()).toHaveLength(1);
         expect(entries()[0]).toEqual(expect.objectContaining({
             type: 'automation',
@@ -234,39 +243,17 @@ describe('no-target attack refusal at the createLogAndShow seam (sheet-lane TA-1
             characterName: CHARACTER,
             abilityName: 'Glaive',
         }));
-        // …and NO roll row ever appears.
-        expect(rollRow()).toBeUndefined();
 
-        // Zero dice, zero pre-phase, zero runtime writes — nothing spent.
+        // Zero dice, zero runtime writes — nothing spent; the armed
+        // sanctuary above proves the refusal precedes the hostile-action ends.
         expect(rollD20).not.toHaveBeenCalled();
-        expect(checkAttackBlockers).not.toHaveBeenCalled();
-        expect(handleSanctuarySave).not.toHaveBeenCalled();
         expect(endSanctuary).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('armed row (targetName set) → the normal roll → popup chain, byte-unchanged', async () => {
-        mockBoard({ armed: true });
-        await fn('Glaive', 5, 'attack', {});
-
-        expect(rollD20).toHaveBeenCalled();
-        expect(rollRow()).toEqual(expect.objectContaining({
-            type: 'roll',
-            rollType: 'attack',
-            name: 'Glaive',
-            targetName: 'Goblin',
-        }));
-        expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
-            type: 'd20',
-            rollType: 'attack',
-            name: 'Glaive',
-        }));
-        expect(refusalPopupShown()).toBe(false);
-        expect(entries().some(e => e.automationType === 'glaive_refused')).toBe(false);
-    });
-
     it.each([
         // [label, combatSummary, press context]
+        ['armed row (targetName set on the attacker row)', { creatures: [{ ...ATTACKER_ROW, targetName: 'Goblin' }, GOBLIN_ROW] }, {}],
         ['explicit targetName on the press (chip/OA/automation lane)', { creatures: [ATTACKER_ROW, GOBLIN_ROW] }, { targetName: 'Goblin' }],
         ['attacker has no initiative row (pre-board roll lane)', { creatures: [GOBLIN_ROW] }, {}],
         ['no board at all (out-of-combat roll)', null, {}],
@@ -274,6 +261,9 @@ describe('no-target attack refusal at the createLogAndShow seam (sheet-lane TA-1
         loadCombatSummary.mockResolvedValue(summary);
         await fn('Glaive', 5, 'attack', ctx);
 
+        // The gate stays silent and the roll runs to the d20. The roll row /
+        // popup payload themselves are pinned by the base harness
+        // (useLoggedDiceRollAttack.test.js), not re-proved here.
         expect(rollD20).toHaveBeenCalled();
         expect(refusalPopupShown()).toBe(false);
         expect(entries().some(e => e.automationType === 'glaive_refused')).toBe(false);

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /*
  * useMapLoader — existing-map load lane (applyExistingMap path).
  *
@@ -26,7 +26,10 @@
  *
  * Honest scoping notes: fixtures use a constant mapName, so the #801
  * re-arm/re-claim seams are exercised by the in-place switch arms of
- * useMapLoader.api.test.js, not here. The former mount-save race is FIXED in
+ * useMapLoader.api.test.js, not here. The characters-identity re-arm
+ * (the load effect's OTHER dep) IS pinned by the first test below: a
+ * fresh characters array re-fires the effect and the held-name guard
+ * must swallow it — one GET per mount. The former mount-save race is FIXED in
  * the source (#800): the persistence guard is the `loading` state, whose flip
  * commit deterministically flushes this lane's loaded snapshot exactly once.
  */
@@ -122,10 +125,20 @@ describe('useMapLoader - load existing map data', () => {
         vi.clearAllMocks();
     });
 
-    it('requests the existing map once with campaign and map name, even across re-renders', async () => {
-        const { rerender } = await renderLoadedMap({ gridSize: DEFAULT_GRID_SIZE });
+    // characters rides the load effect's deps, so a fresh array identity
+    // re-fires the effect — the held-name guard must swallow the re-fire
+    // (one GET per mount; a re-request loop would thrash the transport).
+    // A prop-less rerender() would prove nothing: identical deps never
+    // re-run the effect, so the guard would stay unexercised.
+    it('requests the existing map once with campaign and map name; a characters-identity re-render never re-arms the load', async () => {
+        mapsService.loadMapData.mockResolvedValue({ gridSize: DEFAULT_GRID_SIZE });
+        const { result, rerender } = renderHook(
+            ({ chars }) => useMapLoader(CAMPAIGN, MAP, chars),
+            { initialProps: { chars: characters } },
+        );
+        await waitFor(() => expect(result.current.loading).toBe(false));
 
-        rerender();
+        rerender({ chars: [...characters] });
 
         expect(mapsService.loadMapData).toHaveBeenCalledTimes(1);
         expect(mapsService.loadMapData).toHaveBeenCalledWith(CAMPAIGN, MAP);

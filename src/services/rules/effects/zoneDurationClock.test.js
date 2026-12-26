@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // L5-003 §8.3 (triage #1) — duration-clock producer tests.
 // The clock here is the repo's ROUND counter: entries mature at initiative
 // seams (roundToSet / getCurrentCombatRound), NEVER on wall-clock time
@@ -21,6 +21,23 @@
 //  • Caller wiring (initiative/rest seams) is covered by
 //    createCreatureHandlers.test.jsx / initiative.test.jsx / restRules-*
 //    against this mocked module — not duplicated here.
+//
+// 2026-12-25 IMPROVE-AND-TRIM pass — 16 → 15 tests, no weakening:
+//  • clauseDurationClock table trimmed 8 → 3 rows (one per ladder rung):
+//    the multi-point rate pins ('10 minutes'→100, '8 hours'→4800, the
+//    '10_minutes' underscore form, '2 hours'→1200) are REDUNDANT with the
+//    census in concentrationBackstopDrainMatrix.test.js (same parser call on
+//    the same numeric clause, hand-derived rungs — its '1_minute' row pins
+//    the underscore form). The parser-level '24 hours' ⇒ {14400, longRest}
+//    row STAYS: the census roster carries no ≥24h row and expirationQueue's
+//    boundary table pins the ladder classifier, not this parser's day-scale
+//    conversion. The refusal + mutual-exclusion legs are this file's per the
+//    census header's explicit delegation.
+//  • the two armDurationClockIfEnforced arg tests CONSOLIDATED into one
+//    it.each — identical assertion structure, ≥1-minute vs sub-minute data.
+//  • durationArmNote STRENGTHENED with the negative half of the Q9 display
+//    law: rest/longRest copy must NOT contain 'initiative' (toContain alone
+//    would pass a copy that borrows BOTH seams).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -109,16 +126,12 @@ describe('authored-duration parsing policy (CLA-334 recipe + owner duration law 
     });
 
     it('authored >=1 MINUTE ⇒ canonical owner-law shape: FINITE minutes×10/hours×600 + the UNIVERSAL ELAPSED-TIME LADDER class (1 round = 6 seconds; ≥1m <1h combat, ≥1h <24h rest, ≥24h longRest — Infinity RETIRED, AGENTS.md restated 2026-11-29)', () => {
+        // One row per ladder rung — the multi-point rate pins live in the
+        // concentrationBackstopDrainMatrix census (same parser, disk quotes).
         for (const [text, rounds, until] of [
-            ['1 minute', 10, 'combat'],
-            ['10 minutes', 100, 'combat'],
-            ['1 minute (advisory)', 10, 'combat'],
-            // fix#24 underscore-enum normalization extends to minute/hour clauses
-            ['10_minutes', 100, 'combat'],
+            ['1 minute', 10, 'combat'], // the canonical owner-law example
             ['1 hour', 600, 'rest'],
-            ['2 hours', 1200, 'rest'],
-            ['8 hours', 4800, 'rest'],
-            ['24 hours', 14400, 'longRest'],
+            ['24 hours', 14400, 'longRest'], // day-scale rung — parser-level pin (census roster has no ≥24h row)
         ]) {
             expect(clauseDurationClock(text), text).toEqual({ rounds, until });
             // The sub-minute parser REFUSES ≥1-minute clauses — exactly one
@@ -172,33 +185,26 @@ describe('armDurationClockIfEnforced', () => {
         durationText: '1 minute',
     };
 
-    it('live + authored >=1 minute ⇒ ONE merged arm with FINITE count + until:combat marker (1 minute ⇒ 10 rounds — owner duration law, Infinity RETIRED)', () => {
+    // Both legs of the arming contract in one table. The ≥1-minute leg returns
+    // the ladder CLASS sentinel (display prose only — the STORED entry carries
+    // the finite number) and rides until on the arm; the sub-minute leg returns
+    // the plain count with NO until key. Arming ARGS are this module's contract;
+    // the until-stamped payload written INSIDE addExpiration is owned VERBATIM
+    // by addExpiration.ba001-single-write.test.js.
+    it.each([
+        { durationText: '1 minute', armed: 'combat', rounds: 10, marker: { until: 'combat' } },
+        { durationText: '2 rounds', armed: 2, rounds: 2, marker: {} },
+    ])('live + "$durationText" ⇒ ONE merged arm with exact args — returns $armed (≥1 minute ⇒ finite count + until marker, 1 minute ⇒ 10 rounds owner duration law; sub-minute ⇒ plain count, no until key)', ({ durationText, armed, rounds, marker }) => {
         getRuntimeValue.mockReturnValue(ZONES_ON);
-        expect(armDurationClockIfEnforced(base)).toBe('combat');
-        expect(addExpiration).toHaveBeenCalledTimes(1);
-        // Arming ARGS are this module's contract; the until-stamped payload
-        // written INSIDE addExpiration is owned VERBATIM by
-        // addExpiration.ba001-single-write.test.js.
-        expect(addExpiration).toHaveBeenCalledWith({
-            attackerName: 'Dragon',
-            targetName: 'Dragon',
-            effects: base.effects,
-            campaignName: 'test-campaign',
-            rounds: 10, // 1 minute × 10 rounds/minute — the canonical example
-            until: 'combat',
-        });
-    });
-
-    it('live + sub-minute rounds ⇒ finite round clock with exact args (no until key)', () => {
-        getRuntimeValue.mockReturnValue(ZONES_ON);
-        expect(armDurationClockIfEnforced({ ...base, durationText: '2 rounds' })).toBe(2);
+        expect(armDurationClockIfEnforced({ ...base, durationText })).toBe(armed);
         expect(addExpiration).toHaveBeenCalledTimes(1);
         expect(addExpiration).toHaveBeenCalledWith({
             attackerName: 'Dragon',
             targetName: 'Dragon',
             effects: base.effects,
             campaignName: 'test-campaign',
-            rounds: 2,
+            rounds,
+            ...marker,
         });
     });
 
@@ -225,6 +231,11 @@ describe('armDurationClockIfEnforced', () => {
         expect(durationArmNote('combat')).toContain('next initiative roll or a rest');
         expect(durationArmNote('rest')).toContain('short or long rest');
         expect(durationArmNote('longRest')).toContain('at a long rest');
+        // Negative half of the Q9 law: the rest-seam classes must NEVER carry
+        // the initiative-roll claim — toContain alone would pass a copy that
+        // borrows BOTH seams.
+        expect(durationArmNote('rest')).not.toContain('initiative');
+        expect(durationArmNote('longRest')).not.toContain('initiative');
         expect(durationArmNote(2)).toBe('2 rounds (enforcement: zones)');
     });
 });

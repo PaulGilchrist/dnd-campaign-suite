@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // EDGE-CASES lane. Sibling split (verified by headers):
@@ -372,9 +372,12 @@ describe('triggerRevivify - edge cases', () => {
                 rawTotal: 1,
             },
         });
-        // The failed log did NOT roll back the revive nor consume a second diamond.
+        // The failed log did NOT roll back the revive nor consume a second diamond:
+        // the death→life latch flipped and stayed flipped despite the log failure.
+        // (The exact four-key batch bytes are pinned by revivifyService.test.js;
+        // re-census-ing the fake's own writes expansion here would re-test it.)
         expect(rt.owners.Ally.currentHitPoints).toBe(1);
-        expect(rt.writes).toHaveLength(4);
+        expect(rt.owners.Ally.isDead).toBe(0);
         expect(consumeMaterial).toHaveBeenCalledTimes(1);
     });
 

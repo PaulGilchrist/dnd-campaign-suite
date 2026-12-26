@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 // MA-1847: Apep "Devour the Boat" save-lane no-heal rider — failed DC 26
 // CON save grants the registered 'no_healing' te on the victim sourced from
 // the attacker (MA-0016 byte-shape: duration until_start_of_next_turn) with
@@ -11,6 +11,12 @@
 // success face grants NOTHING; rows without the key never reach the consumer.
 // Contexts are derived from the disk rows in monsters.json. Apep Constrict's
 // ongoing-damage clause is owned by the constrict-grapple lane — not here.
+// THREE faces, one execution path each: FAIL (grant + anchored clock + grant
+// log + FULL damage + choke-point LIVE refusal folded into the SAME run —
+// producer→consumer integration lives HERE; the gate is unit-pinned on a
+// seeded store in healingBlock.test.js, the HIT-lane producer twin in
+// handlePlainDamage.hitClause.test.js), SUCCESS (zero grant + half damage),
+// and the clauseless twin row (byte-inert dispatcher gate).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const runtimeStore = {};
@@ -22,7 +28,7 @@ vi.mock('../runtime/useRuntimeState.js', () => ({
 }));
 
 vi.mock('../../services/ui/utils.js', () => ({
-    default: { guid: () => 'id-' + Math.random().toString(36).slice(2), getName: (n) => String(n || '') },
+    default: { guid: () => 'id-' + Math.random().toString(36).slice(2) },
 }));
 
 const rollExpression = vi.fn(() => ({ total: 40, rolls: [6, 6, 6, 6, 6, 10], modifier: 0 }));
@@ -49,9 +55,12 @@ vi.mock('../../services/encounters/combatData.js', () => ({
 }));
 
 const applyDamageToTarget = vi.fn(async (_cs, _target, finalDamage) => ({ finalDamage, newHp: 146 - finalDamage }));
+// Surface = exactly what saveProcessing.js:7 imports (normalizeSaveType /
+// computeDamageAfterEvasion / applyDamageToTarget). The save-damage leg routes
+// through computeDamageAfterEvasion (:2047), NOT computeDamageAfterSave — no
+// mock entry for the latter (dead export for this lane).
 vi.mock('../../services/rules/combat/applyDamage.js', () => ({
     normalizeSaveType: (t) => String(t || '').toUpperCase(),
-    computeDamageAfterSave: (raw, success, dcSuccess) => (!success ? raw : dcSuccess === 'half' ? Math.floor(raw / 2) : 0),
     computeDamageAfterEvasion: (total, saveSuccess, dcSuccess, evasionActive) =>
         (evasionActive && dcSuccess === 'half') ? (saveSuccess ? 0 : Math.floor(total / 2))
             : (!saveSuccess ? total : dcSuccess === 'half' ? Math.floor(total / 2) : 0),
@@ -123,7 +132,7 @@ beforeEach(() => {
 });
 
 describe('MA-1847 save-lane no_healing grant', () => {
-    it('FAIL face: no_healing te sourced from Apep + ONE anchored clock + grant log; damage FULL Piercing', async () => {
+    it('FAIL face: no_healing te sourced from Apep + ONE anchored clock + grant log; damage FULL Piercing; heal choke point LIVE refuses the granted row', async () => {
         await resolveSave(saveContextFor(BOAT), false, 8);
 
         // te registered MA-0016 byte-shape on the campaign root
@@ -159,15 +168,12 @@ describe('MA-1847 save-lane no_healing grant', () => {
         expect(grant.note).toContain('healing_blocked');
 
         // damage pays FULL on the fail face (6d10 roll = 40, dc_success half never halves)
-        expect(applyDamageToTarget).toHaveBeenCalled();
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
         expect(applyDamageToTarget.mock.calls[0][2]).toBe(40);
-    });
 
-    it('FAIL face: heal choke point LIVE — isHealingBlocked refuses while the te stands', async () => {
-        await resolveSave(saveContextFor(BOAT), false, 8);
-        addEntryLogs.length = 0;
-
-        expect(isHealingBlocked(TARGET, campaignName, 10)).toBeTruthy();
+        // choke point LIVE on the SAME granted row — the producer's byte-shape
+        // is exactly the shape healingBlock reads (single-run integration)
+        expect(isHealingBlocked(TARGET, campaignName, 10)).toMatchObject({ effect: 'no_healing', source: APEP });
         expect(addEntryLogs.some((e) => e.automationType === 'healing_blocked')).toBe(true);
     });
 
@@ -177,6 +183,7 @@ describe('MA-1847 save-lane no_healing grant', () => {
         expect(runtimeStore['campaign.targetEffects'] || []).toHaveLength(0);
         expect(addExpiration).not.toHaveBeenCalled();
         expect(addEntryLogs.some((e) => e.type === 'condition' && e.action === 'applied')).toBe(false);
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
         expect(applyDamageToTarget.mock.calls[0][2]).toBe(20);
     });
 

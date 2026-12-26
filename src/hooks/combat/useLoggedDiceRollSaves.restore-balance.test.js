@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // Owns the Restore Balance (CLA-295, owner ruling 2026-12-19 Q2) quick-roll
 // save-lane seam of createSaves.quickRollPlayerSave: saving throws ARE d20
 // rolls, so the lane consults consumeArmedRestoreBalance exactly like the
@@ -158,16 +158,25 @@ describe('Restore Balance seam in quickRollPlayerSave (CLA-295, Q2)', () => {
         expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), saveType, 15, false, false);
     });
 
-    it('both flags + armed holder ⇒ BOTH clear — no partial effects', async () => {
+    // The ONLY reachable both-flags state: an EXPLICIT advantage prompt flag
+    // (census order — the explicit flag outranks everything, even the
+    // disadvantage stamp) + the stamp. A passive advantage source (beacon)
+    // can NEVER pair with the stamp — hasDisadvantage cancels every passive
+    // source — so a stamp+beacon fixture would silently re-run the
+    // disadvantage-only path. This is the configuration that discriminates
+    // the all-or-nothing law: a partial clear (one flag left standing) fails
+    // here and passes nowhere else in the suite.
+    it('explicit advantage flag + disadvantage stamp + armed holder ⇒ BOTH computed flags clear — no partial effects', async () => {
         consumeArmedRestoreBalance.mockResolvedValue('AberrantSorcerer');
-        // Stamp (disadvantage) + beacon (advantage) on one WIS save.
-        queueSave({ saveType: 'WIS' }, [DISADVANTAGE_STAMP, BEACON_ROW]);
+        queueSave({ advantage: true }, [DISADVANTAGE_STAMP]);
         const { quickRollPlayerSave } = createSaves(deps);
 
-        await quickRollPlayerSave('prompt-1', 'Goblin', 'WIS', 15);
+        await quickRollPlayerSave('prompt-1', 'Goblin', 'DEX', 15);
 
         expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...EXPECTED_CONSUME_ARGS);
-        expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), 'WIS', 15, false, false);
+        // Both flags computed true (explicit advantage outranks the stamp);
+        // consumption clears BOTH — the roll receives no partial mode.
+        expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), 'DEX', 15, false, false);
     });
 
     it.each([

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Visitor-origin combat-accept gate (bug-visitor-travel-event-accept-half-
 // applies): a LAN visitor's Accept of a combat event used to half-apply —
 // the shared writes (travel-pendingEvent consume, combatSummary board
@@ -9,7 +9,6 @@
 // refuses fail-fast at the TOP of handleEventAccept — before acceptEvent()
 // consumes anything — with a visible named refusal toast and exactly one
 // event_accept_refused audit row. GM-origin Accept is byte-unchanged.
-// Mount/mock style mirrors HexMap.travel-event-prose.test.jsx.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -264,5 +263,6 @@ describe('HexMap visitor combat-accept refusal', () => {
         expect(lanes.rerollEvent).toHaveBeenCalledTimes(1);
         expect(lanes.acceptEvent).not.toHaveBeenCalled();
         expect(rows(lanes.addEntry).map((r) => r.action)).toEqual(['event_skip', 'event_reroll']);
+        expect(screen.queryByText(VISITOR_COMBAT_ACCEPT_REFUSAL)).not.toBeInTheDocument();
     });
 });

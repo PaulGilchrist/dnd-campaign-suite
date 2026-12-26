@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Regression: bug-new-initiative-roll-pendingoa-drop-never-fires — the pendingOAs
 // drop law ("a new initiative roll retires every pending trigger marker",
 // pendingOpportunityAttacks.js header) was implemented ONLY inside Initiative.jsx's
@@ -22,7 +22,7 @@
 // join branch is pinned in encounterToInitiative.empty-summary.test.js — the
 // producer drop call site is unconditional, so board-branch shape adds nothing.
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ────────────────────────────────────────
 
@@ -86,10 +86,6 @@ beforeEach(() => {
   storage.set.mockResolvedValue(true); // default: the server acks the board write
   loadCombatSummary.mockResolvedValue(null);
   primeBucket(armedBucket());
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
 });
 
 describe('new initiative roll — pendingOAs drop law at the PRODUCER (Initiative unmounted)', () => {

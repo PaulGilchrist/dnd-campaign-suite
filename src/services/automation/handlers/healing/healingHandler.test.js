@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 //
 // ── #1815 self lane — healingHandler.js handleSelfHealing gates, uses ─────
 //    tracking, hit_die_roll, SELF-target reroll/maximize + handle() dispatch
@@ -93,10 +93,25 @@
 //     refuses LOUDLY and the base stands). The #755 machinery
 //     (computeDurableHitDieFloor) moved to restRules-constants.js and is
 //     imported UNMOCKED here — the pins ride the REAL evaluator end-to-end.
+//   - 2026-12-25 (trim pass): 24 → 20 cases. Both NaN-GATE it.each 4 → 2
+//     faces — same convention as healingHandler.targeted.test.js: 'abc' rides
+//     the Number()→NaN path that {} and a stored NaN also ride; Infinity keeps
+//     the isFinite-vs-isNaN discrimination. The two Durable-floor allow pins
+//     consolidated into ONE it.each (identical skeleton; the real feats.json
+//     '2 * CON modifier_min_2' row at CON 2 vs a '3 *' row at CON 3 proving
+//     the floor rides the row, not a hardcode); the unresolvable-row loud
+//     refusal stays standalone (different failure face). Considered and NOT
+//     added: a self-lane roll-null refusal (the identical 4-line idiom is
+//     pinned in battleMedic/targeted/healerKit) and a self-lane Disciple of
+//     Life strip pin (resolveFeatureHealBonuses is ONE shared function, pinned
+//     DoL-only-vs-mixed by targeted).
 //
 // PROD FLAGS (test-only task, prod untouched):
-//   - healingHandler.js exports only `handle` — no dead exports on this
-//     module (applyPostDamageMasteryEffects orphan precedent checked).
+//   - healingHandler.js exports `handle` (this lane's subject) plus
+//     `hasHealersKit` and `HEALER_KIT_TENDED_KEY` (added later for the
+//     healer-feat kit-stabilize lane — pinned by the healerKit/battleMedic
+//     suites, not re-pinned here). No dead exports
+//     (applyPostDamageMasteryEffects orphan precedent checked).
 //   - former defects NOT laundered here (unreachable from the self lane) are
 //     FIXED and pinned by the targeted lane: ally heals used to clamp against
 //     the HEALER max HP (healingHandler.js now resolves the ALLY max via
@@ -381,11 +396,12 @@ describe('healingHandler self_healing', () => {
   // loud console.error and NO refusal-log row (a corrupt store is NOT a
   // uses-exhausted row — contrast the `refusalLog` case above, which logs one).
   // ZERO writes. Finite faces are covered by the uses-tracking it.each above.
-  // Finiteness, not typeof.
+  // Finiteness, not typeof — the two discriminating faces (same convention as
+  // targeted's NaN-GATE): a string that coerces to NaN through Number() ('abc';
+  // {} and a stored NaN ride the same path), and Infinity (isFinite rejects it;
+  // an isNaN-only check would let it through and write Infinity−1).
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('NaN-GATE corrupt gateTrackedUses (%s) refuses with the gate popup, zero writes, NO refusal row', async (_label, uses) => {
     runtimeMap({ healingTouchUses: uses });
@@ -430,11 +446,12 @@ describe('healingHandler self_healing', () => {
   // row — contrast the refusal family above, which logs one). The gate still
   // REFUSES (spend blocked — #362's c1 NOT-REPRODUCING verdict dependency
   // unchanged); only the attribution is honest. Finite faces are covered by
-  // the refusal family it.each above (byte-identical). Finiteness, not typeof.
+  // the refusal family it.each above (byte-identical). Finiteness, not typeof
+  // — the two discriminating faces: 'abc' (Number()→NaN; {} and a stored NaN
+  // ride the same path) and Infinity (isFinite rejects it; an isNaN-only check
+  // would sail the gate on Infinity−1).
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('NaN-GATE corrupt gateHitDiceCost (%s) refuses with the defect popup, zero writes, NO refusal row', async (_label, dice) => {
     runtimeMap({ shortRestHitDice: dice });
@@ -538,48 +555,43 @@ describe('healingHandler self_healing', () => {
     hasAutomation: true,
   };
 
-  it('hit_die_roll lane applies the Durable floor: CON 2 → the row floors 4, lifting the base recovery (mocked 2) to 4', async () => {
+  // Two faces, one skeleton: the REAL feats.json row ('2 * CON
+  // modifier_min_2', feats.json:200) at CON 2 lifts the base recovery (mocked
+  // 2) to its floor of 4; the '3 *' row at CON 3 floors 9 — proving the value
+  // rides the ROW's bonusExpression, not a hardcode (a hardcoded 2×CON would
+  // give 6). Both faces assert the computeHitDieRecovery CON variant too.
+  it.each([
+    {
+      case: 'the real 2×CON row at CON 2 floors 4, lifting the base (mocked 2)',
+      conBonus: 2,
+      bonusExpression: '2 * CON modifier_min_2',
+      floor: 4,
+    },
+    {
+      case: 'a 3×CON row at CON 3 floors 9 over base 2 — the value rides the row, not a hardcode',
+      conBonus: 3,
+      bonusExpression: '3 * CON modifier_min_2',
+      floor: 9,
+    },
+  ])('hit_die_roll lane applies the Durable floor — $case', async ({ conBonus, bonusExpression, floor }) => {
     runtimeMap({ shortRestHitDice: 3 });
     restRules.getHitDieSize.mockReturnValue(10);
     restRules.computeHitDieRecovery.mockReturnValue(2);
     diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
 
     const ps = makePlayerStats({
-      abilities: [{ name: 'Constitution', bonus: 2 }],
-      automation: { passives: [DURABLE_PASSIVE], actions: [] },
+      abilities: [{ name: 'Constitution', bonus: conBonus }],
+      automation: { passives: [{ ...DURABLE_PASSIVE, bonusExpression }], actions: [] },
     });
     const action = makeAction({ healExpression: 'hit_die_roll', hitDiceCost: 1 });
 
     const result = await handle(action, ps, campaignName, null);
 
-    expect(restRules.computeHitDieRecovery.mock.calls).toEqual([[6, 2]]);
+    expect(restRules.computeHitDieRecovery.mock.calls).toEqual([[6, conBonus]]);
     expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-      [ps, 'TestHealer', 4, campaignName],
+      [ps, 'TestHealer', floor, campaignName],
     ]);
-    expect(result.payload.description).toBe('Healing Touch: 1d10=6 (6) — Regained 4 HP (2 hit dice remaining).');
-  });
-
-  it('the floor rides the ROW expression, not a hardcode: a 3×CON row floors higher (CON 3 → 9 over base 2)', async () => {
-    runtimeMap({ shortRestHitDice: 3 });
-    restRules.getHitDieSize.mockReturnValue(10);
-    restRules.computeHitDieRecovery.mockReturnValue(2);
-    diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
-
-    const ps = makePlayerStats({
-      abilities: [{ name: 'Constitution', bonus: 3 }],
-      automation: {
-        passives: [{ ...DURABLE_PASSIVE, bonusExpression: '3 * CON modifier_min_2' }],
-        actions: [],
-      },
-    });
-    const action = makeAction({ healExpression: 'hit_die_roll', hitDiceCost: 1 });
-
-    const result = await handle(action, ps, campaignName, null);
-
-    expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-      [ps, 'TestHealer', 9, campaignName],
-    ]);
-    expect(result.payload.description).toBe('Healing Touch: 1d10=6 (6) — Regained 9 HP (2 hit dice remaining).');
+    expect(result.payload.description).toBe(`Healing Touch: 1d10=6 (6) — Regained ${floor} HP (2 hit dice remaining).`);
   });
 
   it('an unresolvable row expression refuses the floor LOUDLY (console.error, never a silent NaN): the base recovery stands', async () => {

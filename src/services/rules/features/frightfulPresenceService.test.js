@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // frightfulPresenceService UNIT lane (MA-0048 family): track — te envelope +
 // ONE merged owner-law finite clock + tracked log byte-exact, #1368(c) re-arm
 // dedup, bad-arg no-op guard, ≥1-minute producer guard, log-failure
@@ -7,8 +7,7 @@
 // auto-roll with the inclusive total==DC boundary, #1368(b) bonus keys the
 // SAME ability (never the cross-ability fallback), success/failure legs; and
 // the grantFrightfulPresenceImmunity emitter unit — 24h immunity te +
-// DAY-SCALE clock + granted log + re-grant dedup — plus the sweep-class seam
-// matrix (entryDrainsAtSweepSeam). Owner duration law (AGENTS.md restated
+// DAY-SCALE clock + granted log + re-grant dedup. Owner duration law (AGENTS.md restated
 // 2026-11-29): 1 round = 6 seconds; the frightened face is a FINITE 10-round
 // count + until:'combat'; the 24h immunity is a FINITE 14400-round count +
 // until:'longRest' (drained ONLY by a long rest, count maturity, or a manual
@@ -21,7 +20,8 @@
 // this suite as the service-lane canon for arming / repeat-save / immunity);
 // NB-1 delegation leg + reload-merge race + loud unregistered-fire —
 // clearExpirationEffects.frightful-presence.test.js; finite-clock count
-// maturity — expirationQueue.test.js.
+// maturity + the class×seam drain matrix (entryDrainsAtSweepSeam for
+// until:'combat' vs until:'longRest') — expirationQueue.test.js.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { applyFrightfulPresenceTurnEnd, trackFrightfulPresence, grantFrightfulPresenceImmunity, FP_TE_EFFECT, FP_IMMUNITY_TE_EFFECT } from './frightfulPresenceService.js';
 
@@ -154,19 +154,6 @@ describe('trackFrightfulPresence (arm lane, MA-0048)', () => {
         }
         expect(errSpy).toHaveBeenCalledWith('[frightfulPresenceService] refusing to arm frightful_presence without a ≥1-minute authored duration (finite count at 1 round = 6 seconds + until:combat marker) — got', 0);
         expect([registered, expirations, logs, writes]).toEqual([[], [], [], []]);
-    });
-    it('sweep-class matrix (owner duration law): the frightened clock is a FINITE 10-round until:combat entry (a new initiative roll drains it); the immunity clock is a FINITE 14400-round until:longRest entry (NEVER an initiative roll or a short rest — longRest seam, count maturity, or manual GM only)', async () => {
-        const { entryDrainsAtSweepSeam } = await vi.importActual('../effects/expirationQueue.js');
-        seed({ 'campaign.targetEffects': [] });
-        await trackFrightfulPresence({ campaignName: CAMPAIGN, attackerName: DRACOLICH, targetName: TARGET, saveType: 'Wisdom', saveDc: 18 });
-        expect(expirations[0]).toMatchObject({ rounds: 10, until: 'combat' }); // exact 10 also disproves the retired Infinity sentinel
-        await grantFrightfulPresenceImmunity({ campaignName: CAMPAIGN, attackerName: DRACOLICH, targetName: TARGET, reason: 'effect ended' });
-        expect(expirations[1]).toMatchObject({ rounds: 14400, until: 'longRest' }); // day-scale class — NOT 'combat', NOT absent
-        // expirationQueue.js SWEEP_CLASS_SEAMS: longRest: ['longRest']
-        expect(entryDrainsAtSweepSeam(expirations[0], 'newCombat')).toBe(true);
-        expect(entryDrainsAtSweepSeam(expirations[1], 'newCombat')).toBe(false);
-        expect(entryDrainsAtSweepSeam(expirations[1], 'shortRest')).toBe(false);
-        expect(entryDrainsAtSweepSeam(expirations[1], 'longRest')).toBe(true);
     });
 });
 

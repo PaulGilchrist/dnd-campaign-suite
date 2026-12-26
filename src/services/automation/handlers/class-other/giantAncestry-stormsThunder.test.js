@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // Deterministic mocked-seam lane: runtime store, dice, log, damage, findLastAttack
 // and expirations are all mocked, so only the Storm's Thunder handler composition
 // runs under test.
@@ -185,37 +185,18 @@ describe('giantAncestry Storm\'s Thunder (mocked findLastAttack seam)', () => {
         // "1d8 Thunder damage"), so a valueless/garbage field is corrupt-only
         // → the resolver refuses LOUDLY with the defect-popup idiom, ZERO
         // writes (the resolver call now lands ABOVE the spend: no spend, no
-        // roll, no damage, no log).
-        it('a corrupt damage field refuses loudly — zero roll/spend/damage/log (B5-13, fixpass#1252)', async () => {
+        // roll, no damage, no log). One guard covers both fields (the
+        // formula/damageType leg of resolveAncestryDamageRoll), so the two
+        // corrupt faces are one parameterized test.
+        it.each([
+            ['damage', { damage: undefined }],
+            ['damageType', { damageType: undefined }],
+        ])('a corrupt %s field refuses loudly — zero roll/spend/damage/log (B5-13, fixpass#1252)', async (_field, patch) => {
             const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
             makeUsesMock('stormsThunderUses', 3);
             const corruptAction = {
                 name: "Storm's Thunder",
-                automation: { ...directAction.automation, damage: undefined },
-            };
-
-            const result = await handleStormsThunderDirect(corruptAction, makePlayerStats(), 'campaign', 'map');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toBe("Storm's Thunder could not be used — its automation row authors no valid damage formula or damage type. Nothing was spent.");
-            expect(rollExpression).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-            expect(applyDamageToTarget).not.toHaveBeenCalled();
-            expect(consoleError).toHaveBeenCalledWith(
-                "[giantAncestry] Storm's Thunder automation authors no valid damage formula/damage type — refusing to fabricate the roll (B5-13):",
-                corruptAction.automation,
-            );
-            consoleError.mockRestore();
-        });
-
-        it('a corrupt damageType field refuses loudly — zero roll/spend/damage/log (B5-13, fixpass#1252)', async () => {
-            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-            makeUsesMock('stormsThunderUses', 3);
-            const corruptAction = {
-                name: "Storm's Thunder",
-                automation: { ...directAction.automation, damageType: undefined },
+                automation: { ...directAction.automation, ...patch },
             };
 
             const result = await handleStormsThunderDirect(corruptAction, makePlayerStats(), 'campaign', 'map');

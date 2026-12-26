@@ -1,12 +1,12 @@
-// @maintained-by-ai 2026-12-23
-// Tests for CharActionModals.jsx close/confirm HOST wiring — the modal
-// components themselves are mocked to minimal test doubles (their own
-// behavior lives in modals/**.test.jsx):
-// - attackRiderModal generic close (clears modal, refreshes target effects,
-//   does NOT resume the attack pipeline for non-resuming actions)
-// - openHandFromFlurry host wiring: renders the current queue target, and the
-//   skip-vs-confirm lanes (handler args, returned promise, refresh events).
-//   Queue advance/clear belongs to the hook — the host never unmounts it.
+// @maintained-by-ai 2026-12-25
+// CharActionModals.jsx HOST wiring for two modal lanes (the modal components
+// are mocked to minimal doubles — their own behavior lives in modals/**):
+// 1. attackRiderModal plain close — clears the modal, refreshes target effects
+//    exactly once, does NOT resume the attack pipeline for non-resuming
+//    actions (the resume family has its own *-resume.test.jsx files).
+// 2. openHandFromFlurry — renders the target at currentIndex; confirm passes
+//    { optionName, characters } AND returns the dispatch promise; close skips;
+//    both refresh; neither lane unmounts the queue (the hook owns that).
 //
 // Covered elsewhere (NOT duplicated here):
 // - shieldBashModal, quiveringPalmModal close → modal-closes-2.test.jsx
@@ -92,6 +92,9 @@ describe('CharActionModals — modal close handlers', () => {
       />
     );
     fireEvent.click(screen.getByTestId('attack-rider-close'));
+    // Exactly one modalState write (the clear) — a plain close must not open
+    // another modal or write extra keys.
+    expect(setModalState).toHaveBeenCalledTimes(1);
     expect(setModalState).toHaveBeenCalledWith({ attackRiderModal: null });
     // Close is the app-wide signal that target effects changed — exactly one
     // dispatch, so downstream listeners don't double-refresh.
@@ -151,16 +154,17 @@ describe('CharActionModals — modal close handlers', () => {
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'target-effects-updated' }));
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'combat-summary-updated' }));
 
-    // Close declines via the skip handler.
+    // Close declines via the skip handler — and confirm must not fire twice.
     dispatchSpy.mockClear();
     fireEvent.click(screen.getByTestId('open-hand-close'));
     expect(handleSkip).toHaveBeenCalledTimes(1);
+    expect(handleConfirm).toHaveBeenCalledTimes(1);
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'target-effects-updated' }));
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'combat-summary-updated' }));
 
     // Neither lane unmounts the queue itself — advancing/clearing targets is
     // the hook's job (useModalHandlers-flurry.test.js); a host-side clear here
-    // would destroy the remaining targets mid-flurry.
+    // would destroy the remaining targets mid-flurry. Exactly zero writes.
     expect(setModalState).not.toHaveBeenCalled();
   });
 });

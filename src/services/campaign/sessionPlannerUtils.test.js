@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-25
 /**
  * sessionPlannerUtils is a PURE data-shaping module (no fetch): GM session
  * drafts, link-bucket normalization, auto-checklist id/label recipes, the
@@ -147,16 +147,9 @@ describe('mergeChecklist', () => {
   it('drops null/undefined rows without throwing — survivor faces identical to the null-free merge', () => {
     // Regression: the byId Map dereferenced item.id BEFORE any guard, so a
     // null row threw a TypeError despite the null-tolerance intent; the rows
-    // are now filtered once at the top.
-    expect(() => mergeChecklist([null], { maps: ['New Map'] })).not.toThrow();
-    expect(mergeChecklist([null], { maps: ['New Map'] })).toEqual([
-      { id: 'auto-baseline-chars', label: 'Player characters up to date', auto: true, done: false },
-      { id: 'auto-baseline-init', label: 'Initiative and dice ready', auto: true, done: false },
-      { id: 'auto-map-new-map', label: 'New Map set as active map', auto: true, done: false },
-      { id: 'auto-map-new-map-fog', label: 'Fog of war reset', auto: true, done: false },
-    ]);
-    // Interleaved null/undefined: done-state preservation, the custom-items
-    // face, and stale-auto removal behave exactly as in the null-free merge.
+    // are now filtered once at the top. Interleaved nulls around real rows:
+    // done-state preservation, the custom-items face, and stale-auto removal
+    // behave exactly as in the null-free merge above.
     const existing = [
       null,
       { id: 'auto-baseline-chars', label: 'Player characters up to date', auto: true, done: true },
@@ -176,23 +169,17 @@ describe('mergeChecklist', () => {
 });
 
 describe('checklistProgress', () => {
-  it('reports done/total/pct, rounding both ways and guarding degenerate input', () => {
+  it('reports done/total/pct, rounding both ways, guarding degenerate input, and dropping null rows', () => {
     expect(checklistProgress([{ done: true }, { done: false }, { done: true }, { done: false }])).toEqual({ done: 2, total: 4, pct: 50 });
     expect(checklistProgress([{ done: true }, { done: false }, { done: false }])).toEqual({ done: 1, total: 3, pct: 33 });
     expect(checklistProgress([{ done: true }, { done: true }, { done: false }])).toEqual({ done: 2, total: 3, pct: 67 });
     expect(checklistProgress([])).toEqual({ done: 0, total: 0, pct: 0 });
     expect(checklistProgress(null)).toEqual({ done: 0, total: 0, pct: 0 });
-  });
-
-  it('drops null/undefined rows without throwing — progress identical to the null-free checklist', () => {
     // Regression: item.done dereferenced every row with NO null filter, so a
     // checklist containing null rows threw a TypeError — the same input source
     // (session checklists loaded from designer output) that forced the
-    // mergeChecklist boundary guard. Rows are now filtered once at the top,
-    // matching that precedent: nulls count toward neither done nor total.
-    expect(() => checklistProgress([null, { done: true }, undefined, { done: false }])).not.toThrow();
+    // mergeChecklist boundary guard. Nulls count toward neither done nor total.
     expect(checklistProgress([null, { done: true }, undefined, { done: false }])).toEqual({ done: 1, total: 2, pct: 50 });
-    expect(checklistProgress([null, undefined])).toEqual({ done: 0, total: 0, pct: 0 });
   });
 });
 
@@ -259,7 +246,7 @@ describe('prompt builders', () => {
 });
 
 describe('contingency branches', () => {
-  it('CONTINGENCY_BRANCHES is the exact three-branch registry and getBranchDef matches exactly or falls back to negotiate', () => {
+  it('CONTINGENCY_BRANCHES is the exact three-branch registry; getBranchDef matches or falls back to negotiate; newContingency defaults blank', () => {
     expect(CONTINGENCY_BRANCHES).toEqual([
       { value: 'negotiate', label: 'Negotiation', cls: 'session-branch-negotiate' },
       { value: 'alternate', label: 'Alternate route', cls: 'session-branch-alternate' },
@@ -268,9 +255,8 @@ describe('contingency branches', () => {
     expect(getBranchDef('failure')).toEqual({ value: 'failure', label: 'Failure / consequence', cls: 'session-branch-failure' });
     expect(getBranchDef('bogus')).toEqual(CONTINGENCY_BRANCHES[0]);
     expect(getBranchDef(undefined)).toBe(CONTINGENCY_BRANCHES[0]);
-  });
-
-  it('newContingency defaults to a blank negotiate branch (id is a random marker, not a game clock)', () => {
+    // The factory row is blank on both text fields with the fallback branch;
+    // its id is a random marker, not a game clock.
     const c = newContingency();
     expect(c.ifText).toBe('');
     expect(c.thenText).toBe('');

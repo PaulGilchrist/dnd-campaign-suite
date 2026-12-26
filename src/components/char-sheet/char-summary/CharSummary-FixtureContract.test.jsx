@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 //
 // CharSummary-FixtureContract — render-lane counterpart of the contract suite
 // embedded in CharSummary.test-mocks.test.jsx. That fixture module must stay
@@ -15,10 +15,21 @@
 //     null-list guards → same file; both render this same fixture.)
 //   - The fact that the milestone checkbox NEVER rewrites the handed-in
 //     playerStats (handleXpModeToggle produces a fresh object — owner ruling
-//     2026-12-18): prop-immutability is pinned only here. The toggle's
+//     2026-12-18): prop-immutability is pinned only here, with a one-line
+//     modal-closes liveness guard so an unwired checkbox cannot make the
+//     immutability assertions vacuous. The toggle's
 //     runtime-store write and the modal's "Current:" display are pinned in
 //     CharSummary-XPModes.test.jsx (its milestone→experience toggle row
 //     asserts the identical setRuntimeValue call) — not restated here.
+//
+// Audit note (2026-12-25 re-maintain): all three tests re-verified as sole
+// owners — the clean AC baseline is delegated HERE by CharSummary-BuffEffects,
+// the fixture-derived subtitle grammar is delegated HERE by
+// CharSummary-Display (whose pins use override fixtures), the untouched-fixture
+// empty-row absence baseline is delegated HERE by CharSummary-Display (whose
+// guard uses explicit null/empty sources), and the off-badge absence loop has
+// no other owner (only Sanctuary/Inner Radiance negatives exist elsewhere).
+// No tests added/removed/consolidated; 3 is the floor for these contracts.
 //
 // NOT owned here (delegated):
 //   - Calc lane + shape guards ......... CharSummary.test-mocks.test.jsx
@@ -185,6 +196,13 @@ describe('milestone toggle cannot poison the handed-in playerStats', () => {
         // the modal never opened, so no separate "Current:" pin is needed here.
         fireEvent.click(screen.getByText(XP_SUFFIX));
         fireEvent.click(screen.getByRole('checkbox', { name: /milestone leveling/i }));
+
+        // Liveness guard (not a behavior restatement): handleXpModeToggle closes
+        // the modal (CharSummary.jsx setShowXpModal(false)), so the modal's
+        // absence proves the handler actually ran. Without it an unwired
+        // checkbox would make the immutability assertions below vacuously pass.
+        // The toggle's store-write pin lives in CharSummary-XPModes.
+        expect(screen.queryByText('Experience Points')).not.toBeInTheDocument();
 
         // Exact deep-equality against the pre-render snapshot — the old
         // mutation pin asserted copy.xpMode === 'experience' at this spot.

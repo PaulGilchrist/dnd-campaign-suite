@@ -1,23 +1,27 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // Main lane: steady-state wild magic surge behaviour — roll-mode modals, autoSurge
 // bypass, once-per-turn latch, and use-marking/consumption happy paths.
 // CLA-389 gate-vs-chooser orderings (armed flag/passive meeting a gate MISS, the
 // lv14 controlledChaos affirmative pin) live in wildMagicSurgeHandler.cla389-gate.test.js
 // and are deliberately NOT re-pinned here.
 //
-// SHAPES (2026-11-27 trim; 2026-12-13 tighten; 2026-12-19 FENCE-S ADDENDUM — 23 tests):
-// every popup/modal is pinned FULL-SHAPE (toEqual, so an added/renamed payload key is
-// a failure) and every handler makes an EXACT ORDERED COMMIT CENSUS
-// (`setRuntimeValue.mock.calls` toEqual) plus an EXACT log-row census (no
-// objectContaining slack). Date.now is frozen so recorded surge rows carry a
-// pin-able timestamp. Negative/garbage use-counts were folded away where they hit the
-// SAME branch as zero; the consume face's corrupt cell is no longer folded — the
-// FENCE-S ADDENDUM guard gives it its own loud-refusal pin (the old fold pinned a
+// SHAPES (2026-11-27 trim; 2026-12-13 tighten; 2026-12-19 FENCE-S ADDENDUM;
+// 2026-12-25 trim): every popup/modal is pinned FULL-SHAPE (toEqual, so an added/
+// renamed payload key is a failure) UNLESS a sibling or an earlier test here already
+// pins the SAME return statement byte-for-byte — the roll-lane return (the nat-20
+// test) and the gate-miss return (the CLA-389 gate sibling) — in which case the
+// dependent lanes assert mode/roll plus the commit census instead. Every handler
+// makes an EXACT ORDERED COMMIT CENSUS (`setRuntimeValue.mock.calls` toEqual) plus
+// an EXACT log-row census (no objectContaining slack). Date.now is frozen so
+// recorded surge rows carry a pin-able timestamp. Consolidations: autoSurge's
+// latch+gate bypass is ONE composite test (chooser face, then plain-roll face —
+// the cumulative census proves neither branch ever marks surgeUsedRound); the
+// tamed-selected null faces and the Feats-of-Chaos consume faces are it.each rows
+// (the corrupt face keeps its own loud-refusal pin — the old fold pinned a
 // fail-open consume: NaN skipped the spend but still deactivated + reported
-// consumed). The empty-table default
-// is pinned ONCE for both surge modals instead of once per lane. The double-roll
-// PASSIVE arming lane and the gate-MISS cells are the gate sibling's; not restated
-// here.
+// consumed). The empty-table default is pinned ONCE for both surge modals instead
+// of once per lane. The double-roll PASSIVE arming lane and the gate-MISS cells
+// are the gate sibling's; not restated here.
 import {
     handle,
     handleTamedSurge,
@@ -212,53 +216,39 @@ describe('wildMagicSurgeHandler', () => {
             expect(diceRoller.rollDie).not.toHaveBeenCalled();
         });
 
-        it('should bypass latch and nat-20 gate when autoSurge is true, without marking surgeUsedRound', async () => {
+        it('should bypass the latch and the nat-20 gate under autoSurge — chooser when double-roll is armed, plain roll otherwise — and never mark surgeUsedRound', async () => {
             damageUtils.getCombatContext.mockResolvedValue({ round: 3, activeCreatureName: 'TestSorcerer' });
-            // A stamp that WOULD refuse a normal activation, plus a gate die that
-            // would normally miss — autoSurge must ignore both and write nothing.
-            seedRuntime({ surgeUsedRound: { round: 3, activeCreature: 'TestSorcerer' } });
-            mockDice(11, 51);
+            // A stamp that WOULD refuse a normal activation, plus gate dice that
+            // would normally miss — autoSurge must ignore both and write no latch.
+            const latch = { surgeUsedRound: { round: 3, activeCreature: 'TestSorcerer' } };
+            seedRuntime({ ...latch, wildMagicDoubleRoll: true });
+            mockDice(4, 33, 77); // gate d20 = 4 — autoSurge ignores it; chooser faces 33 and 77
             const playerStats = makePlayerStats({ wildMagicSurgeTable: surgeTable });
 
-            const result = await handle(makeAction({ autoSurge: true }), playerStats, 'campaign', 'map');
+            const chooser = await handle(makeAction({ autoSurge: true }), playerStats, 'campaign', 'map');
 
-            expect(result).toEqual({
-                type: 'modal',
-                modalName: 'wildMagicSurge',
-                payload: {
-                    featureName: 'Wild Magic Surge',
-                    surgeTable,
-                    campaignName: 'campaign',
-                    playerStats,
-                    mode: 'roll',
-                    roll: 51,
-                },
-            });
-            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
-            expect(diceRoller.rollDie).toHaveBeenCalledTimes(1);
-        });
-
-        it('should open the chooser but never mark surgeUsedRound when autoSurge with armed double-roll', async () => {
-            seedRuntime({ wildMagicDoubleRoll: true });
-            mockDice(4, 33, 77); // gate die deliberately not a 20 — autoSurge ignores it
-            const playerStats = makePlayerStats({ wildMagicSurgeTable: surgeTable });
-
-            const result = await handle(makeAction({ autoSurge: true }), playerStats, 'campaign', 'map');
-
-            expect(result).toEqual({
-                type: 'modal',
-                modalName: 'wildMagicSurge',
-                payload: {
-                    featureName: 'Wild Magic Surge',
-                    surgeTable,
-                    campaignName: 'campaign',
-                    playerStats,
-                    mode: 'controlledChaos',
-                    roll1: 33,
-                    roll2: 77,
-                },
-            });
+            // The chooser return is full-shape pinned by the armed-flag test above;
+            // this lane only proves autoSurge reaches it past the gate.
+            expect(chooser.type).toBe('modal');
+            expect(chooser.payload.mode).toBe('controlledChaos');
+            expect(chooser.payload.roll1).toBe(33);
+            expect(chooser.payload.roll2).toBe(77);
             // The stamp is still consumed; the latch is still left alone.
+            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+                ['TestSorcerer', 'wildMagicDoubleRoll', false, 'campaign', true],
+            ]);
+
+            // Disarm persisted: the second autoSurge cast takes the plain roll lane
+            // (the roll-lane return is full-shape pinned by the nat-20 test above).
+            seedRuntime({ ...latch });
+            mockDice(11, 51);
+            const roll = await handle(makeAction({ autoSurge: true }), playerStats, 'campaign', 'map');
+
+            expect(roll.type).toBe('modal');
+            expect(roll.payload.mode).toBe('roll');
+            expect(roll.payload.roll).toBe(51);
+            // Cumulative census: the disarm is STILL the only commit — neither
+            // autoSurge branch ever marked surgeUsedRound.
             expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
                 ['TestSorcerer', 'wildMagicDoubleRoll', false, 'campaign', true],
             ]);
@@ -273,18 +263,11 @@ describe('wildMagicSurgeHandler', () => {
 
             const result = await handle(makeAction(), playerStats, 'campaign', 'map');
 
-            expect(result).toEqual({
-                type: 'modal',
-                modalName: 'wildMagicSurge',
-                payload: {
-                    featureName: 'Wild Magic Surge',
-                    surgeTable,
-                    campaignName: 'campaign',
-                    playerStats,
-                    mode: 'roll',
-                    roll: 51,
-                },
-            });
+            // The roll-lane return is full-shape pinned by the nat-20 test above —
+            // this lane only proves the rider BYPASSES the gate and still latches.
+            expect(result.type).toBe('modal');
+            expect(result.payload.mode).toBe('roll');
+            expect(result.payload.roll).toBe(51);
             expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
                 ['TestSorcerer', 'surgeUsedRound', { round: 1, activeCreature: 'TestSorcerer' }, 'campaign'],
             ]);
@@ -299,17 +282,10 @@ describe('wildMagicSurgeHandler', () => {
 
             const result = await handle(makeAction(), makePlayerStats({ wildMagicSurgeTable: surgeTable }), 'campaign', 'map');
 
-            // Full-shape pin (file idiom): the near-miss keeps the plain gate-miss
-            // popup byte-for-byte — no modal key exists at all.
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Wild Magic Surge',
-                    description: 'Wild Magic Surge: Rolled 11 (not a 20). No surge occurs.',
-                    automation: { type: 'wild_magic_surge' },
-                },
-            });
+            // The near-miss keeps the plain gate-miss face (full bytes pinned by
+            // the CLA-389 gate sibling) — no modal, no table die, no writes.
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('not a 20');
             expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
             expect(diceRoller.rollDie).not.toHaveBeenCalled();
         });
@@ -391,27 +367,29 @@ describe('wildMagicSurgeHandler', () => {
     });
 
     describe('onTamedSurgeSelected', () => {
-        it('should return null and write nothing when uses are exhausted', async () => {
-            seedRuntime({ tamedSurgeUses: 0 });
+        // The two null faces share one contract — return null, zero writes, no
+        // log row — and differ ONLY in the developer guard: the corrupt face
+        // (FENCE S lane 13) logs loudly, the exhaustion face stays silent.
+        describe.each([
+            { label: 'exhausted', seed: { tamedSurgeUses: 0 }, expectConsoleError: false },
+            { label: 'corrupt', seed: { tamedSurgeUses: 'abc' }, expectConsoleError: true },
+        ])('null face: $label uses', ({ seed, expectConsoleError }) => {
+            it('should return null and write nothing', async () => {
+                const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+                seedRuntime(seed);
 
-            const result = await onTamedSurgeSelected(makeAction(), makePlayerStats(), 'campaign', { effect: 'Test effect' });
+                const result = await onTamedSurgeSelected(makeAction(), makePlayerStats(), 'campaign', { effect: 'Test effect' });
 
-            expect(result).toBeNull();
-            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
-            expect(logService.addEntry).not.toHaveBeenCalled();
-        });
-
-        it('should return null and write nothing when the stored use count is corrupt (NaN-GATE FENCE S lane 13)', async () => {
-            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-            seedRuntime({ tamedSurgeUses: 'abc' });
-
-            const result = await onTamedSurgeSelected(makeAction(), makePlayerStats(), 'campaign', { effect: 'Test effect' });
-
-            expect(result).toBeNull();
-            expect(consoleError).toHaveBeenCalledTimes(1);
-            // Zero writes: no effect append, no counter spend, no log row.
-            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
-            expect(logService.addEntry).not.toHaveBeenCalled();
+                expect(result).toBeNull();
+                if (expectConsoleError) {
+                    expect(consoleError).toHaveBeenCalledTimes(1);
+                } else {
+                    expect(consoleError).not.toHaveBeenCalled();
+                }
+                // Zero writes: no effect append, no counter spend, no log row.
+                expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+                expect(logService.addEntry).not.toHaveBeenCalled();
+            });
         });
 
         it('should spend the default one use when nothing is recorded (NaN-GATE FENCE S lane 13 unset pin)', async () => {
@@ -681,28 +659,35 @@ describe('wildMagicSurgeHandler', () => {
     });
 
     describe('onFeatsOfChaosConsume', () => {
-        it('should consume one remaining use and deactivate the feature', async () => {
-            seedRuntime({ featsOfChaosUses: 2 });
+        describe.each([
+            {
+                label: 'a recorded use',
+                seed: { featsOfChaosUses: 2 },
+                expectedWrites: [
+                    ['TestSorcerer', 'featsOfChaosUses', 1, 'campaign', true],
+                    ['TestSorcerer', 'featsOfChaosActive', false, 'campaign', true],
+                ],
+            },
+            {
+                label: 'exhausted',
+                seed: { featsOfChaosUses: 0 },
+                // 0 fails the `> 0` spend guard, so the only commit is the
+                // deactivation — never a negative use count.
+                expectedWrites: [
+                    ['TestSorcerer', 'featsOfChaosActive', false, 'campaign', true],
+                ],
+            },
+        ])('consume with $label uses', ({ seed, expectedWrites }) => {
+            it('should consume the remaining use, deactivate the feature, and log no row', async () => {
+                seedRuntime(seed);
 
-            const result = await onFeatsOfChaosConsume(makeAction(), makePlayerStats(), 'campaign', 'map');
+                const result = await onFeatsOfChaosConsume(makeAction(), makePlayerStats(), 'campaign', 'map');
 
-            expect(result).toEqual({ featsOfChaosConsumed: true });
-            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
-                ['TestSorcerer', 'featsOfChaosUses', 1, 'campaign', true],
-                ['TestSorcerer', 'featsOfChaosActive', false, 'campaign', true],
-            ]);
-        });
-
-        it('should deactivate without touching uses when the stored count is exhausted', async () => {
-            // 0 fails the `> 0` spend guard, so the only commit is the
-            // deactivation — never a negative use count.
-            seedRuntime({ featsOfChaosUses: 0 });
-            const exhausted = await onFeatsOfChaosConsume(makeAction(), makePlayerStats(), 'campaign', 'map');
-
-            expect(exhausted).toEqual({ featsOfChaosConsumed: true });
-            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
-                ['TestSorcerer', 'featsOfChaosActive', false, 'campaign', true],
-            ]);
+                expect(result).toEqual({ featsOfChaosConsumed: true });
+                expect(runtimeState.setRuntimeValue.mock.calls).toEqual(expectedWrites);
+                // The consume leg is silent — no campaign log row on either face.
+                expect(logService.addEntry).not.toHaveBeenCalled();
+            });
         });
 
         // NaN-GATE FENCE-S ADDENDUM (owner ruling 2026-12-19; surfaced by the

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // rules.js FACADE-GLUE lane — owns ONLY the glue inside rules.js that no other lane
 // can observe:
 //   1. getSubModules CALL-SITE ruleset resolution (rules-core.js:19 passes
@@ -7,7 +7,7 @@
 //      getCarryingCapacity, getSpellAbilities, getAttacks, getProficiencyChoiceCount)
 //      routes via getSubModules to the ruleset-selected collaborator with EXACT
 //      forwarded args — including the getSpellAbilities arity fork (5e drops
-//      playerSummary, rules.js:408-413) and the #1251 capacity-never-HP regression.
+//      playerSummary, rules.js:425-430) and the #1251 capacity-never-HP regression.
 //      The trunk goldens (rules.getPlayerStats.test.js, which cites this file as the
 //      dispatch owner) mock collaborators that IGNORE args, so only these exact-args
 //      pins kill a wrapper argument mutant.
@@ -15,13 +15,13 @@
 //      (dedupe never shrinks the allowed count; race.language_choices channel;
 //      non-empty subrace merge) and getMagicItems processing (rules-magicItems.js).
 //   4. 2024 AC rows with no sibling: Barbarian unarmored 10+DEX+CON (the 2024 arm;
-//      the sibling only pins the armored gate) and the !is2024 gate on the 5e
-//      Defense fighting style (rules-armorClass.js:19-25).
+//      the sibling only pins the armored/shielded gates) and the !is2024 gate on
+//      the 5e Defense fighting style (rules-armorClass.js:19-25).
 //
 // DO-NOT-RE-ADD (owner lives in a sibling — cite, never re-run):
 //   Bundle identities (5e + 2024, all slots) + the getSpellMaxLevel truth table
 //     -> core/rules-core.test.js; passthrough identities -> the behavioral lanes;
-//   the #1251 REAL law (STR x 15 = 225, not HP) -> rules-carryingCapacity.test.js
+//   the #1251 REAL law (STR x 15 = 225, not HP) -> core/rules-carryingCapacity.test.js
 //   is2024/getRulesType precedence + exact '2024' byte, Ranger language level bonus
 //   (strict > 5/> 13 boundaries + non-Ranger negative), language/subrace guards,
 //   getMagicItems guard -> rules.helpers.test.js
@@ -30,8 +30,14 @@
 //   disk High Elf subrace has an EMPTY languages list, so the non-empty subrace
 //   merge is pinned here only) -> core/rules-languages.test.js
 //   2024 AC: College of Dance unarmored/armored/shield gate + Defense feat matrix +
-//   Barbarian armored gate -> core/rules-armorClass-2024.test.js; 5e AC rows ->
-//   core/rules-armorClass.test.js
+//   Barbarian armored gate + Cloak/Ring of Protection (+1 each, ungated) +
+//   Barbarian UD shield retention (#340) + 2024 Medium Armor Master
+//     -> core/rules-armorClass-2024.test.js; 5e AC rows -> core/rules-armorClass.test.js
+//   Magic-item BONUS folds (saving_throw_bonus B1-7, ability_score_set/increase
+//   THEME 2.1, proficiency_bonus THEME 2.5) + their trunk order ->
+//   rules-magicItems.test.js (pure fold faces + disk contract) and
+//   rules.getPlayerStats.test.js (trunk integration) — this file owns ONLY the
+//   getMagicItems catalog-processing lane below, never the bonus folds.
 //   Named/default export census — REMOVED 2026-12-12: rules.js is default-import
 //   only app-wide (rulesFactory.js, CharSpellSlots.jsx); the named re-export table
 //   has zero consumers and every default key has its individual owner above.
@@ -137,7 +143,7 @@ describe('rules.js facade glue', () => {
       expect(rules.getCarryingCapacity(stats)).toBe(150)
       expect(getCarryingCapacity5e.mock.calls).toEqual([[stats]])
 
-      // Arity fork (rules.js:408-413): the 5e spellCalc signature is
+      // Arity fork (rules.js:425-430): the 5e spellCalc signature is
       // (allSpells, playerStats) — playerSummary is dropped.
       expect(rules.getSpellAbilities(spells, stats, summary)).toEqual({ lane: 'spellCalc-5e' })
       expect(getSpellAbilities5e.mock.calls).toEqual([[spells, stats]])
@@ -170,7 +176,7 @@ describe('rules.js facade glue', () => {
       expect(getCarryingCapacity2024.mock.calls).toEqual([[stats]])
 
       // Arity fork, other arm: 2024 forwards playerSummary through
-      // (spellCalc2024.js:853 takes the third parameter).
+      // (spellCalc2024.js:943 takes the third parameter).
       expect(rules.getSpellAbilities(spells, stats, summary)).toEqual({ lane: 'spellCalc-2024' })
       expect(getSpellAbilities2024.mock.calls).toEqual([[spells, stats, summary]])
 
@@ -208,7 +214,7 @@ describe('rules.js facade glue', () => {
 
     it('does not apply the 5e Defense fighting style bonus in 2024 (rules-armorClass.js:19-25 !is2024 gate)', () => {
       // Armored fixture on purpose: the Defense branch requires a truthy armorName
-      // (:22), so an unarmored row would pass even with the gate removed. Chain Mail
+      // (:21), so an unarmored row would pass even with the gate removed. Chain Mail
       // is disk-read (Heavy base 16, no dex) — the 5e twin (+1 Defense) is owned by
       // core/rules-armorClass.test.js.
       const chainMail = EQUIPMENT.find((item) => item.name === 'Chain Mail')

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Backlog 2026-11-01 (AV) — quest_draft accept-scrutiny scrubbing lane:
 // unknown proper names are named by the advisory, ledger-known names stay
 // silent, and an empty/missing ledger degrades gracefully (never guesses).
@@ -41,6 +41,9 @@ describe('extractProperNameCandidates — the prose scrub', () => {
 });
 
 describe('findUnknownLedgerNames — advisory names only the unknowns', () => {
+    // The exact-array expectation also pins that the quest TITLE ('The Sunken
+    // Vault', ungrounded in the ledger) never enters the prose — a title is a
+    // title, never an unrecognised reference.
     it('unknown names surface in order, deduped; ledger-known names stay out of mixed prose', () => {
         expect(findUnknownLedgerNames(
             quest('Deliver it to Marta on behalf of Nobody McFakeface, then warn Nobody McFakeface beneath Nowhere-on-Sea.'),
@@ -68,15 +71,11 @@ describe('findUnknownLedgerNames — advisory names only the unknowns', () => {
     });
 
     it('only quest_draft is scrutinised — sibling kinds never query the ledgers', () => {
-        expect(findUnknownLedgerNames({ kind: 'npc_dialogue', npcName: 'Nobody McFakeface', text: 'hi' }, LEDGERS)).toEqual([]);
-        expect(findUnknownLedgerNames({ kind: 'rumor', text: 'Nobody McFakeface lurks.' }, LEDGERS)).toEqual([]);
+        // The fabrication rides in `description` — the field the audit reads —
+        // so a dropped kind gate would surface it instead of staying silent.
+        expect(findUnknownLedgerNames({ kind: 'npc_dialogue', npcName: 'Nobody McFakeface', description: 'Nobody McFakeface waits.' }, LEDGERS)).toEqual([]);
+        expect(findUnknownLedgerNames({ kind: 'rumor', description: 'Nobody McFakeface lurks.' }, LEDGERS)).toEqual([]);
         expect(findUnknownLedgerNames(null, LEDGERS)).toEqual([]);
-    });
-
-    it('the quest title itself is a title, never an unrecognised reference', () => {
-        // 'The Sunken Vault' matches nothing in the ledger — were the title
-        // scrubbed as prose it would surface here; a title is a title.
-        expect(findUnknownLedgerNames(quest('A simple errand for Marta.'), LEDGERS)).toEqual([]);
     });
 });
 
@@ -171,7 +170,6 @@ describe('findUnknownLedgerNames — quest titles join the ledger (2026-11-13 AD
     const LEDGERS = {
         npcNames: ['Marta Copperkettle'],
         settlementNames: ['Bravor'],
-        factionNames: ['The Iron Consortium'],
         questNames: ['The Lost Artifact'],
     };
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 5 — the
 // save-attack family) modal-lane contract for SaveAttackHealModal: the apply
 // (handleApplyOverride) IS this picker's confirm — the saveAttackHandler cost
@@ -138,12 +138,18 @@ describe('SaveAttackHealModal - W10(a) spend-on-confirm', () => {
     // action/playerStats/campaignName + the handler's resolvedShape.
     expect(confirmSaveAttackPickerSpend).toHaveBeenCalledTimes(1);
     expect(confirmSaveAttackPickerSpend).toHaveBeenCalledWith(spendAction, spendPlayerStats, 'test-campaign', 'sphere');
-    // The commit proceeded past the spend.
+    // The commit proceeded past the spend: the ability_use row AND the save
+    // prompt went to the SELECTED target with the picker's own save params.
     expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
       type: 'ability_use',
       abilityName: 'Divine Smite',
     }));
-    expect(savePromptService.sendSavePrompt).toHaveBeenCalled();
+    expect(savePromptService.sendSavePrompt).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+      targetName: 'Player One',
+      saveType: 'CON',
+      saveDc: 10,
+      sourceName: 'Cleric1',
+    }));
   });
 
   it('a dwell-drain refusal keeps the picker open with the danger face and commits nothing', async () => {
@@ -197,6 +203,14 @@ describe('SaveAttackHealModal - W10(a) spend-on-confirm', () => {
     expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
       type: 'ability_use',
       abilityName: 'Divine Smite',
+    }));
+    // Byte-identical to the lane-less baseline: the dispatch COMPLETED — the
+    // player prompt leg still fires, not just the log row.
+    expect(savePromptService.sendSavePrompt).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+      targetName: 'Player One',
+      saveType: 'CON',
+      saveDc: 10,
+      sourceName: 'Cleric1',
     }));
   });
 });

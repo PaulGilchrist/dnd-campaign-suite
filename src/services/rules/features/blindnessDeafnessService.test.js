@@ -1,21 +1,28 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 // Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-18 —
 // backlog :511/:518 "LANE GAP … OUT OF SCOPE" marker SUPERSEDED). This file
 // owns the SERVICE legs of the blindnessDeafnessService.js contract:
 //   • the turn-END consumer (applyBlindnessDeafnessTurnEnd — registered at
 //     navigationHandlers.applyOutgoingTurnEndPasses beside
-//     applyParalyzingBreathTurnEnd): NPC auto-inline vs PC queued-prompt
-//     shapes, the exact save_result/arm/removed row bytes, the round-latch
-//     skip (one repeat per turn, shared with the manual gate), the loud
-//     refusal of an incomplete marker/clock, and the multi-marker walk;
+//     applyParalyzingBreathTurnEnd): the two discovery no-ops (unmarked
+//     bucket / orphan marker), NPC auto-inline vs PC queued-prompt shapes,
+//     the exact save_result/arm/removed row bytes, the round-latch skip (one
+//     repeat per turn, shared with the manual gate), the loud refusal of an
+//     incomplete marker/clock, the fail-closed corrupt-latch guard, and the
+//     multi-marker walk;
 //   • the marker predicate (hasRepeatSaveMarker) the click faces render-gate on;
 //   • the manual-click gate (dispatchGatedRepeatSaveClick): refused outside the
-//     creature's own active turn, refused after the once-per-turn latch is
-//     consumed, honest refusal row, latch consumption on dispatch.
-// The CAST lane (marker stamp + the kept 10-round until:'combat' backstop
-// clock) is owned by BlindnessDeafnessModal.handlers.test.jsx; the click-face
-// gating by CreatureCard.repeatSaveGate.test.jsx /
-// CharConditions.repeatSaveGate.test.jsx; the seam registration by the
+//     creature's own active turn, the dispatch→latch→refusal→re-open lifecycle,
+//     the caller-supplied featureName in the refusal row, the validate-first
+//     no-feature-name refusal, and the fail-closed corrupt-latch guard.
+// Owned ELSEWHERE, not duplicated here: the CAST lane (marker stamp + the kept
+// 10-round until:'combat' backstop clock) — BlindnessDeafnessModal.handlers.test.jsx;
+// the click-face render-gating (inert span vs button) and integration-level
+// refusal rows — CreatureCard.repeatSaveGate.test.jsx /
+// ConditionEffectBadges.repeatSaveGate.test.jsx /
+// CharConditions.repeatSaveGate.test.jsx (all three run the REAL service with
+// loose matchers; the exact row/latch pins live HERE per their delegation
+// headers). The seam registration (navigationHandlers.js:312) belongs to the
 // navigationHandlers lane (the consumer runs harmlessly unseeded there —
 // getRuntimeValue ⇒ null ⇒ handled:false, zero writes).
 // paralyzingBreathService.test.js is the shape precedent (stateful store fake,
@@ -130,13 +137,17 @@ const dice = (x) => vi.spyOn(Math, 'random').mockReturnValue(x); // roll = floor
 const tuples = () => writes.map(w => [w.owner, w.key, w.value]);
 
 describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-18)', () => {
-    // ── Consumer discovery ──
+    // ── Consumer discovery (the two no-op shapes, one face) ──
 
-    it('returns handled:false with zero writes/logs/prompts when no repeatSave marker exists', async () => {
-        // The pre-fix shape: condition + {dc, ability} meta, NO marker — the
-        // consumer must not adjudicate (other blinded/deafened sources — e.g.
-        // lair_sand_cloud's meta stamp — stay out of this lane).
-        seedTarget(T1, { activeConditions: ['blinded'], activeConditionMeta: { blinded: { dc: 14, ability: 'CON' } } });
+    // A bucket WITHOUT the marker must not adjudicate (other blinded/deafened
+    // sources — e.g. lair_sand_cloud's meta stamp — stay out of this lane),
+    // and an ORPHAN marker (the condition stripped wholesale, the
+    // removal-lane shape) must stay clean too.
+    it.each([
+        ['unmarked condition bucket', { activeConditions: ['blinded'], activeConditionMeta: { blinded: { dc: 14, ability: 'CON' } } }],
+        ['orphan marker (condition stripped wholesale)', { activeConditions: [], activeConditionMeta: { blinded: markerMeta() } }],
+    ])('discovery no-op — %s: handled:false, zero writes/logs/prompts', async (_label, bucket) => {
+        seedTarget(T1, bucket);
 
         const result = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
 
@@ -144,16 +155,6 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
         expect(writes).toHaveLength(0);
         expect(logs).toHaveLength(0);
         expect(createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('returns handled:false when the marker exists but the condition is not in the bucket (wholesale-removal lanes stay clean)', async () => {
-        seedTarget(T1, { activeConditions: [], activeConditionMeta: { blinded: markerMeta() } });
-
-        const result = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
-
-        expect(result).toEqual({ handled: false });
-        expect(writes).toHaveLength(0);
-        expect(logs).toHaveLength(0);
     });
 
     // ── NPC auto-inline leg ──
@@ -349,15 +350,19 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
     // on a corrupt stored latch — the seam RE-ADJUDICATED a save the manual
     // click had already resolved (an extra save). The guard FAILS CLOSED:
     // loud console.error + the skip face, ZERO writes, no save, no rows,
-    // corrupt face byte-untouched. NOTE: the jclone store fake flattens
+    // corrupt face byte-untouched. The three faces below are the guard's
+    // EQUIVALENCE CLASSES — every other corrupt shape (a raw number face,
+    // { round: 'abc' }) resolves to the SAME non-finite guard input (NaN via
+    // the .round access) as a face kept here, so one representative each is
+    // pinned: a non-record face (the .round access on a primitive), NaN (the
+    // typeof/isNaN-guard discriminator — typeof NaN === 'number'), and
+    // Infinity (the isNaN-only-guard discriminator; the source guard is
+    // "Finiteness, not typeof"). NOTE: the jclone store fake flattens
     // NaN/Infinity on seed/read, so the corrupt faces are seeded RAW and
     // served RAW (bypassing the clone) exactly as a corrupted store would
-    // present them. The finite skip/re-open + unset-baseline pins above stay
-    // byte-identical.
+    // present them.
     const CORRUPT_LATCH_FACES = [
         ['a non-numeric string face', 'round-3'],
-        ['a raw number face', 3],
-        ['a record with a non-numeric .round', { round: 'abc' }],
         ['a record with a NaN .round', { round: NaN }],
         ['a record with an infinite .round', { round: Infinity }],
     ];
@@ -454,26 +459,22 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
         ]);
     });
 
-    it('dispatches inside the active turn and CONSUMES the once-per-turn round latch', () => {
+    it('inside the active turn: the first click dispatches and stamps the canonical round latch; a second click the SAME round is refused with one honest row (zero extra writes); the next round re-opens the cadence', () => {
         cs.activeCreatureName = T1;
         const dispatch = vi.fn();
+        const click = () => dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, featureName: 'Blindness/Deafness', dispatch });
 
-        const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, featureName: 'Blindness/Deafness', dispatch });
-
-        expect(dispatched).toBe(true);
+        // First click: the gated dispatch runs and stamps the latch, no row.
+        expect(click()).toBe(true);
         expect(dispatch).toHaveBeenCalledTimes(1);
         expect(tuples()).toEqual([[T1, '_bdRepeatSave_blinded_usedRound', { round: currentRound, activeCreature: T1 }]]);
         expect(logs).toHaveLength(0);
-    });
 
-    it('refuses a SECOND click the same round (latch consumed) and re-opens at the next round', () => {
-        cs.activeCreatureName = T1;
-        store[T1] = { _bdRepeatSave_blinded_usedRound: { round: currentRound, activeCreature: T1 } };
-        const dispatch = vi.fn();
-
-        const refused = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, featureName: 'Blindness/Deafness', dispatch });
-        expect(refused).toBe(false);
-        expect(dispatch).not.toHaveBeenCalled();
+        // Second click, same round: the CONSUMED latch refuses — no dispatch,
+        // zero extra writes, exactly one honest refusal row.
+        expect(click()).toBe(false);
+        expect(dispatch).toHaveBeenCalledTimes(1);
+        expect(writes).toHaveLength(1);
         expect(logs).toEqual([
             {
                 type: 'automation',
@@ -484,10 +485,10 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
             },
         ]);
 
+        // Round 4: the latch self-disarms — the cadence re-opens, zero cleanup.
         currentRound = 4;
-        const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, featureName: 'Blindness/Deafness', dispatch });
-        expect(dispatched).toBe(true);
-        expect(dispatch).toHaveBeenCalledTimes(1);
+        expect(click()).toBe(true);
+        expect(dispatch).toHaveBeenCalledTimes(2);
         expect(writes.at(-1)).toEqual({ owner: T1, key: '_bdRepeatSave_blinded_usedRound', value: { round: 4, activeCreature: T1 } });
     });
 
@@ -553,8 +554,8 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
     // console.error + return-false, dispatch() never runs, ZERO writes (NO
     // latch stamp — the corrupt face is never repaired), NO
     // repeat_save_click_refused row (a corrupt store is NOT an
-    // already-repeated row). The dispatch + honest-refusal pins above stay
-    // byte-identical.
+    // already-repeated row). Faces = the same equivalence classes as the
+    // turn-END family above.
     it.each(CORRUPT_LATCH_FACES)('corrupt click latch (%s): refuses the click, no dispatch, zero writes, no refusal row', (_label, corruptFace) => {
         cs.activeCreatureName = T1;
         seedTarget(T1, { activeConditions: ['blinded'], activeConditionMeta: { blinded: markerMeta() } });

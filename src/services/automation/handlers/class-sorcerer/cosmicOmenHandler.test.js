@@ -1,12 +1,13 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Producer-lane unit tests for cosmicOmenHandler behind mocked runtime/dice/log
 // deps with a frozen Date.now: the three gate refusals (uses exhausted / no
-// omen / corrupted JSON), the failed-d6 arm, exact popup + log composition,
-// uses-max resolution lanes, and the ordered commit census (uses decrement
-// before the canonical pending write, campaign argument included). The REAL-store
-// lens (canonical key + {value,type} byte-shape the consumers read) lives in
-// cosmicOmenHandler.pending-store.test.js; this file keeps the mock-call-args
-// pins that lens cannot see (fetch is inert there).
+// omen / corrupted JSON), the failed-d6 arm, the uses-finiteness fence family
+// (corrupt stored / corrupt max at the gate + corrupt-at-spend), exact popup +
+// log composition, uses-max resolution lanes, and the ordered commit census
+// (uses decrement before the canonical pending write, campaign argument
+// included). The REAL-store lens (canonical key + {value,type} byte-shape the
+// consumers read) lives in cosmicOmenHandler.pending-store.test.js; this file
+// keeps the mock-call-args pins that lens cannot see (fetch is inert there).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handle } from './cosmicOmenHandler.js';
 
@@ -143,11 +144,35 @@ describe('cosmicOmenHandler.handle', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('corrupt stored uses refuses at the gate: exact popup, zero writes, no refusal row (NaN-GATE FENCE S lane 10)', async () => {
+    // Uses-finiteness fence family (fixpass#842 NaN-GATE FENCE S lane 10 +
+    // SESSION 29 wave-77 absent-stored ruling, digest #25): the single-operand
+    // guard validates the RESOLVED counter's finitude regardless of stored
+    // presence. Two divergent faces: (a) a corrupt STORED bucket coerces to
+    // NaN; (b) an ABSENT stored bucket flows a corrupt usesMax leg into the
+    // resolved counter — resolveOmenUsesMax can return ±Infinity from the
+    // automation EXPRESSION evaluator (`Infinity <= 0` is FALSE, the zero gate
+    // would PASS, and the spend would write Infinity−1 = infinite uses). Both
+    // refuse: exact popup, loud console.error, ZERO writes, and NO
+    // no_uses_remaining refusal row — a corrupt pool is NOT an exhaustion face.
+    it.each([
+        {
+            label: 'corrupt stored uses bucket at the gate',
+            automation: { usesMax: 3 },
+            setup: () => mockRuntime({ uses: 'abc', omen: JSON.stringify(WEAL) }),
+        },
+        {
+            label: 'corrupt uses max (evaluator ±Infinity) + ABSENT stored uses',
+            automation: { uses_expression: 'cha-mod' },
+            setup: () => {
+                mockRuntime({ uses: null, omen: JSON.stringify(WEAL) }); // stored ABSENT
+                evaluateAutoExpression.mockReturnValue(Infinity);
+            },
+        },
+    ])('gate refuses $label: exact popup, zero writes, no refusal row', async (c) => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-        mockRuntime({ uses: 'abc', omen: JSON.stringify(WEAL) });
+        c.setup();
 
-        const result = await handle(makeAction({ usesMax: 3 }), STATS, CAMPAIGN);
+        const result = await handle(makeAction(c.automation), STATS, CAMPAIGN);
 
         expect(result).toEqual({
             type: 'popup',
@@ -155,46 +180,12 @@ describe('cosmicOmenHandler.handle', () => {
                 type: 'automation_info',
                 name: 'Cosmic Omen',
                 description: 'Cosmic Omen could not be used — its stored cosmicOmenUses counter is invalid. Nothing was spent.',
-                automation: { type: 'cosmic_omen', usesMax: 3 },
+                automation: { type: 'cosmic_omen', ...c.automation },
             },
         });
         expect(consoleError).toHaveBeenCalledTimes(1);
         expect(rollExpression).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        // Developer guard: a corrupt store is NOT an exhaustion face — the
-        // exhausted-uses face logs a no_uses_remaining row; this face logs nothing.
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
-    // the lane-10 pin above corrupts the STORED bucket. Here the stored bucket
-    // is ABSENT and the usesMax leg is non-finite — the automation EXPRESSION
-    // evaluator's ±Infinity face named in the lane-10 guard comment (a string
-    // max like 'abc' would fail `usesMax > 0` and SKIP the gate entirely — no
-    // NaN write, a different face). `Infinity <= 0` is FALSE → the zero gate
-    // would PASS → consumeOmenUses would write Infinity−1 = infinite uses. The
-    // single-operand guard validates the resolved counter REGARDLESS of stored
-    // presence.
-    it('corrupt uses max (evaluator ±Infinity) + ABSENT stored uses refuses at the gate: exact popup, zero writes, no refusal row (wave-77 absent-stored ruling, digest #25)', async () => {
-        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-        mockRuntime({ uses: null, omen: JSON.stringify(WEAL) }); // stored ABSENT
-        evaluateAutoExpression.mockReturnValue(Infinity);
-
-        const result = await handle(makeAction({ uses_expression: 'cha-mod' }), STATS, CAMPAIGN);
-
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Cosmic Omen',
-                description: 'Cosmic Omen could not be used — its stored cosmicOmenUses counter is invalid. Nothing was spent.',
-                automation: { type: 'cosmic_omen', uses_expression: 'cha-mod' },
-            },
-        });
-        expect(consoleError).toHaveBeenCalledTimes(1);
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        // Developer guard: a corrupt pool is NOT an exhaustion face — no row.
         expect(addEntry).not.toHaveBeenCalled();
     });
 

@@ -1,18 +1,26 @@
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-25
 // handleSpellAttackClick lane only. The shared showCastPopup routing, confirm
-// payment/metaCtx/pending-clearing semantics, skip lane, base API shape, and
-// the damage-lane psionic truth table are owned by the sibling lanes
-// (castClick / confirm / skip / modalRouting / aoeClick / base .test.js) —
-// this file owns the attack-click contract: cannotAct gate (with denial
-// popup), spell-not-found delegation, the non-sorcerer immediate cast
-// (including the fixpass#348 known-spell sizing), and
-// the pendingActionMetamagic the sorcerer lane queues from the SPELL object
-// (spell.level — this lane ignores attack.spellLevel/castingTime; #1171/S91
-// retired the pending's castingTime field — it rode NEITHER spell.casting_time
-// nor attack.castingTime, the field was INERT), plus CLA-230 forcedMode/advantageReason
-// threading through both cast paths and the attack-lane metamagic-wins gate,
-// plus the CLA-216 Halfling Lucky autoReroll carrier (the armed triple rides
-// the fold — the fold carries, the roll seam consumes).
+// payment/metaCtx/pending-clearing semantics, skip lane, base API shape, the
+// damage-lane psionic truth table, and the non-sorcerer UNPAID-REFUSAL
+// authority are owned by the sibling lanes (castClick / confirm / skip /
+// modalRouting / aoeClick / base .test.js / s293-unpaid-refusal — confirm
+// defers the attack lane's S304 refusal twin HERE). This file owns the
+// attack-click contract:
+//   • the cannotAct gate (with denial popup) and spell-not-found delegation;
+//   • the non-sorcerer immediate cast (castSpellAttackWithoutMetamagic):
+//     fixpass#348 known-spell sizing (row-first, printed-level fallback,
+//     cantrip 0) and the foldAttackRollFlags carrier faces — CLA-230
+//     forcedMode/advantageReason and the CLA-216 Halfling Lucky autoReroll
+//     triple (INDEPENDENT carriers: the armed triple rides the fold with no
+//     forcedMode needed; the roll seam consumes it), plus the no-fabrication
+//     face on a bare press ctx;
+//   • the sorcerer lane queueing pendingActionMetamagic from the SPELL
+//     object (spell.level — this lane ignores attack.spellLevel; #1171/S91
+//     retired the pending's castingTime field — it rode NEITHER
+//     spell.casting_time nor attack.castingTime, the field was INERT), the
+//     psionic agreement gate, the carriers surviving the metamagic detour to
+//     the queued cast, the metaCtx forcedMode precedence gate, and the S304
+//     attack-lane unpaid-refusal twin.
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useActionSpellMetamagic } from './useActionSpellMetamagic.js';
@@ -58,6 +66,7 @@ vi.mock('../../services/rules/spells/spellCastService.js', () => ({
 const { executeSpellCast } = await import('../../services/rules/spells/spellCastService.js');
 const { prepareSpellCast, isFreeCastAuthorized } = await import('../../services/rules/spells/spellPreparationService.js');
 const { isPsionicSpell, hasPsionicSorcery } = await import('../../services/rules/spells/metamagicRules.js');
+const { addEntry } = await import('../../services/ui/logService.js');
 
 // ── Click harness ────────────────────────────────────────────────────────────
 // Renders the hook and clicks handleSpellAttackClick; returns props/result and
@@ -107,85 +116,47 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
 
   it('delegates to handleAttackClick when the spell is not found (any class)', async () => {
     for (const stats of [makePlayerStats(), makeNonSorcererStats()]) {
-      const { props, attack } = await clickAttack({
+      const { props, result, attack } = await clickAttack({
         playerStats: { ...stats, spellAbilities: { spells: [] } },
       }, { name: 'UnknownSpell' });
 
       expect(props.handleAttackClick).toHaveBeenCalledWith(attack);
       expect(executeSpellCast).not.toHaveBeenCalled();
+      // Delegation REPLACES every class branch — a sorcerer queues nothing.
+      expect(result.current.pendingActionMetamagic).toBeNull();
     }
   });
 
   // ── Non-sorcerer: immediate cast (castSpellAttackWithoutMetamagic) ───────
 
-  it('casts immediately for a non-sorcerer, threading target info and inventing no forcedMode/advantageReason', async () => {
-    const spell = makeSpell();
+  it('casts immediately for a non-sorcerer and fabricates no roll flags — a bare press ctx threads only the target', async () => {
     const buildCtx = vi.fn(async () => ({ targetName: 'Orc B' }));
     const { lastCast } = await clickAttack(
-      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [spell] } }), buildCtx },
+      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell()] } }), buildCtx },
     );
 
     expect(prepareSpellCast).toHaveBeenCalledTimes(1);
     expect(executeSpellCast).toHaveBeenCalledTimes(1);
     const [, castMetaCtx, castOpts] = lastCast();
-    // CLA-230: no ctx.forcedMode ⇒ nothing fabricated into the cast metaCtx.
+    // CLA-230 + CLA-216 no-flag faces: no ctx.forcedMode and no armed Lucky
+    // flag ⇒ nothing fabricated into the cast metaCtx.
     expect(castMetaCtx.forcedMode).toBeUndefined();
     expect(castMetaCtx.advantageReason).toBeUndefined();
+    expect(castMetaCtx.autoReroll).toBeUndefined();
+    expect(castMetaCtx.autoRerollCondition).toBeUndefined();
+    expect(castMetaCtx.autoRerollBonus).toBeUndefined();
     expect(await castOpts.getTargetInfo()).toEqual({ name: 'Orc B' });
   });
 
-  it('CLA-230 + attribution parity: threads ctx.forcedMode and advantageReason into the non-sorcerer cast', async () => {
-    const buildCtx = vi.fn(async () => ({
-      targetName: 'Zombie 1',
-      forcedMode: 'disadvantage',
-      advantageReason: 'Corona of Light — sunlight aura of War_Cleric — proximity unmeasured (gridless) — GM-enforced',
-    }));
-    const { lastCast } = await clickAttack(
-      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell()] } }), buildCtx },
-    );
-
-    const castMetaCtx = lastCast()[1];
-    expect(castMetaCtx.forcedMode).toBe('disadvantage');
-    expect(castMetaCtx.advantageReason).toBe('Corona of Light — sunlight aura of War_Cleric — proximity unmeasured (gridless) — GM-enforced');
-  });
-
-  // ── CLA-216: the Halfling Lucky autoReroll carrier rides the fold ─────────
-  // applyAttackFeatureContext arms ctx.autoReroll/autoRerollCondition/
-  // autoRerollBonus on the press ctx (CharActions.attackFeatureContext.js —
-  // pinned in CharActions.luckyAttack.test.js); the fold must CARRY the armed
-  // triple into the cast metaCtx, independent of the forcedMode gate (a Lucky
-  // press with no aura carries no forcedMode). The carrier keys are exactly
-  // what the roll seam consumes: noSavePath spreads metaCtx into the roll
-  // context (noSavePath.test.js pins the metaCtx→roll-ctx spread), and
-  // d20RollComputation.js resolveAttackRoll rerolls a natural 1 on
-  // { autoReroll: true, autoRerollCondition: 'roll_equals_1' } — the attack
-  // face of that gate is pinned in d20RollComputation.test.js (CLA-216
-  // describe). The fold carries only; it never re-implements the reroll.
-
-  it('CLA-216: threads the armed Lucky triple into the non-sorcerer cast metaCtx — no forcedMode needed', async () => {
-    const buildCtx = vi.fn(async () => ({
-      targetName: 'Goblin A',
-      autoReroll: true,
-      autoRerollCondition: 'roll_equals_1',
-      autoRerollBonus: '+5',
-    }));
-    const { lastCast } = await clickAttack(
-      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell()] } }), buildCtx },
-    );
-
-    const castMetaCtx = lastCast()[1];
-    expect(castMetaCtx.autoReroll).toBe(true);
-    expect(castMetaCtx.autoRerollCondition).toBe('roll_equals_1');
-    expect(castMetaCtx.autoRerollBonus).toBe('+5');
-  });
-
-  it('CLA-216 + CLA-230: forcedMode and the Lucky triple ride together in one cast', async () => {
+  it('CLA-230 + CLA-216: forcedMode, its attribution reason, and the Lucky triple ride together into the non-sorcerer cast', async () => {
     const buildCtx = vi.fn(async () => ({
       targetName: 'Goblin A',
       forcedMode: 'advantage',
       advantageReason: 'Moonlight Step — next attack advantage',
       autoReroll: true,
       autoRerollCondition: 'roll_equals_1',
+      // A null bonus rides too — the carrier assigns the triple unconditionally
+      // once the armed flag is present.
       autoRerollBonus: null,
     }));
     const { lastCast } = await clickAttack(
@@ -200,16 +171,26 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
     expect(castMetaCtx.autoRerollBonus).toBeNull();
   });
 
-  it('CLA-216 no-flag face: a press ctx without the armed Lucky flag fabricates nothing into the cast', async () => {
-    const buildCtx = vi.fn(async () => ({ targetName: 'Orc B' }));
+  // The carriers are INDEPENDENT (CLA-216: "a Lucky press with no aura
+  // carries no forcedMode and must still thread") — the armed triple must
+  // ride with NO forcedMode present, and no forcedMode may be fabricated.
+
+  it('CLA-216: the armed Lucky triple rides WITHOUT any forcedMode — the carriers are independent', async () => {
+    const buildCtx = vi.fn(async () => ({
+      targetName: 'Goblin A',
+      autoReroll: true,
+      autoRerollCondition: 'roll_equals_1',
+      autoRerollBonus: '+5',
+    }));
     const { lastCast } = await clickAttack(
       { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell()] } }), buildCtx },
     );
 
     const castMetaCtx = lastCast()[1];
-    expect(castMetaCtx.autoReroll).toBeUndefined();
-    expect(castMetaCtx.autoRerollCondition).toBeUndefined();
-    expect(castMetaCtx.autoRerollBonus).toBeUndefined();
+    expect(castMetaCtx.autoReroll).toBe(true);
+    expect(castMetaCtx.autoRerollCondition).toBe('roll_equals_1');
+    expect(castMetaCtx.autoRerollBonus).toBe('+5');
+    expect(castMetaCtx.forcedMode).toBeUndefined();
   });
 
   // ── Non-sorcerer: known-spell cast sizing (fixpass#348) ──────────────────
@@ -220,37 +201,30 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
   // known spell at level 0 — prepareSpellCast's cantrip branch then skipped
   // slot payment AND concentration tracking.
 
-  it('sizes a spellLevel-less attack row at the spell printed level — never 0 for a leveled spell', async () => {
+  it.each([
+    {
+      label: 'an explicit attack.spellLevel sizes the cast (chosen slot level) — row-first',
+      rowLevel: 5, printedLevel: 3, expected: 5,
+    },
+    {
+      label: 'a spellLevel-less row sizes at the spell printed level — never 0 for a leveled spell',
+      rowLevel: undefined, printedLevel: 3, expected: 3,
+    },
+    {
+      label: 'a cantrip (printed 0) sizes at the slotless level-0 cast',
+      rowLevel: undefined, printedLevel: 0, expected: 0,
+    },
+  ])('fixpass#348 sizing: $label', async ({ rowLevel, printedLevel, expected }) => {
     const { props, lastCast } = await clickAttack(
-      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell({ level: 3 })] } }) },
-      { spellLevel: undefined },
+      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell({ level: printedLevel })] } }) },
+      { spellLevel: rowLevel },
     );
 
-    expect(prepareSpellCast.mock.calls[0][0].level).toBe(3);
-    expect(lastCast()[0].level).toBe(3);
+    expect(prepareSpellCast.mock.calls[0][0].level).toBe(expected);
+    expect(lastCast()[0].level).toBe(expected);
     // The free-cast authorization gate sees the true level too (the
     // mastery/arcanum/ritual lanes key on it).
-    expect(isFreeCastAuthorized).toHaveBeenCalledWith('TestWizard', 'Fireball', 3, props.playerStats, 'test-campaign');
-  });
-
-  it('keeps the row-first leg: an explicit attack.spellLevel sizes the cast (chosen slot level)', async () => {
-    const { lastCast } = await clickAttack(
-      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell({ level: 3 })] } }) },
-      { spellLevel: 5 },
-    );
-
-    expect(prepareSpellCast.mock.calls[0][0].level).toBe(5);
-    expect(lastCast()[0].level).toBe(5);
-  });
-
-  it('sizes a cantrip at 0 (cantrips print level 0 — the slotless cast stays correct)', async () => {
-    const { lastCast } = await clickAttack(
-      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell({ level: 0 })] } }) },
-      { spellLevel: undefined },
-    );
-
-    expect(prepareSpellCast.mock.calls[0][0].level).toBe(0);
-    expect(lastCast()[0].level).toBe(0);
+    expect(isFreeCastAuthorized).toHaveBeenCalledWith('TestWizard', 'Fireball', expected, props.playerStats, 'test-campaign');
   });
 
   // ── Sorcerer: queue pending metamagic from the SPELL, not the attack row ──
@@ -294,7 +268,7 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
     expect(executeSpellCast).not.toHaveBeenCalled();
   });
 
-  it('flags psionic and charges spell.level only when spell and sorcery both agree', async () => {
+  it('flags psionic and charges spell.level only when spell and sorcery agree', async () => {
     const cases = [
       // spell.level (4), not the attack row (2), sets the psionic cost.
       { isPsionic: true, hasSorcery: true, expectPsionic: true, expectCost: 4 },
@@ -318,50 +292,11 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
 
   // ── Sorcerer: metamagic-resolved cast (queueSpellAttackMetamagic.action) ──
 
-  it('executes the queued cast on confirm with ctx.forcedMode, advantageReason, and target info', async () => {
+  it('CLA-230 + CLA-216: the press ctx carriers and target info survive the metamagic detour to the queued cast', async () => {
     const buildCtx = vi.fn(async () => ({
       targetName: 'Goblin A',
       forcedMode: 'disadvantage',
       advantageReason: 'Lion rage aura — enemy of raging ElderPaladin — proximity unmeasured (gridless) — GM-enforced',
-    }));
-    const { result, lastCast } = await clickAttack({
-      ...sorcererWith(makeSpell()),
-      buildCtx,
-    });
-
-    expect(executeSpellCast).not.toHaveBeenCalled();
-
-    await act(async () => {
-      await result.current.handleActionMetamagicConfirm({});
-    });
-
-    // CLA-230 + attribution parity survive the metamagic detour; pending
-    // clearing and payment are the confirm lane's contract.
-    const [, castMetaCtx, castOpts] = lastCast();
-    expect(castMetaCtx.forcedMode).toBe('disadvantage');
-    expect(castMetaCtx.advantageReason).toBe('Lion rage aura — enemy of raging ElderPaladin — proximity unmeasured (gridless) — GM-enforced');
-    expect(await castOpts.getTargetInfo()).toEqual({ name: 'Goblin A' });
-  });
-
-  it('CLA-230: a forcedMode already in the metaCtx (e.g. innate sorcery) wins over the ctx value', async () => {
-    const buildCtx = vi.fn(async () => ({ targetName: 'Zombie 1', forcedMode: 'advantage' }));
-    const { result } = await clickAttack({
-      ...sorcererWith(makeSpell()),
-      buildCtx,
-    });
-
-    // An explicit forcedMode already in metaCtx must not be overwritten by the
-    // ctx value (mirrors handleNoSavePath's innate-sorcery `!metaCtx?.forcedMode` gate).
-    await act(async () => {
-      await result.current.pendingActionMetamagic.action({ forcedMode: 'normal' });
-    });
-
-    expect(executeSpellCast.mock.calls.at(-1)[1].forcedMode).toBe('normal');
-  });
-
-  it('CLA-216: the armed Lucky triple survives the metamagic detour (sorcerer lane)', async () => {
-    const buildCtx = vi.fn(async () => ({
-      targetName: 'Goblin A',
       autoReroll: true,
       autoRerollCondition: 'roll_equals_1',
       autoRerollBonus: '+5',
@@ -375,17 +310,37 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
       await result.current.handleActionMetamagicConfirm({});
     });
 
-    const castMetaCtx = lastCast()[1];
+    const [, castMetaCtx, castOpts] = lastCast();
+    expect(castMetaCtx.forcedMode).toBe('disadvantage');
+    expect(castMetaCtx.advantageReason).toBe('Lion rage aura — enemy of raging ElderPaladin — proximity unmeasured (gridless) — GM-enforced');
     expect(castMetaCtx.autoReroll).toBe(true);
     expect(castMetaCtx.autoRerollCondition).toBe('roll_equals_1');
     expect(castMetaCtx.autoRerollBonus).toBe('+5');
+    expect(await castOpts.getTargetInfo()).toEqual({ name: 'Goblin A' });
+  });
+
+  it('CLA-230: a forcedMode already in the metaCtx (e.g. innate sorcery) wins over the ctx value', async () => {
+    const buildCtx = vi.fn(async () => ({ targetName: 'Zombie 1', forcedMode: 'advantage' }));
+    const { result, lastCast } = await clickAttack({
+      ...sorcererWith(makeSpell()),
+      buildCtx,
+    });
+
+    // An explicit forcedMode already in metaCtx must not be overwritten by the
+    // ctx value (mirrors handleNoSavePath's innate-sorcery `!metaCtx?.forcedMode` gate).
+    await act(async () => {
+      await result.current.pendingActionMetamagic.action({ forcedMode: 'normal' });
+    });
+
+    expect(lastCast()[1].forcedMode).toBe('normal');
   });
 
   // ── S304 (Class A no-fallback law — #1361 S293 census finding 1): the
   // attack lane's queued action carries the SAME payment seam as the damage
   // lane's (one pendingActionMetamagic state, one confirm/skip pair — the
   // family-extension face of the fix). Pre-fix BOTH queued actions committed
-  // executeSpellCast with zero slot payment.
+  // executeSpellCast with zero slot payment. confirm.test.js pins the damage
+  // lane's twin and defers THIS face here.
   it('S304: the attack lane pays through the seam — an UNPAID leveled cast refuses before executeSpellCast', async () => {
     prepareSpellCast.mockResolvedValueOnce({ modifiedSpell: {}, metaCtx: { slotConsumed: false } });
     const { props, result } = await clickAttack(sorcererWith(makeSpell()));
@@ -402,6 +357,15 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
       type: 'automation_info',
       name: 'Fireball',
       automationType: 'unpaid_cast_refused',
+    }));
+    // The refusal audit row lands too (the addUnpaidCastRefusalRow family
+    // shape — the popup alone would leave the refusal unlogged).
+    expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+      type: 'automation',
+      characterName: 'TestSorcerer',
+      automationType: 'fireball_refused',
+      name: 'Fireball',
+      description: expect.stringContaining('No spell slot available at level 3'),
     }));
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 /**
  * Lane: MAIN per-type clear dispatch, pinned through the PUBLIC wrapper
  * clearAllExpirationEffects (rest/initiative seam): queue read → class
@@ -6,12 +6,30 @@
  * clearExpirationEffects directly; this file proves those same handlers fire
  * when reached through the wrapper. No round/maturity arithmetic lives on
  * this entry. OWNER DURATION LAW (AGENTS.md, restated 2026-11-29): the seam
- * now dispatches only entries whose `until` marker class drains at that seam
- * (the class matrix is pinned in clearAllExpirationEffects_additional.test.js
- * and the expirationQueue lane) — this harness seeds its fixtures with the
+ * dispatches only entries whose `until` marker class drains at that seam (the
+ * class matrix is pinned in clearAllExpirationEffects_additional.test.js and
+ * the expirationQueue lane) — this harness seeds its fixtures with the
  * 'combat' marker (they model combat-duration clocks) so every seam call
  * reaches the per-type handlers; maturity math lives in expirationQueue.test.js
  * (arithmetic edges) + the expirations_expireStaleEffects.test.js wiring twin.
+ *
+ * 2026-12-25 audit trim: the wrapper's dispatch is TYPE-AGNOSTIC — one
+ * wrapper proof pins routing for every registered type — so rows that only
+ * re-proved an identical execution path were cut:
+ *   - dragon_wings via-wrapper row: subsumed by the stronger direct-dispatch
+ *     pin clearExpirationEffects.dragon-wings-expiry.test.js (#1292 — exact
+ *     write budget + silent face + exact log bytes).
+ *   - speed_zero row: the same clearConditionEverywhere →
+ *     removeConditionWithExpiryLog path as the condition row below; the
+ *     'speed_zero' registry key is pinned end-to-end (strip + union + log) by
+ *     clearExpirationEffects.producer-types.test.js.
+ *   - fly_speed_20_hover / ice_walk / speed_boost rows: EXPIRATION_HANDLERS
+ *     entries with ZERO producers in src/ + public/data/ (dead code — reported
+ *     to the owner for source removal). The removeBuffByEffect helper stays
+ *     pinned via the endFlagAndClearBuff rows below.
+ *   - large_form_end / remove_cosmic_omen rows: dead registry entries too
+ *     (largeFormHandler.js / cosmicOmenHandler.js never arm a clock; both
+ *     features end via the seam's buff sweep + the rest lanes).
  *
  * Owned elsewhere — do not duplicate here:
  *   - unknown-type no-op, shape-family, break_concentration,
@@ -20,6 +38,8 @@
  *   - charmed/dominated strip bytes + the dominated→charmed mapping:
  *     clearExpirationEffects.condition-expiry-log.test.js (delegated from
  *     additional_types)
+ *   - speed_zero / charmed producer-tuple wiring + union strip bytes:
+ *     clearExpirationEffects.producer-types.test.js
  *   - outgoing/incoming queue wiring, multi-entry scan + Infinity purge seam,
  *     remove_heroism_buff, remove_target_effect FT-082 scoping, max-HP reverts,
  *     bait_and_switch_clear on a remote target: clearAllExpirationEffects_additional.test.js (#1285)
@@ -36,15 +56,13 @@
  *   - fly_speed_equals_walk_speed buff strip + CLA-096/CLA-096-incapacitated
  *     logs (direct dispatch): clearExpirationEffects.draconic-flight-expiry.test.js (#1291)
  *   - dragon_wings flag + strip + expiry log (direct dispatch):
- *     clearExpirationEffects.dragon-wings-expiry.test.js (#1292). The
- *     dragon_wings row below is deliberate, not a dupe: it is the only pin
- *     of that handler reached via the PUBLIC wrapper.
+ *     clearExpirationEffects.dragon-wings-expiry.test.js (#1292)
  *   - frightful_presence_immunity_grant (MA-0048) / weakening_breath_auto_success
  *     (MA-0102): their per-spell clearExpirationEffects.*.test.js files (#1293 et al.)
  *
  * Cited by: clearExpirationEffects_additional_types.test.js header (main queue
- * types — condition, stunned, speed_zero, remove_active_buff, feign death,
- * haste, bardic/maneuver flags — owned here),
+ * types — condition, stunned, remove_active_buff, feign death, haste,
+ * bardic/maneuver flags — owned here),
  * clearAllExpirationEffects_additional.test.js (queue-lane + "heroism and
  * target-effect scoping" describe headers), naturesSanctuaryHandler.test.js
  * header (remove_natures_sanctuary expiry effects owned here).
@@ -55,6 +73,7 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
   setRuntimeObject: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
   getAllStoreKeys: vi.fn(() => []),
 }));
 
@@ -80,27 +99,6 @@ vi.mock('../../encounters/combatData.js', () => ({
 
 vi.mock('../../ui/logService.js', () => ({
   addEntry: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock('../../rules/combat/rangeValidation.js', () => ({
-  getDistanceFeet: vi.fn(() => 10),
-}));
-
-vi.mock('../../automation/handlers/spells/slowHandler.js', () => ({
-  processSlowRepeatSave: vi.fn().mockResolvedValue(undefined),
-  handle: vi.fn(),
-}));
-
-vi.mock('../../automation/handlers/spells/tashasLaughterHandler.js', () => ({
-  processTashasLaughterRepeatSave: vi.fn().mockResolvedValue(undefined),
-  handle: vi.fn(),
-}));
-
-vi.mock('../../combat/automation/automationExpressions.js', () => ({
-  evaluateAutoExpression: vi.fn((expr) => {
-    if (typeof expr === 'number') return expr;
-    return 1;
-  }),
 }));
 
 import { clearAllExpirationEffects } from './expirations.js';
@@ -210,53 +208,21 @@ describe('clearExpirationEffects effect types (via clearAllExpirationEffects)', 
     expect(setRuntimeValue).toHaveBeenCalledWith('Orc', 'stunned_speedHalved', null, 'MyCampaign');
   });
 
-  describe('flight/buff removal effect types', () => {
-    // fly_speed_equals_walk_speed is deliberately absent: #1291
-    // (clearExpirationEffects.draconic-flight-expiry.test.js) owns that
-    // handler's exact strip + log via direct dispatch.
-    const flightBuffTests = [
-      { type: 'fly_speed_20_hover', buff: 'fly_speed_20_hover', extraChecks: [] },
-      {
-        // Via-wrapper pin distinct from #1292's direct-dispatch file.
-        type: 'dragon_wings',
-        buff: 'dragon_wings',
-        extraChecks: [{ key: 'dragonWingsActive', value: false }],
-      },
-      { type: 'ice_walk', buff: 'ice_walk', extraChecks: [] },
-      { type: 'speed_boost', buff: 'speed_boost', extraChecks: [] },
-    ];
-
-    it.each(flightBuffTests)(
-      'removes $type buff from activeBuffs, preserving other buffs',
-      ({ type, buff, extraChecks }) => {
-        emptyRuntime(
-          [{ target: 'Human', effects: [{ type }], appliedRound: 1 }],
-          { 'Human::activeBuffs': [{ effect: buff, duration: 3 }, { effect: 'double_move', duration: 2 }] },
-        );
-
-        clearAllExpirationEffects('Goblin', 'MyCampaign');
-
-        expect(setRuntimeValue).toHaveBeenCalledWith(
-          'Human',
-          'activeBuffs',
-          [{ effect: 'double_move', duration: 2 }],
-          'MyCampaign',
-        );
-        for (const check of extraChecks) {
-          expect(setRuntimeValue).toHaveBeenCalledWith('Human', check.key, check.value, 'MyCampaign');
-        }
-      },
-    );
-  });
-
   describe('remove_active_buff effect type', () => {
-    it('removes buff by name from activeBuffs', () => {
+    // The producer's byte-exact tuple (useCharActionsAttackHandlers.js:319
+    // arms buffName 'Reckless Attack'); the cleanup-table leg strips ONLY
+    // this holder's reckless_attack te — a foreign holder's row survives.
+    it('removes the named buff, preserves sibling buffs, and strips the cleanup table te leg', () => {
       emptyRuntime(
-        [{ target: 'Human', effects: [{ type: 'remove_active_buff', buffName: 'RecklessAttack' }], appliedRound: 1 }],
+        [{ target: 'Human', effects: [{ type: 'remove_active_buff', buffName: 'Reckless Attack' }], appliedRound: 1 }],
         {
           'Human::activeBuffs': [
-            { name: 'RecklessAttack', effect: 'reckless_attack', duration: 3 },
+            { name: 'Reckless Attack', effect: 'advantage_attacks_advantage_against', duration: 3 },
             { name: 'DivineSmite', effect: 'divine_smite', duration: 2 },
+          ],
+          'campaign::targetEffects': [
+            { effect: 'reckless_attack', target: 'Human', source: 'Human', duration: 'until_start_of_next_turn' },
+            { effect: 'reckless_attack', target: 'Orc', source: 'Orc', duration: 'until_start_of_next_turn' },
           ],
         },
       );
@@ -267,6 +233,12 @@ describe('clearExpirationEffects effect types (via clearAllExpirationEffects)', 
         'Human',
         'activeBuffs',
         [{ name: 'DivineSmite', effect: 'divine_smite', duration: 2 }],
+        'MyCampaign',
+      );
+      expect(setRuntimeValue).toHaveBeenCalledWith(
+        'campaign',
+        'targetEffects',
+        [{ effect: 'reckless_attack', target: 'Orc', source: 'Orc', duration: 'until_start_of_next_turn' }],
         'MyCampaign',
       );
     });
@@ -343,14 +315,6 @@ describe('clearExpirationEffects effect types (via clearAllExpirationEffects)', 
         ],
       },
       {
-        type: 'large_form_end',
-        stage: { activeBuffs: [{ name: 'LargeForm', effect: 'large_form', duration: 2 }] },
-        checks: [
-          { key: 'largeFormActive', value: false },
-          { key: 'activeBuffs', value: [] },
-        ],
-      },
-      {
         type: 'remove_bardic_inspiration',
         checks: [
           { key: 'bardicInspirationDie', value: null },
@@ -406,12 +370,6 @@ describe('clearExpirationEffects effect types (via clearAllExpirationEffects)', 
         ],
       },
       {
-        type: 'remove_cosmic_omen',
-        checks: [
-          { key: 'cosmicOmenEffect', value: null },
-        ],
-      },
-      {
         type: 'remove_regenerate_buff',
         checks: [
           { key: 'regenerateActive', value: null },
@@ -445,27 +403,12 @@ describe('clearExpirationEffects effect types (via clearAllExpirationEffects)', 
     );
   });
 
-  describe('speed_zero effect type', () => {
-    it('removes speed_zero from activeConditions, leaving the surviving bytes', () => {
-      emptyRuntime(
-        [{ target: 'Human', effects: [{ type: 'speed_zero' }], appliedRound: 1 }],
-        { 'Human::activeConditions': ['speed_zero', 'poisoned'] },
-      );
-
-      clearAllExpirationEffects('Goblin', 'MyCampaign');
-
-      // Merged one-write strip (§5 MA-0809 same-endpoint reorder law): ONE
-      // setRuntimeObject, zero per-key activeConditions writes.
-      expect(setRuntimeObject).toHaveBeenCalledWith('Human', { activeConditions: ['poisoned'] }, 'MyCampaign');
-      expect(writesTo('Human', 'activeConditions')).toHaveLength(0);
-    });
-  });
-
   describe('remove_feign_death_buff effect type', () => {
     it('removes the buff and exactly blinded+incapacitated+speed_zero, converging to the surviving bytes', () => {
       const myList = [
         // until:'combat' — class-marked so the seam dispatches it (2026-11-29
-        // ladder); see emptyRuntime above for the harness-wide stamp.
+        // ladder); this test's own mock below does NOT stamp, so the entry
+        // carries the marker explicitly.
         { target: 'Human', effects: [{ type: 'remove_feign_death_buff', buffName: 'FeignDeath' }], appliedRound: 1, until: 'combat' },
       ];
       // Stateful store: each sequential condition removal READS the previous

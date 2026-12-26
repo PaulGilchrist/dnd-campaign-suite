@@ -1,11 +1,11 @@
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-25
 /* ------------------------------------------------------------------ */
 /*  #1002 (Class C transport wiring) — the WRAPPER leg of the          */
 /*  characters roster transport for the dedicated spellCastService     */
 /*  dispatch arms. Each wired wrapper destructures `characters` and    */
-/*  rides it into the service metaCtx — the handleStinkingCloud :371   */
-/*  idiom VERBATIM (destructure + spread; the service leg then forwards */
-/*  metaCtx?.characters to executeHandler's 5th arg).                  */
+/*  rides it into the service metaCtx — the handleStinkingCloud        */
+/*  idiom VERBATIM (destructure + spread; the service leg then         */
+/*  forwards metaCtx?.characters to executeHandler's 5th arg).         */
 /*                                                                     */
 /*  Chain coverage (this file owns the MIDDLE link):                   */
 /*   - hub leg (execution/index.js call sites → wrapper): pinned in    */
@@ -15,6 +15,20 @@
 /*     THIS FILE;                                                      */
 /*   - service leg (metaCtx?.characters → executeHandler 5th arg):     */
 /*     the *Service.test.js lanes (#1002 transport pins).              */
+/*                                                                     */
+/*  Ownership split (cited, NEVER re-grown here):                      */
+/*   - no-fallback undefined face (no roster → the key stays           */
+/*     undefined, never fabricated): spellCastService.noformula-       */
+/*     services.test.js — every span row runs the REAL wrapper         */
+/*     roster-less and asserts the exact trigger metaCtx (any          */
+/*     fabricated roster flips it red), and its Command row pins the   */
+/*     modal-payload face explicitly (`characters: undefined` via      */
+/*     toStrictEqual).                                                 */
+/*   - dominate duel-expiry side-route (exact tuple + count +          */
+/*     pre-trigger ordering): noformula-services.test.js (the two      */
+/*     `duel: true` rows, REAL wrappers over a spy).                   */
+/*   - handleTashasHideousLaughter wrapper leg:                        */
+/*     triggerSpells.tasha.test.js (same-reference roster + purity).   */
 /*                                                                     */
 /*  Mock discipline (DURABLE-INFRA): the service modules ride          */
 /*  importActual-spread — Vitest 5.1.2 factory mocks THROW on missing  */
@@ -60,6 +74,10 @@ vi.mock('../../../features/dominatePersonService.js', async (importOriginal) => 
     ...(await importOriginal()),
     triggerDominatePerson: vi.fn(async () => null),
 }));
+vi.mock('../../../features/stinkingCloudService.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    triggerStinkingCloud: vi.fn(async () => null),
+}));
 vi.mock('../../../features/sleetStormService.js', async (importOriginal) => ({
     ...(await importOriginal()),
     triggerSleetStorm: vi.fn(async () => null),
@@ -78,6 +96,7 @@ import {
     handleDominateBeast,
     handleDominateMonster,
     handleDominatePerson,
+    handleStinkingCloud,
     handleSleetStorm,
 } from './triggerSpells.js';
 import { triggerHoldMonster } from '../../../features/holdMonsterService.js';
@@ -87,6 +106,7 @@ import { triggerFriends } from '../../../features/friendsService.js';
 import { triggerDominateBeast } from '../../../features/dominateBeastService.js';
 import { triggerDominateMonster } from '../../../features/dominateMonsterService.js';
 import { triggerDominatePerson } from '../../../features/dominatePersonService.js';
+import { triggerStinkingCloud } from '../../../features/stinkingCloudService.js';
 import { triggerSleetStorm } from '../../../features/sleetStormService.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -102,6 +122,10 @@ const SERVICE_ARMS = [
     { label: 'handleHoldMonster', wrapper: handleHoldMonster, trigger: triggerHoldMonster, spell: { name: 'Hold Monster', level: 5 } },
     { label: 'handleSuggestion', wrapper: handleSuggestion, trigger: triggerSuggestion, spell: { name: 'Suggestion', level: 2 } },
     { label: "handleOttoDance", wrapper: handleOttoDance, trigger: triggerOttoDance, spell: { name: "Otto's Irresistible Dance", level: 6 } },
+    // The idiom's OWN precedent arm — its wrapper leg is covered ONLY here
+    // (the hub-leg file mocks the wrapper; stinkingCloudService.test.js owns
+    // the service leg; the noformula-services roster stops at Dominate Person).
+    { label: 'handleStinkingCloud', wrapper: handleStinkingCloud, trigger: triggerStinkingCloud, spell: { name: 'Stinking Cloud', level: 3 } },
     // #34(iii) service-lane threading: the sleet arm feeds the handler's
     // cast-time Prone immunity gate (sleetStormHandler.handle 5th arg) —
     // same spread-only idiom as the rows above.
@@ -134,14 +158,6 @@ describe('#1002 wrapper transport — the spread-only arms carry characters into
         // Caller purity: the caller's metaCtx is never stamped with characters.
         expect(callerMeta).not.toHaveProperty('characters');
     });
-
-    it('handleHoldMonster with NO characters face: the spread key stays undefined (never fabricated)', async () => {
-        await handleHoldMonster({ spell: { name: 'Hold Monster', level: 5 }, metaCtx: {}, spellSaveDc: 17, playerStats: PLAYER_STATS, campaignName: CAMPAIGN, mapName: MAP });
-
-        expect(triggerHoldMonster).toHaveBeenCalledTimes(1);
-        const [, metaArg] = triggerHoldMonster.mock.calls[0];
-        expect(metaArg.characters).toBeUndefined();
-    });
 });
 
 describe('#1002 wrapper transport — the getTargetInfo arms stamp targetName AND characters into the service metaCtx', () => {
@@ -165,15 +181,6 @@ describe('#1002 wrapper transport — the getTargetInfo arms stamp targetName AN
         expect(metaArg.characters).toBe(ROSTER); // the transport face
         expect(metaArg.targetName).toBe('Goblin'); // the arm's own stamp rides beside it
         expect(metaArg.spellSaveDc).toBe(17);
-    });
-
-    it('handleDominateMonster/Person run the compelled-duel expiry check pre-trigger (the roster does not disturb it)', async () => {
-        const { checkCompelledDuelAttackExpiry } = await import('../../../../automation/index.js');
-
-        await handleDominateMonster({ spell: { name: 'Dominate Monster', level: 8 }, metaCtx: {}, spellSaveDc: 17, playerStats: PLAYER_STATS, campaignName: CAMPAIGN, mapName: MAP, getTargetInfo, characters: ROSTER });
-
-        expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledWith(PLAYER_STATS.name, 'Goblin', CAMPAIGN);
-        expect(triggerDominateMonster).toHaveBeenCalledTimes(1);
     });
 });
 
@@ -199,12 +206,5 @@ describe('#1002 wrapper transport — handleCommand rides characters in the moda
         expect(popup.payload.targetName).toBe('Goblin');
         // Caller purity: the caller's metaCtx is never stamped.
         expect(callerMeta).not.toHaveProperty('characters');
-    });
-
-    it('with NO characters face: the payload metaCtx key stays undefined (never fabricated)', async () => {
-        const result = await handleCommand({ spell: { name: 'Command', level: 1 }, metaCtx: {}, spellSaveDc: 15, getTargetInfo, playerStats: PLAYER_STATS, campaignName: CAMPAIGN, mapName: MAP });
-
-        const payloadMeta = result.result.automationPopup.payload.metaCtx;
-        expect(payloadMeta.characters).toBeUndefined();
     });
 });

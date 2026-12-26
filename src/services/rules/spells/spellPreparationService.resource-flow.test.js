@@ -1,17 +1,21 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // RESOURCE-FLOW lane — the generic slot/SP payment ledger of spellPreparationService.prepareSpellCast.
-// Line refs verified against source 2026-12-12. Residuals UNIQUE to this lane:
-//   (1) consumeBaseSlot (:1090) / consumeUpcastSlot (:1035) payment ladder — stored-number
+// References are by FUNCTION NAME (line numbers drift — re-verified against source 2026-12-25).
+// Residuals UNIQUE to this lane:
+//   (1) consumeBaseSlot / consumeUpcastSlot payment ladder — stored-number
 //       pays, stored-0 is HONORED (deny, zero writes), real-store-null falls back to the
 //       spellAbilities max face, deny never writes; upcast pays the upcast key and never
 //       downgrades to a live lower slot;
-//   (2) falsy upcastLevel pays BASE (:1304 `isUpcast && upcastLevel ? upcastLevel : spell.level`);
-//   (3) Psionic Sorcery SP ledger (:1015-1033) — cost at EFFECTIVE level (:1017), exact-of-1
-//       write / no-double-charge (CLA-271), payment-before-log order, refusals (zero SP,
-//       missing SP, opt-out, off-list) fall through to the slot lane;
-//   (4) free-vs-paid exclusivity — consumeSpellResource (:1154) branch order, free outranks
-//       SP (:1333 !isFreeCast gate), refuted flags (fix#341(a)) pay normally and LOUD;
-//   (5) SP-005 metaCtx envelope (:1363-1364) full-set both directions on every row.
+//   (2) falsy upcastLevel pays BASE (prepareSpellCast:
+//       `isUpcast && upcastLevel ? upcastLevel : spell.level`);
+//   (3) Psionic Sorcery SP ledger (applyPsionicSorceryPayment) — cost at EFFECTIVE level,
+//       exact-of-1 write / no-double-charge (CLA-271), payment-before-log order, refusals
+//       (zero SP, missing SP, opt-out, off-list, non-finite bucket) fall through to the
+//       slot lane;
+//   (4) free-vs-paid exclusivity — consumeSpellResource branch order, free outranks
+//       SP (the !isFreeCast gate at the usePsionicPayment seam), refuted flags
+//       (fix#341(a), resolveFreeCastPayment) pay normally and LOUD;
+//   (5) SP-005 metaCtx envelope (prepareSpellCast tail) full-set both directions on every row.
 //
 // NOT owned here (siblings, verified 2026-12-12):
 //   • campaign-arity contract (every store read/write carries campaignName) — OWNED by
@@ -26,7 +30,7 @@
 //
 // Disk rows (readFileSync + drift-throw at load — fabrication-ban): the fixture spells ARE
 // the real rows. 5e AND 2024 Fireball lv3 (the payment lane has NO ruleset branch — the
-// file's only rules check, isWizardRitualAdeptSpell :459, is ritual-gated and dark for
+// file's only rules check, isWizardRitualAdeptSpell, is ritual-gated and dark for
 // Fireball in both rulesets, so one twin row suffices for payment); 2024 Arms of Hadar lv1
 // (2024-only — census-asserted ABSENT from 5e spells.json — and ON the Psionic list);
 // 2024 Sorcerer majors[0] 'Aberrant Sorcery' feature 'Psionic Sorcery' lv6 automation
@@ -35,7 +39,7 @@
 // isPsionicSpell/hasPsionicSorcery over the disk-derived list, never canned.
 //
 // Mock census (exact-of-5 mocked boundaries of the unit under test): useRuntimeState
-// (mem-backed, real missing-byte NULL contract per useRuntimeState.js:74), combatData,
+// (mem-backed, real missing-byte NULL contract per getRuntimeValue in useRuntimeState.js), combatData,
 // concentrationService, storage, logService(addEntry->Promise). The unit under test is
 // NEVER mocked; all vi.mock targets are direct import paths. Campaign locked 'test-campaign'
 // on every tuple. NO-CLOCK: zero timers; the only Date.now() is the opaque log timestamp.
@@ -79,8 +83,8 @@ if (!psionicFeature || psionicFeature.level !== 6
 }
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
-  // Campaign-agnostic per-character Maps — the REAL store shape (useRuntimeState.js:72-75):
-  // getRuntimeValue is declared arity-2 and its missing byte is NULL, not undefined.
+  // Campaign-agnostic per-character Maps — the REAL store shape (getRuntimeValue in
+  // useRuntimeState.js): declared arity-2 and its missing byte is NULL, not undefined.
   // INTENTIONAL OMISSION: claimOncePerRoundLatch is deliberately NOT provided —
   // the LIST-backed free-cast lane must never claim, so the claim-skip is pinned
   // implicitly (a stray claim TypeErrors against this mock). If this mock is
@@ -133,7 +137,7 @@ const seed = (name, pairs) => Object.entries(pairs).forEach(([k, v]) => {
   stores.get(name).set(k, v);
 });
 
-// spellAbilities carries ONLY the max face consumeBaseSlot :1093 / consumeUpcastSlot :1038 read.
+// spellAbilities carries ONLY the max face consumeBaseSlot / consumeUpcastSlot read.
 function casterStats(name, { rules, cls, ability, passives = [], max = {} }) {
   return {
     name,
@@ -146,7 +150,7 @@ function casterStats(name, { rules, cls, ability, passives = [], max = {} }) {
   };
 }
 const wizardMax = { spell_slots_level_3: 4 };
-// Passive = automationInfoBuilder/psionic.js:17-23 coercion of the disk feature above.
+// Passive = the 'psionic_sorcery' builder in automationInfoBuilder/psionic.js coerces the disk feature above.
 const psionicSorceryPassive = {
   type: 'psionic_sorcery',
   name: psionicFeature.name,
@@ -192,7 +196,7 @@ describe('prepareSpellCast — slot payment ledger (consumeBaseSlot/consumeUpcas
 
     expect(result.slotConsumed).toBe(pays !== null);
     expect(result.freeCastUsed).toBe(false);
-    // SP-005 envelope (:1363-1364), full-set both directions, no fabricated keys.
+    // SP-005 envelope (prepareSpellCast tail), full-set both directions, no fabricated keys.
     expect(result.metaCtx).toStrictEqual({
       oldConcentrationSpell: null,
       shouldSetConcentration: false,
@@ -293,12 +297,12 @@ describe('prepareSpellCast — Psionic Sorcery SP payment (REAL metamagicRules v
       slotConsumed: false,
       freeCastUsed: false,
     });
-    // CLA-271 (git c4b9e8a17): exactly ONE write — the SP. The slot branch (:1176 gate)
-    // must stay shut.
+    // CLA-271 (git c4b9e8a17): exactly ONE write — the SP. The slot branch (the
+    // !result.metaCtx._psionicUsed gate in consumeSpellResource) must stay shut.
     expect(setRuntimeValue.mock.calls).toEqual([[SORCERER, 'sorceryPoints', after, CAMPAIGN]]);
-    // Payment-before-log ledger (:1018 -> :1022): a failed log can never hide a spent SP.
+    // Payment-before-log ledger (applyPsionicSorceryPayment): a failed log can never hide a spent SP.
     expect(setRuntimeValue.mock.invocationCallOrder[0]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);
-    // Log: full entry, byte-exact note (:1029), timestamp opaque (never a pinned clock value).
+    // Log: full entry, byte-exact note, timestamp opaque (never a pinned clock value).
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
       type: 'psionic_sorcery',
@@ -320,7 +324,7 @@ describe('prepareSpellCast — Psionic Sorcery SP payment (REAL metamagicRules v
 
     const paid = await cast(diskAoH24, stats, { usePsionicPayment: true });
     expect(paid.slotConsumed).toBe(false);
-    // Zero is a real stored byte, written verbatim (:1018).
+    // Zero is a real stored byte, written verbatim (applyPsionicSorceryPayment).
     expect(setRuntimeValue.mock.calls).toEqual([[SORCERER, 'sorceryPoints', 0, CAMPAIGN]]);
 
     // Seam: the sequel reads the store-written 0 (no fallback resurrection) -> SP refuses, slot pays.
@@ -339,7 +343,7 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
   it.each([
     { label: 'PS-insufficient-zero: stored 0 SP < cost 1 -> no SP write, slot pays 2->1', spSeed: { sorceryPoints: 0 }, opts: { usePsionicPayment: true }, readNever: false, pay: ['spell_slots_level_1', 2, 1] },
     { label: 'PS-absent: real-store null ?? 0 -> deny, slot pays (no resurrection of missing SP)', spSeed: {}, opts: { usePsionicPayment: true }, readNever: false, pay: ['spell_slots_level_1', 2, 1] },
-    { label: 'PS-optout: fresh 5 SP but no usePsionicPayment flag -> sorceryPoints never READ (:1333 && gate)', spSeed: { sorceryPoints: 5 }, opts: {}, readNever: true, pay: ['spell_slots_level_1', 2, 1] },
+    { label: 'PS-optout: fresh 5 SP but no usePsionicPayment flag -> sorceryPoints never READ (the prepareSpellCast usePsionicPayment && gate)', spSeed: { sorceryPoints: 5 }, opts: {}, readNever: true, pay: ['spell_slots_level_1', 2, 1] },
     { label: 'PS-offlist: Fireball is NOT on the disk psionic list — REAL predicate denies, SP never READ', spell: diskFB24, spSeed: { sorceryPoints: 5 }, opts: { usePsionicPayment: true }, readNever: true, pay: ['spell_slots_level_3', 4, 3] },
   ])('$label', async ({ spell = diskAoH24, spSeed, opts, readNever, pay }) => {
     const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2, spell_slots_level_3: 4 } });
@@ -363,19 +367,20 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
     expect(errSpy).toHaveBeenCalledTimes(0);
   });
 
-  // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric sorceryPoints
-  // bucket coerces to NaN through Number(), and `NaN < effectiveSpellLevel`
-  // is FALSE — pre-fix a corrupt bucket sailed the payment gate and the spend
-  // wrote NaN−level into sorceryPoints. The guard refuses the payment loudly
-  // (the caster pays the slot instead — this lane's own fall-through shape):
-  // loud console.error, ZERO SP writes, no psionic_sorcery log.
-  // Finiteness, not typeof.
+  // NaN-GATE family PART 2(1) (fixpass⚠#360): a corrupt sorceryPoints bucket
+  // coerces through Number(), and `NaN < effectiveSpellLevel` is FALSE —
+  // pre-fix a corrupt bucket sailed the payment gate and the spend wrote
+  // NaN−level into sorceryPoints. The guard is FINITENESS, not typeof/isNaN
+  // (both would wave Infinity through). It refuses the payment loudly (the
+  // caster pays the slot instead — this lane's own fall-through shape): loud
+  // console.error, ZERO SP writes, no psionic_sorcery log. Two rows = the
+  // guard's full behavioral partition: NaN-class corruption ('abc' ->
+  // Number() -> NaN, identical to a stored NaN or object) and the
+  // non-finite-number class (Infinity — the falsifier for isNaN/typeof-only guards).
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
-  ])('refuses the PS payment with zero SP writes when sorceryPoints is %s — NaN would sail past `< cost` into the spend', async (_label, sp) => {
+  ])('refuses the PS payment with zero SP writes when sorceryPoints is %s — a corrupt bucket would sail past `< cost` into the spend', async (_label, sp) => {
     const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2 } });
     seed(SORCERER, { sorceryPoints: sp, spell_slots_level_1: 2 });
 
@@ -400,8 +405,8 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
     expect(result.freeCastUsed).toBe(true);
     expect(result.slotConsumed).toBe(false);
     // FREE_CAST_CHECKS runtimeSelectionFreeCast grants via the NR list —
-    // the intersection is TRUE, no refutation noise, and the :1333 !isFreeCast gate
-    // keeps SP wholly dark.
+    // the intersection is TRUE, no refutation noise, and the !isFreeCast gate at
+    // the usePsionicPayment seam keeps SP wholly dark.
     expect(setRuntimeValue.mock.calls).toEqual([
       [SORCERER, 'naturalRecoveryFreeCast', null, CAMPAIGN],
       [SORCERER, 'naturalRecoveryFreeCastUsed', true, CAMPAIGN],

@@ -1,23 +1,24 @@
-// @maintained-by-ai 2026-12-19 — deterministic mocked-seam lane; every external
-// module (runtime store, dice, log, damage, findLastAttack) is mocked, so only the
-// handler composition runs under test and no churn is needed unless the Fire's Burn
-// handler contract itself moves.
+// @maintained-by-ai 2026-12-25
+// Deterministic mocked-seam lane: every external module (runtime store, dice, log,
+// damage, findLastAttack) is mocked, so only the Fire's Burn handler composition
+// runs under test and no churn is needed unless the handler contract itself moves.
 //
-// Seam vs. giantAncestry-firesBurn.regression.test.js: THIS lane MOCKS findLastAttack
-// and owns the steady-state gate consumption + exact-key `firesBurnUses` spend pins
-// at the direct entry. The regression sibling runs the REAL findLastAttack parser
-// against campaign.lastAttack record shapes (CLA-141 defect locks) — no parser-shape
-// tests live here. The logged miss / no-damage refusals (attackerHitRefusal branch,
-// fires_burn_refused log row) are locked there against the real parser and are NOT
-// re-pinned here.
+// Seam vs. giantAncestry-firesBurn.regression.test.js: THIS lane MOCKS
+// findLastAttack and owns the direct-entry pins — the steady-state exact-key
+// `firesBurnUses` spend + own log composition, the zero-uses exhaustion face, the
+// resolver corrupt-uses face, the single attackerRollGate wiring refusal
+// (not_your_attack — the one branch the regression table does not carry), and the
+// damage-resolver refusal faces (corrupt damage/damageType fields + honest-null
+// roll). The regression sibling runs the REAL findLastAttack parser against
+// campaign.lastAttack record shapes (CLA-141 defect locks) and owns the logged
+// no-record / not-an-attack / miss / no-damage refusals plus the
+// applyDamageToTarget argument pin — no parser-shape tests live here. The
+// fire_burn info-builder envelope and routeAutomation routing are pinned by
+// automationInfoBuilder/elemental-handlers.test.js and
+// automationCollector.types.test.js — not re-pinned here.
 //
-// Gate refusal branches: the direct lane keeps a single refusal pin proving its
-// wiring through the shared attackerRollGate plus its distinct log composition.
-// (The dispatch-lane happy path + the four trigger-gate refusal table retired with
-// their dead module — owner ruling 2026-12-19, :648 dead-code-retire.)
-//
-// Fire's Burn has NO save-for-half: the handler deals full damage with no SavePrompt
-// dispatch, so there is no save-shape pin on this seam.
+// Fire's Burn has NO save-for-half: the handler deals full damage with no
+// SavePrompt dispatch, so there is no save-shape pin on this seam.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -206,6 +207,41 @@ describe('giantAncestry Fire\'s Burn (mocked findLastAttack seam)', () => {
             consoleSpy.mockRestore();
         });
 
+        // The zero-uses exhaustion face at the direct entry (ancestryNoUsesPopup):
+        // the gate sits BEFORE the trigger probe, so the exhaustion copy wins and
+        // the trigger is never consulted; the shared helper logs the
+        // fires_burn_refused (no_uses_remaining) row with zero writes. Family
+        // precedent: the cloudsJaunt / hillsTumble lanes each pin their own
+        // handler's zero face — this lane owns Fire's Burn's.
+        it('refuses at zero uses with the Long-Rest message, logs fires_burn_refused (no_uses_remaining), and never probes the trigger', async () => {
+            makeUsesMock('firesBurnUses', 0);
+
+            const result = await handleFiresBurnDirect(directAction, makePlayerStats(), 'campaign');
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: "Fire's Burn",
+                    description: "Fire's Burn has no uses remaining. Uses will reset on the next Long Rest.",
+                    automation: directAction.automation,
+                },
+            });
+            expect(findLastAttack).not.toHaveBeenCalled();
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            // objectContaining: logFeatureRefusal adds a timestamp.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'fires_burn_refused',
+                reason: 'no_uses_remaining',
+                characterName: 'TestHero',
+                abilityName: "Fire's Burn",
+                description: "Fire's Burn refused: no uses remaining (uses will reset on the next Long Rest). Nothing spent.",
+            }));
+        });
+
         // fixpass#1250 (B5-13 S207 batch 2 — the #1247-H2 follow-on): the
         // retired `damage || '1d10'` / `damageType || 'Fire'` tails FABRICATED
         // game value for a corrupt automation row — the formula is the ROLLED
@@ -215,36 +251,17 @@ describe('giantAncestry Fire\'s Burn (mocked findLastAttack seam)', () => {
         // damage"), so a valueless/garbage field is corrupt-only → the
         // resolver refuses LOUDLY with the defect-popup idiom, ZERO writes
         // (before the uses spend: no spend, no roll, no damage, no log).
-        it('a corrupt damage field refuses loudly — zero roll/spend/damage/log (B5-13, fixpass#1250)', async () => {
+        // One disjunctive guard branch — the two corrupt faces share the
+        // identical refusal, so they share one assertion-identical table.
+        it.each([
+            ['damage field', { damage: undefined }],
+            ['damageType field', { damageType: undefined }],
+        ])('a corrupt %s refuses loudly — zero roll/spend/damage/log (B5-13, fixpass#1250)', async (_label, override) => {
             const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
             makeUsesMock('firesBurnUses', 3);
             const corruptAction = {
                 name: "Fire's Burn",
-                automation: { ...directAction.automation, damage: undefined },
-            };
-
-            const result = await handleFiresBurnDirect(corruptAction, makePlayerStats(), 'campaign');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toBe("Fire's Burn could not be used — its automation row authors no valid damage formula or damage type. Nothing was spent.");
-            expect(rollExpression).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-            expect(applyDamageToTarget).not.toHaveBeenCalled();
-            expect(consoleError).toHaveBeenCalledWith(
-                "[giantAncestry] Fire's Burn automation authors no valid damage formula/damage type — refusing to fabricate the roll (B5-13):",
-                corruptAction.automation,
-            );
-            consoleError.mockRestore();
-        });
-
-        it('a corrupt damageType field refuses loudly — zero roll/spend/damage/log (B5-13, fixpass#1250)', async () => {
-            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-            makeUsesMock('firesBurnUses', 3);
-            const corruptAction = {
-                name: "Fire's Burn",
-                automation: { ...directAction.automation, damageType: undefined },
+                automation: { ...directAction.automation, ...override },
             };
 
             const result = await handleFiresBurnDirect(corruptAction, makePlayerStats(), 'campaign');

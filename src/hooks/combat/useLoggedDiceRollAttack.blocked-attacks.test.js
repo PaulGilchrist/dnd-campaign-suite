@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Owns the blocked-attack lane of createLogAndShow: the real attackBlockers.js
 // unblockers (popup + log content, roll aborted), attacker-side Sanctuary end,
 // Compelled Duel expiry, Resilient Sphere auto-miss, and the starryDragon.js
@@ -229,8 +229,9 @@ beforeEach(() => {
 describe('createLogAndShow - attack blockers (real attackBlockers.js)', () => {
     // One census test for all five BLOCKERS-table entries: every handler is
     // wired identically (check → popup + log row + abort), so five near-copies
-    // add no confidence. Each round enables exactly one blocker.
-    it('every blocker shows popup, logs, and aborts the roll; first match wins', async () => {
+    // add no confidence. Each round enables exactly one blocker; the
+    // short-circuit and clean-attack control rounds close the truth table.
+    it('every blocker aborts the roll, first match wins, and a clean attack proceeds unblocked', async () => {
         for (const { handler } of blockerTests) {
             handler.mockReturnValue(true);
             await createLogAndShow(deps)('Longsword', 5, 'attack', {
@@ -271,58 +272,47 @@ describe('createLogAndShow - attack blockers (real attackBlockers.js)', () => {
         expect(addEntry).toHaveBeenCalledTimes(blockerTests.length + 1);
         expect(deps.setPopupHtml).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Forcecage' }));
         expect(rollD20).not.toHaveBeenCalled();
-    });
 
-    it('proceeds with a normal d20 attack when no blocker fires', async () => {
+        // Clean-attack control: every blocker disarmed, the same press proceeds —
+        // d20 popup + exactly one roll row, and ZERO new campaign-log rows.
+        isForcecageBlocked.mockReturnValue(false);
+        isMazeBlocked.mockReturnValue(false);
         await createLogAndShow(deps)('Longsword', 5, 'attack', {
             targetName: 'Goblin',
             attackerName: 'TestFighter',
         });
-
         expect(rollD20).toHaveBeenCalled();
         expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ type: 'd20' }));
-        // Exactly one roll row, no blocker info row.
         expect(deps.logEntry).toHaveBeenCalledTimes(1);
         expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({ type: 'roll', hit: true }));
-        expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            text: expect.stringContaining('blocked by'),
-        }));
+        expect(addEntry).toHaveBeenCalledTimes(blockerTests.length + 1);
     });
 });
 
 describe('createLogAndShow - sanctuary', () => {
-    it('ends the attacker\'s own Sanctuary when they make an attack, and the roll proceeds', async () => {
+    it.each([
+        ['warded on the attacker', [{ effect: 'sanctuary', target: 'TestFighter', source: 'Cleric' }], true],
+        ['warded on SomeoneElse', [{ effect: 'sanctuary', target: 'SomeoneElse', source: 'Cleric' }], false],
+    ])('ends Sanctuary only when it guards the attacker — %s', async (_label, effects, shouldEnd) => {
         // No context.attackerName: exercises the characterName fallback too.
-        getRuntimeValue.mockImplementation((key, prop) => {
-            if (key === 'campaign' && prop === 'targetEffects') {
-                return [{ effect: 'sanctuary', target: 'TestFighter', source: 'Cleric' }];
-            }
-            return null;
-        });
+        getRuntimeValue.mockImplementation((key, prop) => (
+            key === 'campaign' && prop === 'targetEffects' ? effects : null
+        ));
         await createLogAndShow(deps)('Longsword', 5, 'attack', { targetName: 'Goblin' });
 
-        expect(endSanctuary).toHaveBeenCalledTimes(1);
-        expect(endSanctuary).toHaveBeenCalledWith(
-            'Cleric',
-            'TestFighter',
-            'test-campaign',
-            expect.stringContaining('made an attack'),
-        );
-        // Self-targeted Sanctuary does not gate the roll — the attack proceeds.
-        expect(rollD20).toHaveBeenCalled();
-        expect(deps.logEntry).toHaveBeenCalledTimes(1);
-    });
-
-    it('leaves a Sanctuary on another creature untouched by my attack', async () => {
-        getRuntimeValue.mockImplementation((key, prop) => {
-            if (key === 'campaign' && prop === 'targetEffects') {
-                return [{ effect: 'sanctuary', target: 'SomeoneElse', source: 'Cleric' }];
-            }
-            return null;
-        });
-        await createLogAndShow(deps)('Longsword', 5, 'attack', { targetName: 'Goblin' });
-
-        expect(endSanctuary).not.toHaveBeenCalled();
+        if (shouldEnd) {
+            expect(endSanctuary).toHaveBeenCalledTimes(1);
+            expect(endSanctuary).toHaveBeenCalledWith(
+                'Cleric',
+                'TestFighter',
+                'test-campaign',
+                expect.stringContaining('made an attack'),
+            );
+        } else {
+            // A Sanctuary on somebody else is NOT ended by my attack.
+            expect(endSanctuary).not.toHaveBeenCalled();
+        }
+        // The roll proceeds either way — the ender never gates the attack.
         expect(rollD20).toHaveBeenCalled();
     });
 });
@@ -335,7 +325,13 @@ describe('createLogAndShow - Invisibility spell ender (S315)', () => {
     // every attack press (sheet presses — which also carry the press-time ender
     // at useCharActionsAttackHandlers.js:150 — monster chips, reactions/OA,
     // automation), so the spell ender is pinned here beside the Sanctuary end.
-    it('ends the attacker\'s Invisibility on the attack roll, roll proceeds', async () => {
+    // The attackerName → characterName fallback is pinned by the sanctuary
+    // it.each above: the same resolved attacker local feeds both enders.
+    it.each([
+        { face: 15, hit: true, label: 'hit face' },
+        { face: 1, hit: false, label: 'natural-1 miss face' },
+    ])('ends the attacker\'s Invisibility on the attack roll; a miss still ends it ($label)', async ({ face, hit }) => {
+        rollD20.mockReturnValue(face);
         await createLogAndShow(deps)('Longsword', 5, 'attack', {
             targetName: 'Goblin',
             attackerName: 'TestFighter',
@@ -343,29 +339,28 @@ describe('createLogAndShow - Invisibility spell ender (S315)', () => {
 
         expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestFighter', 'test-campaign');
         expect(rollD20).toHaveBeenCalled();
+        expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({ hit }));
     });
+});
 
-    it('falls back to characterName when the context carries no attackerName', async () => {
-        await createLogAndShow(deps)('Longsword', 5, 'attack', { targetName: 'Goblin' });
+describe('createLogAndShow - attack-only pre-phase gate', () => {
+    it('never runs the attack-gated enders for a non-attack roll', async () => {
+        // Sanctuary armed on the attacker: only an ATTACK press may end it.
+        getRuntimeValue.mockImplementation((key, prop) => (
+            key === 'campaign' && prop === 'targetEffects'
+                ? [{ effect: 'sanctuary', target: 'TestFighter', source: 'Cleric' }]
+                : null
+        ));
 
-        expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestFighter', 'test-campaign');
-    });
-
-    it('ends Invisibility even on a miss — the ender fires before the roll resolves', async () => {
-        rollD20.mockReturnValue(1); // natural 1 → auto-miss face
-        await createLogAndShow(deps)('Longsword', 5, 'attack', {
-            targetName: 'Goblin',
-            attackerName: 'TestFighter',
-        });
-
-        expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestFighter', 'test-campaign');
-        expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({ hit: false }));
-    });
-
-    it('never runs for non-attack rolls', async () => {
         await createLogAndShow(deps)('Athletics', 3, 'check', {});
 
+        // runAttackPrePhase is attack-gated (invisibility + Sanctuary enders
+        // stay inert); the duel-expiry consultation is attack-gated inside
+        // targetResolution.js. The check itself still resolves.
         expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
+        expect(endSanctuary).not.toHaveBeenCalled();
+        expect(checkCompelledDuelAttackExpiry).not.toHaveBeenCalled();
+        expect(rollD20).toHaveBeenCalled();
     });
 });
 
@@ -383,24 +378,6 @@ describe('createLogAndShow - Compelled Duel attack expiry', () => {
         // Expiry is advisory only — the attack itself is not blocked.
         expect(rollD20).toHaveBeenCalled();
         expect(deps.logEntry).toHaveBeenCalledTimes(1);
-    });
-
-    it('never runs for non-attack rolls: no duel consultation, no Sanctuary end', async () => {
-        // Arm Sanctuary on the attacker: the attack-only pre-phase gate
-        // (useLoggedDiceRollAttack.js runAttackPrePhase) must keep a check
-        // roll from ending it — and from consulting duel expiry either.
-        getRuntimeValue.mockImplementation((key, prop) => {
-            if (key === 'campaign' && prop === 'targetEffects') {
-                return [{ effect: 'sanctuary', target: 'TestFighter', source: 'Cleric' }];
-            }
-            return null;
-        });
-        await createLogAndShow(deps)('Athletics', 3, 'check', {});
-
-        expect(checkCompelledDuelAttackExpiry).not.toHaveBeenCalled();
-        expect(endSanctuary).not.toHaveBeenCalled();
-        // The check itself still resolves.
-        expect(rollD20).toHaveBeenCalled();
     });
 });
 
@@ -429,7 +406,8 @@ describe('createLogAndShow - Resilient Sphere auto-miss', () => {
         const context = { targetName: 'Goblin', attackerName: 'TestFighter' };
         await createLogAndShow(deps)('Longsword', 5, 'attack', context);
 
-        expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.not.objectContaining({ isAutoMiss: true }));
+        // No popup face is an auto-miss face, and the barrier notice is never set.
+        expect(deps.setPopupHtml).not.toHaveBeenCalledWith(expect.objectContaining({ isAutoMiss: true }));
         expect(context.notice).toBeUndefined();
     });
 });

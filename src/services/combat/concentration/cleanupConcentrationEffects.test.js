@@ -1,94 +1,33 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 //
-// CLEANUP lane — concentration family map (first map):
+// CLEANUP lane — concentration family map:
 //  - concentrationRules.test.js ....................... pure dice rules (save total, dragon clamp, disadvantage, DC)
 //  - concentrationService.test.js ..................... roll/save orchestration, breakConcentration, addConcentration,
-//                                                       popup, removeTargetEffectsByEffect lanes (bane/blade/bless/ray)
+//                                                       popup, removeTargetEffectsByEffect FACTORY machinery,
+//                                                       SPELL_RUNTIME_CLEANERS dispatch-table WIRING (payload bytes
+//                                                       belong to #990/#993)
 //  - concentrationService.cla107-hex-purge.test.js .... hex disadvantage te purge + purge log
 //  - concentrationService.sp128-er-purge.test.js ...... Expeditious Retreat Dash-grant purge (SPELL_RUNTIME_CLEANERS)
+//  - calmEmotionsHandler-effects.test.js .............. calm_emotions producer/latch contract (the restore-on-break
+//                                                       CONSUMER is delegated to this lane)
 //  - THIS FILE ........................................ clearAllConcentrations (rest seam) + cleanupConcentrationEffects
 //                                                       cleanup FILTER semantics: generic caster te sweep, beacon caster
 //                                                       channel (SP-014), invisibility flags, calm_emotions restore,
-//                                                       condition-gone-removal, pendingExpirations drain, aura/buff
-//                                                       sweeps, per-spell cleaners, flesh-to-stone state (NBb-3
-//                                                       petrified-survives ruling folded into the stone test),
-//                                                       break-log emitter
-//  - Break canon (#833-#835 user-driven trio + concentrationService.test.js) owns the *moment* concentration is set
-//    null; this file owns only what is deleted afterwards. Expiry semantics live in the expirations lanes (#951) —
-//    here only the break-seam drain hands work off. Calm-emotions producer/latch contract:
-//    calmEmotionsHandler-effects.test.js; the restore-on-break CONSUMER is delegated to this lane.
+//                                                       condition-gone-removal (generic + tasha manual-add legs),
+//                                                       pendingExpirations drain, aura/buff sweeps, per-spell
+//                                                       cleaners, flesh-to-stone state (NBb-3 petrified-survives
+//                                                       ruling), break-log emitter (SP-011)
+//  Break canon (#833-#835) owns the *moment* concentration is set null; this file owns only what is deleted
+//  afterwards. Expiry semantics live in the expirations lanes (#951) — here only the break-seam drain hands off.
 //
-// Cleanup filter canon (#948 exemplar): unmocked faithful store pre-seeded with falsifiers
-// (same-effect-diff-source, same-source-diff-duration, foreign-caster te), survivors pinned byte-identical,
-// one write per lane (#825), campaign pinned on every write (#934), zero-cleanup legs pinned honestly (#934),
-// turn-based seams only — no wall-clock (#app).
-//
-// Old -> new map (27 -> 14):
-//  rest clears / untouched / saves-event .......... -> T1  (rest-lane pin incl. exact single te write, storage.set,
-//                                                             unconditional summon+heroism dispatch, SP-011 break-log
-//                                                             naming of the actually-concentrated spell, no Flesh-to-
-//                                                             Stone hardcode)
-//  rest zero-te / null-combat-summary ............. -> T2 / T3 (te sweep is cs-independent — honest pin)
-//  invisibility x2 (vacuous objectContaining({})) .. -> T5  (both flag prefixes + other-caster falsifier, byte pin)
-//  calm restore x2 .................................. -> T6  (restore + skip-existing + ONE merged write per target
-//                                                             — #990-fix(a) flipped, fix#27 §39 canon shape)
-//  calm buffs / protection from poison / faerie ..... -> T9  (aura+buff sweeps unified; caster-attributed strips only
-//                                                             — #990-fix(b)(c) flipped, foreign-stamped buffs survive;
-//                                                             the purity-key leg is liveness-scoped since S172/#1193)
-//  holy aura 'in order' ............................. -> T9  (no-duration holy te proves the lane fires past the
-//                                                             generic sweep; dirty-guarded caster-key reset pinned #990-fix(d))
-//  condition field / conditions array / retained .... -> T7  (one full-semantics test on a tasha-shaped te — the
-//                                                             real producer stamps conditions[] + duration
-//                                                             'concentration', so the dedicated tasha lane is inert on
-//                                                             a faithful store and its double log is pinned absent)
-//  pendingExpirations drain ......................... -> T8  (once per entry through the expiration lane, list emptied)
-//  resistance / energy / stone skin ................. -> T10 (Resistance full payload ONLY — chosen type + used-turn
-//                                                             latch with exact write bytes + cross-creature no-stray
-//                                                             falsifier; the Energy/Stone-Skin null legs are dropped as
-//                                                             cross-file duplicates: concentrationService.test.js
-//                                                             dispatch-table test (:363) drains the SAME marker bytes
-//                                                             through the SAME entry point and adds cross-key
-//                                                             falsifiers there)
-//  beacon SP-014 .................................... -> T4  (caster-channel leg inside the generic-sweep test)
-//  object transform x2 .............................. -> T11 (string + array targets, foreign caster untouched)
-//  flesh to stone log / SP-011 / SP-012 twin /
-//  NBb-3 petrified-survives ruling ................. -> T1 emitter pin + T12 (stone state incl. the restrained-ONLY
-//                                                             strip: seed carries 'petrified' which must SURVIVE —
-//                                                             2026-11-29 ruling, class 5, manual GM only)
-//  drained-store zero-churn .......................... -> T13 (+ :494-496/#990-fix(d) clean arm)
-//  resilient sphere te .............................. -> removed (producer stamps duration:'concentration'+source
-//                                                             — generic sweep already drains; verified
-//                                                             resilientSphereHandler.js:35-41, lane is a no-op re-scan)
-//  byte-inert zero-cleanup .......................... -> T14 (+ :466-473/#990-fix(d) dirty-guard flipped)
-//  S109 aura-te lane (fixpass #1180) ................. -> T15 (the aura te joins the sibling-cleaner shape:
-//                                                             BOTH producer shapes of the breaking caster's aura
-//                                                             te die at the seam — the no-duration manual-add
-//                                                             shape ONLY the aura lane can see — foreign caster
-//                                                             survives; owner ruling 29=A)
-//  S172 purity conditions-key scoping (fixpass #1193) . -> T16 (the key clear is LIVENESS-scoped: a break
-//                                                             that leaves a foreign caster's purity buff
-//                                                             alive takes ZERO key writes — the owner's
-//                                                             live-aura key survives a second caster's
-//                                                             break byte-intact; the owner's own break,
-//                                                             which strips the last purity buff, still
-//                                                             clears it; T9's aura-less-creature clear is
-//                                                             the rule's dead-record leg, expectation unchanged)
-//
-// #990 filter audit — FIXED 2026-10-22 (this lane, concentrationService.js):
-//  (a) :213-217 restoreSuppressedConditions spliced per-loop off one stale snapshot -> last write dropped earlier
-//      restores (multi-missing). Now ONE merged write per target, mirroring fix#27's restored twin at
-//      useInitiativeEffects.js:170-184 + producer canon calmEmotionsHandler.js:190-194. T6 flipped.
-//  (b) :483 cleanupBuffsByName ignored the casterName its sole caller (:381) passes -> cross-caster strip.
-//      Now name AND caster attribution (b.source || b.sourceCharacter), T9 flipped.
-//  (c) :225-227 removeCalmEmotionsBuffs stripped ANY creature's Calm buff on ANY caster's break -> caster-scoped,
-//      matching the calm buff's producer stamp (calmEmotionsHandler.js:182-188 sourceCharacter) and the expiration
-//      consumer clearExpirationEffects.js:322. T9 flipped.
-//  (d) minor :466-473/:494-496 unconditional writes -> dirty-guarded (zero writes when unchanged). Dirty arms
-//      pinned T9 (holy keys) / T12 (flesh te); clean arms T13 (drained store) / T14 (byte-inert).
-// Intentional wildcard STRIPS kept by census (never a bug): the roster-wide spell cleaners
-// ('Protection from Energy' / 'Circle of Power' / INITIATIVE_CLEARED_EFFECT_KEYS live in
-// useInitiativeEffects.js — different lane, untouched) and SPELL_RUNTIME_CLEANERS['Expeditious Retreat']
-// :179-180, whose Dash-buff producer stamps NO source (sp128 lane pins that over-purge honestly, #993).
+// Cleanup filter canon (#948 exemplar): unmocked faithful store pre-seeded with falsifiers (same-effect-diff-source,
+// same-source-diff-duration, foreign-caster te), survivors pinned byte-identical, one write per lane (#825),
+// campaign pinned on every write (#934), zero-cleanup legs pinned honestly (#934), drained te buckets evict via
+// the targetEffectsBucket.js drain-to-evict law, turn-based seams only — no wall-clock (#app).
+// Historical #990 filter-audit fix notes (a)-(d) live at each fix site in concentrationService.js. Roster-wide
+// spell cleaners (Protection from Energy / Circle of Power / INITIATIVE_CLEARED_EFFECT_KEYS) live in
+// useInitiativeEffects.js — different lane; ER's source-less Dash-buff over-purge is pinned honestly in the
+// sp128 lane (#993).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Faithful two-tier runtime store: every read sees the result of prior writes,
@@ -355,14 +294,12 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
         expect(teWrites()).toEqual([['campaign', 'targetEffects', [CHARLIE_VIS], CAMPAIGN, true]])
     })
 
-    it('calm_emotions immunity restores suppressed conditions — ONE merged write per target, exact final bytes, never duplicating (#990-fix(a) flipped)', async () => {
+    it('calm_emotions immunity restores suppressed conditions — ONE merged write per target, exact final bytes, never duplicating', async () => {
         // Falsifier leg: Bob already has 'poisoned' — only the missing condition is appended, once, one write.
         const calmBob = { source: 'Alice', duration: 'concentration', effect: 'calm_emotions', mode: 'immunity', suppressedConditions: ['frightened', 'poisoned'], target: 'Bob' }
-        // Multi-missing leg (former pinned defect #990 T6, concentrationService.js:213-217): pre-fix every loop
-        // iteration re-spliced the ORIGINAL snapshot and wrote per condition, so the LAST write dropped the earlier
-        // restore — captured via spies pre-fix as two writes [['frightened'],['paralyzed']], final byte
-        // ['paralyzed']. #990-fix(a): fix#27 §39 shape (useInitiativeEffects.js:178-184) — accumulate into ONE
-        // merged write per target; final bytes ['frightened','paralyzed'], exactly one write.
+        // Multi-missing leg (former pinned defect #990-fix(a)): per-loop splices off a stale snapshot dropped
+        // earlier restores; the canon shape (fix#27 §39, useInitiativeEffects.js:178-184) accumulates into ONE
+        // merged write per target — final bytes ['frightened','paralyzed'], exactly one write.
         const calmCharlie = { source: 'Alice', duration: 'concentration', effect: 'calm_emotions', mode: 'immunity', suppressedConditions: ['frightened', 'paralyzed'], target: 'Charlie' }
         // No-change arm (#1512-restore-arms parity): Dave holds both suppressed conditions (one opposite-cased) —
         // case-insensitive skip-existing means restored === conditions, ZERO writes; falsifies an
@@ -377,7 +314,7 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
 
         expect(h.doc('Bob').activeConditions).toEqual(['poisoned', 'frightened'])
         expect(callsFor('Bob', 'activeConditions')).toEqual([['Bob', 'activeConditions', ['poisoned', 'frightened'], CAMPAIGN]])
-        // #990-fix(a): exact final bytes + exactly ONE merged write (te casing preserved).
+        // Exact final bytes + exactly ONE merged write (te casing preserved).
         expect(callsFor('Charlie', 'activeConditions')).toEqual([['Charlie', 'activeConditions', ['frightened', 'paralyzed'], CAMPAIGN]])
         expect(h.doc('Charlie').activeConditions).toEqual(['frightened', 'paralyzed'])
         // No-change arm — zero writes, store byte-identical.
@@ -413,6 +350,32 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
         })
     })
 
+    it('a manual-add (no-duration) tasha te is drained by the dedicated lane on ANY caster break — prone+incapacitated stripped once with the combined log label', async () => {
+        // Producer canon stamps duration 'concentration' (tashasLaughterHandler.js:106), so the
+        // faithful-store leg is pinned above (generic sweep drains, dedicated lane inert). The
+        // manual-add shape (buildEffectEntry — NO clock, B5-13) is invisible to the generic
+        // sweep; only clearTashasHideousLaughter (cleanup dispatch :448) removes it — the same
+        // sibling-cleaner shape S109 pinned for the aura te. The lane keys on caster+effect,
+        // never the spell name: an unrelated break still drains it.
+        const manualTasha = { target: 'Bob', effect: 'tashas_hideous_laughter', source: 'Alice', conditions: ['prone', 'incapacitated'] }
+        seedCampaign([manualTasha])
+        seed('Bob', { activeConditions: ['prone', 'incapacitated', 'poisoned'] })
+
+        await cleanupConcentrationEffects('Alice', 'Fireball', CAMPAIGN)
+
+        expect(h.doc('Bob').activeConditions).toEqual(['poisoned'])
+        expect(h.doc('campaign').targetEffects).toBeUndefined()
+        expect(teWrites()).toHaveLength(0)
+        // Drained bucket evicts, never an [] POST (targetEffectsBucket drain-to-evict law).
+        expect(teDeletes()).toEqual([['campaign', 'targetEffects', CAMPAIGN]])
+        // The dedicated lane's combined label — distinct from the generic leg's per-condition rows.
+        expect(logConditionEvent).toHaveBeenCalledTimes(1)
+        expect(logConditionEvent).toHaveBeenCalledWith({
+            campaignName: CAMPAIGN, action: 'removed', creatureName: 'Bob',
+            conditionLabel: 'Prone, Incapacitated', dc: 'Concentration lost by Alice',
+        })
+    })
+
     it('break drains the caster pendingExpirations through the expiration lane once per entry and empties the list', async () => {
         const exp1 = { effects: ['exp1'], target: 'Bob' }
         const exp2 = { effects: ['exp2'], target: 'Eve' }
@@ -428,7 +391,7 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
         expect(teWrites()).toHaveLength(0)
     })
 
-    it('buff sweeps strip caster-attributed leftovers only — foreign caster\'s stamped buffs survive byte-intact (#990-fix(b)(c) flipped)', async () => {
+    it('buff sweeps strip caster-attributed leftovers only — foreign caster\'s stamped buffs survive byte-intact', async () => {
         const AoL_A = { name: 'Aura of Life', sourceCharacter: 'Alice' }
         const PFP_A = { name: 'Protection from Poison', sourceCharacter: 'Alice' }
         const FF_A = { name: 'Faerie Fire', source: 'Alice' }
@@ -452,26 +415,24 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
         })
         seed('Charlie', { activeBuffs: [AoL_C, FF_C, CE_C, HASTE_C] })
         // Dirty arms (#990-fix(d)): Alice HOLDS holy-aura keys — the reset must fire (clean arm pinned
-        // zero-write in T14).
+        // zero-write in the byte-inert test below).
         seed('Alice', { holyAuraTargets: ['Bob'], holyAuraSaveDc: 15 })
 
         await cleanupConcentrationEffects('Alice', 'Faerie Fire', CAMPAIGN)
 
-        // Caster-match strips (every attribution channel): calm lane (concentrationService.js:239 sourceCharacter,
-        // matches the calmEmotionsHandler.js:186 stamp), cleanupBuffsByName (:521 name+attribution — FF_A's producer
-        // stamps b.source, faerieFireHandler.js:56), aura/PFP/holy lanes unchanged.
+        // Caster-match strips across every attribution channel: calm lane (sourceCharacter —
+        // matches the calmEmotionsHandler.js:186 stamp), cleanupBuffsByName (name+attribution —
+        // FF_A's producer stamps b.source, faerieFireHandler.js:56), aura/PFP/holy lanes.
         expect(h.doc('Bob').activeBuffs).toEqual([HASTE_B])
-        // #990-fix(b)(c): former pinned over-removals (#871 class) flipped — Charlie's own buffs all survive
-        // byte-identical with ZERO writes to its store (pre-fix capture: CE_C stripped by the calm lane and
-        // FF_C stripped by cleanupBuffsByName — two over-removal writes ending at ['AoL_C','HASTE_C']).
+        // #990-fix(b)(c): Charlie's own buffs all survive byte-identical with ZERO writes to its
+        // store — no cross-caster strip on any lane.
         expect(h.doc('Charlie').activeBuffs).toEqual([AoL_C, FF_C, CE_C, HASTE_C])
         expect(callsFor('Charlie', 'activeBuffs')).toHaveLength(0)
         expect(h.doc('Bob').auraOfLifeHpMaxProtected).toBe(false)
-        // S172 (#1193): the conditions-key leg is now LIVENESS-scoped — Bob carries NO
-        // Aura of Purity buff, so Alice's break leaves the creature aura-less and the stored
-        // (enforcement-inert, badge-inert) list is cleared as dead-record cleanup. A creature
-        // whose purity buff SURVIVES the break (a foreign caster's row) keeps its key byte-
-        // intact — pinned by the S172/#1193 two-caster test below.
+        // S172 (#1193): the purity conditions-key leg is LIVENESS-scoped — Bob carries NO
+        // Aura of Purity buff, so the stored (enforcement-inert, badge-inert) list is cleared as
+        // dead-record cleanup. A creature whose purity buff SURVIVES the break keeps its key
+        // byte-intact — pinned by the S172/#1193 two-caster test below.
         expect(h.doc('Bob').auraOfPuritySaveAdvantageConditions).toEqual([])
         // Caster-owned auxiliary holy-aura keys reset (dirty leg, #990-fix(d)).
         expect(h.doc('Alice').holyAuraTargets).toEqual([])
@@ -517,8 +478,8 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
         // (#1180), the buff filter finds no Dan row (Alice's survives), and the key must
         // survive too — the enforcement gate (conditionSaveService rollConditionSave:
         // isAuraOfPurityActive && key-includes) is still live for Alice's concentrating aura.
-        // Pre-fix the key clear was UNCONDITIONAL (the documented T9 quirk): Dan's — or any
-        // non-purity caster's — break wiped it, killing Alice's save-advantage leg mid-aura.
+        // Pre-fix the key clear was UNCONDITIONAL: any non-purity caster's break wiped it,
+        // killing Alice's save-advantage leg mid-aura.
         const SEVEN = ['blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'poisoned', 'stunned']
         const AURA_BUFF_ALICE = { name: 'Aura of Purity', effect: 'aura_of_purity', sourceCharacter: 'Alice', resistanceTypes: ['poison'] }
         const TE_ALICE = { target: 'Bob', effect: 'aura_of_purity', source: 'Alice', duration: 'concentration' }
@@ -556,7 +517,7 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
 
     it('Resistance break nulls the chosen type AND the used-this-turn latch with exact writes, and never touches roster creatures that never chose', async () => {
         // Full-payload leg for Resistance (the latch + cross-creature zero-write guard are pinned ONLY here —
-        // the dispatch-table test in concentrationService.test.js:363 covers the routing of this and the
+        // the dispatch-table test in concentrationService.test.js covers the routing of this and the
         // Energy/Stone-Skin spells at marker-byte level, so their null legs are dropped as duplicates).
         setCs([{ name: 'Bob' }, { name: 'Charlie' }])
 
@@ -583,12 +544,13 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
         expect(te()).toEqual([tfForeign])
     })
 
-    it('flesh to stone break strips ONLY restrained — residual Petrified SURVIVES the seam (NBb-3 petrification ruling) — stamp nulled, prompt cleared, other casters untouched', async () => {
-        // NBb-3 CONFIRMATION (petrification ruling + lane D 2026-11-29): 5e spells.json Flesh to Stone: duration
-        // "Up to 1 minute", concentration true; 2024 spells.json: duration "Concentration, up to 1 minute",
-        // concentration true — after the 1-minute ceiling (or any break) a petrified victim stays a statue:
-        // cleanupFleshToStoneEffects filters ONLY 'restrained' (:485), so residual 'petrified' survives byte-for-
-        // byte and positionally — class 5, the lane never arms (or drains) a clock/marker for it, manual GM only.
+    it('flesh to stone break strips ONLY restrained — residual Petrified SURVIVES (NBb-3 ruling) — stamp nulled + prompt cleared; the dirty leg writes the te once, the clean leg (te already drained by the generic sweep) takes ZERO churn (#990-fix(d))', async () => {
+        // NBb-3 CONFIRMATION (petrification ruling 2026-11-29): 5e + 2024 spells.json Flesh to Stone is
+        // concentration "up to 1 minute"; after the ceiling (or any break) a petrified victim stays a
+        // statue: the lane filters ONLY 'restrained', so residual 'petrified' survives byte-for-byte and
+        // positionally — class 5, manual GM only, the lane never arms a clock for it.
+        //
+        // DIRTY leg: no-duration stone te misses the generic sweep — the lane's own removal write fires once.
         const stoneBob = { target: 'Bob', effect: 'flesh_to_stone', source: 'Alice' }
         const stoneZoe = { target: 'Zoe', effect: 'flesh_to_stone', source: 'Charlie' }
         seedCampaign([stoneBob, stoneZoe], {
@@ -603,48 +565,44 @@ describe('cleanupConcentrationEffects — break cleanup filter semantics', () =>
         expect(h.doc('Bob').activeConditions).toEqual(['petrified', 'poisoned'])
         expect(h.doc('campaign')._fleshToStone_Bob).toBe(null)
         expect(h.doc('campaign')._fleshToStone_Zoe).toEqual({ casterName: 'Charlie' })
-        // Dirty leg of the :494-496 write-guard pair (#1348): the lane's ONE real removal write.
         expect(teWrites()).toEqual([['campaign', 'targetEffects', [stoneZoe], CAMPAIGN]])
-        expect(te()).toEqual([stoneZoe])
-        expect(clearFleshToStonePrompt).toHaveBeenCalledWith(CAMPAIGN, 'Bob')
         expect(clearFleshToStonePrompt).toHaveBeenCalledTimes(1)
+        expect(clearFleshToStonePrompt).toHaveBeenCalledWith(CAMPAIGN, 'Bob')
         expect(revertTruePolymorph).not.toHaveBeenCalled()
-    })
 
-    it('flesh to stone lane on an already-drained te store still nulls the stamp and clears the prompt with ZERO targetEffects churn (#990-fix(d))', async () => {
-        // te carries duration:'concentration' so the generic sweep drains it BEFORE cleanupFleshToStoneEffects
-        // re-reads. Pre-fix the lane wrote the te bucket unconditionally (the :494-496 length guard is the fix)
-        // — captured as two te writes (the second an unchanged-array re-write). #990-fix(d): the guard keeps the
-        // dirty leg (T12 above) and silences this churn arm.
-        const conStone = { target: 'Bob', effect: 'flesh_to_stone', source: 'Alice', duration: 'concentration' }
-        seedCampaign([conStone], { _fleshToStone_Bob: { casterName: 'Alice' } })
-        setCs([{ name: 'Bob' }])
-        seed('Bob', { activeConditions: ['restrained', 'poisoned'] })
+        // CLEAN leg: the duration-carrying stone te is drained by the generic sweep BEFORE the flesh
+        // lane re-reads. Pre-#990-fix(d) the lane re-wrote the unchanged array (churn); now it
+        // contributes ZERO te writes yet still strips the condition, nulls the stamp and clears the
+        // prompt. seedCampaign replaces the campaign store wholesale — leg 1's rows are gone.
+        const conStone = { target: 'Eve', effect: 'flesh_to_stone', source: 'Alice', duration: 'concentration' }
+        seedCampaign([conStone], { _fleshToStone_Eve: { casterName: 'Alice' } })
+        seed('Eve', { activeConditions: ['restrained', 'poisoned'] })
 
         await cleanupConcentrationEffects('Alice', 'Flesh to Stone', CAMPAIGN)
 
-        // Exactly ONE te eviction — the generic sweep drains the last row and
-        // the shared writer evicts the key (drain-to-evict — never a `[]`
-        // POST); flesh lane contributes zero.
-        expect(teWrites()).toHaveLength(0)
+        // Still exactly leg 1's write — the clean leg added none; the drained bucket evicts instead
+        // of a [] POST (targetEffectsBucket drain-to-evict law).
+        expect(teWrites()).toEqual([['campaign', 'targetEffects', [stoneZoe], CAMPAIGN]])
         expect(teDeletes()).toEqual([['campaign', 'targetEffects', CAMPAIGN]])
         expect(h.doc('campaign').targetEffects).toBeUndefined()
-        expect(h.doc('Bob').activeConditions).toEqual(['poisoned'])
-        expect(h.doc('campaign')._fleshToStone_Bob).toBe(null)
-        expect(clearFleshToStonePrompt).toHaveBeenCalledWith(CAMPAIGN, 'Bob')
+        expect(h.doc('Eve').activeConditions).toEqual(['poisoned'])
+        expect(h.doc('campaign')._fleshToStone_Eve).toBe(null)
+        expect(clearFleshToStonePrompt).toHaveBeenCalledTimes(2)
+        expect(clearFleshToStonePrompt).toHaveBeenNthCalledWith(2, CAMPAIGN, 'Eve')
     })
 
-    it('break without a spell name is byte-inert — zero store writes, dispatch-only collaborators (#990-fix(d) flipped)', async () => {
+    it('break without a spell name is byte-inert — zero store writes, dispatch-only collaborators', async () => {
         // Honest zero-cleanup leg (#934): nothing matches, nothing is removed...
         const F_CON = { source: 'Charlie', effect: 'haste', target: 'Dave', duration: 'concentration' }
         seedCampaign([F_CON])
 
         await cleanupConcentrationEffects('Alice', undefined, CAMPAIGN)
 
-        // ...and post-#990-fix(d) FULLY inert: the break log is skipped (no spell name), summons + heroism
-        // are collaborator dispatches (no store writes), and the holy-aura caster keys are dirty-guarded —
-        // Alice holds neither key, so pre-fix's two unconditional reset writes (concentrationService.js:466-473,
-        // pinned honestly as harmless churn) are gone: ZERO setRuntimeValue calls. Dirty arm pinned in T9.
+        // ...and FULLY inert: the break log is skipped (no spell name), summons + heroism
+        // are collaborator dispatches (no store writes), and the holy-aura caster keys are
+        // dirty-guarded — Alice holds neither key, so the pre-#990-fix(d) two unconditional
+        // reset writes are gone: ZERO setRuntimeValue calls. Dirty arm pinned in the buff-sweep
+        // test above.
         expect(addEntry).not.toHaveBeenCalled()
         expect(removeSummonedCreatures).toHaveBeenCalledWith('Alice', CAMPAIGN)
         expect(removeHeroismBuff).toHaveBeenCalledWith('Alice', CAMPAIGN)

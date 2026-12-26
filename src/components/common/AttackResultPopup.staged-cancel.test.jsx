@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Staged-damage guard seam (hit-popup-backdrop-void-guard, 2026-11-11; the
 // shared-Popup dismissal law of 2026-11-16 routes dismissable={!showsOwnDone}
 // exactly at this face). While a HIT popup stages Done-gated damage, the shared
@@ -6,18 +6,27 @@
 // footer Done is suppressed, and Done (apply) + Cancel attack (honest
 // attack_cancelled row, zero damage, plus the attack-staged-cancelled chain
 // signal) are the ONLY exits — a stray click or key can never silently void the
-// staged damage. Every OTHER face (plain hits, auto-misses, string refusals)
-// rides the modal-family law: Escape/pure-backdrop route to the same
-// close-only handler Done already uses, and the "click to dismiss" hint is TRUE.
+// staged damage. A miss CONVERTED to a hit arms the SAME guard. Every OTHER
+// face (plain hits, auto-misses, string refusals) rides the modal-family law:
+// dismissable chrome with no Cancel row, and the "click to dismiss" hint is TRUE.
+//
+// Trim pass (2026-12-25): the dismiss-safe matrix was consolidated from
+// 3 faces × 3 exits to one test per face — Done-presence + one backdrop close.
+// The shared Popup routes every gesture to the same close-only handler (pinned
+// in popup.test.jsx) and the Done-exit close-only legs are owned by siblings
+// (rendering — string face; ma1363 — miss carrying autoDamage), so re-driving
+// all three exits per face here re-tested one handler nine times.
 //
 // Coverage split — do NOT duplicate here:
 //   • popup.test.jsx — shared Popup dismissal mechanics (drag guard, both
 //     Escape lanes, guarded-face inertness) with the hook driven directly.
 //   • close-behavior — Done dispatch payloads and damage-type choices.
 //   • footer-button-names — byte-exact footer labels via exact-name locators.
-// This file pins only the AttackResultPopup WIRING: which faces are guarded,
-// the honest Cancel row + its chain event, dismiss-hint honesty, and the
-// pure-close routing of every dismiss-safe face.
+//   • ma1363 / rendering — Done-exit close-only legs on the miss/string faces.
+//   • popup.guarded-close-restore — guarded close-side focus landing.
+// This file pins only the AttackResultPopup WIRING: which faces are guarded
+// (staged hit + converted miss), the honest Cancel row + its chain event,
+// dismiss-hint honesty, and the dismiss-safe faces' unguarded chrome.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import AttackResultPopup from './AttackResultPopup.jsx';
@@ -125,6 +134,23 @@ describe('AttackResultPopup staged-damage guard', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('a miss converted to a hit arms the SAME guard: the Cancel attack row appears and the backdrop goes inert — the staged damage stays Done-gated', () => {
+    renderPopup(attackPopup({ rolls: [3], hit: false, autoDamage: AUTO_DAMAGE, autoRerollForAttack: true }));
+
+    // Pre-conversion the face is dismiss-safe: no Cancel row.
+    expect(screen.queryByRole('button', { name: /Cancel attack/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Boon of Combat Prowess/i }));
+
+    // The conversion makes it a staged-hit face (missToHitApplied) — the guard
+    // must follow: Cancel row present, backdrop inert, no dispatch on the stray
+    // gesture. (Done's post-conversion payout is owned by stroke-of-luck-crit.)
+    expect(screen.getByRole('button', { name: /Cancel attack/i })).toBeInTheDocument();
+    dismissVia.backdrop();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(captured).toHaveLength(0);
+  });
+
   it('Cancel attack logs the honest attack_cancelled row (naming attack + target), fires the chain-cancel signal, and closes with zero damage dispatch', () => {
     renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE }));
 
@@ -160,30 +186,25 @@ describe('AttackResultPopup staged-damage guard', () => {
     expect(screen.getByText('click to dismiss')).toBeInTheDocument();
   });
 
-  // Every face with nothing pending shows the Cancel-free, dismissable chrome:
-  // all three exits route to the SAME close-only handler Done uses — one close,
-  // zero dispatches, zero log rows, and no Cancel row anywhere.
-  const DISMISS_FACES = [
+  // Faces with nothing pending carry the Cancel-free, dismissable chrome: the
+  // pure backdrop click (the dismissable flag's purest signal) closes exactly
+  // once through onClose with zero dispatch and zero log rows.
+  const DISMISS_SAFE_FACES = [
     { face: 'plain hit', popup: () => attackPopup() },
-    { face: 'auto-miss carrying autoDamage', popup: () => attackPopup({ rolls: [1], hit: false, isAutoMiss: true, autoDamage: AUTO_DAMAGE }) },
+    { face: 'auto-miss carrying autoDamage (the BI-defense rewrite shape)', popup: () => attackPopup({ rolls: [1], hit: false, isAutoMiss: true, autoDamage: AUTO_DAMAGE }) },
     { face: 'string refusal', popup: () => STRING_REFUSAL },
   ];
-  const DISMISS_EXITS = [
-    { exit: 'footer Done', run: () => fireEvent.click(screen.getByRole('button', { name: /Done/i })) },
-    { exit: 'Escape', run: dismissVia.escape },
-    { exit: 'backdrop click', run: dismissVia.backdrop },
-  ];
 
-  describe.each(DISMISS_FACES)('dismiss-safe face: $face', ({ popup }) => {
-    it.each(DISMISS_EXITS)('$exit closes exactly once with zero dispatch, zero log rows, no Cancel row', ({ run }) => {
-      renderPopup(popup());
+  it.each(DISMISS_SAFE_FACES)('dismiss-safe face: $face — Done present, no Cancel row, and a backdrop click closes exactly once with zero dispatch and zero log rows', ({ popup }) => {
+    renderPopup(popup());
 
-      run();
+    expect(screen.getByRole('button', { name: /Done/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Cancel attack/i })).not.toBeInTheDocument();
 
-      expect(onClose).toHaveBeenCalledTimes(1);
-      expect(captured).toHaveLength(0);
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(screen.queryByRole('button', { name: /Cancel attack/i })).not.toBeInTheDocument();
-    });
+    dismissVia.backdrop();
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(captured).toHaveLength(0);
+    expect(addEntry).not.toHaveBeenCalled();
   });
 });

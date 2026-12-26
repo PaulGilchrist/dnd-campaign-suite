@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Lane: EB-join species-series renumbering law (owner decision 2026-11-09).
 // Once a SECOND creature of the same species joins, ALL rows of that species
 // are numbered consecutively — the former plain row becomes '<name> 1' (every
@@ -9,9 +9,10 @@
 // this file pins ONLY the numbering law, plus the two normalizeMonsterSeries
 // unit rows no join-lane scenario can discriminate (lowest-FREE number over a
 // gap; similarly-named species untouched). Empty-board qty fan-out, qty>1
-// series continuation and the plain pointer re-anchor are pinned in
+// series continuation and the FRESH-board pointer re-anchor are pinned in
 // quickMonsterSpawn.test.js, which drives this same addMonstersToInitiative
-// lane.
+// lane; the RENAMED-head pointer face (the turn pointer never dangles on a row
+// the join just renamed) rides the flagship second-join test below.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -95,8 +96,8 @@ describe('EB join species-series renumbering law', () => {
       .toEqual(['Kobold']);
   });
 
-  it('second join renumbers the series — plain row becomes Kobold 1 keeping its initiative and every other field, the new row is Kobold 2, no plain row remains, other species and +NPC placeholders untouched', async () => {
-    rollD20.mockReturnValueOnce(5).mockReturnValueOnce(1); // new join initiative 5
+  it('second join renumbers the series — plain row becomes Kobold 1 keeping its initiative and every other field, the new row is Kobold 2, no plain row remains, other species and +NPC placeholders untouched, and the turn pointer re-anchors onto the renamed board head (never dangles on a vanished name)', async () => {
+    rollD20.mockReturnValueOnce(5); // new join initiative 5
     seedBoard([
       { name: 'Hero', type: 'player', initiative: '18' },
       koboldRow(),
@@ -121,10 +122,14 @@ describe('EB join species-series renumbering law', () => {
     // Other species and +NPC placeholders untouched.
     expect(result.creatures.some((c) => c.name === 'Goblin')).toBe(true);
     expect(result.creatures.some((c) => c.name === 'NPC 1')).toBe(true);
+    // Pointer law: the board head here is the RENAMED row (init 20 > Hero 18),
+    // so the re-anchor must carry the new name — a pointer written before the
+    // rename (or off the pre-join head) would dangle on 'Kobold'.
+    expect(storage.set).toHaveBeenCalledWith('activeCreatureName', 'Kobold 1', 'TestCampaign');
   });
 
   it('a lone join continues an existing series — Kobold 1/2 on the board, the join is Kobold 3 (no renumbering needed)', async () => {
-    rollD20.mockReturnValueOnce(5).mockReturnValueOnce(1);
+    rollD20.mockReturnValueOnce(5);
     seedBoard([koboldRow({ name: 'Kobold 1' }), koboldRow({ name: 'Kobold 2', initiative: '5' })]);
 
     const result = await join('Kobold');
@@ -143,7 +148,7 @@ describe('EB join species-series renumbering law', () => {
   });
 
   it('a PC row of the same species is never renamed; the AWAY monster row renumbers like any monster and keeps its away flag', async () => {
-    rollD20.mockReturnValueOnce(5).mockReturnValueOnce(1);
+    rollD20.mockReturnValueOnce(5);
     seedBoard([
       { name: 'Kobold', type: 'player', initiative: '18' }, // player-row guard: stays plain
       koboldRow({ away: true }),                            // away monster: renamed, flag kept
@@ -155,18 +160,11 @@ describe('EB join species-series renumbering law', () => {
     expect(player.name).toBe('Kobold');
     const renamed = result.creatures.find((c) => c.name === 'Kobold 1');
     expect(renamed.away).toBe(true);
-    // The join lands past the renamed away row, not on the PC's plain name.
-    expect(result.creatures.some((c) => c.name === 'Kobold 2')).toBe(true);
-  });
-
-  it('activeCreatureName never dangles on a renamed row — the join re-anchors it onto the sorted board head in the same write', async () => {
-    rollD20.mockReturnValueOnce(3).mockReturnValueOnce(1); // join init 3 < 20: board head stays the renamed row
-    seedBoard([koboldRow()]);
-
-    const result = await join('Kobold');
-
-    expect(result.creatures[0].name).toBe('Kobold 1'); // initiative 20 still leads
-    expect(storage.set).toHaveBeenCalledWith('activeCreatureName', 'Kobold 1', 'TestCampaign');
+    // The series is exactly {Kobold 1 (renamed away row), Kobold 2 (the join)}:
+    // the draw lands past the renamed away row, never on the PC's plain name,
+    // and no stray number appears.
+    expect(result.creatures.filter((c) => /^Kobold \d+$/.test(c.name)).map((c) => c.name).sort())
+      .toEqual(['Kobold 1', 'Kobold 2']);
   });
 });
 

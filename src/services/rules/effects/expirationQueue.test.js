@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Lane: expirationQueue.js — corrupt-entry isolation (#1298) + the owner
 // duration law (2026-11-29) sweep-class ladder. Posture triple (#1348):
 // designed-immortal-SILENT / corrupt-LOUD-RETAINED / expired-PROCESSED.
@@ -291,26 +291,15 @@ describe('owner duration law (2026-11-29) — sweep-class ladder in the queue', 
     expect(sweepClassForRounds(86400)).toBe('longRest');
   });
 
-  it('SWEEP_CLASS_SEAMS is the ladder verbatim; classifier verdicts land on their row; unknown marker / class-1 / null entry drain at NO seam', () => {
+  it('SWEEP_CLASS_SEAMS is the law ladder verbatim; unknown marker / unmarked / null entry drain at NO seam (manual-GM posture, never a guessed class)', () => {
+    // The verbatim table pin; the class×seam drain BEHAVIOUR is pinned
+    // end-to-end by the seam matrix below (each class drains exactly its
+    // rows), so only the defensive postures are asserted directly here.
     expect(SWEEP_CLASS_SEAMS).toEqual({
       combat: ['newCombat', 'shortRest', 'longRest'],
       rest: ['shortRest', 'longRest'],
       longRest: ['longRest'],
     });
-    // Every classified class lands on its table row.
-    for (const cls of ['combat', 'rest', 'longRest']) {
-      expect(entryDrainsAtSweepSeam({ until: cls }, SWEEP_CLASS_SEAMS[cls][0])).toBe(true);
-    }
-    // Class-1 verdicts drain at no seam.
-    for (const rounds of [undefined, 1, 9]) {
-      const until = sweepClassForRounds(rounds);
-      for (const seam of ['newCombat', 'shortRest', 'longRest']) {
-        expect(entryDrainsAtSweepSeam({ until }, seam)).toBe(false);
-      }
-    }
-    // Unknown marker: manual-only posture, never a guessed class (raw args —
-    // nothing JSON-flattened). The full class×seam drain behaviour is pinned
-    // end-to-end by the seam matrix below.
     expect(entryDrainsAtSweepSeam(ladder('bonkers'), 'longRest')).toBe(false);
     expect(entryDrainsAtSweepSeam(ladder(null), 'longRest')).toBe(false);
     expect(entryDrainsAtSweepSeam(null, 'longRest')).toBe(false);

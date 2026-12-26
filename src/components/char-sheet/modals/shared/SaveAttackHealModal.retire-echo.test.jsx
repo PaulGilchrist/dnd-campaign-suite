@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // SaveAttackHealModal — fixpass#871 (:1127 BATCH-4 fleet adoption of the
 // fixpass#816 retire-echo honest-exit idiom). The admin-clear / campaign-
 // DELETE lanes null-echo every live savePrompt-* key before the wipe
@@ -157,17 +157,20 @@ describe('SaveAttackHealModal — external-clear retire-echo honest exit (fixpas
         // else: no damage applied.
         expect(applySpy).not.toHaveBeenCalled();
         // The durable record — EXACTLY two rows: the per-prompt save_refused
-        // refusal + the once-per-face aggregate disclosure.
-        expect(refusedRows()).toHaveLength(2);
-        expect(refusedRows()[0]).toMatchObject({
+        // refusal + the once-per-face aggregate disclosure. Located
+        // STRUCTURALLY (targetName / feature-prefixed description), never by
+        // emission order.
+        const refused = refusedRows();
+        expect(refused).toHaveLength(2);
+        expect(refused.find(e => e.targetName === 'Player One')).toMatchObject({
             automationType: 'save_refused',
+            automationDetail: 'save_refused',
             characterName: 'Cleric1',
             abilityName: 'Divine Smite',
-            targetName: 'Player One',
             saveDc: 10,
             saveType: 'CON',
         });
-        expect(refusedRows()[1].description).toMatch(/Divine Smite — the campaign was cleared or deleted externally while a save prompt was in flight/);
+        expect(refused.find(e => /Divine Smite — the campaign was cleared or deleted externally while a save prompt was in flight/.test(e.description))).toBeDefined();
         expect(consoleSpy).toHaveBeenCalledWith(`[SaveAttackHealModal] External clear detected — the save prompt for Player One can no longer be answered; refusing the stranded prompt.`);
         // Cancel exits cleanly — the player is never stranded.
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));

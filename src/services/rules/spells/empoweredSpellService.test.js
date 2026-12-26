@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -405,12 +405,64 @@ describe('executeEmpoweredReroll — 5e arbitration', () => {
     expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
   });
 
+  // Zero-delta branch (empoweredSpellService.js:215-233): a reroll that changes
+  // nothing settles in the no-op lane — neither damage nor heal lane touched,
+  // no invisibility break — but the SP is spent honestly and the row is logged.
+  // Mutant: widening the damage gate to `>= 0` (or routing zero into the damage
+  // lane) reddens this pin via the exact result shape (message, no dice/HP keys).
+  it('zero delta: no-op settlement — SP spent and logged, neither damage nor heal lane touched', async () => {
+    const parsed = { count: 3, sides: 6, modifier: 0 };
+    const lastEvent = makeEvent({ damageFormula: '3d6', rolls: [5, 5, 5], rawDamage: 15 });
+    parseExpression.mockReturnValue(parsed);
+    getMaxSorceryPoints.mockReturnValue(5);
+    getCurrentSorceryPoints.mockReturnValue(3);
+    getCombatContext.mockResolvedValue({ round: 1, creatures: [{ name: 'Goblin' }] });
+    stubDice([5]); // the single rerolled die comes back a 5 — total unchanged
+
+    const result = await executeEmpoweredReroll({
+      campaignName: CAMPAIGN,
+      playerStats: makePlayerStats(),
+      lastEvent,
+      chaMod: 1,
+    });
+
+    const { lastEvent: ev, ...popupRest } = result.popupState;
+    const { timestamp, ...evRest } = ev;
+    expect(popupRest).toStrictEqual({
+      type: 'empowered_spell',
+      name: 'Metamagic - Empowered Spell',
+      currentSP: 2,
+      maxSP: 5,
+      chaMod: 1,
+      completed: true,
+      result: {
+        oldTotal: 15,
+        newTotal: 15,
+        damageDifference: 0,
+        rerollCount: 1,
+        message: 'Reroll did not change the damage total.',
+      },
+    });
+    expect(evRest).toEqual({ ...lastEvent, rawDamage: 15, rolls: [5, 5, 5] });
+    expect(typeof timestamp).toBe('number'); // wall-clock stamp is metadata only — no game-state clock
+    expect(Math.random).toHaveBeenCalledTimes(1); // exactly one die rerolled (over-draw stub throws)
+    expect(spendSorceryPoints).toHaveBeenCalledWith('Xander', 1, CAMPAIGN, 5); // the point is spent honestly
+    expect(result.logEntries).toHaveLength(1); // every automation logs
+    expect(result.logEntries[0].rollType).toBe('empowered-spell');
+    expect(applyDamageToTarget).not.toHaveBeenCalled(); // zero never enters the damage lane
+    expect(applyHealingToTarget).not.toHaveBeenCalled(); // nor the heal lane
+    expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled(); // no damage, no break
+  });
+
   // Owner ruling 2026-12-18 (run2#2870, test-maintain-gated Wave 13): the 5e RAW
   // "up to your Charisma modifier (minimum of one)" (classes.json Metamagic text)
   // floors the reroll count at 1 — at chaMod≤0 the minimum-one reroll applies and
   // the spent point is never wasted on zero dice. (This test WAS the honest
   // zero-reroll/phantom-spend quirk pin; the ruling flipped it.)
-  it.each([0, -2])('chaMod=%i: RAW minimum-one reroll — exactly one die rerolled, the spend buys it', async (chaMod) => {
+  it('chaMod=0: RAW minimum-one reroll — exactly one die rerolled, the spend buys it', async () => {
+    // chaMod=0 is the boundary representative of the chaMod≤0 region — every
+    // negative chaMod lands on the identical Math.max(1, …) floor branch.
+    const chaMod = 0;
     const parsed = { count: 3, sides: 6, modifier: 0 };
     const lastEvent = makeEvent({ damageFormula: '3d6', rolls: [2, 4, 6], rawDamage: 12 });
     const characters = [{ name: 'Xander' }];

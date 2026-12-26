@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // 2024-only divergences of rules.getArmorClass (src/services/rules/rules-armorClass.js).
 // Shared rows are pinned VERBATIM elsewhere and are NOT repeated here:
 //  - 5e twin core/rules-armorClass.test.js: unarmored baseline 10 + Dex, Barbarian
@@ -49,10 +49,10 @@ const defenseFeat = {
 
 describe('rules.getArmorClass — 2024 ruleset', () => {
   // 2024-only lane: the Defense feat arrives as an automation ac_bonus passive
-  // (applyAcBonusPassives / acBonusConditionMet, rules-armorClass.js:202-224).
+  // (applyAcBonusPassives / acBonusConditionMet, rules-armorClass.js:200-221).
   // One row per qualifying armor category + the unarmored negative; catalog-miss
   // ignoring is pinned by the 5e twin, and an unknown equipped item never reaches
-  // the condition (armorName derivation, :234-240, rejects it) so it takes the
+  // the condition (armorName derivation, :231-237, rejects it) so it takes the
   // same !armorName branch as the unarmored row.
   describe('2024 Defense feat ac_bonus condition matrix', () => {
     it.each([
@@ -99,7 +99,9 @@ describe('rules.getArmorClass — 2024 ruleset', () => {
       { label: 'Draconic Sorcery unarmored (10+2+3)', cls: draconic, abilities: [{ name: 'Dexterity', bonus: 2 }, { name: 'Charisma', bonus: 3 }], equipped: [], ac: 15 },
       { label: 'Draconic Sorcery blocked while armored (Leather 11+2 beats ungated 15)', cls: draconic, abilities: [{ name: 'Dexterity', bonus: 2 }, { name: 'Charisma', bonus: 3 }], equipped: ['Leather'], ac: 13 },
       { label: 'College of Dance unarmored (10+2+4)', cls: dance, abilities: [{ name: 'Dexterity', bonus: 2 }, { name: 'Charisma', bonus: 4 }], equipped: [], ac: 16 },
-      { label: 'College of Dance blocked while armored (armor branch wins in computeBaseArmorClass)', cls: dance, abilities: [{ name: 'Dexterity', bonus: 2 }, { name: 'Charisma', bonus: 2 }], equipped: ['Chain Mail'], ac: 16 }
+      // Cha 5 makes this row discriminating: a gate-removed mutant overwrites
+      // Chain Mail 16 with 10 + 2 + 5 = 17; the gated result stays 16.
+      { label: 'College of Dance blocked while armored (gated: Chain Mail 16 stands vs ungated mutant 17)', cls: dance, abilities: [{ name: 'Dexterity', bonus: 2 }, { name: 'Charisma', bonus: 5 }], equipped: ['Chain Mail'], ac: 16 }
     ])('$label', ({ cls, abilities, equipped, ac }) => {
       const playerStats = stats2024({ cls, abilities, equipped });
 
@@ -117,7 +119,7 @@ describe('rules.getArmorClass — 2024 ruleset', () => {
     it('armored Barbarian (+ shield) keeps armor AC: the !armorName gate blocks UD, unlike the 5e max() quirk', () => {
       // 5e twin rules-armorClass.test.js VERBATIM: 'prefers unarmored defense over
       // armor when it is better' — the ungated max() overwrite. 2024 gates Barbarian
-      // UD on !armorName (rules-armorClass.js:189): Chain Mail 16 + Shield 2 = 18
+      // UD on !armorName (rules-armorClass.js:186): Chain Mail 16 + Shield 2 = 18
       // stands; a gate-removed mutant overwrites with 10 + 4 + 4 + shield 2 = 20.
       const playerStats = stats2024({
         cls: { name: 'Barbarian' },
@@ -136,7 +138,7 @@ describe('rules.getArmorClass — 2024 ruleset', () => {
 
   // FIXED #1249: College of Dance + shield. Disk: Dazzling Footwork requires
   // "aren't wearing armor or wielding a shield". Both UD gates (computeBaseArmorClass
-  // :89 and applyUnarmoredDefense2024 :165) check !shield, so a shielded dancer
+  // :89 and applyUnarmoredDefense2024 :162) check !shield, so a shielded dancer
   // falls through to the plain unarmored lane and the shield stacks there:
   // 10 + Dex 2 + Shield 2 = 14 (pre-fix: dance 10+2+4 = 16, then the shield lane
   // stacked +2 on the Dance formula for an illegal 18).
@@ -165,7 +167,7 @@ describe('rules.getArmorClass — 2024 ruleset', () => {
   // 'Unarmored Defense': "While you aren't wearing any armor, your base Armor
   // Class equals 10 plus your Dexterity and Constitution modifiers." — a shield
   // is not armor (armorName derivation excludes armor_category 'Shield',
-  // rules-armorClass.js:234-240), so UD applies and the shield +2 must survive
+  // rules-armorClass.js:231-237), so UD applies and the shield +2 must survive
   // the overwrite. Pre-fix the branch replaced armorClass with bare 10+Dex+Con
   // (15). The unarmored no-shield baseline is pinned in rules.test.js
   // ('calculates barbarian unarmored defense in 2024') — the +2 here is the
@@ -194,7 +196,7 @@ describe('rules.getArmorClass — 2024 ruleset', () => {
   // Same-name feat exists in both rulesets and the helper (applyMediumArmorMaster)
   // is shared; its Dex<16 / light / unarmored false-gates are pinned VERBATIM by
   // the 5e twin '5e medium armor master' block. This row pins only the 2024 call
-  // site (rules-armorClass.js:279-280), which the 5e lane cannot reach.
+  // site (rules-armorClass.js:280-281), which the 5e lane cannot reach.
   it('2024 Medium Armor Master applies on the 2024 passives lane (Chain Shirt 13 + Dex cap 2 + 1)', () => {
     const playerStats = stats2024({
       abilities: [{ name: 'Dexterity', bonus: 3, totalScore: 16 }, { name: 'Constitution', bonus: 2 }],
@@ -216,11 +218,12 @@ describe('rules.getArmorClass — 2024 ruleset', () => {
   // zero 2024 gating; the 2024 DMG Ring of Protection grants +1 AC), so a 2024
   // character WITH the item gains +1 AC — the pre-fix gate made 2024 characters
   // silently lose it. The 5e twin pins the 5e side of the same stack.
+  // The stack row pins BOTH item names + the +2 math (a single-item row is
+  // subsumed by it); the armor row brackets the other side — protection is not
+  // armor-gated, it stacks on worn armor too.
   describe('Cloak/Ring of Protection (+1 AC each — shared catalog, ungated per owner ruling)', () => {
     it.each([
-      { label: 'Ring of Protection grants +1 AC unarmored (10 + Dex 2 + 1)', magicItems: [{ name: 'Ring of Protection' }], ac: 13, formula: ['Ring of Protection (1)'] },
-      { label: 'Cloak of Protection grants +1 AC unarmored (10 + Dex 2 + 1)', magicItems: [{ name: 'Cloak of Protection' }], ac: 13, formula: ['Cloak of Protection (1)'] },
-      { label: 'Cloak and Ring stack +2 total (10 + Dex 2 + 1 + 1)', magicItems: [{ name: 'Cloak of Protection' }, { name: 'Ring of Protection' }], ac: 14, formula: ['Cloak of Protection (1)', 'Ring of Protection (1)'] },
+      { label: 'Cloak and Ring stack +2 total unarmored (10 + Dex 2 + 1 + 1)', magicItems: [{ name: 'Cloak of Protection' }, { name: 'Ring of Protection' }], ac: 14, formula: ['Cloak of Protection (1)', 'Ring of Protection (1)'] },
       { label: 'Ring stacks on light armor (Leather 11 + Dex 2 + 1)', magicItems: [{ name: 'Ring of Protection' }], equipped: ['Leather'], ac: 14, formula: ['Armor (11)', 'Ring of Protection (1)'] }
     ])('$label', ({ magicItems, equipped, ac, formula }) => {
       const playerStats = stats2024({ equipped, abilities: DEX2, magicItems });

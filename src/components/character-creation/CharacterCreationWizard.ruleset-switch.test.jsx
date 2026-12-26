@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /**
  * Ruleset-switch guard wiring (roadmap Item 2) through the REAL wizard tree —
  * CREATE mode. Boundaries of the family: the keep/drop CLASSIFICATION matrix
@@ -6,18 +6,20 @@
  * capped-row fold in RulesetSwitchConfirmModal.capped-rows.test.jsx, and the
  * EDIT-mode lane in CharacterCreationWizard.edit-ruleset-switch.test.jsx.
  *
- * Pinned here is only the wizard seam: the ruleset card applies straight
- * through on a fresh draft and is a no-op when already selected; a switch
- * with selections arms the confirm modal naming live rows (built by the real
- * classifier over real public/data JSON served through the fetch stub);
- * Cancel mutates nothing; Confirm applies the previewed keep/drop ledger —
- * verified where the data actually surfaces: the Feats step shows the kept
- * feat ticked and the level-gated drop unchecked.
+ * Pinned here is only the wizard seam, in two contracts:
+ *  1. the ruleset card applies straight through on a fresh draft and is a
+ *     true no-op when already selected — nothing async may fire behind it;
+ *  2. a switch with selections arms the confirm modal naming live rows (built
+ *     by the real classifier over real public/data JSON served through the
+ *     fetch stub); Cancel mutates nothing — the re-armed preview is identical
+ *     and the ticked feats survive — while Confirm applies the previewed
+ *     keep/drop ledger, verified where the data actually surfaces: the 2024
+ *     Feats step shows the kept feat ticked and the level-gated drop unchecked.
  *
  * Boundaries mocked exactly like CharacterCreationWizard.integration.test.jsx
  * (useWizardData fixture); everything below the click stays real.
  */
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharacterCreationWizard from './CharacterCreationWizard.jsx';
 
@@ -148,15 +150,22 @@ describe('CharacterCreationWizard — ruleset-switch confirm guard (create mode)
     await screen.findByText('Step 2: Basic Information');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    // Already-selected card: no modal, no wipe, no silent jump.
+    // Already-selected card: the guard must return synchronously. Flush the
+    // event loop so a removed guard cannot slip past a synchronous check —
+    // without it, the empty draft would silently commit a few microtasks
+    // later (no modal, but a jump to Step 2).
     fireEvent.click(previous());
     await screen.findByText('Select Rules System');
     fireEvent.click(screen.getByTestId('rules-option-5e'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('Select Rules System')).toBeInTheDocument();
+    expect(screen.getByTestId('rules-option-5e')).toHaveClass('selected');
   });
 
-  it('switching with selected feats arms a data-derived ledger modal; Cancel leaves ruleset and selections untouched', async () => {
+  it('the switch guard end-to-end: an honest data-derived ledger preview, inert Cancel, and Confirm that applies exactly the previewed ledger', async () => {
     await walkToFeats5e();
     tickFeat('Actor');
     tickFeat('Mobile');
@@ -166,9 +175,9 @@ describe('CharacterCreationWizard — ruleset-switch confirm guard (create mode)
     await screen.findByText('Select Rules System');
     fireEvent.click(screen.getByTestId('rules-option-2024'));
 
-    // Byte-honest, data-derived copy over the shipped 2024 data: Alert has
-    // no prerequisite → kept; Actor is level-4 gated on a level-1 draft and
-    // Mobile was retired from the 2024 data → both named as removed.
+    // Preview: byte-honest, data-derived copy over the shipped 2024 data —
+    // Alert has no prerequisite → kept; Actor is level-4 gated on a level-1
+    // draft and Mobile was retired from the 2024 data → both named removed.
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Switch to 2024 Rules?');
     expect(dialog).toHaveTextContent('1 kept, 2 removed');
@@ -191,19 +200,18 @@ describe('CharacterCreationWizard — ruleset-switch confirm guard (create mode)
     }
     await screen.findByText('Step 7: Feats');
     expect(featIsTicked('Actor')).toBe(true);
-  });
 
-  it('Confirm applies exactly the previewed ledger: kept feat stays ticked, dropped feat unchecked, wizard restarts at Basic', async () => {
-    await walkToFeats5e();
-    tickFeat('Actor');
-    tickFeat('Mobile');
-    tickFeat('Alert');
-
+    // Re-arm and Confirm: the re-armed preview is byte-identical (Cancel left
+    // the draft untouched), and its ledger is the state — Alert (no prereq)
+    // survives ticked; Actor exists in the 2024 list but its level-4 gate
+    // dropped it, so it renders UNticked; Mobile is absent from the 2024 feat
+    // data, which is exactly why the ledger named it removed.
     backToRulesetStep();
     await screen.findByText('Select Rules System');
     fireEvent.click(screen.getByTestId('rules-option-2024'));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, switch ruleset' }));
+    const confirmDialog = await screen.findByRole('dialog');
+    expect(confirmDialog).toHaveTextContent('1 kept, 2 removed');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Yes, switch ruleset' }));
 
     // Lands on Basic Information with the ruleset flipped (Background tab now
     // part of the 2024 walk), the pre-existing draft name preserved, no dialog.
@@ -222,10 +230,6 @@ describe('CharacterCreationWizard — ruleset-switch confirm guard (create mode)
     await clickNextWhenEnabled(); // → Feats
     await screen.findByText('Step 8: Feats');
 
-    // The confirmed ledger is the state: Alert (no prereq) survived ticked;
-    // Actor exists in the 2024 list but its level-4 gate dropped it, so it
-    // renders UNticked. Mobile cannot render at all — it is absent from the
-    // 2024 feat data, which is exactly why the ledger named it removed.
     expect(featIsTicked('Alert')).toBe(true);
     expect(featIsTicked('Actor')).toBe(false);
   });

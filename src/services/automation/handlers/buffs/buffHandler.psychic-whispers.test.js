@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-25
 // CLA-276 Psychic Whispers (Soulknife lv3, 2024): multi-target telepathic
 // speech with psionic energy die cost + free first use after Long Rest.
 // Pins the psychic-whispers lane of buffHandler: multiTarget routing to the
@@ -142,9 +142,12 @@ describe('CLA-276 Psychic Whispers', () => {
     // (`|| 6`) in its modal copy. Validate-first: loud refusal INSTEAD of the
     // modal, zero writes, no log row (developer guard — no W13=A row). B5-13
     // test shape (it.each corrupt faces).
+    // One row per DISTINCT guard clause: non-numeric string → NaN (the token
+    // face; any other non-numeric string — e.g. a legacy 'd8' — hits the same
+    // Number() → NaN → !isInteger branch), missing → NaN, non-positive integer
+    // (the dieSize <= 0 clause), fractional (#1006).
     it.each([
       ['the surviving token face', 'psionic_energy_die'],
-      ['a legacy non-numeric die string', 'd8'],
       ['an undefined die', undefined],
       ['a zero die', 0],
       // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
@@ -187,16 +190,14 @@ describe('CLA-276 Psychic Whispers', () => {
 
       const result = await confirmPsychicWhispers(makeWhispersAction(), makePlayerStats(), campaignName, ['Ally1', 'Ally2']);
 
-      expect(buffToggle.toggleBuff).toHaveBeenCalledWith('AasimarTest', 'Psychic Whispers', expect.objectContaining({
-        effect: 'telepathic_speech',
-        duration: '8 hours',
-      }), campaignName);
       // Class A #1151 (S67): exact-shape falsifier for the retired
       // `auto?.casting_time || '1 action'` tail — the buffAuto carries EXACTLY
       // { effect, duration }; the buff row's castingTime maps to the honest ''
       // via buffToggle (zero-consumer census).
       const casterCall = buffToggle.toggleBuff.mock.calls.find(c => c[0] === 'AasimarTest');
+      expect(casterCall[1]).toBe('Psychic Whispers');
       expect(casterCall[2]).toEqual({ effect: 'telepathic_speech', duration: '8 hours' });
+      expect(casterCall[3]).toBe(campaignName);
       expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Ally1', 'Psychic Whispers', expect.objectContaining({ duration: '8 hours' }), campaignName);
       expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Ally2', 'Psychic Whispers', expect.objectContaining({ duration: '8 hours' }), campaignName);
 
@@ -223,9 +224,9 @@ describe('CLA-276 Psychic Whispers', () => {
 
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('AasimarTest', 'psionicEnergy', 6, campaignName);
 
-      // Stale target dropped, new target linked.
-      expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Ally1', 'Psychic Whispers', expect.any(Object), campaignName);
-      expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Ally2', 'Psychic Whispers', expect.any(Object), campaignName);
+      // Stale target dropped with the refreshed buff shape, new target linked.
+      expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Ally1', 'Psychic Whispers', expect.objectContaining({ effect: 'telepathic_speech', duration: '3 hours' }), campaignName);
+      expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Ally2', 'Psychic Whispers', expect.objectContaining({ duration: '3 hours' }), campaignName);
 
       expect(result.payload.description).toContain('Rolled d10: 3');
       expect(result.payload.description).toContain('Expended 1 Psionic Energy Die');
@@ -268,10 +269,13 @@ describe('CLA-276 Psychic Whispers', () => {
     // NaN−1 into psionicEnergy. The guard refuses BEFORE any toggleBuff: loud
     // console.error, ZERO writes, ZERO buffs, and NO W13=A refusal row (a
     // corrupt store is NOT an exhaustion row). Finiteness, not typeof.
+    // One row per DISTINCT guard input class: 'abc' exercises the Number()
+    // coercion that produced the original #360 bug (NaN sails past `<= 0`),
+    // Infinity pins FINITENESS (isNaN(Infinity) is false — an isNaN-based guard
+    // would admit it). Any other non-finite shape ({}, literal NaN) coerces to
+    // NaN and hits the 'abc' branch.
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when psionicEnergy is %s and the use is not free — NaN would sail past `<= 0` into the spend', async (_label, pool) => {
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -313,10 +317,11 @@ describe('CLA-276 Psychic Whispers', () => {
     // row, zero writes (developer guard — no W13=A row). The guard is
     // FACE-AGNOSTIC — one die-resolution site serves the free AND paid legs
     // (the die rolls the duration either way), so the paid face pins it here.
-    // B5-13 test shape (it.each corrupt faces).
+    // B5-13 test shape (it.each corrupt faces) — one row per DISTINCT guard
+    // clause: non-numeric string → NaN (the token face; any other non-numeric
+    // string hits the same branch), missing → NaN, non-positive integer.
     it.each([
       ['the surviving token face', 'psionic_energy_die'],
-      ['a legacy non-numeric die string', 'd8'],
       ['an undefined die', undefined],
       ['a zero die', 0],
     ])('corrupt psionic die (%s) on confirm refuses — no roll, no spend, no buffs, no log row', async (_label, dieFace) => {
@@ -361,6 +366,10 @@ describe('CLA-276 Psychic Whispers', () => {
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('Free first use after Long Rest');
+      // The exempted free leg still runs to completion: the latch IS stamped
+      // and the target IS granted — only the pool is never consulted or written.
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('AasimarTest', 'psychicWhispersFreeUsed', true, campaignName);
+      expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Ally1', 'Psychic Whispers', expect.objectContaining({ effect: 'telepathic_speech' }), campaignName);
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith('AasimarTest', 'psionicEnergy', expect.anything(), campaignName);
     });
 
@@ -384,44 +393,24 @@ describe('CLA-276 Psychic Whispers', () => {
     // free-use latch stamp) — grants nothing (no relink, no self-buff) and
     // revokes nothing. The confirm still logs its honest ability_use row
     // (the sibling logs unconditionally with the zero-target tail).
+    // One row per distinct naive-break shape: paid/empty catches a
+    // decrement-before-gate regression, free/empty catches a
+    // latch-before-gate regression (the first use after the Long Rest must
+    // stay free), undefined pins the `(targetNames || [])` coercion (the
+    // coercion is face-independent — one face suffices).
     it.each([
-      ['empty array', []],
-      ['undefined', undefined],
-    ])('a confirm with %s selected targets spends nothing and grants nothing — paid face (die intact)', async (_label, selected) => {
+      ['paid face, empty array', [], true, 7],
+      ['paid face, undefined targets', undefined, true, 7],
+      ['free face, empty array', [], null, null],
+    ])('a confirm with %s spends nothing and grants nothing', async (_label, selected, freeFlag, pool) => {
       vi.spyOn(Math, 'random').mockReturnValue(0.25); // d10 → 3
-      stageRuntime({ activeBuffs: [], psychicWhispersFreeUsed: true, psychicWhispersTargets: [], psionicEnergy: 7 });
+      stageRuntime({ activeBuffs: [], psychicWhispersFreeUsed: freeFlag, psychicWhispersTargets: [], psionicEnergy: pool });
 
       const result = await confirmPsychicWhispers(makeWhispersAction(), makePlayerStats(), campaignName, selected);
 
       // Write census: the gated commit runs ZERO setRuntimeValue calls (no
       // psionicEnergy decrement, no free-flag stamp, no targets-key write) and
       // ZERO toggleBuff calls (no self-buff grant, no stale-link revoke).
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
-      expect(logService.addEntry).toHaveBeenCalledTimes(1);
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'ability_use',
-        characterName: 'AasimarTest',
-        abilityName: 'Psychic Whispers',
-        description: 'AasimarTest activated Psychic Whispers: Rolled d10 for 3 hours — no creatures were linked (within 35 feet). No targets selected — nothing expended.',
-        timestamp: expect.any(Number),
-      });
-      expect(result.payload.description).toBe(
-        'Psychic Whispers activated: no creatures were linked for 3 hours (Rolled d10: 3). No targets selected — nothing expended.',
-      );
-    });
-
-    it.each([
-      ['empty array', []],
-      ['undefined', undefined],
-    ])('a confirm with %s selected targets spends nothing and grants nothing — free face (free latch stays unspent)', async (_label, selected) => {
-      vi.spyOn(Math, 'random').mockReturnValue(0.25); // d10 → 3
-      stageRuntime({ activeBuffs: [], psychicWhispersFreeUsed: null, psychicWhispersTargets: [], psionicEnergy: null });
-
-      const result = await confirmPsychicWhispers(makeWhispersAction(), makePlayerStats(), campaignName, selected);
-
-      // The free-use latch IS the free face's spend: it must NOT stamp on a
-      // zero-target confirm — the first use after the Long Rest stays free.
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
       expect(logService.addEntry).toHaveBeenCalledTimes(1);

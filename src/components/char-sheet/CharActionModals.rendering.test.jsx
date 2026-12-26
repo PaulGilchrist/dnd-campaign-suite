@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 // Rendering tests for CharActionModals.jsx — the host that merges two modal
 // state sources (modalState + spellModalState) and wires derived props into
 // the modals it mounts.

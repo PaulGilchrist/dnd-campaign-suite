@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // CharBonusActions rendering lane: bonus-action section visibility, attack /
 // feature / spell row display (level, range, to-hit, save DC, exhaustion,
 // badges, Mastery column), the absent-numeric ?? 0 collapse (NaN class), and
@@ -440,13 +440,22 @@ describe('CharBonusActions - Rendering', () => {
   describe('omitted numeric props collapse to zero (Run2 #27 NaN class)', () => {
     const bonusActionAttack = { name: 'Main Gauche', range: 5, hitBonus: 5, damage: '1d4+3', damageType: 'Piercing', type: 'Bonus Action' };
 
-    it('weapon hit cell renders +5 (not NaN) when exhaustionPenalty prop is omitted', () => {
-      // ?? 0 at the signFormatter call site — absent exhaustion is the lawful
-      // no-exhaustion penalty (RAW exhaustion level 0); zero already rendered
-      // (see 'exhaustionPenalty={0}' pin above), so absent collapses to the
-      // identical zero render.
+    it('weapon row: hit and damage chips carry the qualified run-C labels, and the omitted exhaustionPenalty collapses the hit to +5 (no NaN)', () => {
+      // One render, two pins. (1) Improvement backlog 2026-11-30 run C: the
+      // bonus grid mounts in the SAME view as the Abilities block and the
+      // Actions attacks grid, so its bare `+N` chips carried the same
+      // mis-press ambiguity — the "<name> bonus action attack/damage roll"
+      // lane qualifier keeps the accessible name unique even when the same
+      // weapon appears in both grids. (2) Run2 #27: ?? 0 at the
+      // signFormatter call site — absent exhaustion is the lawful
+      // no-exhaustion penalty (RAW exhaustion level 0); the explicit-zero
+      // render is pinned by the exhaustionPenalty={0} attack test above.
       render(<CharBonusActions playerStats={createStats({ attacks: [bonusActionAttack] })} />);
-      expect(screen.getByText('+5')).toBeInTheDocument();
+
+      const hitChip = screen.getByLabelText('Main Gauche bonus action attack roll');
+      expect(hitChip).toHaveClass('clickable');
+      expect(hitChip).toHaveTextContent('+5');
+      expect(screen.getByLabelText('Main Gauche bonus action damage roll')).toHaveTextContent('1d4+3');
       expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
     });
 
@@ -472,26 +481,6 @@ describe('CharBonusActions - Rendering', () => {
       render(<CharBonusActions playerStats={createStats({ spellAbilities: { spells: [spell] } })} />);
       expect(screen.getByText('DC 0 CON')).toBeInTheDocument();
       expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
-    });
-  });
-
-  // Improvement backlog 2026-11-30 run C: the bonus grid mounts in the SAME view
-  // as the Abilities block and the Actions attacks grid, so its bare `+N` chips
-  // carried the same mis-press ambiguity. Bonus chips take the "<name> bonus
-  // action attack/damage roll" wording — the lane qualifier keeps the accessible
-  // name unique even when the same weapon appears in both grids. (The spell-hit
-  // lane's label is pinned in the NaN-collapse describe above; the save-DC
-  // lane's negative — no attack-roll chip — in the save-DC it.each.)
-  describe('roll-chip accessible names', () => {
-    const bonusActionAttack = { name: 'Main Gauche', range: 5, hitBonus: 5, damage: '1d4+3', damageType: 'Piercing', type: 'Bonus Action' };
-
-    it('bonus weapon row hit and damage chips carry the qualified labels with unchanged text', () => {
-      render(<CharBonusActions playerStats={createStats({ attacks: [bonusActionAttack] })} exhaustionPenalty={0} />);
-
-      const hitChip = screen.getByLabelText('Main Gauche bonus action attack roll');
-      expect(hitChip).toHaveClass('clickable');
-      expect(hitChip).toHaveTextContent('+5');
-      expect(screen.getByLabelText('Main Gauche bonus action damage roll')).toHaveTextContent('1d4+3');
     });
   });
 });

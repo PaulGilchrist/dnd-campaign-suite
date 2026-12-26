@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // LANE: this .edgeCases file owns ONLY the three #1425/#1426/#1427 byte families
 // (re-trimmed 2026-12-12 to the minimum strong set — see PRUNED below):
 //   1) Zero-shape delta artifact + zero-swallow duty: zero-shaped damage still WRITES
@@ -21,6 +21,13 @@
 //      winner — swap the order, the winner flips (both caster lanes witnessed); a
 //      leading warding_bond lacking sourceCharacter shadow-blocks every valid bond
 //      behind it (QUIRK, honest pin — report-only).
+// RE-TRIMMED 2026-12-25 (marker refresh — no behavioral rows added or removed):
+//   Negative-damage NPC + player rows CONSOLIDATED into ONE lane-parameterized table
+//     (same `wardDamage < 0` gate branch; the player row GAINED the message
+//     discriminator it lacked). Stale DEAD-CODE CITE removed: the second
+//     isDistanceInRange guard it cited no longer exists in the source (.test.js:25
+//     records its removal). Stale line cites fixed (applyDamage producer gate is
+//     :1382 -> dispatch :1300; player HP lookup is :146-148).
 // PRUNED 2026-12-12 (covered stronger elsewhere — DO NOT re-grow):
 //   Sign-convention it.each ([17,5,12,-5]/[10,10,0,-10]/[10,25,0,-10]): the ordinary
 //     mirror's delta -5 + isHealing:false is pinned in the .damage maxHp-fallback
@@ -56,9 +63,6 @@
 // executes in this lane; hp_change envelopes carry no timestamp key, so full-set
 // toEqual is deterministic with no fake-timer freeze.
 // ZERO-DICE: damage arrives pre-rolled as the wardDamage parameter; no RNG here.
-// DEAD-CODE CITE: the second isDistanceInRange guard (:144-146) is unreachable — any
-//   distance reaching it already passed the :140 separation branch; cited (.test.js
-//   quirk #4, .damage, .errors), not grown into a test.
 // STANDARDS: argument-keyed STATEFUL store fake throws on unknown owner|key, wrong
 // campaign, arity drift (get=3/set=4); read-order + write-budget exact censuses;
 // full-set envelopes; vi.resetAllMocks + explicit re-seed per test; console.error spy
@@ -206,49 +210,45 @@ describe('wardingBondService edge cases — -0 delta artifact, invalid-wardDamag
         expect(String(consoleError.mock.calls[0][0])).toContain('non-finite'); // branch discriminator
     });
 
-    it('negative damage (NPC caster): NEVER heals — loud refuse, zero legs, bond intact', () => {
-        // Landmark pre-fix byte (now structurally impossible): 5 HP / -10 damage healed
+    it.each([
+        // Landmark pre-fix byte (now structurally impossible): 5 HP / -10 damage HEALED
         // the caster UNCAPPED to 15 on a maxHp-10 caster and logged POSITIVE delta with
         // isHealing:false. Post-fix the `wardDamage < 0` gate (:51-54) refuses before
         // any math — RAW (both rulesets) mirrors DAMAGE, never heals. Producer census:
-        // applyDamage dispatches only wardDamage > 0, so negatives are upstream errors.
+        // applyDamage dispatches only wardDamage > 0 (:1382 -> :1300), so negatives are
+        // upstream errors. ONE gate branch, BOTH caster lanes witnessed: NPC keeps its
+        // in-place HP byte; the player lane proves the read-only HP lookup (:146-148)
+        // precedes the gate by design and the store is NEVER written (pre-fix store
+        // byte ['Wizard','currentHitPoints',15] impossible).
+        {
+            label: 'NPC caster: in-place HP untouched, bond intact',
+            lane: 'npc',
+        },
+        {
+            label: 'player caster: store stays clean — no uncapped heal write',
+            lane: 'player',
+        },
+    ])('negative damage (NEVER heals) — $label', ({ lane }) => {
         getDistanceFeet.mockReturnValue(30);
-        const paladin = npcCaster('Paladin', 5, 10);
+        const caster = lane === 'npc' ? npcCaster('Paladin', 5, 10) : { name: 'Wizard', type: 'player' };
         const goblin = { name: 'Goblin' };
-        const { reads, writes } = seedStore({
-            'Goblin|activeBuffs': [{ effect: 'warding_bond', sourceCharacter: 'Paladin' }],
-        });
+        const seed = { 'Goblin|activeBuffs': [{ effect: 'warding_bond', sourceCharacter: caster.name }] };
+        const expectedReads = ['Goblin|activeBuffs'];
+        if (lane === 'player') {
+            seed['Wizard|currentHitPoints'] = 5;
+            expectedReads.push('Wizard|currentHitPoints'); // read-only lookup; gate stops right after
+        }
+        const { data, reads, writes } = seedStore(seed);
 
-        applyWardingBond(goblin, { creatures: [paladin, goblin] }, campaignName, -10);
+        applyWardingBond(goblin, { creatures: [caster, goblin] }, campaignName, -10);
 
-        expect(paladin.currentHp).toBe(5); // no heal byte (pre-fix captured 15 > maxHp 10)
-        expect(reads).toEqual(['Goblin|activeBuffs']);
+        const hpAfter = lane === 'npc' ? caster.currentHp : data.get('Wizard|currentHitPoints');
+        expect(hpAfter).toBe(5); // no heal byte (pre-fix captured 15 > maxHp 10)
+        expect(reads).toEqual(expectedReads);
         expect(writes).toEqual([]); // no buff strips, no HP writes — bond survives intact
         expect(addEntry).not.toHaveBeenCalled(); // contradiction entry cannot exist
         expect(consoleError).toHaveBeenCalledTimes(1);
         expect(String(consoleError.mock.calls[0][0])).toContain('negative damage is not damage'); // branch discriminator
-    });
-
-    it('negative damage (player caster): store stays clean — no uncapped heal write', () => {
-        // The pre-fix player-lane byte (captured 5/-10): setRuntimeValue('Wizard',
-        // 'currentHitPoints', 15) against maxHitPoints 10. Post-fix: store NEVER
-        // written — the refuse happens after the read-only HP lookup (:150), before
-        // any write. The reads census proves the player lane engaged (store HP read
-        // precedes the gate by design — pure lookups, no writes).
-        getDistanceFeet.mockReturnValue(30);
-        const wizard = { name: 'Wizard', type: 'player' };
-        const goblin = { name: 'Goblin' };
-        const { reads, writes } = seedStore({
-            'Goblin|activeBuffs': [{ effect: 'warding_bond', sourceCharacter: 'Wizard' }],
-            'Wizard|currentHitPoints': 5,
-        });
-
-        applyWardingBond(goblin, { creatures: [wizard, goblin] }, campaignName, -10);
-
-        expect(reads).toEqual(['Goblin|activeBuffs', 'Wizard|currentHitPoints']); // reads only, gate stops there
-        expect(writes).toEqual([]); // pre-fix store byte ['Wizard','currentHitPoints',15] impossible
-        expect(addEntry).not.toHaveBeenCalled();
-        expect(consoleError).toHaveBeenCalledTimes(1);
     });
 
     it.each([

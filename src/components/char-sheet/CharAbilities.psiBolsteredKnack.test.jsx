@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 // CLA-270: Psi-Bolstered Knack proficiency gate on check contexts.
 // The Knack boost must only be offered for skill/tool checks the
 // character has proficiency with — never raw ability checks, non-
@@ -115,9 +115,9 @@ function findClickableByText(text) {
 }
 
 function clickAbilityCheckCell(abilityName) {
-  const rows = Array.from(document.querySelectorAll('.char-abilities .abilities'));
-  const row = rows.find((r) => r.children[0]?.textContent?.trim() === abilityName);
-  fireEvent.click(row.children[2]);
+  // Stable selector: the ability-check cell carries an explicit aria-label
+  // (CharAbilities.jsx) — no positional child indexing.
+  fireEvent.click(document.querySelector(`[aria-label="${abilityName} ability check"]`));
 }
 
 // Asserts the roll actually happened (pins name+bonus) and then checks
@@ -182,7 +182,6 @@ describe('CharAbilities Psi-Bolstered Knack proficiency gate (CLA-270)', () => {
   // `energy.energy_die_type || 6` read fabricated d6 here.
   it('stamps NO die size when the canonical die does not resolve to a positive integer (loud refusal, no fabricated d6)', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const stats = createSoulknifeStats({
         class: {
@@ -201,7 +200,6 @@ describe('CharAbilities Psi-Bolstered Knack proficiency gate (CLA-270)', () => {
       expect(errorSpy).toHaveBeenCalled();
     } finally {
       errorSpy.mockRestore();
-      warnSpy.mockRestore();
     }
   });
 });

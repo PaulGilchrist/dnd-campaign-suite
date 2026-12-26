@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-25
 // TashasLaughterModal condition-immunity gate lane (ledger #35 — ruling 5.7,
 // owner ruling 2026-12-21): the modal-inline resolution face consults the SAME
 // oracle the registered handler enforces (isConditionImmune2024 —
@@ -172,13 +172,24 @@ beforeEach(() => {
 });
 
 describe("TashasLaughterModal — condition-immunity gate (ruling 5.7, ledger #35)", () => {
-    it('a Prone-immune target AUTOMATICALLY SUCCEEDS (no roll, no prompt, null-roll success ledger + immune save_result row naming the matched condition, NO conditions, counted as SAVED) while a non-immune target takes the normal save', async () => {
-        // Only Goblin is immune to Prone. The roster rides the payload and
-        // reaches the oracle BY REFERENCE (the #34(ii)/#1002 transport — the
-        // strongest form of the threading pin).
-        const roster = [{ name: 'PlayerAlly', rules: '2024', immunities: ['prone'] }];
+    // BOTH PHB conditions parameterized: Tasha's imposes Prone AND
+    // Incapacitated, and immunity to EITHER suppresses the whole effect
+    // (all-or-nothing, #34(iv)) — the two cases TOGETHER pin that law: if
+    // the gate ever consulted only one condition, the other case's immune
+    // target would fall into the roll lane and the loud stub falsifier +
+    // the zero-write assertions would fire. Clause ORDER is not behavior
+    // (either match suffices) and is not asserted.
+    it.each([
+        { matched: 'Prone', immuneTo: 'prone' },
+        { matched: 'Incapacitated', immuneTo: 'incapacitated' },
+    ])('a $matched-immune target AUTOMATICALLY SUCCEEDS (no roll, no prompt, null-roll success ledger + immune save_result row naming the matched condition, NO conditions, counted as SAVED) while a non-immune target takes the normal save', async ({ matched, immuneTo }) => {
+        // Only Goblin is immune to the matched condition. The roster rides
+        // the payload and reaches the oracle BY REFERENCE (the #34(ii)/#1002
+        // transport) — the mock keys on the creature name alone, so this
+        // call-shape pin is the ONLY falsifier of missing roster threading.
+        const roster = [{ name: 'PlayerAlly', rules: '2024', immunities: [immuneTo] }];
         isConditionImmune2024.mockImplementation(async (csCreature, _characters, condition) =>
-            csCreature?.name === 'Goblin' && condition === 'prone');
+            csCreature?.name === 'Goblin' && condition === immuneTo);
         npcSaveStub.outcomes = [{ success: false, roll: 1, bonus: 0 }]; // Orc: 1 + 0 = 1 < DC 14
 
         const setPopupHtml = vi.fn();
@@ -210,14 +221,15 @@ describe("TashasLaughterModal — condition-immunity gate (ruling 5.7, ledger #3
         }));
         // ...and the immune save_result row naming the matched condition (the
         // handler's exact copy — no rolled numbers; it never rolled). Goblin
-        // consumed ZERO draws — the single queued outcome belongs to Orc.
+        // consumed ZERO draws — the single queued outcome belongs to Orc (a
+        // regression into the roll lane throws "unexpected NPC save roll").
         expect(saveResultsFor('Goblin')).toHaveLength(1);
         expect(saveResultsFor('Goblin')[0]).toMatchObject({
             characterName: 'Wizard1',
             saveDc: 14,
             saveType: 'WIS',
             success: true,
-            description: "Goblin automatically succeeds on the save against Tasha's Hideous Laughter (immune to the Prone condition).",
+            description: `Goblin automatically succeeds on the save against Tasha's Hideous Laughter (immune to the ${matched} condition).`,
         });
         // NO condition/meta/expiration/targetEffect writes, NO prompt for Goblin.
         expect(conditionWritesFor('Goblin')).toHaveLength(0);
@@ -247,49 +259,6 @@ describe("TashasLaughterModal — condition-immunity gate (ruling 5.7, ledger #3
                 description: '1 creature(s) failed their save and are Prone and Incapacitated: Orc. 1 creature(s) saved.',
             }));
         });
-    });
-
-    it('an Incapacitated-immune target auto-succeeds too — the gate checks BOTH PHB conditions and the honest copy names the matched one (all-or-nothing)', async () => {
-        // The matched-condition label is the SECOND clause's; the first
-        // (prone) misses. The empty outcomes queue is the falsifier: the
-        // immune target must consume NO roll — a regression into the roll lane
-        // throws "unexpected NPC save roll".
-        isConditionImmune2024.mockImplementation(async (csCreature, _characters, condition) =>
-            csCreature?.name === 'Goblin' && condition === 'incapacitated');
-
-        render(<TashasLaughterModal {...makeProps({ characters: [{ name: 'PlayerAlly', rules: '2024', immunities: ['incapacitated'] }] })} />);
-        await selectRows(['Goblin']);
-        await clickConfirm();
-
-        await waitFor(() => {
-            expect(persistAndNotify).toHaveBeenCalledWith(baseCombatSummary, campaignName);
-        });
-
-        // Both clauses consulted for the target (short-circuit order: prone
-        // first, incapacitated second), roster by reference.
-        expect(isConditionImmune2024).toHaveBeenCalledWith(
-            expect.objectContaining({ name: 'Goblin' }), expect.any(Array), 'prone');
-        expect(isConditionImmune2024).toHaveBeenCalledWith(
-            expect.objectContaining({ name: 'Goblin' }), expect.any(Array), 'incapacitated');
-
-        expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            targetName: 'Goblin',
-            saveResult: 'success',
-            roll: null,
-            total: null,
-            conditions: [],
-            appliedDamage: 0,
-        }));
-        expect(saveResultsFor('Goblin')).toHaveLength(1);
-        expect(saveResultsFor('Goblin')[0]).toMatchObject({
-            success: true,
-            description: "Goblin automatically succeeds on the save against Tasha's Hideous Laughter (immune to the Incapacitated condition).",
-        });
-        expect(conditionWritesFor('Goblin')).toHaveLength(0);
-        expect(metaWritesFor('Goblin')).toHaveLength(0);
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(targetEffectWrites()).toHaveLength(0);
-        expect(sendSavePrompt).not.toHaveBeenCalled();
     });
 
     it('a player-type target with no roster supplied degrades to the normal prompt — the gate consults the oracle, the prompt lane proceeds', async () => {

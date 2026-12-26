@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /**
  * Rejected-load notice wiring (backlog map-fresh-fallback-silent, hex view):
  * HexMap hands the loader a 4th-argument callback that rides the existing
@@ -165,33 +165,35 @@ describe('HexMap rejected-load notice wiring', () => {
         // Seam: the hex loader receives the notice callback as its 4th arg,
         // and the display name for the notice as its 5th (backlog
         // map-load-notice-slug-naming) — the manager row's display name wins.
-        const firstCall = vi.mocked(useMapLoader).mock.calls.at(-1);
-        expect(typeof firstCall[3]).toBe('function');
-        expect(firstCall[4]).toBe('QA Hex Live');
-
-        // Fallback: a POI-entered hex carries no manager row, so the
-        // document's own display name is the notice's name (the slug
-        // fallback lives in the loader — pinned in useMapLoader.rejected-load.test.js).
-        rerender(<HexMap campaignName="test-campaign" mapName="qa-hex-dead" parentDisplayName="QA Hex Doc" />);
         const loaderCall = vi.mocked(useMapLoader).mock.calls.at(-1);
-        expect(loaderCall[4]).toBe('QA Hex Doc');
+        expect(typeof loaderCall[3]).toBe('function');
+        expect(loaderCall[4]).toBe('QA Hex Live');
 
+        // Invoke THIS render's callback: the rejection rides the shared
+        // .travel-toast slot VERBATIM — no truncation or rewrite by HexMap
+        // (the copy itself is pinned loader-side + mapLoadNotice.test.js).
         expect(toastNode()).toBeNull(); // nothing before the rejection lands
         const notice = buildMapLoadRejectedNotice('qa-hex-dead');
         act(() => { loaderCall[3](notice); });
-
-        // The slot shows the loader's message VERBATIM — no truncation or
-        // rewrite by HexMap (the copy itself is pinned loader-side).
         const toast = toastNode();
         expect(toast).toBeTruthy();
         expect(toast).toHaveTextContent(notice);
 
         // 4s read window (longer than the 2.5s arrival lane — still up at
-        // 2.6s), then a display-only auto-hide that logs nothing.
+        // 2.6s where the default lane is already gone; the timer mechanism
+        // itself is owned by HexMap.chrome-toast.test.jsx), then a
+        // display-only auto-hide that logs NOTHING — the contrast with the
+        // stale-link refusal lane, which does log an audit row.
         act(() => { vi.advanceTimersByTime(2600); });
         expect(toastNode()).toBeTruthy();
         act(() => { vi.advanceTimersByTime(1500); });
         expect(toastNode()).toBeNull();
         expect(addEntry).not.toHaveBeenCalled();
+
+        // Fallback: a POI-entered hex carries no manager row, so the
+        // document's own display name is the notice's name (the slug
+        // fallback lives in the loader — pinned in useMapLoader.rejected-load.test.js).
+        rerender(<HexMap campaignName="test-campaign" mapName="qa-hex-dead" parentDisplayName="QA Hex Doc" />);
+        expect(vi.mocked(useMapLoader).mock.calls.at(-1)[4]).toBe('QA Hex Doc');
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 /**
  * CharAbilities — event-context roll lane (`internal-skill-check` window event).
  * Verifies the event handler's routing contract and the bonus/context it derives
@@ -8,18 +8,21 @@
  * Notes on the handler's contract (CharAbilities.jsx):
  * - `checkType === 'check'` resolves skillName against ABILITIES and sends the
  *   raw ability bonus (wisCheckReplace affects only the ctx: the roller applies
- *   `wisCheckMinBonus` downstream — that stamping is what these tests pin).
+ *   `wisCheckMinBonus` downstream — DiceRollResult.computeWisTotals — that
+ *   stamping is what these tests pin).
  * - every other event resolves against the SKILL list (real dispatchers emit
  *   'skill' and 'check' only); a name matching neither rolls nothing.
- * - this lane OWNS ability-check exhaustion and wisCheckReplace ctx/display.
+ * - this lane OWNS ability-check exhaustion recompute and wisCheckReplace
+ *   ctx/display.
  *
  * Covered by sibling lanes (do NOT re-add here):
- * - contextFeatures: baseline event routing (skill + ability), exhaustion on skill
- *   events, reliableTalent/d20Floor10 ctx on events, empty/missing detail,
- *   checkType-'check'-naming-a-skill (the reverse direction — a skill-type event
- *   naming an ability — is pinned here), unmount teardown, STR forced-mode
- *   clicks, strSaveReplace saves.
- * - clickHandlers: click → roll calls, wisCheckReplace click ctx, save ctx matrix.
+ * - contextFeatures: baseline event routing (skill + ability), exhaustion on
+ *   single-mount events, reliableTalent/d20Floor10 ctx on events, malformed
+ *   events, checkType-'check'-naming-a-skill (the reverse direction — a
+ *   skill-type event naming an ability — is pinned here), unmount teardown,
+ *   STR forced-mode clicks, strSaveReplace saves.
+ * - clickHandlers: click → roll calls, wisCheckReplace click ctx (replaced
+ *   bonus + the same ctx keys), save ctx matrix.
  * - conditionEffects / rendering / saveBonus / toolEntries / missingCoverage: display.
  */
 import { render, screen } from '@testing-library/react';
@@ -51,9 +54,7 @@ vi.mock('../../services/ui/dataLoader.js', () => ({
 
 const mockStore = new Map();
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
-  getStore: vi.fn(() => mockStore),
   useSyncedState: vi.fn(() => [null, vi.fn()]),
-  listeners: new Map(),
   getRuntimeValue: vi.fn((key, prop) => mockStore.get(`${key}:${prop}`) ?? null),
   setRuntimeValue: vi.fn(),
   useRuntimeValue: vi.fn((key, prop) => mockStore.get(`${key}:${prop}`) ?? null),
@@ -135,27 +136,19 @@ describe('CharAbilities internal-skill-check → ability checks (checkType "chec
     expect(rollAbilityCheck).toHaveBeenLastCalledWith('Strength', 3, undefined);
   });
 
-  it('stamps wisCheckReplace context with the Wisdom-derived minimum on Charisma checks', () => {
-    const stats = createPlayerStats({ abilityOverrides: { Wisdom: { bonus: 3 } } });
+  it.each([
+    { name: 'Wisdom +3 stamps the minimum as 3', wis: 3, min: 3 },
+    { name: 'Wisdom -1 floors the minimum at 1', wis: -1, min: 1 },
+  ])('stamps wisCheckReplace context with max(1, WIS) on Charisma checks: $name', ({ wis, min }) => {
+    const stats = createPlayerStats({ abilityOverrides: { Wisdom: { bonus: wis } } });
     render(<CharAbilities {...defaultProps} playerStats={stats} conditionEffects={{ wisCheckReplace: true }} />);
     dispatchSkillCheck({ skillName: 'Charisma', checkType: 'check' });
     // Event lane deliberately sends the RAW Charisma bonus (0); the roller applies
-    // the wisdom floor from ctx.wisCheckMinBonus.
+    // the wisdom floor from ctx.wisCheckMinBonus (DiceRollResult.computeWisTotals).
     expect(getRollMocks().rollAbilityCheck).toHaveBeenCalledWith(
       'Charisma',
       0,
-      { wisCheckReplace: true, wisCheckMinBonus: 3 }
-    );
-  });
-
-  it('floors wisCheckMinBonus at 1 when the Wisdom modifier is negative', () => {
-    render(<CharAbilities {...defaultProps} conditionEffects={{ wisCheckReplace: true }} />);
-    dispatchSkillCheck({ skillName: 'Charisma', checkType: 'check' });
-    // Base fixture Wisdom is -1 → max(1, -1) = 1.
-    expect(getRollMocks().rollAbilityCheck).toHaveBeenCalledWith(
-      'Charisma',
-      0,
-      { wisCheckReplace: true, wisCheckMinBonus: 1 }
+      { wisCheckReplace: true, wisCheckMinBonus: min }
     );
   });
 });
@@ -188,32 +181,24 @@ describe('CharAbilities internal-skill-check → skill checks', () => {
 });
 
 describe('CharAbilities wisCheckReplace charisma display', () => {
-  it('replaces a proficient charisma skill bonus with max(1, WIS) + proficiency, leaving other skills untouched', () => {
+  it('replaces charisma skill bonuses only when the flag is set, on top of max(1, WIS) + proficiency + expertise', () => {
+    // Flag off: the raw charisma bonus displays (the gate is opt-in).
+    const { unmount } = render(<CharAbilities {...defaultProps} />);
+    expect(screen.getByText('Deception (+2)')).toBeInTheDocument();
+    unmount();
+
+    // Flag on: Wisdom +3 → Deception +6 (3 + proficiency 3 at level 5);
+    // Persuasion is proficient AND expert → +9 (3 + 3 + 3). Non-charisma
+    // bonuses are untouched by the replacement.
     const stats = createPlayerStats({
       abilityOverrides: { Wisdom: { bonus: 3 } },
-      skillProficiencies: ['Deception'],
-    });
-    render(<CharAbilities {...defaultProps} playerStats={stats} conditionEffects={{ wisCheckReplace: true }} />);
-    // 3 (wis) + 3 (proficiency at level 5) = +6, vs the raw +2 without the flag.
-    expect(screen.getByText('Deception (+6)')).toBeInTheDocument();
-    // The replacement is charisma-only — non-charisma bonuses are unchanged.
-    expect(screen.getByText('Athletics (+8)')).toBeInTheDocument();
-    expect(screen.getByText('Arcana (+2)')).toBeInTheDocument();
-  });
-
-  it('adds proficiency twice for charisma skills with expertise', () => {
-    const stats = createPlayerStats({
-      abilityOverrides: { Wisdom: { bonus: 2 } },
-      skillProficiencies: ['Persuasion'],
+      skillProficiencies: ['Deception', 'Persuasion'],
       expertise: ['Persuasion'],
     });
     render(<CharAbilities {...defaultProps} playerStats={stats} conditionEffects={{ wisCheckReplace: true }} />);
-    // 2 (wis) + 3 (proficiency) + 3 (expertise) = +8.
-    expect(screen.getByText('Persuasion (Expert) (+8)')).toBeInTheDocument();
-  });
-
-  it('shows the raw charisma bonus when the flag is not set', () => {
-    render(<CharAbilities {...defaultProps} />);
-    expect(screen.getByText('Deception (+2)')).toBeInTheDocument();
+    expect(screen.getByText('Deception (+6)')).toBeInTheDocument();
+    expect(screen.getByText('Persuasion (Expert) (+9)')).toBeInTheDocument();
+    expect(screen.getByText('Athletics (+8)')).toBeInTheDocument();
+    expect(screen.getByText('Arcana (+2)')).toBeInTheDocument();
   });
 });

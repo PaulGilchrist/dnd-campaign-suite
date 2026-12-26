@@ -1,33 +1,39 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 // Regression tests for the character-creation wizard duplicate-name gate:
-// Step 2 validation and final-submit validation must reject names that
-// collide case-insensitively (and whitespace-insensitively) with existing
-// campaign characters ("A character with that name already exists"),
-// mirroring the NPCs/Quests/Factions client guards, instead of letting the
-// wizard POST an overwrite. The error text is pinned as a literal (never
-// imported) so accidentally changing the message breaks these tests.
+// hasDuplicateCharacterName's normalization/tolerance contract plus the two
+// validation lanes that must reject case- and whitespace-insensitive
+// collisions with existing campaign characters ("A character with that name
+// already exists") instead of letting the wizard POST an overwrite — step 2
+// (the Next gate, both rulesets) and final-submit validation. Error texts
+// are pinned as literals (never imported) so accidentally changing the
+// message breaks these tests. The hook wiring (useWizardNameGuard), the
+// end-to-end wizard render, required-name coverage, and the no-collision
+// basics lane live in sibling suites — not re-tested here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as dataLoader from '../services/ui/dataLoader.js';
 import * as utils from './utils.js';
 
 const DUPLICATE_ERROR = 'A character with that name already exists';
-const REQUIRED_NAME_ERROR = 'Character name is required';
 
 describe('character-creation duplicate-name guard', () => {
   describe('hasDuplicateCharacterName', () => {
-    it('matches existing names case- and whitespace-insensitively', () => {
+    it('normalizes case and whitespace, and never flags a collision without a real one', () => {
+      // Collides case- and whitespace-insensitively on both sides.
       for (const name of ['AasimarTest', 'aasimartest', '  AASIMARTEST  ']) {
         expect(utils.hasDuplicateCharacterName(name, ['  AasimarTest '])).toBe(true);
       }
       expect(utils.hasDuplicateCharacterName('FreshName', ['AasimarTest'])).toBe(false);
-    });
 
-    it('tolerates blank names and blank list entries: never flags without a real collision', () => {
+      // Blank proposals, blank/junk list entries, a blank-vs-blank pair, and
+      // a missing list never flag.
       for (const name of ['', '   ', undefined, null, 0]) {
         expect(utils.hasDuplicateCharacterName(name, ['AasimarTest'])).toBe(false);
       }
+      expect(utils.hasDuplicateCharacterName('   ', ['   '])).toBe(false);
       expect(utils.hasDuplicateCharacterName('AasimarTest')).toBe(false);
       expect(utils.hasDuplicateCharacterName('FreshName', [null, undefined, '', '   '])).toBe(false);
+
+      // Junk entries never mask a real collision elsewhere in the same list.
       expect(utils.hasDuplicateCharacterName('AasimarTest', [null, undefined, '', 'AasimarTest'])).toBe(true);
     });
   });
@@ -48,31 +54,22 @@ describe('character-creation duplicate-name guard', () => {
     const validFormData = { name: 'AasimarTest', level: 1, alignment: 'Good' };
     const stepContext = (overrides = {}) => ({ ruleset: '5e', ...overrides });
 
-    it('rejects a duplicate name with the canonical error and no unrelated errors, for both rulesets', async () => {
-      const errors = await utils.validateStep(2, validFormData, stepContext({
-        existingNames: ['ElderPaladin', '  aasimarTEST  '],
-      }));
-      expect(errors).toEqual({ name: DUPLICATE_ERROR });
-      const errors2024 = await utils.validateStep(2, validFormData, stepContext({
-        ruleset: '2024',
-        existingNames: ['AasimarTest'],
-      }));
-      expect(errors2024).toEqual({ name: DUPLICATE_ERROR });
-    });
-
-    it('accepts a unique name, with, without, or amid existing characters', async () => {
+    it('gates step 2 on the name: a unique name passes, a case/whitespace collision is rejected with the canonical error and nothing else, for both rulesets', async () => {
       const unique = { ...validFormData, name: 'BrandNewHero' };
+      // No existing characters at all, and a non-colliding list.
       await expect(utils.validateStep(2, unique)).resolves.toEqual({});
-      for (const ctx of [{}, { existingNames: [] }, { existingNames: ['AasimarTest'] }]) {
-        await expect(utils.validateStep(2, unique, stepContext(ctx))).resolves.toEqual({});
-      }
-    });
+      await expect(utils.validateStep(2, unique, stepContext({ existingNames: ['AasimarTest'] })))
+        .resolves.toEqual({});
 
-    it('keeps the required-name error precedence over the duplicate error, even if blank strings are in the list', async () => {
-      const errors = await utils.validateStep(2, { name: '   ', level: 1, alignment: 'Good' }, stepContext({
-        existingNames: ['   ', 'AasimarTest'],
-      }));
-      expect(errors).toEqual({ name: REQUIRED_NAME_ERROR });
+      // Exact equality proves the duplicate error is the ONLY error and is
+      // identical across rulesets (the guard is rules-independent).
+      const collisionContexts = [
+        stepContext({ existingNames: ['ElderPaladin', '  aasimarTEST  ']}),
+        stepContext({ ruleset: '2024', existingNames: ['AasimarTest'] }),
+      ];
+      for (const context of collisionContexts) {
+        await expect(utils.validateStep(2, validFormData, context)).resolves.toEqual({ name: DUPLICATE_ERROR });
+      }
     });
   });
 
@@ -86,21 +83,11 @@ describe('character-creation duplicate-name guard', () => {
       expertSkills: [],
     };
 
-    it('rejects a duplicate name case- and whitespace-insensitively on final submit', () => {
+    it('gates final submit on the name: case/whitespace collisions are rejected with the canonical error, a unique name passes', () => {
       expect(utils.validateFinalFormData(COMPLETE_FORM_DATA, ['aasimartest'])).toEqual({ name: DUPLICATE_ERROR });
       expect(utils.validateFinalFormData({ ...COMPLETE_FORM_DATA, name: '  AASIMARTEST ' }, ['AasimarTest']))
         .toEqual({ name: DUPLICATE_ERROR });
-    });
-
-    it('accepts a unique name, including when no existing names are supplied', () => {
       expect(utils.validateFinalFormData(COMPLETE_FORM_DATA, ['ElderPaladin'])).toEqual({});
-      expect(utils.validateFinalFormData(COMPLETE_FORM_DATA)).toEqual({});
-      expect(utils.validateFinalFormData(COMPLETE_FORM_DATA, [])).toEqual({});
-    });
-
-    it('reports the required-name error (not a duplicate) for a blank name, even against blank existing names', () => {
-      const errors = utils.validateFinalFormData({ ...COMPLETE_FORM_DATA, name: '   ' }, ['   ', 'AasimarTest']);
-      expect(errors).toHaveProperty('name', 'name is required');
     });
 
     it('surfaces the duplicate error alongside other missing required fields without shadowing them', () => {

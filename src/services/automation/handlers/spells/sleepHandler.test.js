@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /**
  * sleepHandler.test.js — FAMILY QUAD seam map (Sleep / shake-awake family, queue #1957–#1959)
  *
@@ -441,7 +441,8 @@ describe('sleepHandler.handle', () => {
   // repeat-save lane, foreign). isSleepImmune covers the sleep-specific profile
   // but NOT a 2024 declared Incapacitated immunity, so this gate is ADDITIVE
   // (placed after isSleepImmune). PER-TARGET. A PLAYER target is used so the
-  // gate suppression is observable (the createSaveListener prompt lane).
+  // gate suppression is observable (no createSaveListener prompt + auto-success
+  // ledger); the oracle-false face is covered by the player-prompt test above.
   describe('Ruling 5.7 — 2024 general condition-immunity gate', () => {
     const playerCtx = {
       creatures: [
@@ -487,15 +488,10 @@ describe('sleepHandler.handle', () => {
       expect(result.payload.description).toContain('1 auto-succeeded');
     });
 
-    it('FALSIFIER: a NON-immune target takes the normal save (5.7 oracle false → prompt armed)', async () => {
-      isConditionImmune2024.mockResolvedValue(false);
-      getCombatContext.mockResolvedValue(playerCtx);
-      createSaveListener.mockReturnValue({ promptId: 'sleep-prompt', promise: Promise.resolve({ success: true }) });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
-
-      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'player' }, [], 'incapacitated');
-      expect(createSaveListener).toHaveBeenCalled();
-    });
+    // Oracle-false face (NON-immune target takes the normal save) is NOT pinned
+    // here: the "player saves" test above runs under this file's default false
+    // mock and already asserts the prompt arms, and the gate consultation is
+    // pinned by the auto-succeed test above. A dedicated falsifier was removed
+    // as redundant (same execution path, weaker unique assertions).
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Travel-toggle adoption parity at the HexMap container seam (backlog 2026-10-27-G,
 // JT 2026-11-11 parity law). useTravelToolSync's own branches and the committed
 // `travelPanelOpen` face are unit-owned by hooks/useTravelToolSync*.test.js and the
@@ -149,7 +149,8 @@ function makeTravelMgmt(overrides = {}) {
     };
 }
 
-const TRAVEL_TOGGLE = () => screen.getByRole('button', {
+/** Live lookup — the button face is re-read after every rerender/echo. */
+const getTravelToggle = () => screen.getByRole('button', {
     name: 'Travel mode — plan and execute overland travel',
 });
 
@@ -186,8 +187,8 @@ describe('HexMap travel-toggle sync', () => {
         setup(ADOPTED.loader, ADOPTED.tm);
         const { rerender } = render(<HexMap campaignName="test" mapName="test-map" />);
         expect(screen.getByTestId('travel-panel')).toBeInTheDocument();
-        expect(TRAVEL_TOGGLE()).toHaveClass('active');
-        expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'true');
+        expect(getTravelToggle()).toHaveClass('active');
+        expect(getTravelToggle()).toHaveAttribute('aria-pressed', 'true');
 
         // Post-adoption churn pass (SSE echoes keep re-churning the adopted trip
         // with fresh prop identities): the sync effect re-runs and must re-press
@@ -195,8 +196,8 @@ describe('HexMap travel-toggle sync', () => {
         const { tm } = setup(ADOPTED.loader, ADOPTED.tm);
         rerender(<HexMap campaignName="test" mapName="test-map" />);
         expect(screen.getByTestId('travel-panel')).toBeInTheDocument();
-        expect(TRAVEL_TOGGLE()).toHaveClass('active');
-        expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'true');
+        expect(getTravelToggle()).toHaveClass('active');
+        expect(getTravelToggle()).toHaveAttribute('aria-pressed', 'true');
 
         // The mirror is a pure press — never a re-plan, never a cancel.
         expect(tm.startPlanning).not.toHaveBeenCalled();
@@ -206,7 +207,7 @@ describe('HexMap travel-toggle sync', () => {
     it('Cancel from the adopted state dispatches cancelTravel and the settled commit unpresses the toggle with the panel', () => {
         const { tm } = setup(ADOPTED.loader, ADOPTED.tm);
         const { rerender } = render(<HexMap campaignName="test" mapName="test-map" />);
-        expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'true');
+        expect(getTravelToggle()).toHaveAttribute('aria-pressed', 'true');
 
         // Panel Cancel → cancelTravel; the echo lands mode=inactive (the real
         // synced lane writes mode + unmount together).
@@ -218,31 +219,31 @@ describe('HexMap travel-toggle sync', () => {
         // Panel gone AND toggle inert in the same settled commit — the
         // force-off branch cleared the auto-press with no stale pressed state.
         expect(screen.queryByTestId('travel-panel')).not.toBeInTheDocument();
-        expect(TRAVEL_TOGGLE()).not.toHaveClass('active');
-        expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'false');
+        expect(getTravelToggle()).not.toHaveClass('active');
+        expect(getTravelToggle()).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('manual lane: press dispatches the activation and stays honestly unpressed until the echo opens BOTH faces together', () => {
         const { tm } = setup();
         const { rerender } = render(<HexMap campaignName="test" mapName="test-map" />);
 
-        expect(TRAVEL_TOGGLE()).not.toHaveClass('active');
-        expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'false');
+        expect(getTravelToggle()).not.toHaveClass('active');
+        expect(getTravelToggle()).toHaveAttribute('aria-pressed', 'false');
 
         // Press intent goes through the tool channel (startPlanning is the
         // activation write) — but the faces HONOR the unlanded-press law: no
         // optimistic .active, no ghost panel.
-        fireEvent.click(TRAVEL_TOGGLE());
+        fireEvent.click(getTravelToggle());
         expect(tm.startPlanning).toHaveBeenCalledTimes(1);
-        expect(TRAVEL_TOGGLE()).not.toHaveClass('active');
-        expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'false');
+        expect(getTravelToggle()).not.toHaveClass('active');
+        expect(getTravelToggle()).toHaveAttribute('aria-pressed', 'false');
         expect(screen.queryByTestId('travel-panel')).not.toBeInTheDocument();
 
         // The activation echo commits travel-live: one render, both faces.
         setup({}, { isTravelActive: true, travelMode: 'planning' });
         rerender(<HexMap campaignName="test" mapName="test-map" />);
-        expect(TRAVEL_TOGGLE()).toHaveClass('active');
-        expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'true');
+        expect(getTravelToggle()).toHaveClass('active');
+        expect(getTravelToggle()).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByTestId('travel-panel')).toBeInTheDocument();
     });
 });

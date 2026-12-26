@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-25
 // HypnoticPatternModal condition-immunity gate lane (ledger #35 — ruling 5.7,
 // owner ruling 2026-12-21): the modal-inline resolution face consults the SAME
 // oracle the registered handler enforces (isConditionImmune2024 —
@@ -205,18 +205,20 @@ describe('HypnoticPatternModal — condition-immunity gate (ruling 5.7, ledger #
         expect(sendSavePrompt).not.toHaveBeenCalled();
 
         // The non-immune target still takes the normal save and fails →
-        // charmed + incapacitated + speed_zero + backstop expiry.
+        // charmed + incapacitated + speed_zero + backstop expiry. The
+        // failure-row COPY is owned by .npc-saves.test.jsx — here only the
+        // lane matters: Orc failed via the normal save, not the immunity lane.
         expect(conditionWritesFor('Orc')[0][2]).toEqual(['charmed', 'incapacitated', 'speed_zero']);
         expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ targetName: 'Orc' }));
-        expect(saveResultLogs().some(call => call[1].targetName === 'Orc' && call[1].success === false
-            && call[1].description.includes('failed WIS save (DC 14, rolled 1 + 0 = 1)'))).toBe(true);
+        expect(saveResultLogs().some(call => call[1].targetName === 'Orc' && call[1].success === false)).toBe(true);
     });
 
-    it('an Incapacitated-immune target auto-succeeds too — the gate checks BOTH PHB conditions and the honest copy names the matched one (all-or-nothing)', async () => {
+    it('an Incapacitated-immune target auto-succeeds too — the honest copy names the MATCHED condition (all-or-nothing)', async () => {
         // The matched-condition label is the SECOND clause's; the first
         // (charmed) misses. The empty outcomes queue is the falsifier: the
         // immune target must consume NO roll — a regression into the roll lane
-        // throws "unexpected NPC save roll".
+        // throws "unexpected NPC save roll". (The clause ORDER is internal —
+        // the matched-label row below fully pins the behavior.)
         isConditionImmune2024.mockImplementation(async (csCreature, _characters, condition) =>
             csCreature?.name === 'Goblin' && condition === 'incapacitated');
 
@@ -226,13 +228,6 @@ describe('HypnoticPatternModal — condition-immunity gate (ruling 5.7, ledger #
         await waitFor(() => {
             expect(persistAndNotify).toHaveBeenCalledWith(baseCombatSummary, campaignName);
         });
-
-        // Both clauses consulted for the target (short-circuit order: charmed
-        // first, incapacitated second), roster by reference.
-        expect(isConditionImmune2024).toHaveBeenCalledWith(
-            expect.objectContaining({ name: 'Goblin' }), expect.any(Array), 'charmed');
-        expect(isConditionImmune2024).toHaveBeenCalledWith(
-            expect.objectContaining({ name: 'Goblin' }), expect.any(Array), 'incapacitated');
 
         expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             targetName: 'Goblin',
@@ -257,17 +252,45 @@ describe('HypnoticPatternModal — condition-immunity gate (ruling 5.7, ledger #
         expect(sendSavePrompt).not.toHaveBeenCalled();
     });
 
-    it('a player-type target with no roster supplied degrades to the normal prompt — the gate consults the oracle, the prompt lane proceeds', async () => {
-        // The UNSUPPLIED face: the direct render passes no characters prop, so
-        // the oracle's 2nd arg is undefined; its roster-miss law leaves the
-        // target not immune, so the player target degrades to the prompt.
-        render(<HypnoticPatternModal {...makeProps()} />);
+    it('an immune PLAYER-type target auto-succeeds too — the gate runs for EVERY target type, so an immune player gets NO prompt', async () => {
+        // The gate consults the oracle BEFORE the NPC/player branch splits
+        // (resolveAllSaves), so ruling 5.7 applies to player targets as well —
+        // an immune player must never be prompted. (The non-immune prompt lane
+        // is owned by .player-saves.test.jsx and the oracle's roster-miss law
+        // by charmImmunity.test.js — neither is repeated here.)
+        const roster = [{ name: 'PlayerAlly', rules: '2024', immunities: ['charmed'] }];
+        isConditionImmune2024.mockImplementation(async (csCreature, _characters, condition) =>
+            csCreature?.name === 'PlayerAlly' && condition === 'charmed');
+
+        render(<HypnoticPatternModal {...makeProps({ characters: roster })} />);
         await selectAndConfirm(['PlayerAlly']);
 
+        await waitFor(() => {
+            expect(persistAndNotify).toHaveBeenCalledWith(baseCombatSummary, campaignName);
+        });
+
+        // The gate ran for the PLAYER target with the threaded roster BY
+        // REFERENCE (same transport pin as the NPC lane).
         expect(isConditionImmune2024).toHaveBeenCalledWith(
-            expect.objectContaining({ name: 'PlayerAlly', type: 'player' }), undefined, 'charmed');
-        expect(sendSavePrompt).toHaveBeenCalledTimes(1);
-        expect(sendSavePrompt.mock.calls[0][1]).toEqual(expect.objectContaining({ targetName: 'PlayerAlly' }));
+            expect.objectContaining({ name: 'PlayerAlly', type: 'player' }), roster, 'charmed');
+
+        // Auto-success: null-roll success ledger + immune save_result row
+        // naming the matched condition.
+        expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            targetName: 'PlayerAlly',
+            saveResult: 'success',
+            roll: null,
+            total: null,
+            conditions: [],
+            appliedDamage: 0,
+        }));
+        expect(saveResultLogs()).toHaveLength(1);
+        expect(saveResultLogs()[0][1]).toEqual(expect.objectContaining({
+            success: true,
+            description: 'PlayerAlly automatically succeeds on the save against Hypnotic Pattern (immune to the Charmed condition).',
+        }));
+        // NO prompt — the immune lane suppresses the player branch entirely.
+        expect(sendSavePrompt).not.toHaveBeenCalled();
         expect(conditionWritesFor('PlayerAlly')).toHaveLength(0);
         expect(addExpiration).not.toHaveBeenCalled();
     });

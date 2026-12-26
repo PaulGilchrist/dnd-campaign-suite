@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // bug-turn-start-zone-saves-double-arm-via-echo-mirror — the turn-seam expiry sweep
 // (expireStaleEffects, recurring zone saves Phases 3–6: Grease/Sleet Storm/Stinking
 // Cloud/Web) ran TWICE per GM Next press: once synchronously in the local Next/Prev
@@ -165,15 +165,16 @@ describe('turn-seam zone-save expiry sweep dedupe (double-arm bug)', () => {
     // The Next seam's sweep + exact args are pinned in navigationHandlers.test.jsx;
     // its gate-stamp leg rides the seam-pair regression pin below.
 
-    it('Prev seam stamps the round-scoped expiry gate (rewind double-arm too)', async () => {
+    it('Prev seam stamps the round-scoped expiry gate synchronously (rewind double-arm too)', async () => {
         initiativeService.getPreviousCreatureName.mockReturnValue({ newActiveName: 'Bob', roundDecrement: false });
 
-        await makePrevious()();
-
-        // Unique byte: the dedupe stamp. Without it the rewound name's echo would
-        // re-sweep this seam in the GM tab (the Prev sweep's args are pinned in
-        // navigationHandlers.test.jsx).
+        const prevClick = makePrevious()();
+        // Unique byte: the dedupe stamp — and it must land in the handler's synchronous
+        // prefix, BEFORE its first await, so the rewound name's echo can never slip past
+        // mid-flight. Without the stamp the GM tab re-sweeps this seam (the Prev sweep's
+        // args are pinned in navigationHandlers.test.jsx).
         expect(refs.lastExpirySweepCreatureRef.current).toBe('1:Bob');
+        await prevClick;
     });
 
     // ---- echo lane (sseHandlers side) ----
@@ -224,17 +225,22 @@ describe('turn-seam zone-save expiry sweep dedupe (double-arm bug)', () => {
 
     // ---- THE seam-pair regression pin: local handler + own echo, one sweep total ----
 
-    it('seam pair (local Next + GM self-echo): ONE expiry sweep and ONE turn-start pass', async () => {
+    it('seam pair (local Next + GM self-echo mid-flight): ONE expiry sweep and ONE turn-start pass', async () => {
         initiativeService.getNextCreatureName.mockReturnValue({ newActiveName: 'Bob', roundIncrement: false });
         const handler = makeSseHandler(); // shares every ref with the local handler
 
-        await makeNext()(); // GM click: local sweep runs AND arms the gate synchronously
+        // The echo is fired WITHOUT awaiting the local click first: handleNextCreature
+        // runs synchronously up to its first await, stamping both gates before any yield —
+        // so a mid-flight echo must find them matched. No echo-side dedupe at all, or a
+        // stamp that slipped past an await, double-arms the zone save right here.
+        const localClick = makeNext()();
+        expect(refs.lastExpirySweepCreatureRef.current).toBe('1:Bob'); // stamped before the first yield
+        const echo = handler(activeEvent('Bob'));
+        await Promise.all([localClick, echo]);
+
         expect(expirations.expireStaleEffects).toHaveBeenCalledTimes(1);
         expect(expirations.expireStaleEffects).toHaveBeenCalledWith(campaignName, 'Bob', CHARACTERS);
         expect(refs.lastExpirySweepCreatureRef.current).toBe('1:Bob');
-
-        await handler(activeEvent('Bob')); // the GM tab's own SSE echo: gate matched, skips
-        expect(expirations.expireStaleEffects).toHaveBeenCalledTimes(1);
         // The adjacent turn-start pass still fires exactly once per seam (not suppressed).
         expect(expirations.applyTurnStartEffects).toHaveBeenCalledTimes(1);
         expect(refs.lastAppliedTurnStartCreatureRef.current).toBe('1:Bob');

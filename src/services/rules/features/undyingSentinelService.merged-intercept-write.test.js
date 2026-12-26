@@ -1,4 +1,9 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
+// Audit 2026-12-25: re-verified against undyingSentinelService.js — five tests,
+// one per disjoint branch group (happy-path census / max-HP clamp / latch
+// no-refire / guard silence / fail-loud throw); no in-file duplicates. Trim:
+// the clamp test no longer re-drives the one-batch/one-PATCH wire census (the
+// anchor test owns it); the silence test gains the addEntry zero-row pin.
 // Network-shape lock for the merged Undying Sentinel intercept write: the
 // drop-to-0 rescue must fire ONE setRuntimeBatch carrying all six keys
 // (currentHitPoints, undyingSentinelUsed, deathSaves, deathFailures, isDead,
@@ -180,12 +185,12 @@ describe('undyingSentinelService — merged intercept write (one batch, one PATC
     );
 
     expect(result).toMatchObject({ intercepted: true, newHp: 50 });
-    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
+    // The CLAMPED value is what gets persisted, not just returned. The wire
+    // census (exactly one batch + one scoped PATCH, exact slice body) is the
+    // anchor test's job — not re-driven here.
     expect(setRuntimeBatch).toHaveBeenCalledWith(NAME, expect.objectContaining({
       currentHitPoints: 50,
     }), CAMPAIGN);
-    expect(charPosts()).toHaveLength(1);
-    expect(charPosts()[0].body.value.currentHitPoints).toBe(50);
   });
 
   it('latch persists across falls: a second drop with undyingSentinelUsed set returns intercepted:false with zero writes and zero requests', () => {
@@ -226,6 +231,7 @@ describe('undyingSentinelService — merged intercept write (one batch, one PATC
     expect(setRuntimeBatch).not.toHaveBeenCalled();
     expect(charWrites(setRuntimeValue)).toHaveLength(0);
     expect(requests).toHaveLength(0);
+    expect(addEntry).not.toHaveBeenCalled();
   });
 
   it('throws loudly (no silent fallback) when stored max HP is missing — no batch write', () => {

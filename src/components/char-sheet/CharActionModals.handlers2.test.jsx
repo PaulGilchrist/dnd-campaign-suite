@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 // Side-effect behavioral tests for CharActionModals internal handlers.
 //
 // Scope — observable side effects of two async handlers defined inside
@@ -10,15 +10,16 @@
 //     level, capped at max; self-cast cap comes from playerStats.hitPoints),
 //     logs healing via SSE, closes modal; unresolved target HP refuses loudly
 //     with zero writes (NaN-GATE W2(c) no-fallback law)
+//   - an empty Invoke Duplicity selection closes with zero writes and zero
+//     logs (the handler's defensive early-return branch)
 //   - both pickers' skip lanes close with zero writes and zero logs
 //
 // Rendering / display tests for these handlers are in
 // CharActionModals.internal-handlers.test.jsx and
 // CharActionModals.helper-modals.test.jsx. Handler callback wiring for all
 // other modals lives in CharActionModals.handlers.test.jsx,
-// CharActionModals.target-selection-handlers.test.jsx,
-// CharActionModals.secondary-targets.test.jsx, and
-// CharActionModals.secondary-target-skips.test.jsx.
+// CharActionModals.target-selection-handlers.test.jsx, and
+// CharActionModals.secondary-targets.test.jsx.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -148,6 +149,23 @@ describe('CharActionModals — Invoke Duplicity and Healing Illusion handlers', 
         expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'buffs-updated' }));
         expect(setModalState).toHaveBeenCalledWith({ invokeDuplicityModal: null });
       });
+    });
+
+    it('closes with zero writes and zero logs when the selection is empty', async () => {
+      // Defensive early-return branch: no allies selected → close only, the
+      // runtime store and the campaign log stay untouched.
+      const setModalState = renderWithModalState(
+        { invokeDuplicityModal: { action: {}, playerStats: { name: 'Test Character' } } },
+        { playerStats: { name: 'Test Character' }, characters: [] },
+      );
+
+      fireEvent.click(screen.getByTestId('creature-confirm'));
+
+      await waitFor(() => {
+        expect(setModalState).toHaveBeenCalledWith({ invokeDuplicityModal: null });
+      });
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
     });
   });
 

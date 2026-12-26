@@ -1,7 +1,8 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Lane: SetConditionModal side effects only — immunity denial on the player-prompt
-// seam (advisory, no ledger), Channel Divinity charge spend, and the apply/expiration
-// ledger on both save legs (multi-condition application, the until sweep marker).
+// seam (advisory, no ledger, incl. the per-condition applied/immune split),
+// Channel Divinity charge spend, and the apply/expiration ledger on both save
+// legs (multi-condition application, the until sweep marker).
 // Roll-row honesty (save row shape, no damage claims) is owned by
 // SetConditionModal.save-log-honesty.test.jsx; sendSavePrompt/sendSaveResult payloads
 // and base NPC/prompt flows by SetConditionModal.test.jsx; TU contract by
@@ -164,6 +165,43 @@ describe('SetConditionModal - Side Effects', () => {
     await waitFor(() => expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(1));
     expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
     expect(entriesOf('automation')).toHaveLength(0);
+  });
+
+  // Per-condition split falsifier: the outcome is decided PER condition, so a
+  // target immune to ONE of the applied conditions still lands the other —
+  // ledger, condition log and advisory are gated per outcome, never
+  // all-or-nothing (an all-or-nothing refactor passes both pure-corner tests
+  // above and fails here).
+  it('splits a failed save per condition: the immune condition mints only the advisory, the other lands on the ledger', async () => {
+    automationService.playerIsImmuneToCondition.mockImplementation(({ conditionKey }) => conditionKey === 'blinded');
+    const characters = [{ name: 'Player Ally', computedStats: { name: 'Player Ally' } }];
+
+    const view = render(<SetConditionModal {...makeProps({ characters, additionalCondition: 'blinded' })} />);
+    selectAndConfirm(2); // Player Ally — prompt lane
+    window.dispatchEvent(new CustomEvent('save-result', {
+      detail: { promptId: savePromptService.sendSavePrompt.mock.calls[0][1].promptId, targetName: 'Player Ally', success: false, total: 8, roll: 8, saveBonus: 0 },
+    }));
+
+    await waitFor(() => expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(1));
+
+    // Only the non-immune condition reaches the apply seam and rides the
+    // single ledger clock…
+    expect(conditionSaveService.addCondition.mock.calls[0][0].conditionDef.key).toBe('frightened');
+    expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+      targetName: 'Player Ally',
+      effects: [{ type: 'frightened', condition: 'frightened' }],
+    }));
+    // …the condition log names ONLY what landed…
+    expect(entriesOf('condition')).toHaveLength(1);
+    expect(entriesOf('condition')[0].condition).toBe('Frightened');
+    // …and the immune one mints the advisory and nothing else.
+    expect(entriesOf('automation')).toHaveLength(1);
+    expect(entriesOf('automation')[0]).toEqual(expect.objectContaining({
+      automationType: 'condition_immune_advisory',
+      characterName: 'Player Ally',
+    }));
+    expect(entriesOf('automation')[0].description).toContain('immune to Blinded');
+    view.unmount();
   });
 
   // ── Channel Divinity charge spend ──

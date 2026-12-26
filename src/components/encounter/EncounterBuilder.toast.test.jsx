@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /* Lane: save/load confirmation toasts (backlog 2026-10-13 — silent save/load).
  * Owned here: the FAILURE lanes (create-save and load GET each surface an
  * error toast instead of silence) and the load SUCCESS toast incl. its
@@ -9,9 +9,15 @@
  * Sessions.jsx. 2026-12-14 (fixpass#74 follow-on): both FAILURE tests also
  * census the wrapper silence — the save/load legs converged onto single-layer
  * logging (c5d784d1f): the service owns the one console.error
- * (encountersService.test.js), the builder logs NOTHING on top. */
+ * (encountersService.test.js), the builder logs NOTHING on top.
+ * 2026-12-25 maintenance: the census was upgraded from a single log-shape
+ * match to the FULL `not.toHaveBeenCalled()` (any app-origin console.error
+ * fails), made noise-free by act-scoping the trigger clicks so React's own
+ * act() warning never enters the tally; both FAILURE tests gained a
+ * no-half-commit negative (failed save attaches no name; failed load leaves
+ * the blank-builder title). */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import EncounterBuilder from './EncounterBuilder.jsx';
 import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
 import useEncounterManagement from '../../hooks/management/useEncounterManagement.js';
@@ -159,7 +165,12 @@ const toastNode = () => document.querySelector('.encounter-toast');
 async function clickSaveThroughModal() {
   fireEvent.click(screen.getByTitle('Save encounter'));
   await waitFor(() => expect(screen.getByTestId('modal-save')).toBeInTheDocument());
-  fireEvent.click(screen.getByTestId('modal-save'));
+  // Act-scoped trigger: the create-save rejection → catch → setToast chain
+  // flushes INSIDE act, so no React act() warning pollutes the console.error
+  // census below (infra noise, not an app line).
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('modal-save'));
+  });
 }
 
 async function clickLoadRow() {
@@ -169,7 +180,10 @@ async function clickLoadRow() {
   // (same trick as EncounterBuilder.load-encounter.test.jsx).
   fireEvent.click(screen.getByTestId('monster-checkbox-goblin'));
   await waitFor(() => expect(screen.getByTestId('load-encounter-test-encounter')).toBeInTheDocument());
-  fireEvent.click(screen.getByTestId('load-encounter-test-encounter'));
+  // Act-scoped trigger (same rationale as clickSaveThroughModal).
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('load-encounter-test-encounter'));
+  });
 }
 
 describe('EncounterBuilder - save/load toasts', () => {
@@ -193,12 +207,16 @@ describe('EncounterBuilder - save/load toasts', () => {
       expect(toastNode()).toHaveTextContent('Failed to save encounter');
     });
     expect(toastNode()).toHaveClass('encounter-toast-error');
+    // Failed save does not half-commit: no encounter name attaches — the
+    // toolbar stays in create mode (symmetric negative to the 404 sibling's
+    // "name stays armed / detached" pins).
+    expect(screen.queryByTitle('Update encounter')).not.toBeInTheDocument();
     // Wrapper-silence census (c5d784d1f): the service owns the one
-    // console.error — the builder wrapper logs NOTHING on top of it.
-    // Targeted at the wrapper's own prefix: this un-act-wrapped async
-    // rejection flow also shares console.error with the rig's React act()
-    // warning, which is test-infrastructure noise, not an app line.
-    expect(console.error).not.toHaveBeenCalledWith('Failed to save encounter:', expect.any(Error));
+    // console.error (encountersService.test.js) — the builder wrapper logs
+    // NOTHING on top of it. FULL census (any app-origin console.error fails,
+    // not just one log shape); the act-scoped trigger keeps React's own
+    // act() warning out of the tally.
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   it('toasts "Encounter loaded" on success, then auto-hides on the display-only timer', async () => {
@@ -221,11 +239,12 @@ describe('EncounterBuilder - save/load toasts', () => {
       expect(toastNode()).toHaveTextContent('Failed to load encounter');
     });
     expect(toastNode()).toHaveClass('encounter-toast-error');
+    // Failed load does not half-attach: the title stays the blank-builder one.
+    expect(screen.getByText('Encounter Builder')).toBeInTheDocument();
     // Wrapper-silence census (c5d784d1f): the service owns the one
-    // console.error — the builder wrapper logs NOTHING on top of it.
-    // Targeted at the wrapper's own prefix: this un-act-wrapped async
-    // rejection flow also shares console.error with the rig's React act()
-    // warning, which is test-infrastructure noise, not an app line.
-    expect(console.error).not.toHaveBeenCalledWith('Failed to load encounter:', expect.any(Error));
+    // console.error (encountersService.test.js) — the builder wrapper logs
+    // NOTHING on top of it. FULL census; act-scoped trigger keeps React's own
+    // act() warning out of the tally.
+    expect(console.error).not.toHaveBeenCalled();
   });
 });

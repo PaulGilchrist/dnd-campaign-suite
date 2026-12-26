@@ -1,18 +1,23 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // Owns the Restore Balance (CLA-295, owner ruling 2026-12-19 BATCH-2) seam of
 // aoeService.processAoeNpcs: the AoE NPC branch rolls the d20 itself, so the
 // lane consults consumeArmedRestoreBalance exactly like the two #777 save lanes
-// (useLoggedDiceRollSaves.restore-balance.test.js — the twin shape). All-or-
-// nothing: BOTH mode flags clear on consumption (no partial effects); a consume
-// miss leaves the computed mode standing (the reaction stays armed); a normal
-// save is never consulted. rollSaveForCreature keeps the LOWER die when both
-// flags are set, so EITHER flag means the roll IS affected. The PLAYER branch
-// (sendAoePlayerSaves) routes through the extended SavePromptModal / quick-roll
-// lane and is NOT owned here (#777 covers it). Owned ELSEWHERE: the consume's
-// campaign-log row + arming/range/blinded internals (restoreBalanceState.test.js)
-// — the consume owns the row, this lane stamps no second one; the fixpass#812
-// saveResult row unification (aoeService.test.js goldens — the consume rides
-// ALONGSIDE it, pinned once here on a consumed roll).
+// (useLoggedDiceRollSaves.restore-balance.test.js — the twin shape). The seam's
+// whole behavior matrix is maybeCancelSaveForcedMode (aoeService.js): EITHER
+// forced-mode flag (rider te disadvantage_on_next_save / circle_of_power
+// advantage — S270: heightenTarget deleted from this lane, B7-A #30 family)
+// triggers ONE consume per roll; a HIT clears BOTH (all-or-nothing, no partial
+// effects); a MISS passes the computed mode through standing (the reaction
+// stays armed); a normal save is never consulted. rollName stays null: the AoE
+// cast's spell name is not threaded to processAoeNpcs (the consume's own copy
+// renders the nameless face). The PLAYER branch (sendAoePlayerSaves) routes
+// through the extended SavePromptModal / quick-roll lane and is NOT owned here
+// (#777 covers it). Owned ELSEWHERE: the consume's campaign-log row +
+// arming/range/blinded internals (restoreBalanceState.test.js — the consume
+// owns the row, this lane stamps no second one); the saveResult row golden
+// shape + roll/compute/apply wiring (aoeService.test.js #1160 — the consumed
+// roll's row integration is smoke-pinned per armed case here, the fixpass#812
+// serialization guard).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../models/SpellOverlay.js', () => ({
@@ -33,6 +38,8 @@ vi.mock('../../ui/utils.js', () => ({
   default: { guid: vi.fn() }
 }));
 
+// deleteRuntimeKey: real import of targetEffectsBucket (the drain-to-evict
+// lane) — kept defined so an emptied-bucket path can never TypeError the mock.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
@@ -46,12 +53,11 @@ vi.mock('../../encounters/combatData.js', () => ({
   getCombatContext: vi.fn(),
 }));
 
+// aoeService.js is the ONLY restoreBalanceState importer in this graph
+// (applyDamage.js also imports it, but is mocked wholesale above) — and it
+// consumes; nothing here arms or reads.
 vi.mock('../../combat/restoreBalanceState.js', () => ({
-  consumeArmedRestoreBalance: vi.fn(async () => null),
-  isRestoreBalanceArmed: vi.fn(() => false),
-  armRestoreBalance: vi.fn(async () => {}),
-  RESTORE_BALANCE_ARMED_KEY: 'restoreBalanceArmed',
-  RESTORE_BALANCE_RANGE_FT: 60,
+  consumeArmedRestoreBalance: vi.fn(),
 }));
 
 import { processAoeNpcs } from './aoeService.js';
@@ -92,6 +98,30 @@ describe('Restore Balance seam in processAoeNpcs (CLA-295, BATCH-2)', () => {
   // face), rollType 'save' — the #777 vocabulary for a saving throw.
   const EXPECTED_CONSUME_ARGS = (combatSummary) => ['TestCampaign', combatSummary, 'Goblin', null, 'save'];
 
+  // The full maybeCancelSaveForcedMode input matrix: each forced-mode flag on
+  // its own, then both together. missMode is the (disadvantage, advantage) pair
+  // the roll must receive when the consume misses — the computed mode stands.
+  const MODE_CASES = [
+    {
+      label: 'rider disadvantage',
+      effects: [{ target: 'Goblin', effect: 'disadvantage_on_next_save' }],
+      missMode: [true, false],
+    },
+    {
+      label: 'circle_of_power advantage',
+      effects: [{ target: 'Goblin', effect: 'circle_of_power' }],
+      missMode: [false, true],
+    },
+    {
+      label: 'both flags',
+      effects: [
+        { target: 'Goblin', effect: 'circle_of_power' },
+        { target: 'Goblin', effect: 'disadvantage_on_next_save' },
+      ],
+      missMode: [true, true],
+    },
+  ];
+
   beforeEach(() => {
     vi.resetAllMocks();
     normalizeSaveType.mockImplementation((t) => t);
@@ -105,72 +135,42 @@ describe('Restore Balance seam in processAoeNpcs (CLA-295, BATCH-2)', () => {
     consumeArmedRestoreBalance.mockResolvedValue(null);
   });
 
-  // S270 migration: the disadvantage source moves heightenTarget → the rider te
-  // — heightenTarget was DELETED from this lane (B7-A #30 family; no production
-  // producer ever stamped it into the AoE dice context). The seam under test
-  // (Restore Balance forcing a computed-disadvantage roll to normal) is unchanged.
-  it('rider-disadvantaged NPC save + armed holder ⇒ the WHOLE roll forces to normal', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
+  const seedEffects = (effects) => {
     getRuntimeValue.mockImplementation((key, prop) =>
-      (key === 'campaign' && prop === 'targetEffects')
-        ? [{ target: 'Goblin', effect: 'disadvantage_on_next_save' }]
-        : null);
+      (key === 'campaign' && prop === 'targetEffects') ? [...effects] : null);
+  };
+
+  it.each(MODE_CASES)('armed holder ⇒ $label: ONE consume, the WHOLE roll forces to normal — no partial effects', async ({ effects }) => {
+    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
+    seedEffects(effects);
     const goblin = createNpcCreature('Goblin');
     const args = npcArgs(goblin);
 
-    await processAoeNpcs(args);
+    const result = await processAoeNpcs(args);
 
+    expect(consumeArmedRestoreBalance).toHaveBeenCalledTimes(1);
     expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...EXPECTED_CONSUME_ARGS(args.combatSummary));
-    // All-or-nothing: both flags false — the standing computed mode is never
-    // what the roll receives (net-mode face: a plain d20).
+    // The standing computed mode is never what the roll receives: net-mode
+    // face (a plain d20) for every flag combination.
     expect(rollSaveForCreature).toHaveBeenCalledWith(goblin, 'dexterity', 15, false, false);
+    // fixpass#812 serialization guard: the canonical saveResult row rides
+    // ALONGSIDE the consume — a consumed roll still completes the pipeline with
+    // one row, boolean saveSuccess surviving nowhere (full golden shape owned
+    // by aoeService.test.js #1160).
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ creatureName: 'Goblin', saveResult: 'failure' });
+    expect(result[0]).not.toHaveProperty('saveSuccess');
   });
 
-  it('circle_of_power advantage + armed holder ⇒ the WHOLE roll forces to normal', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-    getRuntimeValue.mockImplementation((key, prop) =>
-      (key === 'campaign' && prop === 'targetEffects')
-        ? [{ target: 'Goblin', effect: 'circle_of_power' }]
-        : null);
-    const goblin = createNpcCreature('Goblin');
-    const args = npcArgs(goblin);
-
-    await processAoeNpcs(args);
-
-    expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...EXPECTED_CONSUME_ARGS(args.combatSummary));
-    expect(rollSaveForCreature).toHaveBeenCalledWith(goblin, 'dexterity', 15, false, false);
-  });
-
-  it('both flags + armed holder ⇒ BOTH clear — no partial effects', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-    // S270: the disadvantage flag now rides the rider te (heightenTarget deleted
-    // from this lane — B7-A #30 family); circle_of_power stays the advantage.
-    getRuntimeValue.mockImplementation((key, prop) =>
-      (key === 'campaign' && prop === 'targetEffects')
-        ? [{ target: 'Goblin', effect: 'circle_of_power' }, { target: 'Goblin', effect: 'disadvantage_on_next_save' }]
-        : null);
+  it.each(MODE_CASES)('consume miss ⇒ $label: the computed mode stands (reaction stays armed)', async ({ effects, missMode }) => {
+    consumeArmedRestoreBalance.mockResolvedValue(null);
+    seedEffects(effects);
     const goblin = createNpcCreature('Goblin');
 
     await processAoeNpcs(npcArgs(goblin));
 
     expect(consumeArmedRestoreBalance).toHaveBeenCalledTimes(1);
-    expect(rollSaveForCreature).toHaveBeenCalledWith(goblin, 'dexterity', 15, false, false);
-  });
-
-  it('disadvantaged save + consume miss ⇒ the computed mode stands (reaction stays armed)', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue(null);
-    // S270: rider-te disadvantage (heightenTarget deleted — B7-A #30 family).
-    getRuntimeValue.mockImplementation((key, prop) =>
-      (key === 'campaign' && prop === 'targetEffects')
-        ? [{ target: 'Goblin', effect: 'disadvantage_on_next_save' }]
-        : null);
-    const goblin = createNpcCreature('Goblin');
-    const args = npcArgs(goblin);
-
-    await processAoeNpcs(args);
-
-    expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...EXPECTED_CONSUME_ARGS(args.combatSummary));
-    expect(rollSaveForCreature).toHaveBeenCalledWith(goblin, 'dexterity', 15, true, false);
+    expect(rollSaveForCreature).toHaveBeenCalledWith(goblin, 'dexterity', 15, ...missMode);
   });
 
   it('never consults Restore Balance for a normal save — the reaction stays armed', async () => {
@@ -180,37 +180,5 @@ describe('Restore Balance seam in processAoeNpcs (CLA-295, BATCH-2)', () => {
 
     expect(consumeArmedRestoreBalance).not.toHaveBeenCalled();
     expect(rollSaveForCreature).toHaveBeenCalledWith(goblin, 'dexterity', 15, false, false);
-  });
-
-  // Serialization guard (fixpass#812): the saveResult-unification row rides
-  // ALONGSIDE the consume — the canonical string face survives a consumed roll.
-  it('fixpass#812 row shape rides alongside the consume (consumed roll keeps the canonical saveResult string)', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-    rollSaveForCreature.mockReturnValue({ success: true, roll: 18, bonus: 3 });
-    computeDamageAfterEvasion.mockReturnValue(3);
-    applyDamageToTarget.mockResolvedValue({ finalDamage: 3, newHp: 17, damageReduced: false });
-    const orc = createNpcCreature('Orc');
-    // S270: rider-te disadvantage (heightenTarget deleted — B7-A #30 family);
-    // the row-shape contract under test is unchanged.
-    getRuntimeValue.mockImplementation((key, prop) =>
-      (key === 'campaign' && prop === 'targetEffects')
-        ? [{ target: 'Orc', effect: 'disadvantage_on_next_save' }]
-        : null);
-    const args = npcArgs(orc);
-
-    const result = await processAoeNpcs(args);
-
-    expect(result).toEqual([{
-      creatureName: 'Orc',
-      saveResult: 'success',
-      saveRoll: 18,
-      saveBonus: 3,
-      finalDamage: 3,
-      newHp: 17,
-      damageReduced: false,
-      soulstitchProtected: false,
-    }]);
-    expect(result[0]).not.toHaveProperty('saveSuccess');
-    expect(rollSaveForCreature).toHaveBeenCalledWith(orc, 'dexterity', 15, false, false);
   });
 });

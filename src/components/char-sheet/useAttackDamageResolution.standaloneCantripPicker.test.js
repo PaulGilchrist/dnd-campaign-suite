@@ -1,28 +1,41 @@
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-25
 // #819 follow-on (owner ruling 2026-12-19 BATCH 4 — standalone-lane cantrip
 // picker stranding): the STANDALONE damage seam (resolveAttackDamageStandalone —
-// the CharReactions Reactive-Spell lane's autoDamageRoll path) now HOSTS the
-// cantrip temp-HP picker pause with the hook lane's #819 shape. Pre-fix the seam
-// ran the pipeline against a throwaway `{ current: null }` resumeRef and an
-// ignored setModalState dep: a cantripBonuses pause rendered NO picker and the
-// cantrip damage never landed (silently stranded).
-// Reachability (the trace behind this lane): the pause is reachable ONLY from
-// the CharReactions Reactive-Spell lane — War Caster (reaction_spell) offers
-// level-0 cantrips, and the ONLY shipped damage_bonus+options+tempHpExpression
-// producer is 2024 Improved Blessed Strikes (Cleric lv14, Potent Spellcasting
-// option chosen). CharSpells/CharSpecialActions are proven unreachable (no
-// cantrip attack can reach their pipelines) and carry no pin here.
-// Lane map (not restated here):
-// - the picker config faces + commit economy producer-side →
-//   steps/features/cantripBonuses.test.js (W4 wiring, frozen #819 shape)
-// - the hook twin's resume mechanics → .cantripTempHpResume.test.js
-// - the seam's ctx surface + setter forwarding → .standalone.test.js
+// the CharReactions Reactive-Spell lane's autoDamageRoll path) HOSTS the cantrip
+// temp-HP picker pause with the hook lane's #819 shape. Pre-fix the seam ran the
+// pipeline against a throwaway `{ current: null }` resumeRef and an ignored
+// setModalState dep: a cantripBonuses pause rendered NO picker and the cantrip
+// damage never landed (silently stranded). This file pins the seam's hosting of
+// that pause — three behaviors:
+//   1. routing: the picker config rides WHOLE to the lane's setModalState and
+//      nothing auto-resolves past the pause;
+//   2. every wired face (commit/skip/cancel) closes the picker through the
+//      lane's REAL setter and resumes the paused chain so the cantrip damage
+//      lands exactly once (the W4 honest-resume law — Cancel forfeits only the
+//      temp HP, the damage always applies);
+//   3. the no-allies path: no picker opens and the producer's direct leg
+//      completes the loop (the folded damage lands).
+// The per-face commit economy (who receives the temp HP, the #567 skip latch,
+// the temp_hp audit row, the signed WIS fold) is producer-side and deliberately
+// NOT restated here — lane map:
+// - config faces + commit economy → steps/features/cantripBonuses.test.js
+// - the hook twin's resume mechanics (allow-list, instance identity, latch) →
+//   .cantripTempHpResume.test.js
+// - the seam's ctx surface + setter forwarding + minimalCtx → .standalone.test.js
 // - the CharReactions DOM host (whole-config spread) →
 //   CharReactions.cantripPickerHost.test.jsx
+// Reachability: the pause is reachable ONLY from the CharReactions Reactive-Spell
+// lane — War Caster (reaction_spell) offers level-0 cantrips, and the ONLY
+// shipped damage_bonus+options+tempHpExpression producer is 2024 Improved
+// Blessed Strikes (Cleric lv14, Potent Spellcasting chosen). CharSpells/
+// CharSpecialActions are proven unreachable (no cantrip attack can reach their
+// pipelines).
 // The pausing step below runs the REAL cantripBonuses.handler against the seam's
 // real ctx (setSecondaryTargetModal + resumeAttackPipeline wired by the fix), on
 // the REAL actionPipeline engine — the pause/stash/resume chain is the subject,
-// so only the module boundaries are mocked (the cantripTempHpResume shape).
+// so only the module boundaries are mocked (the cantripTempHpResume shape). The
+// srv/addEntry mocks are side-effect suppressors; their assertions live
+// producer-side.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const grv = vi.fn();
@@ -199,15 +212,19 @@ describe('resolveAttackDamageStandalone — cantrip temp-HP picker pause (the Ch
     return setModalState.mock.calls[0][0].secondaryTargetModal;
   }
 
-  it('pause face: the picker config reaches the lane setModalState with EVERY wired face — and the damage has NOT landed yet', async () => {
+  it('pause face: the picker config rides WHOLE to the lane setModalState with every wired face — and no damage has landed yet', async () => {
     const config = await openPicker();
 
-    // The producer config (cantripBonuses.js W4 shape) rides whole.
+    // The producer config (cantripBonuses.js W4 shape) rides whole through the
+    // seam's routePauseState — no sibling sees this producer→seam→lane hop, so
+    // a field-stripping route reddens here.
     expect(config.title).toBe('Improved Blessed Strikes — Potent Spellcasting');
     expect(config.confirmLabel).toBe('Grant Temp HP');
     expect(config.skipLabel).toBe('Grant to self');
     expect(config.targets.map((t) => t.name)).toEqual(['Thorin', 'Legolas']);
-    // The pre-fix stranding face: no picker at all. Every face is a real function.
+    // The pre-fix stranding face: no picker at all. Every face is a real function
+    // — cantripBonuses closeAndResume optional-chains BOTH ctx channels, so a
+    // missing setter/resume channel would stall the chain SILENTLY.
     expect(typeof config.onTargetSelected).toBe('function');
     expect(typeof config.onSkip).toBe('function');
     expect(typeof config.onDismiss).toBe('function');
@@ -218,21 +235,22 @@ describe('resolveAttackDamageStandalone — cantrip temp-HP picker pause (the Ch
     expect(rollDamage).not.toHaveBeenCalled();
   });
 
-  it('commit face: onTargetSelected grants the temp HP to the chosen target, closes the picker, and RESUMES — the cantrip damage lands', async () => {
+  // Every wired face, end to end through the seam: each closes the picker
+  // through the lane's REAL setter and resumes the paused chain so the cantrip
+  // damage lands exactly once (the W4 honest-resume law — Cancel forfeits ONLY
+  // the temp HP, the damage always applies; the strand is dead on every face).
+  it.each([
+    { face: 'commit (onTargetSelected)', fire: (config) => config.onTargetSelected('Legolas') },
+    { face: 'skip (onSkip)', fire: (config) => config.onSkip() },
+    { face: 'cancel (onDismiss)', fire: (config) => config.onDismiss() },
+  ])('$face face closes the picker and resumes — the paused cantrip damage lands exactly once', async ({ fire }) => {
     const config = await openPicker();
 
-    await config.onTargetSelected('Legolas');
+    // skip/cancel are fire-and-forget at the producer (closeAndResume unawaited)
+    // — the macrotask flush settles the resume chain.
+    await fire(config);
+    await tick();
 
-    // Temp HP committed to the chosen target (setTempHp → the mocked store).
-    expect(srv).toHaveBeenCalledWith('Legolas', 'tempHp', 7, CAMPAIGN);
-    expect(addEntry).toHaveBeenCalledTimes(1);
-    // #7 family conversion (owner ruling 2026-12-20 W-LOGFAMILY): the grant
-    // rides the dedicated temp_hp row class — canonical stamps.
-    expect(addEntry.mock.calls[0][1]).toEqual(expect.objectContaining({
-      type: 'temp_hp', sourceName: 'Potent Spellcasting',
-      targetName: 'Legolas', amount: 7,
-      description: 'Legolas gains 7 temporary hit points from Potent Spellcasting.',
-    }));
     // The picker closes through the lane's REAL setter (ctx.setSecondaryTargetModal).
     expect(setModalState).toHaveBeenLastCalledWith({ secondaryTargetModal: null });
     // The pipeline resumed — the pause-bearing cantrip dice land exactly once
@@ -244,45 +262,15 @@ describe('resolveAttackDamageStandalone — cantrip temp-HP picker pause (the Ch
     expect(rollDamage.mock.calls[0][0].context.targetName).toBe('Goblin 1');
   });
 
-  it('cancel face: onDismiss is the zero-write Cancel — no temp HP, no audit row — but the picker closes and the pipeline RESUMES (the damage still applies)', async () => {
-    const config = await openPicker();
-
-    config.onDismiss();
-    await tick();
-
-    expect(srv).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(setModalState).toHaveBeenLastCalledWith({ secondaryTargetModal: null });
-    // Cancel forfeits ONLY the temp HP — the cantrip damage always applies
-    // (the W4 ruling's honest-resume law): the strand is dead on every face.
-    expect(rollDamage).toHaveBeenCalledTimes(1);
-    expect(rollDamage.mock.calls[0][0]).toMatchObject({
-      name: 'Fire Bolt', formula: '1d8', total: 4, rolls: [4],
-    });
-  });
-
-  it('skip face: onSkip self-commits under the producer latch, closes, and resumes', async () => {
-    const config = await openPicker();
-
-    config.onSkip();
-    config.onSkip(); // #567 latch: the second same-tick skip is refused.
-    await tick();
-
-    expect(srv).toHaveBeenCalledTimes(1);
-    expect(srv).toHaveBeenCalledWith('Thorin', 'tempHp', 7, CAMPAIGN);
-    expect(setModalState).toHaveBeenLastCalledWith({ secondaryTargetModal: null });
-    expect(rollDamage).toHaveBeenCalledTimes(1);
-  });
-
-  it('no-pause face unchanged: no allies → the direct self-write path — the WIS fold lands and NO picker opens', async () => {
+  it('no-pause face: no allies → NO picker opens, the loop completes, and the folded cantrip damage lands', async () => {
     getCombatContext.mockResolvedValue({ creatures: [] });
 
     await runStandalone();
 
+    // routePauseState no-ops on the completed run — no stray modal, no picker.
     expect(setModalState).not.toHaveBeenCalled();
-    // The producer's no-picker leg: tempHp = max(existing, thp) on the caster.
-    expect(srv).toHaveBeenCalledWith('Thorin', 'tempHp', 7, CAMPAIGN);
-    // The loop completes — the WIS fold rides the formula (no short-circuit).
+    // The loop completes — the producer's signed WIS fold rides the seam's
+    // proceedWithDamage to rollDamage (no short-circuit).
     expect(rollDamage).toHaveBeenCalledTimes(1);
     expect(rollDamage.mock.calls[0][0].formula).toBe('1d8 + 3 [Cantrip]');
     expect(rollDamage.mock.calls[0][0].total).toBe(7);

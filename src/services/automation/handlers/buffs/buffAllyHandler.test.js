@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Deterministic handler-contract tests for buffAllyHandler. The volatile deps
 // (buffToggle, addExpiration, runtime store) are mocked; the shared backstop-clock
 // emitter (common/buffBackstopClock.js + zoneDurationClock.js) runs FOR REAL, so the
@@ -6,9 +6,8 @@
 // duration text. Pins this handler's own stable contract: popup shape
 // (activate / deactivate), toggle effect resolution (buffExpression || effect),
 // and that the player-owned remove_active_buff backstop clock is armed on
-// activation only. (B7-A #14, 2026-12-20: the uses-branch pin groups —
-// exhausted refusal, NaN-GATE bucket, uses decrement, absent-uses skip —
-// were deleted with the dead uses lane; no disk buff_ally row declares uses.)
+// activation only. (B7-A #14, 2026-12-20: the uses-branch pin groups were
+// deleted with the dead uses lane; no disk buff_ally row declares uses.)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ─────────────────────────────────────────
@@ -57,9 +56,9 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
-function makeAction(automationOverrides = {}) {
+function makeAction(automationOverrides = {}, name = ACTION_NAME) {
   return {
-    name: ACTION_NAME,
+    name,
     automation: {
       type: 'buff_ally',
       effect: '',
@@ -80,10 +79,8 @@ describe('buffAllyHandler.handle', () => {
 
   it('activates: returns the activation popup and arms a player-owned remove_active_buff backstop clock', async () => {
     const ps = makePlayerStats({ name: 'Valorous Paladin' });
-    const action = {
-      name: 'Inspiring Shield',
-      automation: { type: 'buff_ally', effect: '', duration: AUTHORED_DURATION },
-    };
+    // Distinct name proves the clock/popup carry the ARG names, not constants.
+    const action = makeAction({}, 'Inspiring Shield');
     buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
 
     const result = await handle(action, ps, campaignName, null);

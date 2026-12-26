@@ -1,11 +1,11 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Deterministic state-machine contract tests for useTravelManagement. All services
 // and the runtime store are fully mocked, so this suite stays green across app churn
 // unless the hook's own observable contract changes. THIS file owns the core travel
 // state machine: mount defaults/resume, plan/destination guards, pace economics,
 // advance transitions (move / arrive / budget-reject / event-pause), day reset
-// (camp), forced march, event lifecycle (resolve / reroll / enrich seams), and the
-// max-EX display gate. Bug-lane siblings own the deep seams: trip-EXIT disk census
+// (camp — including the open-challenge hold), forced march, event lifecycle
+// (resolve / reroll / enrich seams), and the max-EX display gate. Bug-lane siblings own the deep seams: trip-EXIT disk census
 // (quiet-cancel / quiet-arming / travel-route), session phase, trip owner, map-file
 // write-back, budget seeds / weather, combat-event prose, and null echoes.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -417,9 +417,12 @@ describe('useTravelManagement', () => {
   });
 
   describe('forceCamp', () => {
-    it('resets accruedCost, exhaustion, forcedMarchHours, and rerolls', () => {
+    it('resets the day (accruedCost, exhaustion, hours, rerolls) without flipping an inactive trip to planning', () => {
       // A SPENT reroll pool rides the store (initialTravelState carries no
       // rerolls field), so the camp reset below is a real 1 → 3 transition.
+      // The mount carries NO travelMode → INACTIVE: the PAUSED-only mode
+      // restore must leave an idle trip alone (absorbs the old standalone
+      // inactive-camp guard test — same execution path as this one).
       getStore('campaign').set('travel-rerollsRemaining', 1);
       const { result } = renderHook(() => useTravelManagement({
         ...baseArgs,
@@ -434,6 +437,7 @@ describe('useTravelManagement', () => {
       expect(result.current.forcedMarchHours).toBe(0);
       expect(result.current.rerollsRemaining).toBe(3);
       expect(result.current.lastMessage).toBe('A new day dawns. Travel budget refreshed.');
+      expect(result.current.travelMode).toBe('inactive');
     });
 
     it('camping from a spawned event dismisses it and resumes planning', () => {
@@ -449,13 +453,27 @@ describe('useTravelManagement', () => {
       expect(result.current.lastMessage).toBe('A new day dawns. Travel budget refreshed.');
     });
 
-    it('does not change travelMode to planning if mode is inactive', () => {
-      const { result } = renderHook(() => useTravelManagement({
-        ...baseArgs,
-        initialTravelState: { travelMode: 'inactive' },
-      }));
+    it('camp refreshes the day but keeps an OPEN challenge parked (the adjudication waits)', () => {
+      // Source contract (travel-events-expansion): an open challenge holds the
+      // pause through the camp — camping refreshes the day, it does NOT
+      // resolve the challenge. The mode restore stays reserved for the
+      // no-challenge PAUSED face (the test above). Uncovered by any sibling:
+      // the lanes tests mock the parent setters, this is the parent-side guard.
+      pickTravelEvent.mockReturnValue({ instance: { type: 'challenge', id: 'storm', title: 'Storm' }, reskinned: false });
+      const { result } = renderHook(() => useTravelManagement(baseArgs));
+      act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
+      shouldTriggerEvent.mockReturnValue(true);
+      act(() => { result.current.advanceOneHex(); });
+      expect(result.current.travelMode).toBe('paused');
+      expect(result.current.activeChallenge).toEqual({ type: 'challenge', id: 'storm', title: 'Storm' });
+
       act(() => { result.current.forceCamp(); });
-      expect(result.current.travelMode).toBe('inactive');
+
+      // The day refreshes (the advance's accrual clears)...
+      expect(result.current.accruedCost).toBe(0);
+      // ...but the open challenge keeps the pause — never auto-resolved.
+      expect(result.current.travelMode).toBe('paused');
+      expect(result.current.activeChallenge).toEqual({ type: 'challenge', id: 'storm', title: 'Storm' });
     });
   });
 
@@ -569,7 +587,11 @@ describe('useTravelManagement', () => {
       // 1 event from the advance + 3 rerolls; a 4th reroll must not generate more.
       expect(pickTravelEvent).toHaveBeenCalledTimes(4);
 
-      act(() => { result.current.rerollEvent(); });
+      // The blocked press returns null (callers log off the return) and never
+      // regenerates — the count above must not move.
+      let blocked;
+      act(() => { blocked = result.current.rerollEvent(); });
+      expect(blocked).toBeNull();
       expect(result.current.rerollsRemaining).toBe(0);
       expect(pickTravelEvent).toHaveBeenCalledTimes(4);
     });

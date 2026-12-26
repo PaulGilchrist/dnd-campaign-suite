@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // rulesFactory BASE lane: the dual-ruleset SELECTOR MATRIX (getRules strict-equality
 // byte gates) + the getPlayerStats hub (lane routing, defense merges, shape guards,
 // CLA-110 stamp) + export-surface drift-pin. LIVE surface = getPlayerStats (App.jsx,
@@ -13,26 +13,33 @@
 // core/senseUtils.js via rules-senses.js (core/senseUtils.test.js). Sibling owners
 // (cited, not duplicated):
 // rulesFactory.naturesWard.test.js — runtime _circleOfTheLandType governance/flip,
-// poisoned conditionImmunity leg, :162 call census; automationPassives.stormbornResistance.
+// poisoned conditionImmunity leg, :104 call census; automationPassives.stormbornResistance.
 // test.js — COMBAT-lane Stormborn/Full-of-Stars gates (the COMPUTE-time gates at
-// rulesFactory.js:121-133 have no other owner: T7); rulesFactory.fightingStyles.test.js —
+// rulesFactory.js:63-75 have no other owner: T7); rulesFactory.fightingStyles.test.js —
 // real getClass merge-carry; rules.test.js / rules.getPlayerStats.test.js — rules.js
-// trunk internals (mocked at the :97 seam; getPlayerStats is the sole rules.js import).
+// trunk internals (mocked at the :39 seam; getPlayerStats is the sole rules.js import).
 // Mocks mirror honest contracts: getClass NEVER returns null (classRules.js:32 /
-// classRules2024.js:90 fall back to { class_levels: [] }), so the :158-161 class-null
+// classRules2024.js:90 fall back to { class_levels: [] }), so the :100-103 class-null
 // guard stays deliberately UNPINNED (pinning it would need a lying collaborator);
 // getRuntimeValue is arity-2 (useRuntimeState.js:141) — the factory's threaded
 // campaignName third arg is recorded in the call censuses but cannot scope resolution
-// (campaign-blind: T7b). Honest quirk pins (divergence-tolerant by design, pinned not
+// (campaign-blind: T7). Honest quirk pins (divergence-tolerant by design, pinned not
 // fixed): the '2024' selector is strict-equality after `|| '5e'` — '2024 '/numeric/''
-// silently route 5e (T1); :103 hands getClass the RAW summary while :104-106 hand the
-// race lane the BUILT stats, and the :105-106 lane-overwrite masks summary-borne
+// silently route 5e (T1); :45 hands getClass the RAW summary while :46-48 hand the
+// race lane the BUILT stats, and the :47-48 lane-overwrite masks summary-borne
 // immunities/resistances (T4, T8). NO-CLOCK: zero timers, zero Date.now, no
 // localStorage. Input purity: fresh summary objects per call; T4 pins the summary
 // byte-unchanged after compute. Old -> new: 12 -> 8 (2026-12-12 pass): removed T2/T3/T6
 // dead-export behavior rows (T2's `|| '5e'` byte gate was already pinned by T1's
 // routing rows), consolidated T4+T5 into one parameterized 5e/2024 lane-routing test
 // (the 2024 row gains the seam/asymmetry/purity assertions the old T5 lacked).
+// 8 -> 7 (2026-12-25 pass): consolidated T7b into T7 — kept the swapped-campaignName
+// census arm (naturesWard delegates it here), dropped the campaign-prefixed ghost-key
+// arm as redundant (T7's census already pins the raw characterKey first arg, so a
+// prefixed-key factory bug fails the census); relaxed the trunk-arg ref-identity pins
+// to one data-equality toEqual (pass-through reference identity is implementation
+// detail; the semantic RAW-vs-BUILT quirk pins stay); refreshed stale source line
+// refs to the current 151-line rulesFactory.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import _ from 'lodash'
 import rulesFactory from './rulesFactory.js'
@@ -44,7 +51,7 @@ import { computeTrackedResources } from './trackedResources.js'
 import { getChosenRuntimeValue } from '../automation/common/choiceStorage.js'
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 
-// Sole rules.js export the factory consumes (:1, :97). Fresh object per call so
+// Sole rules.js export the factory consumes (:1, :39). Fresh object per call so
 // mergeDefenseList mutation never bleeds across tests.
 vi.mock('./rules.js', () => ({
   default: {
@@ -193,32 +200,26 @@ describe('rulesFactory', () => {
 
       const result = await rulesFactory.getPlayerStats({ allClasses, allEquipment, allMagicItems, allRaces, allSpells, playerSummary: input })
 
-      // trunk seam: exactly one call, exact arg bytes by identity
+      // trunk seam: exactly one call, the exact six inputs (data + shape;
+      // pass-through ref identity is implementation detail, not pinned)
       expect(rules.getPlayerStats).toHaveBeenCalledTimes(1)
-      const [trunkArgs] = rules.getPlayerStats.mock.calls[0]
-      expect(Object.keys(trunkArgs).sort()).toEqual(['allClasses', 'allEquipment', 'allMagicItems', 'allRaces', 'allSpells', 'playerSummary'])
-      expect(trunkArgs.allClasses).toBe(allClasses)
-      expect(trunkArgs.allEquipment).toBe(allEquipment)
-      expect(trunkArgs.allMagicItems).toBe(allMagicItems)
-      expect(trunkArgs.allRaces).toBe(allRaces)
-      expect(trunkArgs.allSpells).toBe(allSpells)
-      expect(trunkArgs.playerSummary).toBe(input)
+      expect(rules.getPlayerStats.mock.calls[0][0]).toEqual({ allClasses, allEquipment, allMagicItems, allRaces, allSpells, playerSummary: input })
 
       // the factory mutates and returns the trunk-built object
       const built = await rules.getPlayerStats.mock.results[0].value
       expect(result).toBe(built)
 
-      // lane re-reads. Asymmetry quirk pinned faithfully: :103 hands getClass the
-      // RAW playerSummary (not the built stats); :104-:106 hand the race lane the
+      // lane re-reads. Asymmetry quirk pinned faithfully: :45 hands getClass the
+      // RAW playerSummary (not the built stats); :46-:48 hand the race lane the
       // BUILT stats.
       expect(lane.classLane.getClass).toHaveBeenCalledTimes(1)
-      expect(lane.classLane.getClass.mock.calls[0][0]).toBe(allClasses)
+      expect(lane.classLane.getClass.mock.calls[0][0]).toEqual(allClasses)
       expect(lane.classLane.getClass.mock.calls[0][1]).toBe(input)
       expect(lane.otherClassLane.getClass).not.toHaveBeenCalled()
       expect(result.class).toEqual({ name: 'Fighter', class_levels: [] })
 
       expect(lane.raceLane.getRace).toHaveBeenCalledTimes(1)
-      expect(lane.raceLane.getRace.mock.calls[0][0]).toBe(allRaces)
+      expect(lane.raceLane.getRace.mock.calls[0][0]).toEqual(allRaces)
       expect(lane.raceLane.getRace.mock.calls[0][1]).toBe(built)
       expect(lane.otherRaceLane.getRace).not.toHaveBeenCalled()
       expect(result.race).toEqual(lane.race)
@@ -228,7 +229,7 @@ describe('rulesFactory', () => {
       expect(lane.otherRaceLane.getImmunities).not.toHaveBeenCalled()
       expect(lane.otherRaceLane.getResistances).not.toHaveBeenCalled()
 
-      // _trackedResources stamped by identity from the trackedResources seam (:203)
+      // _trackedResources stamped by identity from the trackedResources seam (:145)
       expect(computeTrackedResources).toHaveBeenCalledTimes(1)
       expect(computeTrackedResources.mock.calls[0][0]).toBe(result)
       expect(result._trackedResources).toEqual({ marker: 'tracked-sentinel' })
@@ -241,7 +242,7 @@ describe('rulesFactory', () => {
     }
   })
 
-  it('T7 compute-time Stormborn / Full of Stars gates (:121-:133): closed gate emits nothing, open gate merges the exact damageTypes, lookup keys byte-exact', async () => {
+  it('T7 compute-time Stormborn / Full of Stars gates (:63-:75): closed gate emits nothing, open gate merges the exact damageTypes, lookup keys byte-exact; resolution campaign-blind (fix#339 census)', async () => {
     const STORM = { type: 'resistance', name: 'Stormborn', damageTypes: ['Cold', 'Lightning', 'Thunder'] }
     const STARS = { type: 'resistance', name: 'Full of Stars', damageTypes: ['Radiant'] }
 
@@ -273,24 +274,21 @@ describe('rulesFactory', () => {
     // un-gated resistance passive ignores both gates
     const ungated = await callFactory(summary({ automation: { passives: [{ type: 'resistance', name: 'Other', damageTypes: ['Acid'] }] } }))
     expect(ungated.resistances).toEqual(['5e-lane-resistance', 'Acid'])
-  })
 
-  it('T7b fix#339 scope arm: gate reads are campaign-blind — campaign-prefixed ghost keys stay closed, the threaded arg never scopes resolution', async () => {
-    const STORM = { type: 'resistance', name: 'Stormborn', damageTypes: ['Cold'] }
-    // Ghost bytes in the #1520 triple-mock key space do NOT open the gate —
-    // the arity-2 reader (useRuntimeState.js:141) resolves (name, key) only.
-    runtimeStore.set('test-campaign:Test_Hero:wrathOfTheSeaActive', true)
-    const ghost = await callFactory(summary({ automation: { passives: [STORM] } }))
-    expect(ghost.resistances).toEqual(['5e-lane-resistance'])
-    // Real production-shape write resolves regardless of the summary campaignName
-    // byte — scope is the SSE-mirrored active campaign, not the argument — while
-    // the call census records the threaded channel vocabulary (fix#153/#339).
+    // fix#339 scope arm (old T7b): campaign-blind resolution — the threaded
+    // campaignName third arg is channel vocabulary only (arity-2 reader,
+    // useRuntimeState.js:141), so a swapped summary campaignName changes the
+    // census bytes but never the gate outcome. The 'test-campaign' census half
+    // is pinned by the closed-gate arm above; this arm pins the summary byte
+    // is threaded (not hardcoded). The campaign-prefixed ghost-key arm was
+    // dropped 2026-12-25 as redundant: the censuses already pin the raw
+    // characterKey first arg, so a prefixed-key factory bug fails them.
+    getRuntimeValue.mockClear()
     runtimeStore.clear()
     runtimeStore.set('Test_Hero:wrathOfTheSeaActive', true)
     const swapped = await callFactory(summary({ campaignName: 'other-campaign', automation: { passives: [STORM] } }))
-    expect(swapped.resistances).toEqual(['5e-lane-resistance', 'Cold'])
+    expect(swapped.resistances).toEqual(['5e-lane-resistance', 'Cold', 'Lightning', 'Thunder'])
     expect(getRuntimeValue.mock.calls).toEqual([
-      ['Test_Hero', 'wrathOfTheSeaActive', 'test-campaign'],
       ['Test_Hero', 'wrathOfTheSeaActive', 'other-campaign'],
     ])
   })
@@ -306,11 +304,11 @@ describe('rulesFactory', () => {
         ],
       },
     }))
-    // :106 OVERWRITES the trunk-built resistances with the rr lane array (the
+    // :48 OVERWRITES the trunk-built resistances with the rr lane array (the
     // summary's own ['Fire'] byte is masked — pinned honestly), then auto leg
-    // (:137) and passive_immunity leg (:145) append; Set-dedupe keeps FIRST
+    // (:79) and passive_immunity leg (:87) append; Set-dedupe keeps FIRST
     // occurrence; the passive_immunity passive without a damageResistance array
-    // is filtered shape-silent at :142
+    // is filtered shape-silent at :84
     expect(result.resistances).toEqual(['5e-lane-resistance', 'Fire', 'Cold', 'Psychic'])
   })
 
@@ -368,11 +366,11 @@ describe('rulesFactory', () => {
     } finally {
       spy.mockRestore()
     }
-    // :158-:161 'Expected class to be an object' guard: deliberately UNPINNED —
+    // :100-:103 'Expected class to be an object' guard: deliberately UNPINNED —
     // real getClass never returns null (mirrored by the mock); pinning would
     // require a lying collaborator (naturesWard lane policy, honored here).
     // mergeDefenseList :15-:18 non-array guard likewise UNREACHABLE through an
-    // honest seam: :105-:106 overwrite immunities/resistances with the rr lane
+    // honest seam: :47-:48 overwrite immunities/resistances with the rr lane
     // arrays before any merge — pinning it would require the rr mock to lie.
   })
 
@@ -389,7 +387,7 @@ describe('rulesFactory', () => {
       ['Energy Resistances', 'chosenTypes'],
     ])
     expect(result.resistances).toEqual(['2024-lane-resistance', 'Radiant', 'Fire', 'Necrotic', 'Poison'])
-    // CLA-110 provenance stamp (:185) — the damage lane REPLACE slot
+    // CLA-110 provenance stamp (:127) — the damage lane REPLACE slot
     expect(result._elementalAffinityResistedType).toBe('Radiant')
 
     // wrong-suffix lookup misses: 'chosenType' for Energy Resistances is NOT consulted
@@ -399,7 +397,7 @@ describe('rulesFactory', () => {
     expect(wrongSuffix.resistances).toEqual(['2024-lane-resistance'])
     expect(Object.prototype.hasOwnProperty.call(wrongSuffix, '_elementalAffinityResistedType')).toBe(false)
 
-    // empty chosen array -> no merge, no stamp (:199)
+    // empty chosen array -> no merge, no stamp (:141)
     chosenStore.clear()
     chosenStore.set('Energy Resistances:chosenTypes', [])
     const empty = await callFactory(summary({ rules: '2024', resistances: [] }))

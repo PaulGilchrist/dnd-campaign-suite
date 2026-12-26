@@ -1,29 +1,23 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 // Regression pin (fixpass#567 SecondaryTargetModal skip-lane scan —
 // LATCH-GAP FAMILY): the potent-spellcasting-temp-hp listener's onSkip is a
 // COMMIT face — temp HP to SELF (setTempHp) + a roll audit row — and the
-// picker's Skip/Escape lane calls it RAW (SecondaryTargetModal.jsx:444/:295;
-// its dispatched latch tracks the CONFIRM dispatch only, the Skip face is
-// never disabled during the skip window). A same-tick double-skip duplicated
+// picker's Skip/Escape lane calls it RAW; a same-tick double-skip duplicated
 // the temp-HP audit row (the #526 audit-dup class) + a redundant setTempHp
-// write. The landed guard is a per-lane closure claim set SYNCHRONOUSLY before
-// the commit; #519 verdict HOLD (every leg of the skip is synchronous — no
-// await to release against; the modal unmounts at the flush and the closure
-// dies with it; a fresh bus event builds a fresh closure).
-// LATCH landed under owner escalation E2 (gated addendum 3); the FACE question
-// then ruled W4(A) (SESSION 25 Wave 4): DESIGN confirmed — the HoH-idiom face
-// (skipLabel `Grant to self` + zero-write onDismiss) landed on the config and
-// is pinned in the face describe below. The 5e self-refusal rides the
-// producer gate (tempHpExpression exists only on 2024 rows — the no-dispatch
-// gate is pinned producer-side in
-// useLoggedDiceRollDamage.potent-spell.test.js); the bus detail carries no
-// rules field for a listener-side re-check. The latch pins here assert the
-// commit economy ONLY (unchanged by the face ruling).
+// write. The guard is a per-lane closure claim set SYNCHRONOUSLY before the
+// commit (#519 verdict HOLD — every leg of the skip is synchronous, the
+// modal unmounts at the flush and the closure dies with it; a fresh bus event
+// builds a fresh closure).
+// Scope: the commit ECONOMY + per-lane claim + the skip lane's audit-row error
+// handling. The W4(A) face ruling (skipLabel `Grant to self` + zero-write
+// onDismiss, Escape = Cancel) is pinned at the DOM level through the REAL
+// listener config in CharActions.secondaryTargetSeam.test.jsx (E1/E2) — not
+// duplicated here. The 5e self-refusal rides the producer gate, pinned in
+// useLoggedDiceRollDamage.potent-spell.test.js.
 // Harness: hook seam (the .cleanup.test.jsx sibling pattern) — the modal
 // config is captured from the setModalState mock; setModalState is a recorder,
 // so the queued clear never unmounts the config: the same-tick double-press
-// window is real (#553 deferred-promise discipline — the reachable lane; the
-// Skip face is NOT disabled during the skip window, so the pin is honest).
+// window is real (#553 deferred-promise discipline — the reachable lane).
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import useCharActionsEventListeners from './useCharActionsEventListeners.js';
@@ -42,9 +36,6 @@ vi.mock('../../services/ui/logService.js', () => ({
 
 const CAMPAIGN = 'test-campaign';
 
-// Harness: the hook registers the bus listeners; the handler config is read
-// back through the setModalState recorder (same seam as the sibling cleanup
-// ledger tests).
 function Harness({ handlers }) {
   useCharActionsEventListeners({ ...handlers, popupHtml: null });
   return null;
@@ -87,7 +78,7 @@ afterEach(() => {
 });
 
 describe('useCharActionsEventListeners - potent-spellcasting skip latch (fixpass#567)', () => {
-  it('a same-tick double-skip is inert: ONE temp-HP grant, ONE audit row', async () => {
+  it('a same-tick double-skip is inert: ONE temp-HP grant, ONE audit row, picker closes', async () => {
     const handlers = makeHandlers();
     render(<Harness handlers={handlers} />);
 
@@ -113,6 +104,8 @@ describe('useCharActionsEventListeners - potent-spellcasting skip latch (fixpass
       amount: 5,
       description: 'TestCharacter gains 5 temporary hit points from Potent Spellcasting.',
     }));
+    // The commit closes the picker lane (and the second press never re-clears).
+    expect(handlers.setModalState).toHaveBeenLastCalledWith({ secondaryTargetModal: null });
   });
 
   it('the claim is per-lane: a second bus event opens a fresh picker that skips again', async () => {
@@ -154,27 +147,5 @@ describe('useCharActionsEventListeners - potent-spellcasting skip latch (fixpass
     } finally {
       errorSpy.mockRestore();
     }
-  });
-});
-
-describe('useCharActionsEventListeners - potent-spellcasting skip face (owner ruling W4(A), E2)', () => {
-  it('the picker config carries the HoH-idiom face: `Grant to self` relabel + a zero-write onDismiss tier', async () => {
-    const handlers = makeHandlers();
-    render(<Harness handlers={handlers} />);
-
-    const picker = await openPicker(handlers);
-    // The commit face is honestly relabeled (HoH idiom: `Heal self`) — a
-    // press is never a misread dismiss.
-    expect(picker.skipLabel).toBe('Grant to self');
-
-    // Zero-write dismiss: the tier only clears the modal lane — no temp-HP
-    // write, no audit row. The picker's Escape lane prefers onDismiss (the
-    // component law pinned in
-    // modals/shared/SecondaryTargetModal.escape-dismiss.test.jsx), so this
-    // tier is what makes Escape = Cancel instead of the raw face's commit.
-    picker.onDismiss();
-    expect(handlers.setModalState).toHaveBeenLastCalledWith({ secondaryTargetModal: null });
-    expect(setTempHp).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
   });
 });

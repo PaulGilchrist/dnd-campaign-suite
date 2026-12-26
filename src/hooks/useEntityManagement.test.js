@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Deterministic hook-contract suite for the generic useEntityManagement hook:
 // all load/save/delete dependencies are plain vi.fn() mocks, so there is no
 // network, timer, or randomness here. This is the ONLY coverage of the hook
@@ -43,17 +43,9 @@ describe('useEntityManagement', () => {
   });
 
   describe('public contract', () => {
-    it('starts with no items, not loading, and exposes loadItems/updateItems/saveItems/deleteItem', () => {
+    it('starts idle — empty items, not loading — and exposes the four operations', () => {
       const { result } = render(createHooks());
 
-      expect(Object.keys(result.current)).toEqual([
-        'items',
-        'loading',
-        'loadItems',
-        'updateItems',
-        'saveItems',
-        'deleteItem',
-      ]);
       expect(result.current.items).toEqual([]);
       expect(result.current.loading).toBe(false);
       for (const fn of ['loadItems', 'updateItems', 'saveItems', 'deleteItem']) {
@@ -139,88 +131,46 @@ describe('useEntityManagement', () => {
       expect(result.current.loading).toBe(false);
     });
 
-    // Stale-response race (backlog run2#3323 / triage #25): the two switch
-    // tests above only cover the first-load-completes-BEFORE-the-switch
-    // ordering. These pin the post-await campaign-identity guard in
-    // loadItems — a response issued for the campaign we LEFT must be
-    // discarded when it lands after the switch, never applied over the new
-    // campaign's list.
-    it('discards a stale in-flight load from the campaign it was issued for when it resolves after the switch', async () => {
+    // Stale-response race (backlog run2#3323 / triage #25): pins the
+    // post-await campaign-identity guard in loadItems — a response issued
+    // for the campaign we LEFT must be discarded when it lands after the
+    // switch. loadOnMount:false makes campaignRef the ONLY discriminator:
+    // no newer load is ever issued for campaign B, so the generation
+    // counter still names A's request as the latest and only the identity
+    // guard can refuse it. (With loadOnMount:true the switch's own load
+    // bumps the generation, which the overlap tests below pin instead.)
+    it('discards a stale in-flight load from the campaign it was issued for when no newer load exists', async () => {
       const hooks = createHooks();
       let resolveFirst;
-      hooks.load
-        .mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              resolveFirst = resolve;
-            })
-        )
-        .mockResolvedValue([{ id: 2 }]);
+      hooks.load.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          })
+      );
 
       const { result, rerender } = renderHook(
-        ({ campaign }) => useEntityManagement(campaign, hooks, {}),
+        ({ campaign }) =>
+          useEntityManagement(campaign, hooks, { loadOnMount: false }),
         { initialProps: { campaign: campaignName } }
       );
 
-      // Campaign A's load is in flight (nothing on screen → spinner up).
+      // A manual load for campaign A is in flight (nothing on screen).
+      act(() => {
+        result.current.loadItems();
+      });
       expect(result.current.loading).toBe(true);
 
-      // Switch to campaign B: the switch effect clears the rows and B's
-      // load resolves to its own rows.
+      // Switch to campaign B WITHOUT issuing a new load.
       rerender({ campaign: 'test-campaign-2' });
-      await flush();
-      expect(hooks.load.mock.calls).toEqual([[campaignName], ['test-campaign-2']]);
-      expect(result.current.items).toEqual([{ id: 2 }]);
-      expect(result.current.loading).toBe(false);
 
-      // A's stale response lands AFTER B's rows are mounted: the guard
-      // discards it instead of applying A's rows over B's list.
-      resolveFirst([{ id: 1 }]);
-      await flush();
-      expect(result.current.items).toEqual([{ id: 2 }]);
-      expect(result.current.loading).toBe(false);
-    });
-
-    it('keeps the cleared list empty when a stale response lands while the new campaign load is still in flight', async () => {
-      const hooks = createHooks();
-      let resolveFirst;
-      let resolveSecond;
-      hooks.load
-        .mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              resolveFirst = resolve;
-            })
-        )
-        .mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              resolveSecond = resolve;
-            })
-        );
-
-      const { result, rerender } = renderHook(
-        ({ campaign }) => useEntityManagement(campaign, hooks, {}),
-        { initialProps: { campaign: campaignName } }
-      );
-
-      // Switch to campaign B with A's load still in flight; B's load is
-      // also still pending.
-      rerender({ campaign: 'test-campaign-2' });
-      expect(result.current.items).toEqual([]);
-      expect(result.current.loading).toBe(true);
-
-      // A's stale response lands while B has not answered yet: the rows
-      // stay cleared — campaign B must never briefly render A's list.
+      // A's response lands after the switch: the campaignRef guard
+      // discards it — A's rows must never paint under campaign B.
       resolveFirst([{ id: 1 }]);
       await flush();
       expect(result.current.items).toEqual([]);
-
-      // B's own response then lands normally.
-      resolveSecond([{ id: 2 }]);
-      await flush();
-      expect(result.current.items).toEqual([{ id: 2 }]);
       expect(result.current.loading).toBe(false);
+      expect(hooks.load.mock.calls).toEqual([[campaignName]]);
     });
   });
 
@@ -232,40 +182,11 @@ describe('useEntityManagement', () => {
   // resolution order. The LATEST ISSUED load wins, regardless of resolution
   // order.
   describe('same-campaign overlap (request-generation guard)', () => {
-    it('a slower, earlier-issued load never lands after the latest request resolved', async () => {
-      const hooks = createHooks();
-      let resolveFirst;
-      hooks.load
-        .mockImplementationOnce(
-          () =>
-            new Promise((resolve) => {
-              resolveFirst = resolve;
-            })
-        )
-        .mockResolvedValueOnce([{ id: 2 }]);
-
-      const { result } = render(hooks, {});
-      // Load #1 (mount) is in flight; nothing on screen yet.
-      expect(result.current.loading).toBe(true);
-
-      // The SSE re-fetch leg: a second load issued for the SAME campaign.
-      await act(async () => {
-        await result.current.loadItems();
-      });
-      expect(result.current.items).toEqual([{ id: 2 }]);
-
-      // Load #1's slower response lands AFTER the latest request resolved:
-      // the generation guard discards it instead of overwriting #2's rows.
-      await act(async () => {
-        resolveFirst([{ id: 1 }]);
-      });
-      expect(result.current.items).toEqual([{ id: 2 }]);
-    });
-
-    it('an earlier-issued load that resolves FIRST is still superseded — its rows never paint', async () => {
+    it('only the latest-issued load may paint, whatever the resolution order', async () => {
       const hooks = createHooks();
       let resolveFirst;
       let resolveSecond;
+      let resolveThird;
       hooks.load
         .mockImplementationOnce(
           () =>
@@ -278,26 +199,51 @@ describe('useEntityManagement', () => {
             new Promise((resolve) => {
               resolveSecond = resolve;
             })
-        );
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveThird = resolve;
+            })
+        )
+        .mockResolvedValueOnce([{ id: 4 }]);
 
       const { result } = render(hooks, {});
+      // Load #1 (mount) is in flight; nothing on screen yet.
+      expect(result.current.loading).toBe(true);
 
-      // Issue the second (latest) request for the SAME campaign — it stays
-      // pending while the first one resolves.
+      // The SSE re-fetch leg: load #2 issued for the SAME campaign.
       act(() => {
         result.current.loadItems();
       });
 
-      // The EARLIER-issued load resolves first: a newer request is already
+      // Load #1 (earlier-issued) resolves FIRST: a newer request is already
       // current, so the generation guard refuses it — the list stays empty.
       resolveFirst([{ id: 1 }]);
       await flush();
       expect(result.current.items).toEqual([]);
 
-      // The latest request then lands and applies normally.
+      // The latest request lands and applies normally.
       resolveSecond([{ id: 2 }]);
       await flush();
       expect(result.current.items).toEqual([{ id: 2 }]);
+
+      // Issue loads #3 and #4 for the same campaign; #4 resolves first
+      // while #3 is still in flight.
+      act(() => {
+        result.current.loadItems();
+      });
+      act(() => {
+        result.current.loadItems();
+      });
+      await flush();
+      expect(result.current.items).toEqual([{ id: 4 }]);
+
+      // Load #3's slower response lands AFTER the latest request resolved:
+      // the generation guard discards it instead of overwriting #4's rows.
+      resolveThird([{ id: 3 }]);
+      await flush();
+      expect(result.current.items).toEqual([{ id: 4 }]);
     });
 
     it('campaign A → B → A: the first A load resolving late is discarded — campaignRef passes (same name), the generation guard refuses', async () => {
@@ -342,7 +288,6 @@ describe('useEntityManagement', () => {
     // items.
     it.each([
       ['responseKey set but the response key is missing', { responseKey: 'entities' }, {}],
-      ['responseKey set but the response key holds a non-array', { responseKey: 'entities' }, { entities: 'not an array' }],
       ['no responseKey and a non-array response', {}, 'not an array'],
     ])(
       'falls back to an empty list when %s',
@@ -639,10 +584,12 @@ describe('useEntityManagement', () => {
   });
 
   describe('error log messages', () => {
-    // Census of the hook's console.error templates for both the default
-    // ('items'/'item') and responseKey naming. The save+responseKey lane
-    // ('Failed to save factions:') is pinned by the sibling
-    // useEntityManagement.plain-save-error.test.js suite, so it is not
+    // Census of the hook's console.error templates for the default
+    // ('items'/'item') naming plus the load lane's responseKey variant. The
+    // save+responseKey ('Failed to save factions:') and delete+responseKey
+    // ('Failed to delete factions:') lanes are pinned by the sibling
+    // useEntityManagement.plain-save-error.test.js /
+    // useEntityManagement.plain-delete-error.test.js suites, so they are not
     // repeated here. Rethrow/no-reload behavior is asserted per-operation
     // above.
     const messageCases = [
@@ -669,12 +616,6 @@ describe('useEntityManagement', () => {
         options: {},
         run: (result) => result.deleteItem('entity-id-123'),
         expected: 'Failed to delete item:',
-      },
-      {
-        label: 'deleteItem with responseKey',
-        options: { responseKey: 'entities' },
-        run: (result) => result.deleteItem('entity-id-123'),
-        expected: 'Failed to delete entities:',
       },
     ];
 

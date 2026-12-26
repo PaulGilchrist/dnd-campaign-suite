@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Unit-canonical home for src/services/ui/logService.js — REAL module, never mocked here.
 // Contract (verified against server/routes/log.js): the client is a fetch wrapper over
 // GET/POST /api/campaigns/:campaign/log. It performs NO batching, NO buffering, NO
@@ -102,8 +102,12 @@ describe('logService', () => {
     });
 
     describe('addEntry', () => {
-        it('POSTs a textless real producer body with a stamped audit message, original bytes intact', async () => {
-            // Exact live-captured roll:attack wire body (see REAL_ATTACK_BODY header).
+        it('POSTs the audit-text lane: a textless entry gains a stamped message, a text-carrying entry passes through byte-identically', async () => {
+            // Lane 1 — textless real producer body (exact live-captured
+            // roll:attack wire body, see REAL_ATTACK_BODY header): wire body =
+            // every original byte + exactly one derived message key; still no
+            // client-fabricated id/timestamp; the caller's object is never
+            // mutated; the server response resolves verbatim.
             const entry = REAL_ATTACK_BODY;
             const stamped = { ...entry, message: 'Goblin attacks ElderPaladin with Scimitar: 15 +4 (+4 to hit) vs AC 19 — HIT' };
             const stored = { id: 'e1', timestamp: 1700000000000, ...stamped };
@@ -116,25 +120,21 @@ describe('logService', () => {
             expect(url).toBe('/api/campaigns/test-campaign/log');
             expect(init.method).toBe('POST');
             expect(init.headers).toEqual({ 'Content-Type': 'application/json' });
-            // Wire body = every original byte + exactly one derived message key;
-            // still no client-fabricated id/timestamp.
             expect(JSON.parse(init.body)).toStrictEqual(stamped);
-            // The caller's object is never mutated.
             expect(entry).not.toHaveProperty('message');
             expect(result).toStrictEqual(stored);
-        });
 
-        it('POSTs an entry that already carries readable text byte-identically (verbatim lane)', async () => {
-            const entry = { type: 'note', noteText: 'GM note', characterName: 'Anonymous' };
-            const stored = { id: 'e1', timestamp: 1700000000000, ...entry };
-            fetchSpy.mockReturnValueOnce(jsonResponse({ data: stored }));
+            // Lane 2 — entry already carries canonical readable text: the wire
+            // body is byte-identical to the caller's object, no message added.
+            const noteEntry = { type: 'note', noteText: 'GM note', characterName: 'Anonymous' };
+            fetchSpy.mockReturnValueOnce(jsonResponse({ data: { id: 'e2', timestamp: 1700000000001, ...noteEntry } }));
 
-            await addEntry('test-campaign', entry);
+            await addEntry('test-campaign', noteEntry);
 
-            expect(fetchSpy).toHaveBeenCalledWith('/api/campaigns/test-campaign/log', {
+            expect(fetchSpy).toHaveBeenNthCalledWith(2, '/api/campaigns/test-campaign/log', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(entry)
+                body: JSON.stringify(noteEntry)
             });
         });
     });
@@ -176,14 +176,20 @@ describe('logService', () => {
 
     // ── stampAuditText — the POST-lane gate companion ─────────────────────────
     describe('stampAuditText', () => {
-        it.each([
-            ['message', { type: 'roll', message: 'kept verbatim', total: 3 }],
-            ['description', { type: 'automation', description: 'Feature fired', characterName: 'X' }],
-            ['noteText', { type: 'note', noteText: 'GM note' }],
-            ['summary', { type: 'info', summary: 'Summary row' }],
-            ['text', { type: 'info', text: 'Maze blocked the attack' }],
-        ])('returns an entry carrying %s unchanged (same object identity)', (_field, entry) => {
-            expect(stampAuditText(entry)).toBe(entry);
+        it('returns an entry carrying ANY canonical text field unchanged (same object identity) — all five gate fields', () => {
+            // LOG_TEXT_FIELDS mirrors the server gate's canonical list verbatim;
+            // a field dropped from the mirror would stamp a redundant message
+            // onto a row the gate already accepts. One iteration per field.
+            const canonical = [
+                ['message', { type: 'roll', message: 'kept verbatim', total: 3 }],
+                ['description', { type: 'automation', description: 'Feature fired', characterName: 'X' }],
+                ['noteText', { type: 'note', noteText: 'GM note' }],
+                ['summary', { type: 'info', summary: 'Summary row' }],
+                ['text', { type: 'info', text: 'Maze blocked the attack' }],
+            ];
+            for (const [field, entry] of canonical) {
+                expect(stampAuditText(entry), field).toBe(entry);
+            }
         });
 
         it('treats empty/whitespace-only canonical fields as textless and stamps a message', () => {
@@ -214,6 +220,12 @@ describe('logService', () => {
                 'Encounter Joined — Quick spawn: 1x Goblin'],
             ['death_save finality dead', REAL_DEATH_SAVE_DEAD_BODY,
                 'EvasiveFighter Has Perished — three death save failures (1 successes, 3 failures)'],
+            // Symmetric twin of the captured dead row from the SAME logFinalityRow
+            // producer (DeathSavePromptModal.jsx:57-64, sheet twin
+            // DeathSavingThrows.jsx:129-135) — the player-death cue lane's other
+            // terminal shape, same {result, totalSuccesses, totalFailures} body.
+            ['death_save finality stable', { type: 'death_save', characterName: 'EvasiveFighter', result: 'stable', totalSuccesses: 3, totalFailures: 1 },
+                'EvasiveFighter is Stabilized — three death save successes (3 successes, 1 failures)'],
             ['condition applied (reason/note only)', REAL_CONDITION_BODY,
                 'Condition Applied for ElderPaladin — Prone'],
         ])('stamps %s with its derived audit sentence, originals byte-intact', (_label, entry, expected) => {
@@ -261,6 +273,11 @@ describe('logService', () => {
         it('describes saves, healing and initiative in the badges family voice', () => {
             expect(stampAuditText({ type: 'roll', characterName: 'Thorin', rollType: 'save', saveType: 'dex', name: 'Fireball', total: 15, bonus: 3, saveDc: 13, saveResult: 'success' }).message)
                 .toBe('Thorin makes the DEX saving throw against Fireball: 15 +3 vs DC 13 — SUCCESS');
+            // saveOutcomeLabel's third explicit branch (the Soulstitch pin below
+            // covers the auto-success token; the raw-token String() fallback is
+            // not a producer shape — every live saveResult is one of the three).
+            expect(stampAuditText({ type: 'roll', characterName: 'Orc', rollType: 'save', saveType: 'wis', name: 'Hold Person', total: 8, bonus: 1, saveDc: 15, saveResult: 'failure' }).message)
+                .toBe('Orc makes the WIS saving throw against Hold Person: 8 +1 vs DC 15 — FAILURE');
             expect(stampAuditText({ type: 'hp_change', targetName: 'Thorin', delta: 7, currentHp: 30, maxHp: 30, isHealing: true }).message)
                 .toBe('Thorin heals 7 HP (30/30 HP)');
             expect(stampAuditText({ type: 'roll', characterName: 'Goblin', rollType: 'initiative', name: 'Initiative', rolls: [4], total: 4, bonus: 0, mode: 'normal' }).message)

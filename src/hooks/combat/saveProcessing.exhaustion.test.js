@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 // MA-0751 save-side exhaustion seam: Fomorian Warping Hex — failed WIS save
 // DC 16 "and the target gains 1 Exhaustion level". exhaustion is LEVEL-based
 // (stackable to 6, rest-removed), absent from the CONDITIONS word list, so
@@ -146,16 +146,19 @@ describe('MA-0751 Fomorian Warping Hex exhaustion grant', () => {
         expect(runtimeStore[`${TARGET}.activeConditions`] || []).not.toContain('exhaustion');
     });
 
-    it('stacks onto existing levels and caps at 6 (2→3, 5+1→6)', async () => {
+    it('stacks onto existing levels and caps at 6 (2→3 stacks, 6+1→6 clamps)', async () => {
         runtimeStore[`${TARGET}.exhaustionLevel`] = 2;
         await resolveSave({ d20: 4, bonus: -5 });
         expect(runtimeStore[`${TARGET}.exhaustionLevel`]).toBe(3);
         expect(runtimeStore[`${TARGET}.activeConditionMeta`].exhaustion).toMatchObject({ source: FOMORIAN, level: 3 });
         expect(grantLogs()[0]).toMatchObject({ condition: 'Exhaustion 3' });
 
-        runtimeStore[`${TARGET}.exhaustionLevel`] = 5;
+        // The cap CLAMPS: 6+1 must stay 6, not 7 — pins the Math.min cap
+        // (a 5+1→6 boundary case would pass even with the cap removed).
+        runtimeStore[`${TARGET}.exhaustionLevel`] = 6;
         await resolveSave({ d20: 1, bonus: -5 });
         expect(runtimeStore[`${TARGET}.exhaustionLevel`]).toBe(6);
+        expect(runtimeStore[`${TARGET}.activeConditionMeta`].exhaustion).toMatchObject({ source: FOMORIAN, level: 6 });
     });
 
     it('successful save (total 35 ≥ DC 16): ZERO exhaustion state', async () => {
@@ -193,10 +196,15 @@ describe('MA-0751 Fomorian Warping Hex exhaustion grant', () => {
     // lower level. RULED LOUD REFUSAL: loud console.error naming the defect +
     // the lane's own refusal advisory (the MA-1639 unresolvable-HP twin) +
     // ZERO writes — the corrupt bucket is left untouched for GM repair.
+    // Two DISCRIMINATING corrupt faces, one per guard dimension: the string
+    // rides the Number()→NaN coercion path (and pins the console.error arg
+    // to the RAW stored value, not a coerced one); Infinity is a number but
+    // NOT finite — it alone kills an isNaN/typeof-number guard rewrite. The
+    // old object/NaN-literal rows hit the identical Number()→NaN path as the
+    // string and added no discrimination (the typeof face is pinned by the
+    // numeric-string stacking test below).
     it.each([
         ['a non-numeric string', 'corrupt'],
-        ['an object', { level: 3 }],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('corrupt stored exhaustionLevel (%s): loud refusal, zero writes, named advisory', async (_label, corrupt) => {
         runtimeStore[`${TARGET}.exhaustionLevel`] = corrupt;

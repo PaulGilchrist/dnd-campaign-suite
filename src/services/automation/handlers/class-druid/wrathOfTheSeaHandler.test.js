@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 // Deterministic unit tests for the Wrath of the Sea automation handler: pure control
 // flow over fully-mocked runtime/log/combat/dice boundaries. rangeToFeet and
 // sweepClassForRounds are REAL — the 5-ft Emanation / 15-ft push defaults and the
@@ -186,15 +186,25 @@ describe('wrathOfTheSeaHandler', () => {
             expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith(playerName, campaignName);
         });
 
-        // NaN-GATE next-wave census (#710 REAL DEFECT, 2026-12-19): this test
-        // PINNED the fabrication face pre-fix — a missing stored grant folded
-        // to `|| 1` / `|| 0` (invented WIS mod + DC 0 = AUTOMATIC SAVE
-        // SUCCESS). The ally branch is store-only and cannot compute a
-        // rules-true fallback → FAIL CLOSED: loud console.error +
-        // defect-naming popup, ZERO writes (no damage roll, no latch stamp,
-        // no save prompt), NO refusal-log row. Finiteness, not typeof.
-        it('refuses loudly with zero writes when the stored ally grant is missing', async () => {
-            getRuntimeValue.mockReturnValue(undefined);
+        // NaN-GATE next-wave census (#710 REAL DEFECT, 2026-12-19): a missing or
+        // corrupt stored grant used to fold to `|| 1` / `|| 0` (invented WIS mod
+        // + DC 0 = AUTOMATIC SAVE SUCCESS). The ally branch is store-only and
+        // cannot compute a rules-true fallback → FAIL CLOSED: loud console.error +
+        // defect-naming popup, ZERO writes (no damage roll, no latch stamp, no save
+        // prompt), NO refusal-log row. The never-stored face is the production-
+        // realistic one; one NaN-coercion face + the infinite face cover both
+        // branches of the finiteness check ({} / a literal NaN coerce through the
+        // same Number()→NaN branch as 'abc'). Finiteness, not typeof.
+        it.each([
+            ['the grant was never stored', undefined],
+            ['a non-numeric string', 'abc'],
+            ['an infinite number', Infinity],
+        ])('corrupt ally grant (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === playerName && key === 'wrathOfTheSeaWisMod') return stored;
+                if (name === playerName && key === 'wrathOfTheSeaDc') return stored;
+                return undefined;
+            });
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
                 const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
@@ -212,7 +222,7 @@ describe('wrathOfTheSeaHandler', () => {
                 expect(consoleErrorSpy).toHaveBeenCalledWith(
                     '[wrathOfTheSeaHandler] Refusing ally Wrath of the Sea attack — stored wrathOfTheSeaWisMod/wrathOfTheSeaDc not finite:',
                     playerName,
-                    { storedWisMod: undefined, storedDc: undefined },
+                    { storedWisMod: stored, storedDc: stored },
                 );
                 expect(rollExpression).not.toHaveBeenCalled();
                 expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -220,37 +230,6 @@ describe('wrathOfTheSeaHandler', () => {
                 expect(applyDamageToTarget).not.toHaveBeenCalled();
                 expect(sendSavePrompt).not.toHaveBeenCalled();
                 expect(registerPendingSavePrompt).not.toHaveBeenCalled();
-            } finally {
-                consoleErrorSpy.mockRestore();
-            }
-        });
-
-        it.each([
-            ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
-            ['an infinite number', Infinity],
-        ])('corrupt ally grant (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (name === playerName && key === 'wrathOfTheSeaWisMod') return stored;
-                if (name === playerName && key === 'wrathOfTheSeaDc') return stored;
-                return undefined;
-            });
-            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            try {
-                const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
-
-                expect(result.type).toBe('popup');
-                expect(result.payload.description).toContain('stored ally save DC / Wisdom modifier is invalid');
-                expect(consoleErrorSpy).toHaveBeenCalledWith(
-                    '[wrathOfTheSeaHandler] Refusing ally Wrath of the Sea attack — stored wrathOfTheSeaWisMod/wrathOfTheSeaDc not finite:',
-                    playerName,
-                    { storedWisMod: stored, storedDc: stored },
-                );
-                expect(rollExpression).not.toHaveBeenCalled();
-                expect(setRuntimeValue).not.toHaveBeenCalled();
-                expect(addEntry).not.toHaveBeenCalled();
-                expect(applyDamageToTarget).not.toHaveBeenCalled();
             } finally {
                 consoleErrorSpy.mockRestore();
             }
@@ -279,7 +258,7 @@ describe('wrathOfTheSeaHandler', () => {
             expect(result.payload.description).toContain('DC 13');
         });
 
-        it('deals no damage on a successful NPC save, keeps invisibility, and renders Passed/no', async () => {
+        it('deals no damage and no push on a successful NPC save, keeps invisibility, and renders Passed/no', async () => {
             setupSavePath(1, 12, 5, 8, 0);
 
             const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
@@ -289,6 +268,9 @@ describe('wrathOfTheSeaHandler', () => {
             expect(result.payload.results[0].saveResult).toBe('success');
             expect(result.payload.results[0]).not.toHaveProperty('saveSuccess');
             expect(result.payload.results[0].damage).toBe(0);
+            // The success half of the push conjunction (!saveSuccess && size-ok):
+            // a saved target is never pushed (absorbs the old gated-lane twin).
+            expect(result.payload.results[0].pushed).toBe(false);
             expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
             expect(result.payload.description).toContain('Passed');
             // fixpass#408 (the #405 idiom): the success wording is the fleet
@@ -326,9 +308,12 @@ describe('wrathOfTheSeaHandler', () => {
             expect(result.type).toBe('popup');
         });
 
-        it('falls back to the rolled total when applyDamage returns no finalDamage', async () => {
+        // fixpass#630: applyDamageToTarget is AWAITED and reports the
+        // authoritative finalDamage (pinned above); its null-refusal face is the
+        // only remaining caller of the `?? rolled-total` fallback.
+        it('falls back to the rolled total when applyDamage returns nothing (null-refusal leg)', async () => {
             setupSavePath(1, 12, 0, 5, 0);
-            applyDamageToTarget.mockResolvedValue({});
+            applyDamageToTarget.mockResolvedValue(null);
 
             const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
 
@@ -363,17 +348,17 @@ describe('wrathOfTheSeaHandler', () => {
             }));
         });
 
-        // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): a non-numeric
+        // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): a corrupt
         // wildShapeUses bucket coerces to NaN through Number(), and `NaN <= 0`
         // is FALSE — pre-fix a corrupt bucket sailed the gate and the manifest
         // leg wrote NaN−1 (plus the active flag + emanation clock behind it).
         // The guard refuses with the gate's own popup: loud console.error, ZERO
         // writes, NO refusal-log row (contrast the exhaustion test above, which
-        // logs one). Finiteness, not typeof.
+        // logs one). Finiteness, not typeof. One NaN-coercion face + the
+        // infinite face cover both branches of the finiteness check ({} / a
+        // literal NaN coerce through the same Number()→NaN branch as 'abc').
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
             ['an infinite number', Infinity],
         ])('refuses loudly with zero writes when wildShapeUses is %s', async (_label, uses) => {
             getRuntimeValue.mockImplementation((name, key) => {
@@ -420,17 +405,17 @@ describe('wrathOfTheSeaHandler', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'wildShapeUses', 1, campaignName);
         });
 
-        it.each([
-            { label: 'runtime wildShapeUses present wins over class derivation', uses: 1, stats: makePlayerStats() },
-            { label: 'runtime wildShapeUses missing derives from class_levels', uses: undefined, stats: makePlayerStats({ level: 3 }) },
-        ])('spends one Wild Shape use, activates wrath, and logs ability_use — $label', async ({ uses, stats }) => {
+        // The runtime-present spend face is pinned by the numeric-string test
+        // above and the expiration matrix below; this pins the `?? maxWS`
+        // class-derivation default leg (a missing bucket derives from
+        // class_levels).
+        it('derives Wild Shape uses from class_levels when the runtime bucket is missing, spends one, activates, and logs ability_use', async () => {
             getRuntimeValue.mockImplementation((name, key) => {
                 if (name === playerName && key === 'wrathOfTheSeaActive') return false;
-                if (name === playerName && key === 'wildShapeUses') return uses;
                 return undefined;
             });
 
-            const result = await handle(mockNonAllyAttack(), stats, campaignName);
+            const result = await handle(mockNonAllyAttack(), makePlayerStats({ level: 3 }), campaignName);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
@@ -656,21 +641,20 @@ describe('wrathOfTheSeaHandler', () => {
         });
 
         // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
-        // precedent, dispatch 2026-12-16): a corrupt stored LATCH_KEY coerces to
-        // NaN, `NaN === currentRound` is FALSE and the once-per-turn gate FAILS
-        // OPEN (same-round re-use — a DECISION leak, not a NaN write). The guard
-        // FAILS CLOSED: loud console.error, defect-naming popup in the refusal()
-        // popup shape, ZERO writes, NO wrath_of_the_sea_refused row (a corrupt
-        // store is NOT an already-used row — same law as this file's
-        // wildShapeUses guard). The finite spent-face pin above stays
+        // precedent, dispatch 2026-12-16): a corrupt stored LATCH_KEY has no
+        // finite .round, and `undefined === currentRound` is FALSE — the
+        // once-per-turn gate would FAIL OPEN (same-round re-use — a DECISION
+        // leak, not a NaN write). The guard FAILS CLOSED: loud console.error,
+        // defect-naming popup in the refusal() popup shape, ZERO writes, NO
+        // wrath_of_the_sea_refused row (a corrupt store is NOT an already-used
+        // row — same law as this file's wildShapeUses guard). Every corrupt
+        // face ('abc', {}, NaN, Infinity) rides the same
+        // `storedLatch.round → undefined` path, so one representative pins the
+        // guard; the null face (provably-finite 0 default) is pinned by the
+        // stamp and next-round tests below. The finite spent-face stays
         // record-shaped (W11(a) single-shape law).
-        it.each([
-            ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
-            ['an infinite number', Infinity],
-        ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
-            setupArmedAttack(stored);
+        it('a corrupt round latch refuses loudly with zero writes and no refusal row', async () => {
+            setupArmedAttack('abc');
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
                 const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
@@ -679,7 +663,7 @@ describe('wrathOfTheSeaHandler', () => {
                 expect(result.payload.description).toContain('stored round latch is invalid');
                 expect(consoleErrorSpy).toHaveBeenCalledWith(
                     '[wrathOfTheSeaHandler] Refusing Wrath of the Sea attack — stored round latch is not a finite number:',
-                    'Maribelle', '_Wrath_of_the_Sea_usedRound',
+                    playerName, LATCH_KEY,
                 );
                 expect(rollD20).not.toHaveBeenCalled();
                 expect(applyDamageToTarget).not.toHaveBeenCalled();
@@ -777,16 +761,6 @@ describe('wrathOfTheSeaHandler', () => {
                 rollType: 'save-damage',
                 pushedDistanceFt: 15,
             }));
-        });
-
-        it('does not register push on a successful save', async () => {
-            setupArmedAttack();
-            rollD20.mockReturnValue(16);
-
-            const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
-
-            expect(registerTargetEffect).not.toHaveBeenCalled();
-            expect(result.payload.results[0].pushed).toBe(false);
         });
 
         it('does not push a Huge creature', async () => {

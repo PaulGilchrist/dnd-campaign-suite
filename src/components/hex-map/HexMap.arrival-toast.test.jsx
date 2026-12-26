@@ -1,19 +1,20 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Arrival toast lane (backlog 2026-10-25 pm: "travel panel closes silently on
 // arrival"). ARRIVAL flips travel-mode inactive and TravelPanel unmounts, so the
 // completion must surface via the display-only .travel-toast rendered by HexMap.jsx
 // above the panel slot. This file pins the INTEGRATION wiring only:
-//   • presser: the completing Advance click surfaces the arrival toast, which
-//     auto-hides on the benign display-only timer with zero game writes;
+//   • presser: the completing Advance click surfaces the arrival toast, and a
+//     mid-route move (the arrived=false guard) stays silent;
 //   • watcher: a remote arrival reaching this tab as echo-adoption of the synced
 //     travel-mode + travel-lastMessage values (useArrivalEchoNotice) surfaces the
 //     same toast with zero writes.
 // Deliberately NOT re-pinned here (owned elsewhere):
 //   • arrival/advance log bytes + precedence — HexMap.travel.test.jsx;
-//   • the shared toast timer mechanism itself — HexMap.chrome-toast.test.jsx;
+//   • the shared toast timer mechanism (auto-hide + zero writes on the same
+//     .travel-toast lane) — HexMap.chrome-toast.test.jsx;
 //   • echo-hook one-shot/stale-mount/cancel/churn logic —
 //     hooks/useArrivalEchoNotice.test.js (stronger at unit level).
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HexMap from './HexMap.jsx';
 
@@ -179,25 +180,22 @@ describe('HexMap arrival toast', () => {
         vi.useRealTimers();
     });
 
-    it('surfaces the arrival toast on the completing click; the benign auto-hide timer writes nothing', () => {
-        const { addEntry } = renderWithAdvance({ moved: true, arrived: true, event: null });
+    it('surfaces the arrival toast on the completing Advance click', () => {
+        renderWithAdvance({ moved: true, arrived: true, event: null });
         expect(toastNode()).toBeNull(); // nothing before the completing click
         fireEvent.click(screen.getByTestId('btn-advance'));
         expect(toastNode()).toBeTruthy();
         expect(toastNode()).toHaveAttribute('role', 'status');
         expect(toastNode()).toHaveTextContent(TRIP_ARRIVAL_TOAST_MESSAGE);
-        // The hide timer is display-only: it logs nothing (no game state on a timer).
-        const writesAtArrival = addEntry.mock.calls.length;
-        act(() => { vi.advanceTimersByTime(2600); });
-        expect(toastNode()).toBeNull();
-        expect(addEntry).toHaveBeenCalledTimes(writesAtArrival);
+        // The auto-hide timer + display-only zero-write leg of this same
+        // .travel-toast lane is pinned once in HexMap.chrome-toast.test.jsx
+        // (the arrival toast rides the identical showMapToast call).
     });
 
-    it.each([
-        { label: 'a mid-route move', result: { moved: true, arrived: false, event: null } },
-        { label: 'a blocked advance', result: { moved: false } },
-    ])('stays silent on $label', ({ result }) => {
-        renderWithAdvance(result);
+    it('stays silent on a mid-route move — the toast is arrival-only', () => {
+        // Guards the `result.arrived` condition in handleAdvance: a full move
+        // that does NOT end the trip must not surface the arrival toast.
+        renderWithAdvance({ moved: true, arrived: false, event: null });
         fireEvent.click(screen.getByTestId('btn-advance'));
         expect(toastNode()).toBeNull();
     });

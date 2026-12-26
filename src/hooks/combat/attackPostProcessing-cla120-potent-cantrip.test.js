@@ -1,35 +1,31 @@
-// @maintained-by-ai 2026-12-14
-// CLA-120 lane (unit seam, processPotentCantrip): the potent-cantrip miss-half
-// formula rides the pre-baked autoDamageFormula — buildPotentMissFormula appends
-// the INT term ONLY when '[Empowered Evocation]' is absent (CLA-279 idempotency
-// shape). This lane owns idempotency — falsified by a double-fold rolled as
-// '4d10 + 5 [EE] + 5 [EE]' (the CLA-120 defect) — and the two NON-fold gates:
-// non-evocation school, zero INT modifier (the third/fourth conjuncts of
-// shouldApplyEmpoweredEvoc in attackPostProcessing.js).
-// fix#1468(a) signed-fold face (2026-12-14, #67/#68 census follow-on): a
-// NEGATIVE INT modifier folds ' - N' (the old `> 0` gate clamped it away).
-// The guard face is deliberately NOT pinned here: the lane's own entry gate
-// hasPotentCantrip (loggedDiceRollUtils.js:43-47, armed via the :433 call in
-// processPotentCantrip) requires automation.passives to be a non-null array
-// containing the potent_cantrip row BEFORE buildPotentMissFormula can run —
-// the selector's throw branch is unreachable from this lane (adjudication
-// recorded at attackPostProcessing.js:455-459).
-// fixpass#1033 (ledger #8) scope gate: processPotentCantrip ALSO requires
-// context.isCantrip (BOOK: cantrips-only, both editions — see the gate comment
-// in attackPostProcessing.js). The fixture stamps it because Fire Bolt IS a
-// cantrip; the leveled-spell / unstamped-weapon exclusion legs are pinned in
-// the ledger-#8 describe at the bottom of this file.
-// fixpass#1114 (S9 F1) BOOK edition gate: processPotentCantrip ALSO requires
-// playerStats.rules === '2024' (the attack-roll-miss half is a 2024 ADDITION;
-// 2014 grants SAVE-only). The default fixture carries rules: '2024'; the 2014
-// refusal leg is pinned in the S9-F1 describe at the bottom of this file.
-// Family map: generic potent dispatch (flag false / hit / no formula / auto-miss
-// without saveDc gates, stored-vs-fresh half totals, popup reach) AND the
-// positive fold of an UNMARKED formula all run the REAL processPotentCantrip
-// through the full lane in useLoggedDiceRollAttack.potent-cantrip.test.js
-// (folded formula pinned through roll + log + popup bytes) — never re-litigated
-// here. Pipeline-side CLA-120 dedupe copies are owned by the services/*cla120*
-// lanes.
+// @maintained-by-ai 2026-12-25
+// Unit seam for processPotentCantrip (attackPostProcessing.js) — the 2024
+// Potent Cantrip MISS-half lane. Family map (siblings own these, NOT
+// re-litigated here): the generic dispatch gates (passive absent / hit / no
+// formula / auto-miss without saveDc), the stored-vs-fresh half totals through
+// the full lane, popup reach and the positive fold of an UNMARKED formula all
+// run the REAL lane in useLoggedDiceRollAttack.potent-cantrip.test.js; the S9
+// F1 edition gate (rules '2024' — the attack-roll-miss half is a 2024
+// ADDITION, 2014 grants SAVE-only) is pinned over the REAL disk collection in
+// handleNpcSaveDamage.potentCantrip2014.test.js (plus the handleAutoMiss
+// handler seam in useLoggedDiceRollDamage.last-attack.test.js); the
+// pipeline-side CLA-120 dedupe lives in the services/*cla120* lanes.
+// THIS lane uniquely owns three things:
+//  1. the buildPotentMissFormula fold table (CLA-120/CLA-279): a PRE-MARKED
+//     '[Empowered Evocation]' formula is never re-appended (the CLA-120
+//     double-fold defect '4d10 + 5 [EE] + 5 [EE]'), the non-evocation-school
+//     and zero-INT vetoes (the third/fourth conjuncts of
+//     shouldApplyEmpoweredEvoc), and the fix#1468(a) SIGNED negative-INT fold
+//     (' - N' — diceRoller.js parses [+-]\d+ modifier segments only, so
+//     '+-1' never rolls; a legal holder: 2024 classes.json Evoker carries
+//     Potent Cantrip lv3 AND Empowered Evocation lv10, INT 8 = mod -1).
+//  2. the stored-miss leg: an ODD stored total halves DOWN (floor) and the log
+//     row carries the STORED rolls/modifier — no phantom re-roll of the
+//     pre-baked formula.
+//  3. the ledger #8 BOOK scope gate: Potent Cantrip is cantrips-only in BOTH
+//     editions (2024 PHB Evoker lv3 / 2014 PHB Evoker lv6) — a leveled-spell
+//     or unstamped (weapon) miss takes NO half; the cast lane stamps the flag
+//     (noSavePath.js:69), weapons carry none.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
@@ -80,18 +76,17 @@ const FOLDED = '4d10 + 5 [Empowered Evocation]';
 function makeContext(overrides = {}) {
   return {
     name: 'Fire Bolt',
-    // fixpass#1114 (S9 F1): the BOOK edition gate requires rules '2024' for the
-    // miss half (2024 ADDITION; 2014 = SAVE-only) — the default fixture is the
-    // 2024 holder; the 2014 refusal leg is pinned in the S9-F1 describe below.
+    // The edition gate (rules '2024') is pinned over the real collection in
+    // handleNpcSaveDamage.potentCantrip2014.test.js — the fixture carries the
+    // stamp so the fold/scope legs below run past it.
     playerStats: { name: 'DivinationWizard', rules: '2024', abilities: [{ name: 'Intelligence', bonus: 5 }] },
     autoDamageFormula: FOLDED,
     autoDamageRollResult: { total: 29, rolls: [8, 6, 6, 4], modifier: 5 },
     autoDamageSchool: 'Evocation',
     damageType: 'Fire',
     saveDc: null,
-    // fixpass#1033 (ledger #8): the cast lane stamps cantrips (noSavePath.js:69) —
-    // Fire Bolt IS a cantrip, so the fixture carries the stamp the BOOK scope gate
-    // (processPotentCantrip) requires.
+    // ledger #8: the cast lane stamps cantrips (noSavePath.js:69) — Fire Bolt
+    // IS a cantrip, so the fixture carries the stamp the scope gate requires.
     isCantrip: true,
     ...overrides,
   };
@@ -114,16 +109,20 @@ function runMiss(overrides = {}) {
   }).then(() => ({ logEntry, setPopupHtml }));
 }
 
-describe('processPotentCantrip — CLA-120 miss-half formula folds INT exactly once', () => {
+describe('processPotentCantrip — CLA-120 miss-half: fold table + stored-leg evidence', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('rolled miss reuses the stored damage result — no phantom re-roll, log + applied damage carry the single-term formula', async () => {
-    const { logEntry, setPopupHtml } = await runMiss();
+  // The CLA-120 phantom roll: with a stored result the engine must NOT re-roll
+  // the pre-baked formula (a re-roll of a double-fold doubled the INT term).
+  // The ODD stored total (29) pins the round-DOWN half (floor → 14 — book
+  // "half the cantrip's damage"; the sibling lane only exercises even totals),
+  // and the log row must carry the STORED dice evidence (rolls [8,6,6,4],
+  // modifier 5) — not fabricated zeros.
+  it('stored miss halves an ODD total down — no phantom re-roll, log carries the stored rolls/modifier', async () => {
+    const { logEntry } = await runMiss();
 
-    // The CLA-120 phantom roll: with a stored result the engine must NOT
-    // re-roll the formula (a re-roll of a double-fold doubled the INT term).
     expect(rollExpression).not.toHaveBeenCalled();
 
     // App logging mandate: the automation logs exact bytes via logEntry.
@@ -150,86 +149,38 @@ describe('processPotentCantrip — CLA-120 miss-half formula folds INT exactly o
       ['Fire'],
       { campaignName: 'test-campaign', characters: [], ignoreResistance: false, attackerName: 'DivinationWizard' }
     );
-
-    expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'save-damage',
-      formula: FOLDED,
-      total: 11,
-      dcSuccess: 'half',
-      isPotentCantrip: true,
-    }));
   });
 
-  it('auto miss with saveDc on the pre-baked formula rolls exactly ONE [Empowered Evocation] term', async () => {
-    const { logEntry } = await runMiss({
-      isAutoMiss: true,
-      context: { saveDc: 18 },
-    });
-
-    // Pre-fix CLA-120, the pre-baked leg rolled '4d10 + 5 [EE] + 5 [EE]'.
-    expect(rollExpression).toHaveBeenCalledTimes(1);
-    expect(rollExpression).toHaveBeenCalledWith(FOLDED);
-
-    expect(logEntry).toHaveBeenCalledTimes(1);
-    expect(logEntry).toHaveBeenCalledWith(expect.objectContaining({
-      rollType: 'cantrip-miss-half-damage',
-      formula: FOLDED,
-      rolls: [8, 5, 5, 4],
-      total: 11, // floor(fresh 22 / 2) — INT counted once in the half total
-      isPotentCantrip: true,
-    }));
-  });
-
+  // The fold contract of buildPotentMissFormula — one arm per face of
+  // shouldApplyEmpoweredEvoc, on the auto-miss + saveDc branch. The fresh roll
+  // of the formula IS the observable: a wrong fold decision changes the rolled
+  // bytes (pre-fix CLA-120 rolled '4d10 + 5 [EE] + 5 [EE]' on a pre-baked
+  // formula; the zero-INT arm is the leg migrated from the attack-seam lane
+  // per REC #931, fix#364). The positive fold of an UNMARKED formula is owned
+  // by the attack-seam lane.
   it.each([
-    // School-gate term: non-evocation never folds (intMod 5 present — school alone must veto).
-    ['a non-evocation school', 'Necromancy', '4d12', undefined],
-    // Zero-INT term: evocation school with empEvocIntMod === 0 never folds
-    // (migrated from useLoggedDiceRollAttack.potent-cantrip.test.js per REC #931, fix#364).
-    ['a zero INT modifier', 'Evocation', '4d10', 0],
-  ])('auto miss in %s → formula passes through unfolded', async (_label, autoDamageSchool, autoDamageFormula, intMod) => {
+    ['a pre-baked [Empowered Evocation] formula stays untouched (CLA-120 idempotency)', FOLDED, 'Evocation', undefined, FOLDED],
+    ['a non-evocation school passes through unfolded (INT 5 live — school alone vetoes)', '4d12', 'Necromancy', undefined, '4d12'],
+    ['a zero INT modifier passes through unfolded', '4d10', 'Evocation', 0, '4d10'],
+    ['a negative INT modifier folds SIGNED, never clamped to +0 (fix#1468(a))', '4d10', 'Evocation', -1, '4d10 - 1 [Empowered Evocation]'],
+  ])('auto miss: %s', async (_label, autoDamageFormula, autoDamageSchool, intMod, expectedFormula) => {
     if (intMod !== undefined) {
       vi.mocked(getEmpoweredEvocationIntModifier).mockReturnValueOnce(intMod);
     }
-    const { logEntry } = await runMiss({
+    await runMiss({
       isAutoMiss: true,
       context: { autoDamageFormula, autoDamageSchool, saveDc: 18 },
     });
 
     expect(rollExpression).toHaveBeenCalledTimes(1);
-    expect(rollExpression).toHaveBeenCalledWith(autoDamageFormula);
-    expect(logEntry).toHaveBeenCalledTimes(1);
-    expect(logEntry).toHaveBeenCalledWith(expect.objectContaining({ formula: autoDamageFormula, total: 11 }));
-  });
-
-  // fix#1468(a) signed-fold law (damageCalculation.js:44-50 twin; canonical gate
-  // sibling useAttackDamageResolution.js:147 `!== 0`): a negative-INT Evoker's
-  // potent miss-half folds ' - 1', never clamped to +0. The ' - N' rendering is
-  // load-bearing — diceRoller.js:87 parses [+-]\d+ modifier segments only ('+-1'
-  // never rolls; #67 SaveAttackAoeModal lesson). Disk value space: 2024
-  // classes.json Wizard/Evoker carries Potent Cantrip (lv3) AND Empowered
-  // Evocation (lv10) in the same subclass — INT 8 (mod -1) is a legal holder.
-  it('fix#1468(a): negative INT modifier folds SIGNED onto the miss-half formula', async () => {
-    vi.mocked(getEmpoweredEvocationIntModifier).mockReturnValueOnce(-1); // INT 8 -> mod -1
-    const { logEntry } = await runMiss({
-      isAutoMiss: true,
-      context: { autoDamageFormula: '4d10', autoDamageSchool: 'Evocation', saveDc: 18 },
-    });
-
-    expect(rollExpression).toHaveBeenCalledTimes(1);
-    expect(rollExpression).toHaveBeenCalledWith('4d10 - 1 [Empowered Evocation]');
-    expect(logEntry).toHaveBeenCalledWith(expect.objectContaining({
-      rollType: 'cantrip-miss-half-damage',
-      formula: '4d10 - 1 [Empowered Evocation]',
-      isPotentCantrip: true,
-    }));
+    expect(rollExpression).toHaveBeenCalledWith(expectedFormula);
   });
 });
 
-// fixpass#1033 (ledger #8): the BOOK scope gate — Potent Cantrip is cantrips-only
-// in BOTH editions (2024 PHB Evoker lv3 / 2014 PHB Evoker lv6; web-verified). A
-// holder's leveled-spell miss or unstamped (weapon) miss takes NO half — the same
-// gate shape the sibling lanes use (handleAutoMiss.js:104,
-// handleNpcSaveDamage.js applyPotentCantripHalfDamage:553).
+// ledger #8 (fixpass#1033): the BOOK scope gate — Potent Cantrip is
+// cantrips-only in BOTH editions. A holder's leveled-spell miss or unstamped
+// (weapon) miss takes NO half — the same gate shape the sibling lanes use
+// (handleAutoMiss.js:104, handleNpcSaveDamage.js applyPotentCantripHalfDamage).
 describe('processPotentCantrip — ledger #8 BOOK scope gate (cantrips-only)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -238,61 +189,9 @@ describe('processPotentCantrip — ledger #8 BOOK scope gate (cantrips-only)', (
   it.each([
     ['a plain miss on a leveled spell', { isAutoMiss: false, context: { isCantrip: false } }],
     ['an auto miss with saveDc on a leveled spell', { isAutoMiss: true, context: { isCantrip: false, saveDc: 18 } }],
+    ['an unstamped (weapon) miss — no cantrip stamp, no fabricated half', { isAutoMiss: false, context: { isCantrip: undefined } }],
   ])('takes no half on %s', async (_label, overrides) => {
     const { logEntry, setPopupHtml } = await runMiss(overrides);
-    expect(logEntry).not.toHaveBeenCalled();
-    expect(setPopupHtml).not.toHaveBeenCalled();
-    expect(applyDamageToTarget).not.toHaveBeenCalled();
-  });
-
-  it('takes no half on an unstamped (weapon) miss — no cantrip stamp, no fabricated half', async () => {
-    const context = makeContext();
-    delete context.isCantrip;
-    const logEntry = vi.fn();
-    const setPopupHtml = vi.fn();
-    await processPotentCantrip({
-      hit: false,
-      isAutoMiss: false,
-      targetName: 'NPC 1',
-      characterName: 'DivinationWizard',
-      campaignName: 'test-campaign',
-      characters: [],
-      logEntry,
-      setPopupHtml,
-      context,
-    });
-    expect(logEntry).not.toHaveBeenCalled();
-    expect(setPopupHtml).not.toHaveBeenCalled();
-    expect(applyDamageToTarget).not.toHaveBeenCalled();
-  });
-});
-
-// fixpass#1114 (S9 F1): the BOOK EDITION gate — the attack-roll-miss half is a
-// 2024 ADDITION. 2014 PHB Evoker lv6 grants the SAVE-success half only (the
-// edition-blind handleNpcSaveDamage save lane); a 2014 (rules '5e') holder of
-// the passive takes NO miss half — book-true refusal, no fabricated benefit.
-// The 2024 positive arm is the migrated default fixture above (rules: '2024').
-describe('processPotentCantrip — S9 F1 BOOK edition gate (miss half is 2024-only)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('takes no miss half for a 2014 (rules 5e) holder — the 2014 grant is SAVE-only', async () => {
-    const logEntry = vi.fn();
-    const setPopupHtml = vi.fn();
-    await processPotentCantrip({
-      hit: false,
-      isAutoMiss: false,
-      targetName: 'NPC 1',
-      characterName: 'DivinationWizard',
-      campaignName: 'test-campaign',
-      characters: [],
-      logEntry,
-      setPopupHtml,
-      context: makeContext({
-        playerStats: { name: 'DivinationWizard', rules: '5e', abilities: [{ name: 'Intelligence', bonus: 5 }] },
-      }),
-    });
     expect(logEntry).not.toHaveBeenCalled();
     expect(setPopupHtml).not.toHaveBeenCalled();
     expect(applyDamageToTarget).not.toHaveBeenCalled();

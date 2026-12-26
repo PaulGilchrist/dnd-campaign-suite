@@ -1,70 +1,35 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 /**
  * confusion TRIO seam map — two modules, three lanes (full map header:
  * confusionHandler.saveResults.test.js #1889):
  *  - THIS LANE (#1890, main) — confusionHandler.js handle() ORCHESTRATION:
  *        no-creatures early-return popup (+ no-side-effect guard),
  *        concentration registration (DC resolution branches, storage.set +
- *        combat-summary-updated dispatch), storeSpellLastAttack wiring,
- *        target selection (metaCtx / empty-metaCtx / caster-exclusion fallback /
- *        name-resolution skip), createSaveListener prompt options (exact object:
- *        WIS, dcSuccess 'none', dead heightenTarget byte inert (B7-A #30/S268) —
- *        4.3: NO condition
- *        param; the save is not charm-keyed),
- *        ability_use log CONTENT (exact own-composition entry incl. promptId),
- *        action-name flow-through, and popup summary strings (full own-composition
- *        pins: all-fail / all-save / mixed).
- *        Production liveness re-verified 2026-12-18: dispatched via
- *        automation/index.js (handleConfusion import + confusion registration).
- *        handle() calls
- *        NO applyEndOfTurnConfusionSave/removeConfusionEffect — those live only
- *        in confusionTurnStartHandler.js (#1891's module); their zero-prod-caller
- *        audit stays with #1891, untouched here.
- *  - #1889 saveResults (CLOSED) — SAME module, save-outcome helpers
+ *        combat-summary-updated dispatch), storeSpellLastAttack wiring incl.
+ *        the paid-slot-level derivation, target selection (metaCtx /
+ *        caster-exclusion fallback / name-resolution skip), createSaveListener
+ *        prompt options (exact object: WIS, dcSuccess 'none'; 4.3: NO
+ *        condition param — the save is not charm-keyed; dead heightenTarget
+ *        byte inert, B7-A #30/S268), ability_use log CONTENT (exact
+ *        own-composition entry incl. promptId), action-name flow-through,
+ *        popup summary strings (full own-composition pins: all-fail /
+ *        all-save / mixed), and the Ruling 5.7 per-target 2024
+ *        condition-immunity gate (auto-success face + falsifier).
+ *  - #1889 saveResults — SAME module, save-outcome helpers
  *        (recordConfusionSaveSuccess/applyConfusionFailure): save_result/
- *        addTargetResult shapes, ?? 0 fallback, condition append order, strict
- *        expiration tuple, campaign-te exact writes. NOT re-pinned here.
- *        Log-count coupling kept honest: their 1-target-success cast counts 2
- *        addEntry (1 ability_use + 1 save_result); this lane's 2-target-fail
- *        cast counts 4 (2 ability_use + 2 condition) — both agree with the
- *        handler's per-target log map (fail logs condition, not save_result).
+ *        addTargetResult shapes, ?? 0 fallback, condition append order,
+ *        expiration tuple, campaign-te writes. NOT re-pinned here.
  *  - #1891 confusionTurnStartHandler.test.js — DIFFERENT module (turn-start
  *        1d10 table, end-of-turn save prompt, effect removal).
  *
- * Reassignment notes (verified at source 2026-10-16):
- *  - 'reports individual affected creatures' + 'mentions confused behavior' +
- *        affected-count fragments folded into full-string summary pins
- *        ('summarises an all-fail cast...' covers joined results + behavior tail).
- *  - 'reports saved creature count in the summary' folded into the mixed +
- *        all-save full-string pins.
- *  - 'includes promptId...' folded into the exact ability_use object pin.
- *  - 'uses action.name...' + 'uses the action name in the popup payload' merged
- *        into 'custom action name flows through ability_use and popup'.
- *  - 'uses custom playerStats name...' deleted — the ability_use description is
- *        now pinned as a full literal, so the caster-name slot is proven.
- *  - 'targets all non-caster creatures when no metaCtx.targets' deleted —
- *        same fallback branch as 'excludes caster when falling back...' (kept).
- *  - 'handles targets passed as string array in metaCtx' deleted — exact
- *        duplicate of 'uses metaCtx.targets when provided'.
- *  - 'handles single non-caster target' deleted — call-count covered by
- *        target-selection pins, count-1 prose shares the pinned template.
- *  - 'does not apply disadvantage when target does not match heightenTarget'
- *        folded into 'applies disadvantage only to the heightenTarget' (pins
- *        true AND false in one cast); disadvantage:false default also pinned by
- *        the exact createSaveListener options object. — SUPERSEDED by B7-A #30/
- *        S268: the dead read was DELETED; the fold now pins the byte's inertness
- *        (identical configs with NO disadvantage key on both rows).
- *  - 'dispatches combat-summary-updated' + 'stores combatSummary via storage'
- *        merged — same concentration-added seam.
- *  - 'uses WIS save type and computed DC' + 'passes condition as charmed'
- *        merged into one exact full-options toHaveBeenCalledWith; the condition
- *        leg was RETIRED by the 4.3 re-model (a confused creature is NOT
- *        charmed — charm-keyed lanes must not fire on the save) and is now
- *        pinned by its own negative-face test. Its
- *        buildSaveDc(auto, ps) pin lives in #1889 (DC-computed-once seam).
- *  - Scattered positional getRuntimeValue.mockReturnValue([]) replaced with a
- *        mockRuntime key-router default (reads are incidental to this lane;
- *        read-targeting resilience lives in #1889).
+ * 2026-12-25 trim: no-creatures null/empty legs consolidated; the weak
+ *        concentration-registration pin (DC indistinguishable from
+ *        buildSaveDc) folded into the distinguishing spellAbilities pin with
+ *        the storage/dispatch assertions; upcast/base paid-level pins
+ *        consolidated into one parameterized test; empty-metaCtx.targets
+ *        duplicate of the caster-exclusion fallback removed; the 4.3
+ *        no-condition negative-face test removed (the exact-options
+ *        toHaveBeenCalledWith already fails on any extra key).
  *
  * Turn-based only: no timers in this file; concentration is a latch, the 1d10
  * behavior roll belongs to the turn-start seam (#1891).
@@ -211,79 +176,59 @@ describe('confusionHandler.handle', () => {
   });
 
   describe('when no combat context exists', () => {
-    it('returns a popup indicating no creatures in combat when context is null', async () => {
+    // Both legs of the guard (`!cs?.creatures || length === 0`) in one cast
+    // pair: null context and an empty creature list.
+    it('returns a no-creatures popup for null context and for an empty creature list, with no downstream side effects', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
+
       getCombatContext.mockResolvedValue(null);
+      const nullResult = await handle(action, ps, campaignName, null);
+      expect(nullResult.type).toBe('popup');
+      expect(nullResult.payload.type).toBe('automation_info');
+      expect(nullResult.payload.description).toBe('No creatures in combat. Confusion has no effect.');
 
-      const result = await handle(action, ps, campaignName, null);
+      getCombatContext.mockResolvedValue({ creatures: [] });
+      const emptyResult = await handle(action, ps, campaignName, null);
+      expect(emptyResult.payload.description).toBe('No creatures in combat. Confusion has no effect.');
 
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toBe('No creatures in combat. Confusion has no effect.');
-      // Early-return seam (L115-124): nothing downstream may fire.
+      // Early-return seam: nothing downstream may fire on either face.
       expect(addConcentration).not.toHaveBeenCalled();
       expect(storeSpellLastAttack).not.toHaveBeenCalled();
       expect(createSaveListener).not.toHaveBeenCalled();
     });
-
-    it('returns a popup when combat context has no creatures', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
-      getCombatContext.mockResolvedValue({ creatures: [] });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toBe('No creatures in combat. Confusion has no effect.');
-    });
   });
 
   describe('concentration registration', () => {
-    it('registers concentration when combat summary exists', async () => {
-      const ps = makePlayerStats();
+    it('registers concentration with the spellAbilities.saveDc, stores combatSummary, and dispatches combat-summary-updated', async () => {
+      // spellAbilities 15 vs buildSaveDc 13 — the concentration DC must come
+      // from spellAbilities, not the buildSaveDc result.
+      const ps = makePlayerStats({ spellAbilities: { saveDc: 15 } });
       const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }]));
       buildSaveDc.mockReturnValue(13);
       createSaveListener.mockReturnValue(successSaveListener());
-      getCombatSummary.mockReturnValue({ creatures: [{ name: casterName }] });
+      const cs = { creatures: [{ name: casterName }] };
+      getCombatSummary.mockReturnValue(cs);
 
+      const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
       await handle(action, ps, campaignName, null);
 
       expect(addConcentration).toHaveBeenCalledWith(
         expect.objectContaining({ creatures: [{ name: casterName }] }),
         casterName,
         'Confusion',
-        13,
-      );
-    });
-
-    it('uses spellAbilities.saveDc when available', async () => {
-      const ps = makePlayerStats({ spellAbilities: { saveDc: 15 } });
-      const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
-      buildSaveDc.mockReturnValue(13); // differs — concentration DC must come from spellAbilities
-      createSaveListener.mockReturnValue(successSaveListener());
-      getCombatSummary.mockReturnValue({ creatures: [{ name: casterName }] });
-
-      await handle(action, ps, campaignName, null);
-
-      expect(addConcentration).toHaveBeenCalledWith(
-        expect.any(Object),
-        casterName,
-        'Confusion',
         15,
       );
+      expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
+      expect(dispatchSpy).toHaveBeenCalledWith(new CustomEvent('combat-summary-updated'));
+      dispatchSpy.mockRestore();
     });
 
     it('falls back to 8 + proficiency when spellAbilities.saveDc is missing', async () => {
       const ps = makePlayerStats({ spellAbilities: null });
       const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }]));
       buildSaveDc.mockReturnValue(13);
       createSaveListener.mockReturnValue(successSaveListener());
       getCombatSummary.mockReturnValue({ creatures: [{ name: casterName }] });
@@ -301,8 +246,7 @@ describe('confusionHandler.handle', () => {
     it('skips concentration when combat summary is null', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }]));
       buildSaveDc.mockReturnValue(13);
       createSaveListener.mockReturnValue(successSaveListener());
       getCombatSummary.mockReturnValue(null);
@@ -311,33 +255,13 @@ describe('confusionHandler.handle', () => {
 
       expect(addConcentration).not.toHaveBeenCalled();
     });
-
-    it('dispatches combat-summary-updated and stores combatSummary via storage when concentration is added', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
-      buildSaveDc.mockReturnValue(13);
-      createSaveListener.mockReturnValue(successSaveListener());
-      const cs = { creatures: [{ name: casterName }] };
-      getCombatSummary.mockReturnValue(cs);
-
-      const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
-
-      await handle(action, ps, campaignName, null);
-
-      expect(dispatchSpy).toHaveBeenCalledWith(new CustomEvent('combat-summary-updated'));
-      expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
-      dispatchSpy.mockRestore();
-    });
   });
 
   describe('spell last attack tracking', () => {
     it('stores last attack info with correct parameters', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }]));
       buildSaveDc.mockReturnValue(15);
       createSaveListener.mockReturnValue(successSaveListener());
 
@@ -353,38 +277,24 @@ describe('confusionHandler.handle', () => {
     });
 
     // fixpass#1260 (S225 staged plan batch 2 — Confusion): the CLA-312 face.
-    // BOTH legs carry `spell` on the action — the G-lane areaAction
-    // (useSimpleSpellHandlers.js:140, `spell: pending.spell`) and the non-gated
-    // confusionService.js:29 passthrough — so the paid level resolves through
-    // one face (#1253 trace §5/risk #5).
-    it('upcast cast stamps the PAID slot level, not the base', async () => {
+    // action.spell carries the producer's upcastLevel IFF the cast is an upcast;
+    // `upcastLevel ?? level` IS the paid level. BOTH legs in one parameterized
+    // cast: a `spell.level` read would stamp 4 on the upcast row; an unthreaded
+    // cfg stamps nothing on either.
+    it.each([
+      [{ name: 'Confusion', level: 4, upcastLevel: 5 }, 5], // upcast → paid slot
+      [{ name: 'Confusion', level: 4 }, 4], // base cast → base level
+    ])('stamps overchannelSpellLevel %i from the spell face %j', async (spell, expected) => {
       const ps = makePlayerStats();
-      const action = { ...makeAction(), spell: { name: 'Confusion', level: 4, upcastLevel: 5 } };
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
-      buildSaveDc.mockReturnValue(15);
-      createSaveListener.mockReturnValue(successSaveListener());
-
-      await handle(action, ps, campaignName, null);
-
-      // Paid 5 vs the fixture spell face's base 4 — a `spell.level` read would
-      // stamp 4 and redden; an unthreaded cfg stamps nothing.
-      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
-        expect.objectContaining({ spellName: 'Confusion', overchannelSpellLevel: 5 }));
-    });
-
-    it('base cast (no upcastLevel) stamps the base level — the derivation `?? level` leg', async () => {
-      const ps = makePlayerStats();
-      const action = { ...makeAction(), spell: { name: 'Confusion', level: 4 } };
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
+      const action = { ...makeAction(), spell };
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }]));
       buildSaveDc.mockReturnValue(15);
       createSaveListener.mockReturnValue(successSaveListener());
 
       await handle(action, ps, campaignName, null);
 
       expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName,
-        expect.objectContaining({ spellName: 'Confusion', overchannelSpellLevel: 4 }));
+        expect.objectContaining({ spellName: 'Confusion', overchannelSpellLevel: expected }));
     });
   });
 
@@ -392,12 +302,11 @@ describe('confusionHandler.handle', () => {
     it('uses metaCtx.targets when provided', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([
+      getCombatContext.mockResolvedValue(makeCombatContext([
         { name: 'Goblin' },
         { name: 'Orc' },
         { name: 'Giant Spider' },
-      ]);
-      getCombatContext.mockResolvedValue(ctx);
+      ]));
       buildSaveDc.mockReturnValue(13);
       createSaveListener.mockReturnValue(successSaveListener());
 
@@ -410,15 +319,14 @@ describe('confusionHandler.handle', () => {
       expect(targetNames).toEqual(['Goblin', 'Orc']);
     });
 
-    it('excludes caster when falling back to all creatures', async () => {
+    it('falls back to all non-caster creatures when metaCtx has no targets', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([
+      getCombatContext.mockResolvedValue(makeCombatContext([
         { name: 'Goblin' },
         { name: casterName },
         { name: 'Orc' },
-      ]);
-      getCombatContext.mockResolvedValue(ctx);
+      ]));
       buildSaveDc.mockReturnValue(13);
       createSaveListener.mockReturnValue(successSaveListener());
 
@@ -429,32 +337,10 @@ describe('confusionHandler.handle', () => {
       expect(targetNames).toEqual(['Goblin', 'Orc']);
     });
 
-    it('handles empty metaCtx.targets by falling back to all non-caster creatures', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
-      const ctx = makeCombatContext([
-        { name: casterName },
-        { name: 'Goblin' },
-        { name: 'Orc' },
-      ]);
-      getCombatContext.mockResolvedValue(ctx);
-      buildSaveDc.mockReturnValue(13);
-      createSaveListener.mockReturnValue(successSaveListener());
-
-      action.metaCtx = { targets: [] };
-
-      await handle(action, ps, campaignName, null);
-
-      expect(createSaveListener).toHaveBeenCalledTimes(2);
-      const targetNames = createSaveListener.mock.calls.map(c => c[1].targetName);
-      expect(targetNames).not.toContain(casterName);
-    });
-
     it('skips targets not found in combat context', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }]));
       buildSaveDc.mockReturnValue(13);
       createSaveListener.mockReturnValue(successSaveListener());
 
@@ -471,8 +357,7 @@ describe('confusionHandler.handle', () => {
     it('handles all creatures being the caster (no enemies)', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([{ name: casterName }]);
-      getCombatContext.mockResolvedValue(ctx);
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: casterName }]));
       buildSaveDc.mockReturnValue(13);
       createSaveListener.mockReturnValue(successSaveListener());
 
@@ -484,20 +369,20 @@ describe('confusionHandler.handle', () => {
   });
 
   describe('save prompt options', () => {
+    // Exact full options object — WIS type, DC from buildSaveDc, dcSuccess
+    // 'none'. An exact toHaveBeenCalledWith FAILS on any extra key, so this
+    // also pins the 4.3 re-model negatives: NO condition/saveConditions key
+    // (charm-keyed lanes must not fire on a confusion save) and NO
+    // disadvantage key (B7-A #30/S268 dead read gone).
     it('passes the exact prompt options to createSaveListener', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }]));
       buildSaveDc.mockReturnValue(15);
       createSaveListener.mockReturnValue(failSaveListener());
 
       await handle(action, ps, campaignName, null);
 
-      // Exact full options object — WIS type, DC from buildSaveDc,
-      // dcSuccess 'none', and NO disadvantage key (B7-A #30/S268: the dead
-      // heightenTarget read is gone). 4.3: no condition key — the save is
-      // not charm-keyed.
       expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
         saveType: 'WIS',
@@ -506,31 +391,10 @@ describe('confusionHandler.handle', () => {
       });
     });
 
-    it('4.3 negative face: the save prompt carries NO condition param — charm-keyed lanes cannot fire on a confusion save', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
-      buildSaveDc.mockReturnValue(15);
-      createSaveListener.mockReturnValue(failSaveListener());
-
-      await handle(action, ps, campaignName, null);
-
-      // The retired `condition: 'charmed'` fed SavePromptModal's CLA-034
-      // saveConditions leg — charm-keyed conditional-advantage passives
-      // ("advantage vs being charmed") would fire on the confusion save.
-      // The re-model makes the charm lanes inert: the param is GONE.
-      for (const call of createSaveListener.mock.calls) {
-        expect(call[1]).not.toHaveProperty('condition');
-        expect(call[1]).not.toHaveProperty('saveConditions');
-      }
-    });
-
     it('dead heightenTarget byte never reaches the prompts — identical configs on both rows (B7-A #30/S268)', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }, { name: 'Orc' }]);
-      getCombatContext.mockResolvedValue(ctx);
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }, { name: 'Orc' }]));
       buildSaveDc.mockReturnValue(13);
       createSaveListener.mockReturnValue(successSaveListener());
 
@@ -538,10 +402,10 @@ describe('confusionHandler.handle', () => {
 
       await handle(action, ps, campaignName, null);
 
-      // The lane's producers (runConfusion, handleConfusionEarly→
-      // triggerConfusion) stamp metaCtx { targets[, metamagicHeighten] } — no
-      // heightenTarget — so the deleted read is gone and even a fixture-stamped
-      // dead byte leaves BOTH rows on the identical exact config (no key).
+      // The lane's producers stamp metaCtx { targets[, metamagicHeighten] } —
+      // no heightenTarget — so the deleted read is gone and even a
+      // fixture-stamped dead byte leaves BOTH rows on the identical exact
+      // config (no disadvantage key).
       const calls = createSaveListener.mock.calls.map(c => ({
         targetName: c[1].targetName,
         saveType: c[1].saveType,
@@ -562,11 +426,10 @@ describe('confusionHandler.handle', () => {
     it('posts an ability_use entry for each target', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([
+      getCombatContext.mockResolvedValue(makeCombatContext([
         { name: 'Goblin' },
         { name: 'Orc' },
-      ]);
-      getCombatContext.mockResolvedValue(ctx);
+      ]));
       buildSaveDc.mockReturnValue(13);
       createSaveListener.mockReturnValue(failSaveListener());
 
@@ -584,8 +447,7 @@ describe('confusionHandler.handle', () => {
     it('logs an ability_use entry with exact own-composition fields', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }]));
       buildSaveDc.mockReturnValue(15);
       createSaveListener.mockReturnValue(failSaveListener());
 
@@ -603,8 +465,7 @@ describe('confusionHandler.handle', () => {
     it('flows the custom action name through ability_use and popup', async () => {
       const ps = makePlayerStats();
       const action = { name: "Tasha's Confusion", automation: { type: 'confusion', saveType: 'WIS', saveDc: 13 } };
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }]));
       buildSaveDc.mockReturnValue(10);
       createSaveListener.mockReturnValue(failSaveListener());
 
@@ -621,11 +482,10 @@ describe('confusionHandler.handle', () => {
     it('summarises an all-fail cast with the exact own-composition description', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([
+      getCombatContext.mockResolvedValue(makeCombatContext([
         { name: 'Goblin' },
         { name: 'Orc' },
-      ]);
-      getCombatContext.mockResolvedValue(ctx);
+      ]));
       buildSaveDc.mockReturnValue(10);
       createSaveListener.mockReturnValue(failSaveListener());
 
@@ -635,7 +495,7 @@ describe('confusionHandler.handle', () => {
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.name).toBe('Confusion');
       // Full string: affected count + joined per-target results + saved count
-      // + behavior tail (folds the old fragment pins).
+      // + behavior tail.
       expect(result.payload.description).toBe(
         "Confusion affects 2 creature(s). Goblin is Confused. Orc is Confused. 0 creature(s) saved. Affected creatures are Incapacitated with Speed 0; the GM adjudicates their behavior each turn."
       );
@@ -644,12 +504,11 @@ describe('confusionHandler.handle', () => {
     it('summarises mixed results with exact counts in the full description', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([
+      getCombatContext.mockResolvedValue(makeCombatContext([
         { name: 'Goblin' },
         { name: 'Orc' },
         { name: 'Giant Spider' },
-      ]);
-      getCombatContext.mockResolvedValue(ctx);
+      ]));
       buildSaveDc.mockReturnValue(10);
 
       let callCount = 0;
@@ -672,11 +531,10 @@ describe('confusionHandler.handle', () => {
     it('reports no creatures affected when all save', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
-      const ctx = makeCombatContext([
+      getCombatContext.mockResolvedValue(makeCombatContext([
         { name: 'Goblin' },
         { name: 'Orc' },
-      ]);
-      getCombatContext.mockResolvedValue(ctx);
+      ]));
       buildSaveDc.mockReturnValue(20);
       createSaveListener.mockReturnValue(successSaveListener());
 
@@ -690,8 +548,7 @@ describe('confusionHandler.handle', () => {
   describe('edge cases', () => {
     it('handles missing automation property by defaulting to empty object', async () => {
       const ps = makePlayerStats();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }]));
       buildSaveDc.mockReturnValue(10);
       createSaveListener.mockReturnValue(failSaveListener());
 
@@ -746,7 +603,6 @@ describe('confusionHandler.handle', () => {
       getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }, { name: casterName }]));
       buildSaveDc.mockReturnValue(13);
       createSaveListener.mockReturnValue(failSaveListener());
-      mockRuntime();
 
       await handle(makeAction(), makePlayerStats(), campaignName, null, []);
 

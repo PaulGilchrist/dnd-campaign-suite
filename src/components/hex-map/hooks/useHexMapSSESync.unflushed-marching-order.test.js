@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /**
  * Regression lock for bug-hex-map-field-lanes-two-tab-lost-update (the hex
  * twin of bug-two-gm-tabs-map-doc-edit-silently-reverted, indoor-fixed by
@@ -153,11 +153,16 @@ describe('hex useHexMapSSESync + useMapLoader — unflushed marching-order edits
 
         // Pre-existing lane behavior: the adopted doc differs from THIS tab's
         // baseline, so it re-PUTs once (bytes identical to the winner's save —
-        // a disk no-op). The fix must not change these bytes, and after the
-        // ack advances the baseline the replay stops (no echo storm).
+        // a disk no-op). The fix must not change these bytes.
         await act(async () => { vi.advanceTimersByTime(1000); });
         expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
         expect(saveMapDataSpy.mock.calls[0][2].marchingOrder).toEqual(WINNER_ORDER);
+
+        // The echo-storm face: once the ack advances the baseline, the adopted
+        // doc is content-equal to BOTH local state and baseline — a rebroadcast
+        // of the same snapshot must be suppressed by the equality guard and
+        // leave the board write-silent (no adopt→re-PUT→broadcast ping-pong).
+        act(() => { result.current.handleSSEEvent(snapshotEvent({ marchingOrder: WINNER_ORDER })); });
         await act(async () => { vi.advanceTimersByTime(3000); });
         expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
     });

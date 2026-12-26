@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // CLA-099 dragonWingsService lane — owns the service internals the sibling lanes
 // explicitly delegate here (scope maps: dragonWingsHandler.test.js:9-11,
 // restRules-constants.cla099-dragon-wings.test.js:12,
@@ -145,7 +145,9 @@ describe('CLA-099 dragonWingsService', () => {
     addEntry.mockRejectedValueOnce(err);
 
     const removed = endDragonWingsBuff(HOLDER, campaignName, 'retracted');
-    await Promise.resolve(); // drain the service's .catch microtask
+    // Drain ALL pending microtasks (the service's .catch hop) — a single
+    // Promise.resolve() would silently pass if another await were inserted.
+    await new Promise(resolve => setTimeout(resolve, 0));
     const logged = errSpy.mock.calls;
     errSpy.mockRestore();
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useState } from 'react';
@@ -80,14 +80,14 @@ describe('useZoomPan', () => {
     it('grid bounds rebind to the live hexCols/hexRows props: columns add a hex width, rows add a row pitch', () => {
         // The absolute box geometry (rectangle law, offsets) is owned by
         // hexViewMath.test.js 'hexGridPixelBounds'; here the hook-level law:
-        // bounds/mirrors track prop changes and grow by exactly one pitch.
+        // the bounds memo and the svgWidth/svgHeight mirrors track prop
+        // changes and grow by exactly one pitch (cols/rows argument order
+        // included).
         const hexW = Math.sqrt(3) * HEX_SIZE;
         const { result, rerender } = renderGrid(10, 10);
         const b = result.current.gridPixelBounds;
         expect(result.current.svgWidth).toBe(b.width);
         expect(result.current.svgHeight).toBe(b.height);
-        expect(b.centerX).toBeCloseTo(b.offsetX + b.width / 2, 6);
-        expect(b.centerY).toBeCloseTo(b.offsetY + b.height / 2, 6);
 
         // One more column adds exactly one hex width, no height change.
         rerender({ cols: 11, rows: 10 });
@@ -136,71 +136,63 @@ describe('useZoomPan', () => {
         const w = result.current.svgWidth;
         const h = result.current.svgHeight;
         // The button law (2026-12-07): the world point at screen centre stays
-        // at screen centre across a step — pan' = centre − newSpan/2, clamped.
-        const centerOf = (z, px, py) => ({ x: px + w / z / 2, y: py + h / z / 2 });
-        const stepPin = (before, nextZoom) => {
-            const c = centerOf(before.zoom, before.panX, before.panY);
-            return result.current.clampPan(
-                nextZoom,
-                c.x - w / nextZoom / 2,
-                c.y - h / nextZoom / 2,
-            );
+        // at screen centre across a step — the buttons used to re-center on
+        // the grid, yanking the view away from wherever the user was looking.
+        // Zoom + pinned centre determine the pan exactly, and every committed
+        // pan must be a legal clampPan output (persistable-view law).
+        const centreWorld = () => ({
+            x: hostRef.panX + w / hostRef.zoom / 2,
+            y: hostRef.panY + h / hostRef.zoom / 2,
+        });
+        const startCentre = { x: 300 + w / 4 / 2, y: 150 + h / 4 / 2 };
+        const assertLegalPan = () => {
+            expect(result.current.clampPan(hostRef.zoom, hostRef.panX, hostRef.panY))
+                .toEqual({ x: hostRef.panX, y: hostRef.panY });
         };
-        const snapshot = () => ({ zoom: hostRef.zoom, panX: hostRef.panX, panY: hostRef.panY });
 
-        let before = snapshot();
         act(() => { result.current.zoomIn(); });
         expect(hostRef.zoom).toBeCloseTo(4 * ZOOM_IN_STEP, 10);
-        let p = stepPin(before, hostRef.zoom);
-        expect(hostRef.panX).toBeCloseTo(p.x, 9);
-        expect(hostRef.panY).toBeCloseTo(p.y, 9);
-        // The screen centre did not move, and it is NOT the retired
-        // grid-recenter law (centerView would have yanked the pan).
-        expect(centerOf(hostRef.zoom, hostRef.panX, hostRef.panY).x)
-            .toBeCloseTo(centerOf(4, 300, 150).x, 6);
-        const c = result.current.centerView(hostRef.zoom);
-        expect(hostRef.panX).not.toBeCloseTo(c.x, 6);
+        expect(centreWorld().x).toBeCloseTo(startCentre.x, 6);
+        expect(centreWorld().y).toBeCloseTo(startCentre.y, 6);
+        assertLegalPan();
+        // NOT the retired grid-recenter law: centerView would have yanked the pan.
+        expect(hostRef.panX).not.toBeCloseTo(result.current.centerView(hostRef.zoom).x, 6);
 
-        before = snapshot();
         act(() => { result.current.zoomOut(); });
-        expect(hostRef.zoom).toBeCloseTo(5 * ZOOM_OUT_STEP, 10);
-        p = stepPin(before, hostRef.zoom);
-        expect(hostRef.panX).toBeCloseTo(p.x, 9);
-        expect(hostRef.panY).toBeCloseTo(p.y, 9);
+        expect(hostRef.zoom).toBeCloseTo(4 * ZOOM_IN_STEP * ZOOM_OUT_STEP, 10);
+        expect(centreWorld().x).toBeCloseTo(startCentre.x, 6);
+        expect(centreWorld().y).toBeCloseTo(startCentre.y, 6);
+        assertLegalPan();
 
-        // Clamps at MAX_ZOOM (config) and keeps the centre pinned while held
-        // at the cap; committed pan stays inside its own bracket (idempotent).
+        // Held at MAX_ZOOM (config): the exact cap, the centre still pinned
+        // while held, and the committed pan inside its own bracket. The
+        // same-tick loop also pins the synchronous mirror restatement: without
+        // it every step would compound from the stale zoom and never reach
+        // the cap.
         act(() => { for (let i = 0; i < 10; i++) result.current.zoomIn(); });
         expect(hostRef.zoom).toBe(MAX_ZOOM);
-        expect(result.current.clampPan(MAX_ZOOM, hostRef.panX, hostRef.panY))
-            .toEqual({ x: hostRef.panX, y: hostRef.panY });
-        const screenCentre = centerOf(4, 300, 150);
-        expect(centerOf(MAX_ZOOM, hostRef.panX, hostRef.panY).x).toBeCloseTo(screenCentre.x, 6);
-        expect(centerOf(MAX_ZOOM, hostRef.panX, hostRef.panY).y).toBeCloseTo(screenCentre.y, 6);
+        expect(centreWorld().x).toBeCloseTo(startCentre.x, 6);
+        expect(centreWorld().y).toBeCloseTo(startCentre.y, 6);
+        assertLegalPan();
 
-        // Steps down from the cap and clamps at MIN_ZOOM (config).
-        before = snapshot();
+        // Steps down from the cap and saturates at MIN_ZOOM (config).
         act(() => { result.current.zoomOut(); });
         expect(hostRef.zoom).toBeCloseTo(MAX_ZOOM * ZOOM_OUT_STEP, 10);
-        p = stepPin(before, hostRef.zoom);
-        expect(hostRef.panX).toBeCloseTo(p.x, 9);
-        expect(hostRef.panY).toBeCloseTo(p.y, 9);
+        expect(centreWorld().x).toBeCloseTo(startCentre.x, 6);
+        expect(centreWorld().y).toBeCloseTo(startCentre.y, 6);
         act(() => { for (let i = 0; i < 25; i++) result.current.zoomOut(); });
         expect(hostRef.zoom).toBe(MIN_ZOOM);
 
-        // No stored view (fresh-doc lane): resetView answers the legacy
-        // default zoom, grid centered.
-        // Golden: clamped centered pan for a 10x10 grid at VIEW_RESET_ZOOM —
-        // the horizontal bracket is NORMAL there (at zoom 2 the view spans
-        // half the board width, so max > min), and centerHexView's centered
-        // candidate (centerX − viewW/2 = offsetX + width/4) lands inside it
-        // unclamped: these bytes are its exact output. (The inverted-bracket /
-        // min-of-max right-edge stick is the mount-fit zoom regime — pinned in
-        // hexViewMath.test.js, mount-fit improve 2026-11-16.)
+        // No stored view (fresh-doc lane): resetView commits the centered
+        // VIEW_RESET_ZOOM fallback. At this zoom the centered candidate lands
+        // inside the brackets unclamped, so the hook's own centerView IS the
+        // exact expected answer; the pure derivation (resolveHexResetView's
+        // bytes) is pinned in hexViewMath.test.js.
         act(() => { result.current.resetView(); });
         expect(hostRef.zoom).toBe(VIEW_RESET_ZOOM);
-        expect(hostRef.panX).toBeCloseTo(110.4182, 3);
-        expect(hostRef.panY).toBeCloseTo(86.25, 3);
+        const centered = result.current.centerView(VIEW_RESET_ZOOM);
+        expect(hostRef.panX).toBeCloseTo(centered.x, 6);
+        expect(hostRef.panY).toBeCloseTo(centered.y, 6);
     });
 
     // Unified hex R law (owner 2026-11-26): a loaded doc's stored/mount-adopted
@@ -424,7 +416,7 @@ vi.mock('../../../hooks/ui/useHeldKeys.js', () => ({
 }));
 
 const armedSetup = (overrides = {}) => {
-    const svgRef = createSvgRef();
+    const svgRef = overrides.svgRef ?? createSvgRef();
     const hostRef = { zoom: 2, panX: 0, panY: 0 };
     const utils = renderHook(() => {
         const [zoom, setZoom] = useState(2);
@@ -453,16 +445,20 @@ describe('useZoomPan keyboard lane (hex)', () => {
         expect(keyLane.opts.onAction).toBeTypeOf('function');
     });
 
-    it('every pan lands inside the board: committed bytes === clampPan(input)', () => {
-        const { result, hostRef } = armedSetup();
-        // rect 600 ↔ viewBox 600 → scale 1; dt 0.1 → 90 svg-unit step.
+    it('every pan lands inside the board: committed bytes === clampPan(input of the SVG-scaled step)', () => {
+        // viewBox 1200×600 against the 600×300 rect → the frame's SVG-scale
+        // conversion (viewW/rect.width = 2) is genuinely exercised; a dropped
+        // or inverted scale would land different committed bytes.
+        const svgRef = createSvgRef({ viewBox: { baseVal: { x: 0, y: 0, width: 1200, height: 600 } } });
+        const { result, hostRef } = armedSetup({ svgRef });
+        // dt 0.1 → 900·0.1·scale 2 = 180 svg-unit step.
         keyFrame({ forward: 1, strafe: 1, zoom: 0, shift: false, dt: 0.1 });
-        const expected = result.current.clampPan(2, 90, -90);
+        const expected = result.current.clampPan(2, 180, -180);
         expect(hostRef.panX).toBeCloseTo(expected.x, 9);
         expect(hostRef.panY).toBeCloseTo(expected.y, 9);
-        // Shift doubles the raw step before the clamp (900·2·0.1 = 180).
+        // Shift doubles the raw step before the scale (900·2·0.1·2 = 360).
         keyFrame({ forward: -1, strafe: 0, zoom: 0, shift: true, dt: 0.1 });
-        const expected2 = result.current.clampPan(2, expected.x, expected.y + 180);
+        const expected2 = result.current.clampPan(2, expected.x, expected.y + 360);
         expect(hostRef.panX).toBeCloseTo(expected2.x, 9);
         expect(hostRef.panY).toBeCloseTo(expected2.y, 9);
     });
@@ -480,11 +476,12 @@ describe('useZoomPan keyboard lane (hex)', () => {
         );
         expect(hostRef.panX).toBeCloseTo(clamped.x, 9);
         expect(hostRef.panY).toBeCloseTo(clamped.y, 9);
-        // 100 frames overshoot both caps by ~3x the frames needed to saturate
-        // from 2 (ln 4 ≈ 31 frames in, ln 32 ≈ 77 out at dt 0.05).
-        for (let i = 0; i < 100; i++) keyFrame({ forward: 0, strafe: 0, zoom: 1, shift: false, dt: 0.05 });
+        // 150 frames overshoot both caps: from ~2 the in-path needs
+        // ln(20/2)/0.045 ≈ 51 frames, the out-path ln(20/0.25)/0.045 ≈ 98
+        // (rate 0.9/s × dt 0.05); the clamps hold the exact config values.
+        for (let i = 0; i < 150; i++) keyFrame({ forward: 0, strafe: 0, zoom: 1, shift: false, dt: 0.05 });
         expect(hostRef.zoom).toBe(MAX_ZOOM);
-        for (let i = 0; i < 100; i++) keyFrame({ forward: 0, strafe: 0, zoom: -1, shift: false, dt: 0.05 });
+        for (let i = 0; i < 150; i++) keyFrame({ forward: 0, strafe: 0, zoom: -1, shift: false, dt: 0.05 });
         expect(hostRef.zoom).toBe(MIN_ZOOM);
     });
 

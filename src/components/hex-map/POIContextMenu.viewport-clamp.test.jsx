@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // ─── Lane: POIContextMenu — viewport clamp law ───────────────────────────────
 // Backlog 2026-11-17 (indoor ItemContextMenu viewport-clamp improve): the
 // shared law — a context menu anchored on a token/POI near a board edge must
@@ -127,6 +127,18 @@ describe('viewport clamp — menu fully inside the visible board', () => {
         expect(rect.y).toBe(304);  // top + 4
         expect(rect.x + rect.width).toBeLessThanOrEqual(1400);
         expect(rect.y + rect.height).toBeLessThanOrEqual(1200);
+    });
+
+    it('POI left of the viewport: the left clamp pulls the panel back in', () => {
+        // Board scrolled far right: window starts at left=2000 while the POI
+        // anchor sits at raw x=10 — the left clamp must lift it to left+4.
+        const { container } = renderMenu({
+            selectedPoi: { id: 'poi-1', col: 0, row: 4 },
+            pois: [{ ...BASE_POI, col: 0, row: 4 }],
+            viewPortBounds: { left: 2000, top: 0, right: 3200, bottom: 1200 },
+        });
+        const rect = rectAttrs(panelRect(container));
+        expect(rect.x).toBe(2004); // left + 4 — the raw x=10 anchor is pulled back in
     });
 });
 

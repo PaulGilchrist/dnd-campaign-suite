@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // LANE: createRollConditionSaveHandler.second-turn — locks the holder-remap fix
 // (bug-secondturn-badge-click-synthetic-name). The (Second Turn) row card
 // DISPLAYS the holder's conditions (CLA-360 buildDisplayCreature resolves via
@@ -11,12 +11,13 @@
 // (createAutoBreakConditionHandler.second-turn), openEffectAdder
 // (Initiative.effectAdder-second-turn) and openAllyEditor (useAllyEditor).
 // Owned here: the handleRollConditionSave remap BEFORE rollConditionSave /
-// removeCondition / logConditionSave, plus the no-holderName fallback. NOT
-// owned here: popup payload bytes, exact resolver args, spell cleanups and
-// the no-remap control for real creatures — all owned by
-// createRollConditionSaveHandler.test.jsx (its Alice click pins the exact
-// non-remap face).
+// removeCondition / logConditionSave, the no-holderName fallback and the
+// dangling-holderName refusal. NOT owned here: popup payload bytes, exact
+// resolver args, spell cleanups and the no-remap control for real creatures
+// — all owned by createRollConditionSaveHandler.test.jsx (its Alice click
+// pins the exact non-remap face).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import storage from '../../services/ui/storage.js';
 import { createRollConditionSaveHandler } from './createRollConditionSaveHandler.js';
 import { rollConditionSave, removeCondition, buildConditionPopup } from '../../services/combat/conditions/conditionSaveService.js';
 import { logConditionSave } from '../../services/encounters/combatLoggingService.js';
@@ -66,17 +67,23 @@ const makeSummary = () => ({ round: 1, creatures: [
     { name: ST_ROW, type: 'player', initiative: '10', secondTurn: true, holderName: HOLDER, conditions: [{ key: 'poisoned', label: 'Poisoned' }] },
 ] });
 
-const mount = (combatSummary) => ({
-    handle: createRollConditionSaveHandler({
-        combatSummary,
-        campaignName: CAMPAIGN,
-        characters: [{ name: HOLDER, computedStats: {} }],
-        campaignNpcs: [],
-        mapName: 'test-map',
-        setConditionPopup: vi.fn(),
-        setCombatSummary: vi.fn(),
-    }),
-});
+const mount = (combatSummary) => {
+    const setConditionPopup = vi.fn();
+    const setCombatSummary = vi.fn();
+    return {
+        setConditionPopup,
+        setCombatSummary,
+        handle: createRollConditionSaveHandler({
+            combatSummary,
+            campaignName: CAMPAIGN,
+            characters: [{ name: HOLDER, computedStats: {} }],
+            campaignNpcs: [],
+            mapName: 'test-map',
+            setConditionPopup,
+            setCombatSummary,
+        }),
+    };
+};
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -106,7 +113,7 @@ describe('handleRollConditionSave (Second Turn) holder remap', () => {
         expect(logConditionSave).toHaveBeenCalledWith(expect.objectContaining({ creatureName: HOLDER }));
     });
 
-    it('a secondTurn row without holderName falls back to its own name (no crash, byte-identical legacy face)', async () => {
+    it('a secondTurn row WITHOUT holderName falls back to its own name — the remap is holderName-conditional (no crash, no phantom lookup)', async () => {
         const combatSummary = { round: 1, creatures: [
             { name: 'Ghost (Second Turn)', type: 'player', secondTurn: true, conditions: [{ key: 'poisoned', label: 'Poisoned' }] },
         ] };
@@ -118,5 +125,26 @@ describe('handleRollConditionSave (Second Turn) holder remap', () => {
         expect(rollConditionSave.mock.calls[0][0].creature.name).toBe('Ghost (Second Turn)');
         expect(removeCondition.mock.calls[0][0]).toMatchObject({ creatureName: 'Ghost (Second Turn)' });
         expect(logConditionSave).toHaveBeenCalledWith(expect.objectContaining({ creatureName: 'Ghost (Second Turn)' }));
+    });
+
+    it('a holderName naming no board row is an honest refusal — no roll, no removal, no audit, zero writes', async () => {
+        // The remap's structural guard (if (!creature) return): a dangling
+        // holderName must never roll, remove or audit against a creature
+        // that is not on the board — the sibling lane's 'NonExistent'
+        // control covers the pre-remap !row guard, this covers the remap
+        // leg only.
+        const combatSummary = { round: 1, creatures: [
+            { name: ST_ROW, type: 'player', secondTurn: true, holderName: 'Vanished', conditions: [{ key: 'poisoned', label: 'Poisoned' }] },
+        ] };
+        const { handle, setConditionPopup, setCombatSummary } = mount(combatSummary);
+
+        await handle(ST_ROW, POISONED);
+
+        expect(rollConditionSave).not.toHaveBeenCalled();
+        expect(removeCondition).not.toHaveBeenCalled();
+        expect(logConditionSave).not.toHaveBeenCalled();
+        expect(setConditionPopup).not.toHaveBeenCalled();
+        expect(setCombatSummary).not.toHaveBeenCalled();
+        expect(storage.set).not.toHaveBeenCalled();
     });
 });

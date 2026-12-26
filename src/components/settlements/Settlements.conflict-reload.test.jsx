@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Regression lock for bug-ct-sessions-settlements-409-recovery-loop-and-no-reload-button
 // (settlements twin of Sessions.conflict-reload.test.jsx): the 9cee7bfa2
 // close-consumes-stale machinery and the ee4f9f177 one-click "Reload list"
@@ -19,6 +19,9 @@
 // Settlements.save-error-single-log.test.jsx. This file keeps only the legs
 // unique to it: close-after-409 refresh consumption, the copy-only banner gate
 // for non-conflict errors, and the no-redundant-fetch gate.
+// 2026-12-25 pass: re-verified all three legs against the sibling rigs (no
+// sibling pins the Cancel-close consumption trigger, the Reload-button
+// ABSENCE for non-conflict errors, or any load-count economy) — all three kept.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Settlements from './Settlements';
@@ -95,10 +98,12 @@ describe('Settlements 409-recovery: a rejected save marks the list stale; close 
     expect(screen.getByTestId('preview-toggle-settlement-notes').value).toBe('old notes');
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
 
-    // Draft + banner preserved, nothing re-fetched while the modal is open.
+    // The conflict copy passes through verbatim, the draft survives the
+    // rejected save, and nothing re-fetched while the modal is open (the
+    // rejection only MARKS the list stale — consumption is the close leg).
     const banner = await screen.findByText(/NOT saved/);
     expect(banner).toHaveTextContent(CONFLICT_MESSAGE);
-    expect(screen.getByTestId('preview-toggle-settlement-notes')).toBeInTheDocument();
+    expect(screen.getByTestId('preview-toggle-settlement-notes').value).toBe('old notes');
     expect(loadCallCount).toBe(1);
 
     // What the other tab persisted — the close refresh will surface it.

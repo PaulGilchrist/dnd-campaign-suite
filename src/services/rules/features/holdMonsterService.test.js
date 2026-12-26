@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // hold monster/monster-person TWIN lane, PRODUCER-side envelope builder (there is NO separate
 // holdPersonService.js — grep-confirmed 2026-10-20: one service serves both twins, so this
 // single lane owns BOTH name-gate halves; #1344 family verdict 'each charm service keeps its own
@@ -90,27 +90,20 @@ describe('holdMonsterService.triggerHoldMonster', () => {
         vi.restoreAllMocks();
     });
 
-    // Name gate for BOTH twins (one Set: 'hold monster','hold person'). Refusal table uses
-    // REAL disk near-miss rows (Command lv1, Charm Person lv1, Dominate Monster lv8, Sleep
-    // lv1 — all read from public/data/spells.json) plus string-shape probes; trailing-space
-    // refusal pins the no-trim exact-match ('Hold Monster ' does NOT match).
+    // Name gate for BOTH twins (one Set: 'hold monster','hold person') — one row per
+    // distinguishable branch: each twin matching (the title-case 'Hold Monster' row
+    // proves the toLowerCase fold), plural non-match (exact set, not prefix/substring),
+    // trailing-space refusal (no-trim: 'Hold Monster ' does NOT match), a REAL disk
+    // near-miss (Charm Person — public/data/spells.json), and the undefined-name
+    // coercion leg (`(spell.name || '')`). All other near-miss strings hit the same
+    // has() branch and add no mutation coverage.
     it.each([
         ['Hold Monster', true],
-        ['hold monster', true],
-        ['HOLD MONSTER', true],
-        ['Hold Person', true],
         ['hold person', true],
-        ['HOLD PERSON', true],
         ['hold monsters', false],
         ['Hold Monster ', false],
-        ['hold', false],
-        ['Command', false],
         ['Charm Person', false],
-        ['Dominate Monster', false],
-        ['Sleep', false],
-        ['', false],
         [undefined, false],
-        [null, false],
     ])('gate %s executes=%s', async (name, executes) => {
         executeHandler.mockResolvedValue(okResult);
 
@@ -341,12 +334,20 @@ describe('holdMonsterService.applyHoldTurnEnd — Hold turn-END repeat save', ()
     const tuples = () => writes.map(w => [w.owner, w.key, w.value]);
 
     // ── Consumer discovery ──
+    // Every nothing-to-adjudicate face early-returns handled:false BEFORE any combat
+    // read, write, log or prompt. Three input shapes, one branch: (1) the pre-fix
+    // producer shape — condition + {dc, ability} meta but NO marker (other paralyzed
+    // sources — e.g. flesh-to-stone's meta stamp — stay out of this lane); (2) an
+    // unseeded target — the navigationHandlers seam runs harmlessly (null store reads
+    // take the `|| []` / `|| {}` legs); (3) a marker whose condition is not in the
+    // bucket (wholesale-removal lanes stay clean).
 
-    it('returns handled:false with zero writes/logs/prompts when no holdRepeatSave marker exists', async () => {
-        // The pre-fix producer shape: condition + {dc, ability} meta, NO marker
-        // — the consumer must not adjudicate (other paralyzed sources — e.g.
-        // flesh-to-stone's meta stamp — stay out of this lane).
-        seedTarget(T1, { activeConditions: ['paralyzed'], activeConditionMeta: { paralyzed: { dc: 15, ability: 'wis' } } });
+    it.each([
+        ['no holdRepeatSave marker (pre-fix producer shape)', { activeConditions: ['paralyzed'], activeConditionMeta: { paralyzed: { dc: 15, ability: 'wis' } } }],
+        ['unseeded target (null store reads)', null],
+        ['marker present but condition absent from the bucket', { activeConditions: [], activeConditionMeta: { paralyzed: markerMeta() } }],
+    ])('handled:false with zero writes/logs/prompts: %s', async (_label, seed) => {
+        if (seed) seedTarget(T1, seed);
 
         const result = await applyHoldTurnEnd(campaignName, T1);
 
@@ -354,25 +355,7 @@ describe('holdMonsterService.applyHoldTurnEnd — Hold turn-END repeat save', ()
         expect(writes).toHaveLength(0);
         expect(logs).toHaveLength(0);
         expect(createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('returns handled:false for an unseeded target — the navigationHandlers seam runs harmlessly (null store reads)', async () => {
-        const result = await applyHoldTurnEnd(campaignName, T1);
-
-        expect(result).toEqual({ handled: false });
-        expect(writes).toHaveLength(0);
-        expect(logs).toHaveLength(0);
         expect(getCombatSummary).not.toHaveBeenCalled();
-    });
-
-    it('returns handled:false when the marker exists but the condition is not in the bucket (wholesale-removal lanes stay clean)', async () => {
-        seedTarget(T1, { activeConditions: [], activeConditionMeta: { paralyzed: markerMeta() } });
-
-        const result = await applyHoldTurnEnd(campaignName, T1);
-
-        expect(result).toEqual({ handled: false });
-        expect(writes).toHaveLength(0);
-        expect(logs).toHaveLength(0);
     });
 
     // ── NPC auto-inline leg ──
@@ -499,14 +482,15 @@ describe('holdMonsterService.applyHoldTurnEnd — Hold turn-END repeat save', ()
     // the B/D adjudicateMarkedCondition mirror) ──
     // A corrupt stored latch resolves non-finite; the guard FAILS CLOSED (loud
     // console.error + the skip face, ZERO writes, no save, no rows, corrupt face
-    // byte-untouched — never repaired). The jclone store fake flattens
+    // byte-untouched — never repaired). Three faces, three distinct coercion legs
+    // into the same !Number.isFinite refusal: a non-record face (`.round`
+    // undefined → NaN), a record with a non-numeric .round (Number('abc') → NaN),
+    // and a record with an infinite .round. The jclone store fake flattens
     // NaN/Infinity on seed/read, so the corrupt faces are seeded RAW and served
     // RAW exactly as a corrupted store would present them.
     const CORRUPT_LATCH_FACES = [
-        ['a non-numeric string face', 'round-3'],
         ['a raw number face', 3],
         ['a record with a non-numeric .round', { round: 'abc' }],
-        ['a record with a NaN .round', { round: NaN }],
         ['a record with an infinite .round', { round: Infinity }],
     ];
 

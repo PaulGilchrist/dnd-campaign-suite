@@ -1,35 +1,41 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /*
- * useTravelManagement — the day-pool guard CYCLE across the arm/cancel seam
- * (improve 2026-12-13 trim; the fold itself is improve 2026-12-05 run-BA).
+ * useTravelManagement — day-pool guard CYCLE across the arm/cancel seam
+ * (re-maintained 2026-12-25: trimmed to the cycle's unique lane — the
+ * press-#1 batch CENSUS and the budget VALUE law are owned by the siblings
+ * named below, so this file no longer re-pins them).
  *
- * Lane map after the trim: the fold's VALUE derivations live in the siblings —
- * roll-override math + the synthetic carry guard (first-roll-budget.test.js),
- * persisted-weather mount law + the pace/camp seams (weather-budget-init.test.
- * js), the arm batch census (quiet-arming.test.js). What NO sibling pins is the
- * cycle that makes the key-presence law real: the arm batch's OWN stamp is the
- * carry the next press skips — the hasRuntimeValue guard reads the store the
- * batch wrote, not a synthetic seed — and the day-pool key SURVIVES a trip
- * exit (quiet-cancel.test.js pins the route/prose/owner exit face only), so
- * the documented "same-day re-press after cancel" flow never re-derives the
- * budget (a spent day stays spent).
+ * The one flow NO sibling pins end-to-end: the documented "same-day re-press
+ * after cancel." The arm batch's OWN budget stamp is the carry the next
+ * press skips — hasRuntimeValue must read the store the batch wrote (not a
+ * synthetic seed as first-roll-budget.test.js uses) — and the day-pool key
+ * SURVIVES the trip exit, so a spent day is never re-derived. quiet-cancel
+ * censuses the exit's WRITE face (batched mode/prose/owner + DELETE trio);
+ * the budget's survival is pinned HERE as the observable store/hook read.
+ *
+ * Lane map (sibling owners — do NOT re-pin here):
+ * - arm batch CENSUS (one batch, exact key set, owner stamp, zero per-key
+ *   writes): useTravelManagement.quiet-arming.test.js;
+ * - budget VALUE law (weather modulation, arg precedence, carried-key skip
+ *   off a synthetic seed): useTravelManagement.first-roll-budget.test.js;
+ * - cancel exit census (write face, DELETE trio, idle-face park):
+ *   useTravelManagement.quiet-cancel.test.js.
  *
  * Pinned contract (one flow, three seams):
- * - press #1, key absent → ONE batch of exactly [travel-mode, proposer stamp,
- *   travel-dailyBudget] with the REAL base 4 (no weather known), the store
- *   mirror holds it the same tick, ZERO per-key writes;
- * - cancelTravel → the budget key survives the exit untouched (day-state law);
+ * - press #1 on a fresh store → the day's pool (base 4, no weather) lands
+ *   in the store mirror the same tick;
+ * - cancelTravel → the budget key survives the exit; the panel still reads it;
  * - press #2 → the guard sees press #1's own stamp: the batch is exactly
- *   [travel-mode, proposer stamp] with NO budget byte, store and panel still
- *   read 4, still ZERO per-key writes.
+ *   [travel-mode, proposer stamp] with NO budget byte and ZERO per-key
+ *   budget writes — store and panel still read 4 (a spent day stays spent).
  *
- * Same rig as useTravelManagement.quiet-arming.test.js (module-level store
- * stand-ins; travelSession.js REAL, so the stamp bytes are genuine).
+ * Same rig as useTravelManagement.first-roll-budget.test.js (module-level
+ * store stand-ins; travelSession.js REAL, so the stamp bytes are genuine).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
-import { tripOwnerStamp, TRIP_OWNER_KEY } from '../../services/maps/travelSession.js';
+import { TRIP_OWNER_KEY } from '../../services/maps/travelSession.js';
 
 // Real budget anchors (travelService.js): slow 2, normal 4, fast 5.
 vi.mock('../../services/campaign/travelService.js', () => ({
@@ -134,42 +140,34 @@ describe('useTravelManagement — day-pool guard cycle across the arm/cancel sea
     delete global.fetch;
   });
 
-  it('press #1 stamps the budget into the batch, cancel keeps it, re-press skips the key (guard reads its own write)', () => {
+  it('same-day re-press after cancel: the arm batch\'s own budget stamp survives the exit and the guard skips re-deriving it', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
 
-    // --- press #1: key absent → the fold rides the ONE arm batch.
+    // --- press #1 on a fresh store: the fold rides the arm batch, so the
+    // store mirror (the guard's read source) holds the day's pool — base 4,
+    // no weather — the same tick. (The batch CENSUS and VALUE law are owned
+    // by quiet-arming/first-roll-budget; this is the cycle's premise.)
     act(() => { result.current.startPlanning(); });
-    expect(armWrites()).toHaveLength(1);
-    const [, pressOne] = armWrites()[0];
-    expect(Object.keys(pressOne).sort()).toEqual(
-      ['travel-dailyBudget', 'travel-mode', TRIP_OWNER_KEY].sort(),
-    );
-    expect(pressOne['travel-mode']).toBe('planning');
-    expect(pressOne[TRIP_OWNER_KEY]).toEqual(tripOwnerStamp());
-    // Real base 4 (no weather known) — the same effectiveBudgetForPace byte
-    // the pace/camp seams use; the store mirror holds it the same tick.
-    expect(pressOne['travel-dailyBudget']).toBe(4);
-    expect(budgetWrites()).toEqual([]);
     expect(getStore('campaign').get('travel-dailyBudget')).toBe(4);
-    expect(result.current.dailyBudget).toBe(4);
 
     // --- cancel: the day-pool key SURVIVES the trip exit (day-state law —
-    // quiet-cancel pins the route/prose/owner face, not the budget).
+    // quiet-cancel.test.js censuses the exit's write face; the budget's
+    // survival is pinned here as the observable store/hook read).
     act(() => { result.current.cancelTravel(); });
     expect(getStore('campaign').get('travel-dailyBudget')).toBe(4);
     expect(result.current.dailyBudget).toBe(4);
 
-    // --- press #2 (same day, after cancel): the guard sees press #1's own
-    // stamp — the batch is the two-key record with NO budget byte, so a spent
-    // day is never re-derived. (Mocks cleared: the cancel's parked idle-face
-    // write must not pollute the re-press census.)
+    // --- press #2 (same day, after cancel): the guard sees press #1's OWN
+    // batch write — the re-arm batch is the two-key record with NO budget
+    // byte and ZERO per-key budget writes, so a spent day is never
+    // re-derived. (Mocks cleared: the cancel's parked idle-face write must
+    // not pollute the re-press census.)
     setRuntimeObject.mockClear();
     setRuntimeValue.mockClear();
     act(() => { result.current.startPlanning(); });
     expect(armWrites()).toHaveLength(1);
     const [, pressTwo] = armWrites()[0];
     expect(Object.keys(pressTwo).sort()).toEqual(['travel-mode', TRIP_OWNER_KEY].sort());
-    expect(pressTwo).not.toHaveProperty('travel-dailyBudget');
     expect(budgetWrites()).toEqual([]);
     expect(getStore('campaign').get('travel-dailyBudget')).toBe(4);
     expect(result.current.dailyBudget).toBe(4);

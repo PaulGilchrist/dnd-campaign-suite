@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /**
  * createUndead TRIO lane #1898 (confirm main) — shares createUndeadHandler.js with
  * createUndeadHandler.test.js (#1899 handle) and createUndeadHandler.confirm.storage.test.js
@@ -8,17 +8,25 @@
  *  - guard refusals (missing caster, negative count, combat-summary load failure,
  *    ghoul-data load failure) as exact full-shape popups, each pinned as a
  *    no-side-effect guard (no combat read / no spawn / no persistence). Refusals
- *    carry NO logEntries key — the full-shape pin catches any leak.
- *  - count normalization (ghoulCount || 1): missing/0/null summon exactly one ghoul;
- *    only NEGATIVE counts refuse (pairs with the guard table above).
+ *    carry NO logEntries key — the full-shape pin catches any leak. ONE honest
+ *    failure shape per branch: the real getCombatSummary returns null with no
+ *    cached board (null/undefined are one falsy check), and the wrong-index
+ *    monster list pins selection BY INDEX (a positional handler would spawn a
+ *    zombie row instead of refusing).
+ *  - count normalization (ghoulCount || 1): missing/0 summon exactly one ghoul;
+ *    only NEGATIVE counts refuse (pairs with the guard table above). All falsy
+ *    inputs share ONE `|| 1` branch — missing + 0 pin it, null folds in.
  *  - unique naming THROUGH the loop on the live summary (the loop feeds its own
  *    growing creatures array; the REAL getNextUniqueMonsterName surfaces a stale
  *    feed as duplicate names — no mock introspection needed), one shared
  *    caster-resolved initiative across the loop, and per-spawn saveBonuses wiring.
  *  - monster defaults / resistances / immunities || -chain mapping.
  *  - summoned-targetEffects dedupe via live-array seeding (a same target+source+
- *    'summoned' row is kept once, never re-appended).
- *  - initiative: random-fallback roll when the caster's own roll is unset, and
+ *    'summoned' row is kept once, never re-appended), asserted through the
+ *    BROADCAST SEAM (what the write carries) — never the stored array's
+ *    in-place mutation, which a legitimate copy-first refactor could change.
+ *  - initiative: random-fallback roll when the caster's own roll is unset (''
+ *    and undefined are ONE falsy-init branch — parseInt is NaN either way), and
  *    descending sort (blank/missing initiative sorts as zero).
  *
  * Shed to siblings — do NOT re-absorb here:
@@ -33,6 +41,8 @@
  * this lane pins only that each spawn's wiring reads the right monster.
  * getNextUniqueMonsterName is the REAL pure helper via importOriginal (since the
  * 2026-11-09 series-renumbering law the first spawn is 'Ghoul 1', never plain 'Ghoul').
+ * The initiative fallback rides the REAL rollD20 (diceRoller) — pinned via a
+ * Math.random spy, no dice mock.
  *
  * Honesty: handler NEVER clamps ghoulCount to maxTargets (unclamped table pinned on
  * the storage lane). Deterministic: every seam mocked, no timers (summon persistence
@@ -158,11 +168,11 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
-        it.each([
-            { label: 'null', value: null },
-            { label: 'undefined', value: undefined },
-        ])('refuses when combat summary is $label, before loading monsters', async ({ value }) => {
-            getCombatSummary.mockReturnValue(value);
+        // null is the REAL failure shape: getCombatSummary returns
+        // `cachedCombatSummaries.get(name) ?? null` — undefined folds into the
+        // same falsy check.
+        it('refuses when the combat summary fails to load, before loading monsters', async () => {
+            getCombatSummary.mockReturnValue(null);
 
             const result = await confirmCreateUndead(
                 makeAction(),
@@ -171,18 +181,19 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
                 { ghoulCount: 1 },
             );
 
+            expect(result.type).toBe('popup');
             expect(result.payload.description).toBe('Failed to load combat summary.');
             expect(loadMonsters).not.toHaveBeenCalled();
             expect(storage.set).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
-        it.each([
-            { label: 'the monster list is empty', monsters: [] },
-            { label: 'ghoul is missing (wrong index)', monsters: [{ index: 'zombie' }] },
-        ])('refuses when $label, spawning nothing', async ({ monsters }) => {
+        // A wrong-index list pins ghoul selection BY INDEX: a positional
+        // handler would spawn the zombie row instead of refusing. An empty
+        // list hits the same !monster branch.
+        it('refuses when ghoul is missing from the monster list, spawning nothing', async () => {
             const summary = armSummary();
-            loadMonsters.mockResolvedValue(monsters);
+            loadMonsters.mockResolvedValue([{ index: 'zombie', name: 'Zombie' }]);
 
             const result = await confirmCreateUndead(
                 makeAction(),
@@ -191,6 +202,7 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
                 { ghoulCount: 1 },
             );
 
+            expect(result.type).toBe('popup');
             expect(result.payload.description).toBe('Failed to load ghoul monster data.');
             expect(summary.creatures).toHaveLength(1);
             expect(storage.set).not.toHaveBeenCalled();
@@ -203,7 +215,6 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
     it.each([
         { label: 'missing', payload: {} },
         { label: 'zero', payload: { ghoulCount: 0 } },
-        { label: 'null', payload: { ghoulCount: null } },
     ])('summons exactly one ghoul when count is $label (0 normalizes; only negatives refuse)', async ({ payload }) => {
         loadMonsters.mockResolvedValue([mockGhoul]);
         const summary = armSummary();
@@ -278,11 +289,11 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
         loadMonsters.mockResolvedValue([mockGhoul]);
         armSummary();
 
-        const liveEffects = [
+        // The bucket already holds a summoned row for Ghoul 1 (same target +
+        // source + effect): the loop must keep it once and append only Ghoul 2.
+        getRuntimeValue.mockReturnValue([
             { target: 'Ghoul 1', source: 'TestCaster', effect: 'summoned' },
-        ];
-        getRuntimeValue.mockImplementation((_entity, key) =>
-            key === 'targetEffects' ? liveEffects : undefined);
+        ]);
 
         await confirmCreateUndead(
             makeAction(),
@@ -291,14 +302,22 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
             { ghoulCount: 2 },
         );
 
-        // Seeded Ghoul 1 te is kept once; only the new name is appended. The
-        // write-seam content/arity contract lives on the storage lane
-        // (targetEffectsBucket normalizes rows before posting).
-        expect(liveEffects).toEqual([
-            { target: 'Ghoul 1', source: 'TestCaster', effect: 'summoned' },
-            { target: 'Ghoul 2', source: 'TestCaster', effect: 'summoned' },
-        ]);
+        // Asserted through the BROADCAST SEAM (what the write carries), not the
+        // stored array's in-place mutation — a copy-first refactor keeps the
+        // dedupe behavior but would break a mutation-based pin. The 4-arg
+        // arity contract is pinned on the storage lane; here the seed differs
+        // (a MATCHING summoned row) so the skip-append branch is the unique
+        // coverage.
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'campaign',
+            'targetEffects',
+            [
+                { target: 'Ghoul 1', source: 'TestCaster', effect: 'summoned' },
+                { target: 'Ghoul 2', source: 'TestCaster', effect: 'summoned' },
+            ],
+            mockCampaignName,
+        );
     });
 
     // ── initiative: fallback roll, sort ────────────────────────────
@@ -308,14 +327,13 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
             loadMonsters.mockResolvedValue([mockGhoul]);
         });
 
-        it.each([
-            { label: 'an empty string', initiative: '', initiativeBonus: 3, expected: '13.9' },
-            { label: 'undefined', initiative: undefined, initiativeBonus: 5, expected: '15.9' },
-        ])('rolls d20 + bonus when caster initiative is $label, offset by 0.1', async ({ initiative, initiativeBonus, expected }) => {
+        // '' and undefined are ONE falsy-init branch (parseInt is NaN either
+        // way → the fallback roll fires), so one unset shape pins it.
+        it('rolls d20 + bonus when caster initiative is unset, offset by 0.1', async () => {
             const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
             try {
-                // floor(0.5 * 20) + 1 = 11, then + bonus, then - 0.1 per ghoul.
-                const summary = armSummary([{ name: 'TestCaster', initiative, initiativeBonus }]);
+                // floor(0.5 * 20) + 1 = 11, then + bonus 3, then - 0.1 per ghoul.
+                const summary = armSummary([{ name: 'TestCaster', initiative: '', initiativeBonus: 3 }]);
 
                 await confirmCreateUndead(
                     makeAction(),
@@ -324,7 +342,7 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
                     { ghoulCount: 1 },
                 );
 
-                expect(summary.creatures.find(c => c.monsterIndex === 'ghoul').initiative).toBe(expected);
+                expect(summary.creatures.find(c => c.monsterIndex === 'ghoul').initiative).toBe('13.9');
             } finally {
                 randomSpy.mockRestore();
             }

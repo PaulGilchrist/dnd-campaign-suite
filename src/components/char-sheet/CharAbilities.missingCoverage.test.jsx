@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 /**
  * CharAbilities — modifier-stacking & runtime-store roll lane.
  * Owns behaviors no sibling lane covers:
@@ -9,8 +9,9 @@
  * - bardicInspirationDie stamped onto ability/skill/save rolls from the runtime store
  *   (absence when the store is empty is pinned by clickHandlers' bare-{} assertions).
  * - the `luckyDisadvantageActive` PROP (clickHandlers only covers ce.luckyDisadvantage).
- * - getSaveAdvantageSource tooltip SOURCES (computedStats fallback, top-level
- *   precedence, non-spell source list — saveBonus owns Warding Bond tooltips).
+ * - getSaveAdvantageSource tooltip SOURCES (top-level precedence, computedStats
+ *   fallback, bare default, non-spell source list — saveBonus owns Warding
+ *   Bond tooltips).
  *
  * Covered by sibling lanes (do NOT re-add here):
  * - clickHandlers: click → roll calls incl. empty-context deep-equality, check/save
@@ -182,11 +183,12 @@ describe('luckyDisadvantageActive prop', () => {
 describe('save advantage tooltip sources', () => {
   // getSaveAdvantageSource tooltip text — saveBonus lane owns Warding Bond.
 
-  it('prefers top-level saveModifiers sources and falls back to computedStats when absent', () => {
+  it('resolves the spell-resistance tooltip source: top-level wins, then computedStats, then the bare default', () => {
     const computed = [
       { target: 'saving_throw', effect: 'advantage', condition: 'against_spell', source: 'Stale Computed Source' },
     ];
-    // Top-level present: its source wins, the stale computedStats entry never shows.
+    // Top-level present: its source wins; the stale computedStats entry never shows
+    // (exact title proves nothing else joins it either).
     const topRender = renderAbilities({
       stats: createPlayerStats({
         saveModifiers: [
@@ -196,20 +198,25 @@ describe('save advantage tooltip sources', () => {
       }),
       conditionEffects: { saveAdvantage: ['against_spell'] },
     });
-    const top = topRender.getByText(/^\+6/);
-    expect(top.title).toContain('Ring of Protection');
-    expect(top.title).not.toContain('Stale Computed Source');
+    expect(topRender.getByLabelText('Strength saving throw').title).toBe('Ring of Protection');
     topRender.unmount();
 
     // Top-level absent: same source resolves via the computedStats fallback.
-    const fallback = renderAbilities({
+    const fallbackRender = renderAbilities({
       stats: createPlayerStats({
         saveModifiers: undefined,
         computedStats: { saveModifiers: computed },
       }),
       conditionEffects: { saveAdvantage: ['against_spell'] },
-    }).getByText(/^\+6/);
-    expect(fallback.title).toBe('Stale Computed Source');
+    });
+    expect(fallbackRender.getByLabelText('Strength saving throw').title).toBe('Stale Computed Source');
+    fallbackRender.unmount();
+
+    // No saveModifiers anywhere: the generic default names itself.
+    const bare = renderAbilities({
+      conditionEffects: { saveAdvantage: ['against_spell'] },
+    });
+    expect(bare.getByLabelText('Strength saving throw').title).toBe('Spell Resistance');
   });
 
   it('lists every non-spell advantage source for saveAdvantageCount', () => {

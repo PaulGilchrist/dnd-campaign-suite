@@ -1,32 +1,33 @@
-// @maintained-by-ai 2026-12-20
-// HpChangeEntry damage lane (type hp_change): owned contract = DAMAGE-side entry CONTENT
-// bytes — sourceName/note RENDER (#880 fix, was swallowed by !isDamage guards; the
-// multi-target-spread fixture bytes it mirrors the shape deleted-multiTargetHandler
-// used to author — handler + HANDLER_MAP key removed 2026-11-29), knockout prefix
+// @maintained-by-ai 2026-12-25
+// HpChangeEntry damage lane (type hp_change): owned contract = DAMAGE-side entry
+// CONTENT bytes for every reachable arm — sourceName/note render on damage rows
+// (#880 fix: the old !isDamage guards swallowed them; producers stamp sourceName
+// at handlePlainDamage.js:1498 / handleNpcSaveDamage.js:602), knockout prefix
 // TYPE-SPLIT (player 'Knocked Unconscious —' vs monster 'Defeated —'), zero-delta
-// honest neutral arm (#880), breakdown modifier legs (resistant/immune badges;
-// 'normal' and 'vulnerable' authored statuses render the type byte bare — honest
-// absence pin), reduced-feat leg (source named, pre→post bytes + title), temp-HP
-// absorb disclosure (full → shield face, partial → damage face + absorbed leg), NPC
-// threshold names + delta!==0 falsy guard (#842),
-// time header presence (formatTimestamp bytes owned elsewhere). Root class is pinned
-// by exact className equality (house idiom from LogHpHealing.test.jsx — pins the
-// polarity class AND the absence of every sibling polarity class).
+// honest neutral arm (#880 — producers hit zero for real at handlePlainDamage.js:1490
+// `hpLost ? -(hpLost) : 0`, full-resistance damage; was mislabeled 'Healed'),
+// breakdown modifier legs (resistant/immune badges; 'normal'/'vulnerable' render
+// the type byte bare — honest absence pin), reduced-feat leg (source named,
+// pre→post bytes + title), temp-HP absorb disclosure (full → shield face, partial
+// → damage face + absorbed leg; stamps at handlePlainDamage.js:1502-1506 /
+// handleNpcSaveDamage.js:605-609), NPC threshold names + delta!==0 falsy guard
+// (#842) incl. the threshold+absorb combo face — threshold rows append the
+// absorbed leg and never render current/max (handleNpcSaveDamage.js:601+605-609
+// stamps both onto ONE entry; fixture mirrors logService.test.js:266). Root class
+// is pinned by exact className equality (house idiom from LogHpHealing.test.jsx —
+// pins the polarity class AND the absence of every sibling polarity class).
+// formatTimestamp bytes owned elsewhere — pattern-level pin only (run2#2985).
 // CUT (owners cited): type→component routing → LogEntryRendering.test.jsx (#879);
 // healing-side legs + resurrection face + zero-with-source arm → LogHpHealing.test.jsx
-// (#880); header separator law → LogHpHealing.header-separators.test.jsx; producer
-// payloads → combatLoggingService/damage-pipeline tests.
-// Trim pass 2026-12-13: the bare-vulnerable breakdown row folded into the
-// resistant/immune/normal row (same DamageBreakdown lane — one row now pins all four
-// status arms and the exact badge counts); the two temp-HP absorb tests consolidated
-// into one parameterized pair (identical assertion shape). Every remaining row pins a
-// distinct branch (source+note label, knockout type-split ×2, zero arm, reduced-feat,
-// temp leg, threshold dead-monster/dead-player/bloodied/recovering/zero-guard).
-// Dead-face removal 2026-12-20 (#888, charter Class-E): the isTempHp temp-leg pin
-// listed above was removed AS DEAD — fixpass#881's temp_hp row-class conversion left
-// the HpChangeEntry isTempHp face with ZERO producers repo-wide (and zero campaign
-// disk rows); the live temp-HP vocabulary now rides the dedicated TempHpEntry
-// (type temp_hp) + the tempHpAbsorbed absorb stamp pinned below.
+// (#880); header separator law → LogHpHealing.header-separators.test.jsx; temp_hp
+// grant row class → LogEntryRendering.test.jsx routing batch; producer payloads →
+// handlePlainDamage.tempHpAbsorb.test.js / applyDamage.tempHpAbsorb.test.js /
+// logService.test.js (stampAuditText).
+// Provenance: 2026-12-13 trim folded the bare-vulnerable row into the breakdown
+// matrix + consolidated the temp-HP pair; 2026-12-20 #888 (charter Class-E)
+// deleted the dead isTempHp face (zero producers/zero disk rows after fixpass#881's
+// temp_hp row-class conversion) — live temp-HP vocabulary rides the dedicated
+// TempHpEntry (type temp_hp) + the tempHpAbsorbed stamp pinned below.
 import { beforeEach } from 'vitest';
 import { hp, q, setup, beforeEachSetup } from './log-test-utils.jsx';
 
@@ -145,11 +146,15 @@ describe('Log > HpChangeEntry (damage lane)', () => {
   // zero delta while the entry survives (falsy-leg sibling bytes — #842 class).
   // The dead flag is TYPE-SPLIT: a player row's threshold 'dead' byte rides
   // 'Knocked Unconscious' (players at 0 HP are DYING, never 'Defeated').
+  // The bloodied+absorb row pins the COMBO face: threshold rows append the
+  // absorbed leg and still render no current/max (same-entry producer stamp —
+  // handleNpcSaveDamage.js:601+605-609; logService.test.js:266 mirrors the shape).
   it.each([
     ['dead overkill', { threshold: 'dead', delta: -20 }, 'log-entry log-hp-change log-hp-damage', 'fa-heart-crack', 'Defeated (-20)', '-20 HP'],
     ['dead player (threshold rides player copy)', { threshold: 'dead', delta: -20, isPlayer: true }, 'log-entry log-hp-change log-hp-damage', 'fa-heart-crack', 'Knocked Unconscious (-20)', '-20 HP'],
     ['bloodied', { threshold: 'bloodied', delta: -15 }, 'log-entry log-hp-change log-hp-damage', 'fa-heart-crack', 'Bloodied (-15)', '-15 HP'],
     ['recovering heal byte', { threshold: 'recovering', delta: 10 }, 'log-entry log-hp-change log-healing', 'fa-heart', 'Recovering (+10)', '+10 HP'],
+    ['bloodied + temp-HP absorb (threshold face appends the absorbed leg, still no current/max)', { threshold: 'bloodied', delta: -40, currentHp: 40, maxHp: 120, tempHpAbsorbed: 20, tempHpBefore: 20, tempHpAfter: 0 }, 'log-entry log-hp-change log-hp-damage', 'fa-heart-crack', 'Bloodied (-40)', '-40 HP 20 absorbed by temp HP (20→0)'],
     ['zero delta drops only the parentheses (neutral polarity, #880 fix)', { threshold: 'dead', delta: 0 }, 'log-entry log-hp-change log-hp-neutral', 'fa-circle-info', 'Defeated', '0 HP'],
   ])('renders %s NPC threshold bytes', (_label, overrides, rootCls, iconCls, name, detailsText) => {
     setup(Log, [hp({ timestamp: FIXED_TS, ...overrides })]);

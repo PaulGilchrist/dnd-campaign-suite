@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // MA-0904: Gorgon "Petrifying Breath" 30-ft Cone picker — the MA-0501
 // staged-petrify ladder (cockatricePetrifyService, ONE shared ladder, no
 // fork) rides the cone picker via the stagedPetrify PROP (parse/transport
@@ -274,8 +274,11 @@ describe('MA-0904 Gorgon Petrifying Breath picker — MA-0501 shared ladder', ()
     await waitFor(() => expect(seenTargets.current.map(t => t.name)).toEqual([TARGET]));
     fireEvent.click(getByText('Confirm'));
 
-    // Positive leg: the unsuppressed one-shot grant lands BOTH extractor conditions.
+    // Positive leg: the unsuppressed one-shot grant lands BOTH extractor
+    // conditions — exactly those two, no third creeps in (the "byte-intact"
+    // claim demands exactness, not just containment).
     await waitFor(() => expect(runtime.store[`${TARGET}.activeConditions`]).toEqual(expect.arrayContaining(FLAT_SAVE_CONDITIONS)));
+    expect(runtime.store[`${TARGET}.activeConditions`]).toHaveLength(FLAT_SAVE_CONDITIONS.length);
 
     // Gated absence: the ladder never armed on the disarmed row.
     expect(ladderTes()).toHaveLength(0);

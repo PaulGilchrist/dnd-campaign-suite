@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Home of the automationRouter type→bucket dispatch matrix — per the family map in
 // automationService.collection.test.js ("type→bucket breadth matrix → THIS FILE").
 // Fixtures are synthetic shapes pinning dispatch machinery, not disk content from public/data.
@@ -18,7 +18,10 @@
 //   • SPECIAL_AUTOMATIONS exact row bytes (relentless/arcane_ward/spell_breaker/
 //     projected_ward): automationCollector.coverage.test.js. arcane_apotheosis stays
 //     HERE — the coverage lane does not pin it.
-//   • grapple_damage: turnStartEffects lane. combat_superiority_grant_attack / movement /
+//   • grapple_damage TURN-START dispatch: turnStartEffects lane (collectTurnStartEffects).
+//     Its ROUTER branch (PASSIVE_RULE_SPECIAL_EFFECTS → specialActions) is pinned HERE —
+//     no other lane covers it (damage.test.js pins only the builder envelope).
+//     combat_superiority_grant_attack / movement /
 //     skill_check rows: automationCollector.combatSuperiority* files. The maneuver
 //     bonus-action lane is maneuvers.js pushing features directly onto
 //     playerStats.bonusActions (maneuvers.test.js), not this router.
@@ -270,6 +273,7 @@ describe('collectAutomationFromFeatures – passive_rule effect routing', () => 
     it.each([
         { effect: 'ritual_spells', expected: { ritualSpells: ['passive_rule'] } },
         { effect: 'superior_defense', expected: { specialActions: ['passive_rule'] } },
+        { effect: 'grapple_damage', expected: { specialActions: ['passive_rule'] } },
         { effect: 'bonus_healing', expected: { specialActions: ['passive_rule'], passives: ['passive_rule'] } },
     ])('routes passive_rule effect $effect', ({ effect, expected }) => {
         expectRouted({ type: 'passive_rule', effect }, expected)

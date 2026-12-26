@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 // Regression tests (FT-022/023): closing the Charger (Charge Attack) rider
 // modal in CharActionModals must resume the paused attack damage pipeline,
 // and must latch the once-per-round skip flag only when the player declined
@@ -9,10 +9,11 @@
 // - Stalker's Flurry resume → stalkersFlurry-resume · Cunning Strike →
 //   cunningStrike-resume · Shield Bash → shieldBash-resume
 //
-// Mocks mirror stalkersFlurry-resume.test.jsx: only the modules this lane
-// touches, plus ones with load-time side effects. Unopened modals render
-// nothing and load safely unmocked — a new modal added to CharActionModals'
-// import surface must NOT require an edit to this file.
+// Minimal mocks: the rider modal (stub so only this lane's close behavior is
+// observable), the runtime store (getRuntimeValue is the test's input: chosen
+// vs declined), and setSkipFlag (the observable latch output). Everything else
+// in CharActionModals' import surface loads safely unmocked — unopened modals
+// render nothing, so a new modal must NOT require an edit to this file.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import CharActionModals from './CharActionModals.jsx';
@@ -32,15 +33,6 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 vi.mock('../../services/automation/common/oncePerTurn.js', () => ({
   setSkipFlag: vi.fn(() => Promise.resolve()),
-}));
-vi.mock('../../services/rules/combat/damageUtils.js', () => ({
-  getCombatContext: vi.fn(() => Promise.resolve({ creatures: [] })),
-}));
-vi.mock('../../services/ui/logService.js', () => ({
-  addEntry: vi.fn(() => Promise.resolve({})),
-}));
-vi.mock('../../services/automation/common/healingRoll.js', () => ({
-  logHealingToSSE: vi.fn(),
 }));
 
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
@@ -80,8 +72,10 @@ describe('CharActionModals — Charger rider close resumes pipeline (FT-022/023)
     const props = renderAndCloseChargerModal({ '_Charge_Attack_option': 'Push 10 ft' });
 
     expect(props.setModalState).toHaveBeenCalledWith({ attackRiderModal: null });
-    expect(setSkipFlag).not.toHaveBeenCalled();
     await waitFor(() => expect(props.resumeAttackPipeline).toHaveBeenCalledTimes(1));
+    // Asserted only after the close lane has fully settled, so a late (or
+    // resume-then-latch) skip write could not slip past the check.
+    expect(setSkipFlag).not.toHaveBeenCalled();
   });
 
   it('declined option: closes the modal, latches the skip flag BEFORE resuming the pipeline', async () => {

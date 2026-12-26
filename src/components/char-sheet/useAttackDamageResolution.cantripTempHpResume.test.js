@@ -1,22 +1,25 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // W4 ruling (artifact-678 rank 86) — the cantrip temp-HP picker AFFIRMATIVE-
 // RESUME lane at the useAttackDamageResolution seam: the picker pauses the
 // REAL pipeline at _pausedStep:'featureRiders'/_modalType:'secondaryTarget'
-// BEFORE proceedToDamage, stranding the cantrip's damage. Pre-W4 the picker
-// ALSO rendered unwired (confirm/Escape threw on the undefined callbacks, Skip
-// was dead) — the callback wiring + commit economy is pinned producer-side in
-// steps/features/cantripBonuses.test.js; this lane owns the completion: the
-// resume allow-list must approve the cantrip pause shape and push the
-// pause-bearing (ctx-modified) dice exactly once through
+// BEFORE proceedToDamage, stranding the cantrip's damage. This lane owns the
+// completion: the resume allow-list must approve the cantrip pause shape and
+// push the pause-bearing (ctx-modified) dice exactly once through
 // stash.pipeline.resume(stash.ctx, resumeRef) with the SAME instances, and the
-// latch must clear.
+// latch must clear. This file ALSO owns the suite's canonical FULL else-branch
+// minimalCtx byte pin (stalkersFlurry/tacticalMaster/shieldBashResume subset
+// against it — same proceedWithDamage else-branch).
 // Not restated here (lane map):
-// - the picker config faces + commit economy → cantripBonuses.test.js
+// - the picker config faces + commit economy + the wired-callback resume calls
+//   → steps/features/cantripBonuses.test.js (producer side)
 // - applyPauseState stash-shape matrix (secondaryTarget opens the chooser
 //   only) → pausedStates.test.js (#311)
 // - resume allow-list deny legs + generic post-completion inert double-resume
 //   → shieldBashResume.test.js (#312)
-// - stalkersFlurry/shieldBash affirmative resumes → their own files (#314/#312)
+// - stalkersFlurry/shieldBash/tacticalMaster affirmative resumes → their own
+//   files (#314/#312/WM-003)
+// - the picker's DEAD envelope field (_cantripTempHp — produced, never read;
+//   cantripBonuses.js:87): producer-side pin only (cantripBonuses.test.js:98)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Fake steps on the REAL actionPipeline engine: pause/stash-merge/resume chaining
@@ -47,23 +50,16 @@ vi.mock('../../services/combat/steps/index.js', async () => {
         subscribe: 'celestial:applied',
         emit: 'riders:applied',
         condition: () => true,
-        handler: async () => {
-          // Mirrors the real cantripBonuses pause: the deferred THP rides the
-          // envelope data; the props carry the W4-wired picker faces
-          // (the wiring itself is pinned producer-side — cantripBonuses.test.js).
-          return {            data: { _cantripTempHp: 7 },
-            modal: {
-              type: 'secondaryTarget',
-              props: {
-                title: 'Improved Blessed Strikes — Potent Spellcasting',
-                confirmLabel: 'Grant Temp HP',
-                onTargetSelected: vi.fn(),
-                onSkip: vi.fn(),
-                onDismiss: vi.fn(),
-              },
-            },
-          };
-        },
+        handler: async () => ({
+          // Mirrors the real cantripBonuses pause: the { modal } return the
+          // featureRiders loop forwards. The picker faces + commit economy are
+          // pinned producer-side (cantripBonuses.test.js), so only the
+          // (type, props) this seam consumes ride here.
+          modal: {
+            type: 'secondaryTarget',
+            props: { title: 'Improved Blessed Strikes — Potent Spellcasting' },
+          },
+        }),
       });
       pipeline.step({
         name: 'proceedToDamage',
@@ -72,7 +68,7 @@ vi.mock('../../services/combat/steps/index.js', async () => {
         condition: () => true,
         handler: async (ctx) => {
           ctx.proceedWithDamage({ attack: ctx.attack, formula: ctx.formula, total: ctx.total, rolls: ctx.rolls, modifier: ctx.modifier, critLabels: {}, pipelineCtx: ctx });
-          return { data: { _done: true } };
+          return { data: {} };
         },
       });
       return pipeline;
@@ -87,10 +83,6 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../services/rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(() => Promise.resolve({ round: 2, creatures: [] })),
-}));
-
-vi.mock('../../services/combat/automation/automationService.js', () => ({
-  evaluateAutoExpression: vi.fn(() => 0),
 }));
 
 vi.mock('../../services/rules/spells/postCastRiderService.js', () => ({
@@ -127,6 +119,10 @@ vi.mock('../../services/automation/handlers/combat/weaponMasteryHandler.js', () 
 vi.mock('../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve({})),
 }));
+
+// The automationService mock that sat here was removed 2026-12-24 — neither a
+// hook import nor a loaded-leaf import once steps/index is stubbed (the
+// dead-weight ruling pausedStates/stalkersFlurry/shieldBashResume applied).
 
 import useAttackDamageResolution from './useAttackDamageResolution.js';
 
@@ -170,10 +166,11 @@ describe('useAttackDamageResolution — cantrip temp-HP picker featureRiders pau
     await resolveAttackDamage(attack, { hit: true, targetName: 'Goblin 1' });
 
     // Pause landed carrying the exact (pausedStep, _modalType) combo the
-    // approval branch gates on, with the deferred THP riding the envelope.
+    // approval branch gates on — this lane owns the AFFIRMATIVE leg of that
+    // allow-list row (the deny legs + the inert double-resume are pinned in
+    // shieldBashResume.test.js; the stash-shape matrix in pausedStates.test.js).
     expect(resumeRef.current?._pausedStep).toBe('featureRiders');
     expect(resumeRef.current?._modalType).toBe('secondaryTarget');
-    expect(resumeRef.current?._cantripTempHp).toBe(7);
 
     // A macrotask flush: the picker waits indefinitely — no fire-and-
     // forget auto-resolve leaks the stranded damage past the pause
@@ -182,23 +179,30 @@ describe('useAttackDamageResolution — cantrip temp-HP picker featureRiders pau
     expect(deps.rollDamage).not.toHaveBeenCalled();
 
     const stash = resumeRef.current.pipelineStash;
-    // W4 plumbing: the picker channel rides the pipeline ctx — the wired
-    // picker faces (cantripBonuses.js) resume the chain from inside.
+    // W4 plumbing: the picker channel rides the pipeline ctx — the producer's
+    // wired faces call ctx.resumeAttackPipeline() through OPTIONAL chaining
+    // (cantripBonuses.js closeAndResume), so a missing channel would stall the
+    // chain SILENTLY. The producer-side calls are pinned in
+    // cantripBonuses.test.js; this pin is the hook seam carrying the channel.
     expect(typeof stash.ctx.resumeAttackPipeline).toBe('function');
 
     const resumeSpy = vi.spyOn(stash.pipeline, 'resume');
 
     await resumeAttackPipeline();
 
-    // Consumer contract (canon #312): exactly one resume(stash.ctx, resumeRef)
-    // with the SAME instances — a rebuilt ctx would lose the pause-bearing dice.
+    // Consumer contract (canon #312): exactly one resume — instance IDENTITY,
+    // not deep equality: a rebuilt ctx would silently lose the pause-bearing
+    // dice and a swapped ref would break the latch-clear (the engine merges
+    // step data onto the ctx it is handed and nulls the ref it is handed).
     expect(resumeSpy).toHaveBeenCalledTimes(1);
-    expect(resumeSpy).toHaveBeenCalledWith(stash.ctx, resumeRef);
+    expect(resumeSpy.mock.calls[0][0]).toBe(stash.ctx);
+    expect(resumeSpy.mock.calls[0][1]).toBe(resumeRef);
 
     // The cantrip damage pushed exactly once, byte-exact — the pre-W4
     // stranding face (damage never applies) is dead. total:4/rolls:[4] are
     // the seed-step values the pause carried; a stale-ctx resume would land
-    // different values (drift guard).
+    // different values (drift guard). Canonical FULL else-branch minimalCtx
+    // pin — the resume-family siblings subset against this contract.
     expect(deps.rollDamage).toHaveBeenCalledTimes(1);
     expect(deps.rollDamage.mock.calls[0][0]).toEqual({
       name: 'Sacred Flame',
@@ -223,19 +227,8 @@ describe('useAttackDamageResolution — cantrip temp-HP picker featureRiders pau
       },
     });
 
-    // Chain completed downstream of the resume.
-    expect(stash.ctx._done).toBe(true);
-
-    // Latch consumed: pause cleared.
-    expect(resumeRef.current).toBeNull();
-
-    // Stray second resume (a duplicate face press after the commit): the
-    // latch is already cleared, so the whole call short-circuits on the
-    // allow-list — not even a resume ATTEMPT on the completed stash.
-    await resumeAttackPipeline();
-
-    expect(resumeSpy).toHaveBeenCalledTimes(1);
-    expect(deps.rollDamage).toHaveBeenCalledTimes(1);
+    // Latch consumed: pause cleared — the engine nulls the ref on completion,
+    // so the post-resume applyPauseState guard cannot re-open the picker here.
     expect(resumeRef.current).toBeNull();
   });
 });

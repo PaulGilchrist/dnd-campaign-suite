@@ -1,73 +1,81 @@
-// @maintained-by-ai 2026-12-13 — FRONT-DOOR GUARD lane over reactionDebuffHandler.js:
+// @maintained-by-ai 2026-12-25 — FRONT-DOOR GUARD lane over reactionDebuffHandler.js:
 // the generic handle() early returns BEFORE EFFECT_ROUTES dispatch (automation/index.js
 // `reaction_debuff` → handle). This file owns, in guard order:
-//   1. requiresShield gate + hasShield/parseMagicItemName front-door entry
-//      (:755-756): the refusal pin (equipped item resolving to a non-shield) and
-//      the $-titled gate-release family ('+1 Shield' bonus strip; malformed
-//      '+ Shield' — the shared fix#201 parser drops the dangling '+' and never
-//      eats the name; the ONLY pin in the octet proving THIS handler runs the
-//      shared parser rather than the old substring(3) local one, which yielded
-//      'hield' and a catalog miss — '+1 Shield' alone cannot tell them apart) —
-//      the ONLY positive pins of this handler's shield gate in the octet,
-//   2. uses-exhausted gate via the uses_expression budget (:759-765) +
-//      rechargeLabel (:722-724): $-titled family pinning the numeric no-eval
-//      pass-through AND the evaluateAutoExpression(uses_expression, playerStats)
-//      string-channel ARG PIN (CANONICAL here — .uses.test.js header explicitly
-//      does not restate it), one recharge-label leg per row: 'Long Rest' on the
-//      numeric row (the same copy .cuttingWords.test.js pins for its
-//      bardicUsesMax channel) and 'Short or Long Rest' on the string row
-//      (pinned NOWHERE else in the family). The bardicUsesMax budget channel
-//      of the same guard is owned by .cuttingWords.test.js; the stampPatch
-//      decrement channels by .uses.test.js,
+//   1. requiresShield gate + hasShield/parseMagicItemName front-door entry:
+//      the refusal pin (equipped item resolving to a non-shield) and the
+//      $-titled gate-release family ('+1 Shield' bonus strip; malformed
+//      '+ Shield' — the shared fix#201 parser drops the dangling '+' and
+//      never eats the name; the ONLY pin in the octet proving THIS handler
+//      runs the shared parser rather than the old substring(3) local one,
+//      which yielded 'hield' and a catalog miss — '+1 Shield' alone cannot
+//      tell them apart),
+//   2. uses-exhausted gate via the uses_expression budget + rechargeLabel:
+//      $-titled family pinning the numeric no-eval pass-through AND the
+//      evaluateAutoExpression(uses_expression, playerStats) string-channel
+//      ARG PIN (CANONICAL here — .uses.test.js header explicitly does not
+//      restate it), one recharge-label leg per row: 'Long Rest' on the
+//      numeric row and 'Short or Long Rest' on the string row (pinned
+//      NOWHERE else in the family — the verbatim copy canon for BOTH labels
+//      lives in these two rows; .uses.test.js defers here). The bardicUsesMax
+//      budget CHANNEL of the same guard is owned by .uses.test.js (its W1(a)
+//      floored-bard exhaustion refusal — "a floored bard at stored 0 refuses
+//      exhausted"); the stampPatch decrement channels by .uses.test.js,
 //   2b. corrupt-stored-bucket validate-first face (B3-2, the #361 NaN-GATE
 //      idiom): `NaN <= 0` is FALSE, so a non-finite bucket would PASS the
 //      exhaustion check and write NaN−1 through BOTH spend channels — the
 //      guard refuses loudly BEFORE it (zero log rows: a corrupt store is NOT
 //      a uses-exhausted row),
-//   3. no-combat-context gate (:768-770) — CANONICAL family-wide: siblings
-//      deliberately do not restate it,
+//   3. no-combat-context gate — CANONICAL family-wide: siblings deliberately
+//      do not restate it,
 //   4. no-target-resolved gate on the DEFAULT_EFFECT_ROUTE (handleBardicRoll
-//      'requires a target' refusal — CANONICAL full-string owner; W13=A now
-//      logs a no_armed_target row via the lane's bardicRefuse canon).
+//      'requires a target' refusal — CANONICAL full-string owner; W13=A logs
+//      a no_armed_target row via the lane's bardicRefuse canon).
 // Every refusal leg pins the full-shape popup toEqual through the REAL
-// infoPopup builder + the exact own-composition string + commit censuses (zero
-// setRuntimeValue/setRuntimeObject/applyHealingToTarget everywhere; W13=A
-// tail-B: EVERY refusal leg now carries its '<cutting_words>_refused' row —
-// exits 1/2/3/4 all log, pinned by count + objectContaining) plus
-// guard ORDER: each exit proves the later seams never ran (ordered EXACT 2-arg
+// infoPopup builder + the exact own-composition string + commit censuses
+// (zero setRuntimeValue/setRuntimeObject/applyHealingToTarget everywhere;
+// W13=A tail-B: EVERY refusal leg carries its '<cutting_words>_refused' row
+// — exits 1/2/3/4 all log, pinned by count + objectContaining) plus guard
+// ORDER: each exit proves the later seams never ran (ordered EXACT 2-arg
 // getRuntimeValue read censuses; zero resolveTarget/resolveMapPositions/
 // findLastAttack/isWithinRange calls; zero getCombatContext fetch where the
 // gate precedes it). Exact literals subsume the old not.toContain negatives.
 //
-// Trim 2026-12-13 (9 → 7 tests): the 'nothing is equipped' shield-refusal row
-// is REMOVED — a degenerate zero-iteration loop fallthrough, strictly subsumed
-// by the Longsword row (parse → catalog find → armor_category mismatch →
-// false); the uses-exhaustion numeric+short_rest row is CONSOLIDATED into the
-// string-channel row (both rechargeLabel legs survive: 'Short or Long Rest'
-// moves onto the string row, the duplicate 'Long Rest' leg stays on the
-// numeric row).
+// Trim 2026-12-25 (exit-2b matrix 4 → 2 rows): the literal-NaN and
+// grant-token-object rows are REMOVED — Number('abc'), Number({current,max})
+// and Number(NaN) all land on the SAME !Number.isFinite branch (the object
+// row adds no behavior; literal NaN is the weaker twin of Infinity: every
+// guard that catches NaN also catches Infinity, so the Infinity row is the
+// strict discriminator for !isFinite vs an isNaN-only guard). The kept pair
+// spans both coercion classes (string→NaN, numeric→Infinity) and catches
+// every plausible wrong guard (no guard, typeof-only, isNaN-only). Fixture
+// trimmed to the fields the front-door path actually reads (name,
+// _trackedResources, inventory/equipment via overrides).
+// Trim 2026-12-13 (9 → 7 tests): the 'nothing is equipped' shield-refusal
+// row is REMOVED — a degenerate zero-iteration loop fallthrough, strictly
+// subsumed by the Longsword row (parse → catalog find → armor_category
+// mismatch → false); the uses-exhaustion numeric+short_rest row is
+// CONSOLIDATED into the string-channel row (both rechargeLabel legs survive:
+// 'Short or Long Rest' moves onto the string row, the duplicate 'Long Rest'
+// leg stays on the numeric row).
 //
 // NOT this lane (seam map in .attacksVsAlly.test.js header): route-internal
-// findLastAttack/no-recent-roll gates (attacksVsAlly, wardingFlare,
-// defaultPath), latch gates (cuttingWords.latch, attacksVsAlly,
-// branchesOfTheTree), range gates (disadvantage, attacksVsAlly), rage gate
-// (branchesOfTheTree). handle() itself has no no-attack-event or
+// findLastAttack/no-recent-roll gates + no_defender (attacksVsAlly,
+// wardingFlare, defaultPath), latch gates (cuttingWords.latch,
+// attacksVsAlly, branchesOfTheTree), range gates (disadvantage,
+// attacksVsAlly), rage gate (branchesOfTheTree), the bardicUsesMax
+// exhaustion PATH (uses.test.js). handle() itself has no no-attack-event or
 // missing-automation guard — nothing pinned for those by design.
 //
 // Deterministic: vi.resetAllMocks + bare vi.fn factories with ALL lane
 // defaults re-installed every beforeEach (no clearAllMocks residue, no
-// factory-set impls, no *Once chains); infoPopup is the REAL
-// dependency-free builder (family-wide mirror-mock purge); getDistanceFeet
-// dropped from the rangeValidation mock (nothing in this handler's import
-// graph consumes it). No FROZEN Date.now needed: every leg refuses at a gate
-// (the refusal rows are pinned by count + objectContaining, not timestamp). getRuntimeValue is the 2-param (charKey,
-// key) function — read censuses pin the exact source arity (#1878). The
-// resolveMapPositions 2-arg call defect (reported family-wide, never
-// cemented) is FIXED AT SOURCE — every call site now passes 3 args
-// (handleAttacksVsAlly / wardingFlareRangeGate included); the lane-scope
-// claim stands: UNREACHABLE on this lane, every kept leg pins zero calls.
-// Static contract
-// strings + guard order; no churn expected when the app changes.
+// factory-set impls, no *Once chains); infoPopup is the REAL dependency-free
+// builder (family-wide mirror-mock purge); getDistanceFeet dropped from the
+// rangeValidation mock (nothing in this handler's import graph consumes it).
+// No FROZEN Date.now needed: every leg refuses at a gate (the refusal rows
+// are pinned by count + objectContaining, not timestamp). getRuntimeValue is
+// the 2-param (charKey, key) function — read censuses pin the exact source
+// arity (#1878). Static contract strings + guard order; no churn expected
+// when the app changes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './reactionDebuffHandler.js';
 
@@ -140,24 +148,12 @@ const EMPTY_RESULT = {
   damageTypes: [],
 };
 
+// The front-door path reads ONLY name + _trackedResources here (inventory/
+// equipment ride through overrides for the shield gate) — the fixture carries
+// no field no front-door guard consults.
 function makePlayerStats(overrides = {}) {
   return {
     name: PLAYER,
-    proficiency: 2,
-    level: 3,
-    class: {
-      name: 'Bard',
-      class_levels: [
-        { level: 1, bardic_die: 6 },
-        { level: 2, bardic_die: 6 },
-        { level: 3, bardic_die: 8 },
-      ],
-    },
-    abilities: [
-      { name: 'Wisdom', bonus: 2 },
-      { name: 'Charisma', bonus: 4 },
-    ],
-    characterAdvancement: [],
     _trackedResources: {
       bardicInspirationUses: { current: 4, max: 4 },
     },
@@ -180,8 +176,8 @@ function makeAction(automation = {}) {
   };
 }
 
-// Full own-composition refusal strings (handle() :756/:765/:770,
-// handleBardicRoll target gate) — the exact literals this lane canonicalises.
+// Full own-composition refusal strings (handle()'s shield/uses/combat gates +
+// handleBardicRoll's target gate) — the exact literals this lane canonicalises.
 const SHIELD_REFUSAL = 'Cutting Words: You must be holding a Shield to use this Reaction.';
 const TARGET_REFUSAL = 'Cutting Words requires a target. Select a creature in combat and try again.';
 const COMBAT_REFUSAL = 'No combat context found. Cannot apply Cutting Words.';
@@ -353,13 +349,14 @@ describe('reactionDebuffHandler — handle() front-door guards (before route dis
   // and BOTH spend channels (buildBardicStampPatch + spendUse) would write
   // NaN−1. The guard refuses loudly BEFORE the check. The ?? default leg is
   // provably finite (fixture max 4 > 0, W1(a)-floored), so non-finite can
-  // ONLY be the stored bucket — incl. the {current,max} grant-token object
-  // shape bardicInspirationHandler writes onto a granted target's key.
+  // ONLY be the stored bucket. Trim 2026-12-25: the literal-NaN and
+  // grant-token-object rows are REMOVED — Number('abc'), Number({current,max})
+  // and Number(NaN) all land on the SAME !Number.isFinite branch; the kept
+  // pair spans both coercion classes (string→NaN, numeric→Infinity — the
+  // strict !isFinite-vs-isNaN discriminator).
   describe('early exit 2b: corrupt stored uses bucket (validate-first, fails closed)', () => {
     it.each([
       ['a non-numeric string', 'abc'],
-      ['a grant-token object', { current: 1, max: 1 }],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('refuses loudly when the stored bucket is %s: exact defect popup + console.error, zero commits, ZERO log rows, combat fetch unreferenced', async (_label, stored) => {
       const ps = makePlayerStats({});

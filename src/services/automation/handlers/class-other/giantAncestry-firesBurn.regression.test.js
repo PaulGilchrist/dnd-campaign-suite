@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-25
 // Regression test for CLA-141: Fire's Burn – Goliath (real findLastAttack parser).
 //
 // The handler must fire ONLY when campaign.lastAttack is the record shape
@@ -6,8 +6,8 @@
 // defect was a stale skill-roll record satisfying the trigger ("requires a
 // target" refusal). These tests run the REAL parser + attackerRollGate (every
 // external module mocked) against those exact record shapes: the positive path
-// and the hit/damage gate refusals (miss, no-damage) plus the original
-// skill-roll blocker.
+// and the gate refusals (missing record, the original skill-roll blocker,
+// miss, no-damage).
 //
 // Seam vs. giantAncestry-firesBurn.test.js (main lane): the main lane MOCKS
 // findLastAttack and owns the steady-state exact-key `firesBurnUses` spend
@@ -58,8 +58,11 @@ import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 const PLAYER = 'GoliathFireGiant';
 const TARGET = 'Ogre 1';
 
+// The lane reads only name + proficiency (resolveAncestryUses uses-max);
+// no ability check rides Fire's Burn (the CON read lives in Stone's
+// Endurance — giantAncestryTraits.js), so the fixture carries no abilities.
 function makePlayerStats() {
-    return { name: PLAYER, proficiency: 3, abilities: [{ name: 'Constitution', bonus: 5 }] };
+    return { name: PLAYER, proficiency: 3 };
 }
 
 function makeDirectAction() {
@@ -130,11 +133,20 @@ describe('CLA-141 Fire Burn regression (real findLastAttack parser)', () => {
 
     // Gate refusals through the REAL parser. The hit/damage gates are owned by
     // this lane (the main lane mocks findLastAttack and defers them here), plus
-    // the original CLA-141 blocker shape (stale skill-roll record). One
-    // assertion-identical table — only the record, reason token, and popup copy
-    // differ per row. attackerRollGate composes the logged row as
-    // "<name> refused — <token>: <text>" (giantAncestryUtils attackerHitRefusal).
+    // the original CLA-141 blocker shape (stale skill-roll record) and the
+    // missing-record face (no last attack yet → the parser's default null
+    // attackEvent → no_recent_attack — the gate's FIRST branch, unpinned in
+    // every sibling lane). One assertion-identical table — only the record,
+    // reason token, and popup copy differ per row. attackerRollGate composes
+    // the logged row as "<name> refused — <token>: <text>" (giantAncestryUtils
+    // attackerHitRefusal).
     it.each([
+        [
+            'no last-attack record at all',
+            null,
+            'no_recent_attack',
+            "Fire's Burn requires a recent attack. Use it after hitting a creature.",
+        ],
         [
             'a stale skill-roll record (the original blocker)',
             { attackerName: PLAYER, targetName: null, checkName: 'Sleight of Hand', rollType: 'skill', total: 0 },

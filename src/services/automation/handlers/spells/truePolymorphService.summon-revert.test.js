@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // truePolymorph HEXAD lane #1985 — .summon-revert (SIXTH lane). Subject: truePolymorphService.js.
 // Seam map: truePolymorphHandleModes.test.js header (#1980–#1986).
 //
@@ -14,7 +14,7 @@
 //     regression pin, concentration-registration wiring.
 //   · confirmTruePolymorphTransform object_into_creature NO-target routing →
 //     summon seam (LIVE entry via CharSheet.jsx), incl. initiative resolution
-//     (concrete caster init + random fallback) and the slotLevel drop (arity).
+//     (concrete caster init + rollD20 fallback) and the slotLevel drop (arity).
 //   · revertTruePolymorph — ALL revert lanes: refusal gate, summoned revert
 //     (removal + te filter/EVICT + byte-intact caster concentration), object
 //     revert (snapshot restore, bookkeeping strip, condition filter), and the
@@ -64,9 +64,11 @@
 // the EVICT branch (filter empties the bucket → deleteRuntimeKey, never an
 // empty POST) is reachable ONLY in the revert lanes pinned here — #1983/#1986
 // declare it unreachable in theirs. Turn-based only: no timers in either
-// subject function; resolveSummonInitiative's Math.random fallback is pinned
-// BOTH ways (unreached with a concrete caster init; deterministic spy roll
-// when the caster lacks one).
+// subject function; resolveSummonInitiative's diceRoller fallback is pinned
+// BOTH ways (rollD20 asserted UNREACHED with a concrete caster init; mocked
+// exact face when the caster lacks one — the source routes through
+// diceRoller, never raw Math.random, fixpass#448; sibling summonSpiritHandler
+// .test.js pins the same fallback face via the rollD20 mock).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import monstersData from '../../../../../public/data/monsters.json' with { type: 'json' };
@@ -112,6 +114,10 @@ vi.mock('../../../ui/dataLoader.js', () => ({
   loadMonsters: vi.fn(),
 }));
 
+vi.mock('../../../dice/diceRoller.js', () => ({
+  rollD20: vi.fn(() => 1),
+}));
+
 import {
   summonCreatureFromObject,
   revertTruePolymorph,
@@ -125,6 +131,7 @@ import { addConcentration } from '../../../combat/concentration/concentrationSer
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
 import { loadMonsters } from '../../../ui/dataLoader.js';
+import { rollD20 } from '../../../dice/diceRoller.js';
 import { revertPolymorph } from './polymorphService.js';
 
 const campaignName = 'TestCampaign';
@@ -213,27 +220,31 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     });
   });
 
-  it('short-circuits no_monster BEFORE any combat read', async () => {
-    loadMonsters.mockResolvedValue([{ index: 'other', name: 'Other' }]);
+  it.each([
+    ['no_monster: index not on disk — short-circuits BEFORE any combat read', {
+      monsterIndex: 'nonexistent',
+      monsters: [{ index: 'other', name: 'Other' }],
+      reason: 'no_monster',
+      combatReadForbidden: true,
+    }],
+    ['no_combat: monster found but no combat summary — nothing persisted, no concentration', {
+      monsterIndex: 'wolf',
+      monsters: [{ index: 'wolf', name: 'Wolf' }],
+      reason: 'no_combat',
+      combatReadForbidden: false,
+    }],
+  ])('summon guard (%s)', async (_label, cfg) => {
+    loadMonsters.mockResolvedValue(cfg.monsters);
+    if (!cfg.combatReadForbidden) getCombatSummary.mockReturnValue(null);
 
-    const result = await summonCreatureFromObject(summonArgs({ monsterIndex: 'nonexistent' }));
+    const result = await summonCreatureFromObject(summonArgs({ monsterIndex: cfg.monsterIndex }));
 
-    expect(result).toEqual({ ok: false, reason: 'no_monster' });
-    expect(getCombatSummary).not.toHaveBeenCalled();
+    expect(result).toEqual({ ok: false, reason: cfg.reason });
     expect(storage.set).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('returns no_combat when there is no combat summary — nothing persisted, no concentration', async () => {
-    loadMonsters.mockResolvedValue([{ index: 'wolf', name: 'Wolf' }]);
-    getCombatSummary.mockReturnValue(null);
-
-    const result = await summonCreatureFromObject(summonArgs());
-
-    expect(result).toEqual({ ok: false, reason: 'no_combat' });
-    expect(storage.set).not.toHaveBeenCalled();
     expect(addConcentration).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+    if (cfg.combatReadForbidden) expect(getCombatSummary).not.toHaveBeenCalled();
   });
 
   it('applies defaults for a minimal monster (authored hp 0 → 10, retired legacy immunities ignored, speed/size/actions defaults)', async () => {
@@ -268,15 +279,14 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
   it('fire-elemental: resistance/immunity lists ride the canonical damage_* keys — the channel proof (no legacy fallback)', async () => {
     // Post-sweep shape: the row's lists live ONLY on damage_immunities/
     // damage_resistances. The non-empty expectations below can ONLY arrive
-    // through those keys — this test IS the channel proof (no byte lock needed).
-    const row = monstersData.find(m => m.index === 'fire-elemental');
-    loadMonsters.mockResolvedValue([row]);
+    // through those keys — this test IS the channel proof. (Numeric stat
+    // passthrough + actions byte-lock are already pinned by the wolf
+    // full-shape test — not re-pinned here.)
+    loadMonsters.mockResolvedValue([monstersData.find(m => m.index === 'fire-elemental')]);
 
     await summonCreatureFromObject(summonArgs({ monsterIndex: 'fire-elemental' }));
 
     const creature = cs.creatures.find(c => c.name === 'Fire Elemental 1');
-    expect({ ac: creature.ac, maxHp: creature.maxHp, currentHp: creature.currentHp, size: creature.size, speed: creature.speed, monsterType: creature.monsterType })
-      .toEqual({ ac: 13, maxHp: 93, currentHp: 93, size: 'Large', speed: { walk: '50 ft.' }, monsterType: 'Elemental' });
     expect(creature.immunities).toEqual(['Fire', 'Poison']); // from damage_immunities
     expect(creature.resistances).toEqual(['Bludgeoning', 'Piercing', 'Slashing']); // from damage_resistances
     // saveBonuses via the FLEET SHARED getMonsterSaveBonuses (fixpass#412):
@@ -284,7 +294,6 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     // ability_score_modifiers (== floor((score-10)/2) across all 636 disk
     // rows) — byte-identical to the retired local probe's output on this row.
     expect(creature.saveBonuses).toEqual({ str: 0, dex: 3, con: 3, int: -2, wis: 0, cha: -2 });
-    expect(creature.actions).toBe(row.actions);
   });
 
   it('SAVE-PROBE regression (fixpass#412): ability letters inside special_abilities names pay NO phantom proficiency — saveBonuses ride the canonical channel only', async () => {
@@ -371,60 +380,51 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
 
   it('object_into_creature with NO target routes through confirmTruePolymorphTransform to the summon seam', async () => {
     // LIVE entry (CharSheet.jsx). Caster init '15' → parseInt 15 → init '14.9';
-    // the Math.random fallback is pinned UNREACHED; the caller's slotLevel is
+    // the rollD20 fallback is asserted UNREACHED; the caller's slotLevel is
     // DROPPED (arity: summonCreatureFromObject does not destructure it) — the
     // wolf still gets canonical disk stats.
     const wolfRow = monstersData.find(m => m.index === 'wolf');
     cs.creatures[0].initiative = '15';
     loadMonsters.mockResolvedValue([wolfRow]);
-    const randomSpy = vi.spyOn(Math, 'random').mockImplementation(() => {
-      throw new Error('initiative must resolve deterministically from caster init 15');
-    });
-    try {
-      const result = await confirmTruePolymorphTransform({
-        targetName: null,
-        creature: wolfRow,
-        casterName,
-        spell: { name: 'True Polymorph', level: 9 },
-        playerStats: makePlayerStats(),
-        campaignName,
-        mode: 'object_into_creature',
-      });
 
-      expect(result).toEqual({ ok: true, creatureName: 'Wolf 1' });
-      expect(getCombatContext).not.toHaveBeenCalled(); // summon branch skips the cs-context lane
-      const wolf = cs.creatures.find(c => c.name === 'Wolf 1');
-      expect({ ac: wolf.ac, maxHp: wolf.maxHp, initiative: wolf.initiative })
-        .toEqual({ ac: 12, maxHp: 11, initiative: '14.9' });
-      expect(randomSpy).not.toHaveBeenCalled();
-    } finally {
-      randomSpy.mockRestore();
-    }
+    const result = await confirmTruePolymorphTransform({
+      targetName: null,
+      creature: wolfRow,
+      casterName,
+      spell: { name: 'True Polymorph', level: 9 },
+      playerStats: makePlayerStats(),
+      campaignName,
+      mode: 'object_into_creature',
+    });
+
+    expect(result).toEqual({ ok: true, creatureName: 'Wolf 1' });
+    expect(getCombatContext).not.toHaveBeenCalled(); // summon branch skips the cs-context lane
+    const wolf = cs.creatures.find(c => c.name === 'Wolf 1');
+    expect({ ac: wolf.ac, maxHp: wolf.maxHp, initiative: wolf.initiative })
+      .toEqual({ ac: 12, maxHp: 11, initiative: '14.9' });
+    expect(rollD20).not.toHaveBeenCalled(); // concrete caster init resolves without a roll
   });
 
-  it('caster with NO concrete initiative takes the random fallback: roll + initiativeBonus, same −0.1 offset', async () => {
-    // Spy 0.5 → floor(0.5*20)+1+bonus(3) = 14 → wolf lands at '13.9'.
+  it('caster with NO concrete initiative takes the d20 fallback: rollD20 face + initiativeBonus, same −0.1 offset', async () => {
+    // Mocked face 11 → 11 + bonus(3) = 14 → wolf lands at '13.9'.
     cs.creatures[0].initiative = '';
     cs.creatures[0].initiativeBonus = 3;
     loadMonsters.mockResolvedValue([{ index: 'wolf', name: 'Wolf' }]);
-    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
-    try {
-      const result = await confirmTruePolymorphTransform({
-        targetName: null,
-        creature: { index: 'wolf' },
-        casterName,
-        spell: { name: 'True Polymorph', level: 9 },
-        playerStats: makePlayerStats(),
-        campaignName,
-        mode: 'object_into_creature',
-      });
+    rollD20.mockReturnValue(11);
 
-      expect(result).toEqual({ ok: true, creatureName: 'Wolf 1' });
-      expect(randomSpy).toHaveBeenCalledTimes(1);
-      expect(cs.creatures.find(c => c.name === 'Wolf 1').initiative).toBe('13.9');
-    } finally {
-      randomSpy.mockRestore();
-    }
+    const result = await confirmTruePolymorphTransform({
+      targetName: null,
+      creature: { index: 'wolf' },
+      casterName,
+      spell: { name: 'True Polymorph', level: 9 },
+      playerStats: makePlayerStats(),
+      campaignName,
+      mode: 'object_into_creature',
+    });
+
+    expect(result).toEqual({ ok: true, creatureName: 'Wolf 1' });
+    expect(rollD20).toHaveBeenCalledTimes(1);
+    expect(cs.creatures.find(c => c.name === 'Wolf 1').initiative).toBe('13.9');
   });
 });
 

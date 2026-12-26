@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // PP169/#398 Wave 19 (a): the cast-event source stamp at the central PC cast
 // seam — executeSpellCast writes the campaign-level lastSpellCast record
 // {casterName, spellName, round, timestamp} for EVERY cast that proceeds.
@@ -12,10 +12,12 @@
 // (getCombatSummary — sync, no per-cast fetch; the cache lags server truth,
 // so a same-combat cast never over-reports its round into a false stale);
 // a cold cache degrades to round 1 (the documented round-1 aliasing residual).
-// The stamp sits AFTER the block/silence checks (a blocked cast is not a cast)
-// and right after logGenericSpellCast (the canonical "the cast happened"
-// log). Consumer-side pins: reactionDamageHandler.test.js (the gate's Wave 19
-// describe). Mocks mirror compelledDuelExpiry.test.js (the rig family).
+// Scope note: the blocked-cast leg ("a blocked cast is not a cast" — the
+// stamp sits AFTER the block/silence checks) is pinned STRONGER in
+// execution-block-checks.test.js (setRuntimeValue never called on any block
+// lane), so it is not re-tested here. Consumer-side pins:
+// reactionDamageHandler.test.js (the gate's Wave 19 describe). Mocks mirror
+// compelledDuelExpiry.test.js (the rig family).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /* ------------------------------------------------------------------ */
@@ -238,7 +240,7 @@ import { executeSpellCast } from './index.js';
 
 const { getRuntimeValue, setRuntimeValue } = await import('../../../../../hooks/runtime/useRuntimeState.js');
 const { getCombatSummary } = await import('../../../../encounters/combatData.js');
-const { checkBlockedBySpellcastingBuff } = await import('./blockChecks.js');
+const { getCombatContext } = await import('../../../combat/damageUtils.js');
 
 /* ------------------------------------------------------------------ */
 /*  Factories                                                          */
@@ -284,39 +286,29 @@ describe('executeSpellCast — PP169/#398 Wave 19 cast-event source stamp', () =
     vi.restoreAllMocks();
   });
 
-  it('stamps the campaign lastSpellCast record for a utility cast (the Bless face) with the cached-board round', async () => {
-    getCombatSummary.mockReturnValue({ round: 3, creatures: [] });
+  // One contract, both board faces: the record shape (full-tuple equality
+  // pins casterName/spellName/round/timestamp exactly), the round SOURCE (the
+  // cached board's round — warm board stamps it, cold cache degrades to the
+  // documented round-1 aliasing residual), and the sync-only read (the async
+  // getCombatContext fetcher is never consulted on the cast seam — no
+  // per-cast fetch).
+  it.each([
+    { label: 'warm cached board', board: { round: 3, creatures: [] }, round: 3 },
+    { label: 'cold board cache', board: null, round: 1 },
+  ])('stamps the campaign lastSpellCast record for a utility cast (the Bless face) — $label stamps the cached round', async ({ board, round }) => {
+    getCombatSummary.mockReturnValue(board);
 
     await executeSpellCast(blessRow(), { slotLevel: 1 }, services());
 
     expect(castEventWrites()).toEqual([[
       'campaign',
       'lastSpellCast',
-      { casterName: 'TestWizard', spellName: 'Bless', round: 3, timestamp: FROZEN_NOW },
+      { casterName: 'TestWizard', spellName: 'Bless', round, timestamp: FROZEN_NOW },
       CAMPAIGN,
     ]]);
-  });
-
-  it('degrades the record round to 1 on a cold board cache (the sync cached-board read never fetches)', async () => {
-    getCombatSummary.mockReturnValue(null);
-
-    await executeSpellCast(blessRow(), { slotLevel: 1 }, services());
-
-    const writes = castEventWrites();
-    expect(writes).toHaveLength(1);
-    expect(writes[0][2].round).toBe(1);
-    // The stamp's round source is the SYNC cached board — never the async
-    // combat-context fetcher (no per-cast fetch on the cast seam).
+    // The round comes from the per-campaign SYNC board read…
     expect(getCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
-  });
-
-  it('stamps NOTHING for a blocked cast (the block check returns above the stamp)', async () => {
-    const BLOCK = { type: 'popup', payload: { type: 'automation_info', name: 'Blocked', description: 'blocked' } };
-    checkBlockedBySpellcastingBuff.mockResolvedValue(BLOCK);
-
-    const result = await executeSpellCast(blessRow(), { slotLevel: 1 }, services());
-
-    expect(result).toBe(BLOCK);
-    expect(castEventWrites()).toEqual([]);
+    // …and never the async combat-context fetcher (healing-lane only).
+    expect(getCombatContext).not.toHaveBeenCalled();
   });
 });

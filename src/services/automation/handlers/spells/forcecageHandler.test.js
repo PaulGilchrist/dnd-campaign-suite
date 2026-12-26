@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, isForcecageBlocked } from './forcecageHandler.js';
@@ -150,6 +150,7 @@ describe('forcecageHandler.handle', () => {
 
       expect(result.payload.description).toContain('No creatures selected');
       expect(teStore).toEqual([]);
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
   });
 
@@ -183,6 +184,18 @@ describe('forcecageHandler.handle', () => {
       // {600,'rest'} (canonical parser on the disk row's 'Concentration, up to
       // 1 hour'). The clock is a backstop under concentration; first seam wins.
       expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestCaster', targetName: 'Goblin', effects: [{ type: 'remove_target_effect', effectKey: 'forcecage', target: 'Goblin', source: 'TestCaster' }], campaignName, rounds: 600, until: 'rest' });
+      // One clock per trapped creature, in combat-context order (the loop arms
+      // each target independently — no duplicate-Goblin arm, no missed Orc).
+      expect(expirations.addExpiration).toHaveBeenCalledTimes(2);
+      expect(expirations.addExpiration.mock.calls.map(c => c[0].targetName)).toEqual(['Goblin', 'Orc']);
+
+      // Condition log: one 'applied' Forcecaged row per trapped creature
+      // (consolidated 2026-12-25 from the former standalone log test, now
+      // asserting the per-target count the standalone could not see).
+      const forcecagedRows = logService.addEntry.mock.calls.filter(c => c[1]?.condition === 'Forcecaged');
+      expect(forcecagedRows).toHaveLength(2);
+      expect(forcecagedRows.map(c => c[1].characterName)).toEqual(['Goblin', 'Orc']);
+      expect(forcecagedRows[0][1]).toMatchObject({ type: 'condition', action: 'applied' });
     });
 
     it('5e lane: ZERO concentration writes — te duration reflects the authored "1 hour", the clock {600, rest} is the ender, and the log copy drops the false "Concentration" word', async () => {
@@ -216,22 +229,6 @@ describe('forcecageHandler.handle', () => {
       ]);
     });
 
-    it('logs a condition applied entry for each trapped creature', async () => {
-      const action = setupCombat({ creatures: ['Goblin'] });
-
-      await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'condition',
-          action: 'applied',
-          characterName: 'Goblin',
-          condition: 'Forcecaged',
-        }),
-      );
-    });
-
     it('still traps when no combat summary exists, but registers no concentration', async () => {
       const action = setupCombat({ creatures: ['Goblin'] });
       combatData.getCombatSummary.mockReturnValue(null);
@@ -253,12 +250,13 @@ describe('forcecageHandler.handle', () => {
   // onto ANY corrupt row AND fabricated the {600,'rest'} clock downstream.
   // A9 wave-2 item #1 — the ONE genuine (a) instance of the family.
   describe('B5-13 no-fallback: authored duration is validated, never fabricated', () => {
+    // One face per validator branch in getForcecageDuration: a non-string
+    // (typeof check) and a whitespace-only string (trim check). null / '' /
+    // 3600 ride the SAME two branches with only cosmetic JSON.stringify diffs
+    // in the loud message — pruned 2026-12-25 as redundant instances.
     const corruptFaces = [
       ['missing', { duration: undefined }],
-      ['null', { duration: null }],
-      ['empty string', { duration: '' }],
       ['whitespace-only', { duration: '   ' }],
-      ['non-string', { duration: 3600 }],
     ];
 
     it.each(corruptFaces)(
@@ -353,12 +351,16 @@ describe('forcecageHandler.isForcecageBlocked', () => {
   it.each([
     { label: 'returns false when no forcecage effects exist', effects: [], attacker: 'Goblin', target: 'Orc', blocked: false },
     { label: 'returns false when neither creature is trapped', effects: [cage('Goblin', 'Wizard')], attacker: 'Orc', target: 'TestCaster', blocked: false },
-    { label: 'returns true when attacker is trapped and target is outside', effects: [cage('Goblin', 'Wizard')], attacker: 'Goblin', target: 'Orc', blocked: true },
-    { label: 'returns true when target is trapped and attacker is outside', effects: [cage('Goblin', 'Wizard')], attacker: 'Orc', target: 'Goblin', blocked: true },
+    // Exactly-one-trapped is role-symmetric in the code (a single `return true`
+    // for either orientation) — one orientation pins it (pruned 2026-12-25).
+    { label: 'returns true when exactly one creature is trapped', effects: [cage('Goblin', 'Wizard')], attacker: 'Goblin', target: 'Orc', blocked: true },
     { label: 'returns false when both creatures share the same cage', effects: [cage('Goblin', 'Wizard'), cage('Orc', 'Wizard')], attacker: 'Goblin', target: 'Orc', blocked: false },
     { label: 'returns true when creatures are trapped in different cages', effects: [cage('Goblin', 'Wizard'), cage('Orc', 'Sorcerer')], attacker: 'Goblin', target: 'Orc', blocked: true },
-    { label: 'returns false when the attacker name is missing', effects: [cage('Goblin', 'Wizard')], attacker: null, target: 'Orc', blocked: false },
-    { label: 'returns false when the target name is missing', effects: [cage('Goblin', 'Wizard')], attacker: 'Goblin', target: undefined, blocked: false },
+    // Missing-name guards are load-bearing ONLY against a trapped counterpart:
+    // the trapped side must be the cage target, else `some(te.target === name)`
+    // is false anyway and the test would pass with the guard deleted.
+    { label: 'returns false when the attacker name is missing (guard beats a trapped target)', effects: [cage('Goblin', 'Wizard')], attacker: null, target: 'Goblin', blocked: false },
+    { label: 'returns false when the target name is missing (guard beats a trapped attacker)', effects: [cage('Goblin', 'Wizard')], attacker: 'Goblin', target: undefined, blocked: false },
   ])('$label', ({ effects, attacker, target, blocked }) => {
     mockGetRuntimeValue(effects);
     expect(isForcecageBlocked(attacker, target, campaignName)).toBe(blocked);

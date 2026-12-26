@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 /*
  * useTravelManagement — trip-owner ARRIVAL release lane (backlog 2026-10-27).
  *
@@ -109,9 +109,6 @@ vi.mock('../runtime/useRuntimeState.js', () => {
 const { getStore, setRuntimeValue } = await import('../runtime/useRuntimeState.js');
 
 const DEST = { col: 1, row: 0 };
-const OWNER_NULL_WRITE = (calls) => calls.some(
-  ([key, prop, value]) => key === 'campaign' && prop === TRIP_OWNER_KEY && value === null
-);
 
 const baseArgs = (overrides = {}) => ({
   hexCols: 10,
@@ -168,7 +165,7 @@ describe('useTravelManagement — trip-owner arrival release lane', () => {
     // key parks on null. (The stamp must NEVER join the per-key DELETE trio —
     // that lane is the hex-editor null-echo crash path; quiet-cancel.test.js
     // censuses the arrival exit's DELETEs against the UI flow.)
-    expect(OWNER_NULL_WRITE(setRuntimeValue.mock.calls)).toBe(true);
+    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', TRIP_OWNER_KEY, null, 'test-campaign');
     expect(store.get(TRIP_OWNER_KEY)).toBeNull();
   });
 });

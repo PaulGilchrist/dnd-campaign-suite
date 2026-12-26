@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /**
  * Feats lane (#298-#303 family): which FEAT passives actually DISPATCH at the
  * hook seam of resolveAttackDamage — real buildPipelineForAction() wiring,
@@ -24,10 +24,20 @@ import useAttackDamageResolution from './useAttackDamageResolution.js';
 // Mock audit: every entry below is imported by the transitively-loaded pipeline
 // (steps/index → feature steps + attackRiderHandler) or guards real side effects
 // (applyDamage network, savePromptSSE, log disk). Nothing else is stubbed.
-vi.mock('../../services/dice/diceRoller.js', () => ({
-    rollExpression: vi.fn(),
-    rollExpressionDoubled: vi.fn(),
-}));
+// diceRoller: ONLY the two roll functions stay mocked (the deterministic table
+// below); the real module spreads in so the pure guard canRollExpression stays
+// real — shieldBash.js imports the REAL expression engine directly
+// (automationExpressions.js:10), and its isRollableDiceFormula gate calls
+// canRollExpression, which an incomplete mock would leave undefined. The real
+// load side effect is the dev-only __forceNextD20 seam (diceRoller.js:31-37).
+vi.mock('../../services/dice/diceRoller.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        rollExpression: vi.fn(),
+        rollExpressionDoubled: vi.fn(),
+    };
+});
 
 vi.mock('../../services/rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(),
@@ -101,7 +111,11 @@ import { addEntry } from '../../services/ui/logService.js';
 import utils from '../../services/ui/utils.js';
 
 // Deterministic mock dice keyed by exact expression — every pinned total below
-// derives from this table; unknown expressions log a drift-guard error.
+// derives from this table; unknown expressions log a drift-guard error. The
+// pipeline appends a ' [damageType]' tag to damage expressions before rolling
+// ('1d8+5 [slashing]'), so the lookup strips the trailing tag — the guard
+// still logs the ORIGINAL expression for anything genuinely unknown.
+const stripDamageTag = (expr) => String(expr).replace(/\s*\[[^\]]*\]\s*$/, '');
 const MOCK_DICE = {
     '1d8+5': { total: 11, rolls: [6], modifier: 5 },
     '1d8': { total: 6, rolls: [6], modifier: 0 },
@@ -212,12 +226,12 @@ describe('useAttackDamageResolution - feats', () => {
     beforeEach(() => {
         vi.resetAllMocks();
         rollExpression.mockImplementation((expr) => {
-            const result = MOCK_DICE[expr];
+            const result = MOCK_DICE[stripDamageTag(expr)];
             if (!result) console.error(`[feats-test] unexpected roll expression: ${expr}`);
             return result || { total: 5, rolls: [5], modifier: 0 };
         });
         rollExpressionDoubled.mockImplementation((expr) => {
-            const result = MOCK_DICE_DOUBLED[expr];
+            const result = MOCK_DICE_DOUBLED[stripDamageTag(expr)];
             if (!result) console.error(`[feats-test] unexpected doubled roll expression: ${expr}`);
             return result || { total: 10, rolls: [5, 5], modifier: 0 };
         });
@@ -251,20 +265,27 @@ describe('useAttackDamageResolution - feats', () => {
     describe('Shield Master', () => {
         // The only authored Shield Bash row in the rule data (2024 feats.json,
         // "Shield Bash" benefit) collects into the passive shape pinned below —
-        // the automationInfoBuilder attack_rider output: trigger + push_or_prone
-        // + oncePerTurn + the synthesized {Push, Prone} option set (fixpass#1222
-        // face (a) — the book's "your choice" set; was Prone-only since batch
-        // e385d0a85). Collected passives carry
-        // NO .automation sub-object (the data's saveDcExpression is top-level and
-        // never read here), so the fallback 8+STR+PB is the branch real data
-        // reaches. Gate refusals (attacker/shield/range/oncePerTurn) and both
-        // DC-resolution branches are byte-owned by shieldBash.test.js — this
-        // seam pins the real shape's dispatch and consumer args, plus FT-074:
-        // the triggering hit's weapon damage commits synchronously at Done while
-        // the open chooser may only hold the push/prone rider, never the base
-        // damage (exactly one rollDamage — bug-sheet-attack-shield-bash-rider-
-        // drops-weapon-damage).
-        it('the authored 2024 shape sends the STR save (8+STR+PB fallback DC) and opens the chooser on a failed save', async () => {
+        // the automationInfoBuilder attack_rider output (attack.js:136-173):
+        // trigger + push_or_prone + oncePerTurn + the synthesized {Push, Prone}
+        // option set (fixpass#1222 face (a) — the book's "your choice" set; was
+        // Prone-only since batch e385d0a85) + the row's saveDcExpression HOISTED
+        // TO THE TOP LEVEL (attack.js:166 — collected passives carry NO
+        // .automation sub-object). shieldBash.js imports the REAL expression
+        // engine directly (automationExpressions.js:10), so the real-data path
+        // is the data-driven branch: '8 + STR modifier + proficiency_bonus'
+        // evaluates against the fixture stats (STR +5, PB +6) to 19. The
+        // 8+STR+PB fallback serves custom riders that author NO expression only
+        // — shieldBash.js:45-47: "no repo-data row reaches this resolver
+        // without one" — and both branches coincide at 19 for this row by
+        // design (ruling 13b keeps the expression rules-correct); branch bytes
+        // are owned by shieldBash.test.js. Gate refusals
+        // (attacker/shield/range/oncePerTurn) stay there too — this seam pins
+        // the real shape's dispatch, the expression-driven DC on the save-prompt
+        // consumer args, plus FT-074: the triggering hit's weapon damage
+        // commits synchronously at Done while the open chooser may only hold
+        // the push/prone rider, never the base damage (exactly one rollDamage —
+        // bug-sheet-attack-shield-bash-rider-drops-weapon-damage).
+        it('the authored 2024 shape drives the STR save DC from the row saveDcExpression (real engine → 19) and opens the chooser on a failed save', async () => {
             getRuntimeValue.mockImplementation((_name, key) =>
                 key === 'lastAttack' ? { ...playerMeleeHit } : null
             );
@@ -280,6 +301,10 @@ describe('useAttackDamageResolution - feats', () => {
                     ],
                     oncePerTurn: true,
                     saveType: 'STR',
+                    // The collector hoists the row's automation.saveDcExpression
+                    // to the passive's top level (attack.js:166) — the real
+                    // shape real data reaches.
+                    saveDcExpression: '8 + STR modifier + proficiency_bonus',
                 }]),
             });
 
@@ -291,7 +316,7 @@ describe('useAttackDamageResolution - feats', () => {
                 expect.objectContaining({
                     targetName: 'Goblin',
                     saveType: 'STR',
-                    saveDc: 19, // 8 + STR 5 + PB 6 — exactly the data's saveDcExpression
+                    saveDc: 19, // the row's saveDcExpression through the REAL engine: 8 + STR 5 + PB 6
                     dcSuccess: false,
                     sourceName: 'Shield Bash',
                 })

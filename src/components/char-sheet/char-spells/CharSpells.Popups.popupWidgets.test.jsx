@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 /**
  * Scope: the CharSpells/SpellTargetPopups boundary for the three popup widgets it
  * renders — MetamagicPopup, MultiTargetPopup, MagicMissileTargetPopup.
@@ -186,6 +186,7 @@ vi.mock('../popups/MagicMissileTargetPopup.jsx', () => ({
       <div role="dialog" aria-label="Magic Missile targets">
         <span>{`${spell?.name} x${totalMissiles} missiles`}</span>
         <span>{missileDamage}</span>
+        <span>{`upcast level ${spell?.upcastLevel}`}</span>
         <span>{`Current target: ${currentTargetName ?? creatureTargets.join('/')}`}</span>
         <button onClick={() => onConfirm()}>Confirm</button>
         <button onClick={onSkip}>Skip</button>
@@ -325,7 +326,7 @@ describe('CharSpells - Spell target popup widgets', () => {
   describe('MagicMissileTargetPopup', () => {
     beforeEach(() => {
       flow.pendingMagicMissile = {
-        spell: { name: 'Magic Missile', level: 1 },
+        spell: { name: 'Magic Missile', level: 1, upcastLevel: 2 },
         totalMissiles: 3,
         missileDamage: '1d4+1',
         creatureTargets: ['Orc', 'Goblin'],
@@ -341,6 +342,7 @@ describe('CharSpells - Spell target popup widgets', () => {
       const dialog = screen.getByRole('dialog', { name: 'Magic Missile targets' });
       expect(within(dialog).getByText('Magic Missile x3 missiles')).toBeInTheDocument();
       expect(within(dialog).getByText('1d4+1')).toBeInTheDocument();
+      expect(within(dialog).getByText('upcast level 2')).toBeInTheDocument();
       expect(within(dialog).getByText('Current target: Goblin')).toBeInTheDocument();
       expect(getCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
       expect(getTargetFromAttacker).toHaveBeenCalledWith(summary, mockPlayerStats.name);

@@ -1,4 +1,13 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
+// Audit pass 2026-12-25: every assertion re-verified against HexMap.jsx (logTravel/hexTerrainAt/
+// handleEventAccept/handleForceCamp/handleForcedMarch/handleReRollWeather/handlePoiEnter). The
+// 5-row camp/forced-march matrix is NOT redundant — each row pins a distinct handler × position-
+// branch cell (`currentPosition || partyPosition` is duplicated per handler, so one handler's
+// fallback proof does not cover another's), and the null-honest row is the only pin of the
+// hex+terrain-null contract. Fixed this pass: loadMaps implementation leak across tests (POI
+// test's mockResolvedValue survived clearAllMocks into later tests — setupDefaultMocks now
+// re-establishes it) and removed dead saveMapData/createMap mock entries (useMapLoader's save
+// lane is mocked away; nothing in this file's graph calls them).
 // HexMap container wiring — event/command overflow file. Three-way split of the HexMap container tests:
 //   HexMap.test.jsx        — rendering/loading, toolbar, panel open/close, SVG wheel/context/click cleanup,
 //                            POI layer partyPosition prop, drop-to-add-POI.
@@ -111,10 +120,12 @@ vi.mock('../../hooks/ui/useMonstersData.js', () => ({ useMonstersData: vi.fn() }
 vi.mock('../../hooks/runtime/useLog.js', () => ({ default: vi.fn() }));
 vi.mock('../../hooks/runtime/useSSEEqualityGuard.js', () => ({ default: vi.fn((setter) => setter) }));
 vi.mock('../../services/maps/mapsService.js', () => ({
+    // Only the surface this file's render graph actually calls: loadMaps (the
+    // mount-time list effect + the click-seam re-check) and loadMapData (the
+    // linked-map probe). saveMapData/createMap belong to useMapLoader's save
+    // lane, which is mocked away here — pinning them would be dead API surface.
     loadMaps: vi.fn(() => Promise.resolve({ maps: [] })),
     loadMapData: vi.fn(() => Promise.resolve({})),
-    saveMapData: vi.fn(() => Promise.resolve({})),
-    createMap: vi.fn(() => Promise.resolve({ name: 'test', alreadyExists: false })),
     formatMapName: vi.fn((name) => name || ''),
     // Real kebab rules (mirrors the service) — the click-seam existence check
     // resolves displayName → slug.
@@ -244,6 +255,10 @@ function setupDefaultMocks() {
     // Linked maps are "valid" by default; tests opt into the failure path with
     // mockImplementation so the Promise.allSettled filter is exercised honestly.
     mapsService.loadMapData.mockImplementation(() => Promise.resolve({}));
+    // Re-establish the empty-list default EVERY test: clearAllMocks() keeps
+    // implementations, so the POI test's mockResolvedValue(dungeon-1) would
+    // otherwise leak into every later test in the file (order-dependent state).
+    mapsService.loadMaps.mockImplementation(() => Promise.resolve({ maps: [] }));
 }
 
 /**

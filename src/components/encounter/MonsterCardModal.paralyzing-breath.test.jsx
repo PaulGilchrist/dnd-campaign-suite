@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // MA-0248 / MA-1469: Paralyzing Breath click-path enforcement for the Ancient
 // Silver Dragon (DC 24, prose-derived 90-ft Cone) and its byte-twin Silver
 // Dragon Wyrmling (authored '15-foot Cone' range, DC 13).
@@ -257,33 +257,24 @@ describe('MA-0248/MA-1469 Paralyzing Breath rows', () => {
 });
 
 // A15 no-fallback (B5-13 / charter Class A — the B6-8 #3 psionic-token family):
-// the producer's lenient `|| 1` default is DELETED — a missing/invalid
-// paralyzed_minutes rides the transport as NaN (or 0) and the SaveAttackAoeModal
-// consumer's stagedAuthoredMinutes throws LOUD (pinned:
+// the producer's lenient `|| 1` default is DELETED — a missing/invalid/zero
+// paralyzed_minutes rides the transport VERBATIM (NaN, or 0) and the
+// SaveAttackAoeModal consumer's stagedAuthoredMinutes throws LOUD (pinned:
 // SaveAttackAoeModal.staged-paralysis.test.jsx — 'refusing to fabricate a
 // clock'). The `|| 1` silently laundered the corrupt face into the book-true
 // 1, defeating that refusal; the sleep twin (sleepStagingForAction) has
-// carried the no-default shape since the same law. Book-true disk rows
-// (paralyzed_minutes: 1) are byte-identical — the armed-payload pins above
-// prove the valid path end-to-end.
+// carried the no-default shape since the same law. The valid path (book-true
+// paralyzed_minutes: 1 → { until:'combat', paralyzedMinutes: 1 }) is pinned
+// end-to-end by the armed-payload toEqual above — no separate happy-path test.
 describe('stagedParalysisForAction — no-fallback transport (A15)', () => {
-  it('transports a book-true disk row byte-identically (paralyzed_minutes: 1 → 1)', () => {
-    expect(stagedParalysisForAction(null, { staged_paralysis: { paralyzed_minutes: 1 } }))
-      .toEqual({ until: 'combat', paralyzedMinutes: 1 });
-  });
-
   it.each([
-    ['a missing paralyzed_minutes key', {}],
-    ['a corrupt string face', { paralyzed_minutes: 'abc' }],
-  ])('rides %s through as NaN — the consumer refuses loudly, the producer never fabricates a 1', (_label, staged) => {
+    ['a missing paralyzed_minutes key', {}, Number.NaN],
+    ['a corrupt string face', { paralyzed_minutes: 'abc' }, Number.NaN],
+    ['a zero face (the consumer refuses <1)', { paralyzed_minutes: 0 }, 0],
+  ])('rides %s through as %s — the consumer refuses loudly, the producer never fabricates a 1', (_label, staged, expected) => {
     const verdict = stagedParalysisForAction(null, { staged_paralysis: staged });
     expect(verdict.until).toBe('combat');
-    expect(Number.isNaN(verdict.paralyzedMinutes)).toBe(true);
-  });
-
-  it('rides a zero face through as 0 (the consumer refuses <1) — never laundered into a 1', () => {
-    const verdict = stagedParalysisForAction(null, { staged_paralysis: { paralyzed_minutes: 0 } });
-    expect(verdict.paralyzedMinutes).toBe(0);
+    expect(verdict.paralyzedMinutes).toStrictEqual(expected);
   });
 
   it('stays inert on spell rows and clauseless rows (the existing gates)', () => {

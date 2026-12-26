@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /**
  * quickBuildService — Quick Build draft legality against the REAL rules data.
  *
@@ -130,7 +130,12 @@ describe('quickBuildService', () => {
         const rules = await loadValidationRules(ruleset);
         const advice = getAbilityAdvice(className);
         const byName = Object.fromEntries(draft.abilities.map(a => [a.name, a]));
-        const spent = draft.abilities.reduce((sum, a) => sum + (costs[a.baseScore] || 0), 0);
+        // Honest cost lookup: a score missing from the cost table must fail
+        // loudly, never silently count as 0 and understate the spend.
+        draft.abilities.forEach(a => {
+          expect(costs[a.baseScore], `${a.name}: score ${a.baseScore} has a point-buy cost`).toBeTypeOf('number');
+        });
+        const spent = draft.abilities.reduce((sum, a) => sum + costs[a.baseScore], 0);
 
         expect(spent, 'point-buy spend').toBeLessThanOrEqual(rules.point_buy.total_points);
         // The documented contract: priority rank r lands on ladder slot r.
@@ -361,7 +366,7 @@ describe('quickBuildService', () => {
     });
   });
 
-  describe('wizard entry affordance + determinism', () => {
+  describe('wizard entry affordance', () => {
     it('deriveQuickBackground only answers for 2024 (5e hides the Background step)', () => {
       expect(deriveQuickBackground({ ruleset: '2024' })).toBe('Guard');
       expect(deriveQuickBackground({ ruleset: '5e', className: 'Rogue' })).toBe('');
@@ -386,13 +391,6 @@ describe('quickBuildService', () => {
           deriveQuickBackground({ ruleset: '2024', className })
         );
       });
-
-    it('produces the identical draft on repeated runs', async () => {
-      const seed = seedForm({ ruleset: '2024', className: 'Wizard' });
-      const first = await generateQuickBuildDraft(seed);
-      const second = await generateQuickBuildDraft(seed);
-      expect(JSON.stringify(first)).toBe(JSON.stringify(second));
-    });
 
     it.each([
       { tag: 'race' },

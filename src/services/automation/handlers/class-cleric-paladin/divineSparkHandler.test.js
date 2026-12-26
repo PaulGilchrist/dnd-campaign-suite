@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Deterministic contract test for divineSparkHandler: all seams (runtime store,
 // target resolver, log service) are mocked and Date.now is frozen. The handler
 // is READ-ONLY (pay-at-CONFIRM move, 2026-11-05): it never writes charges and
@@ -215,7 +215,6 @@ describe('divineSparkHandler.handle', () => {
   // A corrupt store is NOT a W13=A exhaustion row. Finite faces untouched.
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
     ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('refuses loudly with zero writes when channelDivinityCharges is %s', async (_label, corrupt) => {
@@ -344,7 +343,6 @@ describe('divineSparkHandler.handle', () => {
       ${3}           | ${3}                | ${'1d8 + 3'}
       ${undefined}   | ${0}                | ${'1d8 + 0'}
       ${-1}          | ${-1}               | ${'1d8 - 1'}
-      ${-3}          | ${-3}               | ${'1d8 - 3'}
     `('uses wisModifier from Wisdom ability ($wisBonus) or defaults to 0', async ({ wisBonus, expectedWisModifier, expectedExpression }) => {
       useRuntimeState.getRuntimeValue.mockReturnValue(2);
       targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Ally' } });

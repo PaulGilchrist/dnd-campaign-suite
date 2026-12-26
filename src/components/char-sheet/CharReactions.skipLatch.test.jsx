@@ -1,33 +1,19 @@
-// @maintained-by-ai 2026-12-17
-// Regression pin (fixpass#564 — the #561 clear-first skip family, same-tick
-// axis; the ⚠ line #561's follow-on filed): CharReactions' four clear-first
-// skip handlers — handleRedirectSkip / handleEnergyRedirectionSkip /
-// handleSearingVengeanceSkip / handleCommandingPresenceSkip — were state-flag
-// guards + clear-first with NO ref. Each skip IS a COMMIT face (the producer's
-// onSkip writes an ability_use / automation audit row: damageReductionHandler.js:405,
-// reactionDamageHandler.js:1346, searingVengeanceHandler.js:360 skipSearingVengeance,
-// executeActionManeuvers.js:879 commandingPresenceRefuse), and each picker's
-// Skip/Escape lane calls onSkip RAW (SecondaryTargetModal.jsx:444/:295,
-// CreatureSelectionModal.jsx:713/:478 — the zero-write-dismiss law leaves the
-// face un-latched). Clear-first cannot stand a same-tick dispatch down: the
-// queued clear never lands before the second dispatch (act defers the flush —
-// the second press runs the stale closure with the still-truthy captured flag),
-// so a same-tick double-skip inside the addEntry POST window duplicated the
-// audit row (the #526 mutant class). The landed #526/#561 ref-latch is the
-// guard: claimed SYNCHRONOUSLY before the first await, released at settle.
-// #519 reject-trace per handler: nothing in any awaited chain can reject (the
-// producer commits are addEntry inline-.catch'd; commandingPresenceRefuse is
-// synchronous), so each settle release is unconditional — no stranding, and a
-// reopened picker skips again (a second skip is a second, deliberate use).
-// Mock fidelity: each lane's dispatch spy stands in for the real producer
-// commit closure 1:1 — each dispatch writes exactly ONE audit row in the real
-// producer (pinned in the handler's own suite), so dispatch count = audit-row
-// count (the #561 fence's own argument). Raw-dispatchEvent double-press shape
-// (#511/#521/#526 mutant-discriminating discipline, #548/#555 harness
-// template; deferred-promise hanging-await leg per #553 — React suppresses
-// synthetic clicks on disabled re-rendered faces, so the reachable lane is the
-// same-tick/deferred-promise window; the skip face is NOT disabled during the
-// skip window in any of these pickers, so the pin is honest).
+// @maintained-by-ai 2026-12-25
+// Regression pin (fixpass#564 — the #561 clear-first skip family, same-tick axis):
+// CharReactions' four clear-first skip handlers (handleRedirectSkip /
+// handleEnergyRedirectionSkip / handleSearingVengeanceSkip /
+// handleCommandingPresenceSkip) guard a ref latch claimed SYNCHRONOUSLY before
+// the first await and released at settle. Each skip IS a COMMIT face (the
+// producer's onSkip writes an audit row), and the pickers' Skip/Escape lanes
+// call onSkip RAW — so a same-tick double-press slips past a state-flag guard
+// (the queued clear never lands before the second dispatch) and would duplicate
+// the audit row (the #526 double-skip mutant class). The raw-dispatchEvent
+// double-press shape is the reachable lane: React suppresses synthetic clicks
+// on disabled re-rendered faces, and these skip faces are never disabled during
+// the skip window. Mock fidelity: each lane's dispatch spy stands in for the
+// real producer's onSkip 1:1 — one dispatch = one audit row — so the assertions
+// below pin both latch legs: double-press → ONE dispatch, and a settled latch
+// releases so a reopened picker skips again.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
@@ -50,9 +36,8 @@ vi.mock('./modals/arcane/ArcaneWardRestoreModal.jsx', () => ({
 vi.mock('./modals/divine/BastionOfLawSpendModal.jsx', () => ({
     default: () => React.createElement('div', { 'data-testid': 'bastion-of-law-spend' }, null),
 }));
-// The REAL SecondaryTargetModal Skip face is onClick={onSkip} RAW (:444) with
-// no skip-window latch (its dispatched flag tracks the CONFIRM lane only) and
-// Escape → onSkip() RAW (:295); this mock's skip button mirrors that lane 1:1.
+// Mirrors the REAL SecondaryTargetModal skip lane 1:1: Skip/Escape call
+// onSkip() RAW with no skip-window latch.
 vi.mock('./modals/shared/SecondaryTargetModal.jsx', () => ({
     default: ({ title, onTargetSelected, onSkip }) =>
         React.createElement('div', { 'data-testid': 'secondary-target-modal' },
@@ -73,8 +58,8 @@ vi.mock('./modals/StepsOfTheFeyTauntModal.jsx', () => ({
     default: ({ onClose }) =>
         React.createElement('div', { 'data-testid': 'steps-of-fey-modal', onClick: onClose }, null),
 }));
-// The REAL SearingVengeanceModal → CreatureSelectionModal Skip face is
-// onClick={onSkip} RAW (:713, never disabled) with Escape → onSkip() RAW (:478).
+// Mirrors the REAL SearingVengeanceModal → CreatureSelectionModal skip lane:
+// Skip/Escape call onSkip RAW, never disabled.
 vi.mock('./modals/SearingVengeanceModal.jsx', () => ({
     default: ({ onConfirm, onSkip }) =>
         React.createElement('div', { 'data-testid': 'searing-vengeance-modal' },
@@ -306,7 +291,7 @@ describe('CharReactions - clear-first skip family ref latch (#564)', () => {
         useLoggedDiceRoll.mockReturnValue({ rollAttack: vi.fn(), rollDamage: vi.fn() });
     });
 
-    it.each(lanes)('$label — a same-tick double-skip is inert: ONE dispatch', async ({ reactionName, pickerTestId, skipTestId, wire }) => {
+    it.each(lanes)('$label — a same-tick double-skip is inert (ONE dispatch) and settle releases the latch so a reopened picker skips again', async ({ reactionName, pickerTestId, skipTestId, wire }) => {
         const { promise, resolveCommit } = hangingCommit();
         const dispatchSpy = wire(() => promise);
 
@@ -316,13 +301,13 @@ describe('CharReactions - clear-first skip family ref latch (#564)', () => {
             expect(screen.getByTestId(pickerTestId)).toBeInTheDocument();
         });
 
-        // Same-tick double-press: both clicks dispatch BEFORE React re-renders —
-        // the queued clear never lands before the second dispatch, so the second
-        // press re-enters the stale closure with the still-truthy captured flag.
-        // The ref latch, claimed SYNCHRONOUSLY before the first await, is the
-        // only guard in this window. Mutant (state-flag-only): the dispatch face
-        // fires TWICE — the real producer would write TWO audit rows for one
-        // skip (the #526 double-skip mutant class).
+        // LEG 1 — same-tick double-press: both clicks dispatch BEFORE React
+        // re-renders — the queued clear never lands before the second dispatch,
+        // so the second press re-enters the stale closure with the still-truthy
+        // captured flag. The ref latch, claimed SYNCHRONOUSLY before the first
+        // await, is the only guard in this window. Mutant (state-flag-only):
+        // the dispatch face fires TWICE — the real producer would write TWO
+        // audit rows for one skip (the #526 double-skip mutant class).
         const skipBtn = screen.getByTestId(skipTestId);
         await act(async () => {
             skipBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -330,33 +315,17 @@ describe('CharReactions - clear-first skip family ref latch (#564)', () => {
         });
         expect(dispatchSpy).toHaveBeenCalledTimes(1);
 
-        // Settle: the single pending commit lands — picker closed.
+        // Settle: the single pending commit lands — picker closed, latch released.
         await act(async () => {
             resolveCommit();
         });
         expect(dispatchSpy).toHaveBeenCalledTimes(1);
         expect(screen.queryByTestId(pickerTestId)).not.toBeInTheDocument();
-    });
 
-    it.each(lanes)('$label — the settle releases the latch: a reopened picker skips again', async ({ reactionName, pickerTestId, skipTestId, wire }) => {
-        const dispatchSpy = wire(async () => undefined);
-
-        render(<CharReactions {...createProps(reactionName)} />);
-        fireEvent.click(screen.getByText(`${reactionName}:`));
-        await waitFor(() => {
-            expect(screen.getByTestId(pickerTestId)).toBeInTheDocument();
-        });
-
-        fireEvent.click(screen.getByTestId(skipTestId));
-        await waitFor(() => {
-            expect(screen.queryByTestId(pickerTestId)).not.toBeInTheDocument();
-        });
-        expect(dispatchSpy).toHaveBeenCalledTimes(1);
-
-        // Reopen the same reaction lane and skip again — the released latch
-        // re-arms (a forgotten release wedges this leg: the second skip stands
-        // down and the dispatch count stays at 1 — a second skip is a second,
-        // deliberate use, and it must commit its own audit row).
+        // LEG 2 — reopen the same reaction lane and skip again: the released
+        // latch re-arms. A forgotten release wedges this leg (the second skip
+        // stands down and the dispatch count stays at 1) — a second skip is a
+        // second, deliberate use, and it must commit its own audit row.
         fireEvent.click(screen.getByText(`${reactionName}:`));
         await waitFor(() => {
             expect(screen.getByTestId(pickerTestId)).toBeInTheDocument();

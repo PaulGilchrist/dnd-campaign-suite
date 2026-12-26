@@ -1,133 +1,93 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 //
 // ── #1814 targeted lane — healingHandler.js handleUsesHealing / ───────────
 //    handleUsesExpressionHealing / handleFlatHeal
-// SUBJECT of this file: the non-self, non-monk, non-kit dispatch tail of
-// handle() in healingHandler.js:
+// SUBJECT: the non-self, non-monk, non-kit dispatch tail of handle() in
+// healingHandler.js:
 //   - `auto.uses !== undefined && auto.uses !== null` → handleUsesHealing
-//     (exhaustion gate → handleUsesExpressionHealing, or flat uses-consume
-//     → handleFlatHeal)
+//     (exhaustion/NaN gates → handleUsesExpressionHealing, or flat
+//     uses-consume → handleFlatHeal)
 //   - else → handleFlatHeal
 // Production caller: src/services/automation/index.js `healing:` /
-// `self_healing:` → handleHealing. LIVE, verified 2026-10-15. Real data:
-// public/data/2024/races.json Healing Hands ('proficiency_bonus_d4',
-// uses:1, long_rest) is the flagship expression-lane shape.
+// `self_healing:` → handleHealing. Real data: public/data/2024/races.json
+// Healing Hands ('proficiency_bonus_d4', uses:1, long_rest) is the flagship
+// expression-lane shape (pinned as the opening commit census).
 //
-// This lane owns (non-self ally-target resolution + application):
+// Lane laws pinned here:
 //   - resolveTarget(campaignName, healerName) with silent self-default
-//     (targetInfo?.target?.name || playerStats.name) — quirk: the monk lane
-//     removed this in CLA-159; the uses/flat lanes keep it today
-//   - handleUsesHealing exhaustion gate: recharge-aware '…until you finish a
-//     ${Long|Short} Rest.' off auto.recharge — the SAME conditional as the
-//     self lane's recharge-aware gateTrackedUses in healingHandler.test.js
-//     (fixpass#586 removed the hardcoded Long Rest copy this gate used to
-//     carry). Pinned with a short_rest fixture, the one discriminating probe:
-//     it FAILS on ANY change to the recharge-aware text, including a revert
-//     to hardcoded Long Rest. Since the unlogged-refusal fix 2026-12-15 the
-//     gate also writes its W13=A refusal row (reason no_uses_remaining,
-//     recharge-aware why) — census pinned below
-//   - handleUsesExpressionHealing: expression roll, bonus weaving, ally-
-//     scoped maximization/rerollOnes branch selection (one it.each, mirroring
-//     the self lane's branch family), evaluated-number expressions
-//     (2 * proficiency_bonus) skipping the roller entirely, use consumption
-//     via a plain 4-arg setRuntimeValue (the function takes exactly four
-//     parameters — the self lane's 5th `skipSync` argument is a no-op
-//     vestige, NOT a behavioral difference), own-composition description
-//     with the remaining-uses grammar (plural AND singular pinned), and the
-//     THIS-LANE law that a use is spent even when the heal lands 0 (the self
-//     lane's CLA-305 no-spend-on-zero law is NOT mirrored here — Fortified-
-//     mark it.each pins both halves)
-//   - handleFlatHeal: numeric healAmount + bonuses, full SSE-row schema
-//     WITHOUT remainingUses/maxUses keys (divergence from the expression
-//     lane pinned honestly), uses-consume-then-flat (the use is spent even
-//     at full HP), and the double-resolveTarget quirk (handleUsesHealing
-//     resolves the target, then handleFlatHeal resolves it AGAIN)
-//   - refusal family (all three console.error branches, one it.each):
-//     expression-lane roll-null, flat-lane unrollable expression, flat-lane
-//     non-numeric healAmount — null result + zero heal/log/write census +
-//     the loud console.error per case
+//     (targetInfo?.target?.name || playerStats.name) — the monk lane removed
+//     this in CLA-159; the uses/flat lanes keep it today.
+//   - handleUsesHealing gates, BOTH recharge-aware (auto.recharge ===
+//     'long_rest' ? 'Long Rest' : 'Short Rest', fixpass#586): the exhaustion
+//     gate (currentUses <= 0 → popup + W13=A refusal row, nothing spent) and
+//     the NaN guard (non-finite stored bucket → same popup, loud
+//     console.error, NO refusal row, zero writes). short_rest fixtures are
+//     the discriminating probes: ANY revert to hardcoded Long Rest copy REDs
+//     them (a long_rest fixture would pass both texts — blind spot, trimmed
+//     2026-12-13, trim stands).
+//   - handleUsesExpressionHealing: expression roll with ALLY-scoped
+//     maximization/rerollOnes probes, evaluated-number expressions skipping
+//     the roller entirely, use consumption via a plain 4-arg setRuntimeValue
+//     (the self lane's 5th `skipSync` argument is a no-op vestige — not a
+//     behavioral difference), the remaining-uses grammar (plural AND
+//     singular), and THIS-LANE law: a use is spent even when the heal lands
+//     0 (the self lane's CLA-305 no-spend law is NOT mirrored here — the
+//     Fortified it.each pins both halves).
+//   - resolveFeatureHealBonuses (fixpass#1084, owner ruling 2026-12-22): the
+//     spell-scoped Disciple of Life bonus is stripped from feature-heals
+//     (handle()'s `slotLevel || 1` fabricated a level-1 spell for every
+//     feature heal); non-spell-scoped contributions (Fortified Health) stand,
+//     weave through, and still mark — pinned as ONE it.each (DoL-only vs
+//     mixed), plus the mark-gate it.each (mark only on an actual heal).
+//   - resolveTargetMaxHp (bug-heal-ally-lane-healer-frame-clamp): the ALLY's
+//     max is applyHealingDirectly's 5th argument — the seeded 'hitPoints'
+//     bucket (opening census), undefined when unresolvable (self-default
+//     face), or the live combatSummary row maxHp (monster face — the row leg
+//     pinned below). The clamp ARITHMETIC itself is healingRoll.js's and is
+//     pinned in its own suite (healingRoll.test.js) — deliberately NOT
+//     re-pinned through this fixture.
+//   - handleFlatHeal: numeric healAmount + bonuses, SSE-row schema WITHOUT
+//     remainingUses/maxUses keys (divergence from the expression lane pinned
+//     honestly), uses-consume-then-flat (the use is spent even at full HP),
+//     the double-resolveTarget quirk (handleUsesHealing resolves the target,
+//     then handleFlatHeal resolves it AGAIN), and the string-amount PROD-BUG
+//     pin (run2#1829: an expression on the flat lane rolls to a NUMBER — a
+//     string never enters HP math).
+//   - refusal family: expression-lane roll-null + flat-lane non-numeric
+//     healAmount — null result, zero heal/log/write, loud console.error.
+//     (The healer_kit MISSING-HD-SOURCE refusal face is owned by
+//     healingHandler.healerKit.test.js — not re-pinned here.)
 //
-// Apply fixture honesty (run2#1828 lesson, swept here 11-27): the old fixed
-// {newHp:15, actualHeal:5} mirror return silently mispainted a maximized 8
-// and a rerolled 2 both as 'Regained 5 HP'. The fixture below mirrors the
-// REAL healingRoll.applyHealingDirectly reads — max from the 5th targetMaxHp
-// argument (falling back to playerStats.hitPoints), current from the target's
+// Apply fixture honesty (run2#1828): the applyHealingDirectly mock mirrors
+// the REAL healingRoll reads — max from the 5th targetMaxHp argument
+// (falling back to playerStats.hitPoints), current from the target's
 // currentHitPoints runtime bucket — so actualHeal/description/SSE rows
-// compute per fixture. FIXED (bug-heal-ally-lane-healer-frame-clamp, filed
-// run2#1829/#3406): the ally lanes used to OMIT the 5th argument, so
-// `targetMaxHp ?? playerStats.hitPoints` clamped the ALLY's heal against the
-// HEALER's HP frame (over/under-heal, negative delta). healingHandler.js now
-// resolves the ally's max (bucket 'hitPoints' → combatSummary row maxHp via
-// resolveTargetMaxHp) and passes it; the fixture seeds the ALLY's bucket max
-// (ALLY_MAX_HP, deliberately ≠ the healer's data max 20), and the clamp-frame
-// describe below pins the over-max clamp, the negative-delta residual face
-// and the row-max fallback.
-//
-// FIXED (string-amount HP bug, run2#1829 flag): the Healer feat (feats.json,
-// type 'healing', uses:null, healExpression '1d6 + 4 + healer_kit') used to
-// land on handleFlatHeal with the raw expression STRING passed as the amount
-// to applyHealingDirectly (old healingHandler.js:673, 678) — `currentHp +
-// string` concatenated, Math.min poisoned currentHitPoints with NaN, and the
-// NaN was written live. handleFlatHeal now resolves/rolls the expression to a
-// NUMBER (evaluate-or-roll seam shared with handleUsesExpressionHealing) and
-// refuses unparseable amounts with console.error; pinned below. The former
-// residual DATA defect (the 'healer_kit' token resolving nowhere) is FIXED
-// per the owner formula ruling 2026-12-14: the token is the resolver's
-// target-derived binding (automationExpressions.js extraTokens) — the tend
-// lane resolves it to the target's maximum number of Hit Dice and the feat
-// HEALS '1d6 + 4 + N' (healingHandler.healerKit.test.js owns the heal faces).
-// The refusal family below keeps the healer_kit expression as the MISSING-HD-
-// SOURCE face: a target with no resolvable Hit Dice source leaves the token
-// verbatim and the feat still refuses loudly.
+// compute per fixture. ALLY_MAX_HP (30) deliberately ≠ the healer's data max
+// (20) so a healer-frame clamp is visibly wrong in every census.
 //
 // Sibling suites on this module:
-//   healingHandler.test.js (re-swept 2026-12-13) → self-lane dispatch,
-//         usesKeyFor keys, gates, hit_die_roll, bloodied boundary, SELF-
-//         scoped rollHeal branches; delegates handleUsesHealing/Expression/
-//         Flat here
-//   healingHandler.secondWind.test.js → CLA-305 generic self branch (amount
-//         pins, use gates, no-spend-on-zero law, evaluated-number SELF
-//         variant, Fortified marking on self)
+//   healingHandler.test.js → self-lane dispatch, usesKeyFor keys, gates,
+//         hit_die_roll, bloodied boundary, SELF-scoped rollHeal branches
+//   healingHandler.secondWind.test.js → CLA-305 generic self branch
 //   healingHandler.tacticalShift.test.js → triggerTacticalShift riders
-//   healingHandler.battleMedic.test.js → handleHealersKit kit seam (incl.
-//         its own ally-scoped max/reroll + kit-lane roll-null — different
-//         function, not re-pinned here beyond this lane's own branches)
-//   healingHandler.handOfHealing.*.test.js / healingHandler.monk*.test.js /
+//   healingHandler.battleMedic.test.js → handleHealersKit kit seam (its own
+//         ally-scoped max/reroll)
+//   healingHandler.healerKit.test.js → the healer_kit tend face (heal faces
+//         + MISSING-HD-SOURCE refusals)
+//   healingHandler.monk*.test.js / healingHandler.handOfHealing.*.test.js /
 //         healingHandler.touchTargetLiveHp.test.js → monk lane
+//   healingRoll.test.js → applyHealingDirectly clamp/negative-delta math
 //
-// 2026-12-13 (#1814 re-sweep): 16 → 15 cases, 12 → 11 it-blocks.
-//   - Exhaustion-gate it.each trimmed to the short_rest probe: the
-//     'long_rest' case was a blind spot (a recharge-aware message would
-//     still pass it); short_rest fails on ANY change to the hardcoded text.
-//   - maximize + reroll-ones its consolidated into one branch it.each
-//     (self-lane pattern); both uses-remaining grammars (plural/singular)
-//     kept as distinct cases; probe censuses now asserted in both cases.
-//   - Expression-lane roll-null + flat-lane unrollable-expression + string-
-//     healAmount refusals consolidated into one refusal-family it.each; the
-//     expression-lane case GAINED the missing console.error assertion.
-//   - String-amount prod-bug pin slimmed: full SSE row removed (schema is
-//     the flat-lane census's), typeof check removed (toBe(5) is stronger).
-//   - Bonus-weaving test lost its redundant maximization-probe assertion
-//     (the branch it.each pins the ally-scoped probe census).
-//   - Header corrected: the uses lane's 4-arg setRuntimeValue write is NOT
-//     a skipSync divergence — setRuntimeValue takes exactly four parameters;
-//     the self lane's 5th argument is ignored by the implementation.
-// 2026-12-14 (healer-frame clamp fix): ally call censuses carry the
-//   resolved ALLY max as the 5th argument; the self-default face pins the
-//   explicit `undefined` 5th argument (vitest array-arg equality is
-//   length-strict — a 4-arg pin would not match the 5-arg call); combatData
-//   mocked so the no-row default is explicit and the row-fallback face can
-//   seed a live board.
-// 2026-12-18 (fixpass#586 recharge fix): the uses-lane gate's faces became
-//   recharge-aware — the same conditional as the self lane's
-//   gateTrackedUses (auto.recharge === 'long_rest' ? 'Long Rest' : 'Short
-//   Rest') in the exhaustion popup, the refusal why, AND the NaN-guard popup.
-//   FLIPPED the two short_rest pins (exhaustion-gate test + NaN-GATE
-//   it.each) from the hardcoded Long Rest expectations to Short Rest; both
-//   keep their short_rest fixtures — the strongest form: a revert to
-//   hardcoded copy REDs them. The 2026-12-13 long_rest blind-spot trim
-//   STANDS (a long_rest fixture passes the hardcoded copy and the
-//   recharge-aware code alike — zero discrimination either way).
+// 2026-12-25 (trim pass): 23 → 18 cases. NaN-GATE it.each 4 → 2 ({} and the
+//   NaN literal ride the same Number()→NaN path as 'abc'; Infinity keeps the
+//   isFinite-vs-isNaN discrimination). The DoL-strip and mixed-bonus tests
+//   consolidated into ONE it.each (same law, two faces). The over-max-clamp
+//   and negative-delta clamp-frame tests removed: at handler level they
+//   re-pin the opening census's 5th argument (the ally bucket max) — the
+//   delta arithmetic is healingRoll.js's own (healingRoll.test.js) and the
+//   'Already at full HP' description branch is pinned by the zero-delta
+//   Fortified case. The healer_kit MISSING-HD-SOURCE refusal case removed
+//   (owned, in stronger form, by healingHandler.healerKit.test.js).
 //
 // Deterministic: all seams mocked, no timers, inert fetch from setup.
 
@@ -256,6 +216,8 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
     // Clamp against the 5th targetMaxHp argument the FIXED handler passes
     // (the ally's resolved max) and the runtime bucket the real
     // healingRoll.applyHealingDirectly reads — no hidden fixed actualHeal.
+    // The arithmetic mirrors healingRoll.js's real implementation, which its
+    // OWN suite (healingRoll.test.js) pins — this fixture only replays it.
     healingRoll.applyHealingDirectly.mockImplementation((ps, targetName, amount, _campaign, targetMaxHp) => {
       const maxHp = targetMaxHp ?? ps.hitPoints;
       const stored = runtimeState.getRuntimeValue(targetName, 'currentHitPoints', campaignName);
@@ -377,19 +339,17 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
 
     // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): handleUsesHealing's
     // `<= 0` gate. A non-numeric uses bucket coerces to NaN through Number(),
-    // and `NaN <= 0` is FALSE — pre-fix a corrupt bucket sailed the gate and the
-    // spend wrote NaN−1 (both the flat leg :911 and the expression leg's twin
-    // :783). The guard refuses with the gate's OWN popup (byte-identical to the
-    // exhaustion case above) but adds a loud console.error and NO refusal-log
-    // row (a corrupt store is NOT a uses-exhausted row). ZERO writes, before
-    // target resolution. Finite uses are covered by the success tests below.
-    // Finiteness, not typeof. The popup is the exhaustion face's OWN
-    // recharge-aware copy (fixpass#586) — the short_rest fixtures below pin
-    // its Short Rest arm (a revert to hardcoded Long Rest REDs them).
+    // and `NaN <= 0` is FALSE — pre-fix a corrupt bucket sailed the gate and
+    // the spend wrote NaN−1. The guard refuses with the gate's OWN popup
+    // (byte-identical to the exhaustion case above) but adds a loud
+    // console.error and NO refusal-log row (a corrupt store is NOT a
+    // uses-exhausted row). ZERO writes, before target resolution.
+    // Finiteness, not typeof — the two discriminating faces: a string that
+    // coerces to NaN through Number() ('abc'; {} and a stored NaN ride the
+    // same path), and Infinity (isFinite rejects it; an isNaN-only check
+    // would let it through and write Infinity−1).
     it.each([
       ['a non-numeric string', 'abc'],
-      ['an object', {}],
-      ['a literal NaN', NaN],
       ['an infinite number', Infinity],
     ])('NaN-GATE corrupt handleUsesHealing (%s) refuses with the gate popup, zero writes, NO refusal row', async (_label, uses) => {
       runtimeMap({ currentHitPoints: 10, cureWoundsUses: uses });
@@ -431,70 +391,62 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
     // spells; the lane strips the bonus (resolveFeatureHealBonuses). The
     // mocked +2 that handle()'s fabricated slotLevel used to fold into the
     // heal is gone: the amount is the roll alone and the SSE row carries no
-    // bonus detail.
-    it('strips the spell-scoped Disciple of Life bonus — the amount is the roll alone, no bonus logged, Fortified Health unmarked', async () => {
-      automationService.resolveHealingBonusesWithDetails.mockReturnValue({ totalBonus: 2, details: [{ name: 'Disciple of Life', amount: 2 }] });
-      const ps = makePlayerStats();
-      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1 });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      // 5 (roll) — the fabricated +2 is stripped.
-      expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-        [ps, 'Ally', 5, campaignName, ALLY_MAX_HP],
-      ]);
-      expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=5 (5) — Regained 5 HP (no uses remaining).');
-      expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
-        targetName: 'Ally',
-        sourceName: 'Cure Wounds',
-        actualHeal: 5,
-        newHp: 15,
-        maxHp: ALLY_MAX_HP,
-        rollInfo: '1d8=5 (5)',
-        maximize: false,
-        healingName: 'Cure Wounds',
-        remainingUses: 0,
-        maxUses: 1,
+    // bonus detail. Non-spell-scoped contributions (Fortified Health) are NOT
+    // spell-scoped — they stand, weave through, and still mark.
+    it.each([
+      {
+        case: 'spell-scoped Disciple of Life only — the amount is the roll alone, nothing marked, no bonus logged',
+        details: [{ name: 'Disciple of Life', amount: 2 }],
+        totalBonus: 2,
+        amount: 5,
+        expectMarked: false,
+        description: 'Cure Wounds on Ally: 1d8=5 (5) — Regained 5 HP (no uses remaining).',
         bonusDetails: [],
-      }]]);
-      // Stripped details never mark Fortified Health.
-      expect(automationService.markFortifiedHealthUsed.mock.calls).toEqual([]);
-    });
-
-    // fixpass#1084 ruling: "feature-heals lose ONLY the fabricated bonus —
-    // nothing else changes" — a non-spell-scoped contribution (Fortified
-    // Health) still weaves through the same resolution and still marks.
-    it('keeps the non-spell-scoped Fortified Health contribution while stripping Disciple of Life, and marks it on the landed heal', async () => {
-      automationService.resolveHealingBonusesWithDetails.mockReturnValue({
-        totalBonus: 5,
+      },
+      {
+        // "Feature-heals lose ONLY the fabricated bonus — nothing else
+        // changes": Fortified Health weaves through the same resolution.
+        case: 'mixed with Fortified Health — DoL stripped, Fortified woven in, kept in the row and marked',
         details: [{ name: 'Disciple of Life', amount: 2 }, { name: 'Fortified Health', amount: 3 }],
-      });
+        totalBonus: 5,
+        amount: 8,
+        expectMarked: true,
+        description: 'Cure Wounds on Ally: 1d8=5 (5) — Regained 8 HP (no uses remaining).',
+        bonusDetails: [{ name: 'Fortified Health', amount: 3 }],
+      },
+    ])('resolveFeatureHealBonuses: $case', async ({ details, totalBonus, amount, expectMarked, description, bonusDetails }) => {
+      automationService.resolveHealingBonusesWithDetails.mockReturnValue({ totalBonus, details });
       const ps = makePlayerStats();
       const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1 });
 
       const result = await handle(action, ps, campaignName, null);
 
-      // 5 (roll) + 3 (Fortified Health) — the Disciple of Life +2 is stripped.
       expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-        [ps, 'Ally', 8, campaignName, ALLY_MAX_HP],
+        [ps, 'Ally', amount, campaignName, ALLY_MAX_HP],
       ]);
-      expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=5 (5) — Regained 8 HP (no uses remaining).');
+      expect(result.payload.description).toBe(description);
       expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
         targetName: 'Ally',
         sourceName: 'Cure Wounds',
-        actualHeal: 8,
-        newHp: 18,
+        actualHeal: amount,
+        newHp: 10 + amount,
         maxHp: ALLY_MAX_HP,
         rollInfo: '1d8=5 (5)',
         maximize: false,
         healingName: 'Cure Wounds',
         remainingUses: 0,
         maxUses: 1,
-        bonusDetails: [{ name: 'Fortified Health', amount: 3 }],
+        bonusDetails,
       }]]);
-      expect(automationService.markFortifiedHealthUsed.mock.calls).toEqual([[ps, campaignName]]);
+      expect(automationService.markFortifiedHealthUsed.mock.calls).toEqual(
+        expectMarked ? [[ps, campaignName]] : [],
+      );
     });
 
+    // The mark gate: Fortified Health marks ONLY on an actual heal — and
+    // THIS lane spends the use on a zero-delta heal regardless (the self
+    // lane's CLA-305 no-spend law is NOT mirrored here). "Full" is the ALLY's
+    // bucket max (30), not the healer's data max (20).
     it.each([
       {
         case: 'ally actually healed — marked once, use spent',
@@ -503,9 +455,6 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
         description: 'Cure Wounds on Ally: 1d8=5 (5) — Regained 5 HP (no uses remaining).',
       },
       {
-        // THIS lane spends the use on a zero-delta heal — the self lane's
-        // CLA-305 no-spend law is NOT mirrored here. "Full" is now the ALLY's
-        // bucket max (30), not the healer's data max (20).
         case: 'zero-delta heal — NOT marked, use still spent',
         allyHp: ALLY_MAX_HP,
         expectMarked: false,
@@ -690,79 +639,21 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
     });
   });
 
-  // ── Ally max-HP clamp frame (bug-heal-ally-lane-healer-frame-clamp) ──
+  // ── resolveTargetMaxHp row leg (monster face) ──────────────────
 
-  // The FIXED lanes resolve the ALLY's max (healingHandler.js
-  // resolveTargetMaxHp: bucket 'hitPoints' → live combatSummary row maxHp)
-  // and pass it as applyHealingDirectly's 5th argument. The lane itself
-  // never branches on combat (the apply is always the direct write); the
-  // faces below are the resolver's SOURCES — seeded bucket (out-of-combat
-  // PC) vs live row (monster).
-  describe('ally max-HP clamp frame', () => {
-    it('over-max heal clamps at the ALLY max, not the healer frame — exact newHp/actualHeal', async () => {
-      // Ally bucket 28 of max 30; the healer's data max is 20. The old
-      // healer-frame clamp wrote min(20, 28+5) = 20 — a NEGATIVE -8 delta
-      // onto a damaged ally. The fixed frame clamps at the ally's 30.
-      runtimeMap({ currentHitPoints: 28 });
-      const ps = makePlayerStats();
-      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1 });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-        [ps, 'Ally', 5, campaignName, ALLY_MAX_HP],
-      ]);
-      expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
-        targetName: 'Ally',
-        sourceName: 'Cure Wounds',
-        actualHeal: 2,
-        newHp: 30,
-        maxHp: ALLY_MAX_HP,
-        rollInfo: '1d8=5 (5)',
-        maximize: false,
-        healingName: 'Cure Wounds',
-        remainingUses: 0,
-        maxUses: 1,
-        bonusDetails: [],
-      }]]);
-      expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=5 (5) — Regained 2 HP (no uses remaining).');
-    });
-
-    it('negative-delta residual: a bucket whose current EXCEEDS the ally max clamps to the ally max — the delta is negative against the ALLY frame, never fabricated on the healer frame', async () => {
-      // Stale/inconsistent bucket (GM max edit-down or a thin seed): current
-      // 35 vs ally max 30. applyHealingDirectly's existing math
-      // (min(max, current+amount) - current) yields -5 — the fix guarantees
-      // the frame is the ALLY's; the old healer-frame clamp instead "healed"
-      // this target UP to 20 (+5 over a bucket that already reads 35).
-      runtimeMap({ currentHitPoints: 35 });
-      const ps = makePlayerStats();
-      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1 });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-        [ps, 'Ally', 5, campaignName, ALLY_MAX_HP],
-      ]);
-      expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
-        targetName: 'Ally',
-        sourceName: 'Cure Wounds',
-        actualHeal: -5,
-        newHp: ALLY_MAX_HP,
-        maxHp: ALLY_MAX_HP,
-        rollInfo: '1d8=5 (5)',
-        maximize: false,
-        healingName: 'Cure Wounds',
-        remainingUses: 0,
-        maxUses: 1,
-        bonusDetails: [],
-      }]]);
-      expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=5 (5) — Already at full HP (no uses remaining).');
-    });
-
-    it('resolves the ally max from the live combatSummary row when the bucket carries no max (monster face)', async () => {
+  // The FIXED lanes pass the ALLY's resolved max as applyHealingDirectly's
+  // 5th argument. The other two sources are pinned in place: the seeded
+  // 'hitPoints' bucket by the opening census, the explicit `undefined`
+  // (unresolvable) by the self-default face. This test pins the resolver's
+  // ROW leg — no bucket max, but the live combatSummary row carries maxHp.
+  // (The clamp arithmetic on top of the resolved max is healingRoll.js's own
+  // implementation, pinned in healingRoll.test.js — not re-pinned here.)
+  describe('resolveTargetMaxHp row leg (monster face)', () => {
+    it('resolves the ally max from the live combatSummary row when the bucket carries no max — the heal clamps against the ROW max, never the healer frame', async () => {
       // No bucket 'hitPoints' for the monster, but the live board row carries
       // maxHp 22 — the resolver's row leg (hpModifier's monster order). The
-      // SSE row must carry the ROW max, not the healer's 20.
+      // old healer-frame clamp would have written min(20, 10+15) = 20 →
+      // 'Regained 10 HP'; the fixed frame clamps at the row's 22 → 12.
       combatData.getCombatSummary.mockReturnValue({
         creatures: [{ name: 'Grimlock', type: 'monster', maxHp: 22 }],
       });
@@ -776,23 +667,15 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
         [ps, 'Grimlock', 15, campaignName, 22],
       ]);
-      expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
-        targetName: 'Grimlock',
-        sourceName: 'Lay on Hands',
-        actualHeal: 12,
-        newHp: 22,
-        maxHp: 22,
-        rollInfo: '15',
-        maximize: false,
-        healingName: 'Lay on Hands',
-        bonusDetails: [],
-      }]]);
       expect(result.payload.description).toBe('Lay on Hands: 15 — Regained 12 HP');
     });
   });
 
-  // ── Refusal family: all three console.error branches ───────────
+  // ── Refusal family: the two console.error branches this lane owns ──
 
+  // The healer_kit MISSING-HD-SOURCE refusal face (flat-lane roll-null via an
+  // unresolvable 'healer_kit' token) is owned by
+  // healingHandler.healerKit.test.js in stronger form — not re-pinned here.
   describe('refusal family (expression + flat lanes)', () => {
     it.each([
       {
@@ -801,22 +684,6 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
         actionName: 'Cure Wounds',
         rollNull: true,
         consoleMessage: '[healingHandler] Cure Wounds: rollExpression returned null',
-      },
-      {
-        // Healer-feat tend face (owner formula ruling 2026-12-14): the
-        // 'healer_kit' token resolves ONLY through the caller-supplied
-        // target-derived binding (healingHandler.js resolveTargetMaxHitDice →
-        // automationExpressions extraTokens). This fixture's target has NO
-        // Hit Dice source — no board row (getCombatSummary null) and the inert
-        // fetch yields {} (no character level) — so the token survives
-        // verbatim and the real roller returns null for it (probe-verified):
-        // the MISSING-HD-SOURCE refusal face. The heal faces (resolvable
-        // target → '1d6 + 4 + N') live in healingHandler.healerKit.test.js.
-        case: 'flat lane: healer_kit expression, no resolvable Hit Dice source for the target (uses:null)',
-        automation: { healExpression: '1d6 + 4 + healer_kit', uses: null },
-        actionName: 'Healer',
-        rollNull: true,
-        consoleMessage: '[healingHandler] Healer: rollExpression returned null',
       },
       {
         case: 'flat lane: string healAmount is REFUSED (no silent 0, no concat) — the string-vs-number contract',

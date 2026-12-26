@@ -1,25 +1,27 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // CelestialResilienceModal — thin prop-binding wrapper over shared/CreatureSelectionModal.jsx.
 //
-// Lane split (verified against sibling headers 2026-12-13):
+// Lane split (verified against sibling headers 2026-12-25):
 //   - shared/CreatureSelectionModal.test.jsx (component-seam lane) owns the picker
 //     INTERNALS stronger than any re-pin here could: row toggle/highlight/Confirm
 //     count, maxTargets cap semantics, the rowAriaLabel/HP-affordance law, and
-//     overlay/distance lookup gating on campaignName/attackerName.
+//     overlay/distance lookup gating on campaignName/attackerName (no
+//     campaignName ⇒ lookups never fire — CreatureSelectionModal.jsx:489). This
+//     wrapper passes no campaignName, so no map-service mock is needed here.
 //   - CharSpecialActions.modalsInline.test.jsx owns the HOST-side dispatch and the
 //     confirm-path addEntry/setTempHp writes; its Celestial Resilience cases pin
 //     CharSpecialActionsModals.jsx's own inline DIRECT picker mount (interpolated
 //     copy) behind a picker mock — it never renders this wrapper.
 //   - ShortRestModal.celestialResilience.test.jsx / LongRestButton lanes own their
-//     direct CreatureSelectionModal mounts (picker stubbed).
+//     direct CreatureSelectionModal mounts (picker stubbed) and delegate the
+//     cap/disabled contract to this file + the seam lane.
 //   - CharActionModals.* lanes mock this wrapper (host prop wiring only).
 // This file is the ONLY lane rendering the real wrapper over the real picker. It
 // owns the wrapper's open-props contract and callback bindings: hardcoded
 // title/confirm copy, maxTargets-interpolated description + fa-shield-heart
 // icons (typo regression pin, bug-shortrest-celestial-icon-typo), self/ally
-// temp-HP note interpolation, creatureTargets/maxTargets/onConfirm/onSkip
-// passthrough, and the fact that no
-// campaignName/attackerName is threaded (map lookups must never fire here).
+// temp-HP note interpolation, and creatureTargets/maxTargets/onConfirm/onSkip
+// passthrough.
 //
 // Source coupling (fixpass#591, 2026-12-18): the description interpolates
 // maxTargets — the inline-mount sibling idiom CharSpecialActionsModals.jsx:394 —
@@ -28,24 +30,7 @@
 // maxTargets: 2 and asserts the "up to 2" copy, so reverting to a hardcoded
 // count goes RED.
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
-
-// Map-overlay lookups are campaign-gated inside CreatureSelectionModal; this wrapper
-// passes no campaignName, so the service must never fire. Mocked for isolation and
-// to make the never-fire assertion observable.
-const mockGetCurrentOverlayTarget = vi.fn();
-const mockGetCreaturesInsideOverlay = vi.fn();
-const mockGetTargetMapStatuses = vi.fn();
-
-vi.mock('../../../../services/maps/spellOverlayService.js', async (importOriginal) => {
-    const actual = await importOriginal();
-    return {
-        ...actual,
-        getCurrentOverlayTarget: (...args) => mockGetCurrentOverlayTarget(...args),
-        getCreaturesInsideOverlay: (...args) => mockGetCreaturesInsideOverlay(...args),
-        getTargetMapStatuses: (...args) => mockGetTargetMapStatuses(...args),
-    };
-});
+import { describe, it, expect, vi } from 'vitest';
 
 import CelestialResilienceModal from './CelestialResilienceModal.jsx';
 
@@ -69,13 +54,6 @@ function makeProps(overrides) {
         ...(overrides || {}),
     };
 }
-
-// clearAllMocks would not strip mockResolvedValue — mockReset each module mock.
-afterEach(() => {
-    mockGetCurrentOverlayTarget.mockReset();
-    mockGetCreaturesInsideOverlay.mockReset();
-    mockGetTargetMapStatuses.mockReset();
-});
 
 // Row matchers use a NAME-PREFIX regex only: the seam's rowAriaLabel law (HP
 // segments ride the accessible name) is owned by the component-seam lane, not
@@ -135,12 +113,5 @@ describe('CelestialResilienceModal', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
         expect(props.onSkip).toHaveBeenCalledTimes(1);
         expect(props.onConfirm).not.toHaveBeenCalled();
-    });
-
-    it('threads no campaignName/attackerName — campaign-gated map lookups never fire', () => {
-        render(<CelestialResilienceModal {...makeProps()} />);
-        expect(mockGetCurrentOverlayTarget).not.toHaveBeenCalled();
-        expect(mockGetCreaturesInsideOverlay).not.toHaveBeenCalled();
-        expect(mockGetTargetMapStatuses).not.toHaveBeenCalled();
     });
 });

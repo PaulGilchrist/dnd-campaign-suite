@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 /**
  * confusion turn-start lane — confusionTurnStartHandler.js (the trio seam map
  * lives in confusionHandler.saveResults.test.js header).
@@ -24,7 +24,8 @@
  *
  * Rules note: 4-band d10 table (1=move_random, 2-6=do_nothing,
  * 7-8=attack_random, 9-10=choose) + d4 direction sub-table (1=N,2=E,3=S,4=W),
- * pinned strict over all rows. Turn-based only: nothing here is a clock.
+ * pinned at every d10 band boundary + all four d4 directions. Turn-based only:
+ * nothing here is a clock.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -123,14 +124,13 @@ describe('handleConfusionTurnStart (live lane)', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    // Module's own d10 band table, strict over all 10 rows: full own-composition
-    // behaviorText + behavior key + echoed roll value.
+    // Module's own d10 band table at every band boundary (1|2, 2|6, 7|8, 9|10):
+    // full own-composition behaviorText + behavior key + echoed roll value.
+    // Interior rows 3-5 ride the same do_nothing branch as 2 — no mutant can
+    // separate them, so the boundaries carry the pin.
     it.each([
         [1, 'move_random', 'Rolled 1: Goblin moves randomly to the north. No action taken.'],
         [2, 'do_nothing', 'Rolled 2: Goblin does nothing (no movement or actions).'],
-        [3, 'do_nothing', 'Rolled 3: Goblin does nothing (no movement or actions).'],
-        [4, 'do_nothing', 'Rolled 4: Goblin does nothing (no movement or actions).'],
-        [5, 'do_nothing', 'Rolled 5: Goblin does nothing (no movement or actions).'],
         [6, 'do_nothing', 'Rolled 6: Goblin does nothing (no movement or actions).'],
         [7, 'attack_random', 'Rolled 7: Goblin takes the Attack action against a random creature within reach.'],
         [8, 'attack_random', 'Rolled 8: Goblin takes the Attack action against a random creature within reach.'],

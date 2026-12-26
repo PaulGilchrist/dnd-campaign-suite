@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /**
  * SleepShakeModal.test.jsx — the Q5-C sleep-shake DOOR (owner ruling 2026-11-29,
  * Option C wire-up of the #1957–#1959 sleep_shake family). Mirror of
@@ -32,11 +32,13 @@
  *   sleep_staged te, the real wakeSleepTarget no-ops (false, ZERO campaign
  *   writes, never a throw) and handleConfirm is the real worker — condition
  *   strip + exactly one condition-removed row + one ability_use row.
- * - G8a=B (lane GY, owner ruling 2026-11-30): the real-stack deny pins —
+ * - G8a=B (lane GY, owner ruling 2026-11-30): the real-stack deny pin —
  *   enforcement ON + spent Action over the REAL chargeEconomy + REAL
- *   logFeatureRefusal: zero store writes, real shake_awake_refused row, error
- *   face, modal stays open; the custom-featureName twin (#632-artifact head
- *   #2) proves the refusal row carries the name the action claimed.
+ *   logFeatureRefusal: zero store writes, real refusal row, error face,
+ *   modal stays open. Parameterized rows: the default 'Shake Awake' row and
+ *   the custom-featureName row (#632-artifact head #2) prove the refusal
+ *   row (abilityName, description, automationType slug) carries the name
+ *   the action claimed.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -67,12 +69,8 @@ vi.mock('../../../../hooks/ui/useOverlayEntranceFocus.js', () => ({
 // fake store, narrow enough for sleepService + wakeOnDamageShake only.
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => {
   const store = {};
-  const reads = [];
   const writes = [];
-  const getRuntimeValue = (name, key) => {
-    reads.push([name, key]);
-    return (store[name] && store[name][key]) ?? null;
-  };
+  const getRuntimeValue = (name, key) => (store[name] && store[name][key]) ?? null;
   const setRuntimeValue = (name, key, value) => {
     writes.push([name, key, JSON.parse(JSON.stringify(value))]);
     store[name] = { ...(store[name] || {}), [key]: value };
@@ -86,7 +84,7 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => {
     }
     return Promise.resolve();
   });
-  return { getRuntimeValue, setRuntimeValue, deleteRuntimeKey, __store: store, __reads: reads, __writes: writes };
+  return { getRuntimeValue, setRuntimeValue, deleteRuntimeKey, __store: store, __writes: writes };
 });
 vi.mock('../../../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
@@ -261,7 +259,6 @@ describe('SleepShakeModal — real-lane end-to-end strip (te + condition + logs)
   beforeEach(async () => {
     vi.clearAllMocks(); // clears calls/results; the plain fake-store closures persist
     Object.keys(runtimeState.__store).forEach(k => delete runtimeState.__store[k]);
-    runtimeState.__reads.length = 0;
     runtimeState.__writes.length = 0;
     // Delegate the two seam mocks to the REAL modules (the mocked leaf imports
     // — fake store, addEntry capture, getCombatContext — stay intercepted).
@@ -371,9 +368,34 @@ describe('SleepShakeModal — real-lane end-to-end strip (te + condition + logs)
   // G8a=B (lane GY, owner ruling 2026-11-30) — confirm-time DENY over the
   // REAL chargeEconomy + refusalLog lanes (only addEntry/the store fake are
   // intercepted): enforcement ON with the Action already spent ⇒ the press
-  // refuses with ZERO writes, refuses via the real shared refusal-row helper
-  // (automationType shake_awake_refused), and keeps the modal open.
-  it('G8a=B enforcement ON + spent Action: confirm denies — zero store writes, real shake_awake_refused row, error face, no close', async () => {
+  // refuses with ZERO writes, refuses via the real shared refusal-row helper,
+  // and keeps the modal open. Parameterized rows: the default 'Shake Awake'
+  // row pins the real row shape, and the custom-featureName row
+  // (#632-artifact head #2, 2026-12-18) pins the single-source law — the
+  // refusal row's abilityName, description and automationType slug all
+  // follow the claimed displayName (refusalLog.js featureSlug), never a
+  // hardcoded 'Shake Awake'. Mutant: reverting the refusal to a hardcoded
+  // name turns the Custom Wake row RED.
+  it.each([
+    {
+      featureName: 'Shake Awake',
+      errorFace: /no Action remaining this turn/,
+      refusal: {
+        automationType: 'shake_awake_refused',
+        abilityName: 'Shake Awake',
+        description: 'Shake Awake refused: Hero has no Action remaining this turn. Nothing spent.',
+      },
+    },
+    {
+      featureName: 'Custom Wake',
+      errorFace: /Custom Wake refused/,
+      refusal: {
+        automationType: 'custom_wake_refused',
+        abilityName: 'Custom Wake',
+        description: 'Custom Wake refused: Hero has no Action remaining this turn. Nothing spent.',
+      },
+    },
+  ])('G8a=B enforcement ON + spent Action denies ($featureName): zero store writes, real refusal row, error face, no close', async ({ featureName, errorFace, refusal }) => {
     runtimeState.__store.campaign = {
       enforcement: { mode: 'on', actionEconomy: true, movementBudget: true },
       turnState: { Hero: { ...emptyTurnEntry(), actionsUsed: 1 } },
@@ -381,56 +403,22 @@ describe('SleepShakeModal — real-lane end-to-end strip (te + condition + logs)
     };
 
     const onClose = vi.fn();
-    render(<SleepShakeModal {...makeProps({ onClose, targets: ['Goblin A'], featureName: 'Shake Awake' })} />);
-    selectAndShake();
+    render(<SleepShakeModal {...makeProps({ onClose, targets: ['Goblin A'], featureName })} />);
+    fireEvent.click(document.querySelectorAll('input[type=radio]')[0]);
+    fireEvent.click(screen.getByRole('button', { name: `${featureName} (Goblin A)` }));
     await waitFor(() => expect(addEntry).toHaveBeenCalled());
 
     expect(runtimeState.__writes).toHaveLength(0); // no wake, no charge, nothing
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByText(/no Action remaining this turn/)).toBeInTheDocument();
+    expect(screen.getByText(errorFace)).toBeInTheDocument();
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
       type: 'automation',
-      automationType: 'shake_awake_refused',
       reason: 'no action remaining',
       characterName: 'Hero',
-      abilityName: 'Shake Awake',
-      description: 'Shake Awake refused: Hero has no Action remaining this turn. Nothing spent.',
+      ...refusal,
     }));
     // refusalLog frames it as <featureName> refused: … — not an ability_use.
     expect(addEntry.mock.calls[0][1].type).toBe('automation');
-    expect(consoleSpy).not.toHaveBeenCalled();
-  });
-
-  // #632-artifact head #2 (2026-12-18): the refusal row's featureName is the
-  // single-source displayName — a custom feature's refusal never logs a name
-  // the action never claimed (#484 coherence, the same law #625 landed for
-  // handleConfirm). The automationType slug follows the name fleet-wide
-  // (refusalLog.js featureSlug); the machine token is `reason`. Mutant:
-  // reverting the refusal to a hardcoded 'Shake Awake' turns this RED.
-  it('G8a=B deny carries a CUSTOM featureName into the refusal row — abilityName + description + slug all follow displayName', async () => {
-    runtimeState.__store.campaign = {
-      enforcement: { mode: 'on', actionEconomy: true, movementBudget: true },
-      turnState: { Hero: { ...emptyTurnEntry(), actionsUsed: 1 } },
-      targetEffects: [],
-    };
-
-    const onClose = vi.fn();
-    render(<SleepShakeModal {...makeProps({ onClose, targets: ['Goblin A'], featureName: 'Custom Wake' })} />);
-    fireEvent.click(document.querySelectorAll('input[type=radio]')[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Custom Wake (Goblin A)' }));
-    await waitFor(() => expect(addEntry).toHaveBeenCalled());
-
-    expect(runtimeState.__writes).toHaveLength(0); // no wake, no charge, nothing
-    expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByText(/Custom Wake refused/)).toBeInTheDocument();
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      type: 'automation',
-      automationType: 'custom_wake_refused',
-      reason: 'no action remaining',
-      characterName: 'Hero',
-      abilityName: 'Custom Wake',
-      description: 'Custom Wake refused: Hero has no Action remaining this turn. Nothing spent.',
-    }));
     expect(consoleSpy).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 // Portent (Divination Wizard) automation handler. Deterministic pure-behaviour suite:
 // guard clauses, portentDiceChoice modal payload contract, and applyPortentChoice
 // outcome math / pool / log behavior (consumed by CharSpecialActions.jsx).
@@ -98,8 +98,11 @@ describe('Portent Handler', () => {
     beforeEach(setupMocks);
 
     describe('handle - guard clauses', () => {
-        it('returns popup when no portent dice', async () => {
-            getRuntimeValue.mockReturnValue(undefined);
+        it.each([
+            ['no stored dice', undefined],
+            ['unparseable stored dice', '{broken'],
+        ])('returns popup when %s', async (_label, storedDice) => {
+            getRuntimeValue.mockImplementation((_name, key) => (key === 'portentDice' ? storedDice : undefined));
             const result = await handle(mockAction, mockPlayerStats, mockCampaignName);
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('No foretelling rolls remaining');
@@ -172,7 +175,12 @@ describe('Portent Handler', () => {
             expect(result.payload.diceOptions).toEqual([15, 8]);
         });
 
-        it('returns modal with most recent save event', async () => {
+        // fixpass#655 FACE 2: the save lane stamps an authored numeric saveDc: 0
+        // (saveProcessing.js rides it raw) — the portent context transport must
+        // ride it too; the old `|| null` re-collapsed it. MUTANT NOTE: reverting
+        // findMostRecentEvent's saveDc leg to `|| null` reddens the saveDc: 0
+        // row (null) — the DC-0 save flip then claimed no outcome note downstream.
+        it.each([[14], [0]])('rides the authored saveDc (%s) into the portent modal context', async (saveDc) => {
             mockPortentDice('[15, 8]');
             mockLastAttack({
                 rollType: 'save',
@@ -181,39 +189,18 @@ describe('Portent Handler', () => {
                 bonus: 2,
                 saveType: 'wisdom',
                 saveResult: 'failure',
-                saveDc: 14,
+                saveDc,
                 timestamp: makeTimestamp(),
             });
 
             const result = await handle(mockAction, mockPlayerStats, mockCampaignName);
+
             expect(result.type).toBe('modal');
+            expect(result.modalName).toBe('portentDiceChoice');
             expect(result.payload.targetName).toBe('Wizard');
             expect(result.payload.eventType).toBe('save');
-            expect(result.payload.context.saveDc).toBe(14);
+            expect(result.payload.context.saveDc).toBe(saveDc);
             expect(result.payload.context.oldSuccess).toBe(false);
-        });
-
-        // fixpass#655 FACE 2: the save lane stamps an authored numeric saveDc: 0
-        // (saveProcessing.js rides it raw) — the portent context transport must
-        // ride it too; the old `|| null` re-collapsed it. MUTANT NOTE: reverting
-        // findMostRecentEvent's saveDc leg to `|| null` reddens the pin below
-        // (null) — the DC-0 save flip then claimed no outcome note downstream.
-        it('rides an authored saveDc: 0 into the portent context', async () => {
-            mockPortentDice('[15, 8]');
-            mockLastAttack({
-                rollType: 'save',
-                attackerName: 'Wizard',
-                d20: 3,
-                bonus: 4,
-                saveType: 'wisdom',
-                saveResult: 'failure',
-                saveDc: 0,
-                timestamp: makeTimestamp(),
-            });
-
-            const result = await handle(mockAction, mockPlayerStats, mockCampaignName);
-
-            expect(result.payload.context.saveDc).toBe(0);
         });
 
         it('sorts dice options in descending order', async () => {
@@ -332,19 +319,9 @@ describe('Portent Handler', () => {
 
         // fixpass#630 (census :1163 regression): the awaited engine result gates the
         // damage claim. Under the un-awaited shape the gate saw a truthy Promise and
-        // claimed damage even on refusal — the refusal leg below is the mutant
-        // discriminator (no-await ⇒ "Damage rolled" present ⇒ fail).
-        it('claims the damage roll in the log when the application is applied', async () => {
-            mockPortentDice('[15, 8]');
-            rollExpression.mockReturnValue({ total: 8, rolls: [5, 3], modifier: 0 });
-            applyDamageToTarget.mockResolvedValue({ applied: true });
-
-            await applyPortentChoice(missToHitArgs(baseAttackEvent(), baseContext()));
-
-            const logEntry = addEntry.mock.calls.map(c => c[1]).find(e => e.abilityName === 'Portent');
-            expect(logEntry.description).toContain('Damage rolled: 8.');
-        });
-
+        // claimed damage even on refusal — this refusal leg is the mutant
+        // discriminator (no-await ⇒ "Damage rolled" present ⇒ fail). The
+        // applied-face claim is pinned exactly by the shared-behavior log test below.
         it('drops the damage claim from the log when the application is refused (null)', async () => {
             mockPortentDice('[15, 8]');
             rollExpression.mockReturnValue({ total: 8, rolls: [5, 3], modifier: 0 });
@@ -357,9 +334,12 @@ describe('Portent Handler', () => {
             expect(logEntry.description).not.toContain('Damage rolled');
         });
 
-        it('does not trigger damage when rollExpression returns null or zero', async () => {
+        it.each([
+            ['null result', null],
+            ['zero total', { total: 0, rolls: [1], modifier: 0 }],
+        ])('does not trigger damage when rollExpression returns a %s', async (_label, dmgResult) => {
             mockPortentDice('[15, 8]');
-            rollExpression.mockReturnValue(null);
+            rollExpression.mockReturnValue(dmgResult);
 
             await applyPortentChoice(missToHitArgs(baseAttackEvent(), baseContext()));
 
@@ -367,7 +347,8 @@ describe('Portent Handler', () => {
             expect(applyDamageToTarget).not.toHaveBeenCalled();
         });
 
-        it('handles applyDamageToTarget throwing without crashing', async () => {
+        it('handles applyDamageToTarget throwing without crashing and claims no damage', async () => {
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             mockPortentDice('[15, 8]');
             rollExpression.mockReturnValue({ total: 8, rolls: [5, 3], modifier: 0 });
             applyDamageToTarget.mockImplementation(() => { throw new Error('damage failed'); });
@@ -375,7 +356,12 @@ describe('Portent Handler', () => {
             await expect(applyPortentChoice(missToHitArgs(baseAttackEvent(), baseContext())))
                 .resolves.toBeDefined();
 
-            expect(rollExpression).toHaveBeenCalledWith('1d8+3');
+            // The awaited catch is live (fixpass#630): the failure is logged and
+            // the refused apply claims NO damage in the usage log.
+            expect(consoleErrorSpy).toHaveBeenCalledWith('[portent] applyDamageToTarget failed:', expect.any(Error));
+            const logEntry = addEntry.mock.calls.map(c => c[1]).find(e => e.abilityName === 'Portent');
+            expect(logEntry.description).not.toContain('Damage rolled');
+            consoleErrorSpy.mockRestore();
         });
 
         // fixpass#655 FACE 1 FLIP: the undo heals the APPLIED damage, never the
@@ -442,12 +428,13 @@ describe('Portent Handler', () => {
                 actualDamage: 5,
             };
 
-            await applyPortentChoice(hitToMissArgs(eventData, {
+            const result = await applyPortentChoice(hitToMissArgs(eventData, {
                 ...baseContext(),
                 oldTotal: 22,
                 oldHit: true,
             }));
 
+            expect(result.payload.description).toContain('Undid 5 damage.');
             // 18 + 5 = 23 (99999 sentinel cap not binding)
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'Goblin',
@@ -612,74 +599,40 @@ describe('Portent Handler', () => {
             });
         }
 
-        it('reports save outcome change from failure to success', async () => {
-            mockPortentDice('[15, 8]');
-
-            const result = await applySave(baseSaveEvent(), baseSaveContext(), 15);
-
-            expect(result.payload.description).toBe(
-                'Target: TestWizard<br/>WISDOM: Original d20(3) + 4 = 7 → Portent d20(15) + 4 = <strong>19</strong><br/><i>The save now succeeds!</i>'
-            );
-        });
-
-        it('reports save outcome change from success to failure', async () => {
-            mockPortentDice('[15, 8]');
-
-            const result = await applySave(
-                { ...baseSaveEvent(), d20: 18 },
-                { ...baseSaveContext(), oldSuccess: true },
-                8
-            );
-
-            expect(result.payload.description).toContain('The save now fails!');
-        });
-
-        it('reports no outcome note when outcome is unchanged', async () => {
-            mockPortentDice('[15, 8]');
-
-            // still fails: 8 + 4 = 12 < 14
-            let result = await applySave({ ...baseSaveEvent(), d20: 5 }, baseSaveContext(), 8);
-            expect(result.payload.description).not.toContain('now succeeds');
-            expect(result.payload.description).not.toContain('now fails');
-
-            // still succeeds: 15 + 4 = 19 >= 14
-            result = await applySave(
-                { ...baseSaveEvent(), d20: 18 },
-                { ...baseSaveContext(), oldSuccess: true },
-                15
-            );
-            expect(result.payload.description).not.toContain('now succeeds');
-            expect(result.payload.description).not.toContain('now fails');
-        });
-
-        it('reports no outcome note when saveDc, context, or oldSuccess is null', async () => {
-            mockPortentDice('[15, 8]');
-
-            let result = await applySave(baseSaveEvent(), { ...baseSaveContext(), saveDc: null }, 15);
-            expect(result.payload.description).not.toContain('now succeeds');
-            expect(result.payload.description).not.toContain('now fails');
-
-            result = await applySave(baseSaveEvent(), null, 15);
-            expect(result.payload.description).not.toContain('now succeeds');
-            expect(result.payload.description).not.toContain('now fails');
-
-            result = await applySave(baseSaveEvent(), { ...baseSaveContext(), oldSuccess: null }, 15);
-            expect(result.payload.description).not.toContain('now succeeds');
-            expect(result.payload.description).not.toContain('now fails');
-        });
-
         // fixpass#655 FACE 2 consumer leg: computeSaveOutcomeNote's == null gate
         // must SEE the authored 0 — a DC-0 save always succeeds, so the failure→
         // success flip must claim the note. The old `|| null` re-collapsed the 0
         // one hop downstream of the transport, leaving it behavior-inert.
-        // MUTANT NOTE: reverting the consumer leg to `|| null` reddens this pin
-        // (no outcome note).
-        it('reports the failure→success flip for an authored saveDc: 0', async () => {
+        // MUTANT NOTE: reverting the consumer leg to `|| null` reddens the
+        // saveDc: 0 row (no outcome note).
+        it.each([
+            ['failure to success', baseSaveEvent(), baseSaveContext(), 15,
+                'Target: TestWizard<br/>WISDOM: Original d20(3) + 4 = 7 → Portent d20(15) + 4 = <strong>19</strong><br/><i>The save now succeeds!</i>'],
+            ['success to failure', { ...baseSaveEvent(), d20: 18 }, { ...baseSaveContext(), oldSuccess: true }, 8,
+                'Target: TestWizard<br/>WISDOM: Original d20(18) + 4 = 22 → Portent d20(8) + 4 = <strong>12</strong><br/><i>The save now fails!</i>'],
+            ['authored saveDc: 0 failure to success', baseSaveEvent(), { ...baseSaveContext(), saveDc: 0 }, 15,
+                'Target: TestWizard<br/>WISDOM: Original d20(3) + 4 = 7 → Portent d20(15) + 4 = <strong>19</strong><br/><i>The save now succeeds!</i>'],
+        ])('reports the save outcome flip — %s', async (_label, eventData, context, chosenDie, expectedDescription) => {
             mockPortentDice('[15, 8]');
 
-            const result = await applySave(baseSaveEvent(), { ...baseSaveContext(), saveDc: 0 }, 15);
+            const result = await applySave(eventData, context, chosenDie);
 
-            expect(result.payload.description).toContain('The save now succeeds!');
+            expect(result.payload.description).toBe(expectedDescription);
+        });
+
+        it.each([
+            ['outcome unchanged (still fails)', { ...baseSaveEvent(), d20: 5 }, baseSaveContext(), 8],
+            ['outcome unchanged (still succeeds)', { ...baseSaveEvent(), d20: 18 }, { ...baseSaveContext(), oldSuccess: true }, 15],
+            ['saveDc null', baseSaveEvent(), { ...baseSaveContext(), saveDc: null }, 15],
+            ['context null', baseSaveEvent(), null, 15],
+            ['oldSuccess null', baseSaveEvent(), { ...baseSaveContext(), oldSuccess: null }, 15],
+        ])('reports no outcome note — %s', async (_label, eventData, context, chosenDie) => {
+            mockPortentDice('[15, 8]');
+
+            const result = await applySave(eventData, context, chosenDie);
+
+            expect(result.payload.description).not.toContain('now succeeds');
+            expect(result.payload.description).not.toContain('now fails');
         });
     });
 
@@ -745,22 +698,14 @@ describe('Portent Handler', () => {
             });
         }
 
-        it('removes chosen die at its index from the pool', async () => {
-            mockPortentDice('[8, 15, 8]');
-            await applyToAttack(15);
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'portentDice', '[8,8]', mockCampaignName);
-        });
-
-        it('removes first matching die when duplicates exist', async () => {
-            mockPortentDice('[15, 15, 8]');
-            await applyToAttack(15);
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'portentDice', '[15,8]', mockCampaignName);
-        });
-
-        it('falls back to sorted slice when chosen die not in pool', async () => {
-            mockPortentDice('[10, 5]');
-            await applyToAttack(99);
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'portentDice', '[5]', mockCampaignName);
+        it.each([
+            ['removes the chosen die at its index', '[8, 15, 8]', 15, '[8,8]'],
+            ['removes the first matching die when duplicates exist', '[15, 15, 8]', 15, '[15,8]'],
+            ['falls back to the sorted slice when the chosen die is not in the pool', '[10, 5]', 99, '[5]'],
+        ])('die pool: %s', async (_label, pool, chosenDie, expected) => {
+            mockPortentDice(pool);
+            await applyToAttack(chosenDie);
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'portentDice', expected, mockCampaignName);
         });
 
         it('marks portentUsedThisTurn as true', async () => {
@@ -811,7 +756,9 @@ describe('Portent Handler', () => {
         it('includes damage rolled in log when damage was applied', async () => {
             mockPortentDice('[15, 8]');
             rollExpression.mockReturnValue({ total: 7, rolls: [4, 3], modifier: 0 });
-            applyDamageToTarget.mockReturnValue({ applied: true });
+            // fixpass#630 async contract — the engine is async; mock the resolved
+            // shape so the awaited gate is exercised honestly.
+            applyDamageToTarget.mockResolvedValue({ applied: true });
 
             await applyPortentChoice({
                 action: mockAction,

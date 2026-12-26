@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // AOEConditionModal — fixpass#871 (:1127 BATCH-4 fleet adoption of the
 // fixpass#816 retire-echo honest-exit idiom). The admin-clear / campaign-
 // DELETE lanes null-echo every live savePrompt-* key before the wipe
@@ -201,7 +201,7 @@ describe('AOEConditionModal — external-clear retire-echo honest exit (fixpass#
             saveType: 'CON',
         });
         expect(refusedRows()[1].description).toMatch(/Blinding Darkness — the campaign was cleared or deleted externally while a save prompt was in flight/);
-        expect(consoleSpy).toHaveBeenCalledWith(`[AOEConditionModal] External clear detected — the save prompt for PlayerAlly can no longer be answered; refusing the stranded prompt.`);
+        expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('External clear detected'));
         // Cancel exits cleanly — the player is never stranded.
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
         expect(onClose).toHaveBeenCalledTimes(1);

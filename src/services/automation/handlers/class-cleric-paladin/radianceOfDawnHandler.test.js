@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 // Deterministic contract suite for radianceOfDawnHandler: Channel Divinity charge
 // gate (zero-spend census), full-shape modal payload, level-resolved damage,
 // ruleset-dependent dcSuccess (5e 'half' vs 2024 'none' success damage),
@@ -230,30 +230,21 @@ describe('radianceOfDawnHandler.handle', () => {
     });
   });
 
-  it('coerces a missing saveDc to the ability DC (saveAbility passes through) and defaults CON/empty-damage/10ft', async () => {
+  it('defaults a missing saveType to CON, missing damage to an empty expression, and a non-emanation shape to 10ft', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
     seedSummary([makeCreature('Goblin')]);
-    // Asymmetric scores make the DC discriminating: 13 (8 + WIS 2 + prof 3) is
-    // only reachable if saveDc was coerced to 'ability' AND saveAbility 'WIS'
-    // reached buildSaveDc — a dropped coercion falls to the error-path 10, a
-    // clobbered saveAbility (CON −2) to 9. The arithmetic itself is owned by
-    // savePrompt.test.js; this pins the handler's wiring only. The row
-    // DECLARES damageType (as both disk rows do) — the retired
-    // `damageType: undefined → 'Radiant'` default leg is a REFUSAL now
-    // (Class A #1098, pinned below).
-    const stats = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: 2 }, { name: 'Constitution', bonus: -2 }] });
-
+    // The missing-saveDc coercion face (`saveDc ?? 'ability'` → the authored
+    // WIS face) is pinned once, across BOTH seams, by the seam-parity test in
+    // the confirm suite; the DC arithmetic itself is owned by savePrompt.test.js.
     const result = await handle(
-      makeAction({ saveDc: undefined, saveType: undefined, damage: undefined, shape: 'burst_20ft' }),
-      stats, campaignName, null,
+      makeAction({ saveType: undefined, damage: undefined, shape: 'burst_20ft' }),
+      makePlayerStats(), campaignName, null,
     );
 
     expect(result.type).toBe('modal');
     expect(result.payload).toMatchObject({
-      saveDc: 13,
       saveType: 'CON',
       damageExpression: '',
-      damageType: 'Radiant',
       rangeFeet: 10,
     });
   });
@@ -300,13 +291,12 @@ describe('radianceOfDawnHandler.handle', () => {
 
   it('opens the modal with empty creatureTargets when no combat is active', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
-    combatData.loadCombatSummary.mockResolvedValue(null);
+    // beforeEach default: loadCombatSummary resolves null (no active combat).
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
     expect(result.type).toBe('modal');
     expect(result.payload.creatureTargets).toEqual([]);
-    expect(combatData.loadCombatSummary).toHaveBeenCalledTimes(1);
   });
 
   // NaN-GATE family PART 2(1) (fixpass⚠#360): the shared
@@ -315,12 +305,13 @@ describe('radianceOfDawnHandler.handle', () => {
   // and the spend line wrote NaN−1 into channelDivinityCharges. The guard
   // refuses with the leg's own popup: loud console.error, ZERO writes, NO
   // W13=A refusal row (a corrupt store is NOT a uses-exhausted row).
+  // Two discriminating corrupt faces: 'abc' covers the Number()→NaN coercion
+  // ('{}' and a literal NaN collapse into the identical predicate), Infinity
+  // covers the isFinite-vs-`<= 0`-false distinction.
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
-  ])('refuses loudly with zero writes when stored charges are %s — NaN would sail past `<= 0` into the spend', async (_label, charges) => {
+  ])('refuses loudly with zero writes when stored charges are %s — a corrupt bucket would sail past `<= 0` into the spend', async (_label, charges) => {
     useRuntimeState.getRuntimeValue.mockReturnValue(charges);
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -457,27 +448,8 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
     errSpy.mockRestore();
   });
 
-  // ── W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit) ──
-  // The ONE charge decrement for the whole press lives in confirm: the
-  // picker-open leg (handle) is zero-write, a cancelled pick wastes nothing,
-  // and a confirmed pick spends exactly once.
-
-  it('spends exactly one Channel Divinity charge at confirm (W10(a) spend-on-confirm)', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(2);
-    Math.random.mockReturnValue(0.01); // every NPC saves raw 1
-    seedSummary([makeCreature('Goblin')]);
-
-    const result = await confirmRadianceOfDawn(makeAction(), makePlayerStats(), campaignName, ['Goblin']);
-
-    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
-      ['TestCleric', 'channelDivinityCharges', 1, campaignName],
-    ]);
-    expect(result.type).toBe('popup');
-  });
-
   it('refuses with the W13=A row, the charges popup, and ZERO spend when charges are 0 at confirm (drained during picker dwell)', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(0);
-    Math.random.mockReturnValue(0.01);
     seedSummary([makeCreature('Goblin')]);
 
     const result = await confirmRadianceOfDawn(makeAction(), makePlayerStats(), campaignName, ['Goblin']);
@@ -525,7 +497,6 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
 
   it('FT-046 slice-then-gate: a zero-target confirm spends NOTHING (empty selection never burns the charge)', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
-    Math.random.mockReturnValue(0.01);
     seedSummary([makeCreature('Goblin')]);
 
     const result = await confirmRadianceOfDawn(makeAction(), makePlayerStats(), campaignName, []);
@@ -536,6 +507,10 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
   });
 
   it('rolls the level-resolved expression ONCE, damages every failing NPC in order, and commits the full contract', async () => {
+    // W10(a) spend-on-confirm from the STORED bucket (2 → 1, exactly once).
+    // The resolver's class-default fallback chain is owned by
+    // healingPoolHandler.test.js — this lane pins the handler's decrement only.
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
     Math.random.mockReturnValue(0.01); // every NPC saves raw 1
     const cs = seedSummary([makeCreature('Goblin'), makeCreature('Orc')]);
     const action = makeAction();

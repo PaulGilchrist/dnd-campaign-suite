@@ -1,5 +1,5 @@
-// @maintained-by-ai 2026-12-13 — CLA-071: Cutting Words — debuff CONTENT &
-// WORDING lane (non-latch sibling).
+// @maintained-by-ai 2026-12-25
+// CLA-071: Cutting Words — debuff CONTENT & WORDING lane (non-latch sibling).
 //
 // reactionDebuffHandler octet — lane: CUTTING WORDS content (default route →
 // handleBardicRoll → handleAttackRollDebuff / handleDamageDebuff → generic
@@ -11,13 +11,12 @@
 // defenderHp ON THIS ROUTE are pinned only here; the exact heal ARGS ride
 // .cuttingWords.latch.test.js on the same fixture), the damage-lane wording
 // (reduction + healed line + HP-suffix; the max(0) floor and the null-heal-
-// result shape with no HP-suffix), the 1d6 die-size pin (level-3 class_levels
-// lookup), the generic ability_use tail row (DEFAULT_EFFECT_ROUTE, tail:null —
-// the only file pinning that row's FULL shape; latch pins only its count), the
-// applied-response survivor leg on a rejected tail-log write (latch owns the
-// refusal-side survivor), and the bardicUsesMax front-door exhaustion channel
-// (the only no-uses_expression budget channel in the octet — earlyExits owns
-// the uses_expression-channel refusal, uses.test.js the stamp side).
+// result shape with no HP-suffix), the die-size pins (level-3 flat d6 lookup
+// + the 5e class_specific d10 dual-key read), the generic ability_use tail
+// row (DEFAULT_EFFECT_ROUTE, tail:null — full-shape row with the healed-
+// prose mirror; latch pins only its count, defaultPath the zero-damage
+// wording), and the applied-response survivor leg on a rejected tail-log
+// write (latch owns the refusal-side survivor).
 //
 // Seam map: .attacksVsAlly.test.js header carries the full octet map. Trim
 // 2026-12-13: the zero-damage reversal-failure and already-missed prose cases
@@ -25,19 +24,25 @@
 // effectiveAc case carries the "now misses! + No damage event found to
 // reverse" prose with null defenderHp and zero heal; its floor case carries
 // "already missed — no effect."), and the targetAc-fallback AC ladder is
-// pinned by defaultPath's no-effectiveAc cases. Not restated here: "Attack
-// still hits." + d20-floor-at-1 + AC-dash + no-recent-roll/mismatch exits +
-// no_defender gate → defaultPath.test.js; shield/target/null-combat-context
-// exits + uses_expression exhaustion → earlyExits.test.js; latch/marker/
-// identity + exact-arg heal args + refusal-log survivor →
-// cuttingWords.latch.test.js; budget stamp censuses + key selection →
-// uses.test.js; healed prose on the disadvantage route → attacksVsAlly.
-//
-// Arity note (family rec #1877/#1880): currentUsesFor (:418) reads
-// getRuntimeValue with 2 args while the gate reads (:613/:617) pass a
-// silently ignored 3rd campaignName; the exhaustion leg pins its ordered
-// exact 2-arg read array so a stray read or arity drift at THIS seam fails
-// here — the gate-read censuses are latch-owned and not re-pinned.
+// pinned by defaultPath's no-effectiveAc cases. Trim 2026-12-25: the
+// bardicUsesMax front-door exhaustion case is REMOVED — uses.test.js owns the
+// same handle() exhaustion path (zero writes, no_uses_remaining row, guard
+// order, identical bardic-key read census) and earlyExits.test.js owns the
+// popup/refusal-row copy template (both recharge labels); the channel
+// difference is resolveUsesBudget, which uses.test.js pins fully. In the
+// corrupt-die matrix the 'abc' case is REMOVED (Number('abc') is NaN — the
+// SAME validation branch as the missing-key case, and its rawDie-passthrough
+// divergence is already caught by that case's undefined-vs-NaN pin) and
+// REPLACED by the no-fall-through row (a corrupt flat 0 is selected and
+// refused, never falling through to a valid class_specific die — the fleet
+// resolver twin contract, catchable only with both keys present). Not
+// restated here: "Attack still hits." + d20-floor-at-1 + AC-dash + no-
+// recent-roll/mismatch exits + no_defender gate → defaultPath.test.js;
+// shield/target/null-combat-context exits + uses_expression exhaustion →
+// earlyExits.test.js; latch/marker/identity + exact-arg heal args +
+// refusal-log survivor → cuttingWords.latch.test.js; budget stamp censuses +
+// key selection → uses.test.js; healed prose on the disadvantage route →
+// attacksVsAlly.
 //
 // Deterministic: FROZEN Date.now in beforeEach (tail-row timestamp pinned
 // literal); vi.resetAllMocks + ALL lane defaults re-installed every test (bare
@@ -167,7 +172,7 @@ const popupFor = (description, defenderHp) =>
     ? { type: 'popup', payload: { type: 'automation_info', name: 'Cutting Words', description, automation: AUTO } }
     : { ...popupFor(description), defenderHp, resolved: true };
 
-// Generic DEFAULT_EFFECT_ROUTE tail row (handle()'s addEntry, :788) under the
+// Generic DEFAULT_EFFECT_ROUTE tail row (handle()'s addEntry, :1233) under the
 // frozen clock — description mirrors the popup literal, targetName is the
 // applied() attacker.
 const tailRow = (description) => ({
@@ -347,7 +352,13 @@ describe('CLA-071: Cutting Words — content & wording (non-latch lane)', () => 
   it.each([
     ['the level-matching entry has no die keys', [{ level: 1 }, { level: 2 }, { level: 3 }], undefined],
     ['the flat bardic_die is a corrupt 0', [{ level: 3, bardic_die: 0 }], 0],
-    ['the 5e class_specific die is non-numeric', [{ level: 3, class_specific: { bardic_inspiration_die: 'abc' } }], 'abc'],
+    // No-fall-through (fleet twin: automationInfoBuilder/bardic.test.js:94):
+    // a CORRUPT flat die is SELECTED (0 !== undefined) and refused — it never
+    // falls through to a VALID class_specific die. A `rawFlat || rawSpecific`
+    // falsy-fallthrough refactor (the retired `|| 6` shape) would silently roll
+    // the specific d10 here instead of refusing; the plain corrupt-0 row above
+    // (no specific present) cannot catch that.
+    ['a corrupt flat 0 does not fall through to a valid class_specific die', [{ level: 3, bardic_die: 0, class_specific: { bardic_inspiration_die: 10 } }], 0],
     // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): a
     // FRACTIONAL die (1.5 → '1d1.5' junk) is refused too — isInteger subsumes
     // isFinite (the finite-and-positive contract admitted it before).
@@ -371,30 +382,5 @@ describe('CLA-071: Cutting Words — content & wording (non-latch lane)', () => 
     } finally {
       consoleErrorSpy.mockRestore();
     }
-  });
-
-  it('bardic budget exhausted (no uses_expression): front-door refusal via the tracked bardic channel, one 2-arg read, refusal row logged', async () => {
-    // Only octet path exercising the no-uses_expression bardicUsesMax budget
-    // (earlyExits owns the uses_expression-channel refusal copy; uses.test.js
-    // the stamp side). Stored current 0 ⇒ handle() returns BEFORE
-    // getCombatContext/dispatch — the ordered read census proves nothing
-    // downstream of the front door ran (no latch/marker reads, no spend).
-    useRuntimeState.getRuntimeValue.mockReturnValue(0);
-
-    const result = await handle(makeCuttingWordsAction(), makeBardStats(), campaignName, mapName);
-
-    expect(result).toEqual(popupFor('Cutting Words has no uses remaining. Recharges on a Long Rest.'));
-    // Ordered EXACT-arity read census (:418 passes 2 args): the single budget
-    // read on the tracked bardic key is all that ran.
-    expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([[playerName, 'bardicInspirationUses']]);
-    expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
-    // W13=G12c promotion (G11-b list): one refusal row before the popup.
-    expect(logService.addEntry).toHaveBeenCalledTimes(1);
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'automation',
-      automationType: 'cutting_words_refused',
-      reason: 'no_uses_remaining',
-      description: 'Cutting Words refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
-    }));
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13 CharReactions reaction-SPELL dispatch faces: accessible-named hit/damage chips with exact lanes (hit rolls rollAttack(name, toHit, { forcedMode: undefined }) and never casts; damage casts via gateMetamagic(spell, {}) single entry), heal-expression lane + 'Healing' label, RB-1115 cannotAct zero-silence denial as one ordered 2x-census over both chips (exact CANNOT_ACT_REASON popups + disabled-attack affordance), name-cell castable-row testid + detail-popup open/close/upcast contract, default onCast→handleReactionSpellCast metaCtx threading, hit-cell branch census (attack/auto-hit/save-DC/empty). 2026-12-13 trim: the un-slowed plain damage-chip positive is pinned stronger (reference identity) by CharReactions.slow.test.jsx's SP-109 control; standalone heal-label and accessible-name tests folded into their lane tests (a label must ride the LIVE dispatch cell). SP-109 slow refusals in CharReactions.slow.test.jsx; Stand-row dispatch + feature-row RB-1115 denial in CharReactions.handlers.test.jsx (#1910); row assembly/dedup in CharReactions.edgeCases.test.jsx; section-omission in CharReactions.rendering.test.jsx; picker→handleReactiveSpellCast in CharReactions.reactiveSpell.test.jsx. Spell-reaction service math lives in src/services/automation lanes.
+// @maintained-by-ai 2026-12-25 CharReactions reaction-SPELL dispatch faces: one-render two-chip-lane census parameterized on the W-COND-OA #30 conditionAttackMode fold (hit chip rolls rollAttack(name, toHit, { forcedMode: fold }) and never casts; damage chip casts via gateMetamagic(spell, {}) single entry, silent), heal-expression lane + 'Healing' label, fixpass#300 damage+heal row rolls its authored attack and shows its damage face, RB-1115 cannotAct zero-silence denial as one ordered 2x-census over both chips (exact CANNOT_ACT_REASON popups + disabled-attack affordance), name-cell castable-row testid + detail-popup open/close/upcast contract, default onCast→handleReactionSpellCast metaCtx threading, hit-cell branch census (attack/auto-hit/save-DC/empty). 2026-12-25 trim: the hit-lane, blinded-fold and damage-chip tests consolidated into ONE parameterized row census (same fixture, sequential two-chip press — the hit press proves no-cast before the damage press proves the cast); heal-test lane negatives dropped (the chip census pins them on the same onClick; the reference-identity cast pin lives in CharReactions.slow.test.jsx's SP-109 control). SP-109 slow refusals in CharReactions.slow.test.jsx; Stand-row dispatch + feature-row RB-1115 denial in CharReactions.handlers.test.jsx (#1910); row assembly/dedup in CharReactions.edgeCases.test.jsx; section-omission in CharReactions.rendering.test.jsx; picker→handleReactiveSpellCast in CharReactions.reactiveSpell.test.jsx. Spell-reaction service math lives in src/services/automation lanes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
@@ -246,13 +246,14 @@ let gateMetamagic;
 let buildUpcastLevels;
 let rollAttack;
 
-// renderThornWhip: the one-spell attack-flavored table every chip test shares
-// (toHit 5, damage display '1d8+3 thunder' from the mock).
-function renderThornWhip(cannotAct = false) {
+// renderThornWhip: the one-spell attack-flavored table the chip census and the
+// cannotAct denial share (toHit 5, damage display '1d8+3 thunder' from the mock).
+function renderThornWhip({ cannotAct = false, conditionAttackMode } = {}) {
     getReactionSpellNames.mockReturnValue(new Set([THORN_WHIP.name]));
     resolveSpellDamageAtLevel.mockReturnValue('1d8+3 thunder');
     return render(<CharReactions {...createProps({
         cannotAct,
+        conditionAttackMode,
         playerStats: {
             ...basePlayerStats,
             spellAbilities: { ...basePlayerStats.spellAbilities, toHit: 5, spells: [THORN_WHIP] },
@@ -299,14 +300,23 @@ function expectZeroTrafficDenial() {
 }
 
 // Damage chip is the SINGLE cast entry point (gateMetamagic → prepareSpellCast
-// pays slots/concentration; CharReactions.jsx:354-365). Heal spells ride the
+// pays slots/concentration; CharReactions.jsx:514-525). Heal spells ride the
 // same lane via resolveHealExpression. The un-slowed PLAIN damage-chip positive
 // is pinned stronger (reference identity) by CharReactions.slow.test.jsx's
-// SP-109 control pair; here each chip test pins the accessible name riding the
-// LIVE dispatch cell plus that cell's exact lane.
+// SP-109 control pair; here the row census pins the accessible names riding the
+// LIVE dispatch cells plus each cell's exact lane. One render, TWO presses in
+// sequence: the hit press proves the roll-only face BEFORE the damage press
+// proves the cast face — a mutant that swaps or doubles either lane breaks the
+// ordered census. W-COND-OA #30 (owner ruling 2026-12-20): the hit-cell lane
+// FOLDS the attacker-own-condition face into forcedMode (a blinded attacker's
+// reaction spell attack rolls at disadvantage — RAW: conditions apply to ALL
+// attack rolls); the absent face stays the byte-identical undefined pin.
 describe('CharReactions - reaction-spell chips', () => {
-    it('hit chip is named "<Spell> reaction attack roll"; name-scoped press rolls the spell attack once and never casts', () => {
-        renderThornWhip();
+    it.each([
+        [undefined, undefined],
+        ['disadvantage', 'disadvantage'],
+    ])('one render, both chip lanes (conditionAttackMode=%s): hit chip rolls the spell attack once and never casts; damage chip casts via gateMetamagic(spell, {})', (conditionAttackMode, expectedForcedMode) => {
+        renderThornWhip({ conditionAttackMode });
 
         const hitChip = screen.getByLabelText('Thorn Whip reaction attack roll');
         expect(hitChip).toHaveClass('clickable');
@@ -315,37 +325,9 @@ describe('CharReactions - reaction-spell chips', () => {
         fireEvent.click(hitChip);
 
         expect(rollAttack).toHaveBeenCalledTimes(1);
-        expect(rollAttack).toHaveBeenCalledWith('Thorn Whip', 5, { forcedMode: undefined });
+        expect(rollAttack).toHaveBeenCalledWith('Thorn Whip', 5, { forcedMode: expectedForcedMode });
         // The attack chip must never dip into the cast lane.
         expect(gateMetamagic).not.toHaveBeenCalled();
-        expect(mockSetPopupHtml).not.toHaveBeenCalled();
-    });
-
-    // W-COND-OA #30 (owner ruling 2026-12-20): the hit-cell lane FOLDS the
-    // attacker-own-condition face — a blinded attacker's reaction spell attack
-    // rolls at disadvantage (RAW: conditions apply to ALL attack rolls). The
-    // pre-fix `forcedMode: undefined` pin skipped the fold; the test above
-    // (no conditionAttackMode prop) stays the byte-identical absent-face pin.
-    it('blinded attacker (conditionAttackMode=disadvantage): the hit chip folds the condition face into forcedMode', () => {
-        getReactionSpellNames.mockReturnValue(new Set([THORN_WHIP.name]));
-        resolveSpellDamageAtLevel.mockReturnValue('1d8+3 thunder');
-        render(<CharReactions {...createProps({
-            conditionAttackMode: 'disadvantage',
-            playerStats: {
-                ...basePlayerStats,
-                spellAbilities: { ...basePlayerStats.spellAbilities, toHit: 5, spells: [THORN_WHIP] },
-            },
-        })} />);
-
-        fireEvent.click(screen.getByLabelText('Thorn Whip reaction attack roll'));
-
-        expect(rollAttack).toHaveBeenCalledTimes(1);
-        expect(rollAttack).toHaveBeenCalledWith('Thorn Whip', 5, { forcedMode: 'disadvantage' });
-        expect(gateMetamagic).not.toHaveBeenCalled();
-    });
-
-    it('damage chip is named "<Spell> reaction damage roll"; name-scoped press casts via gateMetamagic(spell, {})', () => {
-        renderThornWhip();
 
         const damageChip = screen.getByLabelText('Thorn Whip reaction damage roll');
         expect(damageChip).toHaveClass('clickable');
@@ -372,16 +354,16 @@ describe('CharReactions - reaction-spell chips', () => {
 
         fireEvent.click(damageChip);
 
-        expect(gateMetamagic).toHaveBeenCalledTimes(1);
+        // The heal row rides the SAME damage-chip onClick the census above
+        // pins (exact args here prove the heal spell itself dispatches; the
+        // lane's silent single-cast contract is pinned there, not re-pinned).
         expect(gateMetamagic).toHaveBeenCalledWith(HEALING_SPELL, {});
-        expect(mockSetPopupHtml).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
     });
 
     // fixpass#300 (#22 warMagic trio — ruling A): consumer alignment. The
     // damage+heal row is NOT an auto-hit heal in the reaction lane either: it
-    // rolls its authored attack and displays its DAMAGE face — the
-    // 'half_damage' heal is a post-damage capability, not the row's chip.
+    // ROLLS its authored attack (the press below) and displays its DAMAGE face
+    // — the 'half_damage' heal is a post-damage capability, not the row's chip.
     it('damage+heal row (Vampiric Touch) rolls its attack chip and shows its damage face — never the auto-hit blank', () => {
         getReactionSpellNames.mockReturnValue(new Set([DAMAGE_HEAL_SPELL.name]));
         resolveSpellDamageAtLevel.mockReturnValue('3d6');
@@ -396,6 +378,11 @@ describe('CharReactions - reaction-spell chips', () => {
         // The damage type wins the Type column (never 'Healing' for a damage row).
         expect(screen.getByText('Necrotic')).toBeInTheDocument();
         expect(screen.queryByText('Healing')).not.toBeInTheDocument();
+
+        // The row is LIVE, not inert: the hit chip rolls the authored attack.
+        fireEvent.click(hitChip);
+        expect(rollAttack).toHaveBeenCalledTimes(1);
+        expect(rollAttack).toHaveBeenCalledWith('Vampiric Touch', 6, { forcedMode: undefined });
     });
 
     // RB-1115: both cannotAct chip sites (fix#344(a) shared the gate) deny loudly
@@ -403,7 +390,7 @@ describe('CharReactions - reaction-spell chips', () => {
     // fix#344(a) idiom): a gate dropped at either site fires rollAttack/
     // gateMetamagic or misses its popup index and breaks the census.
     it('cannotAct: both chip presses deny with the exact CANNOT_ACT_REASON popup and zero traffic; hit chip shows the disabled-attack affordance', () => {
-        renderThornWhip(true);
+        renderThornWhip({ cannotAct: true });
 
         const hitChip = screen.getByLabelText('Thorn Whip reaction attack roll');
         // Visual disabled affordance is load-bearing (it is the row's only

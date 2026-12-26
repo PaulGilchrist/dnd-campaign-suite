@@ -1,24 +1,25 @@
-// @maintained-by-ai 2026-12-21 — #34(iii) divergent-handlers batch (fixpass #1046)
+// @maintained-by-ai 2026-12-25 — consolidated 5 → 3: no-fabrication faces
+// parameterized (restraint leg left to webAreaSaveHandler.test.js:315); the
+// player-only + per-target gate merged into one contrast test whose monster
+// carries an immunity roster row (falsifies the type check).
 // ── Web CAST-TIME condition-immunity gate (#34(iii), ledger cluster 34 sub-item iii) ─
-// handle()'s per-target gate now runs the SAME player immunity the turn-start
-// area-save lane runs (webTargetIsImmune → playerIsImmuneToCondition 'restrained'),
-// so CAST time and TURN START agree on the same immunity — the #995
-// lane-divergence fix (the cast loop used to impose Restrained on a creature the
-// recurring lane would skip). Roster-resolved stats
-// (`characters.find(...) → computedStats || character`, the
-// stinkingCloudHandler.resolveCastTargetStats / expireStaleEffects.resolveTargetStats
-// idiom) are threaded as handle()'s 5th argument (areaExecute → executeHandler already
-// forwards it — index.webDispatch.test.js pins the 5-arg call).
-// Pins: immune PC → NO save prompt armed, NO Restrained condition write, honest
-// immune log row; non-immune PC → prompt armed + failed save still Restrains
-// (adjacent behavior); an unthreaded roster NEVER fabricates immunity; the gate
-// is PLAYER-ONLY (a monster cs row is never skipped by it — the web cast lane
-// has no cs-row immunity face, matching webTargetIsImmune).
-// Mock rationale: automationImmunities is REAL (unmocked) — a mock-fed immunity
-// gate would not catch the data-starved-gate class (CLA-119 doctrine, the
-// stinkingCloudHandler.cast-immunity.test.js precedent). Everything else mirrors
-// webAreaSaveHandler.test.js. The zone te stamp (stampWebZoneEffects) is the
-// GM-adjudicated zone-stamp design (#4) — OUT of scope here, runs unmocked.
+// handle()'s per-target gate runs the SAME player immunity the turn-start
+// area-save lane runs (webTargetIsImmune → playerIsImmuneToCondition
+// 'restrained'), so CAST time and TURN START agree on the same immunity — the
+// #995 lane-divergence fix. Roster-resolved stats (`characters.find(...) →
+// computedStats || character`) are threaded as handle()'s 5th argument
+// (index.webDispatch.test.js pins the 5-arg call).
+// Pins: immune PC → NO save prompt, NO Restrained write, honest immune log
+// row; missing/empty immunity data NEVER fabricates immunity; the gate is
+// PLAYER-ONLY (a monster is never skipped, even with an immunity roster row).
+// Mock rationale: automationImmunities is REAL (unmocked) — a mock-fed
+// immunity gate would not catch the data-starved-gate class (CLA-119
+// doctrine, the stinkingCloudHandler.cast-immunity.test.js precedent).
+// Everything else mirrors webAreaSaveHandler.test.js. Adjacent behavior
+// (non-immune target + failed save → Restrained) is pinned in
+// webAreaSaveHandler.test.js — NOT re-pinned here. The zone te stamp
+// (stampWebZoneEffects) is the GM-adjudicated zone-stamp design (#4) — OUT of
+// scope here, runs unmocked.
 // ── Mocks BEFORE imports ───────────────────────────────────────
 
 vi.mock('../../common/savePrompt.js', () => ({
@@ -106,10 +107,14 @@ function wardenCsRow() {
   return { name: WARDEN, type: 'player', currentHp: 1, maxHp: 1 };
 }
 
-// Roster row carrying a declared Restrained immunity (staticImmunityMatches
+// Roster rows carrying a declared Restrained immunity (staticImmunityMatches
 // reads computedStats.immunities — the real oracle's player face).
 function immuneRosterRow() {
   return { name: WARDEN, computedStats: { name: WARDEN, immunities: ['restrained'], allFeatures: [] } };
+}
+
+function goblinImmuneRosterRow() {
+  return { name: 'Goblin', computedStats: { name: 'Goblin', immunities: ['restrained'], allFeatures: [] } };
 }
 
 function notImmuneRosterRow() {
@@ -165,55 +170,23 @@ describe('webAreaSaveHandler cast-time immunity gate (#34(iii))', () => {
     expect(conditionRows).toEqual([]);
   });
 
-  it('non-immune PC: still prompted and a failed save still Restrains (adjacent behavior)', async () => {
+  it.each([
+    { face: 'roster unthreaded (4-arg call)', roster: undefined },
+    { face: 'empty roster []', roster: [] },
+    { face: 'roster row with empty immunities', roster: [notImmuneRosterRow()] },
+  ])('no-fabrication: $face NEVER fabricates immunity — the player is still prompted', async ({ roster }) => {
     emptyStore();
     failedSave();
 
-    await handle(makeAction([WARDEN]), makeCaster(), campaignName, null, [notImmuneRosterRow()]);
+    // Passing `undefined` as the 5th arg is byte-identical to the 4-arg call
+    // the un-threaded lane makes — no stats ⇒ no immunity ⇒ prompt armed.
+    await handle(makeAction([WARDEN]), makeCaster(), campaignName, null, roster);
 
-    expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      targetName: WARDEN,
-      saveType: 'DEX',
-      saveDc: 15,
-    }));
-    expect(setRuntimeValue).toHaveBeenCalledWith(WARDEN, 'activeConditions', ['restrained'], campaignName);
-  });
-
-  it('unthreaded roster NEVER fabricates immunity — the player is still prompted', async () => {
-    emptyStore();
-    failedSave();
-
-    // characters undefined (lane without the 5th arg) and [] must both behave
-    // byte-identically: no stats ⇒ no immunity ⇒ prompt armed.
-    await handle(makeAction([WARDEN]), makeCaster(), campaignName, null);
     expect(createSaveListener).toHaveBeenCalledTimes(1);
-
-    vi.clearAllMocks();
-    buildSaveDc.mockReturnValue(15);
-    getCombatSummary.mockReturnValue({});
-    addEntry.mockResolvedValue(undefined);
-    getCombatContext.mockResolvedValue({ creatures: [wardenCsRow()] });
-    emptyStore();
-    failedSave();
-    await handle(makeAction([WARDEN]), makeCaster(), campaignName, null, []);
-    expect(createSaveListener).toHaveBeenCalledTimes(1);
+    expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName: WARDEN }));
   });
 
-  it('gate is PLAYER-ONLY: a monster target is never skipped by it (web has no cs-row immunity face)', async () => {
-    emptyStore();
-    failedSave();
-    getCombatContext.mockResolvedValue({
-      creatures: [{ name: 'Goblin', type: 'monster', weaknessesAndResistivities: { immunities: [] } }],
-    });
-
-    await handle(makeAction(['Goblin']), makeCaster(), campaignName, null, []);
-
-    // The gate consults the oracle only for type==='player'; the monster proceeds.
-    expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName: 'Goblin' }));
-    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['restrained'], campaignName);
-  });
-
-  it('mixed target list: immune PC skipped, the monster still saves (per-target gate)', async () => {
+  it('per-target gate: the immune PC is skipped; a monster is NEVER skipped — even with an immunity-carrying roster row', async () => {
     emptyStore();
     failedSave();
     getCombatContext.mockResolvedValue({
@@ -225,12 +198,20 @@ describe('webAreaSaveHandler cast-time immunity gate (#34(iii))', () => {
       makeCaster(),
       campaignName,
       null,
-      [immuneRosterRow()],
+      // Goblin carries the SAME declared Restrained immunity — the gate must
+      // still put it through a save (player-only; the cast lane has no
+      // cs-row immunity face, matching webTargetIsImmune).
+      [immuneRosterRow(), goblinImmuneRosterRow()],
     );
 
-    // Only the non-immune monster is put through a save.
+    // Only the monster is put through a save — and it Restrains on failure.
     expect(createSaveListener).toHaveBeenCalledTimes(1);
     expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName: 'Goblin' }));
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['restrained'], campaignName);
+    // The immune PC: the gate RAN for her (honest skip row proves it) but she
+    // got no prompt, no condition and no save_result claim.
+    expect(addEntry.mock.calls.map(([, entry]) => entry.description))
+      .toContain(`${WARDEN} is immune to Web (Restrained immunity).`);
     noConditionWriteFor(WARDEN);
   });
 });

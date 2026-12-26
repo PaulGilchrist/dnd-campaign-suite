@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-25
 /**
  * ottoDanceHandler — initial-cast lane for Otto's Irresistible Dance,
  * ruleset-gated by fix#37 (owner ruling SESSION 29 wave-77 "approve
@@ -28,7 +28,9 @@
  * parsing / canonical bucket writes); the useRuntimeState mock therefore
  * also stubs deleteRuntimeKey, which the bucket's empty-bucket evict
  * branch imports. The reroll-and-escape lane (rollType 'save-ottos-dance')
- * is owned by createRollConditionSaveHandler.test.jsx, not here.
+ * is owned by createRollConditionSaveHandler.test.jsx, not here; the
+ * immunity oracles' two faces are owned by charmImmunity.test.js — this file
+ * owns only the handler's CONSULTATION of the gates (parameterized below).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -72,12 +74,13 @@ vi.mock('../../common/damageRollback.js', () => ({
   addTargetResult: vi.fn(() => Promise.resolve()),
 }));
 
-// B2-4 charm-immunity-service-law: the oracle is mocked wholesale here — this
-// file owns the handler's CONSULTATION of the gate (immune → no effect), not the
-// oracle's two faces (charmImmunity.test.js owns those). Default false keeps
-// every pre-existing pin byte-identical (clearAllMocks preserves this factory impl).
-// Ruling 5.7 adds the 2024 general condition-immunity face (isConditionImmune2024)
-// to the same import surface — same false-default discipline (re-seeded below).
+// B2-4 charm-immunity-service-law: the oracles are mocked wholesale here — this
+// file owns the handler's CONSULTATION of the gates (immune → no effect), not
+// the oracles' two faces (charmImmunity.test.js owns those). Default false
+// keeps the non-immune pins unaffected (clearAllMocks preserves this factory
+// impl); Ruling 5.7 (owner ruling 2026-12-21) adds the 2024 general
+// condition-immunity face (isConditionImmune2024) to the same import surface —
+// same false-default discipline (re-seeded below).
 vi.mock('../../../rules/features/charmImmunity.js', () => ({
   isCharmedImmune: vi.fn(() => Promise.resolve(false)),
   isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
@@ -119,9 +122,9 @@ const saveResultLogRows = () => addEntry.mock.calls.filter(
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // B2-4: clearAllMocks PRESERVES implementations — re-seed the oracle default
-  // here so a gate test's mockResolvedValue(true) never leaks into the next test.
-  // Ruling 5.7: the 2024 general-rule oracle gets the same re-seed discipline.
+  // B2-4 / Ruling 5.7: clearAllMocks PRESERVES implementations — re-seed the
+  // oracle defaults here so a gate test's mockResolvedValue(true) never leaks
+  // into the next test.
   isCharmedImmune.mockResolvedValue(false);
   isConditionImmune2024.mockResolvedValue(false);
 });
@@ -150,96 +153,6 @@ describe('ottosDanceHandler.handle', () => {
     expect(result.payload.description).toContain('No target selected');
   });
 
-  // ── B2-4 charm-immunity-service-law (W12(a) precedent) ─────────────────────
-  it('a charm-immune target is UNAFFECTED — no save prompt, save_result success + null-roll ledger, immune popup, NO charmed/speed_zero/expiration write (BOTH legs bypassed)', async () => {
-    castSetup();
-    isCharmedImmune.mockResolvedValue(true);
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
-
-    // The oracle is consulted with the resolved target row + the transported roster (5th arg).
-    expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }]);
-    // No save prompt is armed for an immune target.
-    expect(createSaveListener).not.toHaveBeenCalled();
-    // Auto-success ledger + save_result (roll/total null — no roll occurred).
-    expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Goblin',
-      saveResult: 'success',
-      roll: null,
-      total: null,
-      conditions: [],
-      appliedDamage: 0,
-    });
-    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'save_result',
-      rollType: 'save-ottos-dance',
-      targetName: 'Goblin',
-      success: true,
-      description: "Goblin automatically succeeds against Otto's Irresistible Dance (immune to being charmed) — the spell has no effect.",
-    }));
-    // NO condition/effect writes (both legs bypassed — no speed_zero, no charmed), NO expiration.
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addExpiration).not.toHaveBeenCalled();
-    // Honest immune popup.
-    expect(result).toEqual({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: "Otto's Irresistible Dance",
-        description: "Goblin is immune to being charmed — Otto's Irresistible Dance has no effect.",
-      },
-    });
-  });
-
-  // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity rule ──
-  it('a 2024 Charmed-immune target is UNAFFECTED regardless of the CASTER edition — no save prompt, save_result success + null-roll ledger, immune popup, NO charmed/speed_zero/expiration write (BOTH legs bypassed)', async () => {
-    // A 5E caster (makePlayerStats default — no rules field) targeting a 2024
-    // immune creature: the target's immunity is enforced whatever the caster's
-    // rules field says (the gate sits BEFORE the fix#37 caster-edition branch).
-    castSetup();
-    // The 5e clause gate stays dark for a 2024 target (is5eCharmContext skips);
-    // the ruling-5.7 general-rule oracle is the enforcing face.
-    isCharmedImmune.mockResolvedValue(false);
-    isConditionImmune2024.mockResolvedValue(true);
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
-
-    // The oracle is consulted with the resolved target row + roster + the condition
-    // THIS effect imposes ('charmed') — the general oracle, not a charm reimplementation.
-    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }], 'charmed');
-    // No save prompt is armed for an immune target.
-    expect(createSaveListener).not.toHaveBeenCalled();
-    // Auto-success ledger + save_result (roll/total null — no roll occurred), mirroring
-    // the 5e gate's face exactly; the description names the GENERAL-RULE basis.
-    expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Goblin',
-      saveResult: 'success',
-      roll: null,
-      total: null,
-      conditions: [],
-      appliedDamage: 0,
-    });
-    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'save_result',
-      rollType: 'save-ottos-dance',
-      targetName: 'Goblin',
-      success: true,
-      description: "Goblin automatically succeeds against Otto's Irresistible Dance (immune to the Charmed condition) — the spell has no effect.",
-    }));
-    // NO condition/effect writes (both legs bypassed — no speed_zero, no charmed), NO expiration.
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addExpiration).not.toHaveBeenCalled();
-    // Honest immune popup.
-    expect(result).toEqual({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: "Otto's Irresistible Dance",
-        description: "Goblin is immune to the Charmed condition — Otto's Irresistible Dance has no effect.",
-      },
-    });
-  });
-
   it('stores spell last attack for rollback before the save resolves', async () => {
     castSetup({ dc: 20 });
 
@@ -254,24 +167,81 @@ describe('ottosDanceHandler.handle', () => {
     });
   });
 
+  // ── B2-4 charm-immunity-service-law (W12(a) precedent) + Ruling 5.7 ──────
+  // Both immunity faces share one bypass shape (auto-success ledger +
+  // null-roll save_result + immune popup + ZERO condition/effect/expiration
+  // writes); the faces differ only in which oracle enforces, how it is
+  // consulted, and the description basis — parameterized, not duplicated.
+  describe.each([
+    {
+      face: 'a charm-immune target (5e clause gate, isCharmedImmune)',
+      arm: () => { isCharmedImmune.mockResolvedValue(true); },
+      consult: () => expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }]),
+      logBasis: 'immune to being charmed',
+      popupBasis: 'is immune to being charmed',
+    },
+    {
+      // A 5E caster (makePlayerStats default — no rules field) targeting a 2024
+      // immune creature: the target's immunity is enforced whatever the caster's
+      // rules field says (the gate sits BEFORE the fix#37 caster-edition branch).
+      face: 'a 2024 Charmed-immune target, regardless of the CASTER edition (general rule, isConditionImmune2024)',
+      arm: () => { isConditionImmune2024.mockResolvedValue(true); },
+      consult: () => expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }], 'charmed'),
+      logBasis: 'immune to the Charmed condition',
+      popupBasis: 'is immune to the Charmed condition',
+    },
+  ])('$face', ({ arm, consult, logBasis, popupBasis }) => {
+    it('is UNAFFECTED — no save prompt, save_result success + null-roll ledger, immune popup, NO charmed/speed_zero/expiration write (BOTH legs bypassed)', async () => {
+      castSetup();
+      arm();
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+      // The oracle is consulted with the resolved target row + the transported roster.
+      consult();
+      // No save prompt is armed for an immune target.
+      expect(createSaveListener).not.toHaveBeenCalled();
+      // Auto-success ledger + save_result (roll/total null — no roll occurred).
+      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Goblin',
+        saveResult: 'success',
+        roll: null,
+        total: null,
+        conditions: [],
+        appliedDamage: 0,
+      });
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        rollType: 'save-ottos-dance',
+        targetName: 'Goblin',
+        success: true,
+        description: `Goblin automatically succeeds against Otto's Irresistible Dance (${logBasis}) — the spell has no effect.`,
+      }));
+      // NO condition/effect writes (both legs bypassed — no speed_zero, no charmed), NO expiration.
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addExpiration).not.toHaveBeenCalled();
+      // Honest immune popup.
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: "Otto's Irresistible Dance",
+          description: `Goblin ${popupBasis} — Otto's Irresistible Dance has no effect.`,
+        },
+      });
+    });
+  });
+
   // ── fix#37 — 2024 edition: the initial WIS save is KEPT (PHB'24 p.303) ──────
   describe('2024 ruleset — initial WIS save KEPT (PHB 2024 p.303)', () => {
-    it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed+speed_zero on fail)', async () => {
-      castSetup({ saveResult: { success: false } });
-      isCharmedImmune.mockResolvedValue(false);
-
-      await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null, []);
-
-      expect(isCharmedImmune).toHaveBeenCalled();
-      expect(createSaveListener).toHaveBeenCalled();
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed', 'speed_zero'], campaignName);
-    });
-
     it('builds WIS save prompt for resolved target, links ability_use log, Heightened adds disadvantage', async () => {
       castSetup({ promptId: 'otto-prompt' });
 
       await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
 
+      // The non-immune target (oracle default false) takes the normal save —
+      // the initial save is KEPT under 2024 (fix#37 defect pin).
+      expect(isCharmedImmune).toHaveBeenCalled();
       expect(resolveTarget).toHaveBeenCalledWith(campaignName, 'TestCaster');
       expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
@@ -303,7 +273,7 @@ describe('ottosDanceHandler.handle', () => {
     });
 
     describe('successful save', () => {
-      it('records save result, re-adds speed_zero case-insensitively preserving others, anchors expiration to the caster, logs the condition, and returns full popup copy', async () => {
+      it('records save result, re-adds speed_zero case-insensitively preserving others, anchors expiration to the caster, logs the condition, and returns full popup copy; missing roll/total default to 0', async () => {
         castSetup({
           saveResult: { success: true, roll: 18, total: 22 },
           activeConditions: ['SPEED_ZERO', 'frightened'],
@@ -347,14 +317,13 @@ describe('ottosDanceHandler.handle', () => {
         expect(result.payload.description).toBe(
           'Goblin succeeded on WIS save and dances comically until the end of its next turn, spending all movement in place.',
         );
-      });
 
-      it('defaults missing roll/total to 0 in the save result', async () => {
+        // Second cast: an absent roll/total defaults to 0 in the ledger row.
         castSetup({ saveResult: { success: true } });
 
         await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
 
-        expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+        expect(addTargetResult).toHaveBeenLastCalledWith(campaignName, {
           targetName: 'Goblin',
           saveResult: 'success',
           roll: 0,
@@ -541,10 +510,11 @@ describe('ottosDanceHandler.handle', () => {
         });
       });
 
-      it('still applies the conditions and returns the Charmed popup when every log write rejects', async () => {
+      it('still applies the conditions and returns the Charmed popup when the log writes reject', async () => {
         castSetup({ saveResult: { success: false } });
+        // The failed-save lane makes exactly two addEntry calls (save_result +
+        // condition); both reject — the handler must swallow and carry on.
         addEntry
-          .mockRejectedValueOnce(new Error('log error'))
           .mockRejectedValueOnce(new Error('log error'))
           .mockRejectedValueOnce(new Error('log error'));
 
@@ -564,16 +534,17 @@ describe('ottosDanceHandler.handle', () => {
 
   // ── fix#37 — 5e edition: NO initial save (SRD 5.1 "begins a comic dance") ───
   describe('5e ruleset — NO initial save (SRD 5.1)', () => {
-    it('FALSIFIER: a NON-immune 5e target takes NO initial save — the dance applies immediately (no save prompt, speed_zero written, charmed NEVER written, no meta orphan)', async () => {
-      castSetup();
+    it('FALSIFIER: a NON-immune 5e target takes NO initial save — the dance applies immediately (no save prompt, speed_zero re-added case-insensitively, charmed NEVER written, no meta orphan)', async () => {
+      castSetup({ activeConditions: ['SPEED_ZERO', 'frightened'] });
 
       const result = await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null, []);
 
       // THE defect pin: no initial save prompt is armed under 5e.
       expect(createSaveListener).not.toHaveBeenCalled();
-      // The dance applies directly — speed_zero, no charmed (the 2014 spell
-      // grants no Charmed condition; its charm line is the immunity clause).
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['speed_zero'], campaignName);
+      // The dance applies directly — speed_zero (re-added case-insensitively,
+      // preserving other conditions), no charmed (the 2014 spell grants no
+      // Charmed condition; its charm line is the immunity clause).
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['frightened', 'speed_zero'], campaignName);
       expect(charmedConditionWrites()).toHaveLength(0);
       expect(conditionMetaWrites()).toHaveLength(0);
       // Honest popup — no save claim.
@@ -592,19 +563,6 @@ describe('ottosDanceHandler.handle', () => {
 
       expect(createSaveListener).not.toHaveBeenCalled();
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['speed_zero'], campaignName);
-    });
-
-    it('re-adds speed_zero case-insensitively preserving other conditions', async () => {
-      castSetup({ activeConditions: ['SPEED_ZERO', 'frightened'] });
-
-      await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditions',
-        ['frightened', 'speed_zero'],
-        campaignName,
-      );
     });
 
     it('registers the dance targetEffect with conditions [speed_zero] ONLY, replacing an existing effect from the same caster', async () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // ADDITIONAL-resource lane for src/services/rules/trackedResources.js.
 // The registry golden + two-way Venn + core/martial/divine ladders live in
 // trackedResources.test.js (base lane); subclass-keyed seeds (_Star_Map,
@@ -43,6 +43,24 @@
 //     sibling _Star_Map wizard-gate row guards the SHARED predicate today,
 //     not each key's own seed arm).
 //
+// 2026-12-25 maintain pass (14 its; rows tightened, unique-mutant rows added):
+//   REMOVED the two 5e 'Fiend Patron' darkOnes rows — dead name combos (the
+//     5e disk subclass name is 'Fiend', pinned by the subclass-lane census);
+//     5e CHA is dead (constant 1), so their CHA 0/-2 variants kill no mutant
+//     the 'Fiend' major/subclass + 2024 'Fiend Patron' rows don't already kill.
+//   REMOVED naturalRecovery lv20 — an even level seeds identically under ceil
+//     and floor; every rounding mutant dies at the odd-level rows (lv3/lv5/lv7).
+//   REMOVED the mysticArcanum null/undefined row — subsumed by the partial
+//     row (missing levels default 0 kills the || 0 drop); the row's own label
+//     conceded the ?? mutant does not flip.
+//   ADDED 3 unique-mutant rows: darkOnes 2024 + gloriousDefense no-CHA-entry
+//     (the run2#2945 malformed-shape NaN class — the only two `|| 0` guard
+//     sites in this file's lanes lacking a missing-entry pin) and
+//     healinglight isWarlock gate (wizard-Celestial arm; no sibling census
+//     computes a non-warlock Celestial bucket).
+//   CONSOLIDATED healinglight's separate absent-row loop into its main table
+//     (expectPool ABSENT — same assertions, one harness).
+//
 // Disk-quoted max formulas (public/data, both rulesets where present; the
 // consolidated census test below pins the cited bytes):
 //   darkOnesLuckUses  fix#346 (#1532): RULESET-SPLIT per disk BY-name rows.
@@ -83,8 +101,10 @@
 //   isWarlock gate -> non-warlock-major-Fiend row; remove passive_rule
 //   alternate match arm -> arcaneWard row 2; clamp negative INT -> INT -2
 //   row; add class gate -> non-wizard-with-passive quirk row; drop arcanum
-//   presence gate or || 0 per-level default -> arcanum partial/null rows;
-//   heal 1+level gate mutants -> healinglight rows; floor vs ceil at odd
+//   presence gate or || 0 per-level default -> arcanum partial row;
+//   drop || 0 malformed-shape guard -> darkOnes-2024 / gloriousDefense
+//   no-CHA-entry rows; drop healinglight isWarlock gate -> wizard-Celestial
+//   row; heal 1+level gate mutants -> healinglight rows; floor vs ceil at odd
 //   levels -> naturalRecovery lv5/lv7 rows; level>=6 gate flips -> cosmicomen
 //   lv6/lv5 rows; drop isDruid -> moonlight/cosmicomen wizard-major rows;
 //   exact-level row lookup -> favoredEnemy level-3-row miss; wisGatedPool
@@ -179,11 +199,13 @@ describe('computeTrackedResources — additional seed lanes', () => {
   it('darkOnesLuckUses: Fiend identity via major/subclass, 5e seeds 1 verbatim, 2024 max(1,CHA), warlock gate', () => {
     const rows = [
       ['5e major Fiend CHA 3 -> 1 (flipped from 3: 5e disk = exactly one per rest)', basePlayerStats({ class: warlock({ major: { name: 'Fiend' } }), abilities: [{ name: 'Charisma', bonus: 3 }] }), { current: 1, max: 1 }],
-      ['5e major Fiend Patron CHA 0 -> 1', basePlayerStats({ class: warlock({ major: { name: 'Fiend Patron' } }), abilities: [{ name: 'Charisma', bonus: 0 }] }), { current: 1, max: 1 }],
       ['5e subclass Fiend CHA 2 -> 1 (flipped from 2)', basePlayerStats({ class: warlock({ subclass: { name: 'Fiend' } }), abilities: [{ name: 'Charisma', bonus: 2 }] }), { current: 1, max: 1 }],
-      ['5e subclass Fiend Patron CHA -2 -> 1', basePlayerStats({ class: warlock({ subclass: { name: 'Fiend Patron' } }), abilities: [{ name: 'Charisma', bonus: -2 }] }), { current: 1, max: 1 }],
       ['2024 major Fiend Patron CHA 3 -> 3 (disk: Uses = Charisma modifier)', basePlayerStats({ rules: '2024', class: warlock({ major: { name: 'Fiend Patron' } }), abilities: [{ name: 'Charisma', bonus: 3 }] }), { current: 3, max: 3 }],
       ['2024 subclass Fiend Patron CHA -2 -> floor 1 (minimum once)', basePlayerStats({ rules: '2024', class: warlock({ subclass: { name: 'Fiend Patron' } }), abilities: [{ name: 'Charisma', bonus: -2 }] }), { current: 1, max: 1 }],
+      // GUARD ARM: 2024 CHA entry missing -> the || 0 guard floors to 1
+      // (run2#2945 malformed-shape NaN class; the CHA 3/-2 rows pass even
+      // with the guard dropped, so this is the unique killer at :428).
+      ['2024 major Fiend no CHA entry -> floor 1 (|| 0 guard)', basePlayerStats({ rules: '2024', class: warlock({ major: { name: 'Fiend Patron' } }) }), { current: 1, max: 1 }],
       ['non-Fiend warlock CHA 5 -> ABSENT (owned-only pass)', basePlayerStats({ class: warlock({ major: { name: 'Archfey' } }), abilities: [{ name: 'Charisma', bonus: 5 }] }), ABSENT],
       // GATE ARM: the identity name alone must NOT own the key — a dropped
       // isWarlock predicate would seed 5e's 1 here (Ownership census covers
@@ -236,6 +258,10 @@ describe('computeTrackedResources — additional seed lanes', () => {
     const rows = [
       ['paladin CHA 3', basePlayerStats({ class: { name: 'Paladin' }, abilities: [{ name: 'Charisma', bonus: 3 }] }), { current: 3, max: 3 }],
       ['paladin CHA 0 -> floor 1', basePlayerStats({ class: { name: 'Paladin' }, abilities: [{ name: 'Charisma', bonus: 0 }] }), { current: 1, max: 1 }],
+      // GUARD ARM: CHA entry missing -> the || 0 guard floors to 1
+      // (run2#2945 malformed-shape NaN class; the CHA 3/0 rows pass even
+      // with the guard dropped, so this is the unique killer at :537).
+      ['paladin no CHA entry -> floor 1 (|| 0 guard)', basePlayerStats({ class: { name: 'Paladin' } }), { current: 1, max: 1 }],
       ['non-paladin CHA 5 -> ABSENT (owned-only pass)', basePlayerStats({ class: { name: 'Cleric' }, abilities: [{ name: 'Charisma', bonus: 5 }] }), ABSENT],
     ];
     for (const [label, stats, expected] of rows) expectPool(stats, ['gloriousDefenseUses'], expected, label);
@@ -249,7 +275,6 @@ describe('computeTrackedResources — additional seed lanes', () => {
     const rows = [
       ['druid lv5 5e = 3 (ceil; pre-fix floor captured 2)', basePlayerStats({ class: druid(), level: 5 }), { current: 3, max: 3 }],
       ['druid lv7 5e = 4 (ceil, was floor-3 pre-fix)', basePlayerStats({ class: druid(), level: 7 }), { current: 4, max: 4 }],
-      ['druid lv20 5e = 10 (ceil table)', basePlayerStats({ class: druid(), level: 20 }), { current: 10, max: 10 }],
       ['druid lv2 5e = 1 (grant level, ceil(1))', basePlayerStats({ class: druid(), level: 2 }), { current: 1, max: 1 }],
       ['druid lv3 5e = 2 (ceil(1.5))', basePlayerStats({ class: druid(), level: 3 }), { current: 2, max: 2 }],
       ['druid lv1 5e -> ABSENT (disk grants lv2; owned-only pass)', basePlayerStats({ class: druid(), level: 1 }), ABSENT],
@@ -280,8 +305,9 @@ describe('computeTrackedResources — additional seed lanes', () => {
 
   // PRESENCE half only (the absence-gate lives in the base lane's
   // 'mysticArcanum keys appear ONLY when BOTH' test, never retyped here).
-  // arcanumPool defaults missing/null/undefined levels to 0.
-  it('mysticArcanumLevel6-9 presence: full, partial, and null/undefined levels via arcanumPool default', () => {
+  // arcanumPool defaults missing levels to 0 (the partial row is the killer
+  // of a dropped `|| 0` default; the old null/undefined row was subsumed).
+  it('mysticArcanumLevel6-9 presence: all four levels when granted; missing levels default 0', () => {
     const stats = (mock) => {
       getClassFeatures.mockReturnValue(mock);
       return basePlayerStats({ class: warlock() });
@@ -299,34 +325,26 @@ describe('computeTrackedResources — additional seed lanes', () => {
       mysticArcanumLevel8: { current: 0, max: 0 },
       mysticArcanumLevel9: { current: 0, max: 0 },
     }, 'missing levels default 0');
-    expectPool(stats({ arcanumLevels: { level6: undefined, level7: null } }), ['mysticArcanumLevel6', 'mysticArcanumLevel7'], {
-      mysticArcanumLevel6: { current: 0, max: 0 },
-      mysticArcanumLevel7: { current: 0, max: 0 },
-    }, 'undefined/null level values -> 0 (|| not ??, but 0-collision absent here)');
   });
 
   // addPatronPoolResources — "Pool of d6s (number = 1 + Warlock level)" (disk).
   // improve tracked-resource-ghost-keys: gate flipped from `: 0` seed to
   // owned-only (CLA-364 idiom) — non-owners now carry NO key at all.
-  it('healinglightPool: 1+level Celestial via major or subclass, level-missing -> 1, gated OFF others (key ABSENT)', () => {
+  it('healinglightPool: 1+level Celestial via major or subclass, level-missing -> 1, Fiend/off-class ABSENT', () => {
     const rows = [
       ['major Celestial lv5 = 6', basePlayerStats({ class: warlock({ major: { name: 'Celestial Patron' } }), level: 5 }), { current: 6, max: 6 }],
       ['subclass Celestial lv3 = 4', basePlayerStats({ class: warlock({ subclass: { name: 'Celestial Patron' } }), level: 3 }), { current: 4, max: 4 }],
       ['major Celestial level undefined = 1', basePlayerStats({ class: warlock({ major: { name: 'Celestial Patron' } }), level: undefined }), { current: 1, max: 1 }],
+      // GATE ARMS (ABSENT = the key is never seeded for a non-owner; was
+      // present-at-0 before the owned-only pass). The Fiend-patron arm kills
+      // a dropped patron check; the wizard-Celestial arm kills a dropped
+      // isWarlock gate (no sibling census computes a non-warlock Celestial
+      // bucket). The plain non-warlock ABSENT arm is owned by the
+      // trackedResourcesOwnership non-owner census, not re-pinned here.
+      ['Fiend warlock -> key ABSENT', basePlayerStats({ class: warlock({ major: { name: 'Fiend' } }) }), ABSENT],
+      ['GATE ARM: wizard major Celestial Patron -> ABSENT (isWarlock gate)', basePlayerStats({ class: { name: 'Wizard', class_levels: [], major: { name: 'Celestial Patron' }, subclass: {} }, level: 5 }), ABSENT],
     ];
     for (const [label, stats, expected] of rows) expectPool(stats, ['healinglightPool'], expected, label);
-
-    // ABSENT arms (was present-at-0): unowned = the key is never seeded.
-    // The Fiend-patron arm is the unique one here (a warlock WITHOUT the
-    // Celestial identity must miss — kills a dropped patron check); the
-    // plain non-warlock ABSENT arm is owned by the trackedResourcesOwnership
-    // 40-key non-owner census and not re-pinned here.
-    const absentRows = [
-      ['Fiend warlock -> key ABSENT', basePlayerStats({ class: warlock({ major: { name: 'Fiend' } }) })],
-    ];
-    for (const [label, stats] of absentRows) {
-      expect(computeTrackedResources(stats), label).not.toHaveProperty('healinglightPool');
-    }
   });
 
   // addRangerPrimalResources — exact-level class_levels row wins; floor 1

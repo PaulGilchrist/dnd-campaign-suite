@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // blockChecks.js module-direct lane (BASE): every blocking gate pinned individually.
 // OWNERSHIP (verbatim, #1465): 'beast-spells lane owns: CLA-404 4-quadrant table,
 // Shape-Shift fallback, passthrough quadrant; blockChecks is the single bypass site;
@@ -108,6 +108,14 @@
 //  • G4+G5 consolidated into one allow-arms row (same observable contract:
 //    null + zero log + disk never consulted).
 //
+// CONSOLIDATED 2026-12-25 (improve-and-trim pass) — same precedent as G4+G5:
+//  • G2 (untargeted guard) + G3 (missing/falsy/non-array store) merged into one
+//    no-data allow-face row — same observable contract (null + zero log); every
+//    assertion preserved verbatim (zero-read guard face + literal-key store face).
+//    Re-verified this pass: refusalType's `.replace(/\s+/g,'_')` leg is
+//    unreachable from production data (every blocksSpellcasting buff ships a
+//    snake_case effect: shape_shift/stance/wind_walk) — deliberately NOT pinned.
+//
 // KILL MATRIX (per surviving test):
 //   B1: blockingBuff-always-truthy; getActiveBuffs-arg-swap; silent-refusal.
 //   B2: refusalType-not-lowercased/not-underscored/not-derived-from-effect;
@@ -117,8 +125,8 @@
 //       both messages; || instead of ?? (Fire Bolt lv0 row); baseLevel fallback;
 //       default-1 (trimmed ref); log creatureName=globe-source-not-attacker;
 //       addEntry-reject-throw mutant + console-error tag (tail).
-//   G2: untargeted-guard dropped (would read store/disk).
-//   G3: Array.isArray dropped (object store crashes filter); || [] dropped;
+//   G2+G3 (consolidated): untargeted-guard dropped (would read store/disk);
+//       Array.isArray dropped (object store crashes filter); || [] dropped;
 //       store-key tuple ('campaign','targetEffects') vs param mutant.
 //   G4: target-key dropped from find (other target's globe would block);
 //       effect-key dropped (foresight row would block); attacker-protected
@@ -301,16 +309,15 @@ describe('checkGlobeOfInvulnerability', () => {
     consoleSpy.mockRestore();
   });
 
-  it('untargeted casts (null or empty target) return null before ANY store or disk read — the guard precedes campaignTargetEffects and the threshold lookup', async () => {
+  it('no-data allow faces: untargeted casts (null or empty target) return null before ANY store or disk read, while missing/falsy/non-array stores are read via the literal (campaign, targetEffects) key pair and degrade to allow — never block, never log (guard precedes the store read; || [] and Array.isArray guards)', async () => {
+    // Guard face: !targetName short-circuits before campaignTargetEffects and
+    // the threshold lookup — an untargeted cast reads nothing.
     getRuntimeValue.mockReturnValue([globeTe('Goblin', 'Mage')]);
     expect(await checkGlobeOfInvulnerability(FIREBALL, null, WIZARD, 'test-campaign')).toBeNull();
     expect(await checkGlobeOfInvulnerability(FIREBALL, '', WIZARD, 'test-campaign')).toBeNull();
     expect(getRuntimeValue).not.toHaveBeenCalled();
     expect(loadSpells).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('allows when the stored targetEffects are missing, falsy, or non-array (|| [] and Array.isArray guards) and reads the literal (campaign, targetEffects) key pair', async () => {
+    // Store face: every non-array store degrades to [] via the literal key pair.
     for (const store of [null, undefined, 0, {}, 'nope']) {
       vi.clearAllMocks();
       getRuntimeValue.mockReturnValue(store);

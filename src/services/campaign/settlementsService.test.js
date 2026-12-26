@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /**
  * settlementsService — client-side fetch contract for the settlements collection.
  *
@@ -68,7 +68,7 @@
  *
  * URL encoding is raw-id single-encode (encodeURIComponent on campaign and
  * name at the call site — block-standard %252F double-encode audit: clean;
- * the '%' wire face is pinned on the deleteSettlement table).
+ * the '%' wire face is pinned on the deleteSettlement leg).
  *
  * Consumers (liveness re-verified 2026-12-13): Settlements.jsx (GM panel,
  * localhost-only management per AGENTS.md) wires loadSettlements /
@@ -368,40 +368,29 @@ describe('settlementsService', () => {
 
   describe('deleteSettlement', () => {
     // LIVE: Settlements.jsx handleDelete → useEntityManagement deleteItem.
-    // Both wire-shape cases run the same headerless DELETE path: '/' encodes
-    // to '%2F' (the ' ' → '%20' face is pinned on the loadSettlements leg),
-    // and a literal '%' in the raw ids ships as '%25' — the block-standard
-    // single-encode audit boundary: encodeURIComponent runs EXACTLY once at
-    // this URL-assembly seam, so raw 'Port%2Fside' ships as 'Port%252Fside'
-    // (and raw 'campaign%1' as 'campaign%251') — the shape the server matches
-    // through Express's single param decode. A second encode here
-    // (%25252F) or any pre-encoded caller input would flip these exact-URL
-    // pins.
-    it.each([
-      {
-        title: "encodes '/' in campaign and name",
-        campaign: 'campaign/1',
-        name: 'settlement/abc',
-        url: '/api/campaigns/campaign%2F1/settlements/settlement%2Fabc',
-      },
-      {
-        title: 'ships a raw percent as %25 (single-encode audit)',
-        campaign: 'campaign%1',
-        name: 'Port%2Fside',
-        url: '/api/campaigns/campaign%251/settlements/Port%252Fside',
-      },
-    ])('headerless DELETE with single-encoded ids — $title — returns { success: true } only', async ({ campaign, name, url }) => {
+    // Single-encode audit boundary: encodeURIComponent runs EXACTLY once at
+    // this URL-assembly seam, so the probe ids carry BOTH audit characters —
+    // literal '/' → '%2F' and raw '%' → '%25' — in campaign AND name:
+    // 'campaign/1%ax' ships as 'campaign%2F1%25ax' and 'set/Port%2Fside' as
+    // 'set%2FPort%252Fside' — the shape the server matches through Express's
+    // single param decode. A second encode (%252F…) or any pre-encoded caller
+    // input would flip this exact-URL pin. The ' ' → '%20' face is pinned on
+    // the loadSettlements leg.
+    it('headerless DELETE single-encodes campaign and name ("/" → %2F, raw "%" → %25) and returns { success: true } only', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         status: 200,
         json: () => Promise.resolve({ success: true }),
       });
 
-      const result = await deleteSettlement(campaign, name);
+      const result = await deleteSettlement('campaign/1%ax', 'set/Port%2Fside');
 
       // server truth: { success: true } only (no deleted-name key)
       expect(result).toEqual({ success: true });
-      expect(fetchSpy).toHaveBeenCalledWith(url, { method: 'DELETE' });
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/campaigns/campaign%2F1%25ax/settlements/set%2FPort%252Fside',
+        { method: 'DELETE' }
+      );
     });
 
     it.each(

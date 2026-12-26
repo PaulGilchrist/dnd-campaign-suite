@@ -1,15 +1,18 @@
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-25
 // Spell Thief reaction handler (CLA-325). Fully mocked runtime/log/save-prompt/
 // combat-context — deterministic, no timers, Date.now frozen. Full-shape census pins:
 // refusal family (spend nothing, exactly one refusal log entry), success and failure
 // commit censuses (exact addEntry/setRuntimeValue mock.calls arrays in write ORDER).
-// saveType interpolation pins (backlog run2#1749): a synthetic non-INT automation row
-// drives the prompt/success/failure description bytes; stock INT rows stay unchanged.
-// The old 'missing automation.saveType defaulting to INT' blessing row is FLIPPED by
-// fixpass#1216 S134 (no-fallback law, charter Class A) into the loud-refusal pin.
-// Consumer key contract (isBlockedBySpellThief/hasStolenSpell) pinned here; long-rest
-// recharge lives in restRules-longRest tests, discovery in postCastRiderService tests,
-// stolen-spell injection in spellCalc tests.
+// Trigger-gate faces: every refusal branch plus the two gate-PASS faces (AoE
+// affectedTargets, saveType/saveDc-pair stamp). Block advisory wording pinned for BOTH
+// caster faces (monster = GM-enforced note, player = plain note). saveType interpolation
+// pins (backlog run2#1749): a synthetic non-INT automation row drives the
+// listener/description bytes; stock INT rows stay unchanged. The old 'missing
+// automation.saveType defaulting to INT' blessing row is FLIPPED by fixpass#1216 S134
+// (no-fallback law, charter Class A) into the loud-refusal pin. Consumer key contract
+// (isBlockedBySpellThief/hasStolenSpell) pinned here; long-rest recharge lives in
+// restRules-longRest tests, discovery in postCastRiderService tests, stolen-spell
+// injection in spellCalc tests.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle, isBlockedBySpellThief, hasStolenSpell } from './spellThiefHandler.js';
 import { makeAction, makePlayerStats } from './spellThief.test-utils.js';
@@ -161,10 +164,11 @@ describe('spellThiefHandler', () => {
     // Validate-first (gateSpellThiefUses, #360 extraction): loud console.error,
     // the exhaustion popup, ZERO writes, no refusal-log row (a corrupt store is
     // NOT a W13 row). Finite faces untouched.
+    // Two coercion faces suffice: 'abc', {} and NaN all coerce to NaN through
+    // Number() and land on the SAME Number.isFinite branch; Infinity pins the
+    // finiteness check itself (not merely a NaN check).
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when spellThiefUses is %s', async (_label, corrupt) => {
         mockUses(corrupt);
@@ -279,6 +283,21 @@ describe('spellThiefHandler', () => {
             expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, { targetName: 'Goblin', saveType: 'INT', saveDc: 14 });
             expect(result.payload.description).toBe('Goblin succeeded on INT save (DC 14). Spell Thief has no effect.');
         });
+
+        // isSpellOrigin's third leg: a save-attack stamp carrying ONLY a
+        // saveType/saveDc pair (no rollType, no isSpellDamage) is still a spell
+        // origin — the production face the handler comment documents for
+        // monster-card save attacks. Mutant: drop the leg → 'not_a_spell' refusal.
+        it('passes the spell-origin gate on a saveType/saveDc pair alone', async () => {
+            mockUses(1, { attackerName: 'Goblin', targetName: THIEF, saveType: 'CON', saveDc: 15, actualDamage: 9 });
+            buildSaveDc.mockReturnValue(13);
+            mockSave(FAILURE_SAVE);
+
+            const result = await handle(makeAction({ casterName: null }), makePlayerStats(), CAMPAIGN, null);
+
+            expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, { targetName: 'Goblin', saveType: 'INT', saveDc: 13 });
+            expect(result.payload.description).toContain('failed INT save');
+        });
     });
 
     describe('save flow commit censuses', () => {
@@ -367,6 +386,22 @@ describe('spellThiefHandler', () => {
             dispatchSpy.mockRestore();
         });
 
+        // The block advisory has two faces (owner decision 2026-09-07): a monster
+        // caster is "GM-enforced" (no monster-path consumer), a PLAYER caster is
+        // engine-enforced on their spell lists — the wording must stay honest.
+        it('uses the player-caster block wording when the caster is a player', async () => {
+            mockUses(1);
+            getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin', type: 'player' }], round: 1 });
+            buildSaveDc.mockReturnValue(13);
+            mockSave(FAILURE_SAVE);
+
+            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+
+            const finalDescription = addEntry.mock.calls.at(-1)[1].description;
+            expect(finalDescription).toContain('Goblin cannot cast Burning Hands for 8 hours.');
+            expect(finalDescription).not.toContain('GM-enforced');
+        });
+
         it('propagates a save-listener rejection instead of swallowing it', async () => {
             mockUses(1);
             buildSaveDc.mockReturnValue(13);
@@ -377,17 +412,6 @@ describe('spellThiefHandler', () => {
 
             await expect(handle(makeAction(), makePlayerStats(), CAMPAIGN, null))
                 .rejects.toThrow('save prompt failed');
-        });
-
-        it('prompts and logs the save with the automation saveType', async () => {
-            mockUses(1);
-            buildSaveDc.mockReturnValue(15);
-            mockSave(SUCCESS_SAVE);
-
-            await handle(makeAction({ automation: { saveType: 'WIS' } }), makePlayerStats(), CAMPAIGN, null);
-
-            expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, { targetName: 'Goblin', saveType: 'WIS', saveDc: 15 });
-            expect(addEntry.mock.calls[1][1]).toEqual(expect.objectContaining({ type: 'roll', rollType: 'save-damage', saveType: 'WIS' }));
         });
 
         // No-fallback law flip (charter Class A — fixpass#1216 S134): the old
@@ -440,13 +464,14 @@ describe('spellThiefHandler', () => {
     // the only disk row, 2024 classes.json Spell Thief, is INT) drives every fixed
     // surface; the stock INT census pins above stay byte-identical and unmodified.
     describe('saveType interpolation in descriptions', () => {
-        it('renders the prompt and success descriptions with the automation saveType', async () => {
+        it('threads the automation saveType through the save listener and every description', async () => {
             mockUses(1);
             buildSaveDc.mockReturnValue(13);
             mockSave(SUCCESS_SAVE);
 
             const result = await handle(makeAction({ automation: { saveType: 'WIS' } }), makePlayerStats(), CAMPAIGN, null);
 
+            expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, { targetName: 'Goblin', saveType: 'WIS', saveDc: 13 });
             expect(result.payload.description).toBe('Goblin succeeded on WIS save (DC 13). Spell Thief has no effect.');
             expect(addEntry.mock.calls).toEqual([
                 abilityLog('FighterRogue used Spell Thief — Goblin must make WIS save (DC 13) or lose the spell.'),
@@ -510,6 +535,11 @@ describe('spellThiefHandler', () => {
                 { casterName: null, spellName: null }, spellCastStamp({ attackerName: 'HiddenAttacker', attackName: 'Hidden Spell' }), 'HiddenAttacker', 'Hidden Spell'],
             ['falls back to "unknown spell" when every spell source is missing',
                 { casterName: null, spellName: null }, spellCastStamp({ attackName: null }), 'Goblin', 'unknown spell'],
+            // CLA-325: monster-card cast stamps carry the MONSTER action label
+            // ("3. Frost Ray") — the leading action number is stripped so block
+            // keys, the stolen list and the spellCalc injection all agree.
+            ['strips the leading action number from monster-card spell labels',
+                { casterName: null, spellName: null }, spellCastStamp({ attackName: '3. Frost Ray' }), 'Goblin', 'Frost Ray'],
         ])('resolves keys: %s', async (_label, actionOverrides, stamp, caster, spell) => {
             mockUses(1, stamp);
             buildSaveDc.mockReturnValue(13);
@@ -526,24 +556,6 @@ describe('spellThiefHandler', () => {
                 [THIEF, '_spellThiefBlockedList', spellEntry, CAMPAIGN],
                 [caster, '_spellThiefCasterBlock', casterEntry, CAMPAIGN],
                 [THIEF, `spellThiefStolen_${caster}_${spell}`, true, CAMPAIGN],
-                [THIEF, '_spellThiefStolenList', spellEntry, CAMPAIGN],
-            ]);
-        });
-
-        it('strips the leading action number from monster-card spell labels', async () => {
-            mockUses(1, spellCastStamp({ attackName: '3. Frost Ray' }));
-            buildSaveDc.mockReturnValue(13);
-            mockSave(FAILURE_SAVE);
-
-            await handle(makeAction({ casterName: null, spellName: null }), makePlayerStats(), CAMPAIGN, null);
-
-            const spellEntry = JSON.stringify([{ casterName: 'Goblin', spellName: 'Frost Ray' }]);
-            expect(setRuntimeValue.mock.calls).toEqual([
-                [THIEF, 'spellThiefUses', 0, CAMPAIGN],
-                [THIEF, 'spellThiefBlocked_Goblin_Frost Ray', true, CAMPAIGN],
-                [THIEF, '_spellThiefBlockedList', spellEntry, CAMPAIGN],
-                ['Goblin', '_spellThiefCasterBlock', JSON.stringify([{ thiefName: THIEF, spellName: 'Frost Ray' }]), CAMPAIGN],
-                [THIEF, 'spellThiefStolen_Goblin_Frost Ray', true, CAMPAIGN],
                 [THIEF, '_spellThiefStolenList', spellEntry, CAMPAIGN],
             ]);
         });
@@ -611,6 +623,10 @@ describe('spellThiefHandler', () => {
             mockUses(1);
             buildSaveDc.mockReturnValue(13);
             mockSave(success ? SUCCESS_SAVE : FAILURE_SAVE);
+            // Rollback content on the shared mock so the failure face ALSO fires
+            // the negation log row — between the two faces every addEntry .catch
+            // site (prompt, roll, success, negation, block note) is pinned.
+            rollbackSpellEffects.mockResolvedValue({ targetsHealed: 1, conditionsRemoved: [], effectsRemoved: 0, damageHealed: 5 });
             addEntry.mockRejectedValue(new Error('log error'));
             const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -623,7 +639,11 @@ describe('spellThiefHandler', () => {
     });
 
     describe('consumer key contract', () => {
-        it.each([[true, true], [false, false], [undefined, false], [null, false], [0, false], ['', false]])(
+        // Strict `=== true` contract: the positive face plus the two honest
+        // negative faces (explicit false, absent key). Every other falsy value
+        // ('' / 0 / null) rides the identical branch — undefined is the realistic
+        // missing-key read and catches a `!== false`-style inversion.
+        it.each([[true, true], [false, false], [undefined, false]])(
             'isBlockedBySpellThief returns %s when the blocked key reads %s',
             async (stored, expected) => {
                 getRuntimeValue.mockReturnValue(stored);
@@ -633,7 +653,7 @@ describe('spellThiefHandler', () => {
             },
         );
 
-        it.each([[true, true], [false, false], [undefined, false], [null, false], [0, false], ['', false]])(
+        it.each([[true, true], [false, false], [undefined, false]])(
             'hasStolenSpell returns %s when the stolen key reads %s',
             async (stored, expected) => {
                 getRuntimeValue.mockReturnValue(stored);

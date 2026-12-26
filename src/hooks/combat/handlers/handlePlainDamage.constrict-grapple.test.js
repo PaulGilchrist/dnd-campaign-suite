@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // MA-1842: Apep Constrict ongoing grapple-damage producer — the hit-clause
 // leg registers the registered constrict_grapple te + ONE rounds:100 backstop
 // clock ONLY while Grappled stands on the victim, and logs every grant and
@@ -146,6 +146,9 @@ function mockGrappledStanding(standing) {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    // clearAllMocks does NOT strip mockReturnValue — pin the default false
+    // so test 2's immunity stub cannot leak into later tests.
+    playerIsImmuneToCondition.mockReturnValue(false);
     getRuntimeValue.mockReturnValue(null);
     applyDamageToTarget.mockReturnValue({ finalDamage: 25, newHp: 175, damageReduced: false });
     loadCombatSummary.mockResolvedValue({
@@ -225,7 +228,7 @@ describe('MA-1842 ongoing grapple-damage producer', () => {
         expect(deps.logEntry).not.toHaveBeenCalledWith(expect.objectContaining({ automationType: 'constrict_grapple_granted' }));
     });
 
-    it('is byte-inert for sibling grapple rows without the structured key (disk Vine Blight row)', async () => {
+    it('sibling grapple row without the structured key (disk Vine Blight): condition leg still lands, rider lane stays silent', async () => {
         mockGrappledStanding(true);
         // Disk BY-name row: grappled + escapeDc 12 but NO grapple_ongoing_damage
         // (its prose "takes 4 (1d8) Bludgeoning damage at the start of each of
@@ -234,6 +237,11 @@ describe('MA-1842 ongoing grapple-damage producer', () => {
         const fn = createLogDamageAndShow(deps);
         await fn(constrictRoll({ targetName: 'ElderPaladin', damageType: 'Bludgeoning', attackerName: 'Apep 1', hitClause: clause }));
 
+        // The row is otherwise UNCHANGED: the grappled condition leg still
+        // writes — only the ongoing-damage rider is inert (without this pin
+        // the test would also pass if the whole clause pipeline broke for
+        // sibling rows).
+        expect(setRuntimeValue).toHaveBeenCalledWith('ElderPaladin', 'activeConditions', ['grappled'], 'test-campaign');
         expect(registerTargetEffect).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
         expect(deps.logEntry).not.toHaveBeenCalledWith(expect.objectContaining({ automationType: 'constrict_grapple_granted' }));

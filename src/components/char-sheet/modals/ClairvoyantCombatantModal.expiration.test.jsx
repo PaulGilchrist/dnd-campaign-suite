@@ -1,59 +1,80 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /**
- * ClairvoyantCombatantModal — EXPIRATION lane (clock queue depth + round-seam semantics).
- * 5 tests (2026-12-13 pass: the arm-shape it.each [1,7] consolidated to one case — a
- * non-default round (7) alone proves appliedRound snapshots the live round counter, so
- * the round-1 variant added no discriminating confidence; also dropped same-object
- * toBe identity pins in favor of the deep array toEqual assertions beside them).
+ * ClairvoyantCombatantModal — EXPIRATION lane (armed-clock queue: byte shape,
+ * round anchor, trim clauses, failure survival, cancel key-omission).
  *
- * Ownership map (siblings, do not duplicate here):
- * - .test.jsx        — info-screen text (incl. pact-variant copy), custom action name, Cancel → onClose,
- *                      mount purity
- * - .confirm.jsx     — 9 tests (re-verified 2026-11-27): button gating, exact te write + ONE merged write
- *                      on EMPTY stores; there the clock queue presence is pinned only as key-set +
- *                      length-1 — depth/shape deferred TO this lane. Also createSaveListener args,
- *                      ability_use payload, listener lifecycle, Pact Magic, addEntry rejection
- * - .edgeCases.jsx   — 3 runs (1 it + 2-case it.each; 2026-12-13): FULL LIFECYCLE on populated live stores (arm
- *                      preserves foreign entries in all three channels; success strips exactly
- *                      this grant while the unrelated Blessing clock survives) + the TRUTHY
- *                      NON-ARRAY arm-guard faces (activeBuffs jsx:103, queue jsx:74). Queue
- *                      entries sharing this feature's effectKey+source clause are NOT seeded
- *                      there — the trim-filter clauses live here.
- * - .result.jsx      — result-screen UI, Done/overlay clicks, save_result log content
- * This lane owns ONLY the expiration queue: exact armed-entry byte shape (expiryRounds=10 — the 1_minute
- * duration converted to ROUNDS per §5; appliedRound is a snapshot of getCurrentCombatRound, i.e. a round
- * counter matured at initiative seams, never wall-clock — no-timers architecture; anchorless per §38; the
- * ordered removal-effects trio; lane G3 owner ruling D5 2026-11-29 — the armed entry also carries the
- * sweep-class marker INLINE, derived on the same 10-round count via the PURE durationLadder leaf
- * (sweepClassForRounds(10) ⇒ 'combat'); drain seams are asserted by the REAL queue consumer in
- * src/services/rules/effects/parkedSitesG3DrainMatrix.test.js — 'combat' drains AT the newCombat seam,
- * it does not survive it), the clock-queue presence contract of the merged writes (the key rides the
- * arm write and the success-cancel write when the queue is an array; it is never fabricated when it is
- * not), and exact removal behavior: save-success trims ONLY this feature's en.target+effectKey+source
- * AND removal-effect-target (ef.target) queue entries, save-failure leaves the armed clock in place
- * untouched.
+ * Ownership map (siblings — do not duplicate here):
+ * - .test.jsx          — info-screen text, custom action name, Cancel → onClose, mount purity
+ * - .confirm.jsx       — button gating, empty-store dispatch census (exact te write + ONE
+ *                        merged write; the queue there is pinned only as key-set + length-1 —
+ *                        depth/shape deferred TO this lane), createSaveListener args,
+ *                        ability_use payload, listener lifecycle, Pact Magic, addEntry rejection
+ * - .edgeCases.jsx     — FULL LIFECYCLE on populated live stores (arm preserves foreign
+ *                        entries in all three channels; success strips exactly this grant
+ *                        while the unrelated Blessing clock survives) + the truthy
+ *                        non-array ARM-guards. Its queue seed carries no
+ *                        remove_target_effect row, so the trim-filter SURVIVAL clauses are
+ *                        never exercised there — those live here.
+ * - .result.jsx        — result-screen UI, Done/overlay clicks, save_result log content
+ * - .save-dismissed.jsx — dismissed un-strand, mismatch guard, trailing-dismiss inertness
+ *
+ * This lane owns ONLY the expiration queue:
+ * - the armed entry's exact byte shape (expiryRounds=10 — the 1_minute duration
+ *   converted to ROUNDS per §5; appliedRound is a snapshot of getCurrentCombatRound,
+ *   i.e. a round counter matured at initiative seams, never wall-clock — no-timers
+ *   architecture; anchorless per §38; the ordered removal-effects trio; and the
+ *   sweep-class marker INLINE on the same 10-round count — owner ruling D5
+ *   2026-11-29, sweepClassForRounds(10) ⇒ 'combat'; drain seams are asserted by the
+ *   REAL queue consumer in src/services/rules/effects/parkedSitesG3DrainMatrix.test.js);
+ * - the success-cancel trim filter's clauses (en.target + effectKey + source +
+ *   ef.target — foreign-source, foreign-target, other-creature clocks survive);
+ * - save-failure leaves the armed clock in place untouched;
+ * - the merged-write clock presence contract: the key rides the arm write and the
+ *   success-cancel write when the queue is an array; it is never fabricated when
+ *   it is not.
+ *
+ * Unmocked real modules: writeTargetEffectsBucket (canonical te write seam — its
+ * store outlets are the mocked useRuntimeState) and useOverlayEntranceFocus
+ * (React-only, unmocked family-wide).
  *
  * Defect disposition:
- * - ClairvoyantCombatantModal.jsx queue filter — CLOSED (lane G10, owner ruling 2026-11-30, G3c):
- *   the success-cancel filter previously keyed on en.target + effectKey + source and IGNORED the
- *   removal-effect's own target, over-trimming a cla clock armed against a DIFFERENT target (same
- *   en.target/source). The filter now carries the fourth clause `ef.target === targetName`, matching
- *   the SIBLING te filter and buff filter, which always honored target. The behavior test below was
- *   flipped from over-trim-current-behavior to the fixed contract: foreign-target clocks survive.
- * - Stale "inline style :239" citation dropped 2026-12-13: the component contains ZERO
- *   style= attributes (grep-verified); the flag no longer exists anywhere in the source.
+ * - ClairvoyantCombatantModal.jsx queue filter — CLOSED (lane G10, owner ruling
+ *   2026-11-30, G3c): the success-cancel filter previously keyed on en.target +
+ *   effectKey + source and IGNORED the removal-effect's own target, over-trimming
+ *   a cla clock armed against a DIFFERENT target (same en.target/source). The
+ *   filter now carries the fourth clause `ef.target === targetName`, matching the
+ *   SIBLING te filter and buff filter, which always honored target. The behavior
+ *   test below was flipped from over-trim-current-behavior to the fixed contract:
+ *   foreign-target clocks survive.
+ *
+ * Trim history:
+ * - 2026-12-13: the arm-shape it.each [1,7] consolidated to one case (a non-default
+ *   round alone proves the appliedRound snapshot); same-object toBe identity pins
+ *   dropped in favor of the deep array toEqual assertions.
+ * - 2026-12-25: the armed-entry fixture's `until` pinned as the LITERAL 'combat'
+ *   instead of re-deriving via sweepClassForRounds(10) — a fixture computed by the
+ *   same pure function the component calls moves with a ladder bug and proves
+ *   nothing; the redundant standalone until assertion folded into the whole-array
+ *   toEqual. Stale component line-cites dropped. No additions: every other face is
+ *   owned elsewhere (arm-append onto a populated queue + truthy non-array AT ARM
+ *   are .edgeCases'; the truthy non-array face AT CANCEL is the same ternary
+ *   branch as the null one below — no extra discriminating power). 5 tests stand,
+ *   each pinning a distinct seam.
  */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import ClairvoyantCombatantModal from './ClairvoyantCombatantModal.jsx';
 
-// Unique promptId per mint: the component never removes listeners on unmount
-// (family-flagged; no cleanup effect exists), so leaked listeners from earlier
-// tests can never hijack anything in this lane.
+// Unique promptId per mint + captured-listener direct dispatch: since fixpass#456
+// the component DRAINS its window listeners on unmount (ledger idiom — pinned in
+// the .confirm lane), so leaked-listener hijack has no surface either way; the
+// idiom stays as belt-and-braces — every dispatch binds to THIS test's own
+// promptId and listener identity, never via window.dispatchEvent.
 let promptCounter = 0;
 
-// ── Mocked modules (keys = exactly what the component imports, jsx:2-7;
-// phantoms getCombatSummary/loadCombatSummary/clearRuntimeState purged 2026-11-27) ──
+// ── Mocked modules (keys = exactly what the component imports from the mocked
+// modules; phantoms getCombatSummary/loadCombatSummary/clearRuntimeState purged
+// 2026-11-27) ──
 
 vi.mock('../../../services/automation/common/savePrompt.js', () => ({
   logSaveDismissed: vi.fn(() => Promise.resolve()),
@@ -83,7 +104,6 @@ import * as runtime from '../../../hooks/runtime/useRuntimeState.js';
 import { createSaveListener } from '../../../services/automation/common/savePrompt.js';
 import { getCurrentCombatRound } from '../../../services/encounters/combatData.js';
 import { KEY } from '../../../services/rules/effects/expirations.js';
-import { sweepClassForRounds } from '../../../services/rules/effects/durationLadder.js';
 
 // ── Fixtures ──
 
@@ -128,10 +148,12 @@ function exactArmedEntry(round) {
     appliedRound: round,
     expiryRounds: 10,
     expireOnCreatureName: null,
-    // Lane G3 D5 (2026-11-29): marker DERIVED via the canonical leaf — the
-    // unmocked durationLadder import here doubles as the derivation
-    // round-trip (equal to the literal 'combat' pinned below).
-    until: sweepClassForRounds(10),
+    // Owner ruling D5 (2026-11-29): the 10-round boundary — exactly 1 minute —
+    // sweeps at the 'combat' class (sweepClassForRounds(10) ⇒ 'combat'). Pinned
+    // as the LITERAL, not re-derived: a fixture computed by the same pure
+    // function the component calls would move with a ladder bug and prove
+    // nothing; the literal discriminates it.
+    until: 'combat',
   };
 }
 
@@ -238,12 +260,10 @@ describe('ClairvoyantCombatantModal - expiration clock queue', () => {
     expect(playerName).toBe(PLAYER);
     expect(campaign).toBe(CAMPAIGN);
     // Exact depth AND shape — ordered removal-effects trio, 1_minute→10-round
-    // conversion (§5), anchorless (§38), numeric appliedRound = the live round.
+    // conversion (§5), anchorless (§38), numeric appliedRound = the live round,
+    // until:'combat' (the 10-round boundary — exactly 1 minute — lane G3 D5).
     // toEqual on the whole array pins all of it.
     expect(payload[KEY]).toEqual([exactArmedEntry(7)]);
-    // Literal-class pin (lane G3 D5): the 10-round boundary — exactly
-    // 1 minute — must materialize as 'combat' in the armed entry.
-    expect(payload[KEY][0].until).toBe('combat');
   });
 
   // ── Save-success: exact removal against the live store ──
@@ -302,7 +322,7 @@ describe('ClairvoyantCombatantModal - expiration clock queue', () => {
 
   // ── Save-failure: the armed clock survives ──
 
-  it('save-failure leaves the armed clock untouched: no second player write, queue depth stays 1, same entry object', async () => {
+  it('save-failure leaves the armed clock untouched: no second player write, queue depth stays 1, entry not rewritten', async () => {
     const stores = liveStores();
     const { dispatchFailure } = await arm();
     const armedEntry = stores.queue[0];

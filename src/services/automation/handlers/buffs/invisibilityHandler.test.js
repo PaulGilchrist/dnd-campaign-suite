@@ -1,22 +1,32 @@
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-25
 // Invisibility handler: thin adapter over invisibilityShared.js.
 // This suite pins the regular-Invisibility contract (popup type, buff name
 // 'Invisibility', the '_activeInvisibility_' tracking key consumed by
 // concentration/rest/initiative code) and is the CANONICAL home for the shared
 // apply mechanics in invisibilityShared.js (dedupe branches, nullish-store
-// guards, self pronoun, multi-target formatting) — the greater lane delegates
-// them here via its own header. Class A #1078 (the #1062 duration sibling):
-// the retired `spell.duration || 'Concentration, up to 1 hour'` fabrication
-// is DELETED — both faces refuse LOUD with zero writes when the spell row
-// carries no duration (the disk rows author it on BOTH rulesets); the former
-// "1-hour concentration default" pins are FLIPPED to refusal pins below. The
-// greater lane pins only greater-specific constants plus the shared
-// targetNames null-guard, so that guard is not repeated here.
-// NOTE (fixpass#504 Face A — RESOLVED): the attack-end log clause ("Spell
-// ends if target attacks...") is regular-Invisibility-ONLY — Greater
-// Invisibility does not end on attack; invisibilityShared.js now gates the
-// clause on the passed spell identity, pinned here (exact string, presence)
+// guards, self pronoun, multi-target formatting, S311 marker-release, S73
+// clock-replace-on-stamp) — the greater lane delegates them here via its own
+// header (its S73 block is a duplicate of this lane's; removal queued).
+// Class A #1078 (the #1062 duration sibling): the retired `spell.duration ||
+// 'Concentration, up to 1 hour'` fabrication is DELETED — both faces refuse
+// LOUD with zero writes when the spell row carries no duration (the disk rows
+// author it on BOTH rulesets).
+// Class A #1110 (the #1092 range-guard twin): the retired `spell.range ||
+// 'Touch'` fabrication is DELETED — a duration-present/range-less row refuses
+// with the refusal popup + refusal row.
+// NOTE (fixpass#504 Face A): the attack-end log clause ("Spell ends if target
+// attacks...") is regular-Invisibility-ONLY — invisibilityShared.js gates the
+// clause on the passed spell identity; pinned here (exact string, presence)
 // and in the greater lane (exact string, absence).
+// Trim notes (2026-12-25): the duration-refusal it.each collapsed to ONE case
+// per face — an empty spell object and an absent spell ride the identical
+// `action.spell || {}` path; the single-target beneficiary popup folded into
+// the full-stamp pin (description assertion); the S311 inert control folded
+// into the full-stamp pin (one-log-row assertion — an inert grant writes no
+// release row); the S311 2024/2014 shapes consolidated into one parameterized
+// test (identical buff-write leg, differing only in the stored condition);
+// isInvisibilityActive true/false faces consolidated into one it.each. Do not
+// re-add the trimmed shapes here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ─────────────────────────────────────────
@@ -118,16 +128,15 @@ describe('invisibilityHandler.handle', () => {
     // be a FALSE claim, #1119/#1157/#1163 doctrine); the picker popup never
     // carries a fabricated duration. Strongest form: addEntry NOT called +
     // exact console.error.
-    it.each([
-        { label: 'spell object is empty', spell: {} },
-        { label: 'spell object is absent', spell: undefined },
-    ])('refuses with zero writes when the $label', async ({ spell }) => {
+    it('refuses with zero writes when the spell object is absent', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        const action = { name: 'Invisibility', automation: {} };
-        if (spell !== undefined) action.spell = spell;
-
-        const result = await handle(action, makePlayerStats(), campaignName, null);
+        const result = await handle(
+            { name: 'Invisibility', automation: {} },
+            makePlayerStats(),
+            campaignName,
+            null,
+        );
 
         expect(result).toEqual({
             type: 'popup',
@@ -139,7 +148,7 @@ describe('invisibilityHandler.handle', () => {
         });
         expect(errSpy).toHaveBeenCalledWith(
             '[invisibilityHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
-            spell,
+            undefined,
         );
         // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
         // guard writes NOTHING (cast log AND refusal log both absent).
@@ -178,11 +187,10 @@ describe('invisibilityHandler.handle', () => {
         errSpy.mockRestore();
     });
 
-    it.each([
-        { label: 'no combat summary', summary: null },
-        { label: 'summary has no creatures', summary: { creatures: [] } },
-    ])('returns empty creature list when $label', async ({ summary }) => {
-        combatData.getCombatSummary.mockReturnValue(summary);
+    // null summary exercises the whole `combatSummary?.creatures || []`
+    // fallback chain (an empty-creatures object rides the same `|| []` tail).
+    it('returns empty creature list when there is no combat summary', async () => {
+        combatData.getCombatSummary.mockReturnValue(null);
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -204,10 +212,10 @@ describe('invisibilityHandler.handle', () => {
 });
 
 // ── applyInvisibility ────────────────────────────────────────────
-// targetNames null/empty guard: the handler now returns null on the decline
-// shape BEFORE the duration guard (family entry contract), and the shared
-// applyInvisibilityToTargets branch keeps its own guard — asserted in the
-// greater lane (healthy row + empty targetNames → null).
+// targetNames null/empty guard: the handler returns null on the decline
+// shape BEFORE the duration guard (family entry contract); the greater lane
+// pins that guard (healthy row + empty/null targetNames → null) — not
+// repeated here.
 
 describe('invisibilityHandler.applyInvisibility', () => {
     beforeEach(() => {
@@ -228,6 +236,9 @@ describe('invisibilityHandler.applyInvisibility', () => {
         expect(result).not.toBeNull();
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
+        // Single-target popup names the true BENEFICIARY (the ally target, not
+        // the caster — a caster-naming popup misattributed the gain).
+        expect(result.payload.description).toBe('Ally1 gained Invisibility from Invisibility.');
 
         // Buff carries the regular-Invisibility identity and duration
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
@@ -290,7 +301,10 @@ describe('invisibilityHandler.applyInvisibility', () => {
         });
 
         // Log entry — regular Invisibility DOES end on attack: exact-string
-        // pin of the full description (identity-gated clause)
+        // pin of the full description (identity-gated clause). ONE row only:
+        // an inert grant (no Hide marker) writes NO marker-release row — the
+        // S311 inert-control pin (never fabricate a release).
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'ability_use',
             characterName: 'TestWizard',
@@ -316,21 +330,6 @@ describe('invisibilityHandler.applyInvisibility', () => {
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             description: expect.stringContaining('themself'),
         }));
-    });
-
-    it('single-target popup names the true beneficiary: the ally target, not the caster', async () => {
-        emptyStores();
-
-        const result = await applyInvisibility(
-            makeAction(),
-            makePlayerStats(),
-            campaignName,
-            null,
-            ['Ally1'],
-        );
-
-        expect(result).not.toBeNull();
-        expect(result.payload.description).toBe('Ally1 gained Invisibility from Invisibility.');
     });
 
     it('skips duplicate buff/condition writes but still stamps tracking key, targetEffect, expiration and log', async () => {
@@ -411,13 +410,13 @@ describe('invisibilityHandler.applyInvisibility', () => {
 
     // Class A #1078 → S98/#1163 (FLIPPED pin — the retired fabrication launders
     // the duration into the shared-lane buff row + backstop clock for exactly
-    // these rows): the apply face refuses LOUD with ZERO writes.
-    it.each([
-        { label: 'spell object is absent', action: { name: 'Invisibility', automation: { type: 'invisibility' } } },
-        { label: 'spell object is empty', action: { name: 'Invisibility', automation: { type: 'invisibility' }, spell: {} } },
-    ])('refuses with zero writes when the $label', async ({ action }) => {
+    // these rows): the apply face refuses LOUD with ZERO writes. One case per
+    // face — an empty spell object rides the identical `action.spell || {}`
+    // path as an absent one (trimmed 2026-12-25).
+    it('refuses with zero writes when the spell object is absent', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
+        const action = { name: 'Invisibility', automation: { type: 'invisibility' } };
         const result = await applyInvisibility(action, makePlayerStats(), campaignName, null, ['Ally1']);
 
         expect(result.payload.description).toBe("Invisibility refused: the spell row's duration could not be resolved — zero writes.");
@@ -425,7 +424,7 @@ describe('invisibilityHandler.applyInvisibility', () => {
         expect(expirations.addExpiration).not.toHaveBeenCalled();
         expect(errSpy).toHaveBeenCalledWith(
             '[invisibilityHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
-            action.spell,
+            undefined,
         );
         // Post-spend site (the confirm lane pays BEFORE applyFn): the false
         // "Nothing spent." W13=A row is GONE — ZERO log rows (cast log AND
@@ -471,14 +470,19 @@ describe('invisibilityHandler.applyInvisibility', () => {
     // landing on it LATER must retire the marker ("Hide owns the invisibility" is
     // no longer true) so hiddenRevealService leg 2 can never fire on the grant's
     // condition. The stamp-time gates cannot cover this ordering (the marker
-    // predates the spell), so the grant side releases the marker here.
+    // predates the spell), so the grant side releases the marker here. The two
+    // ruleset shapes differ ONLY in the stored condition (2024 Hide granted the
+    // condition; 2014 Hide wrote none) — one parameterized test.
 
     const HIDE_MARKER = { name: 'Hide', effect: 'advantage_on_stealth' };
 
-    it('S311 marker-first (2024 shape): the Hide marker is released and the condition is NOT re-stamped — the grant owns it', async () => {
+    it.each([
+        { label: '2024 shape — Hide already wrote the condition', conditions: ['invisible'], restampExpected: false },
+        { label: '2014 shape — Hide wrote no condition', conditions: [], restampExpected: true },
+    ])('S311 marker-first ($label): the Hide marker is released in the grant write and the release row is logged', async ({ conditions, restampExpected }) => {
         useRuntimeState.getRuntimeValue
             .mockReturnValueOnce([HIDE_MARKER])    // activeBuffs carries the Hide marker
-            .mockReturnValueOnce(['invisible']);   // condition already present (Hide granted it)
+            .mockReturnValueOnce(conditions);      // the condition Hide left behind
 
         await applyInvisibility(
             makeAction(),
@@ -489,6 +493,9 @@ describe('invisibilityHandler.applyInvisibility', () => {
         );
 
         // ONE buff write: the marker is filtered out AND the grant buff stamped.
+        // The marker is GONE — leg 2 can never fire on this creature again, so a
+        // Hide terminator (attack / cast / damage taken) cannot cut the spell's
+        // duration short.
         const buffCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(
             call => call[1] === 'activeBuffs' && call[0] === 'Ally1',
         );
@@ -496,16 +503,23 @@ describe('invisibilityHandler.applyInvisibility', () => {
         expect(buffCalls[0][2]).toEqual([
             { name: 'Invisibility', effect: 'invisible', duration: 'Up to 1 hour', sourceCharacter: 'TestWizard' },
         ]);
-        // The marker is GONE — leg 2 can never fire on this creature again, so a
-        // Hide terminator (attack / cast / damage taken) cannot cut the spell's
-        // duration short.
-        expect(buffCalls[0][2].some(b => b.name === 'Hide')).toBe(false);
 
-        // The condition was already present → NOT re-stamped (the grant owns it).
+        // The condition follows the marker's absence: the 2014 shape stamps the
+        // grant's condition; the 2024 shape leaves the existing row untouched
+        // (the grant owns it — never re-stamp).
         const condCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(
             call => call[1] === 'activeConditions' && call[0] === 'Ally1',
         );
-        expect(condCalls).toHaveLength(0);
+        if (restampExpected) {
+            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+                'Ally1',
+                'activeConditions',
+                expect.arrayContaining(['invisible']),
+                campaignName,
+            );
+        } else {
+            expect(condCalls).toHaveLength(0);
+        }
 
         // TWO rows: the grant + the marker release (the release names the TARGET).
         expect(logService.addEntry).toHaveBeenCalledTimes(2);
@@ -513,55 +527,6 @@ describe('invisibilityHandler.applyInvisibility', () => {
             characterName: 'Ally1',
             abilityName: 'Invisibility',
             description: expect.stringContaining('Hide reveal marker was released'),
-        }));
-    });
-
-    it('S311 marker-first (2014 shape): the Hide marker is released and the condition IS stamped (Hide wrote no condition)', async () => {
-        useRuntimeState.getRuntimeValue
-            .mockReturnValueOnce([HIDE_MARKER])    // activeBuffs carries the Hide marker
-            .mockReturnValueOnce([]);              // 2014 Hide wrote NO invisible condition
-
-        await applyInvisibility(
-            makeAction(),
-            makePlayerStats(),
-            campaignName,
-            null,
-            ['Ally1'],
-        );
-
-        const buffCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(
-            call => call[1] === 'activeBuffs' && call[0] === 'Ally1',
-        );
-        expect(buffCalls).toHaveLength(1);
-        expect(buffCalls[0][2].some(b => b.name === 'Hide')).toBe(false);
-
-        // The condition was absent → stamped (the grant's condition).
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Ally1',
-            'activeConditions',
-            expect.arrayContaining(['invisible']),
-            campaignName,
-        );
-
-        expect(logService.addEntry).toHaveBeenCalledTimes(2);
-    });
-
-    it('S311 inert control: a grant with NO Hide marker writes no release row (one log row, byte-unchanged grant)', async () => {
-        emptyStores();
-
-        await applyInvisibility(
-            makeAction(),
-            makePlayerStats(),
-            campaignName,
-            null,
-            ['Ally1'],
-        );
-
-        // Exactly ONE row — the grant. No marker → no release row (never fabricate).
-        expect(logService.addEntry).toHaveBeenCalledTimes(1);
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            characterName: 'TestWizard',
-            description: expect.stringContaining('cast Invisibility on Ally1'),
         }));
     });
 });
@@ -573,23 +538,16 @@ describe('invisibilityHandler.isInvisibilityActive', () => {
         vi.clearAllMocks();
     });
 
-    it('returns true when Invisibility buff with invisible effect is active', () => {
-        useRuntimeState.getRuntimeValue.mockReturnValue([
-            { name: 'Invisibility', effect: 'invisible', duration: '1_hour' },
-        ]);
-
-        expect(isInvisibilityActive('Ally1', campaignName)).toBe(true);
-    });
-
     it.each([
-        { label: 'wrong effect', buffs: [{ name: 'Invisibility', effect: 'some_other_effect' }] },
-        { label: 'only GreaterInvisibility buff', buffs: [{ name: 'GreaterInvisibility', effect: 'invisible' }] },
-        { label: 'empty buffs', buffs: [] },
-        { label: 'null buffs', buffs: null },
-    ])('returns false when activeBuffs is $label', ({ buffs }) => {
+        { label: 'the Invisibility buff with invisible effect is active', buffs: [{ name: 'Invisibility', effect: 'invisible', duration: '1_hour' }], expected: true },
+        { label: 'the effect is wrong', buffs: [{ name: 'Invisibility', effect: 'some_other_effect' }], expected: false },
+        { label: 'only a GreaterInvisibility buff exists', buffs: [{ name: 'GreaterInvisibility', effect: 'invisible' }], expected: false },
+        { label: 'buffs are empty', buffs: [], expected: false },
+        { label: 'buffs are null', buffs: null, expected: false },
+    ])('returns $expected when $label', ({ buffs, expected }) => {
         useRuntimeState.getRuntimeValue.mockReturnValue(buffs);
 
-        expect(isInvisibilityActive('Ally1', campaignName)).toBe(false);
+        expect(isInvisibilityActive('Ally1', campaignName)).toBe(expected);
     });
 });
 

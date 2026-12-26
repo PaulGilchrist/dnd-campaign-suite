@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-25
 // Nature's Veil handler tests. Fully deterministic: the runtime store,
 // expiration queue, log service and combat summary are mocked; assertions pin
 // the handler's observable contract (resource accounting, Invisible condition,
@@ -114,10 +114,12 @@ describe('naturesVeilHandler', () => {
     // the gate PASSED and the decrement wrote NaN into the runtime store.
     // Validate-first: loud console.error, the exhaustion popup, ZERO writes, no
     // refusal-log row (a corrupt store is NOT a W13 row). Finite faces untouched.
+    // Two post-coercion faces only: 'abc' is the canonical non-numeric (and
+    // Number({}) / Number(NaN) collapse to the SAME NaN gate input), while
+    // Infinity is the finite-check's other face — together they pin the whole
+    // !Number.isFinite branch.
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('refuses loudly with zero writes when naturesVeilUses is %s', async (_label, corrupt) => {
         mockStore({ uses: corrupt });
@@ -204,8 +206,10 @@ describe('naturesVeilHandler', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'activeConditions', expected, CAMPAIGN);
     });
 
-    it.each(['invisible', 'Invisible'])('skips the condition write when %s is already active, but still spends the use', async (active) => {
-        mockStore({ conditions: [active] });
+    // Mixed-case face only: 'Invisible' subsumes the lowercase row (it
+    // discriminates BOTH the skip-write check and the toLowerCase() branch).
+    it('skips the condition write when Invisible is already active in any case, but still spends the use', async () => {
+        mockStore({ conditions: ['Invisible'] });
 
         await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
 
@@ -251,7 +255,9 @@ describe('naturesVeilHandler', () => {
         ['tracked-resource max wins → decrements to 4', null, { _trackedResources: { naturesVeilUses: { current: 5 } } }, 4],
         ['Wisdom bonus is the fallback max → decrements to 2', null, {}, 2],
         ['no Wisdom ability floors the fallback at 1 use → decrements to 0', null, { abilities: [], _trackedResources: null }, 0],
-        ['string stored uses are coerced to a number → decrements to 2', '3', {}, 2],
+        // (The '3' string-coercion face lives in the dedicated
+        // "finite coercion faces are untouched" test — strictly stronger there:
+        // it also pins the ABSENCE of the loud refusal.)
     ])('max uses: %s', async (_label, storedUses, statsOverrides, expected) => {
         mockStore({ uses: storedUses });
 
@@ -319,7 +325,6 @@ describe('naturesVeilHandler', () => {
         );
         expect(buffCalls).toHaveLength(1);
         expect(buffCalls[0][2]).toEqual([{ name: 'Other Buff', effect: 'other' }]);
-        expect(buffCalls[0][2].some(b => b.name === 'Hide')).toBe(false);
 
         // The grant still lands whole: use spent, condition stamped, latch armed,
         // expiration registered, popup unchanged.

@@ -1,15 +1,22 @@
-// @maintained-by-ai 2026-12-19
-// CLA-337 regression: 60-ft isWithinRange gate wired + ability_use spend log + honest option text
+// @maintained-by-ai 2026-12-25
+// CLA-337 regression: 60-ft isWithinRange gate wired + ability_use spend log + honest option text.
 //
-// RANGE SEAM LANE. This lane calls the direct sub-handler — the range gate is
-// sourced from action.automation.range ('60_ft' → 60). These pins must stay green.
+// RANGE SEAM LANE: rangeCheck.js is mocked so the 60-ft trigger gate ITSELF is
+// observable —
+//   1. gate width sourcing: action.automation.range '60_ft' → 60 (through the
+//      real rangeToFeet), consulted attacker→self;
+//   2. the out-of-range refusal (stormsThunderRangeRefusal copy +
+//      storms_thunder_refused row + zero spend);
+//   3. the B5-13 corrupt-range guard (fixpass#1254): loud refusal, zero writes,
+//      gate never consulted;
+//   4. the GIANT_OPTIONS option-text contract (this file is the sole owner).
+// The success lane's COMPOSITION (exact damage popup, exact-key spend, exact
+// roll-log row) is pinned stronger in the sibling
+// giantAncestry-stormsThunder.test.js (REAL isWithinRange, lenient no-map
+// fallback) — not re-pinned here.
 // (The dispatch/option-variant lane — rangeFt ← option.range — retired with its
 // dead module: owner ruling 2026-12-19, :648 dead-code-retire.)
-// Refusal coverage (storms_thunder_refused, zero-spend) is pinned by the direct
-// lane's out-of-range test below.
-//
-// The GIANT_OPTIONS fixture pin (option text) is the live option-fixture contract.
-import { vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn((_name, _key, _campaign) => null),
@@ -26,20 +33,37 @@ vi.mock('../../../ui/logService.js', () => ({
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(async () => null),
-    getTargetFromAttacker: vi.fn(() => null),
 }));
 
 vi.mock('../../../rules/combat/applyDamage.js', () => ({
-    applyDamageToTarget: vi.fn(() => ({ finalDamage: 5, newHp: 15, oldHp: 20, damageReduced: false })),
+    // fixpass#649: async contract — the engine is async (applyDamage.js:1286);
+    // a sync mock hides the un-awaited shape.
+    applyDamageToTarget: vi.fn(async () => ({ finalDamage: 5, newHp: 15, oldHp: 20, damageReduced: false })),
 }));
 
+// Not tested collaborators: giantAncestryTraits imports applyHealing at module
+// scope (Stone's Endurance lane) and giantAncestryUtils imports addExpiration
+// for the Frost's Chill / Hill's Tumble clocks — these factories keep that deep
+// load out of this lane (same pattern as the sibling stormsThunder suite).
+vi.mock('../../../rules/combat/applyHealing.js', () => ({
+    applyHealingToTarget: vi.fn(() => ({ actualHeal: 12, oldHp: 10, newHp: 22 })),
+}));
+
+vi.mock('../../../rules/effects/expirations.js', () => ({
+    addExpiration: vi.fn(),
+}));
+
+// The factory must provide both names the real graph imports from rangeCheck.js:
+// isWithinRange (giantAncestryTraits.js:9 — the tested gate) and isDistanceInRange
+// (rangeValidation.js:1 — rangeToFeet's home module, loaded for real).
 vi.mock('../../../rules/combat/rangeCheck.js', () => ({
     isWithinRange: vi.fn(async () => true),
-    isWithinRangeOf: vi.fn(async () => true),
     isDistanceInRange: vi.fn(() => true),
 }));
 
 vi.mock('../../common/damageRollback.js', () => ({
+    // Valid default trigger: Orc hit TestHero for damage — the shared
+    // stormsThunderTargetGate passes and the mocked isWithinRange opens the gate.
     findLastAttack: vi.fn(async () => ({
         attackEvent: { rollType: 'attack', attackerName: 'Orc' },
         attackerName: 'Orc',
@@ -49,7 +73,7 @@ vi.mock('../../common/damageRollback.js', () => ({
 }));
 
 beforeEach(() => { vi.resetAllMocks(); });
-import { describe, it, expect } from 'vitest';
+
 import {
     handleStormsThunderDirect,
 } from './giantAncestryHandler.js';
@@ -73,8 +97,9 @@ const directAction = {
     },
 };
 
-// Own-composition of stormsThunderRangeRefusal text (giantAncestryUtils.js) with the
-// 60-ft gate interpolated — pins that rangeFt reaches the refusal, not just the gate.
+// Own-composition of the stormsThunderRangeRefusal text (giantAncestryUtils.js:259)
+// with the 60-ft gate interpolated — pins that rangeFt reaches BOTH the refusal
+// popup and its logged row, not just the gate.
 const REFUSAL_TEXT = "Storm's Thunder requires the attacker to be within 60 feet of you. Orc is out of range.";
 
 function makeUsesMock(usesKey, value) {
@@ -86,30 +111,28 @@ function makeUsesMock(usesKey, value) {
 
 describe('CLA-337 Storms Thunder 60ft gate + spend log', () => {
     describe('handleStormsThunderDirect', () => {
-        it('consults isWithinRange with attacker→self and 60ft, and logs ability_use spend on activation', async () => {
+        it('consults the gate attacker→self at 60ft — width sourced from action.automation.range — and logs the ability_use spend row', async () => {
             makeUsesMock('stormsThunderUses', 3);
             const result = await handleStormsThunderDirect(directAction, makePlayerStats(), 'campaign', 'map');
 
-            // rangeFt sourced from action.automation.range ('60_ft' → 60).
+            // '60_ft' → 60 through the REAL rangeToFeet; the gate is consulted with
+            // attacker→self ordering. (Exact-key spend + roll-row composition are
+            // pinned in the sibling real-isWithinRange suite.)
             expect(isWithinRange).toHaveBeenCalledWith('Orc', 'TestHero', 60);
-            expect(result.type).toBe('popup');
+            // Gate opened — the success lane ran to a damage popup.
             expect(result.payload.type).toBe('damage');
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'stormsThunderUses', 2, 'campaign');
+            // The ability_use row is the sole content pin for this log line
+            // (sibling pins the roll row + call count, not this row's content);
+            // "2 uses remaining" proves the 3→2 spend arithmetic.
             expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
                 type: 'ability_use',
                 characterName: 'TestHero',
                 abilityName: "Storm's Thunder",
                 description: expect.stringContaining('2 uses remaining'),
             }));
-            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
-                type: 'roll',
-                rollType: 'damage',
-                targetName: 'Orc',
-                damageType: 'Thunder',
-            }));
         });
 
-        it('refuses and logs when attacker is out of range, consuming no use', async () => {
+        it('refuses and logs when the attacker is out of range, consuming no use', async () => {
             makeUsesMock('stormsThunderUses', 3);
             isWithinRange.mockResolvedValueOnce(false);
             const result = await handleStormsThunderDirect(directAction, makePlayerStats(), 'campaign', 'map');
@@ -122,6 +145,7 @@ describe('CLA-337 Storms Thunder 60ft gate + spend log', () => {
                 type: 'automation',
                 automationType: 'storms_thunder_refused',
                 characterName: 'TestHero',
+                description: REFUSAL_TEXT,
             }));
             const loggedTypes = addEntry.mock.calls.map(c => c[1]?.type);
             expect(loggedTypes).not.toContain('ability_use');
@@ -162,7 +186,7 @@ describe('CLA-337 Storms Thunder 60ft gate + spend log', () => {
     });
 
     describe('option text', () => {
-        it('no longer claims a ranged spell attack roll (auto-hit canonical wording)', async () => {
+        it('no longer claims a ranged spell attack roll (auto-hit canonical wording)', () => {
             const stormsThunder = GIANT_OPTIONS.find(o => o.name === "Storm's Thunder");
             expect(stormsThunder).toBeDefined();
             expect(stormsThunder.description).not.toMatch(/ranged spell attack/i);

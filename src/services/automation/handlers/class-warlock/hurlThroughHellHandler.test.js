@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-25
 // Deterministic handler-contract suite: everything is mocked at module seams, no timers,
 // no DOM. CANONICAL HOME of the pact-slot matrix (findPactSlotLevel / hasPactSlotAvailable
 // consumption — pactMagicUtils has no dedicated suite; clairvoyantCombatant and contactPatron
@@ -28,7 +28,6 @@ vi.mock('../../../dice/diceRoller.js', () => ({
 
 vi.mock('../../common/savePrompt.js', () => ({
     buildSaveDc: vi.fn(),
-    createSaveListener: vi.fn(() => ({ promptId: 'test-prompt-id' })),
 }));
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
@@ -37,14 +36,7 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
 }));
 
 vi.mock('../../../encounters/combatData.js', () => ({
-    getCombatSummary: vi.fn(() => ({
-        creatures: [{ name: 'Goblin', type: 'npc', monsterType: 'fiend' }],
-    })),
     getCurrentCombatRound: vi.fn(() => 5),
-}));
-
-vi.mock('../../../rules/combat/applyDamage.js', () => ({
-    applyDamageToTarget: vi.fn(() => null),
 }));
 
 // ── Re-import after mocking ────────────────────────────────────
@@ -197,12 +189,6 @@ describe('hurlThroughHellHandler.handle', () => {
                 token: 'no_armed_target',
             },
             {
-                label: 'target has no name',
-                target: { fromAttacker: {} },
-                popup: 'No target selected',
-                token: 'no_armed_target',
-            },
-            {
                 label: 'uses exhausted without pact recharge',
                 runtime: { uses: 1 },
                 popup: 'No uses remaining',
@@ -280,10 +266,11 @@ describe('hurlThroughHellHandler.handle', () => {
     // → BARE single-operand form. Defect-naming popup, ZERO writes, NO
     // refusal-log row (a corrupt store is NOT an exhaustion face).
 
+    // Representative coercion classes only: every corrupt face (string/object/NaN
+    // → NaN, Infinity → non-finite number) converges on the ONE Number.isFinite
+    // guard, so 'abc' (string→NaN) + Infinity (number→non-finite) cover it.
     it.each([
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('refuses a corrupt uses bucket (%s) with a defect-naming popup — no fabricated exhaustion row, no writes', async (_label, uses) => {
         mockRuntime({ uses });
@@ -318,11 +305,12 @@ describe('hurlThroughHellHandler.handle', () => {
     // an already-used-this-turn face, so the used-claim is never fabricated).
     // The OLD bare `Number(turnUsed) === round` read FAILED OPEN — a corrupt
     // stamp read "not used" and the feature re-fired.
+    // Representative faces only — all corrupt latches converge on the ONE
+    // Number.isFinite guard: 'hurl' (non-record → .round undefined → NaN, also
+    // fails a `?? 0` patch fail-open) + { round: Infinity } (non-finite-but-not-
+    // NaN, fails a Number.isNaN-only check).
     it.each([
         ['a non-numeric string', 'hurl'],
-        ['a bare number', 1],
-        ['a corrupt-.round record', { round: 'abc' }],
-        ['a literal NaN', { round: NaN }],
         ['an infinite number', { round: Infinity }],
     ])('refuses a corrupt turnUsed latch (%s) with a defect-naming popup — no used-claim, no writes, no refusal row', async (_label, turnUsed) => {
         mockRuntime({ turnUsed });
@@ -592,25 +580,23 @@ describe('hurlThroughHellHandler.handle', () => {
 // The pins falsify a flip-back in EITHER direction and tie each row's value
 // to its own description's book text.
 describe('disk rows — pactMagicRecharge ruleset split (S254)', () => {
-    it('the 2014 Fiend Hurl Through Hell row carries pactMagicRecharge false — its own description is the book once-per-long-rest text with NO slot clause', () => {
-        const row = JSON.parse(readFileSync('public/data/classes.json', 'utf8'))
+    it('each ruleset row carries the value its own book text grants — 2014 false (once-per-long-rest, NO slot clause), 2024 true (slot restore)', () => {
+        const row2014 = JSON.parse(readFileSync('public/data/classes.json', 'utf8'))
             .find((c) => c.name === 'Warlock')
             .subclasses.find((s) => s.name === 'Fiend')
             .class_levels.find((l) => l.level === 14)
             .features.find((f) => f.name === 'Hurl Through Hell');
 
-        expect(row.automation.pactMagicRecharge).toBe(false);
-        expect(row.description).toContain("Once you use this feature, you can't use it again until you finish a long rest.");
-        expect(row.description).not.toMatch(/Pact Magic/i);
-    });
+        expect(row2014.automation.pactMagicRecharge).toBe(false);
+        expect(row2014.description).toContain("Once you use this feature, you can't use it again until you finish a long rest.");
+        expect(row2014.description).not.toMatch(/Pact Magic/i);
 
-    it('the 2024 Fiend Patron Hurl Through Hell row carries pactMagicRecharge true — the 2024 book grants the slot restore', () => {
-        const row = JSON.parse(readFileSync('public/data/2024/classes.json', 'utf8'))
+        const row2024 = JSON.parse(readFileSync('public/data/2024/classes.json', 'utf8'))
             .find((c) => c.name === 'Warlock')
             .majors.find((m) => m.name === 'Fiend Patron')
             .features.find((f) => f.name === 'Hurl Through Hell');
 
-        expect(row.automation.pactMagicRecharge).toBe(true);
-        expect(row.description).toContain('expend Pact Magic spell slot');
+        expect(row2024.automation.pactMagicRecharge).toBe(true);
+        expect(row2024.description).toContain('expend Pact Magic spell slot');
     });
 });

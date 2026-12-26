@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // LANE: base face of the wardingBondService family — owns (a) the buff-lookup gate
 // BLOCK census (source :128-133: every input shape that must stop before any distance,
 // damage, write, or log), (b) the distance gate boundary (:138-143: 60 ft stays bonded,
@@ -6,6 +6,21 @@
 // `dist == null || dist <= rangeFt`), and (c) the SP-125 end envelopes (separation-end
 // description bytes + lethal-end trigger/entry-order/strip census — bond ends ONLY via
 // those two explicit triggers, no turn-start/clock strip).
+// TRIMMED 2026-12-25 (12 -> 8 rows; branch coverage unchanged, duplicate instances cut):
+//   gate rows 7 -> 4: 'empty array' + 'other effects only' + the space-separator decoy
+//     all ride the SAME :130 find-miss branch as the kept near-miss decoy, which is
+//     strictly stronger — its valid sourceCharacter also catches any-effect /
+//     case-insensitive predicate weakening that a plain miss row cannot (a miss row
+//     passes even if the predicate ignored effect entirely, because :131's source
+//     clauses would still block). Kept rows now map 1:1 to guard branches: :129
+//     Array.isArray-false (null), :130 exact effect match, :131 missing-source clause,
+//     :131 self-sourced clause.
+//   distance rows 3 -> 2: dropped 'both-unpositioned' — behaviorally identical to the
+//     target-absent null row (both reach :140 with distance null and the bond holds;
+//     the REAL getDistanceFeet also answers null for missing positions, so the
+//     call-vs-never-called census there is internal wiring, not behavior). KEPT
+//     target-absent: it is the ONLY row that catches :138 ternary-guard removal
+//     (absent creature -> native TypeError across the sync-void boundary).
 // Sibling faces, cited never re-grown here:
 //   .damage        — HP arithmetic, maxHp fallback, dead-caster (casterHp>0) gate
 //   .concentration — dc stamp values, exact lethal em-dash description byte
@@ -117,17 +132,16 @@ describe('wardingBondService base lane — buff-lookup gates (:128-133) block be
     // Every row must BLOCK at :128-133: the throwing store fake proves the target buff
     // lookup is the ONLY read ever attempted (caster keys unseeded — any leak throws),
     // getDistanceFeet is never reached, zero writes, zero log entries, clean console.
-    // Rows cover every guard branch: :129 Array.isArray (null = production store miss),
-    // :130 find misses (empty / no-bond / latch-strictness decoys), :131 both clauses
+    // Rows map 1:1 to guard branches: :129 Array.isArray (null = production store miss),
+    // :130 exact effect match — the near-miss decoy CARRIES a valid sourceCharacter so
+    // it also fails any-effect/case-insensitive predicate weakening (a plain miss row
+    // would pass those, blocked downstream by :131 instead), :131 both clauses
     // (missing sourceCharacter, self-sourced). SINGLE-buff shapes only — the multi-buff
     // first-match/swap census is .edgeCases and is deliberately not duplicated here.
     it.each([
         // label, buffs value at 'Grul|activeBuffs'
         ['store miss returns null (production useRuntimeState silent-null)', null],
-        ['store holds an empty array', []],
-        ['other effects only — no warding_bond', [{ effect: 'holy_aura' }, { effect: 'shield' }]],
-        ['case-drift decoy: uppercase latch', [{ effect: 'WARDING_BOND', sourceCharacter: CASTER }]],
-        ['separator-drift decoy: space not underscore', [{ effect: 'warding bond', sourceCharacter: CASTER }]],
+        ['near-miss latch decoy with a valid source: exact effect match, not case-insensitive or any-effect', [{ effect: 'WARDING_BOND', sourceCharacter: CASTER }]],
         ['bond without sourceCharacter', [{ effect: 'warding_bond' }]],
         ['self-sourced bond (source === struck creature)', [{ effect: 'warding_bond', sourceCharacter: TARGET }]],
     ])('gate BLOCKS on %s', (_label, buffs) => {
@@ -163,17 +177,16 @@ describe('wardingBondService base lane — distance gate (:138-143): bond HOLDS 
     });
 
     // Null distance is INTENTIONAL leniency (source :139 comment; rangeCheck.js
-    // `dist == null || dist <= rangeFt`). Two distinct null paths both PASS:
-    //   'both-unpositioned': both creatures in summary, both lack positions, the mocked
-    //     getDistanceFeet returns null (:138 branch A still CALLS it);
-    //   'target-absent': grul missing from summary -> :138 `casterCreature &&
-    //     targetCreature` short-circuits to null and getDistanceFeet is NEVER called.
-    // 60 is the exact in-side of the boundary via the REAL comparator (out-side 61 is
-    // pinned in the end describe below — it discriminates <= from <). Arithmetic VALUES
-    // are .damage's face — the 58 byte here is only the gate-pass witness.
+    // `dist == null || dist <= rangeFt`). Rows: the EXACT in-side boundary 60 via the
+    // REAL comparator (out-side 61 is pinned in the end describe below — it
+    // discriminates <= from <), and the null path via the :138 `casterCreature &&
+    // targetCreature` short-circuit — target absent from the summary, so getDistanceFeet
+    // is NEVER called. 60 is the in-side of the boundary; the former 'both-unpositioned'
+    // row was trimmed 2026-12-25 (same :140 null outcome; call census is internal
+    // wiring — see header). Arithmetic VALUES are .damage's face — the 58 byte here is
+    // only the gate-pass witness.
     it.each([
         ['EXACT boundary 60 ft stays bonded (in-side, real :138-143 + rangeCheck leniency)', 60, 'measured'],
-        ['null distance — both creatures present but unpositioned: INTENTIONAL leniency', null, 'both-unpositioned'],
         ['null distance — target absent from summary: :138 short-circuit, feet never called', null, 'target-absent'],
     ])('gate PASSES at %s — bond buffs survive, zero strips (SP-125 no premature end)', async (_label, feet, shape) => {
         getDistanceFeet.mockReturnValue(feet);
@@ -196,8 +209,6 @@ describe('wardingBondService base lane — distance gate (:138-143): bond HOLDS 
 
         if (shape === 'measured') {
             expect(getDistanceFeet.mock.calls).toEqual([[thessa.position, grul.position]]);
-        } else if (shape === 'both-unpositioned') {
-            expect(getDistanceFeet.mock.calls).toEqual([[undefined, undefined]]);
         } else {
             expect(getDistanceFeet.mock.calls).toEqual([]);
         }

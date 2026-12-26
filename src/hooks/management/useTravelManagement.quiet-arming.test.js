@@ -1,12 +1,11 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /*
  * useTravelManagement — quiet arming + deferred resets (improve 2026-12-05
- * run-AY backlog; re-maintained 2026-12-13: 6 tests → 5 — the advance-seam
- * test was removed as a duplicate of useTravelManagement.test.js "advances one
- * hex and calls onPartyMove with the next hex" (advanceOneHex has no mode
- * gate, so commit→refs→advance is the same path armed or not, and the
- * traveling-mode leg is owned by traveling-phase.test.js), and the cancel
- * test gave its DELETE-trio census back to quiet-cancel.test.js).
+ * run-AY backlog; re-maintained 2026-12-25: 5 tests, trims — the plan-commit
+ * test dropped its hook-face assertions (owned by useTravelManagement.test.js
+ * "sets destination and path when path is non-empty"), and the cancel test
+ * kept only its unique hook-face retirement (the store bytes + travelMode are
+ * pinned in quiet-cancel.test.js)).
  *
  * The Travel-mode toolbar press used to POST six change-data keys at once —
  * travel-mode:'planning' plus FOUR preemptive null/[] resets
@@ -199,7 +198,7 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     expect(result.current.lastMessage).toBeNull();
   });
 
-  it('the plan commit lands the full route in ONE batched write with real values', () => {
+  it('the plan commit lands the deferred resets in ONE batched write with real values', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
     setRuntimeObject.mockClear();
@@ -207,6 +206,10 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     const to = { col: 1, row: 0 };
     act(() => { result.current.setDestinationAndPath(to); });
 
+    // The deferred resets (never touched at arm time) land HERE, once, with
+    // real values + the honest prose retire. (The hook face itself —
+    // destination/path/pathIndex/mode — is pinned in useTravelManagement.test.js
+    // "sets destination and path when path is non-empty".)
     expect(setRuntimeObject).toHaveBeenCalledTimes(1);
     const [who, properties] = setRuntimeObject.mock.calls[0];
     expect(who).toBe('campaign');
@@ -217,37 +220,24 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
       'travel-lastMessage': null,
       'travel-mode': 'planning',
     });
-    expect(result.current.destination).toEqual(to);
-    expect(result.current.path).toEqual([{ col: 0, row: 0 }, { col: 1, row: 0 }]);
-    expect(result.current.pathIndex).toBe(0);
     // No stray per-key writes alongside the batch.
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('cancel still fully retires the armed+planned state', () => {
+  it('cancel retires the armed+planned trip on the hook face too', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
     act(() => { result.current.setDestinationAndPath({ col: 1, row: 0 }); });
 
     act(() => { result.current.cancelTravel(); });
 
-    // The retirement FACE (hook + store bytes) — this file owns it per
-    // quiet-cancel.test.js's ownership map (its former store-face test was
-    // this duplicate). The exit's CENSUS — one batched record, zero per-key
-    // POSTs, exactly the DELETE trio — is pinned in quiet-cancel.test.js
-    // "Cancel is a quiet exit" off the same setup.
-    expect(result.current.travelMode).toBe('inactive');
+    // The hook-face retirement of the deferred route keys — this file owns it
+    // per quiet-cancel.test.js's ownership map (that file pins the exit CENSUS
+    // and the store bytes off the same setup).
     expect(result.current.destination).toBeNull();
     expect(result.current.path).toEqual([]);
     expect(result.current.pathIndex).toBe(0);
     expect(result.current.lastMessage).toBeNull();
-    const store = getStore('campaign');
-    expect(store.get('travel-mode')).toBe('inactive');
-    expect(store.get('travel-destination')).toBeNull();
-    expect(store.get('travel-path')).toEqual([]);
-    expect(store.get('travel-pathIndex')).toBe(0);
-    expect(store.get('travel-lastMessage')).toBeNull();
-    expect(store.get(TRIP_OWNER_KEY)).toBeNull();
   });
 
   it('proposedBy surfaces the stored stamp label so an auto-opened panel can attribute the press', () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Lane: useTravelManagement's L5 §10.1 session-phase producer (bug-travel-phase-
 // traveling-never-set). The phase-OWNERSHIP seam (who may clobber an armed
 // phase) is owned by useTravelManagement.session-phase.test.js — including the
@@ -243,8 +243,12 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
     act(() => { result.current.skipEvent(); });
     expect(result.current.pendingEvent).toBeNull();
     expect(result.current.travelMode).toBe('planning');
-    expect(modeWrites('traveling')).toHaveLength(0);
-    expect(modeWrites()).toHaveLength(2); // [paused, planning]
+    // Full census: the skip restores PLANNING directly — no traveling byte
+    // anywhere in the cycle, and the restore is exactly one write.
+    expect(modeWrites()).toEqual([
+      ['campaign', 'travel-mode', 'paused', CN],
+      ['campaign', 'travel-mode', 'planning', CN],
+    ]);
     expect(phaseWrites()).toHaveLength(0);
     expect(addEntry).not.toHaveBeenCalled();
   });

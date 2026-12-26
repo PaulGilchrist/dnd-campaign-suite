@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-25
 // spellValidation.js contract suite — REAL disk rules data (both rulesets) served through a
 // version-aware dataLoader mock; expectations are byte-exact against disk so every row is
 // falsifiable.
@@ -10,17 +10,14 @@
 // imports getSpellValidationInfo, hasMagicalSecretsAccess, MAGICAL_SECRETS_CLASS_LISTS;
 // validateSpells is reached in production only via getSpellValidationInfo.
 //
-// SIBLING SPLIT: spellValidation.prose-stoplist.test.js owns the catalog-drop CHANNEL split
-// (stoplisted quantifiers -> console.debug, real catalog misses -> console.error, both
-// versions, with call-count/order assertions). This file keeps only drop-free extraction
-// behavior (canonicalization, conjunction/slash splits) plus the quantifier-drop evidence
-// the feat-parse rows need as proof their parser ran.
+// SIBLING SPLIT: spellValidation.prose-stoplist.test.js SOLELY owns the catalog-drop
+// CHANNEL split (stoplisted quantifiers -> console.debug, real catalog misses ->
+// console.error, both versions, with call-count/order assertions). This file keeps only
+// drop-free extraction behavior (canonicalization, conjunction/slash splits) and asserts
+// drop channels only as negative evidence (no junk dropped on real disk prose).
 //
-// Dead-export census: getClassSpellList has ZERO production callers — reported for owner
-// removal; its tripwire rows were pruned with this pass.
-//
-// Pinned quirks (spellValidation.js file:line):
-//  - :454 hasMagicalSecretsAccess is a pure level-number gate (Bard+2024, lv>=10, parseInt
+// Pinned quirks (spellValidation.js):
+//  - hasMagicalSecretsAccess is a pure level-number gate (Bard+2024, lv>=10, parseInt
 //    coercion); it does NOT read class_levels.
 //
 // Fixture integrity: all rules data imported from public/data at load (drift throws);
@@ -89,7 +86,7 @@ beforeEach(() => {
   );
   // Drop channels: console.error is the real-validation-failure path; benign prose
   // quantifiers ('two'/'another') go to console.debug. Spy both to keep lane output
-  // clean and let the feat-parse rows assert the exact drop evidence.
+  // clean and let rows assert negative evidence (nothing dropped) where it matters.
   consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
   consoleDebug = vi.spyOn(console, 'debug').mockImplementation(() => {});
 });
@@ -128,71 +125,23 @@ describe('spellValidation', () => {
       expect(dataLoader.loadSpells).not.toHaveBeenCalled();
     });
 
-    it('#47: Rock Gnome gets the Rock Gnome table ONLY — Forest Gnome grants excluded', async () => {
-      const sources = await getSpellSources(
-        { class: { name: 'Wizard' }, race: { name: 'Gnome', subrace: { name: 'Rock Gnome' } } },
-        '2024',
-      );
+    // #47/S293/S305 lineage-lane fidelity: the 2024 choose-one lineage tables
+    // attribute ONLY the CHOSEN subrace's grants. Byte-exact arrays make every rival
+    // lineage's grant fail the strict equality (the old cross-contamination pin listed
+    // BOTH lineages' grants in one set). Rock Gnome is cantrips-only in the 2024 PHB
+    // (no level ladder; both cantrips enter through the option's `cantrips` ARRAY
+    // face); Forest Gnome's Speak with Animals is its level-1 grant. The catalog-load
+    // call-count is deliberately NOT asserted: the module-level catalog cache makes it
+    // order-dependent; a successful extraction already proves the catalog path ran.
+    it.each([
+      ['Rock Gnome', { name: 'Gnome', subrace: { name: 'Rock Gnome' } }, [], ['Mending', 'Prestidigitation']],
+      ['Forest Gnome', { name: 'Gnome', subrace: { name: 'Forest Gnome' } }, ['Speak with Animals'], ['Minor Illusion']],
+      ['Drow (Elf lineage lane)', { name: 'Elf', subrace: { name: 'Drow' } }, ['Faerie Fire', 'Darkness'], ['Dancing Lights']],
+    ])('2024 %s: chosen lineage table ONLY', async (_label, race, spells, cantrips) => {
+      const sources = await getSpellSources({ class: { name: 'Wizard' }, race }, '2024');
 
-      // S293 data-fidelity migration: the 2024 PHB Gnomish Lineage has NO level
-      // ladder — Rock Gnome is cantrips-only ("You know the Mending and
-      // Prestidigitation cantrips" + the clockwork device). The retired
-      // fabricated level3Spell 'Prestidigitation' / level5Spell 'Protection from
-      // Energy' option rows are GONE, so the leveled-spell set is empty; both
-      // cantrips enter through the option's `cantrips` ARRAY face (S305 FACE 1
-      // — the disk now authors BOTH, matching the book: "You know the Mending
-      // and Prestidigitation cantrips", PHB 2024; the chosen subrace's prose
-      // dedupes against the structured face).
-      expect(sources.race.spells).toStrictEqual([]);
-      expect(sources.race.cantrips).toStrictEqual(['Mending', 'Prestidigitation']);
-      // the cross-contamination closure, byte-exact: the Forest Gnome lineage's
-      // grants are absent from a Rock Gnome's allowed set
-      expect(sources.race.cantrips).not.toContain('Minor Illusion');
-      expect(sources.race.spells).not.toContain('Speak with Animals');
-      expect(sources.race.spells).not.toContain('Call Lightning');
-      expect(consoleError).not.toHaveBeenCalled();
-      expect(consoleDebug).not.toHaveBeenCalled();
-      // catalog loaded exactly once (module-level cache; first 2024 load in the file —
-      // the unchosen-lane row above never touches it)
-      expect(dataLoader.loadSpells).toHaveBeenCalledTimes(1);
-      expect(dataLoader.loadSpells).toHaveBeenCalledWith('2024');
-    });
-
-    it('#47: Forest Gnome gets the Forest Gnome table ONLY — Rock Gnome grants excluded', async () => {
-      const sources = await getSpellSources(
-        { class: { name: 'Wizard' }, race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } },
-        '2024',
-      );
-
-      // S293 data-fidelity migration: Speak with Animals is the LEVEL-1 grant
-      // (level1Spell — "You also always have the Speak with Animals spell
-      // prepared", PHB 2024); the retired fabricated level5Spell 'Call Lightning'
-      // is GONE (no 2024 PHB face grants it to Gnomes).
-      expect(sources.race.spells).toStrictEqual(['Speak with Animals']);
-      expect(sources.race.cantrips).toStrictEqual(['Minor Illusion']);
-      // the mirror exclusion: the Rock Gnome lineage's grants are absent
-      expect(sources.race.spells).not.toContain('Protection from Energy');
-      expect(sources.race.cantrips).not.toContain('Mending');
-      expect(sources.race.cantrips).not.toContain('Prestidigitation');
-      expect(consoleError).not.toHaveBeenCalled();
-      expect(consoleDebug).not.toHaveBeenCalled();
-    });
-
-    it('#47 family: the Elf lineage lane filters identically (Drow table only)', async () => {
-      const sources = await getSpellSources(
-        { class: { name: 'Wizard' }, race: { name: 'Elf', subrace: { name: 'Drow' } } },
-        '2024',
-      );
-
-      expect(sources.race.spells).toStrictEqual(['Faerie Fire', 'Darkness']);
-      expect(sources.race.cantrips).toStrictEqual(['Dancing Lights']);
-      // High Elf / Wood Elf grants excluded
-      expect(sources.race.cantrips).not.toContain('Prestidigitation');
-      expect(sources.race.cantrips).not.toContain('Druidcraft');
-      expect(sources.race.spells).not.toContain('Detect Magic');
-      expect(sources.race.spells).not.toContain('Misty Step');
-      expect(sources.race.spells).not.toContain('Longstrider');
-      expect(sources.race.spells).not.toContain('Pass Without Trace');
+      expect(sources.race.spells).toStrictEqual(spells);
+      expect(sources.race.cantrips).toStrictEqual(cantrips);
       expect(consoleError).not.toHaveBeenCalled();
       expect(consoleDebug).not.toHaveBeenCalled();
     });
@@ -201,7 +150,7 @@ describe('spellValidation', () => {
     // contract-revisit evidence): the chosen legacy's ladder + the Otherworldly
     // Presence Thaumaturgy prose ALL enter the allowed set — the wizard's
     // validation lane never false-warns the book-granted race spells. The chosen
-    // spellcasting ability is NOT a spell token: the contract at :48 keeps
+    // spellcasting ability is NOT a spell token: the option-lane contract keeps
     // reading only the cantrips array + level1/3/5Spell scalars, unchanged by B1
     // (the data edit removed a fabricated ability field from the DERIVED cantrip
     // face — a face this lane never reads for grants; its prose is untouched).
@@ -244,42 +193,28 @@ describe('spellValidation', () => {
       );
       expect(sources.race.spells).toStrictEqual(['Cure Wounds']);
       expect(sources.race.cantrips).toStrictEqual(['Fire Bolt', 'Light']);
-      expect(consoleError).toHaveBeenCalledTimes(1);
-      expect(consoleError).toHaveBeenCalledWith(
-        expect.stringContaining('dropping non-spell token "Mend" captured from feature text (not in 5e spell catalog)'),
-      );
+      // 'Mend' misses the catalog and drops loud — the drop-CHANNEL split itself is
+      // pinned by the sibling prose-stoplist suite; this row keeps only the
+      // extraction evidence (no stoplisted quantifier in the prose -> debug stays clean).
       expect(consoleDebug).not.toHaveBeenCalled();
     });
 
-    it.each([
-      [
+    it('2024 disk feats aggregate grants exactly (Magic Initiate / Fey Touched / Shadow Touched / Telepathy)', async () => {
+      // 'Not A Feat' is a silent find-miss; the 5e ARRAY-description coercion path is
+      // pinned by the STRUCT-feat row below (Magic Initiate's debug-dropped 'two'
+      // quantifier belongs to the sibling prose-stoplist suite).
+      const result = await getSpellSources(
+        { class: { name: 'Wizard' }, feats: ['Magic Initiate', 'Fey Touched', 'Shadow Touched', 'Telepathy', 'Not A Feat'] },
         '2024',
-        ['Magic Initiate', 'Fey Touched', 'Shadow Touched', 'Telepathy', 'Not A Feat'],
-        {
-          grantedSpells: ['Misty Step', 'Invisibility', 'Detect Thoughts'],
-          // disk MI prose "You learn two cantrips" captures 'two'; the quantifier is
-          // catalog-refused and never reaches the granted lists. 'Not A Feat' is a
-          // silent find-miss.
-          grantedCantrips: [],
-          spellListAccess: ['Any class (chosen by player)'],
-        },
-      ],
-      [
-        '5e',
-        ['Magic Initiate'],
-        // 5e feat descriptions are ARRAYS on disk; the joinDescription coercion feeds them
-        // through the same catalog-validated parser. The debug-dropped 'two' is the proof
-        // the parse arm ran at all (pre-coercion the element-check gate bypassed parsing).
-        { grantedSpells: [], grantedCantrips: [], spellListAccess: ['Any class (chosen by player)'] },
-      ],
-    ])('%s feats %j aggregate exactly', async (version, feats, expected) => {
-      const result = await getSpellSources({ class: { name: 'Wizard' }, feats }, version);
+      );
 
-      expect(result.feats).toStrictEqual(expected);
-      if (version === '5e') {
-        expect(consoleDebug).toHaveBeenCalledWith(expect.stringContaining('"two"'));
-        expect(consoleError).not.toHaveBeenCalled();
-      }
+      expect(result.feats).toStrictEqual({
+        grantedSpells: ['Misty Step', 'Invisibility', 'Detect Thoughts'],
+        // disk MI prose "You learn two cantrips" captures 'two'; the quantifier is
+        // catalog-refused and never reaches the granted lists.
+        grantedCantrips: [],
+        spellListAccess: ['Any class (chosen by player)'],
+      });
     });
 
     it('a 5e ARRAY feat description parses through the catalog-validated path (STRUCT fixture)', async () => {
@@ -395,19 +330,8 @@ describe('spellValidation', () => {
       expect(fighter.warnings).toEqual([]);
       expect(fighter.valid).toBe(true);
     });
-  });
 
-  describe('#1530 catalog-backed capture filter', () => {
-    it('5e Tiefling disk prose "thaumaturgy" is canonicalized to titled, zero junk dropped', async () => {
-      const sources = await getSpellSources(
-        { class: { name: 'Fighter' }, race: { name: 'Tiefling' } },
-        '5e',
-      );
-      expect(sources.race.cantrips).toStrictEqual(['Thaumaturgy']); // case-fold rescue, titled bytes
-      expect(consoleError).not.toHaveBeenCalled();
-    });
-
-    it('slash-joined prose fragments split before catalog matching', async () => {
+    it('slash-joined prose fragments split before catalog matching (STRUCT fixture)', async () => {
       vi.mocked(dataLoader.loadRaceData).mockResolvedValue([
         { name: 'STRUCT Race', traits: [{ description: 'You know the light/thaumaturgy cantrip.' }] },
       ]);
@@ -471,8 +395,7 @@ describe('spellValidation', () => {
     });
 
     it.each([
-      ['Fighter', ['Fireball'], []], // half-caster proxy: Wizard-list spells allowed
-      ['Rogue', ['Fireball'], []],
+      ['Fighter', ['Fireball'], []], // half-caster proxy: Wizard-list spells allowed (Rogue shares the same branch)
       ['Fighter', ['Guidance'], [OUTSIDE_ONE]], // Guidance is Cleric/Druid — proxy must not widen
       ['Monk', ['Darkness'], []], // hardcoded monk name list (Darkness is off every monk disk list)
       ['Monk', ['Guidance'], [OUTSIDE_ONE]],
@@ -485,15 +408,15 @@ describe('spellValidation', () => {
 
     it.each([
       ['bare Cleric', {}, ['Darkness'], [OUTSIDE_ONE]], // disk: Darkness = Sorcerer/Warlock/Wizard
-      // Ruling 5.5(1): the Fiendish Legacies table rides the selection lane — an
-      // unchosen Tiefling attributes NO legacy grants (Darkness is off the Cleric
-      // disk list; the old em-table pull leaked ALL THREE legacies into this set).
-      // The selection picks are all off the Cleric disk list, so each row is
-      // falsifiable by the grant lane alone — the chosen legacy's grants pass,
-      // a rival legacy's are refused (the Gnome cross-contamination idiom above).
-      // Hold Person is deliberately absent: it is the ONE legacy spell ON the
-      // Cleric disk list (classes.json 2024), so it is not grant-lane falsifiable.
-      ['Tiefling without a legacy selects nothing', { race: { name: 'Tiefling' } }, ['Darkness'], [OUTSIDE_ONE]],
+      // Ruling 5.5(1): the Fiendish Legacies table rides the selection lane — the old
+      // em-table pull leaked ALL THREE legacies into the allowed set. The selection
+      // picks are all off the Cleric disk list, so each row is falsifiable by the
+      // grant lane alone — the chosen legacy's grants pass, a rival legacy's are
+      // refused. Hold Person is deliberately absent: it is the ONE legacy spell ON
+      // the Cleric disk list (classes.json 2024), so it is not grant-lane falsifiable.
+      // The all-three-legacies-leak shape stays caught by the unknown-subrace row
+      // below (a leak would admit Darkness); the no-subrace-'' shape is pinned by
+      // the Gnome control row.
       ['Tiefling Abyssal own cantrip grant', { race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } }, ['Poison Spray'], []],
       ['Tiefling Abyssal own level-3 grant', { race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } }, ['Ray of Sickness'], []],
       ['Tiefling Abyssal cannot reach the Chthonic cantrip', { race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } }, ['Chill Touch'], [OUTSIDE_ONE]],
@@ -553,7 +476,6 @@ describe('spellValidation', () => {
       ['Dark Elf cannot reach the Earth Genasi grant', { race: { name: 'Elf', subrace: { name: 'Dark Elf' } } }, ['Pass Without Trace'], [OUTSIDE_ONE]],
       ['Earth Genasi cannot reach the Dark Elf cantrip', { race: { name: 'Genasi', subrace: { name: 'Earth Genasi' } } }, ['Dancing Lights'], [OUTSIDE_ONE]],
       ['Elf without a subrace attributes no subrace grants', { race: { name: 'Elf' } }, ['Dancing Lights'], [OUTSIDE_ONE]],
-      ['Elf with an unknown subrace attributes nothing', { race: { name: 'Elf', subrace: { name: 'Nonexistent' } } }, ['Dancing Lights'], [OUTSIDE_ONE]],
       // S55: the race-level Infernal Legacy face — the 5e Tiefling's structured
       // `spells` array (#1121, the first race-level row) now enters the allowed
       // set. Both picks are off the Cleric disk list (Hellish Rebuke =
@@ -597,6 +519,9 @@ describe('spellValidation', () => {
         '5e',
       );
       expect(sources.race).toStrictEqual(expectedRace);
+      // real disk prose yields ZERO catalog misses on these lanes (the 5e Tiefling's
+      // lowercase "thaumaturgy" is case-fold rescued, never junk-dropped)
+      expect(consoleError).not.toHaveBeenCalled();
     });
 
     // S55: the validation-lane race-grant allow-set gap, end to end. The

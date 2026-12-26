@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 // CharAbilities tool-entry cells: which inventory tools appear, under which ability
 // row, and with what computed bonus (proficiency, exhaustion, negative formatting).
 // Click-to-roll behavior for tool entries is covered in reliableTalent /
@@ -34,6 +34,7 @@ const mockEquipment = [
   { name: "Thieves' Tools", equipment_category: 'Tools', ability: 'Dexterity', utilize: 'Pick locks' },
   { name: 'Musical Instrument (Lute)', equipment_category: 'Tools', ability: 'Charisma', utilize: 'Performance' },
   { name: 'Non-tool item', equipment_category: 'Equipment', ability: null, utilize: null },
+  { name: 'Ability-less Tools', equipment_category: 'Tools', ability: null, utilize: null },
 ];
 
 vi.mock('../../services/ui/dataLoader.js', () => ({
@@ -101,7 +102,7 @@ describe('CharAbilities tool entries', () => {
     const stats = statsWith({
       toolProficiencies: ["Healer's Kit", "Thieves' Tools", 'Musical Instrument (Lute)'],
       inventory: {
-        equipped: ["Healer's Kit", "Thieves' Tools", 'Non-tool item'],
+        equipped: ["Healer's Kit", "Thieves' Tools", 'Non-tool item', 'Ability-less Tools'],
         backpack: ['Unknown Tool', "Thieves' Tools", 'Musical Instrument (Lute)'],
       },
       abilityBonuses: { Dexterity: 4, Charisma: 3 },
@@ -116,21 +117,24 @@ describe('CharAbilities tool entries', () => {
     expect(screen.getAllByText("Thieves' Tools (+7)")).toHaveLength(1);
     // Backpack-only tool: cha(3) + prof(3) = +6, in the Charisma row.
     expect(abilityRow('Charisma').getByText('Musical Instrument (Lute) (+6)')).toBeInTheDocument();
-    // Not in equipment data / not a Tools category: never rendered.
+    // Not in equipment data / not a Tools category / Tools without an ability:
+    // never rendered.
     expect(screen.queryByText(/Unknown Tool/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Non-tool item/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ability-less Tools/)).not.toBeInTheDocument();
   });
 
   it('renders non-proficient tools with ability bonus only, and applies the exhaustion penalty into negative totals', async () => {
-    // toolProficiencies missing entirely => treated as not proficient (no PB added).
+    // toolProficiencies field ABSENT ENTIRELY (not merely empty) => the source's
+    // `toolProficiencies || []` guard treats it as not proficient (no PB added).
     // Dexterity lowered to -2 so both tools go negative under exhaustion 8:
     //   Healer's Kit:   wis(2)  - exhaustion(8) = -6
     //   Thieves' Tools: dex(-2) - exhaustion(8) = -10
     const stats = statsWith({
-      toolProficiencies: undefined,
       inventory: { equipped: ["Healer's Kit", "Thieves' Tools"], backpack: [] },
       abilityBonuses: { Dexterity: -2 },
     });
+    delete stats.toolProficiencies;
     render(ui(stats, 8));
 
     await screen.findByText("Healer's Kit (-6)");
@@ -138,22 +142,21 @@ describe('CharAbilities tool entries', () => {
     expect(abilityRow('Dexterity').getByText("Thieves' Tools (-10)")).toBeInTheDocument();
   });
 
-  it('renders no tool entries when inventory is missing or empty', async () => {
+  it('renders no tool entries when the inventory field is missing', async () => {
     const { rerender } = render(ui(statsWith({
       inventory: { equipped: ["Healer's Kit"], backpack: [] },
     })));
     // Anchor: confirms the async equipment load has rendered the tool.
     await screen.findByText("Healer's Kit (+2)");
 
-    rerender(ui(statsWith({ inventory: undefined })));
+    // Inventory field ABSENT ENTIRELY => the source's `inventory?.equipped || []`
+    // guard yields no items (empty lanes take the same path, so one rerender
+    // covers both).
+    const noInventory = statsWith({});
+    delete noInventory.inventory;
+    rerender(ui(noInventory));
     await waitFor(() => {
       expect(screen.queryByText(/Healer's Kit/)).not.toBeInTheDocument();
-    });
-
-    rerender(ui(statsWith({ inventory: { equipped: [], backpack: [] } })));
-    await waitFor(() => {
-      expect(screen.queryByText(/Healer's Kit/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/Thieves' Tools/)).not.toBeInTheDocument();
     });
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 /**
  * CharSpells — Shapechange creature-selection popup (integration).
  *
@@ -9,8 +9,9 @@
  * shapechange services with the correct slot-payment semantics. Cancel is the
  * negative path: nothing is dispatched or spent. The service's {ok:false}
  * settles must SURFACE as an honest automation_info popup (owner ruling
- * 2026-12-19, :1123 sibling extension of the #696/#813 idiom) — one test per
- * refusal reason, copy byte-identical with the CharSheet.jsx landed twin.
+ * 2026-12-19, :1123 sibling extension of the #696/#813 idiom) — parameterized
+ * over both refusal reasons, copy byte-identical with the CharSheet.jsx landed
+ * twin.
  *
  * B3-4 lifecycle pin (shapechange-chooser-teardown): the flow mock is
  * STATEFUL — pendingShapechange lives in a closure cell and the flow's
@@ -232,12 +233,25 @@ describe('CharSpells - Shapechange creature selection', () => {
     await expectChooserTornDown();
   });
 
-  it('surfaces an honest refusal popup when the caster is not in combat (no_target)', async () => {
-    // The service's no_target settle (a caster missing from the initiative
-    // tracker) must SURFACE — copy byte-identical with the CharSheet.jsx
-    // landed twin's shared not-in-combat face.
-    vi.mocked(confirmShapechangeTransform).mockResolvedValue({ ok: false, reason: 'no_target' });
-    renderShapechangeFlow();
+  // One case per refusal reason = one case per branch of the refusal-copy
+  // ternary (CreatureTargetPopups.jsx). Copy is byte-identical with the
+  // CharSheet.jsx landed twin. isFormChange rides the combat summary
+  // (shapechangeOriginal): the service refuses the form-change leg at an
+  // untransformed target — never the combat claim over that cause.
+  it.each([
+    {
+      reason: 'no_target',
+      combat: { creatures: [] },
+      description: 'Test Character is not in combat — the transformation was not applied. Add them to the initiative tracker first.',
+    },
+    {
+      reason: 'not_shapechanged',
+      combat: { creatures: [{ name: 'Test Character', shapechangeOriginal: { name: 'Test Character' } }] },
+      description: 'Test Character is not transformed — the form change was not applied. Cast Shapechange on them first.',
+    },
+  ])('surfaces an honest refusal popup when the transform refuses ($reason) and still tears the chooser down', async ({ reason, combat, description }) => {
+    vi.mocked(confirmShapechangeTransform).mockResolvedValue({ ok: false, reason });
+    renderShapechangeFlow({ combat });
     await selectForm('Brown Bear');
 
     fireEvent.click(screen.getByRole('button', { name: 'Shapechange' }));
@@ -246,32 +260,12 @@ describe('CharSpells - Shapechange creature selection', () => {
     expect(setPopupHtmlMock).toHaveBeenCalledWith({
       type: 'automation_info',
       name: 'Shapechange',
-      description: 'Test Character is not in combat — the transformation was not applied. Add them to the initiative tracker first.',
+      description,
     });
     // A REFUSED confirm is still a TERMINAL seam (B3-4): the transform attempt
     // settled, so the chooser tears down even on {ok:false} — the popup is the
     // refusal transport and the player re-arms by casting again.
     await expectChooserTornDown();
-  });
-
-  it('surfaces the form-change refusal copy when the caster is not transformed (not_shapechanged)', async () => {
-    // isFormChange rides the combat summary (shapechangeOriginal); the service
-    // refuses the form-change leg at an untransformed target — never the
-    // combat claim over that cause (landed-twin mapping).
-    renderShapechangeFlow({
-      combat: { creatures: [{ name: 'Test Character', shapechangeOriginal: { name: 'Test Character' } }] },
-    });
-    vi.mocked(confirmShapechangeTransform).mockResolvedValue({ ok: false, reason: 'not_shapechanged' });
-    await selectForm('Brown Bear');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Shapechange' }));
-
-    await waitFor(() => expect(setPopupHtmlMock).toHaveBeenCalledTimes(1));
-    expect(setPopupHtmlMock).toHaveBeenCalledWith({
-      type: 'automation_info',
-      name: 'Shapechange',
-      description: 'Test Character is not transformed — the form change was not applied. Cast Shapechange on them first.',
-    });
   });
 
   it('does not spend a spell slot when recasting into a new form while already transformed (SP-103)', async () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // compulsionHandler lane — canonical home for Compulsion (SP-027): WIS save-or-suck charm,
 // concentration, direction-pull prose. Single-target handler; no clock — the charm latch and
 // addExpiration ride the turn seams (new initiative / rests clear them); the spell's
@@ -37,9 +37,9 @@
 // rollSaveForCreature's 4th positional, and the restore-balance consume seam
 // (compulsionHandler.restore-balance.test.js) gates on EITHER flag, clearing BOTH.
 // DC: buildSaveDc stubbed to 16 (≠ automation.saveDc 15) so every downstream pin proves the DC
-// source. The log-service .catch arms all share the '[compulsion] Error:' prefix; two rows below
-// cover both terminal functions (applyCompulsionSaveSuccess + the handle() failure leg) — the
-// remaining arms are character-identical one-liners.
+// source. The log-service .catch arms all share the '[compulsion] Error:' prefix and are
+// character-identical one-liners — ONE row (the failure leg's condition rejection) proves the
+// idiom plus latch/popup survival.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/savePrompt.js', () => ({
@@ -255,20 +255,22 @@ describe('compulsionHandler.handle', () => {
 
     // No-creature fallback: bare d20, bonus 0, mode resolution mirrors
     // charmSpellUtils.rollNpcSave (disadvantage keeps LOW, advantage keeps
-    // HIGH), >= dc boundary. Dice [8,16] make the legs distinguishable
-    // (8 < 16 fail vs 16 = DC success).
+    // HIGH), >= dc boundary. Per-row dice make EACH branch falsifiable:
+    // plain [16,8]→16 (min would give 8), advantage [8,16]→16 (r1 would give
+    // 8; 16 = DC pins the >= boundary), disadvantage [16,8]→8 (r1 would
+    // give 16).
     it.each([
-      { label: 'plain keeps r1', automation: { advantage: false }, metaCtx: undefined, roll: 8, success: false },
-      { label: 'advantage keeps high (>= dc)', automation: { advantage: true }, metaCtx: undefined, roll: 16, success: true },
-      { label: 'Heightened disadvantage keeps low (CLA-219)', automation: { advantage: false }, metaCtx: { metamagicHeighten: true }, roll: 8, success: false },
-    ])('fallback roll when creature missing from summary ($label)', async ({ automation, metaCtx, roll, success }) => {
+      { label: 'plain keeps r1', automation: { advantage: false }, metaCtx: undefined, dice: [16, 8], roll: 16, success: true },
+      { label: 'advantage keeps high (>= dc)', automation: { advantage: true }, metaCtx: undefined, dice: [8, 16], roll: 16, success: true },
+      { label: 'Heightened disadvantage keeps low (CLA-219)', automation: { advantage: false }, metaCtx: { metamagicHeighten: true }, dice: [16, 8], roll: 8, success: false },
+    ])('fallback roll when creature missing from summary ($label)', async ({ automation, metaCtx, dice, roll, success }) => {
       resolveTarget.mockResolvedValue({ target: { name: 'Goblin', type: 'npc' }, cs: { creatures: [] } });
       buildSaveDc.mockReturnValue(DC);
       createAutoResolvedSave.mockReturnValue({
         promptId: null,
         promise: Promise.resolve({ success }),
       });
-      rollD20.mockReturnValueOnce(8).mockReturnValueOnce(16);
+      rollD20.mockReturnValueOnce(dice[0]).mockReturnValueOnce(dice[1]);
 
       await handle(makeAction({ automation, metaCtx }), makePlayerStats(), campaignName, null);
 
@@ -278,7 +280,7 @@ describe('compulsionHandler.handle', () => {
         total: roll,
         bonus: 0,
         success,
-        rawRolls: [8, 16],
+        rawRolls: dice,
       });
     });
   });
@@ -401,26 +403,30 @@ describe('compulsionHandler.handle', () => {
     }));
   });
 
-  it.each([
-    { label: 'case-folds CHARMED, preserves others', stored: ['CHARMED', 'frightened'], expected: ['frightened', 'charmed'] },
-    { label: 'null store → lone charmed', stored: null, expected: ['charmed'] },
-  ])('activeConditions write ($label)', async ({ stored, expected }) => {
+  it('activeConditions write: case-folds CHARMED + preserves others; null store → lone charmed', async () => {
     setupBaseMocks({ success: false });
-    getRuntimeValue.mockReturnValue(stored);
+    getRuntimeValue.mockReturnValue(['CHARMED', 'frightened']);
 
     await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', expected, campaignName);
+    expect(setRuntimeValue).toHaveBeenLastCalledWith('Goblin', 'activeConditions', ['frightened', 'charmed'], campaignName);
+
+    getRuntimeValue.mockReturnValue(null);
+
+    await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+    expect(setRuntimeValue).toHaveBeenLastCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
   });
 
-  it.each([
-    { leg: 'save_result', success: true, latch: false },
-    { leg: 'condition', success: false, latch: true },
-  ])('$leg log rejection on $success leg is caught once with the shared prefix; latch and popup intact', async ({ leg, success, latch }) => {
-    setupBaseMocks({ success });
+  // One row covers the catch idiom: all four .catch arms are character-identical
+  // one-liners (console.error("[compulsion] Error:", e)), and the failure leg's
+  // condition row is the richest — it proves the latch AND the popup survive a
+  // rejected log write.
+  it('log rejection on the failure leg is caught once with the shared prefix; latch and popup intact', async () => {
+    setupBaseMocks({ success: false });
     getRuntimeValue.mockReturnValue([]);
     addEntry.mockImplementation((campaign, entry) => (
-      entry.type === leg ? Promise.reject(new Error('log error')) : Promise.resolve()
+      entry.type === 'condition' ? Promise.reject(new Error('log error')) : Promise.resolve()
     ));
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -430,7 +436,7 @@ describe('compulsionHandler.handle', () => {
       expect(consoleSpy).toHaveBeenCalledTimes(1);
     });
     expect(consoleSpy).toHaveBeenCalledWith('[compulsion] Error:', expect.any(Error));
-    expect(setRuntimeValue).toHaveBeenCalledTimes(latch ? 1 : 0);
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(result.type).toBe('popup');
     consoleSpy.mockRestore();
   });

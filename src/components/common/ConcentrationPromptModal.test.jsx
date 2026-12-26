@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // ConcentrationPromptModal — queue management, roll submission, and result display.
 //
 // Mock boundaries (true seams only): dice (determinism), the network send
@@ -168,6 +168,9 @@ describe('ConcentrationPromptModal', () => {
     expect(screen.getByText('DC 10')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /roll con save/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    // P1 stakes wiring: the builder's copy is unit-pinned in promptStakes.test.js;
+    // this pins the modal renders it (the save/death modal files pin their own).
+    expect(screen.getByTestId('prompt-stakes-line')).toHaveTextContent(/concentration on Bless/);
     // single-prompt queue shows no progress counter
     expect(screen.queryByText(/\d+ (of \d+|remaining)/)).not.toBeInTheDocument();
   });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Panel chrome-click → .travel-toast wiring (backlog 2026-11-11 JU): the
 // floating TravelPanel occupies the grid's lower-left and silently absorbed
 // destination clicks. HexMap derives `awaitingDestination` (committed travel
@@ -210,8 +210,10 @@ describe('HexMap panel chrome-click toast', () => {
     });
 
     it.each([
+        // One non-planning face is enough: traveling and paused share the same
+        // `travelMode === 'planning'` false branch and the same armed-destination
+        // fixture shape — a paused row would add no distinct guard.
         { label: 'traveling', mgmt: { travelMode: 'traveling', destination: { col: 12, row: 5 }, path: [{ col: 10, row: 5 }, { col: 12, row: 5 }], pathIndex: 1 }, route: {} },
-        { label: 'paused', mgmt: { travelMode: 'paused', destination: { col: 12, row: 5 }, path: [{ col: 10, row: 5 }, { col: 12, row: 5 }], pathIndex: 1 }, route: {} },
         { label: 'planning with an armed destination', mgmt: { destination: { col: 12, row: 5 }, path: [{ col: 10, row: 5 }, { col: 12, row: 5 }] }, route: {} },
         // travel-route-choices plan §3: an OPEN route picker is not "awaiting a
         // destination" — the GM is choosing a road, not staring at a dead grid.

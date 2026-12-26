@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // MA-0501 Cockatrice Petrifying Bite + MA-0904 shared staged-petrify ladder
 // (cockatricePetrifyService): the 1d4+1 Piercing damage rides the ATTACK HIT;
 // the CON save (DC/label carried by the authored row's te) gates the ladder.
@@ -221,6 +221,7 @@ describe('MA-0501 turn-END repeat-save repeater', () => {
         const result = await applyPetrifyingBiteTurnEnd(campaignName, TARGET); // NO dice — a refusal rolls nothing
 
         expect(result).toEqual({ handled: false });
+        expect(getCombatSummary).not.toHaveBeenCalled(); // short-circuits BEFORE any roll machinery
         expect(condWrites()).toHaveLength(0);
         expect(teWrites()).toHaveLength(0);
         expect(addExpiration).not.toHaveBeenCalled();
@@ -297,7 +298,7 @@ describe('MA-0501 turn-END repeat-save repeater', () => {
         expect(condLog.reason).toBe(`${cfg.label} (second failed save)`);
     });
 
-    it('PC target repeats through the queued save prompt: exact CON/DC-11 envelope, result passthrough', async () => {
+    it('PC target repeats through the queued save prompt: exact CON/DC-11 envelope, result passthrough, failed prompt lands the class-5 escalation on the PC', async () => {
         getCombatSummary.mockReturnValue({
             creatures: [{ name: 'AberrantSorcerer', type: 'player', saveBonuses: { con: -1 } }],
         });
@@ -323,12 +324,20 @@ describe('MA-0501 turn-END repeat-save repeater', () => {
             condition: 'Petrifying Bite (repeat save)',
         });
         expect(result).toEqual({ handled: true, success: false, roll: 3, total: 2 });
+
+        // The failed prompt lands the same class-5 escalation as the NPC lane:
+        // atomic Restrained→Petrified on the PC's OWN conditions + ladder
+        // retired (drain-to-evict DELETE), no clock armed.
+        const pcCondWrites = setRuntimeValue.mock.calls.filter(c => c[0] === 'AberrantSorcerer' && c[1] === 'activeConditions');
+        expect(pcCondWrites).toHaveLength(1);
+        expect(pcCondWrites[0][2]).toEqual(['petrified']);
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
+        expect(addExpiration).not.toHaveBeenCalled();
     });
 
     it.each([
         ['no staged te at all', []],
-        ['near-miss sibling ladder key paralyzing_staged (Silver Dragon stays inert)', [makeStagedTe({ effect: 'paralyzing_staged' })]],
-        ['near-miss sibling ladder key eye_ray_petrifying (Beholder stays inert)', [makeStagedTe({ effect: 'eye_ray_petrifying' })]],
+        ['near-miss sibling ladder keys paralyzing_staged + eye_ray_petrifying (Silver Dragon / Beholder stay inert)', [makeStagedTe({ effect: 'paralyzing_staged' }), makeStagedTe({ effect: 'eye_ray_petrifying' })]],
         ['own te but Petrified stage (class-5 hold — never re-rolled, never swept; manual GM break only)', [makeStagedTe({ stage: 'petrified', condition: 'petrified' })]],
         ['own te belonging to another target', [makeStagedTe({ target: 'Other' })]],
     ])('turn-END stays fully inert (%s): handled:false, zero writes/logs/clocks/prompts', async (_label, tes) => {
@@ -370,6 +379,7 @@ describe('cockatrice class-5 petrification (2026-11-29 lane-B duration regressio
 
         await stagePetrifyingBiteTargets({ campaignName, casterName: caster, targetNames: [TARGET], saveDc: 11, options: STAGED_OPTIONS });
         expect(store.activeConditions).toEqual(['restrained']); // stage 1 landed
+        expect(store.targetEffects).toHaveLength(1); // the ladder te bite #2 must discover
 
         await stagePetrifyingBiteTargets({ campaignName, casterName: caster, targetNames: [TARGET], saveDc: 11, options: STAGED_OPTIONS });
 

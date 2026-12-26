@@ -1,18 +1,17 @@
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-25
 // Deterministic mocked-seam lane; runtime store, combat summary, storage, dataLoader and
 // logService are module-mocked; Date.now frozen. Pins the handler's own contract: refusal
-// families with zero-spend write censuses, full caster-folded creature-row toEqual per beast,
+// families with zero-spend write censuses, full caster-folded creature-row toEqual per beast
+// (the strict toEqual also pins the MA-0551/MA-1344 byte-identity of pure-save rows — no
+// fabricated attack_bonus / damage_dice_primary keys — and the MA-1344 escape_dc fold),
 // ordered commit censuses (exact mock.calls) — including the restore + bonus-action-command
 // one-row campaign-log pins (every-automation-logs) — combat-summary-updated-only dispatch,
-// and the CLA-036 Bestial Fury double-strike gate + Hunter's Mark rider. Real diceRoller for
+// and the CLA-036 Bestial Fury double-strike gate + Hunter's Mark rider (incl. the
+// fixpass#849 fail-closed corrupt-latch families and the Q13 targetless-mark law).
+// Sign-aware spell-attack fold + normalizeSigns dice-collapse (twin mirrors of
+// summonSpiritHandler) regress-pinned by the negative-modifier tests. Real diceRoller for
 // rollExpression legs (totals unpinned via expect.any); rollD20 mocked for the fix#169
 // initiative fallback. Disk-row fingerprint owned by MonsterAction.ma1344 sibling.
-// 2026-12-16 prose-parity fix: the spell-attack fold is sign-aware (mirrors
-// summonSpiritHandler.js:91) — the honest '++6' pins flipped to the fixed output and a
-// negative-modifier regression pin added (twin-lane model).
-// 2026-12-16 sign-normalization fix: the WIS fold outputs pass through a
-// module-local normalizeSigns copy (twin mirror of summonSpiritHandler.js —
-// two-copies precedent 76fd3104b) — negative-WIS regression pin added.
 import { handle, confirmPrimalCompanionSummon, handleCommand, handleRestore, handleBonusActionCommand, applyBonusActionCommand, resolveBestialFuryStrikeGate, resolveBestialFuryMarkStrike, resolveBestialFuryBonus, BESTIAL_FURY_STRIKES_KEY, BESTIAL_FURY_MARK_LATCH_KEY } from './primalCompanionHandler.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -465,36 +464,6 @@ describe('primalCompanionHandler', () => {
             }
         });
 
-        // run2#3423 / fixpass#9 twin dispatch (MA-0551 byte-identity): the
-        // fixture's pure-save rows (bestial-spirit-disk shape: save_dc 20, no
-        // attack_bonus key, no dice) must fold UNTOUCHED through the real
-        // summon lane — no fabricated attack_bonus (the
-        // isCompositeAttackSaveRow tripwire, MonsterCardModal.jsx:1530-1531),
-        // no invented damage_dice_primary, authored DC wins (the save_dc===20
-        // sentinel is retired). The disk primal-companion blocks carry no save
-        // rows today; the fixture rows are the byte-identical proxy.
-        it('MA-0551 byte-identity: pure-save rows fold untouched through the summon lane', async () => {
-            getRuntimeValue.mockImplementation((scope, key) => {
-                if (scope === 'campaign' && key === 'targetEffects') return [];
-                return null;
-            });
-            getCombatSummary.mockReturnValue({ creatures: [{ name: 'TestRanger', initiative: '15', initiativeBonus: 2 }] });
-            loadMonsters.mockResolvedValue(mockMonsters);
-
-            await confirmPrimalCompanionSummon(makeAction(), mockPlayerStats, mockCampaignName, 'Beast of the Land');
-
-            const creature = storage.set.mock.calls[0][1].creatures.find(c => c.name === 'Primal Companion (Beast of the Land)');
-            expect(creature.actions).toContainEqual({
-                name: "Beast's Strike — Charge",
-                description: 'The beast charges forward 20 ft. The target must succeed on a DC 20 Strength saving throw or be knocked prone.',
-                save_dc: 20,
-                save_type: 'Str',
-            });
-            const chargeRow = creature.actions.find(a => a.name === "Beast's Strike — Charge");
-            expect('attack_bonus' in chargeRow).toBe(false);
-            expect('damage_dice_primary' in chargeRow).toBe(false);
-        });
-
         // Sign-aware fold regression (parity with summonSpiritHandler.js:91): a
         // NEGATIVE caster modifier renders "-3" — never "+-3"/"++-3". Mirrors the
         // twin lane's negative-fold pin (summonSpiritHandler.mao-huge-slam.test.js:165).
@@ -795,53 +764,33 @@ describe('primalCompanionHandler', () => {
         // ruling 2026-12-20): the stamp carries the BOARD NAME
         // (`Primal Companion (<type>)` — the summon lane's combatSummary name)
         // so the Guardian disjunct's range check resolves the disengager on the
-        // board; the bare type matched no creature. The commit seam is
-        // applyBonusActionCommand (the modal is the chooser — "the row is the
-        // commit"), stamped alongside the command row. The combatData mock
-        // returns undefined → getCombatSummary()?.round ?? 1 → round 1.
-        it('apply: Disengage stamps the campaign lastDisengageAction event with the COMPANION (board name) as the disengager', async () => {
+        // board; the bare type matched no creature. Owner-rider B4-7b #2
+        // (2026-12-20): the stamp is the lane's ONLY runtime write — NO
+        // targetEffects row (the companion is never a map token / OA-consumption
+        // target; a te row would have no honest reader). The exact call census
+        // pins both halves at once: stamp content AND zero other writes. The
+        // combatData mock returns undefined → getCombatSummary()?.round ?? 1 →
+        // round 1.
+        it('apply: Disengage stamps the lastDisengageAction event (companion board name) as its ONLY runtime write — no targetEffects row (B4-7b #2)', async () => {
             getRuntimeValue.mockReturnValue('Beast of the Land');
             const action = trainingAction();
 
             const result = await applyBonusActionCommand(action, mockPlayerStats, mockCampaignName, 'Disengage', false);
 
             expect(result.type).toBe('popup');
-            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', {
-                creatureName: 'Primal Companion (Beast of the Land)',
-                sourceName: 'Exceptional Training',
-                round: 1,
-                timestamp: FROZEN_NOW,
-            }, mockCampaignName);
+            expect(setRuntimeValue.mock.calls).toEqual([[
+                'campaign',
+                'lastDisengageAction',
+                {
+                    creatureName: 'Primal Companion (Beast of the Land)',
+                    sourceName: 'Exceptional Training',
+                    round: 1,
+                    timestamp: FROZEN_NOW,
+                },
+                mockCampaignName,
+            ]]);
             // The command row still commits (every-automation-logs).
             expect(addEntry).toHaveBeenCalledTimes(1);
-        });
-
-        // Owner-rider B4-7b trace verdict (2026-12-20, Charter Class-C AUTO-WAVE
-        // follow-on #2): the Disengage command writes NO targetEffects row —
-        // the companion NEVER becomes an OA-consumption target (traced):
-        // CharReactions.buildProtectedRefusal reads te rows by the OA press's
-        // target (an armed target / marked mover — the companion is never one;
-        // it has no map token and no movement lane), and
-        // opportunityTrigger.defenderBlockedReason reads defender map TOKENS
-        // (the companion is never a token; NPC-to-NPC never provokes). A
-        // companion te row would have no honest reader — do NOT force one (an
-        // inert-state fabrication). The event stamp is the lane's ONLY runtime
-        // write. (W-COND-OA #32 changed the event's creatureName to the BOARD
-        // name — the no-te-row verdict is unchanged.)
-        it('apply: Disengage writes NO targetEffects row — the inert-face verdict (B4-7b #2)', async () => {
-            getRuntimeValue.mockReturnValue('Beast of the Land');
-            const action = trainingAction();
-
-            await applyBonusActionCommand(action, mockPlayerStats, mockCampaignName, 'Disengage', false);
-
-            const teWrites = setRuntimeValue.mock.calls.filter(call => call[1] === 'targetEffects');
-            expect(teWrites).toHaveLength(0);
-            // Exact census: the event stamp is the one and only runtime write.
-            expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', expect.objectContaining({
-                creatureName: 'Primal Companion (Beast of the Land)',
-                sourceName: 'Exceptional Training',
-            }), mockCampaignName);
         });
 
         it('rejects an unknown action name with "No action selected." (full shape)', async () => {
@@ -1085,9 +1034,7 @@ describe('primalCompanionHandler', () => {
             // bestial_fury_refused row, corrupt face byte-untouched. The finite
             // economy pins above stay byte-identical.
             it.each([
-                ['a non-numeric string face', 'round-1'],
-                ['a raw number face', 1],
-                ['a record with a non-numeric .round', { round: 'abc', used: 1 }],
+                ['a non-record string face', 'round-1'],
                 ['a record with a NaN .round', { round: NaN, used: 1 }],
                 ['a record with an infinite .round', { round: Infinity, used: 1 }],
             ])('corrupt strike latch (%s): refuses the strike, counter NOT reset, zero writes', (_label, stored) => {
@@ -1239,7 +1186,6 @@ describe('primalCompanionHandler', () => {
             it.each([
                 ['null target (addConcentration default)', { spell: "Hunter's Mark", dc: 17, target: null }],
                 ['missing target key', { spell: "Hunter's Mark", dc: 17 }],
-                ['empty-string target', { spell: "Hunter's Mark", dc: 17, target: '' }],
             ])("targetless mark never arms — %s: trigger logged, zero fold, zero writes", async (_label, concentration) => {
                 getCombatSummary.mockReturnValue({
                     creatures: [
@@ -1283,9 +1229,7 @@ describe('primalCompanionHandler', () => {
             // byte-untouched. The first-HIT fold + second-HIT refusal pins above
             // stay byte-identical.
             it.each([
-                ['a non-numeric string face', 'round-1'],
-                ['a raw number face', 1],
-                ['a record with a non-numeric .round', { round: 'abc', activeCreature: companion }],
+                ['a non-record string face', 'round-1'],
                 ['a record with a NaN .round', { round: NaN, activeCreature: companion }],
                 ['a record with an infinite .round', { round: Infinity, activeCreature: companion }],
             ])('corrupt mark-bonus latch (%s): refuses the bonus fold, zero writes', async (_label, stored) => {

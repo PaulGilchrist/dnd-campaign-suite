@@ -1,20 +1,22 @@
-// @maintained-by-ai 2026-12-13 — deterministic unit contract for handle()'s routing lanes:
-// tracked-uses cost (incl. the long_rest_or_expend_rage rage fallback reading the
-// runtime store AND its _trackedResources mirror), heal/condition modal routing,
-// effect-only and condition popups, pushEffect normalization, and
-// buildSaveAttackRollResult payload + notes composition (darkness-dispelled note
-// only reachable when condition+damage bypasses the AoE modal guard). Pure logic
-// through module-boundary mocks; resolveScaling/resolveUses and the canonical
-// duration parsers (clauseDurationRounds/clauseDurationClock, zoneDurationClock.js)
-// run REAL (pure) instead of mirrored mocks. Full-shape toEqual on
-// popups/modals/roll results; it.each tables for refusal copy, rider copy, and
-// attacker-position lanes; argument-keyed getRuntimeValue re-seeds (no *Once
-// chains). Stable unless runtime keys, popup copy, modal names, or payload shape
-// change. Channel-divinity / wild-shape consumption, shape-resolution lanes and
-// the AoE-modal shape/dcSuccess-default lanes live in
-// saveAttackHandler.handle.test.js; isExhausted() booleans in
-// saveAttackHandler.exhausted.test.js; expirationQueue sweep/maturity semantics
-// in rules/effects/expirationQueue.test.js — do not cross-remove.
+// @maintained-by-ai 2026-12-25 — deterministic unit contract for handle()'s
+// routing lanes: tracked-uses cost (incl. the long_rest_or_expend_rage rage
+// fallback reading the runtime store AND its _trackedResources mirror),
+// heal/condition modal routing, effect-only and condition popups, pushEffect
+// normalization, and buildSaveAttackRollResult payload + notes composition
+// (darkness-dispelled note only reachable when condition+damage bypasses the
+// AoE modal guard). Pure logic through module-boundary mocks; resolveScaling/
+// resolveUses and the canonical duration parsers (clauseDurationRounds/
+// clauseDurationClock, zoneDurationClock.js) run REAL (pure) instead of
+// mirrored mocks. Full-shape toEqual on popups/modals/roll results; it.each
+// tables for refusal copy, rider copy, and attacker-position lanes;
+// argument-keyed getRuntimeValue re-seeds (no *Once chains). Stable unless
+// runtime keys, popup copy, modal names, or payload shape change.
+// Cross-file lanes — do not cross-remove: channel-divinity / wild-shape
+// consumption, shape-resolution and the AoE modal live in
+// saveAttackHandler.handle.test.js; the W10(a) spend-on-confirm split lane
+// (picker gate vs immediate spend, confirm-leg inertness for uses-less rows)
+// lives in saveAttackHandler.spend-on-confirm.test.js; expirationQueue
+// sweep/maturity semantics in rules/effects/expirationQueue.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -329,10 +331,13 @@ describe('saveAttackHandler - handle (part 2)', () => {
   // then false-refused the at-will spell after `level` casts ("has been used
   // and cannot be used again until a long rest"). The lane-inactive law is
   // the SHARED isTrackedUsesLaneActive predicate (saveAttackHandler.js —
-  // one law for isTrackedUsesExhausted AND consumeTrackedUses): no
-  // uses/usesMax ⇒ NO decrement, NO refusal, NO phantom <action>Uses write —
-  // the same face the usesMax: 0 at-will test above already pins for the
-  // explicit-zero shape.
+  // one law for the exhaustion gate AND consumeTrackedUses): no
+  // uses/usesMax ⇒ NO decrement, NO refusal, NO phantom <action>Uses write
+  // or read — the same face the usesMax: 0 at-will test above already pins
+  // for the explicit-zero shape. The uses-less condition-automation routing
+  // face is pinned by the full setCondition payload test below; the
+  // confirm-leg inertness for the same rows lives in
+  // saveAttackHandler.spend-on-confirm.test.js.
   describe('handle - tracked-uses lane INACTIVE for uses-less automations', () => {
     // Stateful fake runtime store: setRuntimeValue writes, getRuntimeValue
     // reads back — repeated casts are observable only this way (a static
@@ -344,31 +349,7 @@ describe('saveAttackHandler - handle (part 2)', () => {
       return store;
     }
 
-    it.each([
-      {
-        title: 'Grease shape (5e spells.json — conditionInflicted + minute duration, no uses)',
-        automation: { shape: 'square', conditionInflicted: 'Prone', saveType: 'DEX', duration: '1 minute', dcSuccess: 'none' },
-      },
-      {
-        title: 'Necrotic Shroud shape (2024 races.json — recharge long_rest, no uses)',
-        automation: { saveType: 'CHA', conditionInflicted: 'frightened', shape: 'emanation_10_ft', range: '10_ft', duration: 'until_end_of_next_turn', recharge: 'long_rest', casting_time: '1 bonus action' },
-      },
-    ])('$title routes normally with an exact zero-write census on the phantom key', async ({ automation }) => {
-      const store = seedStatefulStore();
-
-      const result = await handle(makeAction(automation), makePlayerStats(), campaignName, null);
-
-      // Routes normally (condition modal) — never a uses-refusal popup.
-      expect(result.type).toBe('modal');
-      expect(result.modalName).toBe('setCondition');
-      // Exact zero-write census: the phantom <action>Uses key is never written…
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(store.has('breathWeaponUses')).toBe(false);
-      // …and never even read (the isTrackedUsesExhausted zero-read precedent).
-      expect(runtimeState.getRuntimeValue.mock.calls.some(([, key]) => key === 'breathWeaponUses')).toBe(false);
-    });
-
-    it('casts past `level` with no false refusal and no phantom decrement', async () => {
+    it('casts past `level` with no false refusal and no phantom decrement or read', async () => {
       const store = seedStatefulStore();
       diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
 
@@ -382,9 +363,11 @@ describe('saveAttackHandler - handle (part 2)', () => {
         expect(result.type, `cast ${cast} must not false-refuse`).toBe('roll');
       }
 
-      // Zero-write census across every cast: the phantom key is never written.
+      // Zero-write census across every cast: the phantom key is never written…
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(store.has('breathWeaponUses')).toBe(false);
+      // …and never even read — the lane never activates for a uses-less row.
+      expect(runtimeState.getRuntimeValue.mock.calls.some(([, key]) => key === 'breathWeaponUses')).toBe(false);
     });
   });
 
@@ -734,17 +717,24 @@ describe('saveAttackHandler - handle (part 2)', () => {
       });
       // the expression handed to the roller is the resolved scaling/base expression
       expect(diceRoller.rollExpression).toHaveBeenCalledWith('2d6');
+
+      // same branch, explicit dcSuccess/saveType overrides ride through unlabelled
+      const custom = await handle(
+        makeAction({ damage: '1d8', dcSuccess: 1, saveType: 'CON' }),
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
+      expect(custom.payload.contextConfig.dcSuccess).toBe(1);
+      expect(custom.payload.contextConfig.saveType).toBe('CON');
     });
 
     // An area shape with damage only reaches the roll path (buildSaveAttackRollResult,
     // where the darkness-dispelled note lives) when conditionInflicted bypasses the
     // saveAttackAoe modal guard — the AoE modal itself is pinned in handle.test.js.
+    // The plain rider-note face ('pushed N ft') is pinned by the pushEffect
+    // normalization table below — no duplicate row here.
     it.each([
-      {
-        title: 'rider only (no area)',
-        automation: { damage: '1d8', effect: 'push', effectValue: '10_ft' },
-        notes: 'the target is pushed 10 ft',
-      },
       {
         title: 'darkness only (area via condition bypass)',
         automation: { damage: '1d8', shape: 'cone', conditionInflicted: 'Poisoned' },
@@ -770,18 +760,6 @@ describe('saveAttackHandler - handle (part 2)', () => {
       const result = await handle(makeAction({ damage: '2d6' }), makePlayerStats(), campaignName, null);
 
       expect(result).toBeNull();
-    });
-
-    it('passes explicit dcSuccess and saveType through to contextConfig unlabelled', async () => {
-      diceRoller.rollExpression.mockReturnValue({ total: 10, rolls: [10], modifier: 0 });
-
-      const action = makeAction({ damage: '1d8', dcSuccess: 1, saveType: 'CON' });
-
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('roll');
-      expect(result.payload.contextConfig.dcSuccess).toBe(1);
-      expect(result.payload.contextConfig.saveType).toBe('CON');
     });
   });
 

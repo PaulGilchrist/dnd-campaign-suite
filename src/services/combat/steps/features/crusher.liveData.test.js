@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-25
 /**
  * LIVE-ROW lane: the real 2024 Crusher "Push" disk row
  * (public/data/2024/feats.json) fired end-to-end through the REAL production
@@ -10,24 +10,31 @@
  * WHY THIS LANE EXISTS (run2#3474, test-maintain-bugs.md:301): the row
  * originally authored a bare `effect:'push', distance:'5 ft',
  * sizeLimit:'one_size_larger'` with NO options/effects array.
- * resolveAttackRiderOptions (automationInfoBuilder/attack.js:88-92)
- * synthesizes options only from `options` arrays, the reduce_speed/
- * push_or_prone defaults, or `effects` arrays → a bare `effect:'push'`
- * collected `options: []` → crusher.js:38 (`!crusherFeat.options?.length`)
- * REFUSED → the real feat's push NEVER fired. The removed seam fixture
- * (useAttackDamageResolution.feats.test.js, shed in 22142c4ba) masked this
- * with a hand-built options array — that shape must NOT come back.
- * Owner ruling 2026-12-14 "8: A": DATA-side fix — the row now authors the
- * effects array matching the working Charge Attack push entry's exact field
- * names (option/distance/sizeLimit); the synthesizer stays narrow, no code
- * change. This pin drives the LIVE row so the dead face can never return
- * unnoticed.
+ * resolveAttackRiderOptions (automationInfoBuilder/attack.js) synthesizes
+ * options only from `options` arrays, the reduce_speed/push_or_prone
+ * defaults, or `effects` arrays → a bare `effect:'push'` collected
+ * `options: []` → the options gate in applyCrusherRiderMove
+ * (`!crusherFeat.options?.length`) REFUSED → the real feat's push NEVER
+ * fired. The removed seam fixture (useAttackDamageResolution.feats.test.js,
+ * shed in 22142c4ba) masked this with a hand-built options array — that
+ * shape must NOT come back. Owner ruling 2026-12-14 "8: A": DATA-side fix —
+ * the row authors the effects array matching the working Charge Attack push
+ * entry's exact field names (option/distance/sizeLimit); the synthesizer
+ * stays narrow, no code change. These pins drive the LIVE row so the dead
+ * face can never return unnoticed; the book-rule bytes (5 ft, one size
+ * larger) ride through the end-to-end handler test below.
  *
  * Production naming fact (test-maintain-backlog.md:1655): the benefit row
  * parses through parse2024OtherBenefit's GENERIC branch (type 'utility' —
  * NOT the Tavern Brawler `includes('Push') && type === 'action'` branch),
  * so the collected passive carries the BENEFIT name 'Push' — latch
  * `_Push_usedRound`, te source 'Push'.
+ *
+ * Lane ownership: the parse lane (utility passthrough, TB name probes) is
+ * owned by featBuffService.computeFeatBuffs.2024.test.js; the handler
+ * internals (condition gates, latch cycle, corrupt-latch fail-closed,
+ * enhanced-critical leg) by crusher.test.js. This file owns ONLY the
+ * live-row chain: disk row → parse → collector synthesis → handler fire.
  *
  * Mock audit: the same five I/O seams as crusher.test.js (runtime store,
  * damageUtils, combatData, logService, expirations). The parse/collector/
@@ -91,12 +98,11 @@ const PREV = { formula: '1d8+5', total: 9 };
 // The LIVE disk row (same bytes the server serves at /data/2024/feats.json
 // and loadFeatData fetches for 2024 characters).
 const CRUSHER_FEAT = feats2024.find(f => f.name === 'Crusher');
-const PUSH_BENEFIT = CRUSHER_FEAT.benefits.find(b => b.name === 'Push');
 
 // The collected passive envelope the production chain yields from the disk
 // row: computeFeatBuffs (per-feat parse, as computeAllFeatBuffs runs it for
-// rules '2024') → the rules.js addFeatFeatures (:210-217) allFeatures row
-// shape → the real collector.
+// rules '2024') → the rules.js addFeatFeatures allFeatures row shape → the
+// real collector.
 function collectLiveCrusherPassives() {
   const { features } = computeFeatBuffs(CRUSHER_FEAT, '2024');
   const pushFeature = features.find(f => f.name === 'Push');
@@ -136,42 +142,22 @@ describe('crusher live 2024 disk row (run2#3474)', () => {
     getCurrentCombatRound.mockReturnValue(ROUND);
   });
 
-  it('the live Push automation keeps every authored key byte-intact and carries the Charge-Attack-shaped effects entry', () => {
-    // Full byte pin of the ruled shape: the effects array ADDS the recognized
-    // entry (field names option/distance/sizeLimit, values from the row's own
-    // authored scalars); nothing else in the automation was rewritten.
-    expect(PUSH_BENEFIT.automation).toEqual({
-      type: 'attack_rider',
-      trigger: 'bludgeoning_damage_hit',
-      effect: 'push',
-      distance: '5 ft',
-      effects: [
-        { option: 'push', distance: '5 ft', sizeLimit: 'one_size_larger' },
-      ],
-      oncePerTurn: true,
-      sizeLimit: 'one_size_larger',
-      casting_time: '1 action',
-    });
-  });
-
-  it('the production parse names the passive "Push" through the generic branch — not the Tavern Brawler action branch', () => {
-    // parse2024OtherBenefit's `includes('Push') && type === 'action'` branch
-    // belongs to Tavern Brawler; Crusher's benefit is type 'utility', so the
-    // generic branch wins and the BENEFIT name reaches the collector. If this
-    // ever flips (e.g. the row's type edited to 'action'), the name assertion
-    // below and the latch pin both fail loudly.
+  it('the live row parses through the generic branch (passive named "Push") and the real collector synthesizes the Push 5 ft option — the dead-face pin (pre-fix: options [] refused at the options gate)', () => {
+    // parse2024OtherBenefit: the row's benefit type is 'utility', so the
+    // Tavern Brawler `includes('Push') && type === 'action'` probe cannot
+    // fire and the GENERIC branch wins — the BENEFIT name 'Push' reaches the
+    // collector (it drives the _Push_usedRound latch key and te source).
+    // If this ever flips, the find below and the e2e latch pin both fail loudly.
     const { features } = computeFeatBuffs(CRUSHER_FEAT, '2024');
-    const pushFeature = features.find(f => f.name === 'Push');
-    expect(pushFeature).toBeDefined();
-    expect(pushFeature.type).toBe('utility');
-    expect(pushFeature.automation).toBe(PUSH_BENEFIT.automation);
-  });
+    expect(features.find(f => f.name === 'Push')).toBeDefined();
 
-  it('the real collector synthesizes the Push 5 ft option from the live effects array — the dead-face flip (pre-fix: options [] refused at crusher.js:38)', () => {
+    // routeAttackRider: a truthy trigger lands the rider in the passives
+    // bucket applyCrusherRiderMove scans, and the live effects array yields
+    // the recognized option envelope (name defaulted from the parsed
+    // distance; sizeLimit carried through). Pre-fix this array was [] — the
+    // dead face: the options gate refused and the real feat's push never fired.
     const passive = collectLiveCrusherPassives();
     expect(passive).toBeDefined();
-    // routeAttackRider: a truthy trigger lands the rider in passives —
-    // the bucket crusher.js:31 scans.
     expect(passive).toMatchObject({
       type: 'attack_rider',
       name: 'Push',
@@ -179,15 +165,12 @@ describe('crusher live 2024 disk row (run2#3474)', () => {
       trigger: 'bludgeoning_damage_hit',
       oncePerTurn: true,
     });
-    // The exact envelope mapPushEffectOption produces from the live effects
-    // entry (name defaulted from the parsed distance; sizeLimit carried
-    // through). Pre-fix this array was [] — the dead face.
     expect(passive.options).toEqual([
       { name: 'Push 5 ft', effect: 'push', value: 5, sizeLimit: 'one_size_larger' },
     ]);
   });
 
-  it('the live row fires end-to-end: the crusher.js:38 gate passes and writes the exact push targetEffect + round latch', async () => {
+  it('the live row fires end-to-end: the options gate passes and the handler writes the exact push targetEffect + round latch, logging nothing', async () => {
     const passive = collectLiveCrusherPassives();
     const ctx = makeCtx([passive]);
     expect(crusher.condition(ctx)).toBe(true);

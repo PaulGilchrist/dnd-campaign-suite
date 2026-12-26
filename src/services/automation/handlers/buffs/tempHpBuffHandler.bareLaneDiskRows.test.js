@@ -1,21 +1,17 @@
-// @maintained-by-ai 2026-12-19 — PP5 Data-Authority migration wiring pin (IL leg
-// flipped for owner ruling 2026-12-19 Q5, D=Y, cold-disk). Dark One's Blessing is
-// the ONLY remaining bare-lane 5e temp_hp_buff disk row and must resolve
-// END-TO-END through the house expression vocabulary — DISK row → REAL
-// evaluateAutoExpression (buildDiceTokenPairs) → tempHpBuffHandler bare lane →
-// setTempHp grant — instead of dead-ending at the "Could not calculate" guard.
-// Pre-migration the row carried the unknown `cha_modifier` (underscore) token;
-// migrated 2026-12-15 to the house vocabulary ("CHA modifier" / "warlock level" /
-// "level"). Inspiring Leader was the second bare-lane row until Q5 authored
-// `multiTargetAlly: true` into its feats.json automation — it now dispatches to
-// the multi-target lane (tempHpBuffHandler.js:43), whose disk-row coverage lives
-// in tempHpBuffHandler.multiTargetAlly.5eBuffExpression.test.js (census + the
-// row's as-is automation through the REAL engine). Sibling lanes own the fixed
-// routes (bolsteringTreats, mantleOfInspiration, multiTargetAlly,
-// vitalityOfTheTree) and the bare lane's MOCKED contract
-// (tempHpBuffHandler.handle.test.js); this pin is the REAL-resolver counterpart
-// and reads the DISK row directly (disk-import precedent:
-// automation/index.psychicTeleportation.test.js).
+// @maintained-by-ai 2026-12-25 — REAL-resolver disk-row pin for the ONLY remaining
+// bare-lane 5e temp_hp_buff disk row: Dark One's Blessing (public/data/classes.json).
+// The row's OWN automation bytes must resolve END-TO-END through the house expression
+// vocabulary (migrated 2026-12-15 off the unknown `cha_modifier` token, PP5) — DISK
+// row → REAL evaluateAutoExpression (buildDiceTokenPairs) → tempHpBuffHandler bare
+// lane (tempHpBuffHandler.js:76-107) → setTempHp grant — instead of dead-ending at
+// the "Could not calculate" guard. Sibling coverage (never re-driven here): the bare
+// lane's MOCKED contract (tempHpBuffHandler.handle.test.js); Inspiring Leader — the
+// second bare-lane row until owner ruling 2026-12-19 Q5 authored `multiTargetAlly:
+// true` into its feats.json automation — now rides the multi-target lane
+// (tempHpBuffHandler.multiTargetAlly.5eBuffExpression.test.js); the fixed lanes
+// (bolsteringTreats, mantleOfInspiration, vitalityOfTheTree); and the DOB kill-
+// trigger CONSUMER seam (darkOnesBlessingService via applyDamage — a different code
+// path) in applyDamage.darkOnesBlessing.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -36,15 +32,14 @@ vi.mock('./tempHpService.js', () => ({
 }));
 
 import { handle } from './tempHpBuffHandler.js';
-import { evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as tempHpService from './tempHpService.js';
 import classes5e from '../../../../../public/data/classes.json';
 
-// Disk-row census: the finder must locate EXACTLY ONE 5e DOB row (the
-// 2024 counterparts live in public/data/2024/** with their own shapes — the
-// 2024 DOB row is type 'dark_ones_blessing' + tempHpExpression, routed by other
-// lanes; it is NOT a bare-lane row).
+// Disk-row census: the finder must locate EXACTLY ONE 5e DOB row (the 2024
+// counterparts live in public/data/2024/** with their own shapes — the 2024 DOB
+// row is type 'dark_ones_blessing' + tempHpExpression, routed by other lanes; it
+// is NOT a bare-lane row).
 function findRows(tree, predicate) {
   const found = [];
   (function walk(value) {
@@ -77,61 +72,38 @@ function makeFiendWarlockStats() {
 
 const CAMPAIGN = 'TestCampaign';
 
-describe('bare-lane disk rows — house-vocabulary migration (PP5)', () => {
+describe("bare-lane disk rows — Dark One's Blessing (the ONLY remaining bare-lane 5e disk row)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('census: exactly one 5e temp_hp_buff Dark One\'s Blessing row on disk — the bare lane\'s only remaining disk row (Inspiring Leader moved to the multiTargetAlly lane per owner ruling 2026-12-19 Q5)', () => {
+  // Disk-row SHAPE pins. buffExpression: the PP5 house-vocabulary migration (the
+  // pre-migration row carried the unknown `cha_modifier` token). casting_time:
+  // S264 FACE 3 (2026-12-23, book-verify-first Class B) — the 2014 PHB (The Fiend)
+  // states NO action cost for DOB, but the row formerly carried casting_time
+  // "1 bonus action", a book-contradicted value featureCategorizationUtils
+  // consumed as a value-reading (charged a bonus-action slot). "passive" is the
+  // app's no-cost dialect (the subclass's siblings Fiendish Resilience + Hurl
+  // Through Hell declare the same): the categorizer has no 'passive' entry, so the
+  // row falls through to the specialActions default and classifyBucket maps
+  // 'passive' → FREE (never charges).
+  it('is the migrated book face — exactly one bare-lane row, house-vocabulary buffExpression, casting_time "passive" (never a charged economy token)', () => {
     expect(dobRows).toHaveLength(1);
+    expect(dobRows[0].automation.buffExpression).toBe('CHA modifier + warlock level');
+    expect(dobRows[0].automation.casting_time).toBe('passive');
   });
 
-  it.each([
-    ['Dark One\'s Blessing', dobRows[0], 'CHA modifier + warlock level', 6],
-  ])(
-    '%s: disk buffExpression is the migrated house vocabulary and resolves to %i (row description arithmetic)',
-    (_label, row, expectedExpression, expectedAmount) => {
-      expect(row.automation.buffExpression).toBe(expectedExpression);
-      expect(evaluateAutoExpression(row.automation.buffExpression, makeFiendWarlockStats())).toBe(expectedAmount);
-    },
-  );
+  // The end-to-end grant: the row's OWN automation rides handle() through the REAL
+  // engine (the mock above wires automationService → automationExpressions). A
+  // vocabulary regression (e.g. the pre-migration `cha_modifier`) fails the
+  // evaluate inside the handler → "Could not calculate" popup + zero setTempHp
+  // calls — reddening both assertions below.
+  it('the bare lane GRANTS the buff (setTempHp) with the success popup — never the "Could not calculate" guard', async () => {
+    const result = await handle(dobRows[0], makeFiendWarlockStats(), CAMPAIGN);
 
-  it.each([
-    ['Dark One\'s Blessing', dobRows[0], 6],
-  ])(
-    '%s: the bare lane GRANTS the buff (setTempHp) instead of the "Could not calculate" guard',
-    async (_label, row, expectedAmount) => {
-      const result = await handle(row, makeFiendWarlockStats(), CAMPAIGN);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toBe(`Gained ${expectedAmount} temporary hit points from ${row.name}.`);
-      expect(result.payload.description).not.toContain('Could not calculate');
-      expect(tempHpService.setTempHp).toHaveBeenCalledWith('CharismaWarlock', expectedAmount, CAMPAIGN);
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    },
-  );
-});
-
-// S264 FACE 3 (2026-12-23 — book-verify-first Class B, #1313 follow-on): the 2014
-// Dark One's Blessing text states NO action cost — "Starting at 1st level, when you
-// reduce a hostile creature to 0 hit points, you gain temporary hit points equal to
-// your Charisma modifier + your warlock level (minimum of 1)." (2014 PHB, The Fiend;
-// SRD 5.1 mirrors: dnd-wiki.org/wiki/SRD5:The_Fiend · app.roll20.net Compendium ·
-// farreachco.com/dnd/5e/srd). The disk row formerly carried casting_time
-// "1 bonus action" — a book-contradicted value the categorizer CONSUMED as a
-// value-reading: featureCategorizationUtils.js CASTING_TIME_CATEGORY (:20) routed it
-// to bonusActions (the fix#221 carrier-#2 path in darkOnesBlessingService.js) and
-// classifyBucket's CASTING_BUCKET charged it as a bonus-action slot. Migrated to
-// "passive" — the app's no-cost dialect (the same subclass's siblings Fiendish
-// Resilience + Hurl Through Hell both declare "passive"): the categorizer has no
-// 'passive' entry, so the row falls through to the specialActions default (:74) —
-// the PRIMARY carrier read (#1188 producer census — the 2024 row's documented
-// shape) — and classifyBucket maps 'passive' → FREE (never charges). Kill-trigger
-// lane is carrier-invariant (specialActions PRIMARY + bonusActions legacy fallback
-// both resolve the row); the temp.js:78 `|| '1 bonus action'` builder tail (filed
-// #1313 follow-on) no longer fires on this row — 'passive' rides verbatim.
-describe('S264 FACE 3 — DOB casting_time book-faithful face (2014 PHB: no action cost)', () => {
-  it('the 5e DOB disk row declares casting_time "passive" — never a charged economy token', () => {
-    expect(dobRows[0].automation.casting_time).toBe('passive');
+    expect(result.type).toBe('popup');
+    expect(result.payload.description).toBe("Gained 6 temporary hit points from Dark One's Blessing.");
+    expect(tempHpService.setTempHp).toHaveBeenCalledWith('CharismaWarlock', 6, CAMPAIGN);
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 });

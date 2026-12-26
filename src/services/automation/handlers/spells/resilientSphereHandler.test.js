@@ -1,38 +1,26 @@
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// ── Liveness (verified 2026-10-16, re-verified 2026-12-13) ──────────
-// handle: LIVE — public/data/spells.json (5e "Resilient Sphere") and
-//   public/data/2024/spells.json ("Otiluke's Resilient Sphere") both
-//   declare automation.type "resilient_sphere" → HANDLER_MAP
-//   (automation/index.js) → executeHandler on cast.
-
-// ── Findings for owner follow-up (reported, not fixed here) ─────────
-// 1. RESOLVED (fixpass#277, 2026-12-15): the dead verbatim duplicate exports
-//    isResilientSphereActive / getResilientSphereSource were deleted from
-//    the tail of this module — zero in-file callers, and the only import of
-//    the module anywhere is `handle` (automation/index.js). The canonical
-//    copies live in automationPassives.js, which is what every production
-//    consumer imports (CreatureCard.jsx, useLoggedDiceRollAttack.js,
-//    useLoggedDiceRollEventHandlers.js, contextBuilder-sync.js) — covered by
-//    automationPassives.test.js. d20RollComputation.js receives the check as
-//    an injected parameter (computeD20Roll), not an import.
-// 2. Arity: getRuntimeValue is 2-arg (characterKey, propertyName) — the
-//    handler's reads pass exactly 2 args (the dead 3rd campaignName arg was
-//    pruned 2026-12-17; reads are characterKey-scoped regardless).
-// 3. Name identity split: 5e data names the spell "Resilient Sphere", 2024
-//    data "Otiluke's Resilient Sphere". The buff toggle keys on action.name;
-//    the condition log hardcodes 'Resilient Sphere'.
-
-// ── Coverage notes ──────────────────────────────────────────────────
-// The targetEffects write lane routes through writeTargetEffectsBucket —
-// its own delete-vs-POST law is covered by targetEffectsBucket.test.js, so
-// the tests here pin only the handler's row shapes. The duration backstop
-// uses the REAL clauseDurationClock (pure parser: 'Up to 1 minute' ⇒
-// {rounds: 10, until: 'combat'} per the owner duration law). The
-// toggle-off recast defect (fixed 2026-11-28 — the te lane used to
-// re-add unconditionally, keeping the barrier stuck up) is pinned by the
-// toggle-off test below.
+/**
+ * resilientSphereHandler — barrier mechanics for the Resilient Sphere spell
+ * (5e "Resilient Sphere" / 2024 "Otiluke's Resilient Sphere"; both disk rows
+ * declare automation.type "resilient_sphere" → HANDLER_MAP → handle()).
+ *
+ * Coverage ownership (do NOT duplicate elsewhere):
+ *  - Trigger lane (name gate, saveDc/slotLevel ladders, metaCtx forwarding):
+ *    src/services/rules/features/resilientSphereService.test.js.
+ *  - writeTargetEffectsBucket delete-vs-POST law: targetEffectsBucket.test.js
+ *    (here we pin only the handler's row shapes).
+ *  - clauseDurationClock ('Up to 1 minute' ⇒ {rounds: 10, until: 'combat'}
+ *    per the owner duration law): zoneDurationClock.test.js — the parser runs
+ *    REAL in these tests (pure function).
+ * Owned here: the missing-duration validate-first refusal (never fabricate),
+ * no-creature / no-target refusal popups, DEX save prompt config (incl.
+ * heighten → disadvantage), save success lane, fresh-enclosure grants +
+ * concentration backstop + ledger, ally auto-fail routing, and the toggle-off
+ * re-cast collapse (regression pin: the te lane used to re-add
+ * unconditionally, keeping the barrier stuck up).
+ */
 
 // ── Mocks BEFORE imports ───────────────────────────────────────────
 
@@ -173,17 +161,17 @@ describe('resilientSphereHandler', () => {
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+      expect(damageRollback.storeSpellLastAttack).not.toHaveBeenCalled();
     });
 
     it('Class A #1089: refuses with zero writes when the automation carries no duration (the retired `|| \'Concentration, up to 1 minute\'` fabrication is DELETED)', async () => {
-      // validate-first guard at the TOP of handle() — before storeSpellLastAttack
-      // and before ANY store write. S98/#1163 post-spend re-shape: handle() IS
-      // the applier and runs AFTER the slot is paid (the trigger lane —
-      // resilientSphereService inside executeSpellCast, downstream of the
-      // metamagic pay), so the W13=A "Nothing spent." refusal row would be a
-      // FALSE claim (#1119/#1157/#1163 doctrine) — the guard mints NO log row.
-      // The fabricated duration never launders onto the buff row. Strongest
-      // form: addEntry NOT called + exact console.error.
+      // Validate-first guard at the TOP of handle() — before ANY store write
+      // or log row. handle() IS the applier and runs AFTER the slot is paid
+      // (post-spend doctrine), so a "Nothing spent." refusal row would be a
+      // FALSE claim — the guard mints NO log row. The fabricated duration
+      // never launders onto the buff row. Strongest form: addEntry NOT called
+      // + exact console.error.
       const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
       const corruptAction = { name: 'Resilient Sphere', automation: { type: 'spell', saveDc: 'ability', saveType: 'DEX' }, metaCtx: {} };
 
@@ -198,8 +186,7 @@ describe('resilientSphereHandler', () => {
         '[resilientSphereHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
         corruptAction
       );
-      // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
-      // guard writes NOTHING (cast log AND refusal log both absent).
+      // Post-spend site: the guard writes NOTHING (cast log AND refusal log both absent).
       expect(logService.addEntry).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
@@ -217,6 +204,8 @@ describe('resilientSphereHandler', () => {
       }
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
     it('prompts the DEX save with exact config; heightened casting flips disadvantage on', async () => {
@@ -365,6 +354,9 @@ describe('resilientSphereHandler', () => {
         conditions: ['resilient_sphere'],
         appliedDamage: 0,
       });
+
+      // ── Ledger: exactly cast + failed save + condition applied, no extras ──
+      expect(logService.addEntry).toHaveBeenCalledTimes(3);
     });
 
     it('custom automation duration flows onto the buff', async () => {
@@ -412,17 +404,11 @@ describe('resilientSphereHandler', () => {
         campaignName,
         true,
       );
-      expect(expirations.addExpiration).toHaveBeenCalledWith({
-        attackerName: casterName,
-        targetName: 'AllyPlayer',
-        effects: [
-          { type: 'remove_active_buff', buffName: 'Resilient Sphere', effect: 'resilient_sphere' },
-          { type: 'remove_target_effect', effectKey: 'resilient_sphere', target: 'AllyPlayer', source: casterName },
-        ],
-        campaignName,
-        rounds: 10,
-        until: 'combat',
-      });
+      // Backstop clocks the ALLY as its target (exact effects pair pinned in
+      // the fresh-enclosure test above).
+      expect(expirations.addExpiration).toHaveBeenCalledWith(
+        expect.objectContaining({ attackerName: casterName, targetName: 'AllyPlayer', rounds: 10, until: 'combat' })
+      );
     });
 
     it('toggle-off recast clears BOTH grant channels and skips the expiration — the barrier opens', async () => {

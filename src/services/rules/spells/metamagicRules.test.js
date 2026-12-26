@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // metamagicRules lane: OPTION CATALOG + COSTS owner (both rulesets share this one
 // catalog; consumers cite, never re-drive): MetamagicPopup.jsx:78-89/148,
 // useSpellMetamagicFlow/useMetamagicHandler.js, empoweredSpellService.js (chaMod
@@ -224,7 +224,6 @@ describe('hasArcaneApotheosis', () => {
     const withFeature = { automation: { passives: [{ name: 'Other Feature' }, { name: 'Arcane Apotheosis' }] } };
     buffs.mockReturnValue([{ name: 'Innate Sorcery' }]);
     expect(hasArcaneApotheosis(withFeature, 'player')).toBe(true);
-    expect(hasArcaneApotheosis(withFeature, 'player')).toBe(true); // stable across repeated reads
     expect(buffs).toHaveBeenLastCalledWith('player', 'activeBuffs');
     // feature present, buff absent/wrong-name/non-array -> false
     buffs.mockReturnValue([]);
@@ -283,7 +282,7 @@ describe('computeMetamagicCost', () => {
     )).toEqual({ totalCost: 3, waivedName: null }); // zero-is-data: a real 0-cost row stays 0
   });
 
-  it('#1451(a) waives exactly the highest-cost selected option when active, down to a 0 total for a lone option', () => {
+  it('#1451(a) waives exactly the highest-cost selected option when active (0 total for a lone option) — and is PREVIEW-SAFE: repeat-stable, writes nothing', () => {
     stubStore({ latch: undefined });
     expect(computeMetamagicCost(
       ['Careful Spell', 'Heightened Spell'],
@@ -293,42 +292,37 @@ describe('computeMetamagicCost', () => {
     expect(computeMetamagicCost(
       ['Heightened Spell'], opts([['Heightened Spell', 3]]), APOTHEOSIS_STATS, 'player', CAMPAIGN,
     )).toEqual({ totalCost: 0, waivedName: 'Heightened Spell' });
-  });
-
-  it('#1451(a) waiver is READ-ONLY here: repeated preview computations stay identical and write nothing (preview-safe)', () => {
-    stubStore({ latch: undefined });
+    // Preview-safe: the popup recomputes this every render — checkbox-toggle churn
+    // must not consume the waiver, so repeated calls stay identical and write
+    // nothing (the stamp lives at the confirm seam only).
     const list = opts([['Heightened Spell', 3], ['Careful Spell', 1]]);
     const first = computeMetamagicCost(['Careful Spell', 'Heightened Spell'], list, APOTHEOSIS_STATS, 'player', CAMPAIGN);
     const second = computeMetamagicCost(['Careful Spell', 'Heightened Spell'], list, APOTHEOSIS_STATS, 'player', CAMPAIGN);
-    expect(first).toEqual(second); // checkbox-toggle churn must not consume the waiver
+    expect(first).toEqual(second);
     expect(writes).not.toHaveBeenCalled();
   });
 
-  it('#1451(a) PER-TURN law: once the latch is stamped for this round, later same-turn casts pay FULL cost (no waiver)', () => {
-    stubStore({ latch: undefined });
+  it('#1451(a) PER-TURN latch lifecycle: unspent waives, same-turn spent pays FULL, stale-round stamp re-arms — never partially discounts', () => {
     const list = opts([['Heightened Spell', 3]]);
-    // Cast 1 (turn open): waived per disk "one Metamagic option ... without spending".
+    const multi = opts([['Careful Spell', 1], ['Heightened Spell', 3]]);
+    // Turn open, no stamp — disk grants one free option per turn:
+    stubStore({ latch: undefined });
     expect(computeMetamagicCost(['Heightened Spell'], list, APOTHEOSIS_STATS, 'player', CAMPAIGN))
       .toEqual({ totalCost: 0, waivedName: 'Heightened Spell' });
-    // Waived cast confirms — consume stamps the latch at the current round (7).
+    // Waived cast confirms — consumeArcaneApotheosisWaiver stamps the latch at the
+    // current round (7; write shape pinned in the latch section below), and the
+    // store then reflects the stamp.
     consumeArcaneApotheosisWaiver({ name: 'player' }, CAMPAIGN);
-    expect(writes).toHaveBeenCalledWith('player', ARCANE_APOTHEOSIS_USED_ROUND_KEY, { round: 7, activeCreature: 'player' }, CAMPAIGN);
-    // Store reflects the stamp; cast 2 SAME TURN (e.g. Quickened bonus + action):
-    // disk grants the waiver once per TURN -> pays 3, waivedName null.
+    // Cast 2 SAME TURN (e.g. Quickened bonus + action): the waiver is spent -> pay
+    // full (the pre-#1451(a) bug waived EVERY cast of the turn).
     stubStore({ latch: { round: 7, activeCreature: 'player' } });
     expect(computeMetamagicCost(['Heightened Spell'], list, APOTHEOSIS_STATS, 'player', CAMPAIGN))
       .toEqual({ totalCost: 3, waivedName: null });
-  });
-
-  it('#1451(a) latch state drives the waiver: stale-round stamp re-arms it; current-round stamp sums every cost', () => {
-    const list = opts([['Heightened Spell', 3]]);
-    const multi = opts([['Careful Spell', 1], ['Heightened Spell', 3]]);
-    // stale (previous round) — CLA-381 `=== currentRound` gate: waiver re-armed
+    // Round wrap: the stale stamp re-arms the waiver (CLA-381 `=== currentRound` gate).
     stubStore({ latch: { round: 6, activeCreature: 'player' } });
     expect(computeMetamagicCost(['Heightened Spell'], list, APOTHEOSIS_STATS, 'player', CAMPAIGN))
       .toEqual({ totalCost: 0, waivedName: 'Heightened Spell' });
-    // current round: waiver burned — full sum, and NO option is waived either
-    // (a spent waiver must not partially discount the remaining options)
+    // A spent waiver must not partially discount the remaining options either.
     stubStore({ latch: { round: 7, activeCreature: 'player' } });
     expect(computeMetamagicCost(
       ['Careful Spell', 'Heightened Spell'], multi, APOTHEOSIS_STATS, 'player', CAMPAIGN,
@@ -348,10 +342,6 @@ describe('computeMetamagicCost', () => {
 // ── #1451(a) per-turn waiver latch helpers ─────────────────────────────────────
 
 describe('arcane apotheosis waiver latch', () => {
-  it('the latch key follows the fix#63/_War_Magic_usedRound house naming', () => {
-    expect(ARCANE_APOTHEOSIS_USED_ROUND_KEY).toBe('_Arcane_Apotheosis_usedRound');
-  });
-
   it('isArcaneApotheosisWaiverSpent: exact-round match is spent; stale/absent stamps are not', () => {
     stubStore({ latch: { round: 7, activeCreature: 'player' } });
     expect(isArcaneApotheosisWaiverSpent('player', CAMPAIGN)).toBe(true);
@@ -369,11 +359,14 @@ describe('arcane apotheosis waiver latch', () => {
     expect(round).toHaveBeenLastCalledWith(CAMPAIGN);
   });
 
-  it('consumeArcaneApotheosisWaiver stamps the current round once, read-only gate unchanged', () => {
+  it('consumeArcaneApotheosisWaiver stamps the current-round latch once under the house key naming', () => {
     const stamp = consumeArcaneApotheosisWaiver({ name: 'player' }, CAMPAIGN);
     expect(stamp).toBe(7);
     expect(writes).toHaveBeenCalledTimes(1);
-    expect(writes).toHaveBeenCalledWith('player', ARCANE_APOTHEOSIS_USED_ROUND_KEY, { round: 7, activeCreature: 'player' }, CAMPAIGN);
+    // Literal key, not the imported constant: the stamp persists in the campaign
+    // change-data doc, so a rename would orphan live latches — the literal is
+    // pinned here (fix#63/_War_Magic_usedRound house naming, CLA-381).
+    expect(writes).toHaveBeenCalledWith('player', '_Arcane_Apotheosis_usedRound', { round: 7, activeCreature: 'player' }, CAMPAIGN);
   });
 });
 

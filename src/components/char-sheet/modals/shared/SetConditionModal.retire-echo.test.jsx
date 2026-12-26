@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // SetConditionModal — fixpass#871 (:1127 BATCH-4 fleet adoption of the
 // fixpass#816 retire-echo honest-exit idiom). The admin-clear / campaign-
 // DELETE lanes null-echo every live savePrompt-* key before the wipe
@@ -210,22 +210,32 @@ describe('SetConditionModal — external-clear retire-echo honest exit (fixpass#
         expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it('two orphaned prompts drain one echo each but raise the face EXACTLY ONCE — the aggregate disclosure row is never doubled', async () => {
+    it('two orphaned prompts\' echoes in ONE flush refuse each stranded save but raise the face EXACTLY ONCE — the once-per-face SYNCHRONOUS claim gate (the aggregate disclosure row never doubles)', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
         const { container } = render(<SetConditionModal {...makeProps()} />);
         const prompts = await armPlayerPrompts(container, ['PlayerAlly1', 'PlayerAlly2']);
         expect(prompts).toHaveLength(2);
 
-        await dispatchRetireEcho(prompts[0]);
+        // BOTH echoes land inside ONE act flush: React has not re-rendered yet,
+        // so the handler's closure still sees BOTH prompts as PENDING and both
+        // calls pass the membership check — only the SYNCHRONOUS
+        // clearedExternallyRaisedRef gate can keep the aggregate disclosure row
+        // from doubling (a state-based gate would still read false for echo 2
+        // within the same flush and double the row).
+        act(() => {
+            retireEchoHandler()({ key: `change-${CAMPAIGN}-savePrompt-${prompts[0].targetName}-${prompts[0].promptId}`, data: null });
+            retireEchoHandler()({ key: `change-${CAMPAIGN}-savePrompt-${prompts[1].targetName}-${prompts[1].promptId}`, data: null });
+        });
+        await act(async () => {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        });
+
+        // Both stranded prompts refused — no further waiting.
         expect(document.body.textContent).toMatch(/PlayerAlly1: Save refused — no effect/);
-
-        // Echo 2 — PlayerAlly2's key: refuse P2; the face (and its aggregate
-        // row) is raised EXACTLY ONCE — the synchronous ref gate survives the
-        // flush (the claimedPromptIdsRef same-flush doctrine).
-        await dispatchRetireEcho(prompts[1]);
-
         expect(document.body.textContent).toMatch(/PlayerAlly2: Save refused — no effect/);
         expect(document.body.textContent).not.toMatch(/Waiting for save roll\.\.\./);
+        // The terminal Cancel-only face stands.
+        expect(screen.getByTestId('external-clear-refusal')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
         // The log: TWO per-prompt refusals + ONE aggregate disclosure.

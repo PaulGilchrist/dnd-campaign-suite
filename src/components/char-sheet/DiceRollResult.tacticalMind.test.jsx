@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-25
 // DiceRollResult — Tactical Mind offer-gate + declare-face tests
 // (B6-6 tactical-mind-second-wind-popup, owner ruling 2026-12-20 — the #828
 // Dark-One's-Luck DRL template).
@@ -12,9 +12,12 @@
 //     twin) — at zero remaining the row is never offered; and the declare
 //     faces: a refusal from the executor lands NO declared-outcome face (the
 //     declare buttons stay), an accepted declare lands the spend notice exactly
-//     once.
+//     once. The d10 result-row pin lives here too (interactive.test.jsx
+//     defers it).
 //   - createDiceRollHandlers payload contracts (declare dispatch, refusal
 //     inertness): DiceRollResult.handlers.test.js.
+//   - The rollType/verdict offer gate + the declared-FAILED face:
+//     DiceRollResult.interactive.test.jsx.
 //   - The engine-side zero-uses refusal face (popup + refusal row, zero
 //     spends): CharSheet.handlers4.test.jsx (the CLA-352 contract — read-only
 //     twin pins; the CharSheet lane is never re-pinned here).
@@ -53,7 +56,14 @@ function renderTacticalPopup({ playerStats, onTacticalMind }) {
 }
 
 // A failed check: d20 5 + 3 = 8 — d20TestFailed live, displayRoll 5 ≠ 20.
-const statsFighter = () => ({ name: CHARACTER, rules: '5e' });
+const statsFighter = () => ({ name: CHARACTER });
+
+// The S285 book-granted pool — the producer-computed {current,max} row an
+// unseeded runtime bucket falls back to (#1317: absent = legitimate unseeded).
+const statsFighterWithBookPool = () => ({
+    ...statsFighter(),
+    _trackedResources: { secondWindUses: { current: 1, max: 1 } },
+});
 
 describe('DiceRollResult — Tactical Mind offer gate (remaining Second Wind uses)', () => {
     beforeEach(() => {
@@ -64,36 +74,28 @@ describe('DiceRollResult — Tactical Mind offer gate (remaining Second Wind use
         clearRuntimeState(CHARACTER);
     });
 
-    it('does NOT offer the row at zero uses — the loud engine refusal is unreachable from a fresh popup', () => {
-        seedTrackedResources(CHARACTER, { secondWindUses: 0 });
-        renderTacticalPopup({ playerStats: statsFighter(), onTacticalMind: vi.fn().mockResolvedValue(undefined) });
-        expect(screen.queryByRole('button', { name: TM_BUTTON })).not.toBeInTheDocument();
-    });
-
-    // S285 convergence (darkOnesLuck twin): an unseeded bucket is a legitimate
-    // mid-session-add state (#1317) — the engine absorbs the book-granted pool,
-    // so the #828 mirror offers the row off the SAME pool. The fail-closed
-    // falsifier: no book pool (no _trackedResources row) still offers nothing.
-    it('does NOT offer the row on an unseeded bucket with no book pool — nothing to spend (fail-closed)', () => {
-        renderTacticalPopup({ playerStats: statsFighter(), onTacticalMind: vi.fn().mockResolvedValue(undefined) });
-        expect(screen.queryByRole('button', { name: TM_BUTTON })).not.toBeInTheDocument();
-    });
-
-    it('offers the row on an unseeded bucket when the book pool stands — the mid-session-add Fighter (S285)', () => {
-        const stats = { ...statsFighter(), _trackedResources: { secondWindUses: { current: 1, max: 1 } } };
-        renderTacticalPopup({ playerStats: stats, onTacticalMind: vi.fn().mockResolvedValue(undefined) });
-        expect(screen.getByRole('button', { name: TM_BUTTON })).toBeInTheDocument();
-    });
-
-    it('offers the row while a Second Wind use remains', () => {
-        seedTrackedResources(CHARACTER, { secondWindUses: 1 });
-        renderTacticalPopup({ playerStats: statsFighter(), onTacticalMind: vi.fn().mockResolvedValue(undefined) });
-        expect(screen.getByRole('button', { name: TM_BUTTON })).toBeInTheDocument();
-    });
-
-    it('does not offer the row without playerStats — no uses truth, no offer', () => {
-        renderTacticalPopup({ playerStats: undefined, onTacticalMind: vi.fn().mockResolvedValue(undefined) });
-        expect(screen.queryByRole('button', { name: TM_BUTTON })).not.toBeInTheDocument();
+    // The gate mirrors the engine's secondWindUses selector with the SAME ??
+    // chain (DiceRollResult.jsx secondWindRemainingUses): a SEEDED zero is a
+    // real zero — the book pool never resurrects a spent bucket — so the gate
+    // never offers what the engine would refuse (#828 UI-mirrors-engine
+    // invariant). Each row pins one path through
+    // Number(storedUses ?? bookPoolMax ?? 0).
+    it.each([
+        ['a seeded use remains → offered', { secondWindUses: 1 }, statsFighter(), true],
+        ['zero seeded uses → not offered', { secondWindUses: 0 }, statsFighter(), false],
+        ['a seeded zero with the book pool standing → not offered (?? not ||)', { secondWindUses: 0 }, statsFighterWithBookPool(), false],
+        ['an unseeded bucket with the book pool standing (S285 mid-session-add) → offered', null, statsFighterWithBookPool(), true],
+        ['an unseeded bucket with no book pool → not offered (fail-closed, nothing to spend)', null, statsFighter(), false],
+        ['no playerStats — no uses truth → not offered', null, undefined, false],
+    ])('%s', (_label, seed, playerStats, offered) => {
+        if (seed) seedTrackedResources(CHARACTER, seed);
+        renderTacticalPopup({ playerStats, onTacticalMind: vi.fn().mockResolvedValue(undefined) });
+        const button = screen.queryByRole('button', { name: TM_BUTTON });
+        if (offered) {
+            expect(button).toBeInTheDocument();
+        } else {
+            expect(button).not.toBeInTheDocument();
+        }
     });
 });
 
@@ -120,12 +122,16 @@ describe('DiceRollResult — Tactical Mind declare faces', () => {
             fireEvent.click(screen.getByRole('button', { name: TM_BUTTON }));
         });
         // The d10 face lands on the offer click — the engine runs at declare.
+        // (The "14" sits in a <strong>, so the whole row is pinned by
+        // textContent — the family's established row-query pattern.)
         expect(container.querySelector('.dice-roll-reroll-result').textContent).toMatch(/Tactical Mind: \+6 → 14/);
 
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { name: /Succeeded/ }));
         });
 
+        // The die + declaration ARE dispatched — the refusal is the executor's
+        // verdict on the call, not a silent skip.
         expect(onTacticalMind).toHaveBeenCalledWith({ dieValue: 6, success: true });
         // No declared-outcome notice — the engine refused; nothing was spent.
         expect(screen.queryByText(/Second Wind use expended\./)).not.toBeInTheDocument();
@@ -146,6 +152,7 @@ describe('DiceRollResult — Tactical Mind declare faces', () => {
         });
 
         expect(onTacticalMind).toHaveBeenCalledWith({ dieValue: 6, success: true });
+        // getByText throws on multiple matches — "exactly once" is enforced.
         expect(screen.getByText('Check succeeded — Second Wind use expended.')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Still Failed/ })).not.toBeInTheDocument();
     });

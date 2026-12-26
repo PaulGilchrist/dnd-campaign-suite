@@ -1,21 +1,34 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 // LANE: CharConditions.repeatSaveGate — the sheet-side manual-click GATE face
-// for the Blindness/Deafness repeat-save lane (owner ruling 2026-12-18, gated
-// file :175 leg 2): a repeatSave-marked condition badge (stamped by
-// BlindnessDeafnessModal, contract owned by blindnessDeafnessService.js) is
-// clickable ONLY while the character is the ACTIVE combatant; the once-per-turn
-// round latch + the honest refusal row ride dispatchGatedRepeatSaveClick (the
-// REAL service runs here — its store/combat/log collaborators are mocked).
-// Unmarked condition badges keep their ungated lane byte-identical
-// (CharConditions.condition-saves/logging/slow lanes own those faces). The
-// service-leg pins are owned by blindnessDeafnessService.test.js.
-import { render, screen, fireEvent } from '@testing-library/react';
+// for the repeat-save lanes: the B/D 'repeatSave' marker (owner ruling
+// 2026-12-18, gated file :175 leg 2) and the Hold 'holdRepeatSave' marker
+// (fixpass B6-4, owner ruling 2026-12-20). A marked condition badge — read
+// from the runtime store's activeConditionMeta on mount — is clickable ONLY
+// while the character is the ACTIVE combatant (the inert-span face outside
+// it); the once-per-turn round latch + the honest refusal row ride
+// dispatchGatedRepeatSaveClick (the REAL service runs here — its
+// store/combat/log collaborators are mocked). This face uniquely owns: the
+// store-read marker recognition for BOTH marker families (the component-local
+// hasHoldRepeatSaveMarker beside the service's hasRepeatSaveMarker), the
+// refusal-row feature-name derivation (repeatSaveFeatureNameOf — AUTO-WAVE
+// C10: the row must name the feature ACTUALLY refused), and the gated
+// dispatch reaching the component's REAL handleConditionSave (the rollD20
+// pin). Latch semantics (same-round refusal bytes, next-round re-open,
+// corrupt-latch fail-closed, incomplete-marker refusal) are owned by
+// blindnessDeafnessService.test.js — NOT duplicated here; the CreatureCard /
+// ConditionEffectBadges gate files own their faces; unmarked-condition save
+// MECHANICS are owned by CharConditions.condition-saves / .logging — the
+// single unmarked test below pins only the gate's NEGATIVE boundary (ungated
+// dispatch, no latch, no refusal row). The B/D and Hold postures are
+// IDENTICAL (one `clickable` expression, one dispatch path), so the shared
+// postures run as ONE parameterized suite over both markers.
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharConditions from './CharConditions.jsx';
 
 let runtimeValues = {};
 let mockCombatSummary = null;
-let mockRound = 3;
+const mockRound = 3;
 const mockSetPopupHtml = vi.fn();
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -81,7 +94,7 @@ vi.mock('../../../services/automation/common/savePrompt.js', () => ({
   createSaveListener: vi.fn(),
 }));
 
-// importOriginal merge (fixpass B6-4): CharConditions now also imports
+// importOriginal merge (fixpass B6-4): CharConditions also imports
 // HOLD_REPEAT_SAVE_MARKER from holdMonsterHandler.js, whose graph reaches the
 // automation registry (automation/index.js evaluates the aura_of_purity
 // handler's `handle` export at load) — the mock must keep the REAL module's
@@ -99,137 +112,54 @@ vi.mock('../../../services/automation/handlers/buffs/auraOfPurityHandler.js', as
 import { rollD20 } from '../../../services/dice/diceRoller.js';
 import { addEntry } from '../../../services/ui/logService.js';
 
-const MARKER_META = {
-  blinded: {
-    dc: 14,
-    ability: 'con',
-    repeatSave: { source: 'Witch1', featureName: 'Blindness/Deafness' },
-  },
-};
+const CHARACTER = 'Test Character';
+const CAMPAIGN = 'test-campaign';
 
-describe('CharConditions - Blindness/Deafness repeat-save click gate', () => {
+// The latch key the REAL service writes/reads (repeatSaveLatchKey) — asserted
+// from the component side to prove the gated dispatch routes THIS conditionKey
+// into the shared once-per-turn latch bucket.
+function latchKeyFor(conditionKey) {
+  return `${CHARACTER}::_bdRepeatSave_${conditionKey}_usedRound`;
+}
+
+// The two marker families stamp DIFFERENT fields with the same
+// { source, featureName } shape; the gate recognizes both and derives the
+// refusal-row label from whichever marked the badge (B/D 'repeatSave' first,
+// then Hold 'holdRepeatSave'). The render + click postures are identical.
+const GATED_CASES = [
+  {
+    label: 'B/D repeatSave',
+    conditionKey: 'blinded',
+    badgeText: 'Blinded DC 14',
+    meta: { dc: 14, ability: 'con', repeatSave: { source: 'Witch1', featureName: 'Blindness/Deafness' } },
+    refusalNames: 'Blindness/Deafness',
+  },
+  {
+    label: 'Hold holdRepeatSave',
+    conditionKey: 'paralyzed',
+    badgeText: 'Paralyzed DC 15',
+    meta: { dc: 15, ability: 'wis', holdRepeatSave: { source: 'Mage1', featureName: 'Hold Monster' } },
+    refusalNames: 'Hold Monster',
+  },
+];
+
+function seedCondition(conditionKey, meta) {
+  runtimeValues[`${CHARACTER}::activeConditions`] = [conditionKey];
+  runtimeValues[`${CHARACTER}::activeConditionMeta`] = { [conditionKey]: meta };
+}
+
+describe('CharConditions - repeat-save click gate (B/D + Hold markers)', () => {
   const playerStats = {
-    name: 'Test Character',
+    name: CHARACTER,
     abilities: [
       { name: 'Constitution', bonus: 2, save: 3 },
-    ],
-  };
-
-  const defaultProps = {
-    playerStats,
-    campaignName: 'test-campaign',
-    activeMapName: 'test-map',
-    characters: [],
-    exhaustionLevel: 0,
-    onConditionsChange: vi.fn(),
-    conditionEffects: {},
-  };
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    runtimeValues = {
-      'Test Character::activeConditions': ['blinded'],
-      'Test Character::activeConditionMeta': MARKER_META,
-    };
-    mockCombatSummary = { activeCreatureName: null };
-    mockRound = 3;
-  });
-
-  it('renders a repeatSave-marked badge as an INERT span outside the player\'s active turn — the click never dispatches', () => {
-    mockCombatSummary = { activeCreatureName: 'Someone Else' };
-    render(<CharConditions {...defaultProps} />);
-
-    const badge = screen.getByText('Blinded DC 14');
-    // The no-save inert idiom: no onClick ⇒ CreatureBadge renders a span.
-    expect(badge.tagName).toBe('SPAN');
-    fireEvent.click(badge);
-    expect(rollD20).not.toHaveBeenCalled();
-    expect(runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound']).toBeUndefined();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('dispatches the gated save inside the player\'s active turn and CONSUMES the once-per-turn round latch', () => {
-    mockCombatSummary = { activeCreatureName: 'Test Character' };
-    render(<CharConditions {...defaultProps} />);
-
-    const badge = screen.getByText('Blinded DC 14');
-    expect(badge.tagName).toBe('BUTTON');
-    fireEvent.click(badge);
-
-    // The latch is consumed SYNCHRONOUSLY at dispatch (before the async roll).
-    expect(runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound']).toEqual({ round: 3, activeCreature: 'Test Character' });
-    expect(rollD20).toHaveBeenCalledTimes(1);
-  });
-
-  it('refuses a SECOND click the same round (latch consumed): no roll, one honest refusal row', () => {
-    mockCombatSummary = { activeCreatureName: 'Test Character' };
-    runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound'] = { round: 3, activeCreature: 'Test Character' };
-    render(<CharConditions {...defaultProps} />);
-
-    fireEvent.click(screen.getByText('Blinded DC 14'));
-
-    expect(rollD20).not.toHaveBeenCalled();
-    expect(addEntry).toHaveBeenCalledTimes(1);
-    expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-      type: 'automation',
-      automationType: 'repeat_save_click_refused',
-      characterName: 'Test Character',
-      // AUTO-WAVE C10: the B/D refusal row still names Blindness/Deafness.
-      description: expect.stringContaining('Blindness/Deafness repeat-save click refused'),
-    }));
-  });
-
-  it('re-opens the click at the next round (the round latch self-disarms — no cleanup pass)', () => {
-    mockCombatSummary = { activeCreatureName: 'Test Character' };
-    runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound'] = { round: 2, activeCreature: 'Test Character' }; // previous round
-    render(<CharConditions {...defaultProps} />);
-
-    fireEvent.click(screen.getByText('Blinded DC 14'));
-
-    expect(rollD20).toHaveBeenCalledTimes(1);
-    expect(runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound']).toEqual({ round: 3, activeCreature: 'Test Character' });
-  });
-
-  it('leaves an UNMARKED condition badge ungated even outside the active turn (existing lane byte-identical)', () => {
-    runtimeValues['Test Character::activeConditionMeta'] = { blinded: { dc: 14, ability: 'con' } };
-    mockCombatSummary = { activeCreatureName: 'Someone Else' };
-    render(<CharConditions {...defaultProps} />);
-
-    const badge = screen.getByText('Blinded DC 14');
-    expect(badge.tagName).toBe('BUTTON');
-    fireEvent.click(badge);
-
-    expect(rollD20).toHaveBeenCalledTimes(1);
-    expect(runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound']).toBeUndefined();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-});
-
-// fixpass B6-4 (owner ruling 2026-12-20): the Hold turn-end repeat-save lane
-// (#793) stamps its OWN holdRepeatSave marker (holdMonsterHandler owns the
-// constant) — the sheet-side manual-retry gate now recognizes it beside the
-// B/D 'repeatSave' marker, so the Hold badge-click retry carries the IDENTICAL
-// posture the RAW lane's template copy established: inert badge outside the
-// player's own turn, once-per-turn latch + honest refusal row at click time.
-describe('CharConditions - Hold repeat-save click gate (fixpass B6-4)', () => {
-  const HELD_META = {
-    paralyzed: {
-      dc: 15,
-      ability: 'wis',
-      holdRepeatSave: { source: 'Mage1', featureName: 'Hold Monster' },
-    },
-  };
-
-  const playerStats = {
-    name: 'Test Character',
-    abilities: [
       { name: 'Wisdom', bonus: 1, save: 3 },
     ],
   };
 
   const defaultProps = {
     playerStats,
-    campaignName: 'test-campaign',
+    campaignName: CAMPAIGN,
     activeMapName: 'test-map',
     characters: [],
     exhaustionLevel: 0,
@@ -239,56 +169,77 @@ describe('CharConditions - Hold repeat-save click gate (fixpass B6-4)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    runtimeValues = {
-      'Test Character::activeConditions': ['paralyzed'],
-      'Test Character::activeConditionMeta': HELD_META,
-    };
+    runtimeValues = {};
     mockCombatSummary = { activeCreatureName: null };
-    mockRound = 3;
   });
 
-  it('renders a holdRepeatSave-marked badge as an INERT span outside the player\'s active turn — the click never dispatches', () => {
+  it.each(GATED_CASES)('$label-marked badge is an INERT span outside the player\'s active turn — the click never dispatches', ({ conditionKey, meta, badgeText }) => {
     mockCombatSummary = { activeCreatureName: 'Someone Else' };
+    seedCondition(conditionKey, meta);
     render(<CharConditions {...defaultProps} />);
 
-    const badge = screen.getByText('Paralyzed DC 15');
+    const badge = screen.getByText(badgeText);
     // The no-save inert idiom: no onClick ⇒ CreatureBadge renders a span.
     expect(badge.tagName).toBe('SPAN');
     fireEvent.click(badge);
     expect(rollD20).not.toHaveBeenCalled();
-    expect(runtimeValues['Test Character::_bdRepeatSave_paralyzed_usedRound']).toBeUndefined();
+    expect(runtimeValues[latchKeyFor(conditionKey)]).toBeUndefined();
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('dispatches the gated Hold retry inside the player\'s active turn and CONSUMES the once-per-turn round latch', () => {
-    mockCombatSummary = { activeCreatureName: 'Test Character' };
+  it.each(GATED_CASES)('$label-marked badge dispatches the gated save inside the player\'s active turn and CONSUMES the once-per-turn round latch', ({ conditionKey, meta, badgeText }) => {
+    mockCombatSummary = { activeCreatureName: CHARACTER };
+    seedCondition(conditionKey, meta);
     render(<CharConditions {...defaultProps} />);
 
-    const badge = screen.getByText('Paralyzed DC 15');
+    const badge = screen.getByText(badgeText);
     expect(badge.tagName).toBe('BUTTON');
     fireEvent.click(badge);
 
-    // The latch is consumed SYNCHRONOUSLY at dispatch (before the async roll).
-    expect(runtimeValues['Test Character::_bdRepeatSave_paralyzed_usedRound']).toEqual({ round: 3, activeCreature: 'Test Character' });
+    // The latch is consumed SYNCHRONOUSLY at dispatch (before the async roll),
+    // under the service's canonical key for THIS condition — and the gated
+    // dispatch reaches the component's REAL save roller.
+    expect(runtimeValues[latchKeyFor(conditionKey)]).toEqual({ round: mockRound, activeCreature: CHARACTER });
     expect(rollD20).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses a SECOND Hold retry click the same round (latch consumed): no roll, one honest refusal row', () => {
-    mockCombatSummary = { activeCreatureName: 'Test Character' };
-    runtimeValues['Test Character::_bdRepeatSave_paralyzed_usedRound'] = { round: 3, activeCreature: 'Test Character' };
+  it.each(GATED_CASES)('$label-marked badge: a SECOND click the same round (latch consumed) is refused — no roll, one honest refusal row naming $refusalNames', ({ conditionKey, meta, badgeText, refusalNames }) => {
+    mockCombatSummary = { activeCreatureName: CHARACTER };
+    seedCondition(conditionKey, meta);
+    runtimeValues[latchKeyFor(conditionKey)] = { round: mockRound, activeCreature: CHARACTER };
     render(<CharConditions {...defaultProps} />);
 
-    fireEvent.click(screen.getByText('Paralyzed DC 15'));
+    fireEvent.click(screen.getByText(badgeText));
 
     expect(rollD20).not.toHaveBeenCalled();
     expect(addEntry).toHaveBeenCalledTimes(1);
-    expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
       type: 'automation',
       automationType: 'repeat_save_click_refused',
-      characterName: 'Test Character',
-      // AUTO-WAVE C10 regression: the Hold refusal names HOLD — the
-      // pre-fix hardcoded row said 'Blindness/Deafness' (wrong spell).
-      description: expect.stringContaining('Hold Monster repeat-save click refused'),
+      characterName: CHARACTER,
+      // AUTO-WAVE C10: the row names the feature DERIVED FROM THE MARKER that
+      // gated the click — B/D names Blindness/Deafness, Hold names Hold
+      // Monster (the pre-fix hardcoded row named the wrong spell for Hold).
+      description: expect.stringContaining(`${refusalNames} repeat-save click refused`),
     }));
+  });
+
+  it('leaves an UNMARKED condition badge ungated even outside the active turn (no latch, no refusal row)', async () => {
+    seedCondition('blinded', { dc: 14, ability: 'con' }); // no marker
+    mockCombatSummary = { activeCreatureName: 'Someone Else' };
+    render(<CharConditions {...defaultProps} />);
+
+    const badge = screen.getByText('Blinded DC 14');
+    expect(badge.tagName).toBe('BUTTON');
+    fireEvent.click(badge);
+
+    // The ungated lane dispatches the raw save (rollD20) and writes NO gate
+    // state. The save's own logging lane runs (payloads owned by
+    // .condition-saves/.logging), so the gate's negative boundary is that NO
+    // refusal row is among the rows once the async flow has settled.
+    expect(rollD20).toHaveBeenCalledTimes(1);
+    expect(runtimeValues[latchKeyFor('blinded')]).toBeUndefined();
+    await waitFor(() => expect(addEntry).toHaveBeenCalled());
+    expect(addEntry.mock.calls.some(([, entry]) => entry.automationType === 'repeat_save_click_refused')).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-25
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TeleportModal from './TeleportModal.jsx';
@@ -96,7 +96,12 @@ describe('TeleportModal', () => {
         action, mockPlayerStats, mockCampaignName, false, undefined, roster
       );
     });
-    expect(screen.getByText('Teleported 60 ft')).toBeInTheDocument();
+    // findBy (waitFor-based): the waitFor above passes the instant the mock is
+    // CALLED (synchronous with the click), but the result text only renders
+    // after the mocked promise resolves and setResult/setApplied flush — a
+    // bare getByText here races that microtask/scheduler window (load-sensitive
+    // flake signature: committed-state DOM dump, result text absent).
+    expect(await screen.findByText('Teleported 60 ft')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     unmount();
@@ -177,7 +182,9 @@ describe('TeleportModal', () => {
         action, mockPlayerStats, mockCampaignName, false, undefined, undefined
       );
     });
-    expect(screen.getByText('Swapped places with your illusion.')).toBeInTheDocument();
+    // findBy — same racing pattern as the standard leg above: mock-called
+    // waitFor passes before the resolved result renders.
+    expect(await screen.findByText('Swapped places with your illusion.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });

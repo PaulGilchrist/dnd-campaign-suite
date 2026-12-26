@@ -1,16 +1,22 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 /**
  * CharAbilities — conditionEffects DISPLAY lane (isolated modifier paths).
- * Verifies how auto-fail saves, save advantage suffixes, exhaustion, pass without
- * a trace, jack of all trades (rounded-DOWN half at odd PB), and rage (STR
- * recompute with exhaustion applied exactly once) change the rendered columns.
+ * Verifies how save-advantage (Adv) suffixes, the exhaustion penalty grid,
+ * jack of all trades (ROUNDED-DOWN half at an odd PB), and rage (STR recompute
+ * with proficiency/expertise kept and exhaustion applied exactly once, plus the
+ * rage-off control) change the rendered columns.
  * Covered by sibling lanes (do NOT re-add here):
- * - missingCoverage: JoAT / passWithoutTrace / rage stacked WITH exhaustion, tooltip
- *   sources, bardic inspiration stamping, rage-off control on primal skills.
- * - clickHandlers / saveBonus: roll-time forcedMode and saveBonusExpression parsing.
- * - event-context / contextFeatures: check ctx; toolEntries: tools; display-save:
- *   (Expert) suffix; rendering: baseline layout. Cosmic omen applies at roll time
- *   only (cosmicOmenHandler / saveProcessing) and is never read by this component.
+ * - saveBonus: AUTO FAIL save face + no-roll guard (with its fold interaction);
+ *   roll-chip-labels: AUTO FAIL label stability while its text flips.
+ * - missingCoverage: JoAT / passWithoutTrace gates (proficient-skip, Stealth-only)
+ *   and their additive stacking WITH exhaustion; tooltip sources; bardic
+ *   inspiration stamping.
+ * - clickHandlers / contextFeatures / event-context: roll-time exhaustion and
+ *   check/save contexts; wisCheckReplace charisma display lives in event-context.
+ * - display-save: (Expert) suffix + skill-cell exhaustion; rendering: baseline
+ *   layout; saveBonus / saveBonusScope: saveBonusExpression parsing and
+ *   per-token scope. Cosmic omen applies at roll time only (cosmicOmenHandler /
+ *   saveProcessing) and is never read by this component.
  */
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -49,7 +55,9 @@ const mockAllAbilityScores = ['Strength', 'Dexterity', 'Constitution', 'Intellig
   .map(name => ({ full_name: name, description: `${name} desc` }));
 
 // Baseline level-5 fighter: proficiency = floor((5-1)/4 + 2) = 3.
-// Skill bonuses are consistent with their ability modifier (unproficient = modifier only).
+// Unproficient skills carry their ability modifier; the proficient cells
+// (Athletics, Arcana) carry stored fixture values — the rage lane recomputes
+// from STR regardless of the stored number.
 function createPlayerStats(overrides = {}) {
   const level = overrides.level || 5;
   return {
@@ -104,11 +112,6 @@ describe('CharAbilities condition effects display', () => {
     mockStore.clear();
   });
 
-  it('replaces only the targeted ability save with AUTO FAIL, leaving others numeric', () => {
-    const { container } = renderAbilities({ conditionEffects: { autoFailSaves: ['str'] } });
-    expect(getSaveTexts(container)).toEqual(['AUTO FAIL', '+4', '+3', '+0', '+1', '+2']);
-  });
-
   it('suffixes saves with (Adv) for every save when saveAdvantageCount is set, and only listed abilities via saveAdvantageAbilities', () => {
     const all = renderAbilities({ conditionEffects: { saveAdvantageCount: 2 } });
     expect(getSaveTexts(all.container)).toEqual(
@@ -126,40 +129,37 @@ describe('CharAbilities condition effects display', () => {
     expect(getSaveTexts(container)).toEqual(['+4', '+2', '+1', '-2', '-1', '+0']);
   });
 
-  it('adds passWithoutTraceBonus to Stealth only, leaving other Dexterity skills unchanged', () => {
-    renderAbilities({ conditionEffects: { passWithoutTraceBonus: '2' } });
-    // Stealth: 2 + 2 = 4; Acrobatics untouched: 2
-    expect(screen.getByText('Stealth (+4)')).toBeInTheDocument();
-    expect(screen.getByText('Acrobatics (+2)')).toBeInTheDocument();
-  });
-
-  it('adds jack-of-all-trades ROUNDED-DOWN half-proficiency to non-proficient skills only', () => {
+  it('adds jack-of-all-trades half-proficiency ROUNDED DOWN at an odd proficiency bonus', () => {
     renderAbilities({
       stats: {
         automation: { primalKnowledge: [], passives: [{ type: 'jack_of_all_trades' }] },
       },
     });
-    // Level 5 → proficiency 3, half = floor(3/2) = 1 — an odd PB pins the round-DOWN
-    // (round/ceil would give 2). Proficient skills (Athletics, Arcana) untouched.
-    expect(screen.getByText('Athletics (+8)')).toBeInTheDocument();
-    expect(screen.getByText('Arcana (+2)')).toBeInTheDocument();
+    // Level 5 → proficiency 3, half = floor(3/2) = 1 — an odd PB pins the
+    // round-DOWN (round/ceil would give 2). Acrobatics is non-proficient: 2 + 1.
+    // (The proficient-skill skip gate is owned by missingCoverage's stacking test.)
     expect(screen.getByText('Acrobatics (+3)')).toBeInTheDocument();
   });
 
-  it('recomputes primal knowledge skills from STR while raging — proficiency and expertise kept, exhaustion applied once, non-primal untouched', () => {
-    renderAbilities({
-      stats: {
-        automation: { primalKnowledge: ['Acrobatics', 'Athletics'], passives: [] },
-        expertise: ['Athletics'],
-      },
-      isRaging: true,
-      exhaustionPenalty: 1,
-    });
-    // Acrobatics: STR bonus (4) − exhaustion (1) = 3 replaces its DEX-based 2 (unproficient).
+  it('recomputes primal knowledge skills from STR while raging — proficiency and expertise kept, exhaustion applied once — but leaves stored bonuses when not raging', () => {
+    const stats = {
+      automation: { primalKnowledge: ['Acrobatics', 'Athletics'], passives: [] },
+      expertise: ['Athletics'],
+    };
+    // Raging: Acrobatics STR bonus (4) − exhaustion (1) = 3 replaces its DEX-based 2.
+    const raging = renderAbilities({ stats, isRaging: true, exhaustionPenalty: 1 });
     expect(screen.getByText('Acrobatics (+3)')).toBeInTheDocument();
     // Athletics: STR (4) + proficiency (3) + expertise (3) − exhaustion (1) = 9, Expert suffix kept.
     expect(screen.getByText('Athletics (Expert) (+9)')).toBeInTheDocument();
     // Stealth is not primal knowledge: DEX-based 2 − exhaustion (1) = 1.
     expect(screen.getByText('Stealth (+1)')).toBeInTheDocument();
+    raging.unmount();
+
+    // Not raging: the same primal/expertise cells keep their stored bonuses
+    // (Athletics 8 − 1 = +7, never the STR-recomputed +9; Acrobatics stays
+    // DEX-based 2 − 1 = +1, never +3).
+    renderAbilities({ stats, isRaging: false, exhaustionPenalty: 1 });
+    expect(screen.getByText('Acrobatics (+1)')).toBeInTheDocument();
+    expect(screen.getByText('Athletics (Expert) (+7)')).toBeInTheDocument();
   });
 });

@@ -1,36 +1,38 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-25
 // CANON framework base for the monsterLegendaryUses family. Generic behavior
 // lives HERE; per-monster disk-byte tickets own their own lanes.
 //   MA-0021 header/max/remaining + expend gate + turn-latch + spend/refusal
 //   vocabulary + turn-start regain · MA-0022 delegates_to resolution ·
 //   MA-0023 any-ally prerequisite + self-heal · MA-0051 ability-check rows ·
 //   MA-0058 advisory rows · MA-0073 per-action once-per-turn cooldown lane ·
+//   NaN-GATE corrupt stored-uses faces at the write leg ·
 //   monsters.json legendary data census (header uses pins + live press fused,
 //   delegates, saves, byte-twins).
 //
 // PRESERVED-CITED-BY (#1082 discipline — lane tickets cite these bytes;
-// old → new line ranges):
-//   expend-gate truth-table            :132-148   @ma1580 #1103
+// line ranges re-pinned 2026-12-25: the NaN-GATE block landed under the
+// 2026-12-14 marker, then its ||0-squash/numeric-string pair consolidated):
+//   expend-gate truth-table            :134-150   @ma1580 #1103
 //     @ma1581 #1104 @ma1582 #1105 @ma1944 #1110 @ma1962 #1111 @smaug #1114
 //     @yamata #1115 @garuda #1108 @grantReaction #1094
-//   refusal vocab popup+log exact     :203-222  same crowd
-//   turn-latch / re-arm / spend-refuse lifecycle  :152-201
-//   no-delegate resolver ladder       :234-240  @ma1580 #1103
-//   recharge canon: seam fixture      :86-103  + regain seam :184-193
-//     (old :51-60 / :145-149)                                  @ma1907-1910 #1108
-//   turn-start no-spurious-writes, monster-agnostic :510-516
-//     + dracolich dict +14 data pin :361-365 (old :358-362)  @ma1868 #1106
+//   refusal vocab popup+log exact     :268-287  same crowd
+//   turn-latch / re-arm / spend-refuse lifecycle  :154-203
+//   no-delegate resolver ladder       :299-305  @ma1580 #1103
+//   recharge canon: seam fixture      :88-105  + regain seam :186-195
+//                                                          @ma1907-1910 #1108
+//   turn-start no-spurious-writes, monster-agnostic :574-580
+//     + dracolich dict +14 data pin :426-430               @ma1868 #1106
 //   check-row dict/case-insensitive/abbr-fallback table (+bare-number MA-2002
-//     shape + #1116 loud-vs-silent census pins :374-391 table,
-//     :400-413 console.error bytes)  :354-420 @ma2002 #1114
-//   MA-0073 prose match/non-match region      :442-464 (old :409-432)
-//     canonical cooldown lifecycle + byte-inert + no-spurious :466-516
+//     shape + #1116 loud-vs-silent census pins :439-456 table,
+//     :465-478 console.error bytes)  :419-485 @ma2002 #1114
+//   MA-0073 prose match/non-match region      :507-529
+//     canonical cooldown lifecycle + byte-inert + no-spurious :531-581
 //                                                          @ma1868 #1106
 //   census header pins + live press FUSED (one press row per monster,
-//   2026-12-11 consolidation of the former separate 17+17 tables):523-567
-//                                                          @nidhogg #1101 generic uses owner
-//   advisory popup/log CANON        :423-436 (old :390-407)   @ma1581
-//   plain-"Chomp" delegate twin     :571-595 (old :556-583)   @ma1582
+//   2026-12-11 consolidation of the former separate 17+17 tables):588-632
+//                                            @nidhogg #1101 generic uses owner
+//   advisory popup/log CANON        :488-501                @ma1581
+//   plain-"Chomp" delegate twin     :636-660                @ma1582
 // Cost grammar ("Costs N Actions") is @ma1883's ownership (#1105/#1107 split
 // honest) — no cost rows here. Per-monster economy walks folded into the
 // lifecycle + census dup-map; ticket legs live in their lane files:
@@ -242,24 +244,24 @@ describe('NaN-GATE corrupt stored legendary-uses face at expend (PART 2(5))', ()
     expect(logs.some(e => e.automationType === 'legendary_use_refused')).toBe(true);
   });
 
-  it('the ||0 squash corner rides through — finite rewrite, guard silent (doctrine-tension REPORT-ONLY, per the #375 read)', async () => {
-    store[`${M}.monsterLegendaryUses`] = { max: 3, used: 'abc' };
+  // The ||0 squash corner ('abc' → 0 + cost) and the numeric-string face
+  // ('1' → 1 + cost) ride the SAME finite-rewrite path — the guard is
+  // finiteness, not typeof; both stay silent (doctrine-tension REPORT-ONLY,
+  // per the #375 read). 2026-12-25 consolidation: one parameterized walk.
+  it.each([
+    ["the ||0 squash corner ('abc' → 0 + cost)", 'abc', 1, 2],
+    ["the numeric-string face ('1' → 1 + cost)", '1', 2, 1],
+  ])('%s — finite rewrite, guard silent', async (_label, corrupt, used, remaining) => {
+    store[`${M}.monsterLegendaryUses`] = { max: 3, used: corrupt };
     const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const r = await expendLegendaryUse({ monsterName: M, monster: AB, actionName: 'Lash', campaignName: 'test-campaign', deps });
-      expect(r).toEqual({ spent: true, remaining: 2, max: 3 });
-      expect(store[`${M}.monsterLegendaryUses`]).toEqual({ max: 3, used: 1 });
+      expect(r).toEqual({ spent: true, remaining, max: 3 });
+      expect(store[`${M}.monsterLegendaryUses`]).toEqual({ max: 3, used });
       expect(guard).not.toHaveBeenCalled();
     } finally {
       guard.mockRestore();
     }
-  });
-
-  it('finite + numeric-string faces untouched — the guard is finiteness, not typeof', async () => {
-    store[`${M}.monsterLegendaryUses`] = { max: 3, used: '1' };
-    const r = await expendLegendaryUse({ monsterName: M, monster: AB, actionName: 'Lash', campaignName: 'test-campaign', deps });
-    expect(r).toEqual({ spent: true, remaining: 1, max: 3 });
-    expect(store[`${M}.monsterLegendaryUses`]).toEqual({ max: 3, used: 2 });
   });
 });
 
@@ -418,7 +420,7 @@ describe('MA-0051 legendary ability-check rows', () => {
   const dracolich = monstersData.find(m => m.index === 'adult-blue-dracolich');
   const CHECK = { ability_check: { ability: 'wisdom', skill: 'perception' } };
   // #1116 invalid-shape rows below are LOUD by law — silence here, pin the
-  // bytes in the dedicated console.error test; vi.restoreAllMocks @:103.
+  // bytes in the dedicated console.error test; vi.restoreAllMocks @:105.
   beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
 
   it('data: Detect authors ability_check wisdom/perception; dict skills.Perception is +14', () => {

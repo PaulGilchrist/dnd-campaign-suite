@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // ClairvoyantCombatantModal — dismiss-softlock regression (save-dismissed
 // sweep family, 2026-11-05). handleConfirm parks the modal at
 // step==='result' with result===null (renders NOTHING — the cast silently
@@ -11,7 +11,15 @@
 // Harness mirrors ClairvoyantCombatantModal.confirm.test.jsx; unique promptId
 // per mint (playbook §66 test doctrine).
 //
-// This pass (2026-12-12): the dismiss-revoke targetEffects assertion was
+// This pass (2026-12-25): CONSOLIDATED the dismissed-copy escaped-render
+// regression (fixpass#31 injection-audit twin of #1957 — the fail/success arms'
+// escape coverage rides .result.test.jsx, sibling lane split) with the
+// dismissed-copy custom-feature-name test (#636/#654 naming law): both
+// dimensions ride ONE render of the SAME copy line, and the exact literal
+// findByText discriminates a hardcoded factory default, a hardcoded template,
+// and a dangerouslySetInnerHTML sink regression alike (5 → 4 tests, no
+// coverage lost).
+// Prior pass (2026-12-12): the dismiss-revoke targetEffects assertion was
 // VACUOUS — with a null store the revoke filters to [] and rides the
 // drain-to-evict deleteRuntimeKey path, so the old `setRuntimeValue` pin was
 // satisfied by the ARM write, not the revoke. It now runs against a LIVE te
@@ -20,12 +28,6 @@
 // so the strip is a real setRuntimeValue broadcast — no evict coupling).
 // Phantom mock keys getCombatSummary/loadCombatSummary/clearRuntimeState purged
 // (component + unmocked graph import none of them; sibling-lane house rule).
-//
-// Fixpass#31 injection-audit twin of #1957 (2026-12-15): ADDED the dismissed arm's
-// escaped-render regression (3 → 4 tests) — the result face renders the description
-// as JSX text (the old dangerouslySetInnerHTML sink is gone), so a markup-laden
-// targetName must render literally, never as injected elements. The fail/success
-// arms' escape coverage rides .result.test.jsx (sibling #1957 lane split).
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import ClairvoyantCombatantModal from './ClairvoyantCombatantModal.jsx';
@@ -171,36 +173,27 @@ describe('ClairvoyantCombatantModal — dismissed save prompt', () => {
     expect(ledger.open).toBe(0); // BOTH listeners detached on arrival
   });
 
-  // Escaped-render regression (fixpass#31 injection-audit twin of #1957): the
-  // dismissed arm's copy shares the result face's JSX-text render — a markup-laden
-  // targetName (GM-authored-data face) must render LITERALLY, never as injected
-  // elements. Mutant-discriminating against a dangerouslySetInnerHTML sink
-  // regression: the raw literal copy fails findByText (text split across injected
-  // elements) and the element census bites independently.
-  it('the dismissed copy escapes markup in targetName — literal text, zero element injection', async () => {
-    const { container } = render(<ClairvoyantCombatantModal {...makeProps({ targetName: '<b>Bolgor</b>' })} />);
-    const promptId = await armPrompt();
-
-    await dispatchDismissed(promptId);
-
-    const body = container.querySelector('.sp-body');
-    expect(await screen.findByText(`<b>Bolgor</b>'s save was dismissed — ${FEATURE} has no effect.`)).toBeInTheDocument();
-    expect(body.innerHTML).toContain('&lt;');
-    expect(body.querySelector('b, i, img, script')).toBeNull();
-  });
-
-  // Custom feature name reaches the dismissed result body (#636/#654 naming law):
-  // the dismissed copy interpolates the single-source featureName, so a renamed
-  // action shows ITS name — never the factory default. Mutant-discriminating:
-  // reverting the dismissed copy to the hardcoded literal fails the findByText
-  // (it would read "Clairvoyant Combatant" while the custom name is expected).
-  it('the dismissed copy shows the custom feature name, not the factory default', async () => {
-    render(<ClairvoyantCombatantModal {...makeProps({ action: { name: 'Psychic Sight' } })} />);
+  // Dismissed-copy regressions, both dimensions on ONE render of the SAME copy
+  // line: (a) #636/#654 naming law — the dismissed copy interpolates the
+  // single-source featureName, so a renamed action shows ITS name, never the
+  // factory default; (b) fixpass#31 injection-audit twin of #1957 — the result
+  // face renders the description as JSX text (the old dangerouslySetInnerHTML
+  // sink is gone), so a markup-laden targetName (GM-authored-data face) must
+  // render LITERALLY, never as injected elements. Mutant-discriminating: a
+  // hardcoded factory default or template fails the exact findByText; a sink
+  // regression splits the literal across injected elements (findByText fails)
+  // and the element census bites independently. The fail/success arms' escape
+  // coverage rides .result.test.jsx (sibling #1957 lane split).
+  it('the dismissed copy renders the custom feature name and escapes targetName markup — exact literal text, zero element injection', async () => {
+    const { container } = render(<ClairvoyantCombatantModal {...makeProps({ action: { name: 'Psychic Sight' }, targetName: '<b>Bolgor</b>' })} />);
     const promptId = await armPrompt('Psychic Sight');
 
     await dispatchDismissed(promptId);
 
-    expect(await screen.findByText(`${TARGET}'s save was dismissed — Psychic Sight has no effect.`)).toBeInTheDocument();
+    const body = container.querySelector('.sp-body');
+    expect(await screen.findByText(`<b>Bolgor</b>'s save was dismissed — Psychic Sight has no effect.`)).toBeInTheDocument();
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
     expect(screen.queryByText(/Clairvoyant Combatant/)).not.toBeInTheDocument();
   });
 

@@ -1,32 +1,46 @@
-// @maintained-by-ai 2026-12-19: 2026-12-19
-// #564 cfClearPending root-cause surgery — DOUBLE-PRESS regression pin
-// (Wave 4 ruling (b), fixpass#785 §4 corrected plan; re-dispatched as #787):
-// the confirm/skip flow keeps a "pending chooser" record. Before the surgery
+// @maintained-by-ai 2026-12-25
+// #564 cfClearPending root-cause surgery — DOUBLE-PRESS regression pin.
+// The confirm/skip flow keeps a "pending chooser" record. Before the surgery
 // the clear was STATE-ONLY (functional updater) while the fast-path guard read
 // the render-lagged ref mirror — a second press arriving before the re-render
 // still saw the armed record and re-committed. Worst face: the metamagic
 // Skip button (double-press = the spell casts TWICE). The surgery makes every
 // writer (setPending + the ONE canonical clearPending) advance the ref
-// SYNCHRONOUSLY at call time; state stays purely the re-render trigger.
-// getPending keeps its [pendingOps] dep — the two-stage stage-arming effects
-// (useTwoStageHandlers.js:51-67) ride that identity churn (pinned by
-// useSpellMetamagicFlow.gate-two-stage.test.js:299); only the BODY reads the
-// ref now. Faces: (A) metamagic Skip same-tick double-press — handler-level
-// (#520-M5 form) AND the raw-dispatchEvent DOM face through MetamagicPopup's
-// native Escape listener (:141-147) → exactly ONE prepareSpellCast/onExecute;
-// (B) metamagic Confirm same-tick double-press → ONE payment/execute (+ONE
-// spendSorceryPoints/logMetamagicUse at cost>0); (C) paid-chooser double-skip
-// → exactly ONE refund + ONE spell row; (D) control: unpaid double-skip →
-// zero writes (the unpaid-skip law survives); (E) control: same-tick
-// setPending → getPending sees the arm (the ref-synchronous write half).
-// Mutant-proven both directions: reverting the ref advance inside clearPending
-// turns A/B/C RED; restoring turns them GREEN.
+// SYNCHRONOUSLY at call time; state stays purely the re-render trigger;
+// getPending reads the ref. Its [pendingOps] dep is intentionally UNUSED in
+// the body — it exists purely as the identity-churn signal the two-stage
+// stage-arming effects ride (useTwoStageHandlers.js:101-117, deps
+// [getPending, ...]); gate-two-stage.test.js exercises those flows but does
+// NOT pin the dep identity (the old ":299" citation is stale — do not trust
+// it; useConfirmableFlow.js:226-228's comment carries the same drift).
+// Faces pinned here (mutant-proven: reverting the ref advance inside
+// clearPending turns A/B/C RED; restoring turns them GREEN):
+//  (A) metamagic Skip same-tick double-press (#520-M5 handler form) →
+//      exactly ONE prepareSpellCast/onExecute — the worst-face guard law;
+//  (B) metamagic Confirm same-tick double-press → ONE payment pair
+//      (spendSorceryPoints + logMetamagicUse) + ONE prepare + ONE onExecute;
+//  (C) paid-chooser (createSkipHandler) double-skip → exactly ONE refund
+//      pair + ONE spell row;
+//  (D) control: same-tick setPending → getPending sees the arm — the only
+//      pin of the ref-synchronous WRITE half (A/B/C arm across act() seams
+//      and would pass a render-time ref sync).
+// Owned elsewhere — do not duplicate here:
+//  - the popup Escape→onSkip listener wiring (single dispatch):
+//    components/char-sheet/popups/MetamagicPopup.test.jsx ("skips only via
+//    Escape or Cast Without Metamagic — overlay clicks are inert");
+//  - the unpaid double-skip zero-write control: a second unpaid press is
+//    refused by the !slotConsumed gate EVEN with a broken clear, so it is
+//    non-discriminating for this law — the unpaid-skip law itself is pinned
+//    with the byte-exhaustive census by
+//    useConfirmableFlow.skip-paid-gate.test.js and the gate-armed sweep by
+//    useSpellMetamagicFlow.skip.test.js;
+//  - paid skip refund BYTES (single press):
+//    useConfirmableFlow.skip-paid-gate.test.js;
+//  - no-pending misfire guards: useSpellMetamagicFlow.handler-guards.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import React from 'react';
-import { renderHook, render, act } from '@testing-library/react';
+import { renderHook, act } from '@testing-library/react';
 import { useConfirmableFlow } from './useConfirmableFlow.js';
 import { useMetamagicHandler } from './useSpellMetamagicFlow/useMetamagicHandler.js';
-import MetamagicPopup from '../../components/char-sheet/popups/MetamagicPopup.jsx';
 import { spendSorceryPoints, logMetamagicUse } from './useMetamagic.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { setRuntimeValue } from '../runtime/useRuntimeState.js';
@@ -68,25 +82,6 @@ vi.mock('../../services/rules/spells/materialComponents.js', () => ({
   consumeMaterial: vi.fn(() => Promise.resolve(true)),
 }));
 
-// MetamagicPopup DOM face (A2): no options → NoOptionsView, but the native
-// Escape listener (MetamagicPopup.jsx:141-147) registers BEFORE the early
-// return, so the raw-dispatchEvent face exercises the real listener.
-vi.mock('../../services/rules/spells/metamagicRules.js', () => ({
-  getPreCastOptions: vi.fn(() => []),
-  getMaxMetamagicPerSpell: vi.fn(() => 1),
-  computeMetamagicCost: vi.fn(() => ({ totalCost: 0, waivedName: null })),
-  hasArcaneApotheosis: vi.fn(() => false),
-  consumeArcaneApotheosisWaiver: vi.fn(),
-}));
-
-vi.mock('../../services/encounters/combatData.js', () => ({
-  getCombatSummary: vi.fn(() => ({ creatures: [] })),
-}));
-
-vi.mock('../../services/combat/creaturePresence.js', () => ({
-  isCreaturePresent: vi.fn(() => true),
-}));
-
 // Wiring per useSpellMetamagicFlow/index.js:16-19 — the REAL useConfirmableFlow
 // feeds the REAL useMetamagicHandler (cfClearPending + getPending + onExecute).
 function useWiredFlow(onExecute) {
@@ -111,7 +106,7 @@ describe('useConfirmableFlow — #564 double-press (ref-synchronous cfClearPendi
     vi.clearAllMocks();
   });
 
-  it('(A1) metamagic Skip same-tick double-press: exactly ONE prepareSpellCast + ONE onExecute', async () => {
+  it('(A) metamagic Skip same-tick double-press: exactly ONE prepareSpellCast + ONE onExecute', async () => {
     const onExecute = vi.fn();
     const { result } = renderHook(() => useWiredFlow(onExecute));
     act(() => {
@@ -123,34 +118,6 @@ describe('useConfirmableFlow — #564 double-press (ref-synchronous cfClearPendi
     await act(async () => {
       result.current.handleSkip();
       result.current.handleSkip();
-    });
-
-    expect(prepareSpellCast).toHaveBeenCalledTimes(1);
-    expect(onExecute).toHaveBeenCalledTimes(1);
-    expect(result.current.getPending('metamagic')).toBeNull();
-  });
-
-  it('(A2) metamagic Skip via the popup Escape listener, two same-tick dispatchEvents: exactly ONE onExecute', async () => {
-    const onExecute = vi.fn();
-    const { result } = renderHook(() => useWiredFlow(onExecute));
-    act(() => {
-      result.current.setPending('metamagic', makeMetamagicPending());
-    });
-
-    render(React.createElement(MetamagicPopup, {
-      spell: { name: 'Chromatic Orb', level: 1 },
-      playerStats,
-      campaignName: CAMPAIGN,
-      onConfirm: vi.fn(),
-      onSkip: result.current.handleSkip,
-    }));
-
-    // Raw DOM face: two keydown dispatches with NO flush between them — the
-    // native listener fires onSkip() twice inside one synchronous block,
-    // exactly like a stuck/echoed Escape keypress on the real Skip button.
-    await act(async () => {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
 
     expect(prepareSpellCast).toHaveBeenCalledTimes(1);
@@ -212,31 +179,7 @@ describe('useConfirmableFlow — #564 double-press (ref-synchronous cfClearPendi
     expect(result.current.getPending('cureWounds')).toBeNull();
   });
 
-  it('(D) control: unpaid double-skip writes NOTHING (the unpaid-skip law survives the surgery)', () => {
-    const { result } = renderHook(() => useConfirmableFlow(playerStats, CAMPAIGN));
-    act(() => {
-      result.current.setPending('revivify', {
-        spellName: 'Revivify',
-        spell: { name: 'Revivify', level: 3 },
-        spellLevel: 3,
-        castingTime: '1 action',
-        creatureTargets: ['AasimarTest'],
-        // NO slotConsumed — the gated chooser arms UNPAID.
-      });
-    });
-    const skip = result.current.createSkipHandler('revivify', (pending) => pending.creatureTargets);
-
-    act(() => {
-      skip();
-      skip();
-    });
-
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(result.current.getPending('revivify')).toBeNull();
-  });
-
-  it('(E) control: same-tick setPending → getPending sees the arm (ref-synchronous write)', () => {
+  it('(D) control: same-tick setPending → getPending sees the arm (ref-synchronous write)', () => {
     const { result } = renderHook(() => useConfirmableFlow(playerStats, CAMPAIGN));
     const pending = makeMetamagicPending();
 

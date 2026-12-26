@@ -1,40 +1,41 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useAttackDamageResolution, { normalizeAutoDamage } from './useAttackDamageResolution.js';
 
-// BASE LANE — only surface no sibling lane owns, verified against the real
-// buildPipelineForAction chain: default no-op manual-click run (housekeeping +
-// plain-damage seam bytes), the mapName buildCtx/buildCtxSync ternary,
-// crit-doubling seam + popup clear, dice-fail halt, the two-weapon-fighting and
-// runtime targetEffects damage_bonus riders END-TO-END into the rollDamage
-// payload, and the Hunter's Prey horde-breaker latch write. Step-body branch
-// matrices (TWF guards, targetEffects append/clear bytes, step conditions) are
-// owned by attackRollDamageSteps-bonuses-basic.test.js (steps[7..9]); this lane
-// proves only what step tests cannot see: the fold survives the real hook
-// pipeline (housekeeping's isBonusActionAttack wiring + merged payload bytes).
-// Owned elsewhere: normalizeAutoDamage.test.js (#283 normalizer canon),
-// advancedAutomations #298, automationDamage #299, automations #300 (automation
-// action riders — distinct from the runtime targetEffects rider here),
-// classFeatures #301 (feature dispatch, pendingSuddenStrike ARM; the null CLEAR
-// from attackRollHousekeeping is pinned here because no lane asserts it),
-// ctxOverrides #302 (override-vs-derived table), feats #304 (mastery gating —
-// the old base "no mastery modal" negative never reached collectWeaponMastery
-// and was vacuous), maneuvers/mn014 #306/#307 (die math), pausedStates #311,
-// optionSelect #310, tacticalMaster #316, resume lanes #303/#312/#314,
-// standalone #315, opportunity-transport #309, skipManeuver #313,
-// maneuveringAlly #305, mn015SaveDc #308. The six exported handlers are each
-// exercised in its own lane (resolveAttackDamage here; optionSelect/skipManeuver/
-// mn015SaveDc; resume lanes) — the old public-API key-set shape test was pruned
-// as a redundant internals pin.
+// BASE LANE — only the surface no sibling lane owns, verified against the real
+// buildPipelineForAction chain: the default no-op manual-click run
+// (housekeeping + plain-damage seam bytes), the mapName buildCtx/buildCtxSync
+// ternary, the crit-doubling seam + popup clear, the dice-fail halt, the TWF
+// and runtime targetEffects damage_bonus riders END-TO-END into the
+// rollDamage payload, and the Hunter's Prey horde-breaker latch write.
+// Step-body branch matrices (TWF guards, targetEffects append/clear bytes,
+// step conditions) are owned by attackRollDamageSteps-bonuses-basic.test.js;
+// this lane proves only what step tests cannot see: the folds survive the
+// real hook pipeline (housekeeping's isBonusActionAttack wiring + merged
+// payload bytes).
+// Owned elsewhere — do NOT duplicate here: normalizeAutoDamage.test.js
+// (normalizer canon), the advancedAutomations / automationDamage / automations
+// lanes (automation action riders — distinct from the runtime targetEffects
+// rider here), classFeatures (feature dispatch; the null CLEAR from
+// attackRollHousekeeping is pinned HERE because no lane asserts it),
+// ctxOverrides (override-vs-derived table — pipeline mocked, so the real-chain
+// payload below stays unique), feats (mastery gating), maneuvers/mn014 (die
+// math), pausedStates, optionSelect, tacticalMaster, the resume lanes,
+// standalone, opportunity-transport, skipManeuver, maneuveringAlly,
+// mn015SaveDc. The exported handlers are each exercised in their own lane;
+// the old public-API key-set shape test was pruned as a redundant internals
+// pin.
 
 // Mock audit vs. this seam's live transitive graph:
-// - diceRoller: rollExpression + rollExpressionDoubled — both invoked (rollBaseDamage).
+// - diceRoller: rollExpression + rollExpressionDoubled (rollBaseDamage).
 // - combatData: getCurrentCombatRound — horde-breaker latch reads it.
-// - useRuntimeState: read/written by housekeeping, targetEffects, superiority steps.
-// - choiceStorage: getChosenRuntimeValue — applyElementalAffinity reads it every roll.
-// - automationService: hasTwoWeaponFighting — TWF legs. evaluateAutoExpression is
-//   NOT accessed here (only maneuver handlers use it; maneuvers/mn014 lanes own it).
-// - logService: addEntry kept as network isolation for transitive post-damage logs;
+// - useRuntimeState: read/written by housekeeping, targetEffects,
+//   superiority steps.
+// - choiceStorage: getChosenRuntimeValue — applyElementalAffinity reads it
+//   every roll.
+// - automationService: hasTwoWeaponFighting — TWF legs (the real chain needs
+//   it; evaluateAutoExpression is maneuver-lane-only and never accessed here).
+// - logService: addEntry — network isolation for transitive post-damage logs;
 //   never asserted on this seam.
 vi.mock('../../services/dice/diceRoller.js', () => ({
     rollExpression: vi.fn(),
@@ -121,7 +122,7 @@ function spellShapedAttack() {
 }
 
 // Exact merged ctx the hook hands rollDamage on a manual click with no
-// overrides — the mergeDamagePipelineCtx null-shape (attackRollPostDamage:338
+// overrides — the mergeDamagePipelineCtx null-shape (attackRollPostDamage
 // passes critLabels: undefined, so no crit keys appear).
 const BASE_DAMAGE_CTX = {
     targetName: 'Goblin',
@@ -183,22 +184,18 @@ describe('useAttackDamageResolution — base hook seam', () => {
             });
         });
 
-        // Mandatory housekeeping clears (attackRollHousekeeping.js:38-44) run on
-        // EVERY attack-lane pass. fix#344(b) PROOF ARM — DISCHARGED-STALE (ledger
-        // fix#337S housekeeping row): the step subscribes 'housekeeping:do' only on
-        // the attack lane (attackRollHousekeeping.js:77, registered by
-        // attackRollDamageSteps.js:9) while the spell lane subscribes 'spell:do'
-        // (directSpellDamageSteps.js:109 — the file was DELETED in
-        // fixpass#1149/S72: the spell lane NEVER RAN ['spell:do' had zero
-        // emitters], so the subscriber's absence is now structural and the
-        // proof arm holds a fortiori), and a chain with no matching subscriber
-        // runs ZERO steps (actionPipeline.js:27-28). Skip-proof: buildNormalizedAttack
-        // stamps weaponType UNCONDITIONALLY, so steps/index.js forces the attack lane
-        // even for spell-flavoured autoDamage — this run observes the cleanup with the
-        // spell lane's subscriber absent. (The old plain-weapon arm was consolidated
-        // into this one: identical step body and four writes; the manual-click plain
-        // path is already proven end-to-end by the payload test above.)
-        it('fix#344(b) spell-shaped autoDamage is forced onto the attack lane and housekeeping clears every pending prompt key', async () => {
+        // Housekeeping clears (attackRollHousekeeping.js clearStalkersFlurryKeys)
+        // run on EVERY attack-lane pass. The step subscribes 'housekeeping:do'
+        // ONLY on the attack lane, while the spell lane's 'spell:do' had zero
+        // emitters (its subscriber file was deleted), so a chain with no
+        // matching subscriber runs ZERO steps (actionPipeline.js). Skip-proof:
+        // buildNormalizedAttack stamps weaponType UNCONDITIONALLY, so
+        // steps/index.js forces the attack lane even for spell-flavoured
+        // autoDamage — this run observes the cleanup with the spell lane's
+        // subscriber absent. (The old plain-weapon arm was consolidated into
+        // this one: identical step body and four writes; the manual-click
+        // plain path is already proven end-to-end by the payload test above.)
+        it('spell-shaped autoDamage is forced onto the attack lane and housekeeping clears every pending prompt key', async () => {
             const normalized = spellShapedAttack();
             // The non-skippable byte: attack-lane routing is unconditional post-normalize.
             expect(normalized.weaponType).toBeTruthy();
@@ -223,8 +220,9 @@ describe('useAttackDamageResolution — base hook seam', () => {
             expect(critDeps.setPopupHtml).toHaveBeenCalledWith(null);
             expect(critDeps.rollDamage).toHaveBeenCalledWith({
                 name: 'Longsword',
-                // DH crit-ledger-shape (2026-11-06): doubled sheet-lane groups log with the
-                // monster-lane `*2` marker; roller still receives the plain formula (line above).
+                // DH crit-ledger-shape (2026-11-06): doubled sheet-lane groups
+                // log with the monster-lane `*2` marker; the roller still
+                // receives the plain formula (line above).
                 formula: '1d8*2+3 [slashing]',
                 total: 10,
                 rolls: [5, 5],
@@ -234,12 +232,12 @@ describe('useAttackDamageResolution — base hook seam', () => {
         });
 
         it('halts the chain when the damage roll returns null — no rebuild, no rollDamage', async () => {
-            // Census order: rollBaseDamage (#4) runs BEFORE buildContext (#5), so the
-            // null-return abort (attackRollDamageCalc.js:102 → actionPipeline.js:36)
-            // falsifies BOTH downstream legs: no ctx rebuild and no proceedWithDamage
-            // → rollDamage. Damage can never land without a valid roll. (Step-level
-            // twins own other null legs: damageRolling.test.js 'honest skip' is the
-            // sneak step, not this abort.)
+            // Census order: rollBaseDamage (#4) runs BEFORE buildContext (#5),
+            // so the null-return abort falsifies BOTH downstream legs: no ctx
+            // rebuild and no proceedWithDamage → rollDamage. Damage can never
+            // land without a valid roll. (Step-level twins own other null
+            // legs: damageRolling.test.js 'honest skip' is the sneak step, not
+            // this abort.)
             rollExpression.mockReturnValue(null);
             const { resolveAttackDamage } = useAttackDamageResolution(deps);
 
@@ -263,7 +261,9 @@ describe('useAttackDamageResolution — base hook seam', () => {
                 rolls: [5, 5],
             }));
             // Drain-to-evict: consuming the last row DELETEs the key — the
-            // shared writer never POSTs the emptied bucket as [].
+            // shared writer never POSTs the emptied bucket as []. (The step
+            // body bytes are owned by attackRollDamageSteps-bonuses-basic;
+            // this row proves the full lifecycle survives the REAL chain.)
             expect(latchWrites('targetEffects')).toEqual([]);
             expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
         });
@@ -272,9 +272,11 @@ describe('useAttackDamageResolution — base hook seam', () => {
     describe('two-weapon fighting fold end-to-end', () => {
         // The guard arms (feature off, non-Light, missing abilityName, mod ≤ 0,
         // already-folded) are byte-owned by attackRollDamageSteps-bonuses-basic
-        // t1–t3 with zero-writes pins. Only this seam can prove the two pipeline
-        // wiring facts: housekeeping derives isBonusActionAttack from attack.type,
-        // and the folded rider lands in the final rollDamage payload.
+        // with zero-writes pins. Only this seam can prove the two pipeline
+        // wiring facts: housekeeping derives isBonusActionAttack from
+        // attack.type, and the folded rider lands in the final rollDamage
+        // payload. The pair is a falsifier set: arm 2 dies if the wiring ever
+        // hardcodes isBonusActionAttack true (arm 1 alone would not notice).
         beforeEach(() => {
             hasTwoWeaponFighting.mockReturnValue(true);
         });
@@ -301,8 +303,8 @@ describe('useAttackDamageResolution — base hook seam', () => {
     });
 
     describe("Hunter's Prey horde breaker latch", () => {
-        // Sole writer-pin for '_Hunters_Prey_HordeBreaker_UsedRound' in the tree
-        // (CharBonusActions.edgeCases only READS it to show/hide the row).
+        // Sole writer-pin for '_Hunters_Prey_HordeBreaker_UsedRound' in the
+        // tree (CharBonusActions.edgeCases only READS it to show/hide the row).
         const hordeBreaker = { name: 'Horde Breaker', damage: '1d6', damageType: 'force', type: 'Bonus Action' };
 
         it.each([
@@ -312,9 +314,9 @@ describe('useAttackDamageResolution — base hook seam', () => {
             getRuntimeValue.mockImplementation((_name, key) =>
                 key === "_Hunter's_Prey_choice" ? choice : null
             );
-            // B5-11 flip: the writer stamps the CAMPAIGN-threaded round — the mock
-            // returns 4 only when campaignName is threaded; an unthreaded read
-            // would stamp the falsy-campaign default (1) and the latch pin below
+            // The writer stamps the CAMPAIGN-threaded round — the mock returns
+            // 4 only when campaignName is threaded; an unthreaded read would
+            // stamp the falsy-campaign default (1) and the latch pin below
             // would regress to round 1.
             getCurrentCombatRound.mockImplementation((campaignName) => (campaignName ? 4 : 1));
             const { resolveAttackDamage } = useAttackDamageResolution(deps);

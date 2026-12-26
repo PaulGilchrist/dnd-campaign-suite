@@ -1,21 +1,19 @@
-// @maintained-by-ai 2026-12-12
-// Lane: useTravelManagement's L5 §10.1 session-phase ownership seam
-// (bug-autoencounter-travel-phase-clobber). THIS file pins ONLY the gate: an
-// INACTIVE (travel-ended) exit restores exploration WHILE AND ONLY WHILE
-// travel owns the phase. A foreign phase armed by another engine action
-// (`encounter`) survives untouched on BOTH exit lanes that pay the law — the
-// quiet cancelTravel seam call and the arrival setter-wrapper call — and a
-// travel-owned phase is restored exactly once, with its audit.
-// Owned elsewhere: the travel-mode state write and travel engine
-// (useTravelManagement.test.js); the TRAVELING producer and the arrival
-// positive restore (useTravelManagement.traveling-phase.test.js); the phase
-// state-machine internals — same-phase dedupe, default-phase read,
-// session_phase audit bytes (sessionService.test.js, #1021).
-// Live repro being locked: accepting a travel COMBAT event with
-// enforcement.autoEncounters on writes phase `encounter` (autoEncounterService),
-// then the battle-map spawn remounts HexMap, whose useTravelToolSync fires
-// cancelTravel() → INACTIVE — which must NOT regress the phase to
-// 'exploration' while monsters sit on the initiative tracker.
+// @maintained-by-ai 2026-12-25
+// Lane: useTravelManagement's L5 §10.1 session-phase OWNERSHIP seam
+// (bug-autoencounter-travel-phase-clobber): an INACTIVE exit restores
+// exploration WHILE AND ONLY WHILE travel owns the phase. Both exit lanes
+// that pay the law are pinned — the quiet cancelTravel seam call
+// (useTravelManagement.js:610) and the arrival setter-wrapper
+// (:795→:226) — negative (foreign `encounter` phase survives, zero writes,
+// zero audit) and positive (travel-owned phase restored exactly once with
+// its session_phase audit).
+// Owned elsewhere: travel-mode state + travel engine (useTravelManagement
+// .test.js); the TRAVELING producer and the arrival POSITIVE restore
+// (useTravelManagement.traveling-phase.test.js); phase state-machine
+// internals (sessionService.test.js).
+// Live repro: an auto-encounter writes phase `encounter`, the battle-map
+// remount fires cancelTravel → INACTIVE — which must not regress the phase
+// while monsters sit on the initiative tracker.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';

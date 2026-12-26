@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13 (improved-and-trimmed)
+// @maintained-by-ai 2026-12-25 (improved-and-trimmed)
 // DeathSavePromptModal — SSE queue management, roll dispatch payloads, and
 // outcome display. Mock boundaries: the network send/clear (savePromptService),
 // the rules roll (determinism), the log lane, the runtime-store reads/writes,
@@ -75,15 +75,9 @@ vi.mock('./Subscriber.jsx', () => ({
 
 const CAMPAIGN = 'test-campaign';
 
-function setupEventSource() {
-  const MockEventSource = vi.fn();
-  MockEventSource.prototype.close = vi.fn();
-  Object.defineProperty(globalThis, 'EventSource', {
-    value: MockEventSource,
-    writable: true,
-    configurable: true,
-  });
-}
+// No per-file EventSource scaffolding needed: setup.js already stubs an inert
+// global EventSource (satisfying the component's render gate) and Subscriber
+// is mocked above, so nothing ever constructs a real socket.
 
 function defaultRollResult(overrides = {}) {
   return {
@@ -126,7 +120,6 @@ const collectResults = (e) => dispatchedResults.push(e.detail);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  setupEventSource();
   deathSaveRules.rollDeathSave.mockReturnValue(defaultRollResult());
   getRuntimeValue.mockReturnValue(null);
   emitEvent = null;
@@ -136,7 +129,6 @@ beforeEach(() => {
 
 afterEach(() => {
   window.removeEventListener('death-save-result', collectResults);
-  delete globalThis.EventSource;
 });
 
 // ── Tests ──
@@ -397,10 +389,13 @@ describe('DeathSavePromptModal', () => {
   // refused, ZERO writes (no rules roll, no server POST, no counter batch, no
   // prompt DELETE), the prompt stays queued, and the in-flight lock releases
   // so a post-repair retry re-reads honestly. Finiteness, not typeof.
+  // Two cases, one per distinct leg of the finiteness check: NaN via string
+  // coercion (the original defect witness — `Number('abc') || 0` folded to 0
+  // and slipped past the void guard; object/literal-NaN inputs ride this same
+  // NaN leg) and non-finite Infinity (the OLD code voided it as "HP > 0";
+  // the gate now refuses and KEEPS the prompt queued).
   it.each([
     ['a non-numeric string', 'abc'],
-    ['an object', {}],
-    ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('#710 refuses the roll with zero writes when the stored HP bucket is %s', async (_label, hp) => {
     getRuntimeValue.mockImplementation((name, key) => {

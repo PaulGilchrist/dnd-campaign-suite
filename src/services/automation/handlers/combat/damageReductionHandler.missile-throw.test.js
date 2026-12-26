@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-25
 // damageReductionHandler — MISSILE-THROW lane of the damageReduction quint
 // (BATCH-3 :1110, owner ruling 2026-12-19 — fixpass#872): the 2014 Deflect
 // Missiles ki→ranged-attack redirect leg. The row declares the leg via the new
@@ -234,13 +234,23 @@ describe('damageReductionHandler - missile-throw lane (redirectAttack)', () => {
       expect(result.payload.description).toBe(
         'You reduced the damage to 0 and caught the missile. You expend 1 ki points to make a ranged attack with it.',
       );
+      // The attack leg mirrors the save-model leg's target hydration ladder
+      // (damageReductionHandler.js:1049 — enemy HP read from the combat context).
+      expect(result.payload.targets[0]).toMatchObject({ name: 'Goblin', currentHp: 7, maxHp: 7 });
       // W10(a): opening the picker spends NOTHING (the landed spend-on-confirm law).
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('confirm spends ki EXACTLY ONCE and fires the attack with the book proficiency semantics (DEX + PB) vs AC', async () => {
+    it('confirm spends ki EXACTLY ONCE, fires the attack with the book proficiency semantics (DEX + PB) vs AC, and the log folds the raw bracketed token (ruling 6.6(1))', async () => {
+      // The row authors the DISK face's bracketed token ('1d[martial_arts_die] +
+      // DEX modifier' — public/data/classes.json): the campaign-log copy rides
+      // the FOLDED expression (the resolved die), never the show-your-work
+      // token — the exact log-row match below excludes the raw token by
+      // construction (the #51 display-fold idiom's twin on the log row).
+      automationService.resolveDiceExpression.mockReturnValue('6');
       const ps = makeMonkPlayerStats();
-      const result = await handle(makeMissileAction(), ps, campaignName, null);
+      const action = makeMissileAction({ redirectAttack: { range: '20/60 ft.', damage: '1d[martial_arts_die] + DEX modifier' } });
+      const result = await handle(action, ps, campaignName, null);
 
       // d20(12) + 5 (DEX modifier + proficiency_bonus) = 17 vs AC 15 → HIT;
       // damage 1d6 + 2 = 7 Piercing (the caught missile's type — #623 idiom).
@@ -251,6 +261,12 @@ describe('damageReductionHandler - missile-throw lane (redirectAttack)', () => {
       // regardless of your weapon proficiencies").
       expect(automationService.evaluateAutoExpression).toHaveBeenCalledWith('DEX modifier + proficiency_bonus', ps);
       expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
+
+      // The range bands ride the fleet vocabulary — the normal band (20) is
+      // consulted here (10 ft → no disadvantage); the long-band (60) gate and
+      // the disadvantage band are pinned behaviorally by the range-band tests
+      // below (70 ft refusal / 30 ft disadvantage throw).
+      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('MonkHero', 'Goblin', 20);
 
       // ki spent EXACTLY ONCE (the landed #864 pay leg): bucket 3 − 1 = 2.
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
@@ -280,45 +296,6 @@ describe('damageReductionHandler - missile-throw lane (redirectAttack)', () => {
 
       // No save model on this leg — the save lane is never consulted.
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('the campaign log row folds the raw bracketed token — ruling 6.6(1): the resolved copy, never the show-your-work token', async () => {
-      // The disk row's AUTHORED face (public/data/classes.json —
-      // '1d[martial_arts_die] + DEX modifier'): logs are read by humans, so
-      // the LOG row rides the SAME folded copy as the #51 display fold —
-      // resolved values ('1d6 + DEX modifier'); the raw token never surfaces
-      // in a campaign log row.
-      automationService.resolveDiceExpression.mockReturnValue('6');
-      const action = makeMissileAction({
-        redirectAttack: { range: '20/60 ft.', damage: '1d[martial_arts_die] + DEX modifier' },
-      });
-      const result = await handle(action, makeMonkPlayerStats(), campaignName, null);
-
-      const outcome = await result.payload.onTargetSelected('Goblin');
-
-      expect(outcome.type).toBe('popup');
-      // The strongest form: the exact resolved log row.
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        type: 'ability_use',
-        characterName: 'MonkHero',
-        abilityName: 'Deflect Missiles',
-        targetName: 'Goblin',
-        description: 'MonkHero threw the caught missile at Goblin. Attack d20(12) + 5 = 17 vs AC 15 — HIT; Goblin took 7 Piercing damage (1d6 + DEX modifier = 7).',
-      }));
-      // The token-absence assertion — the #51 display-fold idiom's twin on the
-      // log row (redirect.test.js Q11 shape).
-      const throwRow = logService.addEntry.mock.calls
-        .map(([, entry]) => entry)
-        .find(e => e.type === 'ability_use' && e.description?.includes('threw the caught missile'));
-      expect(throwRow.description).not.toContain('[martial_arts_die]');
-    });
-
-    it('consults the book range bands: the long-range gate (60) and the normal band (20)', async () => {
-      const result = await handle(makeMissileAction(), makeMonkPlayerStats(), campaignName, null);
-      await result.payload.onTargetSelected('Goblin');
-
-      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('MonkHero', 'Goblin', 60);
-      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('MonkHero', 'Goblin', 20);
     });
   });
 
@@ -575,31 +552,13 @@ describe('damageReductionHandler - missile-throw lane (redirectAttack)', () => {
       expect(diceRoller.rollD20).not.toHaveBeenCalled();
     });
 
-    it('picker-dwell drain: confirm re-gates the bucket fresh and refuses with the W13=A row — zero spend, zero rolls', async () => {
-      // 3 at the handle-time gate, 0 by confirm (the landed #864 re-gate).
-      let kiReads = 0;
-      runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
-        if (key === 'ki_points') {
-          kiReads += 1;
-          return kiReads === 1 ? 3 : 0;
-        }
-        return key === 'characters' ? [] : 3;
-      });
-      const result = await handle(makeMissileAction(), makeMonkPlayerStats(), campaignName, null);
-      expect(result.type).toBe('modal');
-
-      const outcome = await result.payload.onTargetSelected('Goblin');
-
-      expect(outcome.type).toBe('popup');
-      expect(outcome.payload.description).toBe(
-        'Deflect Missiles: You need 1 ki points to redirect force. You only have 0.',
-      );
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(diceRoller.rollD20).not.toHaveBeenCalled();
-      const rows = refusalRows();
-      expect(rows).toHaveLength(1);
-      expect(rows[0]).toEqual(expect.objectContaining({ reason: 'resource_cost_unavailable' }));
-    });
+    // The picker-dwell drain face (bucket passes the open gate, drains before
+    // confirm) is NOT pinned here: the confirm re-gate rides the SHARED
+    // payRedirectCostOnConfirm helper, whose dwell-drain + dwell-corruption
+    // faces are pinned in damageReductionHandler.redirect.test.js — and this
+    // leg's confirm DOES call the helper (the exactly-once spend pin above
+    // goes RED if the call is removed). No attack-leg-specific re-gate code
+    // exists to pin twice.
 
     it('a cancelled pick (onSkip) logs the audit row and spends nothing', async () => {
       const result = await handle(makeMissileAction(), makeMonkPlayerStats(), campaignName, null);

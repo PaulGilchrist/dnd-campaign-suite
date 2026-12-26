@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 5 — the
 // save-attack family) modal-lane contract for SaveAttackAoeModal: BOTH confirm
 // legs (the CreatureSelectionModal picker lane AND the overlay
@@ -273,6 +273,9 @@ describe('SaveAttackAoeModal - W10(a) spend-on-confirm', () => {
       });
       expect(confirmSaveAttackPickerSpend).toHaveBeenCalledTimes(2);
       expect(applyDamage.applyDamageToTarget).toHaveBeenCalled();
+      // The stale refusal face is CLEARED on the successful leg — the user
+      // never sees "Nothing was spent" beside the committed results.
+      expect(screen.queryByTestId('picker-unpaid-refusal')).toBeNull();
     });
   });
 

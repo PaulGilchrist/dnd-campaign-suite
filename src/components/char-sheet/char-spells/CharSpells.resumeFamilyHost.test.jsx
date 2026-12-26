@@ -1,20 +1,34 @@
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-25
 // #38 (owner-ordered W-BUILDS resume-wiring — the B4-8 FACET-1 DEFERRED resume
 // family): the CharSpells HOST-side pin for the shieldBash RESUME pause on this
 // lane's melee spell-cast face (the B4-8 census's primary shieldBash assignment;
 // the pause fires POST-proceedToDamage — the shieldBashRider step subscribes
 // 'damage:applied'). The pre-fix `setModalState: () => {}` no-op stranded the
 // DOWNSTREAM chain (the Push/Prone chooser never opened; the post-bash steps
-// never ran). The seam mechanics (routing + the wired onClose + the resume
-// allow-list) are pinned seam-side in
-// useAttackDamageResolution.standaloneResumeFamily.test.js; this file pins the
-// lane's two host legs:
-//   1. the auto-damage lane hands the damage seam its REAL setModalState (the
-//      LOCAL damageSeamModalState bag — never the prop-controlled CharSheet
-//      state, which would route the resume to the wrong lane's pipeline);
-//   2. the ShieldBashChoiceModal host fulfills the config WHOLE (owner ruling
-//      2026-12-19 :1121 spread idiom) and the Skip face dispatches the skip leg
-//      + fires the payload's wired onClose (the resume leg).
+// never ran).
+//
+// Pinned HERE (the CharSpells host legs — one end-to-end flow, back-to-back on
+// a single render because every leg shares the same setup):
+//   1. no stray shieldBash overlay renders before the seam writes one;
+//   2. the auto-damage lane hands the damage seam its REAL setModalState (the
+//      LOCAL damageSeamModalState bag — never a no-op, never the prop-
+//      controlled CharSheet state, which would route the resume to the wrong
+//      lane's pipeline), and the host fulfills the config WHOLE (owner ruling
+//      2026-12-19 :1121 spread idiom) + threads the characters roster into the
+//      modal (fixpass#1075 ruling #34(i));
+//   3. the Skip face dispatches the skip leg + fires the payload's wired
+//      onClose — the resume leg reaches the DOM.
+//
+// Deliberately NOT duplicated here (each has a stronger home):
+//   • seam mechanics (routing + wired onClose + resume allow-list) →
+//     useAttackDamageResolution.standaloneResumeFamily.test.js
+//   • the modal's internals (options, apply/skip legs, latch, copy) →
+//     modals/ShieldBashChoiceModal.test.jsx
+//   • the auto-damage callback's normalize/seam argument wiring →
+//     CharSpells.Popups.spellCast.test.jsx
+//   • the weapon face + Reactive-Spell face hosts →
+//     CharActionModals.shieldBash-resume.test.jsx /
+//     CharReactions.resumeFamilyHost.test.jsx
 // The REAL ShieldBashChoiceModal mounts (no modal mock); its applyShieldBash-
 // Effect boundary is mocked (the modal's own suite pins its internals).
 // Harness: the CharSpells.Popups.spellCast.test.jsx recipe (this lane's
@@ -144,6 +158,10 @@ vi.mock('../popups/MagicMissileTargetPopup.jsx', () => ({ default: () => null })
 
 const CAMPAIGN = 'test-campaign';
 
+// The characters roster the host threads into the modal prop (fixpass#1075
+// ruling #34(i)) — asserted to ride the skip dispatch verbatim.
+const ROSTER = [{ name: 'Orc', rules: '2024', immunities: ['prone'] }];
+
 // The seam's buildShieldBashPayload output shape (the shieldBashRider step's
 // props — shieldBash.js:199-211 — + the wired onClose) — the host fulfills it WHOLE.
 function shieldBashConfig() {
@@ -164,7 +182,7 @@ function shieldBashConfig() {
 }
 
 function renderCharSpells() {
-  return render(<CharSpells playerStats={mockPlayerStats} campaignName={CAMPAIGN} />);
+  return render(<CharSpells playerStats={mockPlayerStats} campaignName={CAMPAIGN} characters={ROSTER} />);
 }
 
 describe('CharSpells — #38 shieldBash resume-pause host (the melee-cast face)', () => {
@@ -174,17 +192,22 @@ describe('CharSpells — #38 shieldBash resume-pause host (the melee-cast face)'
     normalizeAutoDamage.mockReturnValue(NORMALIZED_AUTO_DAMAGE);
   });
 
-  it('the auto-damage lane hands the damage seam its REAL setter — the shieldBash config renders through it', async () => {
+  it('no stray overlay before the pause; the auto-damage pause renders through the host\'s REAL setter and Skip resumes it (skip leg + wired onClose)', async () => {
     renderCharSpells();
+
+    // Leg 1 — the host renders NO shieldBash overlay until the seam writes one
+    // (an unconditional render would fabricate the chooser on every sheet).
+    expect(screen.queryByText('Shield Bash')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Skip (do not consume use)' })).not.toBeInTheDocument();
+
+    // Leg 2 — drive the lane's captured auto-damage callback; the seam must
+    // receive a REAL setter. Mutant (the pre-fix `setModalState: () => {}`):
+    // the handed setter is still a function, but driving it renders NOTHING —
+    // the DOM pins below are what make this leg falsifiable.
     expect(seams.autoDamageRoll, 'CharSpells should wire an autoDamageRoll callback').toBeTypeOf('function');
-
     await seams.autoDamageRoll({ autoAttack: 'spell-hit-1' }, true);
-
-    expect(resolveAttackDamageStandalone).toHaveBeenCalledTimes(1);
+    expect(resolveAttackDamageStandalone, 'the auto-damage lane should route through the damage seam').toHaveBeenCalledTimes(1);
     const deps = resolveAttackDamageStandalone.mock.calls[0][2];
-    // Mutant (the pre-fix `setModalState: () => {}`): the handed setter is still
-    // a function, but driving it renders NOTHING — the DOM pins below are what
-    // make this leg falsifiable.
     expect(typeof deps.setModalState).toBe('function');
 
     const config = shieldBashConfig();
@@ -198,31 +221,17 @@ describe('CharSpells — #38 shieldBash resume-pause host (the melee-cast face)'
     expect(screen.getByRole('button', { name: 'Apply Effect' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Skip (do not consume use)' })).toBeInTheDocument();
     expect(screen.getByText(/Choose an effect for/)).toBeInTheDocument();
-  });
 
-  it('the host\'s Skip face dispatches the skip leg + fires the payload\'s wired onClose — the resume leg reaches the DOM', async () => {
-    renderCharSpells();
-
-    await seams.autoDamageRoll({ autoAttack: 'spell-hit-1' }, true);
-
-    const deps = resolveAttackDamageStandalone.mock.calls[0][2];
-    const config = shieldBashConfig();
-    act(() => {
-      deps.setModalState({ shieldBashModal: config });
-    });
-
+    // Leg 3 — Skip is the honest zero-spend exit: the skip leg dispatches (the
+    // characters roster rides it, ruling #34(i)) and the payload's wired
+    // onClose fires — the resume leg reaches the DOM.
     fireEvent.click(screen.getByRole('button', { name: 'Skip (do not consume use)' }));
     expect(applyShieldBashEffect).toHaveBeenCalledWith(expect.objectContaining({
       chosenOption: 'skip',
       targetName: 'Goblin 1',
       saveDc: 15,
+      characters: ROSTER,
     }));
     expect(config.onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('no shieldBash overlay renders when its modal key is absent — no stray overlay', () => {
-    renderCharSpells();
-    expect(screen.queryByText('Shield Bash')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Skip (do not consume use)' })).not.toBeInTheDocument();
   });
 });

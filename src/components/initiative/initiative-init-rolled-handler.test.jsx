@@ -1,62 +1,50 @@
-// @maintained-by-ai 2026-12-13
-// Lane: Initiative.jsx 'initiative-rolled' window-event listener (Initiative.jsx:934-974 —
-// fixpass#340 refresh; was :915-955) —
-// the GM-side initiative seam. Owned contract (per-creature seam law, owner
+// @maintained-by-ai 2026-12-25
+// Lane: Initiative.jsx 'initiative-rolled' window-event listener (Initiative.jsx:953-993)
+// — the GM-side initiative seam. Owned contract (per-creature seam law, owner
 // ruling 2026-11-10 — a roll signals new combat ONLY for the creature that
 // rolled; detail-less join dispatches clear nobody):
 //   1. null-summary guard → zero store/log/expiry writes
 //   2. WM-008 campaign latch '_Vex_appliedTarget' + pendingOAs drop clear once
 //      per event (campaign-level seam laws, unconditional)
-//   3. ONLY the ROLLING PLAYER's per-round latch resets (exact bytes); every
-//      other creature, NPCs and thief's-reflex second-turn entries get ZERO
-//      writes; a detail-less dispatch (EB Join / Add-to-Initiative join seam),
-//      a roller absent from the board, and a roll by an ON-BOARD NON-PLAYER
-//      (the player type guard — NPCs hold no player latches) all clear nobody
+//   3. ONLY the ROLLING PLAYER's per-round latch batch resets (representative
+//      exact bytes, incl. the #340/#400/#401/#402 cross-combat same-round
+//      collision keys); every other creature, NPCs and thief's-reflex
+//      second-turn entries get ZERO writes; a detail-less dispatch (EB Join /
+//      Add-to-Initiative join seam), a roller absent from the board, and a
+//      roll by an ON-BOARD NON-PLAYER (the player type guard — NPCs hold no
+//      player latches) all clear nobody
 //   4. Hunter's Mark concentration cleared + persisted byte-exactly ONLY for
 //      the roller; a roll by a non-HM concentrator preserves the spell and
 //      persists NOTHING (no storage write rides that roll)
-//   5. dominated pendingExpirations cleared via clearExpirationEffects with exact
-//      args ONLY in the roller's queue; non-dominated entries survive in the
-//      filtered write; non-empty all-non-dominated list → zero rewrite
-//      (#864 only-if-changed guard); empty/null list → no-op (pinned by the
-//      expireAfter-zero assertions on the guard tests, which mount with
-//      getRuntimeValue → null)
+//   5. dominated pendingExpirations cleared via clearExpirationEffects with
+//      exact args ONLY in the roller's queue; non-dominated entries survive
+//      in the filtered write; non-roller queues are never rewritten; a roller
+//      whose list holds nothing dominated rewrites NOTHING (#864 only-if-
+//      changed guard)
 // Delegated (do NOT duplicate here):
 //   - concentration-result / death-save-result inline listeners →
 //     initiative-callbacks.test.jsx (#863)
-//   - round-wrap Vex latch reset (navigation seam) → navigationHandlers.wm008-vex-latch.test.js
-//   - char-sheet per-character initiative resets → src/components/char-sheet/useInitiativeEffects.*.test.js
-//   - dispatch side of the event → initiativeProcessing.test.js, encounterToInitiative.test.js
-//   - combat-summary-updated adoption roster semantics → initiative.test.jsx (#2199)
-// 2026-12-13 pass: 7 → 7, two guards strengthened in place (no new mounts):
-// the "clears nobody" test also dispatches a roll by an ON-BOARD NPC (third
-// early-exit: the player type guard at Initiative.jsx:940), and the
-// Hunter's-Mark test also dispatches a second roll by the Shield concentrator
-// (a non-HM roll neither clears nor persists — proven by the single-write
-// payload equality). Dead-mock purge (live-proved by initiative.test.jsx
-// mounting this same component without them): conditionUtils,
-// npcStatBlockUtils, unbreakableMajesty, conditionSaveService,
-// concentrationService, combatLoggingService, logService — never called or
-// asserted on this lane. The clearAllPendingOas lane runs the REAL
-// pendingOpportunityAttacks module (never mocked here): null pendingOAs from
-// the seeded store must yield zero deleteRuntimeKey writes on guard tests, and
-// the combat-summary-updated test's eviction arm pins the seeded-bucket delete
-// exactly.
+//   - round-wrap Vex latch reset (navigation seam) →
+//     navigationHandlers.wm008-vex-latch.test.js
+//   - char-sheet per-character initiative resets →
+//     src/components/char-sheet/useInitiativeEffects.*.test.js
+//   - dispatch side of the event → initiativeProcessing.test.js,
+//     encounterToInitiative.test.js
+//   - combat-summary-updated adoption roster semantics → initiative.test.jsx
+//     (#2199)
 // Determinism: vi.clearAllMocks() does NOT undo mid-test mockImplementation /
 // mockReturnValue on getRuntimeValue/getCombatSummary — every test re-seeds
 // these cold in beforeEach and mountAndBaseline re-pins the event-time summary.
-// 2026-12-16 pass (fixpass#340): 7 → 8 — one cross-combat same-round collision
-// pin added (contract 3 extension): interceptionUsedRound (the Interception
-// reaction spend marker) and _extraAttackGrantedTurn (the Extra Attack
-// once-per-turn grant) joined clearPlayerRoundFlags — a combat-A survivor
-// stamp {round:1} EQUALS combat B's round 1 and read as SPENT pre-fix. The
-// wrap-lane twin of the belt-and-suspenders pair is pinned in
-// navigationHandlers.crosscombat-same-round-latch.test.js.
-// 2026-12-17 pass (fixpass#402 follow-on 1): 8 → 8 — extended IN PLACE (no
-// new mounts): _Guardian_usedRound (the #402 gate's landed Guardian latch,
-// registered at the latch's own dispatch — the #340/#400/#401 belt-and-
-// suspenders pair extended) joined the cross-combat pin; the per-key
-// roll-lane pin is the follow-on #400's header note deferred.
+// The clearAllPendingOas lane runs the REAL pendingOpportunityAttacks module
+// (never mocked here): null pendingOAs from the seeded store must yield zero
+// deleteRuntimeKey writes on guard tests, and the combat-summary-updated
+// test's eviction arm pins the seeded-bucket delete exactly.
+// 2026-12-25 pass: 8 → 6 — two consolidations, zero coverage loss: the
+// cross-combat collision-key pin (#340/#402) merged into the per-round latch
+// test (identical execution path: one mount, one Alice dispatch, superset key
+// assertions), and the #864 no-rewrite guard merged into the dominated-
+// expiration test (one mount, two rollers: Alice's dominated queue clears +
+// rewrites filtered, Carol's non-dominated queue rewrites nothing).
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
@@ -193,8 +181,12 @@ describe('Initiative - initiative-rolled seam', () => {
         });
 
         // Exact bytes across latch categories for the ROLLER only: []-reset,
-        // null-latch reset, and the CLA-100 Dread Ambush once-per-combat
-        // re-arm (regression-pinned key).
+        // null-latch resets, the CLA-100 Dread Ambush once-per-combat re-arm,
+        // and the #340/#400/#401/#402 cross-combat same-round collision keys —
+        // a combat-A survivor stamp {round:1} EQUALS combat B's round 1 and
+        // would read as SPENT if not re-armed (interceptionUsedRound /
+        // _extraAttackGrantedTurn / _Guardian_usedRound; fails pre-fix: the
+        // arrayContaining sees zero writes for those keys).
         expect(runtimeAfter).toEqual(expect.arrayContaining([
             ['Alice', 'activeBuffs', [], 'test-campaign'],
             ['Alice', '_Nick_UsedRound', null, 'test-campaign'],
@@ -209,62 +201,25 @@ describe('Initiative - initiative-rolled seam', () => {
             // call site, this listener) — round wrap never runs clearPlayerRoundFlags.
             ['Alice', 'elementalAttunementActive', null, 'test-campaign'],
             ['Alice', 'elementalAttunementElement', null, 'test-campaign'],
+            ['Alice', 'interceptionUsedRound', null, 'test-campaign'],
+            ['Alice', '_extraAttackGrantedTurn', null, 'test-campaign'],
+            ['Alice', '_Guardian_usedRound', null, 'test-campaign'],
         ]));
         // WM-008: campaign-level auto-apply latch re-arms exactly once per event.
         expect(runtimeAfter.filter(c => c[1] === '_Vex_appliedTarget')).toEqual([
             ['campaign', '_Vex_appliedTarget', null, 'test-campaign'],
         ]);
         // Zero-write negatives: a NON-rolling player (Bob) is never reset —
-        // owner ruling 2026-11-10; NPCs never get player resets; thief's-reflex
-        // duplicate entries are skipped entirely; nothing pending → no OA-key
-        // deletes, no expiry clears, no summary persisted.
+        // owner ruling 2026-11-10 — which also pins the collision keys to the
+        // roller; NPCs never get player resets; thief's-reflex duplicate
+        // entries are skipped entirely; nothing pending → no OA-key deletes,
+        // no expiry clears, no summary persisted.
         expect(runtimeAfter.filter(c => c[0] === 'Bob')).toEqual([]);
         expect(runtimeAfter.filter(c => c[0] === 'Goblin')).toEqual([]);
         expect(runtimeAfter.filter(c => c[0] === 'Alice (Second Turn)')).toEqual([]);
         expect(deleteAfter).toEqual([]);
         expect(storageAfter).toEqual([]);
         expect(expireAfter).toEqual([]);
-    });
-
-    // fixpass#340 cross-combat same-round collision pin (contract 3 extension):
-    // a reset-miss survivor whose round EQUALS the new combat's round — e.g.
-    // interceptionUsedRound {round:1} stamped in combat A — read as SPENT at
-    // round 1 of combat B (the === leg of isReactionSpent; the Extra Attack
-    // grant latch's (round, activeCreature) identity collides the same way).
-    // Both keys now ride clearPlayerRoundFlags: the initiative roll must null
-    // them for the ROLLER only, exact bytes (fails pre-fix: the filters see
-    // zero writes). The FRESH consumer reads of the post-reset null are pinned
-    // UNMODIFIED in interceptionHandler.consumption.test.js and
-    // useExtraAttackChain.test.jsx.
-    // fixpass#402 follow-on 1: _Guardian_usedRound (the #402 gate's landed
-    // Guardian latch — the IDENTICAL collision through the === leg of
-    // gateGuardianAllyDefense) joined the same batch; the per-key roll-lane
-    // pin is the follow-on #400's header note deferred, landed HERE with the
-    // latch's own dispatch (the wrap-lane twin is pinned in
-    // navigationHandlers.crosscombat-same-round-latch.test.js).
-    it('re-arms the Interception reaction + Extra Attack turn + Guardian reaction latches for the rolling player only (cross-combat same-round survivor)', async () => {
-        const { runtimeAfter } = await mountAndBaseline({
-            round: 1,
-            creatures: [
-                { name: 'Alice', type: 'player' },
-                { name: 'Bob', type: 'player' },
-                { name: 'Goblin', type: 'npc' },
-            ],
-        });
-
-        expect(runtimeAfter.filter(c => c[1] === 'interceptionUsedRound')).toEqual([
-            ['Alice', 'interceptionUsedRound', null, 'test-campaign'],
-        ]);
-        expect(runtimeAfter.filter(c => c[1] === '_extraAttackGrantedTurn')).toEqual([
-            ['Alice', '_extraAttackGrantedTurn', null, 'test-campaign'],
-        ]);
-        expect(runtimeAfter.filter(c => c[1] === '_Guardian_usedRound')).toEqual([
-            ['Alice', '_Guardian_usedRound', null, 'test-campaign'],
-        ]);
-        // Per-creature seam law (owner ruling 2026-11-10): the non-rolling
-        // player and the NPC never ride the new keys.
-        expect(runtimeAfter.filter(c => c[0] === 'Bob')).toEqual([]);
-        expect(runtimeAfter.filter(c => c[0] === 'Goblin')).toEqual([]);
     });
 
     it('clears NO creature on a detail-less JOIN, an off-board roller, or an on-board NON-PLAYER roller (all three early-exit guards)', async () => {
@@ -331,55 +286,49 @@ describe('Initiative - initiative-rolled seam', () => {
         ]));
     });
 
-    it('clears dominated expirations with exact args in the ROLLER\'s queue only, preserving non-dominated entries and the non-roller\'s queue', async () => {
-        const ALICE_ENTRY = { target: 'Enemy1', effects: [{ type: 'dominated', effect: 'dominated', duration: '1 round' }] };
+    it('clears dominated expirations in the ROLLER\'s queue only — non-dominated entries survive the filtered write, the non-roller\'s queue is untouched, and a roller with nothing dominated rewrites nothing (#864)', async () => {
+        const ALICE_DOMINATED = { target: 'Enemy1', effects: [{ type: 'dominated', effect: 'dominated', duration: '1 round' }] };
+        const ALICE_CHARMED = { target: 'Enemy2', effects: [{ type: 'charmed', effect: 'charmed', duration: '1 turn' }] };
         const { runtimeAfter, expireAfter } = await mountAndBaseline(
-            { round: 1, creatures: [{ name: 'Alice', type: 'player' }, { name: 'Bob', type: 'player' }] },
-            { seedRuntime: (key, prop) => {
-                if (prop !== 'pendingExpirations') return null;
-                if (key === 'Alice') return [
-                    ALICE_ENTRY,
-                    { target: 'Enemy2', effects: [{ type: 'charmed', effect: 'charmed', duration: '1 turn' }] },
-                ];
-                // Bob is NOT the roller: even his dominated queue must survive
-                // Alice's roll untouched (per-creature seam law, owner 2026-11-10).
-                return [
-                    { target: 'Enemy3', effects: [{ type: 'dominated', effect: 'dominated', duration: '1 round' }] },
-                ];
-            } },
+            { round: 1, creatures: [{ name: 'Alice', type: 'player' }, { name: 'Bob', type: 'player' }, { name: 'Carol', type: 'player' }] },
+            {
+                dispatches: ['Alice', 'Carol'],
+                seedRuntime: (key, prop) => {
+                    if (prop !== 'pendingExpirations') return null;
+                    if (key === 'Alice') return [ALICE_DOMINATED, ALICE_CHARMED];
+                    // Bob is NOT a roller: even his dominated queue must
+                    // survive Alice's roll untouched (per-creature seam law,
+                    // owner 2026-11-10).
+                    if (key === 'Bob') return [
+                        { target: 'Enemy3', effects: [{ type: 'dominated', effect: 'dominated', duration: '1 round' }] },
+                    ];
+                    // Carol IS a roller but her queue holds nothing dominated:
+                    // the #864 only-if-changed guard must rewrite NOTHING
+                    // (was: unconditional identical-array write per roll).
+                    if (key === 'Carol') return [
+                        { target: 'Enemy4', effects: [{ type: 'charmed', effect: 'charmed', duration: '1 turn' }] },
+                        { target: 'Enemy5', effects: [{ type: 'frightened', effect: 'frightened', duration: '1 minute' }] },
+                    ];
+                    return null;
+                },
+            },
         );
 
+        // Exactly ONE expiry clear across BOTH rolls — Alice's dominated entry
+        // with exact args; the owning queue entry rides along as the 5th arg
+        // (clock provenance for the condition-expiry log row). Carol's roll
+        // adds no clear call.
         expect(expireAfter).toEqual([
-            // The owning queue entry rides along as the 5th arg (clock
-            // provenance for the condition-expiry log row).
-            [[{ type: 'dominated', effect: 'dominated', duration: '1 round' }], 'Enemy1', 'Alice', 'test-campaign', ALICE_ENTRY],
+            [[{ type: 'dominated', effect: 'dominated', duration: '1 round' }], 'Enemy1', 'Alice', 'test-campaign', ALICE_DOMINATED],
         ]);
-        // The filtered write keeps the charmed entry byte-exactly; Bob's
-        // dominated queue is never rewritten.
-        expect(runtimeAfter).toEqual(expect.arrayContaining([
-            ['Alice', 'pendingExpirations', [
-                { target: 'Enemy2', effects: [{ type: 'charmed', effect: 'charmed', duration: '1 turn' }] },
-            ], 'test-campaign'],
-        ]));
-        expect(runtimeAfter.filter(c => c[0] === 'Bob' && c[1] === 'pendingExpirations')).toEqual([]);
-    });
-
-    // #864 churn pin (fix#170 only-if-changed guard law): a non-empty
-    // pendingExpirations list with NO dominated entries must produce ZERO
-    // rewrites of the identical array (was: unconditional write per invocation).
-    it('does not rewrite pendingExpirations when nothing dominated was cleared', async () => {
-        const unchangedList = [
-            { target: 'Enemy1', effects: [{ type: 'charmed', effect: 'charmed', duration: '1 turn' }] },
-            { target: 'Enemy2', effects: [{ type: 'frightened', effect: 'frightened', duration: '1 minute' }] },
-        ];
-        const { runtimeAfter, expireAfter } = await mountAndBaseline(
-            { round: 1, creatures: [{ name: 'Alice', type: 'player' }] },
-            { seedRuntime: (key, prop) => (prop === 'pendingExpirations' ? unchangedList : null) },
-        );
-
-        // Nothing dominated: no expiry clears AND no identical-array rewrite.
-        expect(expireAfter).toEqual([]);
-        expect(runtimeAfter.filter(c => c[1] === 'pendingExpirations')).toEqual([]);
+        // Exactly ONE pendingExpirations rewrite across BOTH rolls: Alice's
+        // filtered list keeps the charmed entry byte-exactly. Carol's roll
+        // (nothing dominated) rewrites nothing (#864), and Bob's dominated
+        // queue is never rewritten (non-roller) — the single-write equality
+        // IS the assertion.
+        expect(runtimeAfter.filter(c => c[1] === 'pendingExpirations')).toEqual([
+            ['Alice', 'pendingExpirations', [ALICE_CHARMED], 'test-campaign'],
+        ]);
     });
 
     it('writes nothing when the combat summary cache is empty at the seam', async () => {

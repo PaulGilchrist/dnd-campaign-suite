@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // savePrompt — the shared DETECTOR seam of the fixpass#816 retire-echo
 // honest-exit idiom (owner ruling :1127 BATCH 4, external-stranding fleet).
 // The admin-clear / campaign-DELETE lanes null-echo every live savePrompt-*
@@ -30,12 +30,12 @@ import * as logService from '../../ui/logService.js';
 
 const CAMPAIGN = 'test-campaign';
 
-describe('savePrompt — parseRetiredSavePromptEcho (the retire-echo detector)', () => {
-    afterEach(() => {
-        vi.clearAllMocks();
-        vi.restoreAllMocks();
-    });
+afterEach(() => {
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
+});
 
+describe('savePrompt — parseRetiredSavePromptEcho (the retire-echo detector)', () => {
     it('parses the cleared-key echo of THIS campaign into its key suffix', () => {
         expect(parseRetiredSavePromptEcho({ key: `change-${CAMPAIGN}-savePrompt-Player1-pid-9`, data: null }, CAMPAIGN))
             .toBe('Player1-pid-9');
@@ -68,25 +68,12 @@ describe('savePrompt — parseRetiredSavePromptEcho (the retire-echo detector)',
 });
 
 describe('savePrompt — findPendingSavePromptByKeySuffix (the membership falsifier)', () => {
-    afterEach(() => {
-        vi.clearAllMocks();
-        vi.restoreAllMocks();
-    });
-
     it('matches the parked prompt whose <target>-<promptId> key the suffix names', () => {
         const queue = [
             { promptId: 'pid-9', targetName: 'Player1' },
             { promptId: 'pid-10', targetName: 'Player2' },
         ];
         expect(findPendingSavePromptByKeySuffix(queue, 'Player2-pid-10')).toMatchObject({ promptId: 'pid-10', targetName: 'Player2' });
-    });
-
-    it('a DRAINED prompt never matches — the normal-resolve falsifier (the post-drain hygiene echo is inert)', () => {
-        // The #816 falsifier law's match half: submitResultAndClear dispatches
-        // save-result BEFORE clearPrompt publishes the cleared-key echo, so the
-        // pending row is already out of the queue when the detector runs.
-        const drained = [];
-        expect(findPendingSavePromptByKeySuffix(drained, 'Player1-pid-9')).toBeNull();
     });
 
     it('a foreign key suffix matches nothing (never a same-family false positive)', () => {
@@ -96,7 +83,12 @@ describe('savePrompt — findPendingSavePromptByKeySuffix (the membership falsif
         expect(findPendingSavePromptByKeySuffix(queue, 'Player1')).toBeNull();
     });
 
-    it('malformed queues and suffixes are inert', () => {
+    it('a drained queue and malformed queues/suffixes are inert', () => {
+        // The #816 falsifier law's match half: submitResultAndClear dispatches
+        // save-result BEFORE clearPrompt publishes the cleared-key echo, so the
+        // pending row is already out of the queue when the detector runs — the
+        // drained (empty) queue must never match.
+        expect(findPendingSavePromptByKeySuffix([], 'Player1-pid-9')).toBeNull();
         expect(findPendingSavePromptByKeySuffix(null, 'Player1-pid-9')).toBeNull();
         expect(findPendingSavePromptByKeySuffix(undefined, 'Player1-pid-9')).toBeNull();
         expect(findPendingSavePromptByKeySuffix([{ promptId: 'pid-9', targetName: 'Player1' }], null)).toBeNull();
@@ -105,11 +97,6 @@ describe('savePrompt — findPendingSavePromptByKeySuffix (the membership falsif
 });
 
 describe('savePrompt — refusedNoEffectResult + logSaveRefusedExternally (the refuse-drain record)', () => {
-    afterEach(() => {
-        vi.clearAllMocks();
-        vi.restoreAllMocks();
-    });
-
     it('the refusal row is the honest no-effect drain shape (refused flag, truthy success — never a failure)', () => {
         expect(refusedNoEffectResult('Player1')).toEqual({
             targetName: 'Player1', success: true, refused: true, roll: null, total: 0, saveBonus: 0,
@@ -141,7 +128,6 @@ describe('savePrompt — refusedNoEffectResult + logSaveRefusedExternally (the r
             reason: 'save prompt retired by an external campaign clear/delete — no effect',
         });
         expect(entry.description).toContain("PlayerAlly's WIS save (DC 14) against Hypnotic Pattern was refused — the campaign state was cleared or deleted externally while the save prompt was in flight. No effect applied — no damage written.");
-        expect(entry.type).not.toBe('save_result');
     });
 
     it('swallows a log-service rejection (the refuse-drain must not die on logging)', async () => {

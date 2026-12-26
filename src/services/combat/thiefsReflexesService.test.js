@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // LANE: Thief's Reflexes (2024 Thief master's option, public/data/2024/classes.json)
 // SECOND-TURN GRANT service. This file owns the ONLY real implementation coverage:
 // every consumer lane (createCreatureHandlers, initiativeProcessing, Initiative,
@@ -66,7 +66,6 @@ vi.mock('../ui/logService.js', () => ({
 
 import { maybeGrantThiefsReflexesSecondTurn, isSecondTurnEntry } from './thiefsReflexesService.js';
 import * as useRuntimeState from '../../hooks/runtime/useRuntimeState.js';
-import { getRuntimeUsesKey } from '../shared/usesKey.js';
 
 const TWIN_NAME = `${HOLDER} (Second Turn)`;
 // Verbatim runtime info for the disk feature (public/data/2024/classes.json ->
@@ -184,10 +183,12 @@ describe("Thief's Reflexes second-turn service", () => {
     }
   });
 
-  // No resourceKey on the action -> DEFAULT byte fallback, which must equal the
-  // shared uses-key derivation for the disk feature name.
+  // No resourceKey on the action -> the service's DEFAULT byte fallback. The
+  // strict fake store above only accepts 'thiefsReflexesUses', so a clean
+  // grant+spend here proves the default key equals the shared uses-key
+  // derivation (the derivation itself is pinned in automationInfoBuilder/
+  // diverse.test.js + shared/usesKey.test.js — not re-asserted here).
   it('finds the feature under automation.specialActions and spends the default resource key', () => {
-    expect(getRuntimeUsesKey("Thief's Reflexes")).toBe(RESOURCE_KEY);
     const characters = [{
       name: HOLDER,
       computedStats: { automation: { specialActions: [{ type: 'extra_action', name: "Thief's Reflexes", uses: 1, firstRoundOnly: true }] } },

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import * as useRuntimeState from '../../../hooks/runtime/useRuntimeState.js';
@@ -227,20 +227,6 @@ describe('ResourcePoolModal forward conversion', () => {
     expect(screen.getByRole('button', { name: /Expend Level 1 Slot/i }).disabled).toBe(false);
   });
 
-  it('keeps the Expend button disabled when the default-selected level has no slots left', () => {
-    setupRuntimeMock({ wildShapeUses: 0, spell_slots_level_1: 0 });
-    const { handleClose } = renderModal(makePlayerStats(), FWD);
-
-    // The default selection (level 1) is empty: the row radio is disabled (see
-    // the table-render test) and the Expend button gates the same predicate.
-    const button = screen.getByRole('button', { name: /Expend Level 1 Slot/i });
-    expect(button.disabled).toBe(true);
-    fireEvent.click(button);
-
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(handleClose).not.toHaveBeenCalled();
-  });
 });
 
 // ── Archdruid: Nature Magician (Wild Shape -> spell slot, 2 levels per use) ──
@@ -414,7 +400,10 @@ describe('ResourcePoolModal data integrity', () => {
     expect(findRowByCell(0, 1).children[1].textContent).toBe('4 / 4');
     clamped.unmount();
 
-    // Missing spellAbilities and tracked resources render as 0 / 0, fully disabled.
+    // Missing spellAbilities and tracked resources render as 0 / 0, fully
+    // disabled: every radio AND the Expend button gate the same zero-slot
+    // predicate, and a click on the disabled button stands down (zero writes,
+    // no close) — absorbed from the former default-selected-level-empty test.
     setupRuntimeMock({});
     const stats = makePlayerStats({ spellAbilities: undefined, _trackedResources: undefined });
     const { handleClose } = renderModal(stats, FWD);
@@ -426,7 +415,9 @@ describe('ResourcePoolModal data integrity', () => {
       expect(row.children[1].textContent).toBe('0 / 0');
       expect(row.querySelector('input[type="radio"]').disabled).toBe(true);
     }
-    fireEvent.click(screen.getByRole('button', { name: /Expend Level 1 Slot/i }));
+    const button = screen.getByRole('button', { name: /Expend Level 1 Slot/i });
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
     expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
     expect(handleClose).not.toHaveBeenCalled();
   });

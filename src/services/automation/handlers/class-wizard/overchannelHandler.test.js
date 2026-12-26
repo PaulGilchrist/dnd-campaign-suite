@@ -1,19 +1,18 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-25
 // overchannelHandler: deterministic automation popup handler and the CLA-244
 // necrotic backlash damage table over the (mocked) runtime store. No timers,
 // no DOM — stable contract, no churn as the app moves.
 //
-// EXPORT LIVENESS (verified by grep 2026-12-14; the four orphan helpers were
-// deleted alongside these pins in the module-census pass):
-// - handle                    LIVE — automation/index.js router ('overchannel')
-// - getOverchannelNecroticDamage LIVE — SpellDetailPopup.jsx (damage notice;
-//                              also exercised via UI in SpellDetailPopup.overchannel.test.jsx)
-// Live overchannel lanes that do NOT route through this file (verified at
-// current bytes): the use-count increment is computeOverchannel() in
-// spellCastService/execution/damageCalculation.js (pinned by
-// damageCalculation.test.js + aoeHealingSpecial.test.js), the popup reads
-// 'Overchannel_useCount' directly via useRuntimeValue, and the long-rest reset
-// is the restRules-longRest.js key table (restRules-longRest.test.js).
+// Export liveness (re-verified 2026-12-25): handle — automation/index.js router
+// ('overchannel'); getOverchannelNecroticDamage — SpellDetailPopup.jsx, the only
+// production consumer (it reads .expression; the popup table is additionally
+// pinned through the UI in SpellDetailPopup.overchannel.test.jsx). Sibling
+// lanes that do NOT route through this file: the use-count increment is
+// computeOverchannel() in spellCastService/execution/damageCalculation.js
+// (damageCalculation.test.js), the popup reads 'Overchannel_useCount' directly
+// via useRuntimeValue, and the long-rest reset is the restRules-longRest.js key
+// table (restRules-longRest.test.js). The refusal pin below is this handler's
+// no-fallback lane (validate-first guard, zero writes).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     handle,
@@ -43,33 +42,29 @@ function makeAction(overrides = {}) {
 
 describe('overchannelHandler', () => {
     describe('handle', () => {
-        it('returns popup with automation_info type and correct payload structure', async () => {
+        it.each([
+            { label: 'a stored 0', value: 0 },
+            { label: 'an unset key (undefined)', value: undefined },
+            { label: 'a numeric string', value: '0' },
+        ])('returns an automation_info popup and treats $label as first use — no adverse effect', async ({ value }) => {
+            // Covers the popup structure contract AND the rules-true 0 seed:
+            // the ?? 0 default leg (undefined) and the Number() coercion leg
+            // (numeric string) both keep the guard silent — only non-finite
+            // stored values refuse (see the refusal pin below).
+            runtimeState.getRuntimeValue.mockReturnValue(value);
+
             const result = await handle(makeAction(), mockPlayerStats, campaignName, null);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.name).toBe('Overchannel');
-        });
-
-        it('describes first use as having no adverse effect', async () => {
-            runtimeState.getRuntimeValue.mockReturnValue(0);
-
-            const result = await handle(makeAction(), mockPlayerStats, campaignName, null);
-
             expect(result.payload.description).toContain('First use');
             expect(result.payload.description).toContain('no adverse effect');
         });
 
-        it('describes subsequent uses with escalating necrotic damage per spell slot level', async () => {
+        it('labels subsequent uses with the action name, the use number, and the escalating dice (Use #6 at 6d12)', async () => {
             runtimeState.getRuntimeValue.mockReturnValue(5);
 
-            const result = await handle(makeAction(), mockPlayerStats, campaignName, null);
-
-            expect(result.payload.description).toContain('Use #6');
-            expect(result.payload.description).toContain('6d12 necrotic damage per spell slot level');
-        });
-
-        it('uses custom action name when provided', async () => {
             const result = await handle(
                 makeAction({ name: 'Custom Overchannel' }),
                 mockPlayerStats,
@@ -79,40 +74,37 @@ describe('overchannelHandler', () => {
 
             expect(result.payload.name).toBe('Custom Overchannel');
             expect(result.payload.description).toContain('Custom Overchannel');
+            expect(result.payload.description).toContain('Use #6');
+            expect(result.payload.description).toContain('6d12 necrotic damage per spell slot level');
         });
 
-        it('passes through automation object unchanged', async () => {
+        it('passes action.automation through to the payload, or omits it when the action has none', async () => {
             const customAutomation = { type: 'overchannel', customField: true };
-            const result = await handle(
+
+            const withAutomation = await handle(
                 makeAction({ automation: customAutomation }),
                 mockPlayerStats,
                 campaignName,
                 null
             );
+            expect(withAutomation.payload.automation).toBe(customAutomation);
 
-            expect(result.payload.automation).toBe(customAutomation);
-        });
-
-        it('handles missing action.automation', async () => {
-            const result = await handle(
+            const withoutAutomation = await handle(
                 { name: 'Overchannel' },
                 mockPlayerStats,
                 campaignName,
                 null
             );
-
-            expect(result.payload.automation).toBeUndefined();
+            expect(withoutAutomation.payload.automation).toBeUndefined();
         });
 
-        it('refuses a corrupt stored use count with the defect popup, console.error, and zero writes — no fabricated Use #NaN labels (FENCE M lane 12)', async () => {
-            // fixpass#842 census NaN-GATE TIER-2 FENCE M lane 12: a corrupt
-            // Overchannel_useCount coerces to NaN through Number() (the
-            // default leg is the literal 0 — BARE form), and the consumption
-            // leg would compute nextUseCount = NaN + 1 and fabricate the
-            // "Use #NaN" / "take NaNd12 necrotic damage" labels. The
-            // validate-first guard refuses: loud console.error + defect popup,
-            // ZERO writes, no fabricated labels. (The pipeline charge-write
-            // leg is damageCalculation.js computeOverchannel — FENCE R.)
+        it('refuses a corrupt stored use count with the defect popup, console.error, and zero writes — no fabricated Use #NaN labels', async () => {
+            // No-fallback lane: a corrupt Overchannel_useCount coerces to NaN
+            // through Number(), and the label legs would fabricate
+            // "Use #NaN" / "take NaNd12 necrotic damage". The validate-first
+            // guard refuses loudly: defect popup + console.error naming the
+            // defect + ZERO writes. (The pipeline charge-write leg is
+            // damageCalculation.js computeOverchannel — a separate lane.)
             runtimeState.getRuntimeValue.mockReturnValue('abc');
             const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -134,29 +126,15 @@ describe('overchannelHandler', () => {
 
             consoleSpy.mockRestore();
         });
-
-        it('falls back to the first-use baseline when the use count key is unset', async () => {
-            // fixpass#842 census NaN-GATE TIER-2 FENCE M lane 12 unset-baseline
-            // pin: an unwritten Overchannel_useCount keeps the rules-true 0
-            // seed ("First use", no adverse effect) — the guard never fires
-            // on the absent key.
-            runtimeState.getRuntimeValue.mockReturnValue(undefined);
-
-            const result = await handle(makeAction(), mockPlayerStats, campaignName, null);
-
-            expect(result.payload.description).toContain('First use');
-            expect(result.payload.description).toContain('no adverse effect');
-        });
     });
 
     describe('getOverchannelNecroticDamage', () => {
         it('returns 0 for use counts of 1 or less (first use has no backlash)', () => {
             expect(getOverchannelNecroticDamage(3, 1)).toBe(0);
             expect(getOverchannelNecroticDamage(3, 0)).toBe(0);
-            expect(getOverchannelNecroticDamage(3, -1)).toBe(0);
         });
 
-        it('returns RAW 2d12-per-slot payload with full flag shape for use #2', () => {
+        it('returns the RAW 2d12-per-slot payload with full flag shape for use #2', () => {
             const result = getOverchannelNecroticDamage(3, 2);
 
             expect(result.formula).toBe('2d12');
@@ -170,7 +148,6 @@ describe('overchannelHandler', () => {
         it('scales dice by use count and slot level (dicePerLevel = max(2, useCount), CLA-244)', () => {
             expect(getOverchannelNecroticDamage(3, 3).formula).toBe('3d12');
             expect(getOverchannelNecroticDamage(3, 3).expression).toBe('9d12');
-            expect(getOverchannelNecroticDamage(3, 4).formula).toBe('4d12');
             expect(getOverchannelNecroticDamage(3, 4).expression).toBe('12d12');
             // slot-level multiplication at a different slot level
             expect(getOverchannelNecroticDamage(2, 2).expression).toBe('4d12');

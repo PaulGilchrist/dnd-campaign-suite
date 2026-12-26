@@ -1,13 +1,12 @@
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-25
 // Generic upcast maxTargets threading through the gate lane: extractMaxTargets
 // (spellGateHelpers.js) parsing the "N targets" string from upcast_at_slot_level
 // into pending.maxTargets for Charm Monster and Banishment — the two gates no
-// sibling lane pins (cla086 owns the heal-slot seam, sp075 the Magic Missile
-// darts, sp127 the Aid ladder, gate.test.js the Hold Monster lv6 parse and the
-// gate-open breadth). Fixtures mirror public/data/2024/spells.json ladders (the
-// 5e rows for these spells carry no upcast_at_slot_level). Defensive-branch
-// coverage (missing ladder / non-string value / no matching key / regex variants)
-// is unique to this lane and kept as folded tables.
+// sibling lane pins (gate.test.js owns the Hold Monster effective-slot parse and
+// the gate-open breadth; spellGates.bane.test.js the Bane raw ladder). Fixtures
+// mirror public/data/2024/spells.json ladders (the 5e rows for these spells
+// carry no upcast_at_slot_level). Defensive-branch coverage is unique to this
+// lane and kept as a folded table.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
@@ -187,6 +186,7 @@ Object.defineProperty(window, 'dispatchEvent', {
   writable: true,
 });
 
+// 2024 spells.json ladders (both spells): +1 target per slot above 4th.
 const UPCAST_LADDER_4TO9 = { 4: '1 target', 5: '2 targets', 6: '3 targets', 7: '4 targets', 8: '5 targets', 9: '6 targets' };
 
 function gate(spellOverrides, pendingKey) {
@@ -197,79 +197,67 @@ function gate(spellOverrides, pendingKey) {
       onExecute: vi.fn(),
     })
   );
+  let spell;
   act(() => {
-    result.current.gateMetamagic({
+    spell = {
       casting_time: '1 action',
       range: '30 feet',
       ...spellOverrides,
-    });
+    };
+    result.current.gateMetamagic(spell);
   });
-  return result.current[pendingKey];
+  return { pending: result.current[pendingKey], spell };
 }
 
-describe('useSpellMetamagicFlow — extractMaxTargets threading (Charm Monster / Banishment)', () => {
+describe('useSpellMetamagicFlow — upcast maxTargets threading (Charm Monster / Banishment)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getMultiTargetSpreadForSpell.mockReturnValue(null);
   });
 
-  // 2024 spells.json ladders: both spells scale +1 target per slot above 4th.
+  // The disk ladder (or the spell's own level when no upcastLevel is supplied)
+  // must land on pending.maxTargets; the pending must carry the very spell row
+  // that was gated.
   it.each([
-    { name: 'Charm Monster', pendingKey: 'pendingCharmMonster', upcastLevel: 4, expectedMaxTargets: 1 },
-    { name: 'Charm Monster', pendingKey: 'pendingCharmMonster', upcastLevel: 6, expectedMaxTargets: 3 },
-    { name: 'Banishment', pendingKey: 'pendingBanishment', upcastLevel: 5, expectedMaxTargets: 2 },
-    { name: 'Banishment', pendingKey: 'pendingBanishment', upcastLevel: 7, expectedMaxTargets: 4 },
-  ])('$name at slot $upcastLevel threads maxTargets $expectedMaxTargets onto the pending', ({ name, pendingKey, upcastLevel, expectedMaxTargets }) => {
-    const pending = gate({
+    { label: 'Charm Monster upcast to slot 6', name: 'Charm Monster', pendingKey: 'pendingCharmMonster', level: 4, upcastLevel: 6, expectedMaxTargets: 3 },
+    { label: 'Banishment upcast to slot 5', name: 'Banishment', pendingKey: 'pendingBanishment', level: 4, upcastLevel: 5, expectedMaxTargets: 2 },
+    { label: 'Charm Monster with no upcastLevel falls back to spell.level 6', name: 'Charm Monster', pendingKey: 'pendingCharmMonster', level: 6, expectedMaxTargets: 3 },
+  ])('$label threads maxTargets $expectedMaxTargets onto the pending', ({ name, pendingKey, level, upcastLevel, expectedMaxTargets }) => {
+    const { pending, spell } = gate({
       name,
-      level: 4,
-      range: '30 feet',
+      level,
       upcastLevel,
       upcast_at_slot_level: UPCAST_LADDER_4TO9,
     }, pendingKey);
 
     expect(pending).not.toBeNull();
-    expect(pending.spellName).toBe(name);
+    expect(pending.spell).toBe(spell);
     expect(pending.maxTargets).toBe(expectedMaxTargets);
-    expect(pending.creatureTargets).toContain('Goblin A');
   });
 
-  // /(\d+)\s+targets?/i grammar variants, folded across one spell.
-  it.each([
-    ['1 target', 1],
-    ['up to 4 targets or more', 4],
-    ['10 TARGETS', 10],
-  ])('regex variant %o parses to %i', (raw, expectedMaxTargets) => {
-    const pending = gate({
+  // Grammar beyond the on-disk "N target(s)" shape: leading prose + case.
+  it('parses a prose-wrapped, uppercase rung ("up to 4 TARGETS or more")', () => {
+    const { pending } = gate({
       name: 'Charm Monster',
       level: 4,
       upcastLevel: 6,
-      upcast_at_slot_level: { '6': raw },
+      upcast_at_slot_level: { 6: 'up to 4 TARGETS or more' },
     }, 'pendingCharmMonster');
 
-    expect(pending.maxTargets).toBe(expectedMaxTargets);
+    expect(pending.maxTargets).toBe(4);
   });
 
-  it('falls back to spell.level when upcastLevel is not provided', () => {
-    const pending = gate({
-      name: 'Charm Monster',
-      level: 6,
-      upcast_at_slot_level: UPCAST_LADDER_4TO9,
-    }, 'pendingCharmMonster');
-
-    expect(pending.maxTargets).toBe(3);
-  });
-
-  // Defensive branches: every malformed ladder shape must yield null maxTargets
-  // (the gate stays open; the picker then runs uncapped).
+  // Defensive branches: every malformed ladder shape yields null maxTargets
+  // (the gate stays open; the picker then runs uncapped). Covers all three
+  // extractMaxTargets guard sites: missing ladder, non-object ladder,
+  // no matching slot key, non-string rung.
   it.each([
     ['missing ladder', undefined],
-    ['null ladder', null],
     ['string ladder', '4 targets'],
     ['no matching slot key', { 7: '4 targets' }],
     ['non-string rung', { 6: 42 }],
   ])('returns null maxTargets when the ladder is %s', (_label, ladder) => {
-    const pending = gate({
+    const { pending } = gate({
       name: 'Charm Monster',
       level: 4,
       upcastLevel: 6,

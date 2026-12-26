@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // Regenerate-from-stamped-opts service (VG backlog 2026-11-12): the stamped
 // generationOpts must reach the correct CLIENT generator VERBATIM (Room Adjacent →
 // generateAdjacentDungeon, BSP → generateDungeon, Terrain → generateHexTerrain), and
@@ -225,10 +225,6 @@ describe('regenerateMapDocument — settlement mode (settlement-maps Phase 6)', 
         expect(addEntry).toHaveBeenCalledTimes(1);
     });
 
-    it('describeGenerationOpts names the size class', () => {
-        expect(describeGenerationOpts({ mode: 'settlement', seed: 42, gridSize: 40, sizeClass: 'village' }))
-            .toBe('Generated with: Mode: Settlement · Seed: 42 · Grid size: 40 · Size: Village');
-    });
 });
 
 describe('regenerateMapDocument — PUT preserves identity, replaces layout', () => {
@@ -373,6 +369,12 @@ describe('describeGenerationOpts — read-only tooltip copy', () => {
             TERRAIN_OPTS,
             { density: 0.5, roomSize: 'standard', roomCount: 8, minRoom: 4, maxRoom: 9, corridorLength: 'compact', layoutStyle: 'balanced' },
             'Generated with: Mode: Terrain · Seed: 7 · Grid size: 30',
+        ],
+        [
+            'settlement',
+            { mode: 'settlement', seed: 42, gridSize: 40, sizeClass: 'village' },
+            { density: 0.5, roomSize: 'standard', roomCount: 8, corridorLength: 'compact' },
+            'Generated with: Mode: Settlement · Seed: 42 · Grid size: 40 · Size: Village',
         ],
     ])('%s copy names only the stamped mode\'s knobs — foreign keys never leak', (_mode, plain, foreign, expected) => {
         expect(describeGenerationOpts(plain)).toBe(expected);

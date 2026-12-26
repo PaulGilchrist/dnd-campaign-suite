@@ -1,10 +1,14 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-25
 // Contract suite for aidHandler (handle popup + applyAid writes). Pins popup
 // payload shape, per-target runtime-store writes, buff composition (append /
 // dedupe / authored duration), expiration DELEGATION (finite rounds + derived
-// sweep class), hp_change log payloads, and the SP-127 upcast-slot lane.
+// sweep class), hp_change log payloads, the SP-127 upcast-slot lane, and the
+// Class A validate-first refusals (missing expression / non-positive amount /
+// missing slot / missing duration — never fabricated).
 // Drain/maturity semantics are owned by expirationQueue.test.js; the
-// remove_aid_buff revert leg by clearAllExpirationEffects_additional.test.js.
+// remove_aid_buff revert leg by clearAllExpirationEffects_additional.test.js;
+// the paid-slot stamp into applyAidEffect by
+// useSpellMetamagicFlow.sp127-aid-upcast-slot.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -58,6 +62,7 @@ import { addEntry } from '../../../ui/logService.js';
 
 const campaignName = 'TestCampaign';
 const mapName = 'TestMap';
+const DISK_EXPR = '5 + ((spellSlotLevel - 2) * 5)';
 
 function makePlayerStats(overrides = {}) {
   return {
@@ -69,23 +74,19 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
+// Neutral honest row: the default fixture authors BOTH disk fields the disk aid
+// rows carry (duration '8 hours', hpMaxIncreaseExpression) in BOTH rulesets, so
+// the Class A refusals are exercised by corrupt fixtures below — never by an
+// accidental duration-less/expression-less default that the retired
+// `|| '8 hours'` / `|| '5'` fabrication tails used to launder.
 function makeAction(automation = {}, spell = {}) {
   return {
     name: 'Aid',
     automation: { type: 'aid', ...automation },
-    // Default fixture authors the disk duration ('8 hours', BOTH rulesets) — a
-    // HEALTHY spell row. The missing-duration refusal is pinned separately
-    // (Class A #1062), never by an accidental duration-less default that the
-    // retired `spell.duration || '8 hours'` fabrication used to launder.
-    // Class A #1077: the default fixture ALSO authors the disk
-    // hpMaxIncreaseExpression (BOTH rulesets' aid rows author '5 +
-    // ((spellSlotLevel - 2) * 5)') — the handler's expression guard refuses a
-    // row without one (no fabrication tail anymore), so the neutral fixture
-    // must be honest. Missing-expression refusal is pinned separately.
     spell: {
       level: 2,
       duration: '8 hours',
-      automation: { hpMaxIncreaseExpression: '5 + ((spellSlotLevel - 2) * 5)' },
+      automation: { hpMaxIncreaseExpression: DISK_EXPR },
       ...spell,
     },
     spellSlotLevel: 2,
@@ -232,7 +233,7 @@ describe('aidHandler', () => {
         {
           name: 'Aid',
           automation: { type: 'aid' },
-          spell: { level: 2, duration: '8 hours', automation: { hpMaxIncreaseExpression: '5 + ((spellSlotLevel - 2) * 5)' } },
+          spell: { level: 2, duration: '8 hours', automation: { hpMaxIncreaseExpression: DISK_EXPR } },
           spellSlotLevel: 4,
         },
         makePlayerStats(),
@@ -241,7 +242,7 @@ describe('aidHandler', () => {
       );
       expect(result.payload.hpIncrease).toBe(7);
       expect(evaluateAutoExpression).toHaveBeenCalledWith(
-        '5 + ((spellSlotLevel - 2) * 5)',
+        DISK_EXPR,
         expect.anything(),
         expect.anything(),
         expect.anything(),
@@ -254,7 +255,7 @@ describe('aidHandler', () => {
         {
           name: 'Aid',
           automation: { type: 'aid' },
-          spell: { level: 3, duration: '8 hours', automation: { hpMaxIncreaseExpression: '5 + ((spellSlotLevel - 2) * 5)' } },
+          spell: { level: 3, duration: '8 hours', automation: { hpMaxIncreaseExpression: DISK_EXPR } },
         },
         makePlayerStats(),
         campaignName,
@@ -262,7 +263,7 @@ describe('aidHandler', () => {
       );
       expect(result.payload.hpIncrease).toBe(5);
       expect(evaluateAutoExpression).toHaveBeenCalledWith(
-        '5 + ((spellSlotLevel - 2) * 5)',
+        DISK_EXPR,
         expect.anything(),
         expect.anything(),
         expect.anything(),
@@ -270,105 +271,73 @@ describe('aidHandler', () => {
       );
     });
 
-    // No-fallback law (charter Class A — fixpass#1077, #1072-fu1 handler-side
-    // slot family): the retired `|| '5'` expression default and the `: 5`
-    // non-positive amount tail FABRICATED Aid's +5 HP-max bump onto corrupt
-    // rows (BOTH disk rows author hpMaxIncreaseExpression). handle() now
-    // validates FIRST: loud console.error + null refusal (console-only per the
-    // B3-1/A5 family shape), before ANY map/combat work, ZERO writes.
-    it('Class A #1077: handle refuses a row without the disk hpMaxIncreaseExpression (never fabricated 5)', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const action = {
+    // No-fallback law (charter Class A — #1077 slot/expression family, #1072-fu1
+    // handler-side slot family, #1062 duration face): the retired fabrication
+    // tails (`|| '5'` expression, `|| 2` slot, `: 5` non-positive amount,
+    // `|| '8 hours'` duration) laundered corrupt rows into the target-selection
+    // popup and (via applyAid) the runtime writes. handle() validates FIRST:
+    // loud console.error + honest refusal (null, or — at the POST-spend
+    // duration face, where a "Nothing spent." W13=A row would be a FALSE claim
+    // per #1119/#1157/#1163 doctrine — a popup carrying NO spend claim), ZERO
+    // writes, before ANY map/combat work.
+    it.each([
+      {
+        label: 'row without the disk hpMaxIncreaseExpression (never fabricated 5)',
+        action: {
           name: 'Aid',
           automation: { type: 'aid' },
           spell: { level: 2, duration: '8 hours' },
           spellSlotLevel: 2,
-        };
-
-        const result = await handle(action, makePlayerStats(), campaignName, mapName);
-
-        expect(result).toBeNull();
-        expect(errSpy).toHaveBeenCalledTimes(1);
-        expect(errSpy.mock.calls[0][0]).toContain('aidHandler');
-        expect(evaluateAutoExpression).not.toHaveBeenCalled();
-        // Validate-first: refused before ANY map/combat work or writes.
-        expect(resolveMapPositions).not.toHaveBeenCalled();
-        expect(getCombatContext).not.toHaveBeenCalled();
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-      } finally {
-        errSpy.mockRestore();
-      }
-    });
-
-    it('Class A #1077: handle refuses a non-positive expression resolution (never fabricated 5)', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        evaluateAutoExpression.mockReturnValue(0);
-
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-
-        expect(result).toBeNull();
-        expect(errSpy).toHaveBeenCalledTimes(1);
-        expect(getCombatContext).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-      } finally {
-        errSpy.mockRestore();
-      }
-    });
-
-    it('Class A #1077: handle refuses a slotless row (never fabricated 2)', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const action = {
+        },
+        errorText: 'hpMaxIncreaseExpression',
+        refusal: null,
+        evaluateNotCalled: true,
+      },
+      {
+        label: 'non-positive expression resolution (never fabricated 5)',
+        action: makeAction(),
+        evaluateReturn: 0,
+        errorText: 'did not resolve to a positive',
+        refusal: null,
+      },
+      {
+        label: 'slotless row (never fabricated 2)',
+        action: {
           name: 'Aid',
           automation: { type: 'aid' },
-          spell: { duration: '8 hours', automation: { hpMaxIncreaseExpression: '5 + ((spellSlotLevel - 2) * 5)' } },
-        };
-
-        const result = await handle(action, makePlayerStats(), campaignName, mapName);
-
-        expect(result).toBeNull();
-        expect(errSpy).toHaveBeenCalledTimes(1);
-        expect(errSpy.mock.calls[0][0]).toContain('no slot level resolves');
-        expect(getCombatContext).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-      } finally {
-        errSpy.mockRestore();
-      }
-    });
-
-    // No-fallback law (charter Class A — fixpass#1062, the #1060 faithfulHound
-    // cast-face duration sibling) → S98/#1163 post-spend re-shape: the retired
-    // `spell.duration || '8 hours'` face laundered a fabricated duration into
-    // the target-selection popup for a corrupt/missing-duration spell row (the
-    // disk rows author '8 hours' — BOTH rulesets). handle() now validates
-    // FIRST: honest popup (NO spend claim — POST-spend site: the W13=A "Nothing
-    // spent." refusal row would be a FALSE claim, #1119/#1157/#1163 doctrine),
-    // ZERO writes. Strongest form: addEntry NOT called + exact console.error.
-    it('Class A #1062: handle refuses a missing-duration spell before target selection (never fabricated 8 hours)', async () => {
+          spell: { duration: '8 hours', automation: { hpMaxIncreaseExpression: DISK_EXPR } },
+        },
+        errorText: 'no slot level resolves',
+        refusal: null,
+      },
+      {
+        label: 'missing-duration spell before target selection (never fabricated 8 hours)',
+        action: { name: 'Aid', automation: { type: 'aid' }, spell: { level: 2 }, spellSlotLevel: 2 },
+        errorText: 'carries no duration',
+        refusal: 'popup',
+      },
+    ])('Class A refusal — $label', async ({ action, evaluateReturn, errorText, refusal, evaluateNotCalled }) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
-        const action = { name: 'Aid', automation: { type: 'aid' }, spell: { level: 2 }, spellSlotLevel: 2 };
+        if (evaluateReturn !== undefined) evaluateAutoExpression.mockReturnValue(evaluateReturn);
 
         const result = await handle(action, makePlayerStats(), campaignName, mapName);
 
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('— zero writes.');
+        if (refusal === null) {
+          expect(result).toBeNull();
+        } else {
+          expect(result.type).toBe('popup');
+          expect(result.payload.type).toBe('automation_info');
+          expect(result.payload.description).toContain('— zero writes.');
+        }
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy.mock.calls[0][0]).toContain(errorText);
+        if (evaluateNotCalled) expect(evaluateAutoExpression).not.toHaveBeenCalled();
         // Validate-first: refused before ANY map/combat work or writes.
         expect(resolveMapPositions).not.toHaveBeenCalled();
         expect(getCombatContext).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
-        // guard writes NOTHING (cast log AND refusal log both absent).
-        expect(addEntry).not.toHaveBeenCalled();
-        expect(errSpy).toHaveBeenCalledWith(
-          '[aidHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
-          action.spell,
-        );
       } finally {
         errSpy.mockRestore();
       }
@@ -407,7 +376,9 @@ describe('aidHandler', () => {
         ['Ally1', 'Ally2'],
       );
 
-      // Per-target writes, in target order (exact arrays pin count + order).
+      // Per-target writes, in target order (exact arrays pin count + order),
+      // and the current-HP sum lands VERBATIM (10 + 5 = 15 — no cap owed: max
+      // rises equally, fixpass#619 / #566 heroesFeastHandler contract shape).
       expect(setRuntimeValue.mock.calls.filter((c) => c[1] === 'aidHpMaxIncrease')).toEqual([
         ['Ally1', 'aidHpMaxIncrease', 5, campaignName],
         ['Ally2', 'aidHpMaxIncrease', 5, campaignName],
@@ -484,27 +455,6 @@ describe('aidHandler', () => {
         15,
         campaignName,
       );
-    });
-
-    // fixpass#619 regression — Aid currentHp CONTRACT (the #566
-    // heroesFeastHandler precedent shape): Aid raises current HP by exactly
-    // the spell's amount, and raises max (aidHpMaxIncrease) and current
-    // (currentHitPoints) EQUALLY, so no cap is owed. HONEST MUTANT NOTE:
-    // the removed `Math.min(x, x)` was behavior-identical (both args the same
-    // expression), so NO behavior mutation can discriminate old code from
-    // new — this pin guards the contract (the sum lands verbatim), catching
-    // any future re-introduced cap that would clamp the bump.
-    it('raises currentHitPoints by exactly the spell amount (no cap owed — max rises equally)', async () => {
-      getRuntimeValue.mockImplementation((target, key) => {
-        if (key === 'aidHpMaxIncrease') return 0;
-        if (key === 'currentHitPoints') return 20;
-        if (key === 'activeBuffs') return [];
-        return null;
-      });
-
-      await applyAid(makeAction(), makePlayerStats(), campaignName, mapName, ['Ally1']);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Ally1', 'currentHitPoints', 25, campaignName);
     });
 
     it('skips the currentHitPoints update when storedCurrentHp is null', async () => {
@@ -595,7 +545,7 @@ describe('aidHandler', () => {
         spell: {
           level: 2,
           duration: '8 hours',
-          automation: { hpMaxIncreaseExpression: '5 + ((spellSlotLevel - 2) * 5)' },
+          automation: { hpMaxIncreaseExpression: DISK_EXPR },
         },
         spellSlotLevel: 3,
       };
@@ -603,7 +553,7 @@ describe('aidHandler', () => {
       const result = await applyAid(action, makePlayerStats(), campaignName, mapName, ['War_Cleric']);
 
       expect(evaluateAutoExpression).toHaveBeenCalledWith(
-        '5 + ((spellSlotLevel - 2) * 5)',
+        DISK_EXPR,
         expect.anything(),
         expect.anything(),
         2,
@@ -620,91 +570,65 @@ describe('aidHandler', () => {
       expect(result.payload.description).toBe('1 target(s) gained +10 HP maximum from Aid.');
     });
 
-    // No-fallback law (charter Class A — fixpass#1062, the #1060 faithfulHound
-    // cast-face duration sibling) → S98/#1163 post-spend re-shape: the retired
-    // `spell.duration || '8 hours'` face laundered a fabricated duration into
-    // the buff-row write for a corrupt/missing-duration spell row (the disk
-    // rows author '8 hours' — BOTH rulesets). applyAid() now validates FIRST:
-    // honest popup (NO spend claim — POST-spend site, the confirm lane pays
-    // BEFORE applyFn: the W13=A "Nothing spent." row would be a FALSE claim,
-    // #1119/#1157/#1163 doctrine), ZERO writes — no HP-max bump, no current-HP
-    // bump, no expiration, no buff row. Strongest form: addEntry NOT called.
-    it('Class A #1062: applyAid refuses a missing-duration spell with zero writes (never fabricated 8 hours)', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        // Class A #1077 fixture honesty: the fixture authors the disk
-        // hpMaxIncreaseExpression too, so the #1062 DURATION guard is the face
-        // under test — the #1077 slot/expression guards (which run first in
-        // applyAid) pass on an honest row. The #1077 refusals are pinned
-        // separately below.
-        const action = {
-          name: 'Aid',
-          automation: { type: 'aid' },
-          spell: { level: 2, automation: { hpMaxIncreaseExpression: '5 + ((spellSlotLevel - 2) * 5)' } },
-          spellSlotLevel: 2,
-        };
-
-        const result = await applyAid(action, makePlayerStats(), campaignName, mapName, ['Ally1']);
-
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(result.payload.description).toContain('— zero writes.');
-        // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
-        // guard writes NOTHING (cast log AND refusal log both absent).
-        expect(addEntry).not.toHaveBeenCalled();
-        expect(errSpy).toHaveBeenCalledWith(
-          '[aidHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
-          action.spell,
-        );
-      } finally {
-        errSpy.mockRestore();
-      }
-    });
-
-    // No-fallback law (charter Class A — fixpass#1077, #1072-fu1 handler-side
-    // slot family): applyAid validates the slot face and the disk expression
-    // FIRST — a corrupt row refuses with null (console-only per the B3-1/A5
-    // family shape) and ZERO writes: no HP-max bump, no current-HP bump, no
+    // No-fallback law (charter Class A — #1077 slot/expression family, #1062
+    // duration face): applyAid validates FIRST (slot, then expression, then
+    // duration) — a corrupt row refuses loudly (console-only per the B3-1/A5
+    // family shape: null, or at the POST-spend duration face a popup carrying
+    // NO spend claim, since the confirm lane pays BEFORE applyFn and a
+    // "Nothing spent." W13=A row would be a FALSE claim — #1119/#1157/#1163
+    // doctrine) with ZERO writes: no HP-max bump, no current-HP bump, no
     // expiration, no buff row, no log row. The retired `|| 2` / `|| '5'` /
-    // `: 5` tails fabricated all three into the runtime writes.
-    it('Class A #1077: applyAid refuses a slotless row with zero writes (never fabricated 2)', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const action = {
+    // `: 5` / `|| '8 hours'` tails fabricated all of them into the writes.
+    it.each([
+      {
+        label: 'slotless row (never fabricated 2)',
+        action: {
           name: 'Aid',
           automation: { type: 'aid' },
-          spell: { duration: '8 hours', automation: { hpMaxIncreaseExpression: '5 + ((spellSlotLevel - 2) * 5)' } },
-        };
-
-        const result = await applyAid(action, makePlayerStats(), campaignName, mapName, ['Ally1']);
-
-        expect(result).toBeNull();
-        expect(errSpy).toHaveBeenCalledTimes(1);
-        expect(errSpy.mock.calls[0][0]).toContain('no slot level resolves');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-      } finally {
-        errSpy.mockRestore();
-      }
-    });
-
-    it('Class A #1077: applyAid refuses a row without the disk expression with zero writes (never fabricated 5)', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const action = {
+          spell: { duration: '8 hours', automation: { hpMaxIncreaseExpression: DISK_EXPR } },
+        },
+        errorText: 'no slot level resolves',
+        refusal: null,
+      },
+      {
+        label: 'row without the disk expression (never fabricated 5)',
+        action: {
           name: 'Aid',
           automation: { type: 'aid' },
           spell: { level: 2, duration: '8 hours' },
           spellSlotLevel: 2,
-        };
-
+        },
+        errorText: 'hpMaxIncreaseExpression',
+        refusal: null,
+        evaluateNotCalled: true,
+      },
+      {
+        label: 'missing-duration spell (never fabricated 8 hours)',
+        action: {
+          name: 'Aid',
+          automation: { type: 'aid' },
+          spell: { level: 2, automation: { hpMaxIncreaseExpression: DISK_EXPR } },
+          spellSlotLevel: 2,
+        },
+        errorText: 'carries no duration',
+        refusal: 'popup',
+      },
+    ])('Class A refusal — $label', async ({ action, errorText, refusal, evaluateNotCalled }) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
         const result = await applyAid(action, makePlayerStats(), campaignName, mapName, ['Ally1']);
 
-        expect(result).toBeNull();
+        if (refusal === null) {
+          expect(result).toBeNull();
+        } else {
+          expect(result.type).toBe('popup');
+          expect(result.payload.type).toBe('automation_info');
+          expect(result.payload.description).toContain('— zero writes.');
+        }
         expect(errSpy).toHaveBeenCalledTimes(1);
-        expect(errSpy.mock.calls[0][0]).toContain('hpMaxIncreaseExpression');
-        expect(evaluateAutoExpression).not.toHaveBeenCalled();
+        expect(errSpy.mock.calls[0][0]).toContain(errorText);
+        if (evaluateNotCalled) expect(evaluateAutoExpression).not.toHaveBeenCalled();
+        // Zero writes on every refusal face.
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();

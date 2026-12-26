@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 // Host-dispatch tests for the inline choice modals InlineChoiceModals.jsx
 // mounts directly under CharActionModals (no SecondaryTargetModal hop):
 // - divineFuryChoice: fixed Necrotic/Radiant buttons + Skip dispatch the
@@ -76,7 +76,9 @@ describe('CharActionModals — inline choice modals', () => {
   // _damageTypeModifier → damageTypeModifier, _elementalStrikes → elementalStrikes,
   // otherwise → generic. Each case pins one source branch (InlineChoiceModals.jsx);
   // only the routed-to family may fire — routing to the wrong one silently
-  // swallows the roll, and a double-dispatch would double-roll.
+  // swallows the roll, and a double-dispatch would double-roll. Skip routes the
+  // same way and must not re-dispatch a type; the producer-supplied title
+  // renders as the header (data-driven, never hardcoded).
   const dispatchCases = [
     {
       name: 'routes to generic handlers when no pendingDamage flag is set',
@@ -117,6 +119,9 @@ describe('CharActionModals — inline choice modals', () => {
         />
       );
 
+      // The producer's title flows into the header — data-driven, not hardcoded.
+      expect(screen.getByText('Choose Damage Type')).toBeInTheDocument();
+
       fireEvent.click(screen.getByText('Fire'));
       fireEvent.click(screen.getByText('Cold'));
       expect(handlers[choice]).toHaveBeenCalledTimes(2);
@@ -125,6 +130,8 @@ describe('CharActionModals — inline choice modals', () => {
 
       fireEvent.click(screen.getByText('Skip'));
       expect(handlers[skip]).toHaveBeenCalledTimes(1);
+      // Skip must not re-dispatch a damage type.
+      expect(handlers[choice]).toHaveBeenCalledTimes(2);
 
       for (const other of allDispatchHandlers.filter((h) => h !== choice && h !== skip)) {
         expect(handlers[other]).not.toHaveBeenCalled();

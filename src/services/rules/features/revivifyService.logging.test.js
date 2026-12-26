@@ -1,34 +1,31 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// LOGGING lane (2 tests after the 2026-12-12 re-trim): successful-revival LOG BYTES
-// only — the two faces no sibling pins:
-//   1. PC row: maxHp provenance distinguishability — the runtime `hitPoints` seed
-//      (47) != the summary placeholder (30). Every sibling byte-pin (stale-corpse
-//      classic contract, condition-strip audit trio, edge's -8 row) seeds both
-//      sources EQUAL, so a summary-fed PC maxHp regression is caught ONLY here.
-//      Also: note/sourceName interpolation distinguishability (#1348/#1296 —
-//      custom spell name kills a hardcoded 'Revivify', caster != target kills a
-//      swap) and frozen-input purity (#1395 — Object.freeze on spell/caster; a
-//      mutation attempt would THROW).
+// LOGGING lane (2 tests): successful-revival LOG BYTES only — the two faces no
+// sibling pins:
+//   1. PC row: maxHp provenance distinguishability — the runtime `hitPoints`
+//      seed (47) != the summary placeholder (30). Every sibling byte-pin
+//      (stale-corpse, condition-strip, edge's -8 row) seeds both sources EQUAL,
+//      so a summary-fed PC maxHp regression is caught ONLY here. Also: note
+//      from a custom spell name kills a hardcoded 'Revivify' (#1348/#1296),
+//      caster != target kills a sourceName swap, and frozen spell/caster inputs
+//      pin purity (#1395 — a mutation attempt would THROW).
 //   2. Monster row: summary-canonical bytes — maxHp straight off the summary
 //      creature (9). The strict runtime fake THROWS on any runtime read of the
 //      monster; the exact-bytes census rejects a `?? 0`-style drift (0, not 9).
-// W11(a) ruling (2026-12-18): both success rows also pin the resurrection:true
-//   discriminator (the HoUoM idiom) that renders the dove/badge face instead of
-//   a plain 'Healed' heart row — this lane owns the success-row stamp pin.
-// Sibling map (headers verified): base pins the revival happy paths, the
-//   refusal-zero-log census and the summary-POST bytes; edge pins the delta-9 /
-//   delta-0 rows, the addEntry-rejection swallow and the validate-before-consume
-//   guards; stale-corpse + condition-strip pin the classic 0-HP row bytes.
-// 2026-12-12 trim (this pass):
-//   - key-order Object.keys assertion REMOVED: log-JSON key order is not
-//     observable behavior and the full-set toEqual already pins the exact key
-//     set (same brittleness call as the edge file's 2026-12-12 trim).
-//   - mixed-refusal census REMOVED (second alive-target trigger + dead-bystander
-//     silence): base's alive-refusal tests pin zero-log refusals; base's monster
-//     test pins dead-bystander silence (logs length 1 + bystander POST bytes).
-//   - summaryPosts capture REMOVED: base pins the monster POST bytes exactly.
+// W11(a) ruling (2026-12-18): both success rows pin the resurrection:true
+//   discriminator — this lane owns the success-row stamp pin (the
+//   condition-strip audit test defers its exact bytes here explicitly).
+// Sibling map (verified 2026-12-25): base pins the revival happy paths, the
+//   refusal-zero-log census and the summary-POST bytes, but its LOG assertions
+//   are STRUCTURAL ONLY (toHaveLength(1)); edge pins the delta-9/delta-0 rows,
+//   the addEntry-rejection swallow and the validate-before-consume guards;
+//   stale-corpse + condition-strip pin the classic 0-HP row bytes with both
+//   maxHp sources seeded equal (30/30).
+// 2026-12-12 trim (do not re-add): key-order Object.keys assertion (log-JSON
+//   key order is not observable; the full-set toEqual pins the key set),
+//   mixed-refusal census (base owns refusal zero-logs + bystander silence),
+//   summaryPosts capture (base pins the monster POST bytes exactly).
 // NO-CLOCK: Revivify's RAW "last minute" text is UNMODELED state-only; this fake
 //   seeds no time-like key, so a wall-clock read would THROW. The only Date.now()
 //   on this path is the log timestamp (revivifyService.js:132), frozen at
@@ -253,7 +250,7 @@ describe('triggerRevivify - log bytes', () => {
         expect(consoleError).not.toHaveBeenCalled();
     });
 
-    it('monster revival logs its own summary-canonical row: maxHp straight off the summary creature (9), exactly one row', async () => {
+    it('monster revival logs its own summary-canonical row: maxHp straight off the summary creature (9), exactly one row, clean console', async () => {
         // Gribble revives at delta 1 / maxHp 9 — monsters are summary-canonical
         // (CLA-303): the strict runtime fake THROWS on any runtime hitPoints read
         // of him, and the exact-bytes census rejects a `?? 0`-style drift (0, not 9).
@@ -283,5 +280,9 @@ describe('triggerRevivify - log bytes', () => {
             // same discriminator — the face is family-wide, not player-only.
             resurrection: true,
         }]]);
+        // The monster lane's own applyHealingToTarget branch must stay silent on
+        // success too (the fake answers its summary POST; any swallowed error
+        // would otherwise pass unnoticed).
+        expect(consoleError).not.toHaveBeenCalled();
     });
 });

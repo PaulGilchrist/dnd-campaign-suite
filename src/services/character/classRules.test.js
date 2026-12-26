@@ -1,12 +1,19 @@
-// @maintained-by-ai 2026-12-13
-// Trim pass: consolidated near-identical
-// fallback/merge tests, pruned redundant disk pins, swapped the Moon L9 pin
-// for L7 (only floor(7/3)≠ceil(7/3) detects a ceil mutation), and added the
-// missing real-coverage getDruidFeatures lane (the druid UI test mocks it).
+// @maintained-by-ai 2026-12-25
+// Trim pass 2 (2026-12-25): folded the two 2024-field negatives into one test;
+// folded the Cleric L2 ||-coercion row, the Warlock L10 boundary and the
+// Paladin L4 threshold into their parameterized tables; folded the Monk
+// fractional-die refusal into the validate-first refusal test and deleted the
+// synthetic integer-path test (the disk ladder table already pins integer dice
+// passthrough); deleted the Wizard missing-passives test (the L4 verbatim test
+// already covers automation-missing → false/0); merged the two getRogueFeatures
+// tests into one.
 // Lane: 5e classRules (this file). Sibling classRules2024.test.js owns the
 // 2024 lane (public/data/2024/classes.json — separate disk, verified via
 // dataLoader.getDataPath(); classes.json is NOT shared between rulesets, so
 // no cross-lane pin reuse; #2015 handoff: 2024 lane pins its own rows).
+// The CharClassFeatures.*.test.jsx UI tests mirror the getter SHAPES with
+// hand-built fixtures and never call the real service, so this file is the
+// only real coverage of every get*Features getter.
 //
 // Production liveness (verified 2026-12-13):
 //  - getClass            → rulesFactory.getPlayerStats (re-reads class after build)
@@ -14,6 +21,9 @@
 //  - getHighestSubclassLevel → spellCalc.js (subclass spellcasting rows)
 //  - get*Features        → classFeatures.getClassFeatures FEATURE_GETTERS dispatch
 //                          → CharClassFeatures.jsx, trackedResources.js, automation
+//  - getRogueSneakAttack / getDruidMaxWildShapeChallengeRating → internal
+//    delegators of getRogueFeatures / getDruidFeatures (dormant as public API,
+//    but rulesFactory exposes the whole module as a lane — tested directly)
 //
 // All class rows below are verbatim public/data/classes.json (5e home path).
 
@@ -97,25 +107,22 @@ describe('classRules (5e)', () => {
       expect(classRules.getDruidMaxWildShapeChallengeRating(playerStats)).toBe(expected);
     });
 
-    it('does NOT consult the 2024 prose name "Circle of the Moon" (no compat dual-reader)', () => {
-      // The prose name is the 2024 majors' disk name, consumed via the
-      // resolved class.major in classRules2024 — in the 5e lane it honestly
-      // falls back to disk CR.
-      const playerStats = {
+    it('does NOT consult 2024-only fields in the 5e lane (prose subclass name, class.major)', () => {
+      // "Circle of the Moon" is the 2024 majors' disk name, consumed via the
+      // resolved class.major in classRules2024 — in the 5e lane the prose
+      // name honestly falls back to disk CR (no compat dual-reader).
+      const prose = {
         class: { name: 'Druid', subclass: { name: 'Circle of the Moon' }, class_levels: diskLevels('Druid') },
         level: 4,
       };
-      expect(classRules.getDruidMaxWildShapeChallengeRating(playerStats)).toBe(0.5); // disk L4 value, not formula's 1
-    });
-
-    it('does NOT consult class.major in the 5e lane (2024-only resolved field)', () => {
+      expect(classRules.getDruidMaxWildShapeChallengeRating(prose)).toBe(0.5); // disk L4 value, not formula's 1
       // 5e getClass never attaches a resolved major and nothing persists one;
-      // a major-only fixture falls back to disk CR at L10.
-      const playerStats = {
+      // a major-only fixture also falls back to disk CR at L10.
+      const major = {
         class: { name: 'Druid', major: { name: 'Circle of the Moon' }, class_levels: diskLevels('Druid') },
         level: 10,
       };
-      expect(classRules.getDruidMaxWildShapeChallengeRating(playerStats)).toBe(1); // disk L10 value, not formula's 3
+      expect(classRules.getDruidMaxWildShapeChallengeRating(major)).toBe(1); // disk L10 value, not formula's 3
     });
 
     it('returns 0 when class or class_levels is missing', () => {
@@ -126,8 +133,8 @@ describe('classRules (5e)', () => {
 
   describe('getDruidFeatures', () => {
     // Live lane: FEATURE_GETTERS dispatch (classFeatures.js) → CharClassFeatures.jsx.
-    // CharClassFeatures.druid.test.jsx mocks this service, so these pins are the
-    // only real coverage of the getter.
+    // CharClassFeatures.druid.test.jsx mirrors the shape with a fixture, so
+    // these pins are the only real coverage of the getter.
     const druidStats = (level, subclass) => ({
       class: { name: 'Druid', subclass, class_levels: diskLevels('Druid') },
       level,
@@ -210,11 +217,8 @@ describe('classRules (5e)', () => {
       expect(classRules.getHighestSubclassLevel(abjurationStats(level)).level).toBe(expected);
     });
 
-    it('returns 0 when player level is below the first subclass level', () => {
+    it('returns 0 when no subclass row applies (level below first row, or subclass/class_levels missing)', () => {
       expect(classRules.getHighestSubclassLevel(abjurationStats(1))).toBe(0);
-    });
-
-    it('returns 0 when subclass or its class_levels is missing', () => {
       expect(classRules.getHighestSubclassLevel({ class: { name: 'Wizard', subclass: { name: 'Abjuration' } }, level: 5 })).toBe(0);
       expect(classRules.getHighestSubclassLevel({ class: { name: 'Wizard' }, level: 5 })).toBe(0);
     });
@@ -239,20 +243,16 @@ describe('classRules (5e)', () => {
   });
 
   describe('getClericFeatures', () => {
-    // disk Cleric class_specific verbatim
+    // disk Cleric class_specific verbatim. L2 pins the destroy_undead_cr 0 →
+    // null ||-coercion (disk L2 authors destroy_undead_cr: 0).
     it.each([
+      [2, { maxChannelDivinity: 1, destroyUndeadCR: null }],
       [5, { maxChannelDivinity: 1, destroyUndeadCR: 0.5 }],
       [6, { maxChannelDivinity: 2, destroyUndeadCR: 0.5 }],
       [18, { maxChannelDivinity: 3, destroyUndeadCR: 4 }],
     ])('reads disk channel/divinity verbatim at level %i', (level, expected) => {
       const playerStats = { class: { name: 'Cleric', class_levels: diskLevels('Cleric') }, level };
       expect(classRules.getClericFeatures(playerStats)).toEqual(expected);
-    });
-
-    it('maps disk destroy_undead_cr 0 to null (|| coercion)', () => {
-      // disk Cleric L2: {channel_divinity_charges:1, destroy_undead_cr:0}
-      const playerStats = { class: { name: 'Cleric', class_levels: diskLevels('Cleric') }, level: 2 };
-      expect(classRules.getClericFeatures(playerStats)).toEqual({ maxChannelDivinity: 1, destroyUndeadCR: null });
     });
 
     it('returns defaults when class is missing', () => {
@@ -277,14 +277,12 @@ describe('classRules (5e)', () => {
       const playerStats = { class: { name: 'Paladin', class_levels: diskLevels('Paladin') }, level };
       expect(classRules.getPaladinFeatures(playerStats).maxChannelDivinity).toBe(expected);
     });
-    it('reads disk rows: L5 aura_range 0 → null with extraAttacks 1; L6 aura 10 verbatim', () => {
+
+    it('reads disk rows: L4 extraAttacks 0 (threshold), L5 aura_range 0 → null, L6 aura 10 verbatim', () => {
       const stats = (level) => ({ class: { name: 'Paladin', class_levels: diskLevels('Paladin') }, level });
+      expect(classRules.getPaladinFeatures(stats(4))).toEqual({ maxChannelDivinity: 1, auraRange: null, extraAttacks: 0 });
       expect(classRules.getPaladinFeatures(stats(5))).toEqual({ maxChannelDivinity: 1, auraRange: null, extraAttacks: 1 });
       expect(classRules.getPaladinFeatures(stats(6)).auraRange).toBe(10);
-    });
-
-    it('returns 0 extraAttacks at level 4 (threshold boundary)', () => {
-      expect(classRules.getPaladinFeatures({ class: { name: 'Paladin' }, level: 4 }).extraAttacks).toBe(0);
     });
 
     it('returns defaults when class is missing', () => {
@@ -312,20 +310,17 @@ describe('classRules (5e)', () => {
   });
 
   describe('getWarlockFeatures', () => {
-    // disk Warlock class_specific verbatim. L11 pins the first arcanum row and
-    // the hasArcanum boundary (>10); L17 pins all four arcanum fields.
+    // disk Warlock class_specific verbatim. L10 pins the hasArcanum boundary
+    // (arcanum needs level > 10 → all-zero levels), L11 the first arcanum row,
+    // L17 all four arcanum fields.
     it.each([
+      [10, { invocationsKnown: 5, hasArcanum: false, arcanumLevels: { level6: 0, level7: 0, level8: 0, level9: 0 } }],
       [11, { invocationsKnown: 5, hasArcanum: true, arcanumLevels: { level6: 1, level7: 0, level8: 0, level9: 0 } }],
       [17, { invocationsKnown: 7, hasArcanum: true, arcanumLevels: { level6: 1, level7: 1, level8: 1, level9: 1 } }],
     ])('reads disk arcanum/invocations verbatim at level %i', (level, expected) => {
       const playerStats = { class: { name: 'Warlock', class_levels: diskLevels('Warlock') }, level };
       const { invocationsKnown, hasArcanum, arcanumLevels } = classRules.getWarlockFeatures(playerStats);
       expect({ invocationsKnown, hasArcanum, arcanumLevels }).toEqual(expected);
-    });
-
-    it('forces all-zero arcanumLevels at level 10 (hasArcanum boundary)', () => {
-      const playerStats = { class: { name: 'Warlock', class_levels: diskLevels('Warlock') }, level: 10 };
-      expect(classRules.getWarlockFeatures(playerStats)).toMatchObject({ invocationsKnown: 5, hasArcanum: false, arcanumLevels: { level6: 0, level7: 0, level8: 0, level9: 0 } });
     });
 
     it('passes through runtime arcanums/pactBoon/invocations from playerSummary-derived class', () => {
@@ -358,7 +353,7 @@ describe('classRules (5e)', () => {
   });
 
   describe('getWizardFeatures', () => {
-    it('reads disk L4 arcane_recovery_levels verbatim (2)', () => {
+    it('reads disk L4 arcane_recovery_levels verbatim (2); no automation → arcaneWard false', () => {
       const playerStats = { class: { name: 'Wizard', class_levels: diskLevels('Wizard') }, level: 4 };
       expect(classRules.getWizardFeatures(playerStats)).toEqual({
         arcaneRecoveryLevels: 2,
@@ -390,13 +385,6 @@ describe('classRules (5e)', () => {
       const result = classRules.getWizardFeatures(playerStats);
       expect(result.arcaneWard).toBe(true);
       expect(result.arcaneWardMax).toBe(8); // 2*4 + 0
-    });
-
-    it('returns arcaneWard false when automation passives is missing', () => {
-      const playerStats = { class: { name: 'Wizard' }, level: 4, abilities: [{ name: 'Intelligence', bonus: 3 }] };
-      const result = classRules.getWizardFeatures(playerStats);
-      expect(result.arcaneWard).toBe(false);
-      expect(result.arcaneWardMax).toBe(0);
     });
   });
 
@@ -438,9 +426,13 @@ describe('classRules (5e)', () => {
     // getMartialArtsDie). The 5e disk authors dice_value on every Monk row
     // (20/20 census 2026-12-21 — the default was dead via disk), but an absent
     // row or an absent/corrupt dice_value is a data defect: null + one loud
-    // console.error per call. The movement/focus `|| 0` faces stay (honest
-    // floors, not ruled — #935).
-    it('validate-first refusal: an absent row or an absent/corrupt dice_value returns null + a loud console.error (the || 0 die default is DELETED)', () => {
+    // console.error per call. fixpass#1006 (#953 finding 3): the
+    // integer-and-positive contract also refuses FRACTIONAL faces (1.5 →
+    // '1d1.5' junk vocabulary is dead; Number.isInteger subsumes isFinite).
+    // The integer passthrough is pinned by the disk ladder table above
+    // (d4/d6/d8/d10 at real levels). The movement/focus `|| 0` faces stay
+    // (honest floors, not ruled — #935).
+    it('validate-first refusal: absent row or absent/corrupt/fractional dice_value → null + loud console.error (the || 0 die default is DELETED)', () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       // no class_levels at all
       expect(classRules.getMonkFeatures({ class: { name: 'Monk' }, level: 5 })).toEqual({
@@ -462,25 +454,11 @@ describe('classRules (5e)', () => {
       expect(classRules.getMonkFeatures({ class: { class_levels: [{ level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 0 } } }] }, level: 5 }).martialArtsDie).toBeNull();
       // corrupt non-numeric die
       expect(classRules.getMonkFeatures({ class: { class_levels: [{ level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 'abc' } } }] }, level: 5 }).martialArtsDie).toBeNull();
-      expect(errSpy).toHaveBeenCalledTimes(5);
-      errSpy.mockRestore();
-    });
-
-    // fixpass#1006 (ledger #10, Theme-1 die family — #953 finding 3): the
-    // finite-and-positive contract ADMITTED FRACTIONAL dice (dice_value: 1.5 →
-    // '1d1.5' junk vocabulary). Number.isInteger subsumes isFinite — a
-    // fractional face is refused here too (null + loud console.error, zero
-    // fabrication). The integer path stays byte-identical.
-    it('fixpass#1006: a FRACTIONAL dice_value (1.5) is refused — null + loud console.error, the 1d1.5 vocabulary is dead', () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      // fractional die (fixpass#1006)
       expect(classRules.getMonkFeatures({ class: { class_levels: [{ level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 1.5 } } }] }, level: 5 }).martialArtsDie).toBeNull();
-      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledTimes(6);
       expect(String(errSpy.mock.calls[0][0])).toContain('refusing to fabricate a Martial Arts die');
       errSpy.mockRestore();
-    });
-
-    it('fixpass#1006: the integer path is unchanged — dice_value: 6 still resolves to 6', () => {
-      expect(classRules.getMonkFeatures({ class: { class_levels: [{ level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 6 } } }] }, level: 5 }).martialArtsDie).toBe(6);
     });
   });
 
@@ -498,18 +476,14 @@ describe('classRules (5e)', () => {
   });
 
   describe('getRogueFeatures', () => {
-    it('delegates sneak attack to disk L5 row and passes through runtime expertise', () => {
-      const playerStats = {
+    it('delegates sneak attack to the disk row and passes through runtime expertise; defaults when class is missing', () => {
+      const result = classRules.getRogueFeatures({
         class: { name: 'Rogue', class_levels: diskLevels('Rogue') },
         level: 5,
         expertise: ['Stealth'],
-      };
-      const result = classRules.getRogueFeatures(playerStats);
+      });
       expect(result.sneakAttack).toEqual({ dice_count: 3, dice_value: 6 });
       expect(result.expertise).toEqual(['Stealth']);
-    });
-
-    it('returns empty expertise and default sneak attack when class is missing', () => {
       expect(classRules.getRogueFeatures({})).toEqual({ sneakAttack: { dice_count: 0, dice_value: 6 }, expertise: [] });
     });
   });

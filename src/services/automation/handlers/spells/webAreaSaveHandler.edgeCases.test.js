@@ -1,31 +1,43 @@
-// @maintained-by-ai 2026-12-13 — IMPROVE-AND-TRIM pass: ALL line refs re-verified vs current bytes (source shifted since the 2026-11-27 pass — refresh :92-93→:108-109, no-match :157-158→:177-179, automation guard :145→:165, success ??0 :37-38→:41-42, failure ??0 :109-110→:125-126, Array.isArray/|| {} :56/:91/:96→:60/:107/:112). Roll-less SUCCESS leg's condition-write census REMOVED as redundant — main (#1992 .test.js:235-240) already pins "no activeConditions/activeConditionMeta writes on success"; the ??0 ledger pins stay (this lane's). makePlayerStats slimmed to the 3 fields the cast lane reads (level/abilities dead weight — buildSaveDc mocked). Full sibling rescan (main/.errors/.zone/.areaSave + expireStaleEffects): all 8 cases unique, none removed — seam map below.
+// @maintained-by-ai 2026-12-25
 // ── webAreaSave QUINTET #1990 .edgeCases — handle() guards / odd shapes ──
+// 2026-12-25 IMPROVE-AND-TRIM pass: full sibling rescan (main/.errors/.zone/
+// .areaSave/.cast-immunity) — all 6 it-blocks (8 cases) still unique, none
+// removed; ALL line refs re-verified vs current bytes (source re-shaped
+// 2026-12-22/23 by the helper hoists — refresh: Restrained filter :108-109→
+// :151-152, no-match :177-179→:267-269, no-creatures gate :170-172→:260-262,
+// automation guard :165→:247, failure ??0 :125-126→:168-169, non-array
+// guards :60/:107/:112→:60/:150/:155; success ??0 :41-42 unchanged; main's
+// success condition-write census .test.js:235-240→:286-291).
 // Full seam map: webAreaSaveHandler.areaSave.test.js header (#1989, the
 // recurring processWebAreaSave lane). THIS file imports handle() ONLY and
 // pins the guard/odd-shape surface the other four lanes delegate here:
 //   • existing-Restrained refresh — restrainWebTarget filters the stale
-//     'restrained' + re-apps LAST (:108-109), preserving other conditions;
-//     main pins only the null-store append (['restrained']).
-//   • no-match selected-names popup (:177-179) + early-return zero-spend
-//     census — the DIFFERENT no-creatures gate (:170-172) is main's.
+//     'restrained' + re-apps LAST (:151-152), preserving other conditions;
+//     main pins only the null-store append (['restrained']); the .areaSave
+//     preserve-others pin is the RECURRING lane's twin (:402-403), not this.
+//   • no-match selected-names popup (:267-269) + early-return zero-spend
+//     census — the DIFFERENT no-creatures gate (:260-262) is main's.
 //   • null combatSummary → registerSpellConcentration no-op
 //     (areaSpellUtils.js:27): no addConcentration, no storage.set.
 //   • fallback concentrationDc (areaSpellUtils.js:28 `saveDc || 8 +
 //     (proficiency || 2)` → 12 with prof 4, 10 with prof absent) — the
-//     dc-15 positive leg is main (.test.js:351).
-//   • missing action.automation → `|| {}` before buildSaveDc (:165).
+//     dc-15 positive leg is main (.test.js:402).
+//   • missing action.automation → `|| {}` before buildSaveDc (:247) — the
+//     real buildSaveDc reads auto.saveDc (savePrompt.js:41), so the guard is
+//     crash-prevention, not mock trivia.
 //   • roll-less saveResult → ??0 ledger pins (roll:0/total:0) on BOTH cast
-//     faces: saveSuccess (:41-42) + restrainWebTarget (:125-126); the
-//     failure leg doubles as the non-array-store guard (:60/:107/:112).
+//     faces: saveSuccess (:41-42) + restrainWebTarget (:168-169); the
+//     failure leg doubles as the non-array-store guard (:60/:150/:155).
 // OWNED ELSEWHERE (not pinned here): cast orchestration, target-selection
 //   default, real-roll ledgers, popup summary prose, activeConditionMeta
 //   happy content, concentration dc-15 leg → main #1992 .test.js; [web]
 //   console.error catch legs → #1991 .errors; `_web_<caster>` tracking + web
 //   te stamps + merged expirations → #1993 .zone; recurring STR-save lane
-//   incl its own roll-less ??0 legs + webTargetIsImmune → #1989 .areaSave.
+//   incl its own roll-less ??0 legs + webTargetIsImmune → #1989 .areaSave;
+//   cast-time immunity gate (#34(iii)) → .cast-immunity.
 // Note: no-metaCtx defaults to ALL creatures incl caster
 //   (areaSpellUtils.js:20) — the missing-automation leg constrains metaCtx to
-//   one target so only the :165 guard is exercised; selection mechanics stay
+//   one target so only the :247 guard is exercised; selection mechanics stay
 //   in main. No dice (saves faked via createSaveListener promises) → no
 //   riggedRandom, no Math.random reads; no timers; setRuntimeValue writes
 //   4-arg, campaignName last; getRuntimeValue is 2-PARAM (per #1878) — the
@@ -171,7 +183,7 @@ describe('webAreaSaveHandler.handle - edge cases', () => {
 
     await runOneTarget(makeAction(), makePlayerStats(), { success: false, roll: 5, total: 5 });
 
-    // :108-109 — stale 'restrained' dropped, re-appended last, other
+    // :151-152 — stale 'restrained' dropped, re-appended last, other
     // conditions preserved; 4-arg write with campaignName threaded.
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
       'Goblin',
@@ -237,10 +249,10 @@ describe('webAreaSaveHandler.handle - edge cases', () => {
     expect(storage.default.set).toHaveBeenCalledWith('combatSummary', summary, campaignName);
   });
 
-  it('defaults missing action.automation to {} before buildSaveDc (:165)', async () => {
+  it('defaults missing action.automation to {} before buildSaveDc (:247)', async () => {
     // metaCtx pinned to one target: no-metaCtx defaults to ALL creatures
     // incl the caster (areaSpellUtils.js:20) — selection mechanics belong
-    // to main; this leg only exercises the :165 `|| {}` guard. Class A
+    // to main; this leg only exercises the :247 `|| {}` guard. Class A
     // #1082: the spell leg carries the duration (the chooser lane threads the
     // sheet row) so the validate-first guard passes while automation stays
     // ABSENT — exactly the `|| {}` default this leg pins.
@@ -283,12 +295,12 @@ describe('webAreaSaveHandler.handle - edge cases', () => {
     if (saveResult.success) {
       // Success leg runs on the beforeEach null-store default. "Saved
       // creature is never condition-touched" is main's census
-      // (.test.js:235-240) — not re-pinned here; ??0 is this lane's point.
+      // (.test.js:286-291) — not re-pinned here; ??0 is this lane's point.
       await runOneTarget(makeAction(), makePlayerStats(), saveResult);
     } else {
       // Failure leg doubles as the non-array-store guard: every read returns
-      // a truthy non-array {}, exercising Array.isArray at :60/:107 while
-      // the `|| {}` read at :112 keeps the meta spread safe.
+      // a truthy non-array {}, exercising Array.isArray at :60/:150 while
+      // the `|| {}` read at :155 keeps the meta spread safe.
       useRuntimeState.getRuntimeValue.mockReturnValue({});
       await runOneTarget(makeAction(), makePlayerStats(), saveResult);
     }

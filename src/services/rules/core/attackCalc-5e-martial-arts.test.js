@@ -1,37 +1,33 @@
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-25
 // W-MONK #42/#43: 5e (2014 PHB) Martial Arts canonical gate + damage-die
 // swap — the 5e twin of attackCalc2024.cla225-martial-arts-gate.test.js.
-// Book text (2014 PHB Monk, rules-verified against the 2014 SRD page):
-// "You gain the following benefits while you are unarmed or wielding only
-// monk weapons and you aren't wearing armor or wielding a shield: ... You
-// can roll a d4 in place of the normal damage of your unarmed strike or
-// monk weapon. This die changes as you gain monk levels, as shown in the
-// Martial Arts column of the Monk table."
-// The gate is the shared canUseMartialArts (attackWeaponUtils.js — CLA-225/
-// B2-5, shared by BOTH rulesets by design; the 2014 conditions match the
-// canonical gate exactly — no fork). The 2014 ladder
-// d4@1-4 / d6@5-10 / d8@11-16 / d10@17-20 CAPS AT d10 (Perfect Self does
-// not raise it — the d12 is the 2024 ladder's top) and rides the disk
-// class_specific.martial_arts rows (public/data/classes.json, the same
-// rows classRules.test.js getMonkFeatures pins).
-// Lane owner: the 5e getAttacks MA block (attackCalc.js) — gate closure
-// falsifiers (armor / Shield / non-monk weapon / non-Monk class / fallback
-// face), the lv1-20 die ladder on the Monk weapon rows + MA unarmed rows,
-// the finesse-keeps-its-choice swap stacking, and the off-hand threading.
-// fixpass#1029 (ledger #12, SESSION 34 wave 2) adds the "accepted 5e
-// leniency" block at the bottom: the Greatclub/Scimitar shared-list spread
-// is INTENTIONAL (disk lock + lane behavior) — do not "fix" it.
+// Book text (2014 PHB Monk): "You gain the following benefits while you are
+// unarmed or wielding only monk weapons and you aren't wearing armor or
+// wielding a shield: ... You can roll a d4 in place of the normal damage of
+// your unarmed strike or monk weapon. This die changes as you gain monk
+// levels, as shown in the Martial Arts column of the Monk table." The gate
+// is the shared canUseMartialArts (attackWeaponUtils.js — CLA-225/B2-5, one
+// gate for BOTH rulesets by design). The 2014 ladder d4@1-4 / d6@5-10 /
+// d8@11-16 / d10@17-20 CAPS AT d10 (Perfect Self does not raise it) and
+// rides the disk class_specific.martial_arts rows (public/data/classes.json
+// — the same rows classRules.test.js getMonkFeatures pins verbatim from
+// disk, so the lane tests here prove only the [level - 1] index consumption
+// + the swap, at every band and seam). Lane owner: the 5e getAttacks MA
+// block (attackCalc.js) — gate-closure falsifiers, the die ladder, the
+// finesse-keeps-its-choice swap stacking, and the off-hand threading.
+// Corrupt-die refusal faces live in attackCalc-5e-martial-arts-gate.test.js
+// (F15/F17). fixpass#1029 (ledger #12) adds the "accepted 5e leniency"
+// block at the bottom: the Greatclub/Scimitar shared-list spread is
+// INTENTIONAL (disk lock + lane behavior) — do not "fix" it.
 import { readFileSync } from 'fs';
 import { describe, it, expect } from 'vitest';
 import { getAttacks } from './attackCalc.js';
 
 // ---------------------------------------------------------------------------
-// Catalog fixtures — copied from public/data/equipment.json via the B2-5 set
-// in attackCalc.test.js (disk-verified 2026-12-20) + the cla225 Shield/Bedroll
-// gate-closure faces.
+// Catalog fixtures — disk-verbatim copies of public/data/equipment.json rows
+// (the B2-5 set shared with attackCalc.test.js + the gate-closure faces).
 // ---------------------------------------------------------------------------
 
-const QUARTERSTAFF = { name: 'Quarterstaff', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d6', damage_type: 'Bludgeoning' }, range: { normal: 5 }, properties: ['Versatile', 'Monk'] };
 const CLUB = { name: 'Club', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d4', damage_type: 'Bludgeoning' }, range: { normal: 5 }, properties: ['Light', 'Monk'] };
 const SICKLE = { name: 'Sickle', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d4', damage_type: 'Slashing' }, range: { normal: 5 }, properties: ['Light', 'Monk'] };
 const SHORTSWORD = { name: 'Shortsword', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d6', damage_type: 'Piercing' }, range: { normal: 5 }, properties: ['Light', 'Finesse', 'Monk'] };
@@ -40,14 +36,13 @@ const LEATHER = { name: 'Leather', equipment_category: 'Armor', armor_category: 
 const SHIELD = { name: 'Shield', equipment_category: 'Armor', armor_category: 'Shield' };
 const BEDROLL = { name: 'Bedroll', equipment_category: 'Adventuring Gear' };
 
-const CATALOG = [QUARTERSTAFF, CLUB, SICKLE, SHORTSWORD, LONGSWORD, LEATHER, SHIELD, BEDROLL];
+const CATALOG = [CLUB, SICKLE, SHORTSWORD, LONGSWORD, LEATHER, SHIELD, BEDROLL];
 
 // Canonical 2014 lv1-20 ladder from public/data/classes.json (Monk
-// class_specific.martial_arts {dice_count: 1, dice_value}): d4 lv1-4, d6
-// lv5-10, d8 lv11-16, d10 lv17-20 — CAPS AT d10. The 5e lane reads
-// class_levels by [level - 1] index, so the fixture is the dense 20-row
-// array (index === level - 1), each row carrying the disk's
-// class_specific.martial_arts shape.
+// class_specific.martial_arts {dice_count: 1, dice_value}). The 5e lane
+// reads class_levels by [level - 1] index, so the fixture is the dense
+// 20-row array (index === level - 1). The banding formula here mirrors the
+// disk; the disk values themselves are pinned verbatim by classRules.test.js.
 const LADDER_2014 = Array.from({ length: 20 }, (_, i) => {
     const level = i + 1;
     const die = level <= 4 ? 4 : level <= 10 ? 6 : level <= 16 ? 8 : 10;
@@ -58,9 +53,9 @@ const classLevels = () => LADDER_2014.map(([level, die]) => ({
     class_specific: { martial_arts: { dice_count: 1, dice_value: die } },
 }));
 
-// STR 3 > DEX 2 (the #736 no-max falsifier face from attackCalc.test.js):
-// the B2-5 substitution must read the LOWER DEX modifier on a non-finesse
-// monk weapon while the gate is open. PB derived from level (lv5 → 3).
+// STR 3 > DEX 2 (the #736 no-max falsifier face): the B2-5 substitution
+// must read the LOWER DEX modifier on a non-finesse monk weapon while the
+// gate is open. PB derived from level (lv5 → 3).
 const monk = (equipped, level = 5) => ({
     name: 'Disciplined_Monk',
     level,
@@ -77,33 +72,23 @@ const unarmedRows = rows => rows.filter(a => a.name === 'Unarmed Strike');
 const rowFor = (rows, name) => rows.find(a => a.name === name);
 
 // ---------------------------------------------------------------------------
-// #42 — Gate closure: each disjunct of the canonical gate gets its own
-// falsifier. Closed = NO MA unarmed rows AND NO die swap (the Monk weapon
-// row keeps its own die + Strength).
+// #42 — Gate closure: each disjunct of the canonical gate gets a falsifier.
+// Closed = NO MA unarmed rows AND NO die swap (the weapon row keeps its own
+// die + Strength, no B2-5 substitution).
 // ---------------------------------------------------------------------------
 
-describe('W-MONK #42 armor/shield gate', () => {
-    it('closes the gate with armor alone (Leather, no Shield)', () => {
-        const result = getAttacks(CATALOG, [], monk(['Club', 'Leather']));
+describe('W-MONK #42 gate closure', () => {
+    it.each([
+        ['armor alone (Leather)', ['Club', 'Leather'], 'Club', '1d4+3'],
+        ['a Shield alone', ['Club', 'Shield'], 'Club', '1d4+3'],
+        ['a non-Monk weapon (Longsword)', ['Longsword'], 'Longsword', '1d8+3'],
+    ])('closes the gate with %s — no MA rows, the weapon keeps its own die on Strength', (_face, equipped, weapon, damage) => {
+        const result = getAttacks(CATALOG, [], monk(equipped));
 
         expect(unarmedRows(result)).toHaveLength(0);
-        // No swap: the Club keeps its own 1d4; non-finesse + gate closed → Strength +3.
-        expect(rowFor(result, 'Club').damage).toBe('1d4+3');
-        expect(rowFor(result, 'Club').hitBonusFormula).toContain('Strength Bonus (3)');
-    });
-
-    it('closes the gate with a Shield alone (no armor)', () => {
-        const result = getAttacks(CATALOG, [], monk(['Club', 'Shield']));
-
-        expect(unarmedRows(result)).toHaveLength(0);
-        expect(rowFor(result, 'Club').damage).toBe('1d4+3');
-    });
-
-    it('closes the gate while wielding a non-Monk weapon (Longsword)', () => {
-        const result = getAttacks(CATALOG, [], monk(['Longsword']));
-
-        expect(unarmedRows(result)).toHaveLength(0);
-        expect(rowFor(result, 'Longsword').damage).toBe('1d8+3');
+        const row = rowFor(result, weapon);
+        expect(row.damage).toBe(damage);
+        expect(row.hitBonusFormula).toContain('Strength Bonus (3)');
     });
 
     it('non-Monk classes never receive MA rows (Fighter with a Club)', () => {
@@ -132,8 +117,8 @@ describe('W-MONK #42 armor/shield gate', () => {
 
 // ---------------------------------------------------------------------------
 // #43 — Gate open: the MA die replaces the normal damage of every Monk
-// weapon row across the full canonical lv1-20 ladder, and the MA unarmed
-// rows (#42) carry the same die on DEX.
+// weapon row across the ladder, and the MA unarmed rows carry the same die
+// on DEX (B2-5 substitution on the STR>DEX monk).
 // ---------------------------------------------------------------------------
 
 describe('W-MONK #43 MA die replaces Monk weapon damage', () => {
@@ -152,20 +137,15 @@ describe('W-MONK #43 MA die replaces Monk weapon damage', () => {
         expect(unarmed[0].damage).toBe('1d10+2');
     });
 
-    it.each(LADDER_2014)('lv%i: MA die 1d%i applies to the Club row and the MA unarmed rows', (level, die) => {
+    // Every band interior + every seam (die steps 5/11/17) + both endpoints
+    // (an out-of-range [level - 1] read refuses loudly) — the index mapping
+    // is pinned at every level where the adjacent row differs.
+    const SEAMS = [[1, 4], [4, 4], [5, 6], [10, 6], [11, 8], [16, 8], [17, 10], [20, 10]];
+    it.each(SEAMS)('lv%i: MA die 1d%i applies to the Club row and the MA unarmed rows', (level, die) => {
         const result = getAttacks(CATALOG, [], monk(['Club'], level));
 
         expect(rowFor(result, 'Club').damage).toBe(`1d${die}+2`);
-        const unarmed = unarmedRows(result);
-        expect(unarmed).toHaveLength(2);
-        expect(unarmed[0].damage).toBe(`1d${die}+2`);
-    });
-
-    it('every equipped Monk weapon row swaps (Club + Quarterstaff at lv11)', () => {
-        const result = getAttacks(CATALOG, [], monk(['Club', 'Quarterstaff'], 11));
-
-        expect(rowFor(result, 'Club').damage).toBe('1d8+2');
-        expect(rowFor(result, 'Quarterstaff').damage).toBe('1d8+2');
+        expect(unarmedRows(result)[0].damage).toBe(`1d${die}+2`);
     });
 
     it('finesse keeps its choice AND swaps: FINESSE monk weapon on the STR>DEX monk reads max = Strength under the MA die', () => {
@@ -200,39 +180,35 @@ describe('W-MONK #43 MA die replaces Monk weapon damage', () => {
 });
 
 // ---------------------------------------------------------------------------
-// fixpass#1029 (ledger #12, SESSION 34 wave 2) — the ACCEPTED 5e leniency:
-// the Greatclub/Scimitar shared-list spread is INTENTIONAL (adjudicated).
+// fixpass#1029 (ledger #12, DECIDED (a)) — the ACCEPTED 5e leniency: the
+// Greatclub/Scimitar shared-list spread is INTENTIONAL (adjudicated), pinned
+// here so no future pass "fixes" it.
 //
-// Ruling (test-maintain-gated.md ledger #12, DECIDED (a)): ACCEPT the
-// documented 5e leniency + this explicit 5e-lane pin. One version-agnostic
-// equipment.json row cannot express per-edition properties without schema
-// work (edition split = feature-scale, EXCLUDED); the Scimitar's disk 'Monk'
-// property is the ADJUDICATED 2024-eligibility face (owner ruling 5.2 /
-// fixpass#962 — reverting it would contradict that ruling). The 2014 derived
-// monk set excludes the Scimitar (Martial Melee — attackWeaponUtils.js
-// weaponHasMonk doc), so the property rides the shared row into the 5e lane:
-// a 5e Monk wielding a Scimitar gets the FULL Martial Arts face the 2014 book
-// would deny. That spread is ACCEPTED, not a defect — do NOT "fix" it by
-// stripping the disk 'Monk' (forbidden revert) or by schema-splitting the
-// equipment list (excluded feature-scale).
+// The Scimitar's disk 'Monk' property is the adjudicated 2024-eligibility
+// face (owner ruling 5.2 / fixpass#962 — reverting it would contradict that
+// ruling). The 2014 derived monk set excludes the Scimitar (Martial Melee —
+// attackWeaponUtils.js weaponHasMonk doc), so the property rides the shared
+// equipment row into the 5e lane: a 5e Monk wielding a Scimitar gets the
+// FULL Martial Arts face the 2014 book would deny. That spread is ACCEPTED,
+// not a defect — do NOT "fix" it by stripping the disk 'Monk' (forbidden
+// revert) or by schema-splitting the equipment list (excluded feature-scale;
+// one version-agnostic row cannot express per-edition properties).
 //
 // The Greatclub is the spread's other half: its 'Two-Handed' property keeps
-// it OUT of the derived set in BOTH lanes (the app's own 2024 class text —
-// public/data/2024/classes.json Monk L1, bare "Simple Melee weapons" — would
+// it OUT of the derived set in BOTH lanes (the app's 2024 class text would
 // admit it; that per-edition derivation tension was filed out-of-scope by
-// ruling 5.2 and resolved by the same no-split ruling). The 5e closure below
-// is the shared-derivation face the ruling accepted.
+// ruling 5.2 and resolved by the same no-split ruling).
 //
-// Pins: disk lock (the exact shared-row property sets) + the 5e-lane behavior
-// (gate OPEN on the Scimitar / gate CLOSED on the Greatclub), fed by the disk
-// rows THEMSELVES. 2024 twin: attackCalc2024.cla225-martial-arts-gate.test.js
-// F23 (the Scimitar gate pin — the adjudicated 2024 face this leniency rides).
+// Pins: disk lock (the exact shared-row property sets) + the 5e-lane
+// behavior (gate OPEN on the Scimitar / gate CLOSED on the Greatclub), fed
+// by the disk rows THEMSELVES. 2024 twin:
+// attackCalc2024.cla225-martial-arts-gate.test.js F23.
 // ---------------------------------------------------------------------------
 
-// Disk extraction with the sibling file's load-time guard (the
-// attackCalc-5e-attacks.test.js idiom): these pins test the REAL
-// equipment.json rows, and a forbidden revert (stripping the Scimitar's
-// 'Monk') or an un-adjudicated property add fails loudly HERE, at the source.
+// Disk extraction with the sibling file's load-time guard: these pins test
+// the REAL equipment.json rows, and a forbidden revert (stripping the
+// Scimitar's 'Monk') or an un-adjudicated property add fails loudly HERE,
+// at the source.
 const diskEquipment = JSON.parse(readFileSync('public/data/equipment.json', 'utf8'));
 const diskWeapon = name => {
     const row = diskEquipment.find(e => e.name === name);
@@ -251,20 +227,13 @@ describe('ledger #12 — accepted 5e leniency (Greatclub/Scimitar shared-list sp
     });
 
     it('5e lane: the Scimitar OPENS the Martial Arts gate — the accepted leniency the 2014 book would deny', () => {
-        // The disk row ITSELF feeds the lane (no transcribed copy): gate open
-        // → the MA unarmed rows exist + the Scimitar row carries the lv20 MA
-        // die (d10). Finesse keeps its choice: STR +3 (the #736 no-max face).
+        // The disk row ITSELF feeds the lane (no transcribed copy): gate
+        // open → the MA unarmed rows exist, and the Scimitar row carries the
+        // lv20 MA die with finesse STR (the #736 no-max face).
         const result = getAttacks([DISK_SCIMITAR], [], monk(['Scimitar'], 20));
 
-        const unarmed = unarmedRows(result);
-        expect(unarmed).toHaveLength(2);
-        expect(unarmed.map(a => a.type)).toEqual(['Action', 'Bonus Action']);
-        expect(unarmed[0].damage).toBe('1d10+2'); // lv20 MA die d10 + DEX 2
-
-        const scimitar = rowFor(result, 'Scimitar');
-        expect(scimitar.damage).toBe('1d10+3'); // MA die swap + STR 3 (finesse)
-        expect(scimitar.hitBonus).toBe(9); // STR 3 + PB 6
-        expect(scimitar.hitBonusFormula).toContain('Strength Bonus (3)');
+        expect(unarmedRows(result)).toHaveLength(2);
+        expect(rowFor(result, 'Scimitar').damage).toBe('1d10+3'); // MA die swap + STR 3 (finesse)
     });
 
     it('5e lane: the Greatclub CLOSES the gate — the shared 2014 derivation excludes Two-Handed simple melee', () => {

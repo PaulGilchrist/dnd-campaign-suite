@@ -1,17 +1,18 @@
-// @maintained-by-ai 2026-12-12
-// Scope (trimmed 2026-12-12): this suite owns the two forced-march-debt
+// @maintained-by-ai 2026-12-25
+// Scope (trimmed 2026-12-25): this suite owns the two forced-march-debt
 // budget seams that no other useTravelManagement sibling pins with the REAL
 // penalty formula:
 //
 // 1. Camp is the ONLY clearer of FM debt — the fresh day's budget is the
 //    un-penalized pace×weather base. The main state-machine suite asserts
-//    camp's flag/hours/message resets but never the budget byte; the
+//    camp's flag/accrued/message resets but never the budget byte; the
 //    day-exhausted-init sibling camps a debt-free day.
 // 2. changePace is the debt SURVIVOR through a weather override — the
 //    manual re-roll / weatherChange-accept lane (owner law 2026-12-09: a
 //    pace press neither adds nor clears the stacks; the new pace×weather
 //    base re-bakes ALREADY penalized by the STORED hours through the same
-//    (5/6)^stacks primitive). No sibling calls changePace with an override.
+//    (5/6)^stacks primitive). No sibling calls changePace with an override
+//    (the main suite pins the no-override closure-weather fallback).
 //
 // Lane map — the stronger version of each removed pin lives elsewhere:
 // - FM day-budget penalty math (4→3, stacking, refusal-at-0, lazy-default
@@ -133,14 +134,16 @@ describe('useTravelManagement FM-day-debt seams (camp clears, pace-press keeps)'
       campaignName: 'test-campaign-fm-budget-camp',
       initialTravelState: { travelMode: 'traveling', forcedMarchHours: 1, dailyBudget: 3, accruedCost: 3, dayExhausted: true },
     }));
+    // The mount carries yesterday's penalized bake (floor(4 × 5/6) = 3)…
     expect(result.current.dailyBudget).toBe(3);
 
     act(() => { result.current.forceCamp(); });
 
+    // …and Camp is the ONLY seam that clears the debt: the fresh day's
+    // budget re-bakes UN-penalized (4, not 3). (accruedCost/lastMessage
+    // resets are pinned by the main suite's forceCamp block.)
     expect(result.current.forcedMarchHours).toBe(0);
-    expect(result.current.dailyBudget).toBe(4); // refreshed UN-penalized, NOT 3
-    expect(result.current.accruedCost).toBe(0);
-    expect(result.current.lastMessage).toBe('A new day dawns. Travel budget refreshed.');
+    expect(result.current.dailyBudget).toBe(4);
   });
 
   it('changePace with a weather override still keeps the stacks (manual re-roll seam parity)', () => {

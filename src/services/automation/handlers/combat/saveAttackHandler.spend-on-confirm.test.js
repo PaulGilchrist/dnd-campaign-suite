@@ -1,13 +1,18 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // W10(a) SPEND ON CONFIRM split-lane contract (owner ruling 2026-12-19 BATCH
 // 5 item 5 — the save-attack family): the PICKER routes (saveAttackHeal /
 // setCondition / saveAttackAoe) GATE at handle() with ZERO writes — a
 // cancelled pick wastes nothing — and spend through confirmSaveAttackPickerSpend
 // at the picker's confirm leg (the bucket re-reads fresh: dwell-drain refuses
 // honestly with zero spend). The IMMEDIATE routes (condition popup, effect
-// popup, damage roll) keep their handle-time spend — pinned unchanged in
+// popup, damage roll) keep their handle-time spend — pinned in
 // saveAttackHandler.handle.test.js / handle-2.test.js (their fixtures ride the
-// roll route); do not cross-remove those. Lane law mirrors
+// roll route); do not cross-remove those, and do not re-pin lane mechanics
+// here (NaN-GATE guards, rage payment, per-lane refusal copy) — they are the
+// SAME consume functions the handle-time files already pin. This file pins the
+// split-lane law, the confirm-entry plumbing, and the commit shapes the
+// sibling files delegate here (CD/WS 1-step decrements, minute-clause
+// expiration, uses-less inertness). Lane law mirrors
 // zealousPresenceHandler's expendUseOrRage consumeUses flag and the
 // celestialRevelationGates idiom. Pure logic through module-boundary mocks.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -63,7 +68,6 @@ vi.mock('../../../ui/logService.js', () => ({
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle, confirmSaveAttackPickerSpend, hasSaveAttackPickerSpendLane } from './saveAttackHandler.js';
-import * as diceRoller from '../../../dice/diceRoller.js';
 import * as savePrompt from '../../common/savePrompt.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
@@ -236,28 +240,6 @@ describe('saveAttackHandler - W10(a) spend-on-confirm split lane', () => {
       }));
     });
 
-    it('refuses loudly with zero writes when the stored uses bucket is corrupt at confirm (#18 NaN-GATE)', async () => {
-      seedRuntime({ breathWeaponUses: 'abc' });
-      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const action = makeAction({ shape: 'cone', damage: '1d8', usesMax: 1, recharge: 'short_rest' });
-
-        const refusal = await confirmSaveAttackPickerSpend(action, makePlayerStats(), campaignName, 'cone');
-
-        expect(refusal.type).toBe('popup');
-        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-        expect(consoleErrorSpy).toHaveBeenCalledWith(
-          '[saveAttackHandler] Refusing tracked-uses spend — stored uses bucket is not a finite number:',
-          'TestCaster', 'breathWeaponUses', 'abc',
-        );
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-        // A corrupt store is NOT a W13=A exhaustion row.
-        expect(addEntry).not.toHaveBeenCalled();
-      } finally {
-        consoleErrorSpy.mockRestore();
-      }
-    });
-
     it('decrements Channel Divinity by 1 at confirm', async () => {
       seedRuntime({ channelDivinityCharges: 2 });
       const action = makeAction({ shape: 'cone', damage: '1d8', resourceCost: 'channel_divinity' });
@@ -307,35 +289,6 @@ describe('saveAttackHandler - W10(a) spend-on-confirm split lane', () => {
       expect(addEntry).toHaveBeenCalledTimes(1);
     });
 
-    it('pays one Rage point at confirm when the uses are exhausted (long_rest_or_expend_rage)', async () => {
-      seedRuntime({ intimidatingPresenceUses: 0, ragePoints: 3 });
-      const action = makeAction({ shape: 'emanation_10_ft', conditionInflicted: 'frightened', uses: 1, resourceKey: 'intimidatingPresenceUses', recharge: 'long_rest_or_expend_rage' });
-
-      const refusal = await confirmSaveAttackPickerSpend(action, makePlayerStats(), campaignName, 'emanation_10_ft');
-
-      expect(refusal).toBeNull();
-      // zero-spend census: rage is the ONLY write.
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestCaster', 'ragePoints', 2, campaignName);
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('refuses with the compound row and zero writes when uses AND rage are both empty at confirm', async () => {
-      seedRuntime({ intimidatingPresenceUses: 0, ragePoints: 0 });
-      const action = makeAction({ shape: 'emanation_10_ft', conditionInflicted: 'frightened', uses: 1, resourceKey: 'intimidatingPresenceUses', recharge: 'long_rest_or_expend_rage' });
-
-      const refusal = await confirmSaveAttackPickerSpend(action, makePlayerStats(), campaignName, 'emanation_10_ft');
-
-      expect(refusal.type).toBe('popup');
-      expect(refusal.payload.description).toBe('Breath Weapon has been used and cannot be used again until a long rest.');
-      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        type: 'automation',
-        reason: 'no_uses_remaining_no_rage_points',
-      }));
-    });
-
     it('is inert for an automation-less action (monster host) — zero reads, zero writes', async () => {
       const result = await confirmSaveAttackPickerSpend({ name: 'Fire Breath' }, { name: 'Ancient Red Dragon' }, campaignName, 'cone');
 
@@ -351,21 +304,10 @@ describe('saveAttackHandler - W10(a) spend-on-confirm split lane', () => {
       const refusal = await confirmSaveAttackPickerSpend(action, makePlayerStats(), campaignName, 'square');
 
       expect(refusal).toBeNull();
+      // The predicate short-circuits BEFORE any bucket read — no phantom read
+      // of a <action>Uses key for a lane-less row.
+      expect(runtimeState.getRuntimeValue).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('the immediate routes keep the handle-time spend (lane law)', () => {
-    it('a damage roll (no picker) spends at handle time — the open IS the commit', async () => {
-      seedRuntime({ breathWeaponUses: 1 });
-      diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
-      const action = makeAction({ damage: '1d6', usesMax: 1, recharge: 'short_rest' });
-
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('roll');
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestCaster', 'breathWeaponUses', 0, campaignName);
     });
   });
 });

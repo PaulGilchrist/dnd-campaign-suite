@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // HexMap travel lane — travel-tool destination selection (arm → click payload, every guard,
 // right-click), the own-hex hint flag lifecycle (mount-side only), and the advance seam:
 // exact log bytes (advance / advance_with_event / arrived / day_exhausted / silence, incl.
 // precedence) plus the journey-trail append riding the same press (map-campaign-weave §4 —
-// entered hex + any POI standing on it; no other file asserts the seam's append).
+// entered hex, the arrival hex included ("arrival IS a moved press") + any POI standing
+// on it; no other file asserts the seam's append).
 // Base container wiring lives in HexMap.test.jsx (#793); camp / forced-march / weather-reroll /
 // event accept-skip-reroll live in HexMap.additional.test.jsx (#792); the extreme_weather row's
 // hex/terrain content is owned by HexMap.extreme-weather.test.jsx; the arrival toast by
@@ -227,8 +228,9 @@ describe('HexMap travel', () => {
             // trip is live must be clean no-ops: no re-plan, no destination write,
             // nothing cancelled. The click handler lives on the SVG, so the only
             // way an off-map click reaches it is an in-SVG but off-GRID coordinate.
-            // (gridSize 30 ⇒ valid q 0..59, r 0..29; one far-edge row per axis.)
-            { label: 'does nothing for past-the-far-edge clicks mid-trip', isTravelActive: true, partyPosition: PARTY, hexes: [{ col: 61, row: 5 }, { col: 10, row: 30 }], button: 0, expectStartPlanning: false, expectDestination: false },
+            // (gridSize 30 ⇒ hexCols 26, hexRows 30; one PAST the far edge per
+            // axis — the exact col>=hexCols / row>=hexRows boundaries.)
+            { label: 'does nothing for past-the-far-edge clicks mid-trip', isTravelActive: true, partyPosition: PARTY, hexes: [{ col: 26, row: 5 }, { col: 10, row: 30 }], button: 0, expectStartPlanning: false, expectDestination: false },
             { label: 'does nothing when the click resolves to the party hex', isTravelActive: false, partyPosition: PARTY, hexes: [PARTY], button: 0, expectStartPlanning: false, expectDestination: false },
             { label: 'does nothing on a right-click', isTravelActive: false, partyPosition: PARTY, hexes: [DEST], button: 2, expectStartPlanning: false, expectDestination: false },
         ])('$label', ({ isTravelActive, partyPosition, hexes, button, expectStartPlanning, expectDestination }) => {
@@ -284,7 +286,7 @@ describe('HexMap travel', () => {
         });
 
         it('clears when a valid destination is subsequently set', () => {
-            const { hover } = renderWithTravelTool({
+            const { tm, hover } = renderWithTravelTool({
                 ...LIVE,
                 hoverOverrides: { getHexFromEvent: vi.fn(() => PARTY) },
             });
@@ -292,6 +294,10 @@ describe('HexMap travel', () => {
             expect(screen.getByTestId('own-hex-hint')).toBeInTheDocument();
             hover.getHexFromEvent.mockReturnValue(DEST);
             fireEvent.click(mapSvg());
+            // The clearing click must be a REAL commit (a fresh destination),
+            // not a silent second dead-click — otherwise a broken clear path
+            // could ride on a no-op click and still "pass".
+            expect(tm.setDestinationAndPath).toHaveBeenCalledWith(DEST);
             expect(screen.queryByTestId('own-hex-hint')).not.toBeInTheDocument();
         });
 
@@ -363,6 +369,24 @@ describe('HexMap travel', () => {
                 expected: {
                     action: 'arrived',
                     hex: null, terrain: null,
+                    weather: 'Clear', weatherIcon: 'sun',
+                    eventType: null, eventTitle: null,
+                },
+            },
+            {
+                // The REALISTIC completing press: the last step of a live path HAS
+                // a next hex (the destination), so the arrived row stamps it — and
+                // the trail covers the arrival hex too (map-campaign-weave §4:
+                // "arrival IS a moved press"). The path-exhausted null-hex twin
+                // is the row above; the arrival TOAST itself is owned by
+                // HexMap.arrival-toast.test.jsx (toast only, not the row bytes).
+                label: 'arrived at the final path hex stamps the destination and trails it',
+                advanceResult: { moved: true, arrived: true, event: null },
+                pathIndex: 0,
+                mapOverrides: { terrain: { '11,5': 'forest' }, weather: { label: 'Clear', icon: 'sun' } },
+                expected: {
+                    action: 'arrived',
+                    hex: { col: 11, row: 5 }, terrain: 'forest',
                     weather: 'Clear', weatherIcon: 'sun',
                     eventType: null, eventTitle: null,
                 },

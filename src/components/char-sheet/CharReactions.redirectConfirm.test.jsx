@@ -1,18 +1,19 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // W10(a) SPEND ON CONFIRM transport pin (owner ruling 2026-12-19 BATCH 5 item
-// 6 — the #821 fleet pattern): CharReactions' handleRedirectConfirm now
-// surfaces the producer's confirm-leg refusal popup instead of dropping it
-// (byte-twin of the adjacent handleEnergyRedirectionConfirm leg). The
-// deflectRedirect producer (damageReductionHandler handleRedirect) re-gates
+// 6 — the #821 fleet pattern): CharReactions' two redirect confirm legs
+// (handleRedirectConfirm + its byte-twin handleEnergyRedirectionConfirm)
+// surface the producer's confirm-leg refusal popup instead of dropping it.
+// The deflectRedirect producer (damageReductionHandler handleRedirect) re-gates
 // the Focus/Ki bucket fresh at confirm — a picker-dwell drain / corrupt
 // bucket returns {type:'popup', payload:{...}}; a dropped popup would make
 // the refusal silent (the W13=A honesty contract + the #807 seam-drop class).
-// The handler-level spend/refusal faces are pinned in
-// damageReductionHandler.redirect.test.js — THIS file pins the HOST transport
-// only: confirm → popup returned → setPopupHtml surfaces it; a void-returning
-// (success) confirm leg surfaces nothing. Harness template: the
-// CharReactions.skipLatch.test.jsx lane family (same component +
-// SecondaryTargetModal mock shape, 1:1).
+// BOTH twin lanes are pinned per outcome (copy-paste siblings drift
+// independently — the skipLatch-suite family precedent). The handler-level
+// spend/refusal faces are pinned in damageReductionHandler.redirect.test.js —
+// THIS file pins the HOST transport only, per lane: confirm → popup returned →
+// setPopupHtml surfaces it; a void-returning (success) confirm leg surfaces
+// nothing. Harness template: the CharReactions.skipLatch.test.jsx lane family
+// (same component + SecondaryTargetModal mock shape, 1:1).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -197,15 +198,35 @@ function createProps(reactionName) {
     };
 }
 
-// The deflectRedirect picker the host renders — onTargetSelected stands in
-// for the producer's confirm leg (the real one lives in
-// damageReductionHandler handleRedirect).
-function wireRedirectPicker(onTargetSelected) {
+// The two host-wired redirect confirm lanes — byte-twin handlers over the
+// same SecondaryTargetModal face. Both pinned: copy-paste twins drift
+// independently (the skipLatch-suite family precedent).
+const redirectLanes = [
+    {
+        label: 'deflectRedirect',
+        reactionName: 'Deflect Attacks',
+        modalName: 'deflectRedirect',
+        title: 'Deflect Attacks — Redirect Force',
+        refusalDescription: 'Deflect Attacks: You need 1 focus points to redirect force. You only have 0.',
+    },
+    {
+        label: 'energyRedirection',
+        reactionName: 'Energy Redirection',
+        modalName: 'energyRedirection',
+        title: 'Energy Redirection — Redirect',
+        refusalDescription: 'Energy Redirection: the confirm leg re-gated the bucket fresh and refused.',
+    },
+];
+
+// The picker the host renders — onTargetSelected stands in for the producer's
+// confirm leg (the real one lives in damageReductionHandler handleRedirect /
+// reactionDamageHandler).
+function wireRedirectPicker(lane, onTargetSelected) {
     executeHandler.mockResolvedValue({
         type: 'modal',
-        modalName: 'deflectRedirect',
+        modalName: lane.modalName,
         payload: {
-            title: 'Deflect Attacks — Redirect Force',
+            title: lane.title,
             targets: [{ name: 'Target1' }],
             onTargetSelected,
             onSkip: vi.fn(),
@@ -213,15 +234,15 @@ function wireRedirectPicker(onTargetSelected) {
     });
 }
 
-async function openPicker() {
-    render(<CharReactions {...createProps('Deflect Attacks')} />);
-    fireEvent.click(screen.getByText('Deflect Attacks:'));
+async function openPicker(lane) {
+    render(<CharReactions {...createProps(lane.reactionName)} />);
+    fireEvent.click(screen.getByText(`${lane.reactionName}:`));
     await waitFor(() => {
         expect(screen.getByTestId('secondary-target-modal')).toBeInTheDocument();
     });
 }
 
-describe('CharReactions - deflectRedirect confirm-leg popup transport (W10(a))', () => {
+describe.each(redirectLanes)('CharReactions - $label confirm-leg popup transport (W10(a))', (lane) => {
     beforeEach(() => {
         vi.clearAllMocks();
         // clearAllMocks keeps mockReturnValue/mockImplementation (leak class)
@@ -234,13 +255,13 @@ describe('CharReactions - deflectRedirect confirm-leg popup transport (W10(a))',
     it('a refusal-returning confirm leg surfaces its popup via setPopupHtml', async () => {
         const refusalPayload = {
             type: 'automation_info',
-            name: 'Deflect Attacks',
-            description: 'Deflect Attacks: You need 1 focus points to redirect force. You only have 0.',
+            name: lane.reactionName,
+            description: lane.refusalDescription,
         };
         const onTargetSelected = vi.fn(async () => ({ type: 'popup', payload: refusalPayload }));
-        wireRedirectPicker(onTargetSelected);
+        wireRedirectPicker(lane, onTargetSelected);
 
-        await openPicker();
+        await openPicker(lane);
         fireEvent.click(screen.getByTestId('confirm-btn'));
 
         await waitFor(() => {
@@ -253,9 +274,9 @@ describe('CharReactions - deflectRedirect confirm-leg popup transport (W10(a))',
 
     it('a void-returning (success) confirm leg surfaces no popup', async () => {
         const onTargetSelected = vi.fn(async () => undefined);
-        wireRedirectPicker(onTargetSelected);
+        wireRedirectPicker(lane, onTargetSelected);
 
-        await openPicker();
+        await openPicker(lane);
         fireEvent.click(screen.getByTestId('confirm-btn'));
 
         await waitFor(() => {

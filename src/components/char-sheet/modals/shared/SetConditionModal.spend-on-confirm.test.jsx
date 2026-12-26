@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 5 — the
 // save-attack family) modal-lane contract for SetConditionModal: for
 // saveAttackHandler-produced payloads (the action+playerStats spend transport —
@@ -8,16 +8,15 @@
 // Cancel/dwell wastes nothing and a dwell-drain refusal surfaces the honest
 // danger face with zero apply activity.
 //
-// Sibling-producer INERTNESS is pinned here too: conditionHandler's
-// channelDivinityCharges-prop lane (Turn Undead/Abjure Foes) carries NO action
-// transport — the spend lane never runs there and the prop lane still spends at
-// confirm (the two lanes are disjoint producers; no double-spend).
-//
-// The spend MATH is pinned in
-// src/services/automation/handlers/combat/saveAttackHandler.spend-on-confirm.test.js
-// — this file mocks the handler module and pins the MODAL's half. Sibling lanes
-// (base render, side effects, turn-undead, save-dismissed, duration copy) are
-// owned by the SetConditionModal.* family — do not cross-remove.
+// The spend MATH + the predicate's lane-less inertness are pinned in
+// src/services/automation/handlers/combat/saveAttackHandler.spend-on-confirm.test.js;
+// the sibling channelDivinityCharges prop lane (conditionHandler's Turn
+// Undead/Abjure Foes — a disjoint producer carrying no action transport, whose
+// confirm spend is owned by SetConditionModal.sideEffects.test.jsx under the
+// REAL predicate) is NOT pinned here. This file mocks the handler module and
+// pins the MODAL's half only. Other sibling lanes (base render, side effects,
+// turn-undead, save-dismissed, duration copy, retire-echo) are owned by the
+// SetConditionModal.* family — do not cross-remove.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SetConditionModal from './SetConditionModal.jsx';
@@ -80,7 +79,6 @@ vi.mock('../../../../services/automation/handlers/combat/saveAttackHandler.js', 
 // ── Re-import mocked modules ──
 
 import * as savePromptService from '../../../../services/combat/conditions/savePromptService.js';
-import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as diceRoller from '../../../../services/dice/diceRoller.js';
 import * as logService from '../../../../services/ui/logService.js';
 import {
@@ -206,24 +204,5 @@ describe('SetConditionModal - W10(a) spend-on-confirm', () => {
 
     expect(confirmSaveAttackPickerSpend).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('sibling-producer inertness: no action transport → the spend lane never runs and the channelDivinityCharges prop lane still spends at confirm (disjoint, no double-spend)', async () => {
-    // The real predicate is false for an automation-less payload — the
-    // conditionHandler producer's shape ('Abjure Foes' — NOT 'Turn Undead',
-    // whose undead-only roster filter would empty the checkbox list here).
-    hasSaveAttackPickerSpendLane.mockReturnValue(false);
-    render(<SetConditionModal {...makeProps({ featureName: 'Abjure Foes', channelDivinityCharges: 3 })} />);
-
-    selectGoblinA();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Abjure Foes \(1 targets?\)/ }));
-    });
-
-    // The saveAttackHandler spend lane NEVER runs on this producer...
-    expect(confirmSaveAttackPickerSpend).not.toHaveBeenCalled();
-    // ...and the conditionHandler prop lane keeps its own confirm spend —
-    // exactly ONE charge write, the prop lane's.
-    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Attacker', 'channelDivinityCharges', 2, 'test-campaign');
   });
 });

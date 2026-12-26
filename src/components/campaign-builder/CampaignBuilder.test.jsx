@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-25
 // Campaign-authoring plan Phase 3 — Campaign Builder review hub: grouped
 // draft rendering, story-tie chips, the shared draft badge, and the
 // empty/error states. Approve/reject wiring deliberately lives in the
@@ -62,17 +62,24 @@ describe('CampaignBuilder', () => {
         expect(chips).toEqual(['Goblin ×2']);
     });
 
-    it('renders settlement tie chips as NAMES for every stored shape', async () => {
+    it('settlement ties chip as NAMES for every stored shape; a name-less tie is dropped and the row stays reviewable', async () => {
         // Chips are React children: the canonical {name, role, description}
         // object would otherwise throw "Objects are not valid as a React
         // child" (run R PT#5), and a pre-ruling plain-string tie must stay
         // legible rather than vanish. Both shapes surface the name only —
         // never the role/description prose.
+        //
+        // The name-less malformed tie (the shape the approve seam refuses,
+        // `{role}` with no name) adds NO chip of its own — with it the only
+        // tie, the row renders no ties container at all (same drop rule the
+        // sessions branch pins in CampaignBuilder.session-links-chip.test
+        // .jsx).
         loadDrafts.mockResolvedValue({
             ...GROUPS,
             settlements: [
                 { name: 'Mudport', notableNPCs: [{ name: 'Object Tie', role: 'Smith', description: 'Hot forge.' }], draft: true },
                 { name: 'Old Draft', notableNPCs: ['Legacy String Tie'], draft: true },
+                { name: 'Broken Draft', notableNPCs: [{ role: 'Hall of Gates' }], draft: true },
             ],
         });
         render(<CampaignBuilder campaignName="test-campaign" />);
@@ -81,22 +88,13 @@ describe('CampaignBuilder', () => {
         expect(chips).toContain('Object Tie');
         expect(chips).toContain('Legacy String Tie');
         expect(chips.some(t => t.includes('Hot forge') || t.includes('Smith'))).toBe(false);
-    });
 
-    it('drops a name-less malformed tie: no ties container, row stays reviewable', async () => {
-        // The shape the approve seam refuses (`{role}` with no name): the
-        // unlabelable tie adds NO chip of its own — with it the only tie,
-        // the row renders no ties container at all (same drop rule the
-        // sessions branch pins in CampaignBuilder.session-links-chip.test.jsx).
-        loadDrafts.mockResolvedValue({
-            ...GROUPS,
-            settlements: [{ name: 'Broken Draft', notableNPCs: [{ role: 'Hall of Gates' }], draft: true }],
-        });
-        render(<CampaignBuilder campaignName="test-campaign" />);
-        const row = (await screen.findByText('Broken Draft')).closest('.campaign-builder-row');
-        expect(row.querySelector('.campaign-builder-row-ties')).toBeNull();
+        // The name-less tie contributes nothing — and as that row's only tie,
+        // the row renders no ties container at all.
+        const brokenRow = screen.getByText('Broken Draft').closest('.campaign-builder-row');
+        expect(brokenRow.querySelector('.campaign-builder-row-ties')).toBeNull();
         // The row itself stays reviewable — Reject is still armed for the GM.
-        expect(row.querySelector('button.ct-btn-danger')).toBeTruthy();
+        expect(brokenRow.querySelector('button.ct-btn-danger')).toBeTruthy();
     });
 
     it('draft rows carry the shared draft badge, never a lifecycle status chip', async () => {
@@ -113,16 +111,10 @@ describe('CampaignBuilder', () => {
         expect(flag).toBeTruthy();
         expect(flag.textContent).toBe('draft');
 
-        // Consistent treatment for every kind — NPC row (fixture also carries
-        // a status) shows the same badge and suppresses the chip.
-        const npcName = screen.getAllByText('Oldhem the Ferryman')
-            .find(el => el.classList.contains('campaign-builder-row-name'));
-        const npcRow = npcName.closest('.campaign-builder-row');
-        expect(npcRow.querySelector('.campaign-builder-row-status')).toBeNull();
-        expect(npcRow.textContent).not.toContain('active');
-        expect(npcRow.querySelector('.ct-draft-flag')).toBeTruthy();
-
-        // Every rendered draft row wears the badge.
+        // Every rendered draft row wears the badge — every kind, including
+        // the NPC rows (their fixture also carries a `status` field). The
+        // status-slot suppression above is the single DraftRow code path
+        // shared by all kinds, so one row pins it.
         expect(document.querySelectorAll('.campaign-builder-row').length)
             .toBe(document.querySelectorAll('.campaign-builder-row .ct-draft-flag').length);
     });

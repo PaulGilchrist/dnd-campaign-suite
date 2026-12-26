@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // MoonlightStepResourceModal — the resource-POOL conversion modal mounted by
 // CharActionModals.jsx (spell slot → Moonlight Step uses). This file pins the
 // VACANCY face only: the level 2-9 census + clamp math, the selection →
@@ -98,18 +98,21 @@ describe('MoonlightStepResourceModal', () => {
     expect(screen.getByText(/Current uses: 1\/2/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Expend Level 2 Slot' })).toBeInTheDocument();
-    // Full-text row census: `${level}${available} / ${max}`. Level 2 is the
+    // Row census per level: [level, `${available} / ${max}`]. Level 2 is the
     // runtime override ('1'), level 3 the 999→max clamp, level 4/5 pass-through
     // stored, 6-9 untouched empties. Ordering + count pin the 2-9 range.
-    expect(getSlotRows().map((row) => row.textContent)).toEqual([
-      '21 / 3',
-      '33 / 3',
-      '41 / 1',
-      '51 / 1',
-      '60 / 0',
-      '70 / 0',
-      '80 / 0',
-      '90 / 0',
+    expect(getSlotRows().map((row) => {
+      const cells = row.querySelectorAll('td');
+      return [cells[0].textContent, cells[1].textContent];
+    })).toEqual([
+      ['2', '1 / 3'],
+      ['3', '3 / 3'],
+      ['4', '1 / 1'],
+      ['5', '1 / 1'],
+      ['6', '0 / 0'],
+      ['7', '0 / 0'],
+      ['8', '0 / 0'],
+      ['9', '0 / 0'],
     ]);
     // Availability truth: exactly the funded levels are selectable.
     const radios = getRadios();
@@ -161,16 +164,16 @@ describe('MoonlightStepResourceModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('opens inert on the checked-but-unfunded default when level 2 is exhausted, then converts from a funded level', () => {
+  it('opens inert on the checked-but-unfunded hardcoded default when level 2 is exhausted, and arms once a funded level wins', () => {
     // selectedLevel is hardcoded 2 in source regardless of funding — the modal
-    // must open disabled-and-selected on level 2 and only arm once a funded
-    // radio wins. Vacancy seed (full-pool gate era) so the ladder renders.
+    // must open disabled-and-selected on level 2 and only arm the CTA once a
+    // funded radio wins. (The conversion mechanics from a funded level are
+    // pinned by the level-4 test above and the full-pool-refusal sibling.)
+    // Vacancy seed (full-pool gate era) so the ladder renders.
     useRuntimeState.getRuntimeValue.mockImplementation((charKey, prop) =>
       prop === 'moonlightStepUses' ? '1' : null
     );
-    const onClose = vi.fn();
     render(<MoonlightStepResourceModal {...makeProps({
-      onClose,
       stats: { spellAbilities: {
         spell_slots_level_1: 4,
         spell_slots_level_2: 0, // exhausted — the hardcoded default selection
@@ -191,12 +194,7 @@ describe('MoonlightStepResourceModal', () => {
     expect(convertBtn).toBeDisabled();
     fireEvent.click(radios[1]); // level 3 is funded (3/3)
     expect(getConvertBtn()).toHaveTextContent('Expend Level 3 Slot');
-    fireEvent.click(getConvertBtn());
-    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith('TestCleric', {
-      spell_slots_level_3: 2,
-      moonlightStepUses: 2,
-    }, 'test-campaign');
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(getConvertBtn()).toBeEnabled();
   });
 
   it('mounts on the shared sp-overlay shell; Escape/Cancel close, overlay click does not, and the key listener detaches on unmount', () => {
@@ -205,23 +203,20 @@ describe('MoonlightStepResourceModal', () => {
       prop === 'moonlightStepUses' ? '1' : null
     );
     const onClose = vi.fn();
-    const { container, unmount } = render(<MoonlightStepResourceModal {...makeProps({ onClose })} />);
-    // Census pin (run-AC sibling port of 603e86717): the standard sheet-modal
-    // overlay locator FINDS this modal (the old INLINE `.resource-pool-overlay`
-    // root false-cleared it), and the resource-pool-* content classes survive
-    // inside the shell. Entrance-focus adoption itself is pinned by the
+    const { unmount } = render(<MoonlightStepResourceModal {...makeProps({ onClose })} />);
+    // Shared-shell pin (run-AC sibling port of 603e86717): the standard
+    // sheet-modal overlay locator FINDS this modal and the resource-pool-*
+    // content renders inside the shell (the old INLINE `.resource-pool-overlay`
+    // root is gone). Entrance-focus adoption itself is pinned by the
     // sp-overlay-entrance-focus-census lock + the hook's own unit tests.
     const overlay = document.querySelector('.sp-overlay, .popup-overlay');
     expect(overlay).not.toBeNull();
     expect(overlay).toHaveClass('no-print');
-    expect(document.querySelector('.resource-pool-overlay')).toBeNull();
-    expect(overlay.querySelector('.sp-modal > .sp-header')).not.toBeNull();
-    expect(overlay.querySelector('.sp-modal > .sp-body')).not.toBeNull();
-    expect(overlay.querySelector('.sp-modal > .sp-actions')).not.toBeNull();
     expect(overlay.querySelector('.resource-pool-table')).not.toBeNull();
+    expect(document.querySelector('.resource-pool-overlay')).toBeNull();
     // Dismissal: overlay click is inert; Escape and Cancel close; the key
     // listener is removed on unmount (no zombie handler).
-    fireEvent.click(container.querySelector('.sp-overlay'));
+    fireEvent.click(overlay);
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);

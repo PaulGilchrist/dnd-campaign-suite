@@ -1,17 +1,17 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // BASE lane: core attack orchestration through createLogAndShow — roll → hit/miss
-// boundary → named-target resolution → damage/auto-damage transport → log +
-// popup essentials, plus the initiative tail, Indomitable Might logging, and
-// Compelled Duel / Taunting Step source gating (targetResolution.js).
+// boundary → crit faces (natural 20 + extended range) → damage/auto-damage
+// transport → log + popup essentials, plus the initiative tail, Indomitable
+// Might logging, Compelled Duel / Taunting Step source gating, the PP103
+// miss-popup maneuver offer, and the combat-superiority skill-check gate.
 // Feature lanes are owned by siblings: blockers/sanctuary (blocked-attacks),
 // majesty trigger (target-effects-majesty*), graze, ledger dice shape (§82 law,
 // ledger-dice), potent-cantrip, veer, shield/shield-of-faith/cover AC
-// forwarding (shield-of-faith), warding-bond. Roll-mechanic consumers are
-// pinned at their own seams, cut here per the family ownership map:
-// d20 selection / d20Floor10 / Lucky (d20RollComputation), player-AC math +
-// the no-AC throw (targetAcComputation), the tandem-footwork fold
-// (initiativeProcessing), save rows incl. the DC-save adjudication row
-// (manual-save-single-row).
+// forwarding (shield-of-faith), warding-bond. Player-AC math lives in
+// targetAcComputation.test.js. Roll-mechanic consumers are pinned at their own
+// seams, cut here per the family ownership map: d20 selection / d20Floor10 /
+// Lucky (d20RollComputation), the tandem-footwork fold (initiativeProcessing),
+// save rows incl. the DC-save adjudication row (manual-save-single-row).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -146,6 +146,7 @@ vi.mock('../../services/automation/handlers/spells/compelledDuelHandler.js', () 
 
 vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js', () => ({
     getManeuversForRules: vi.fn(),
+    getAttackRiderOptionsByContext: vi.fn(),
 }));
 
 vi.mock('../../services/ui/dataLoader.js', () => ({
@@ -175,6 +176,7 @@ import { loadCombatSummary } from '../../services/encounters/combatData.js';
 import { clearAllExpirationEffects } from '../../services/rules/effects/expirations.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { loadManeuvers } from '../../services/ui/dataLoader.js';
+import { getAttackRiderOptionsByContext } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
 import { createLogAndShow } from './useLoggedDiceRollAttack.js';
 
 const defaultCharacterName = 'TestFighter';
@@ -207,24 +209,19 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
     });
 
     describe('core roll → log → popup', () => {
-        it('rolls the d20 pool, logs a normal row with ONE die, and pops a d20 popup', async () => {
+        it('logs a normal attack row with the essential fields and pops a d20 popup', async () => {
             await fn('Longsword', 5, 'attack', { targetName: 'Goblin' });
-            expect(rollD20).toHaveBeenCalledTimes(2);
             expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
                 type: 'roll',
                 rollType: 'attack',
                 name: 'Longsword',
                 characterName: defaultCharacterName,
-                // §82 ledger law: normal mode carries exactly one die — the
-                // pre-rolled second die stays out of the ledger row.
-                rolls: [15],
-                mode: 'normal',
                 bonus: 5,
                 targetName: 'Goblin',
                 targetAc: 12,
             }));
-            // Popup keeps the full pool so the GM adv/dis toggle can resolve.
-            expect(popupOf(0).rolls).toEqual([15, 15]);
+            // The ledger dice shape (exactly one die on a normal row) and the
+            // popup's full 2-die pool are owned by ledger-dice.test.js.
             expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
                 type: 'd20',
                 rollType: 'attack',
@@ -283,47 +280,69 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
         });
     });
 
-    describe('critical range', () => {
-        it('crits inside an extended range (hit or miss) and never outside it', async () => {
+    describe('critical faces', () => {
+        it('crits on a natural 20 and inside an extended range (hit or miss), never outside it', async () => {
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 10 });
+
+            // the baseline auto-crit: a natural 20 crits with no extended range
+            rollD20.mockReturnValueOnce(20);
+            await fn('Longsword', 5, 'attack', { targetName: 'Goblin' });
+            const nat20 = popupOf(0);
+            expect(nat20.hit).toBe(true);
+            expect(nat20.isCrit).toBe(true);
+
+            // extended range: the natural die crits on a would-be hit …
             rollD20.mockReturnValueOnce(19);
             await fn('Longsword', 5, 'attack', { targetName: 'Goblin', criticalRange: '19-20' });
-            const insideHit = popupOf(0);
+            const insideHit = popupOf(1);
             expect(insideHit.hit).toBe(true);
             expect(insideHit.isCrit).toBe(true);
 
-            // the natural die crits even when the total would otherwise miss
+            // … and even when the total would otherwise miss
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 30 });
             rollD20.mockReturnValueOnce(19);
             await fn('Longsword', 0, 'attack', { targetName: 'Goblin', criticalRange: '19-20' });
-            const critMiss = popupOf(1);
+            const critMiss = popupOf(2);
             expect(critMiss.hit).toBe(false);
             expect(critMiss.isCrit).toBe(true);
 
+            // outside the range: no crit
             rollD20.mockReturnValueOnce(18);
             await fn('Longsword', 0, 'attack', { targetName: 'Goblin', criticalRange: '19-20' });
-            const outside = popupOf(2);
-            expect(outside.isCrit).toBe(false);
+            expect(popupOf(3).isCrit).toBe(false);
         });
     });
 
-    describe('target resolution', () => {
-        it('resolves player target AC from the characters-array computedStats', async () => {
-            // The board creature carries NO flat armorClass — 16 can only
-            // come from the characters-array computedStats lookup.
-            const ally = { name: 'Ally', type: 'player' };
-            findCreatureByName.mockReturnValue(ally);
-            getTargetFromAttacker.mockReturnValue(ally);
-            deps.characters = [{ name: 'Ally', computedStats: { armorClass: 16 } }];
+    describe('miss-popup maneuver offer (PP103)', () => {
+        it('lists only miss-channel (attack_roll_bonus) maneuvers on a miss face; the key is absent on every other face', async () => {
+            deps.characters = [
+                { name: 'Goblin', computedStats: { armorClass: 30 } },
+                { name: defaultCharacterName, computedStats: { rules: '2024' } },
+            ];
             fn = createLogAndShow(deps);
-            await fn('Longsword', 5, 'attack', { targetName: 'Ally' });
-            expect(popupOf().targetAc).toBe(16);
+            getAttackRiderOptionsByContext.mockResolvedValue([
+                { name: 'Precision Attack', effect: 'attack_roll_bonus', dieExpression: 'superiority_die' },
+                { name: 'Trip Attack', effect: 'attack_rider' },
+            ]);
+
+            // miss face → the filtered miss-channel offer
+            getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 30 });
+            await fn('Longsword', 0, 'attack', { targetName: 'Goblin' });
+            expect(popupOf(0).availableMissManeuvers).toEqual([
+                { name: 'Precision Attack', dieExpression: 'superiority_die' },
+            ]);
+
+            // hit face → the key is ABSENT (byte-identical popup law)
+            getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 10 });
+            await fn('Longsword', 5, 'attack', { targetName: 'Goblin' });
+            expect(popupOf(1).availableMissManeuvers).toBeUndefined();
         });
     });
 
     describe('auto damage transport', () => {
-        it('includes autoDamage in popupHtml when autoDamageFormula is provided', async () => {
+        it('transports the auto-damage payload (name, formula, damageType, dynamicHealToken) onto the popup — token absent when unprovided', async () => {
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 10 });
+
             await fn('Fireball', 0, 'attack', {
                 targetName: 'Goblin',
                 autoDamageFormula: '8d6',
@@ -331,16 +350,14 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
                 damageType: 'fire',
             });
             expect(popupOf().autoDamage).toEqual(expect.objectContaining({
+                name: 'Fireball',
                 formula: '8d6',
                 damageType: 'fire',
             }));
-        });
 
-        // fixpass#300 (#22 warMagic trio — ruling A): the dynamic-heal token
-        // rides the popup auto-damage transport (noSavePath producer → Done
-        // seam → normalizeAutoDamage) to the post-damage chokepoint.
-        it('carries dynamicHealToken on the popup autoDamage payload (and omits it when absent)', async () => {
-            getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 10 });
+            // fixpass#300 (#22 warMagic trio — ruling A): the dynamic-heal
+            // token rides the same transport (noSavePath producer → Done seam
+            // → normalizeAutoDamage) to the post-damage chokepoint.
             await fn('Vampiric Touch', 0, 'attack', {
                 targetName: 'Goblin',
                 autoDamageFormula: '3d6',
@@ -348,17 +365,20 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
                 damageType: 'Necrotic',
                 dynamicHealToken: 'half_damage',
             });
-            expect(popupOf().autoDamage).toEqual(expect.objectContaining({
+            expect(popupOf(1).autoDamage).toEqual(expect.objectContaining({
+                name: 'Vampiric Touch',
                 formula: '3d6',
+                damageType: 'Necrotic',
                 dynamicHealToken: 'half_damage',
             }));
 
+            // token omitted (undefined) on non-heal rows — byte-inert transport
             await fn('Fireball', 0, 'attack', {
                 targetName: 'Goblin',
                 autoDamageFormula: '8d6',
                 damageType: 'fire',
             });
-            expect(popupOf(1).autoDamage.dynamicHealToken).toBeUndefined();
+            expect(popupOf(2).autoDamage.dynamicHealToken).toBeUndefined();
         });
     });
 
@@ -429,7 +449,7 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
                 mockTargetEffects([{ target: defaultCharacterName, effect, source: 'Elarielle' }]);
                 rollD20.mockReturnValueOnce(9).mockReturnValueOnce(3);
                 await fn('Longsword', 5, 'attack', { targetName: 'Goblin' });
-                expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
+                expect(deps.logEntry).toHaveBeenLastCalledWith(expect.objectContaining({
                     mode: 'disadvantage',
                     rolls: [9, 3],
                     total: 3,
@@ -467,9 +487,11 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
 // roster — the retired flat-4 battleMaster surface (hardcoded defaultMax = 4,
 // the exact flat-4 the FS-010 comment deprecated) can no longer fuel these
 // buttons. Discriminating pins: a level-18 Battle Master (>4 dice by the level
-// table, pool unwritten) opens the gate on the table value; a fighter with NO
-// dice feature whose selection key was written by hand gets 0 — the gate
-// CLOSES (under the retired flat-4 it would have opened on 4).
+// table, pool unwritten) opens the gate on the table value; a stored pool of 0
+// CLOSES it (the stored value is read first, never truthy-skipped to the
+// table); a fighter with NO dice feature whose selection key was written by
+// hand gets 0 — the gate CLOSES (under the retired flat-4 it would have
+// opened on 4).
 describe('createLogAndShow — Combat Superiority skill-check gate (converged canonical reader)', () => {
     let deps;
     let fn;
@@ -525,7 +547,7 @@ describe('createLogAndShow — Combat Superiority skill-check gate (converged ca
         ]);
     });
 
-    it('stored pool is read first: a spent-down numeric pool still opens the gate for the holder', async () => {
+    it('stored pool is read first: a spent-down pool (0 dice stored) closes the gate — the stored value is never skipped to the level table', async () => {
         deps.characters = [{
             name: defaultCharacterName,
             level: 18,
@@ -533,13 +555,11 @@ describe('createLogAndShow — Combat Superiority skill-check gate (converged ca
             class: { name: 'Fighter', subclass: { name: 'Battle Master' } },
         }];
         fn = createLogAndShow(deps);
-        armStore({ selection: ['Trip Attack'], storedDice: 2 });
+        armStore({ selection: ['Trip Attack'], storedDice: 0 });
 
         await fn('Athletics', 3, 'skill', {});
 
-        expect(popupOf(0).availableSuperiorityManeuvers).toEqual([
-            { name: 'Trip Attack', dieExpression: 'superiority_die', skills: ['Athletics'], isInitiative: false },
-        ]);
+        expect(popupOf(0).availableSuperiorityManeuvers).toBeNull();
     });
 
     it('fighter WITHOUT a dice feature (selection key written by hand): the gate closes — the canonical reader derives 0, never the retired flat-4', async () => {

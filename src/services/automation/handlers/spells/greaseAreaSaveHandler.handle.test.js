@@ -1,5 +1,4 @@
-// @maintained-by-ai 2026-12-13 — IMPROVE-AND-TRIM pass: 19→17 cases; Q7 disk pin absorbed the standalone '1_minute'→10 payload pin (identical bytes via the disk automation) and dropped the expirationQueue ladder matrix (owned by expirationQueue.test.js:273-313) + sub-minute tail (folded into the N_round census as a payload-null leg); the '1 minute' (space) parser-honesty test merged into the unrecognized-duration test, replacing its generic 'unknown' garbage leg (same failure path — the space byte is the MA-1215 law byte); size-parse '10-foot' leg dropped (output-identical to the 'invalid' fallback); stale line refs re-verified against current bytes (index.js :556→:537, SetConditionModal :16→:44, clearExpirationEffects :590→:623, handler internals re-mapped post complexity-ratchet extraction)
-// @maintained-by-ai 2026-12-23 — S263 face flip: the orphaned setCondition modal return (rode areaExecute's DISCARDED return — the simple-handler lane has no modal transport) is REPLACED by the web/sleet inline cast-time save face (the book's "when the grease appears" clause, BOTH rulesets): per-target save-prompt + condition-commit + summary-popup pins added; the recurring-lane pins (tracking shape, te stamps, expiration census) are byte-unchanged.
+// @maintained-by-ai 2026-12-25 — IMPROVE-AND-TRIM pass: 19→17 cases. Dropped the standalone activation-log full-shape test (REDUNDANT: the ordered log-census test pins the activation row byte-for-byte and the size-parse test pins the radius-driven description across all three parse paths); consolidated the mapName-null map-load-skip test into the tracking-storage null-center test (a single loadMapData call-count assertion across both legs pins the resolveCasterPosition :128 short-circuit); no-combat-context test renamed for clarity. All stale line refs re-verified against current bytes (index.js :547→:559 + :707-725→:719-725, triggerSpells :509→:470, savePath :209-221→:251-252 + :112→:126, useCharActionsAutomation :384→:362, clearExpirationEffects :653→:703, handler internals :132-134→:228-230 / :144-146→:248-250 / :115-126→:207-221, areaSpellUtils :19-22→:19-21).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import spells5e from '../../../../../public/data/spells.json' with { type: 'json' };
 import spells2024 from '../../../../../public/data/2024/spells.json' with { type: 'json' };
@@ -14,10 +13,10 @@ import spells2024 from '../../../../../public/data/2024/spells.json' with { type
 //   summary popup; full-shape — mine).
 // SIBLING greaseAreaSaveHandler.areaSave.test.js — processGreaseAreaSave
 //   content + reader-side tracking guards: do NOT re-pin process* internals here.
-// Liveness (re-verified 2026-12-23 against current bytes — S136 CLOSED the
+// Liveness (re-verified 2026-12-25 against current bytes — S136 CLOSED the
 //   dispatch gap #1170 S105 filed; the owner's 2026-11-19 "WIRE IT" ruling
 //   (9d9bd0c01) is now wired end-to-end):
-//   DISPATCH-LIVE: handle() registered index.js:547 — 'grease_area_save'
+//   DISPATCH-LIVE: handle() registered index.js:559 — 'grease_area_save'
 //     (5e spells.json grease automation[1]; 2024 parity entry in
 //     public/data/2024/spells.json) AND production-reachable: gateGrease
 //     (spellGates.js, the gateWeb twin) arms the 'grease' pending → the
@@ -28,22 +27,22 @@ import spells2024 from '../../../../../public/data/2024/spells.json' with { type
 //     key's sole writer is handle() — the recurring lane ARMS.
 //   Pre-S136 history (kept for census honesty): both disk rows ship the
 //     ARRAY [save half, grease_area_save] — handleGenericAutomation's
-//     `spell.automation?.type` gate skips arrays (triggerSpells.js:509),
+//     `spell.automation?.type` gate skips arrays (triggerSpells.js:470),
 //     executeHandler's array branch filters BOTH halves out (neither carries
-//     casting_time/action/trigger — index.js:707-725), and savePath's AoE
-//     lane consumes the effects-bearing SAVE half only (savePath.js:209-221)
+//     casting_time/action/trigger — index.js:719-725), and savePath's AoE
+//     lane consumes the effects-bearing SAVE half only (savePath.js:251-252)
 //     — handle() was production-unreachable and the recurring lane never
 //     armed. S263 (2026-12-23): the setCondition modal handle() used to
 //     return rode the gated areaExecute lane's DISCARDED return (the
 //     simple-handler lane has no modal transport — the modal RENDER surface
-//     exists at useCharActionsAutomation.js:384 modalMap → SetConditionModal.jsx
+//     exists at useCharActionsAutomation.js:362 modalMap → SetConditionModal.jsx
 //     but serves the char-actions lanes, not this one), orphaning the book's
 //     cast-time clause. The face is now served INLINE in handle() — the
 //     web/sleet twin (webAreaSaveHandler.handle / sleetStormHandler.handle):
 //     per-target immunity gate → save prompt → awaited outcome → condition/log
 //     commit → summary popup (spellNoticePopup). The recurring lane (tracking
 //     + te + clock above the loop) stays armed; the empty-board fallthrough
-//     (savePath aoeCondition, grease-only includeCaster grant at savePath.js:112)
+//     (savePath aoeCondition, grease-only includeCaster grant at savePath.js:126)
 //     is the pre-wiring edge web/sleet carry — untouched, reported.
 //   WIRED (2026-11-19, owner decision "WIRE IT" — SP-126 pattern copied):
 //     the tracking store's reader processGreaseAreaSave is dispatched by
@@ -52,7 +51,7 @@ import spells2024 from '../../../../../public/data/2024/spells.json' with { type
 //     expireStaleEffects.grease.test.js; handle() additionally stamps a
 //     `grease` zone marker te per area creature (pinned below) so the
 //     carrier-side sweep has a carrier list. 'remove_grease_area' has an
-//     EXPIRATION_HANDLERS consumer in clearExpirationEffects.js:653 (nulls
+//     EXPIRATION_HANDLERS consumer in clearExpirationEffects.js:703 (nulls
 //     this tracking key + strips the caster's grease tes; pin:
 //     clearExpirationEffects.grease-sleet-zone-expiry.test.js). No ghost keys.
 // OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — 1 round = 6 seconds):
@@ -66,7 +65,7 @@ import spells2024 from '../../../../../public/data/2024/spells.json' with { type
 //   ARMS. The parser stays snake_case-only: a raw '1 minute' (space) byte
 //   stays unparsed and never fabricates a clock (MA-1215), pinned honestly
 //   below — no repair branch (no-legacy law).
-// Registry-integrity branch (:132-134, `!getEffectDefinition('grease')` →
+// Registry-integrity branch (:228-230, `!getEffectDefinition('grease')` →
 //   console.error) is dormant while the REAL registry carries 'grease' —
 //   registry-own lane territory, unpinned here both ways.
 // Prose verdict (S263 flip): the ACTIVATION log carries only
@@ -212,7 +211,7 @@ function stubSaveListener(resultsByTarget = {}, defaultResult = FAIL) {
 const logCallsOfType = (type) =>
   logService.addEntry.mock.calls.filter((c) => c[1].type === type);
 
-// Full expiration arg as source :144-146 composes it. Owner duration law
+// Full expiration arg as source :248-250 composes it. Owner duration law
 // (2026-11-29): ≥1-minute counts (the 1_minute→10 recipe) carry the
 // until:'combat' sweep marker; sub-minute counts pass until:null and the
 // stored entry stays plain (expirationQueue only stamps truthy markers).
@@ -259,7 +258,7 @@ describe('greaseAreaSaveHandler.handle', () => {
 
       // exact listener config per target, in combat-context order (the
       // no-metaCtx default is ALL creatures INCLUDING the caster —
-      // areaSpellUtils.js:19-22; the chooser lane threads its selection via
+      // areaSpellUtils.js:19-21; the chooser lane threads its selection via
       // metaCtx.targets, pinned in the te-selection sibling below).
       expect(savePrompt.createSaveListener.mock.calls).toEqual([
         [campaignName, { targetName: 'Goblin', saveType: 'DEX', saveDc: 13, dcSuccess: 'none' }],
@@ -498,7 +497,7 @@ describe('greaseAreaSaveHandler.handle', () => {
   describe('tracking data storage (WIRED — read by the expireStaleEffects Phase 6 turn-start sweep)', () => {
     it('writes the exact key and full tracking shape once, derived from the automation (no hardcoding)', async () => {
       // Distinctive values on every derived field so a hardcoded shape field
-      // in source :115-126 cannot survive this pin.
+      // in source :207-221 cannot survive this pin.
       savePrompt.buildSaveDc.mockReturnValue(14);
       await handle(
         makeAction({ saveType: 'CON', conditionInflicted: 'Blinded', size: '15-foot', duration: '5_rounds' }),
@@ -526,14 +525,16 @@ describe('greaseAreaSaveHandler.handle', () => {
       expect(typeof timestamp).toBe('number');
     });
 
-    it('stores null center and mapName when caster not on map or mapName is null', async () => {
+    it('stores null center when the caster is off-map; a null mapName stores a null mapName AND skips the map load entirely', async () => {
       // caster not found on map
       mapsService.loadMapData.mockResolvedValue({ players: [] });
       await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
-      // mapName is null
+      // mapName is null — the resolveCasterPosition guard (:128) short-circuits
+      // BEFORE loadMapData (one load call across both casts = the skip pin)
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+      expect(mapsService.loadMapData).toHaveBeenCalledTimes(1);
       const calls = greaseStoreCalls();
       expect(calls).toHaveLength(2);
       expect(calls[0][2].center).toBeNull();
@@ -589,7 +590,7 @@ describe('greaseAreaSaveHandler.handle', () => {
       expect(stored).toHaveLength(2);
     });
 
-    it('skips the te stamp with no combat context and stamps nothing outside combat', async () => {
+    it('outside combat (no combat context): no te stamp and no prompts — but the tracking write and the empty-branch summary still land', async () => {
       damageUtils.getCombatContext.mockResolvedValue(null);
       const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
@@ -604,12 +605,6 @@ describe('greaseAreaSaveHandler.handle', () => {
   });
 
   describe('map handling', () => {
-    it('skips the map load entirely when mapName is null, carrying a null tracking center', async () => {
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(mapsService.loadMapData).not.toHaveBeenCalled();
-      expect(greaseStoreCalls()[0][2].center).toBeNull();
-    });
-
     it('handles map load failure gracefully', async () => {
       // beforeEach re-stubs loadMapData — a persistent rejection cannot leak.
       mapsService.loadMapData.mockRejectedValue(new Error('not found'));
@@ -626,30 +621,9 @@ describe('greaseAreaSaveHandler.handle', () => {
   });
 
   describe('log entries', () => {
-    it('records one full-shape ability_use activation log per cast, composing the parsed radius into the description', async () => {
-      await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-      await handle(makeAction({ size: '15-foot' }), makePlayerStats(), campaignName, mapName);
-
-      // ordered activation-row census: one per cast, full shape (the per-target
-      // cast/outcome rows are pinned in the cast-time-face describe above).
-      const activationCalls = logCallsOfType('ability_use')
-        .filter((c) => c[1].description.startsWith('Grease activated'));
-      expect(activationCalls).toEqual([
-        [campaignName, {
-          type: 'ability_use',
-          characterName: casterName,
-          abilityName: 'Grease',
-          description: 'Grease activated — DEX save DC 13, 10ft square area.',
-        }],
-        [campaignName, {
-          type: 'ability_use',
-          characterName: casterName,
-          abilityName: 'Grease',
-          description: 'Grease activated — DEX save DC 13, 15ft square area.',
-        }],
-      ]);
-    });
-
+    // (The activation-row full-shape pin lives in the cast-time-face ordered
+    // log census; the radius-driven description across parse paths lives in
+    // the size-parse test — no separate activation-log test needed.)
     it('still completes the cast when the log write rejects', async () => {
       // beforeEach re-baselines addEntry — a persistent rejection cannot leak.
       logService.addEntry.mockRejectedValue(new Error('log down'));

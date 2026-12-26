@@ -1,7 +1,11 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 /*
  * useTravelManagement — quiet cancel exit (improve 2026-12-05 run-AZ backlog;
- * re-maintained 2026-12-13: 5 tests → 3, the two census halves consolidated).
+ * re-maintained 2026-12-13: 5 tests → 3, the two census halves consolidated;
+ * re-maintained 2026-12-25: the convergence test's cancel half was a verbatim
+ * duplicate of the census test — trimmed to the arrival-side exit census this
+ * file uniquely owns, sharing the retired-route-face constant with the census
+ * test so the two pins cannot drift).
  *
  * The Cancel press used to fire the six-POST storm the quiet-arming press had
  * just retired: one wildcard POST per travel byte (mode/destination/path/
@@ -9,14 +13,14 @@
  * where the route had lived — asymmetric with arrival's proven key-removal
  * trio.
  *
- * Pinned contract — this file owns the CANCEL exit census and the exit-face
- * convergence (the sibling ownership maps below name it as owner):
+ * Pinned contract — this file owns the CANCEL exit census and the arrival
+ * exit's DELETE trio (the sibling ownership maps name it as owner):
  * - cancelTravel issues EXACTLY ONE posting campaign-bucket write carrying the
  *   mode retire + prose null + owner release (the SAME setRuntimeObject batch
  *   lane quiet arming rides), ZERO per-key setRuntimeValue POSTs, and its ONLY
- *   network traffic is arrival's DELETE trio — the route keys ride the shared
- *   proven removal lane, so Cancel and Arrival converge on the same trip-key
- *   face;
+ *   network traffic is the DELETE trio — the route keys ride the shared
+ *   proven removal lane, and arrival's exit pins the SAME trio + retired face,
+ *   so Cancel and Arrival converge on one trip-key face;
  * - the local store parks on ONE skipSync idle-face record (no POST), so the
  *   panel retires and a reload sees no stale route;
  * - an arm-only Cancel (route keys never committed) probes the mirrored store
@@ -132,6 +136,9 @@ const { getStore, setRuntimeValue, setRuntimeObject } = await import('../runtime
 
 const ROUTE_KEYS = ['travel-destination', 'travel-path', 'travel-pathIndex'];
 const TRIO_DELETES = ROUTE_KEYS.map((key) => `DELETE /api/campaigns/test-campaign/${key}`);
+// The retired route face BOTH exits park: shared so the cancel census and the
+// arrival census pin byte-identical expectations (the convergence contract).
+const RETIRED_ROUTE_FACE = { 'travel-destination': null, 'travel-path': [], 'travel-pathIndex': 0 };
 
 const baseArgs = (overrides = {}) => ({
   hexCols: 10,
@@ -202,9 +209,7 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     const parks = parkedBucketWrites();
     expect(parks).toHaveLength(1);
     expect(parks[0][1]).toEqual({
-      'travel-destination': null,
-      'travel-path': [],
-      'travel-pathIndex': 0,
+      ...RETIRED_ROUTE_FACE,
       'travel-route': null,
       'travel-activeChallenge': null,
       'travel-eventModShift': null,
@@ -233,45 +238,31 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it('Cancel and arrival converge on the same trip-key exit face', () => {
-    // Exit 1: plan then Cancel.
-    const cancelled = renderHook(() => useTravelManagement(baseArgs()));
-    act(() => { cancelled.result.current.startPlanning(); });
-    act(() => { cancelled.result.current.setDestinationAndPath({ col: 1, row: 0 }); });
+  it('arrival exit rides the same proven lanes: the DELETE trio, the same retired face, prose kept', () => {
+    // Full UI flow: plan then arrive (the 2-hex path arrives on the final
+    // advance). This file uniquely owns arrival's exit CENSUS — trip-owner
+    // ("arrival's DELETE trio via the UI-flow convergence test") and
+    // useTravelManagement.test.js ("the arrival EXIT's disk face") both defer
+    // it here. The census and the retired route face are byte-identical to
+    // the cancel census above (shared constants) — the exits converge on one
+    // disk face. (The arrival return shape/prose constants: owned by
+    // useTravelManagement.test.js; the owner release lane: trip-owner.)
+    const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    act(() => { result.current.startPlanning(); });
+    act(() => { result.current.setDestinationAndPath({ col: 1, row: 0 }); });
     global.fetch.mockClear();
-    act(() => { cancelled.result.current.cancelTravel(); });
-    const cancelDeletes = fetchCensus();
-    const cancelStore = getStore('campaign');
 
-    // Exit 2: fresh trip, plan then arrive (the 2-hex path arrives on the
-    // final advance).
-    _stores.clear();
-    const arriving = renderHook(() => useTravelManagement(baseArgs()));
-    act(() => { arriving.result.current.startPlanning(); });
-    act(() => { arriving.result.current.setDestinationAndPath({ col: 1, row: 0 }); });
-    global.fetch.mockClear();
-    let res;
-    act(() => { res = arriving.result.current.advanceOneHex(); });
-    expect(res).toEqual({ moved: true, arrived: true });
-    const arrivalDeletes = fetchCensus();
-    const arrivalStore = getStore('campaign');
+    act(() => { result.current.advanceOneHex(); });
 
-    // Byte-identical removal lanes…
-    expect(cancelDeletes).toEqual(TRIO_DELETES);
-    expect(arrivalDeletes).toEqual(TRIO_DELETES);
-    // …and the same parked idle face: mode inactive, route trio retired,
-    // ownership released on both exits.
-    expect(cancelStore.get('travel-mode')).toBe('inactive');
-    expect(arrivalStore.get('travel-mode')).toBe('inactive');
+    expect(fetchCensus()).toEqual(TRIO_DELETES);
+    const store = getStore('campaign');
+    expect(store.get('travel-mode')).toBe('inactive');
     ROUTE_KEYS.forEach((key) => {
       // Deep-compare: the parked [] path is a fresh array per exit.
-      expect(cancelStore.get(key)).toEqual(arrivalStore.get(key));
+      expect(store.get(key)).toEqual(RETIRED_ROUTE_FACE[key]);
     });
-    expect(cancelStore.get(TRIP_OWNER_KEY)).toBeNull();
-    expect(arrivalStore.get(TRIP_OWNER_KEY)).toBeNull();
-    // Only the prose differs honestly: Cancel nulls it, arrival keeps the
-    // arrival sentence (the observer echo notice reads it by design).
-    expect(cancelStore.get('travel-lastMessage')).toBeNull();
-    expect(arrivalStore.get('travel-lastMessage')).not.toBeNull();
+    // The prose differs honestly from cancel's: arrival KEEPS the arrival
+    // sentence (the observer echo notice reads it by design).
+    expect(store.get('travel-lastMessage')).not.toBeNull();
   });
 });

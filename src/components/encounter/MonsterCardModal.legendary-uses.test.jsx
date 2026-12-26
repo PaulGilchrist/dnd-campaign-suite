@@ -1,4 +1,22 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-25
+// Audit pass 2026-12-25: 16 tests -> 16 (KEEP all, one STRENGTHEN). Cross-file
+// scan confirmed no redundancy to cut: the sibling per-monster lanes
+// (pounce-ancient-gold/pounce-shadow-dragon, adult-white-fp/ancient-black-fp,
+// ancient-green/red/silver, thunderclap-sphere, scorching-ray) all CITE this
+// file as the owner of the generic modal legs (MA-0021 turn latch, MA-0070
+// exhausted, spend wording, cooldown mechanics), and the data sweeps complement
+// (not duplicate) the service-side monsterLegendaryUses.test.js census — this
+// file uniquely pins the prose-byte/null-discipline legs, the adult-generation
+// rows the service census omits (green/red/silver headers, ancient-blue header,
+// Pounce description bytes), and the 2024 spell-source cross-checks; T7's
+// dangling-delegate refusal covers modal-only code (MonsterCardModal.jsx
+// resolveLegendaryRow pre-spend delegate null → refusal, never spent).
+// STRENGTHEN (MA-0092): the trailing rollAttack-not-called pin was vacuous (a
+// save-row refusal can never route to the attack seam — it passed even with the
+// cooldown gate fully broken); replaced with rollSavingThrow stays at exactly
+// the first press's leg, so a broken gate that re-rolls on the refused re-click
+// now fails. Trigger was the 2026-12-20 B4-5 cast-event additions (marker
+// staleness only).
 // Drift-resolution + audit pass 2026-12-11 (merge 09b68d2e2 owner prose-hygiene
 // commits b6fbb95eb/904314a00/c8e8ee73c stripped monsters.json internal vocabulary;
 // the service-side owner monsterLegendaryUses.test.js re-pinned the same strips the
@@ -471,7 +489,10 @@ describe('MonsterCardModal legendary gated seams', () => {
     await waitFor(() => expect(logged(e => e.automationType === 'giggling_magic_refused (once per turn)')).toBe(true));
     expect(runtime.store[`${creatureName}.monsterLegendaryUses`]).toEqual({ max: 3, used: 1 });
     expect(String(setPopupHtml.mock.calls.map(c => c[0]).join('|'))).toMatch(/can't take Giggling Magic again/);
-    expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
+    // 2026-12-25 strengthen: the refusal must roll NO save — rollSavingThrow stays at
+    // exactly the FIRST press's leg (the old rollAttack-not-called pin was vacuous: a
+    // save-row refusal can never route to the attack seam, broken gate included).
+    expect(ROLLERS.rollSavingThrow.mock.calls.length).toBe(1);
   });
 
   // MA-0114 cited owner: Mind Invasion numeric save chips + gated numeric save-leg roll.

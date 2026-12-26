@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-25
 // ASLAN-3 WITNESS (test-only): UI-level replace-before-arm proof for the 5e
 // Animal Shapes family — the cast-lane cooperation that fix#45's service
 // guard (stampAnimalShapesConcentration) depends on but cannot witness from

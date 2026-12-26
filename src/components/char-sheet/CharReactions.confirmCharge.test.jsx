@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-25
 // #24 (owner ruling 2026-12-20 — W-REACTION wave): the reaction-charge seam
 // split in CharReactions.handleAutomationReaction. The pre-ruling host charged
 // the reaction bucket at DISPATCH (`charge: true` on the gate) BEFORE any
@@ -156,11 +156,12 @@ vi.mock('./useAttackDamageResolution.js', () => ({
     normalizeAutoDamage: vi.fn(),
     resolveAttackDamageStandalone: vi.fn(),
 }));
-const mockGateMetamagic = vi.fn();
 vi.mock('../../hooks/combat/useSpellMetamagicFlow.js', () => ({
+    // No assertions here: the cast/refusal legs are pinned in
+    // CharReactions.reactiveSpell.test.jsx — this file owns the charge seam.
     useSpellMetamagicFlow: vi.fn(() => ({
         pendingMetamagic: null,
-        gateMetamagic: (...args) => mockGateMetamagic(...args),
+        gateMetamagic: vi.fn(),
         handleConfirm: vi.fn(),
         handleSkip: vi.fn(),
     })),
@@ -265,13 +266,6 @@ describe('CharReactions - #24 reaction charge seam split', () => {
     });
 
     describe('host-wired modal lane (deflectRedirect)', () => {
-        it('opening the picker charges NOTHING (the pre-ruling dispatch charge is gone)', async () => {
-            wireRedirectPicker();
-            await pressAndOpenModal('Deflect Attacks');
-
-            expect(chargeSlot).not.toHaveBeenCalled();
-        });
-
         it('skip charges NOTHING — cancel leaves the reaction unspent', async () => {
             wireRedirectPicker();
             await pressAndOpenModal('Deflect Attacks');
@@ -283,9 +277,11 @@ describe('CharReactions - #24 reaction charge seam split', () => {
             expect(chargeSlot).not.toHaveBeenCalled();
         });
 
-        it('confirm charges exactly once with the exact reaction-bucket args', async () => {
+        it('opening charges NOTHING; confirm charges exactly once with the exact reaction-bucket args', async () => {
             wireRedirectPicker();
             await pressAndOpenModal('Deflect Attacks');
+            // The pre-ruling dispatch charge (`charge: true` on the gate) is
+            // gone: opening the picker leaves the reaction unspent.
             expect(chargeSlot).not.toHaveBeenCalled();
 
             fireEvent.click(screen.getByTestId('confirm-btn'));
@@ -304,7 +300,7 @@ describe('CharReactions - #24 reaction charge seam split', () => {
     // degenerate/unrecognized data-hole faces charge NOTHING (F-980-B: a data
     // hole committed nothing). The attack_roll lane is unchanged (the roll IS
     // the reaction firing — it charges at resolve).
-    describe('picker-less lanes (charge at resolve ONLY on the resolution marker — ledger #21)', () => {
+    describe('picker-less lanes (ledger #21: attack_roll + marked popups charge at resolve; refusals + data holes charge NOTHING)', () => {
         it('attack_roll charges at resolve, ORDERED before the roll', async () => {
             const events = [];
             chargeSlot.mockImplementation(() => { events.push('charge'); return false; });
@@ -372,73 +368,56 @@ describe('CharReactions - #24 reaction charge seam split', () => {
             errSpy.mockRestore();
         });
 
-        it('popup automation_info WITH the resolution marker charges at resolve (ledger #21 Design I)', async () => {
-            // The committed-use face: the handler stamped `resolved: true` (the
-            // verdict-rides-the-result contract idiom).
+        // The committed-use face vs the refusal face differ ONLY by the
+        // handler-stamped `resolved: true` marker (the verdict-rides-the-result
+        // contract idiom, SP-005 precedent). One parameterized pin: marked →
+        // charges exactly once; unmarked (a refusal — counterSpellHandler's
+        // "Nothing spent."-class shape, pre-fix it charged) → charges NOTHING.
+        // "Refusals do NOT charge" is the DEFAULT by construction.
+        it.each([
+            ['WITH the resolution marker (committed use)', { resolved: true }, true],
+            ['WITHOUT the marker (a refusal)', {}, false],
+        ])('popup automation_info %s charges=%s', async (_label, extra, shouldCharge) => {
+            // Same payload both legs — the marker is the ONLY variable.
             executeHandler.mockResolvedValue({
                 type: 'popup',
-                payload: { type: 'automation_info', name: 'Defensive Duelist', description: 'activated' },
-                resolved: true,
+                payload: {
+                    type: 'automation_info',
+                    name: 'Defensive Duelist',
+                    description: 'Defensive Duelist — nothing committed. Nothing spent.',
+                    automation: { type: 'reaction_defensive_duelist' },
+                },
+                ...extra,
             });
 
             render(<CharReactions {...createProps('Defensive Duelist')} />);
             fireEvent.click(screen.getByText('Defensive Duelist:'));
 
-            await waitFor(() => {
-                expect(chargeSlot).toHaveBeenCalledTimes(1);
-            });
-            expect(chargeSlot).toHaveBeenCalledWith(REACTION_CHARGE_ARGS);
-        });
-
-        it('popup automation_info WITHOUT the marker (a refusal) charges NOTHING — "refusals do NOT charge" is the default (ledger #21)', async () => {
-            // counterSpellHandler's "Nothing spent."-class refusal shape: a
-            // shape-identical automation_info popup with NO resolution marker.
-            // Pre-fix this charged the reaction; the ruling makes no-charge the
-            // default for every unmarked (refusal) popup.
-            executeHandler.mockResolvedValue({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Counterspell',
-                    description: 'Counterspell — Reaction already used this round. Spell slot level 3 returned. Nothing spent.',
-                    automation: { type: 'reaction_counterspell' },
-                },
-            });
-
-            render(<CharReactions {...createProps('Counterspell')} />);
-            fireEvent.click(screen.getByText('Counterspell:'));
-
-            // The refusal popup still surfaces (honest denial), but the reaction
-            // is NOT charged.
+            // The popup still surfaces either way (honest denial / committed info).
             await waitFor(() => {
                 expect(mockSetPopupHtml).toHaveBeenCalled();
             });
-            expect(chargeSlot).not.toHaveBeenCalled();
+            if (shouldCharge) {
+                expect(chargeSlot).toHaveBeenCalledTimes(1);
+                expect(chargeSlot).toHaveBeenCalledWith(REACTION_CHARGE_ARGS);
+            } else {
+                expect(chargeSlot).not.toHaveBeenCalled();
+            }
         });
 
-        it('degenerate null result (a data hole) charges NOTHING — F-980-B', async () => {
-            // The handler returned null (no automation / no actionable entry / no
-            // registered handler) — the feature committed NOTHING, so the reaction
-            // is not charged (the pre-fix degenerate face burned it).
-            executeHandler.mockResolvedValue(null);
+        // F-980-B: both data-hole faces (degenerate null + unrecognized shape)
+        // committed nothing provable → charge NOTHING; the informational
+        // feature-detail popup still renders. One parameterized pin.
+        it.each([
+            ['degenerate null result', null],
+            ['unrecognized result shape', { type: 'some_unknown_shape', payload: {} }],
+        ])('%s (a data hole) charges NOTHING — F-980-B', async (_label, result) => {
+            executeHandler.mockResolvedValue(result);
 
             render(<CharReactions {...createProps('No Handler Feature')} />);
             fireEvent.click(screen.getByText('No Handler Feature:'));
 
             // The feature-detail popup still renders (informational), no charge.
-            await waitFor(() => {
-                expect(mockSetPopupHtml).toHaveBeenCalled();
-            });
-            expect(chargeSlot).not.toHaveBeenCalled();
-        });
-
-        it('unrecognized result shape (a data hole) charges NOTHING — F-980-B', async () => {
-            // An unknown handler shape committed nothing provable — no charge.
-            executeHandler.mockResolvedValue({ type: 'some_unknown_shape', payload: {} });
-
-            render(<CharReactions {...createProps('Mystery Feature')} />);
-            fireEvent.click(screen.getByText('Mystery Feature:'));
-
             await waitFor(() => {
                 expect(mockSetPopupHtml).toHaveBeenCalled();
             });
@@ -487,7 +466,11 @@ describe('CharReactions - #24 reaction charge seam split', () => {
                 expect(chargeSlot).toHaveBeenCalledTimes(1);
             });
             expect(chargeSlot).toHaveBeenCalledWith(REACTION_CHARGE_ARGS);
-            await waitFor(() => expect(mockGateMetamagic).toHaveBeenCalled());
+            // The cast leg itself (applyWarCasterReaction → gateMetamagic) is
+            // pinned in CharReactions.reactiveSpell.test.jsx; this lane owns the
+            // charge seam only. The charge precedes gateMetamagic in the cast
+            // flow (CharReactions.jsx handleReactiveSpellCast), so the
+            // chargeSlot wait is a sound sync point.
         });
 
         it('a refused cast (applyWarCasterReaction !ok) leaves the reaction unspent', async () => {
@@ -497,8 +480,10 @@ describe('CharReactions - #24 reaction charge seam split', () => {
             fireEvent.click(screen.getByText('Fire Bolt'));
             fireEvent.click(await screen.findByTestId('detail-cast-btn'));
 
+            // Sync on the refusal point (the cast-skip leg itself is pinned in
+            // CharReactions.reactiveSpell.test.jsx); the refusal returns before
+            // the charge seam, so the reaction stays unspent.
             await waitFor(() => expect(mockApplyWarCasterReaction).toHaveBeenCalled());
-            expect(mockGateMetamagic).not.toHaveBeenCalled();
             expect(chargeSlot).not.toHaveBeenCalled();
         });
     });

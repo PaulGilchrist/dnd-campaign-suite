@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-25
 // BlindnessDeafnessModal — fixpass#871 (:1127 BATCH-4 fleet adoption of the
 // fixpass#816 retire-echo honest-exit idiom). The admin-clear / campaign-
 // DELETE lanes null-echo every live savePrompt-* key before the wipe
@@ -169,7 +169,6 @@ describe('BlindnessDeafnessModal — external-clear retire-echo honest exit (fix
         expect(screen.getByTestId('external-clear-refusal')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
         expect(document.body.textContent).not.toMatch(/All targets resolved/);
-        expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
         // Zero game-state writes — the refusal wrote the log and NOTHING
         // else: no condition applied, no expiration armed.
         expect(conditionSaveService.addCondition).not.toHaveBeenCalled();

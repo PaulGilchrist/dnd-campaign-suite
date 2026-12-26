@@ -1,8 +1,13 @@
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-25
 // CharActionModals inline-modal wiring tests — behaviors NOT covered elsewhere:
 // - BastionOfLaw confirm → handleApply payload flows into setPopupHtml, then
 //   modal closes. (Arg routing → secondary-targets.test.jsx; close-on-onClose →
-//   same file. This is the only lane asserting the payload→popup display path.)
+//   same file. This is the only lane asserting the payload→popup display path.
+//   The mocked handleApply result rides the REAL handler contract —
+//   bastionOfLawHandler.handleApply always resolves { type: 'popup', payload:
+//   { type: 'automation_info', … } } (all three return paths), and
+//   CharSheet.modals.jsx renderPopup renders that structured face; the earlier
+//   string-payload mock pinned a shape production never produces.)
 // - moonlightStepFallbackModal full contract IN ONE TEST: metadata render +
 //   "Yes, Consume Slot" → confirmTeleport args, popup payload, modal cleared,
 //   plus the same-tick double-press latch (fixpass#546: ONE slot consumption,
@@ -48,7 +53,12 @@ vi.mock('./modals/divine/BastionOfLawModal.jsx', () => ({
 vi.mock('../../services/automation/handlers/class-cleric-paladin/bastionOfLawHandler.js', () => ({
   handle: vi.fn().mockResolvedValue(undefined),
   handleSpendDice: vi.fn().mockResolvedValue(undefined),
-  handleApply: vi.fn().mockResolvedValue({ payload: '<b>Bastion of Law</b><br/>Applied' }),
+  // Real handler contract: every return path resolves { type: 'popup', payload }
+  // with a STRUCTURED automation_info payload (bastionOfLawHandler.js) — not HTML.
+  handleApply: vi.fn().mockResolvedValue({
+    type: 'popup',
+    payload: { type: 'automation_info', name: 'Bastion of Law', description: 'Bastion of Law applied.' },
+  }),
 }));
 vi.mock('../../services/automation/handlers/class-warlock/tempTeleportHandler.js', () => ({
   confirmTeleport: vi.fn().mockResolvedValue({ type: 'popup', payload: { name: 'Moonlight Step', description: 'Teleported' } }),
@@ -72,7 +82,7 @@ describe('CharActionModals — inline modals', () => {
     vi.clearAllMocks();
   });
 
-  it('displays the BastionOfLaw handleApply payload as popup html, then closes the modal', async () => {
+  it('displays the BastionOfLaw handleApply payload as popup, then closes the modal', async () => {
     const setModalState = vi.fn();
     const setPopupHtml = vi.fn();
     render(<CharActionModals
@@ -81,8 +91,15 @@ describe('CharActionModals — inline modals', () => {
       setModalState={setModalState}
     />);
     fireEvent.click(screen.getByTestId('bastion-confirm'));
+    // The handler's structured payload rides through UNMODIFIED into
+    // setPopupHtml (CharSheet.modals.jsx renderPopup is what reads the
+    // automation_info face).
     await waitFor(() => {
-      expect(setPopupHtml).toHaveBeenCalledWith('<b>Bastion of Law</b><br/>Applied');
+      expect(setPopupHtml).toHaveBeenCalledWith({
+        type: 'automation_info',
+        name: 'Bastion of Law',
+        description: 'Bastion of Law applied.',
+      });
     });
     expect(setModalState).toHaveBeenCalledWith({ bastionOfLawModal: null });
   });
