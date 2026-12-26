@@ -104,6 +104,14 @@ Execution strategy:
   stale) to a date+time baseline; the 3 genuine post-backfill changes were left to queue. QUEUE is now
   the honest stale set (1,112 → 3 after migration). Each re-maintained file upgrades to a date+time
   marker; the steady state is every file carrying a precise date+time marker.
+  **One-time genuine-backlog FORCE-QUEUE (2026-12-26, owner ruling A):** the bug-fix passes dishonestly
+  stamped `@maintained-by-ai` markers (58 commits, 540 files) — marker ≈ mtime masked ~692 EXISTING test
+  files whose last real change was a genuine fix (598 of them NEVER optimized); the pure mtime rule cannot
+  see them. `test-maintain-force-queue.txt` (692 paths) force-queues them as reason `genuine-backlog`. The
+  builder is SELF-DRAINING: a listed file drops off once re-optimized (its marker becomes newer than the
+  LIST file's mtime), and deleted/renamed files are skipped — so no manual clearing and no re-queue churn.
+  With the list absent the builder is byte-identical to the pure rule. (The ~1,000 other genuine-need files
+  in git history were DELETED/renamed away by the bug-fix+consolidation passes — nothing to re-optimize.)
   The builder writes `/tmp/test_maintain_queue.txt` + `.opencode/plans/test-maintain-queue.txt` (paths, oldest-marker-first
   then most-churned-first) and `test-maintain-queue-details.tsv` (marker / mtime / reason / path).
   (Legacy markers "// @improved-by-ai" and "// @cleaned-by-ai" do NOT exempt a file — those files are
@@ -164,7 +172,7 @@ GOALS:
 
 STEPS:
    a. PREFLIGHT (first action): `grep -n '@maintained-by-ai' <file>` — the file was queued because it is
-      UNMARKED, its marker is DATELESS, or its marker PRE-dates the file's mtime (pure rule: re-queue only when the TEST FILE ITSELF changed after last maintenance — see
+      UNMARKED, its marker is DATELESS, its marker PRE-dates the file's mtime (pure rule: re-queue only when the TEST FILE ITSELF changed after last maintenance), or it is on the one-time genuine-backlog force list (reason `genuine-backlog` — a bug-fix pass dishonestly stamped its marker, masking a real change; see
       `.opencode/plans/test-maintain-queue-details.tsv`). Re-maintain it normally. The ONLY instant STOP
       case is a marker already carrying TODAY's date+time (the queue is mtime-gated, so this should never fire;
       it is a safety catch). Then load and analyze the test file.

@@ -5,7 +5,7 @@
 > 2026-12-25 slim-down cut this file from 753 lines to a resume block; recovery reads it in full,
 > so keep it short. Durable history: test-maintain-ledger.md (run2# lines).
 
-## POSITION (2026-12-26 — owner queue model FINAL; Option B migration EXECUTED; QUEUE 3; ready to resume)
+## POSITION (2026-12-26 — guard-comment fix + genuine-backlog FORCE-QUEUE landed; QUEUE 705; ready to resume)
 > FULL record of the queue-model redesign: `.opencode/plans/test-maintain-queue-model.md` — READ IT
 > FIRST when resuming the queue-model thread. Summary below.
 
@@ -28,10 +28,19 @@
   `MarchingOrderPanel.cosmetics.test.jsx`, `POIPanel.test.jsx`. That is the ENTIRE remaining queue (real
   re-maintenance). Every other file now carries a clean date+time marker. Post-migration builder:
   `total 3879 | dated-marker 3879 (timed 1109) | QUEUE 3`.
-- PROGRAM STATE: test-maintain RESUMES from the rebuilt queue = **3 genuine hex-map files** (see LEGACY
-  BACKLOG bullet). Batch #452 (SaveAttackAoeModal family) is PAUSED at 9/15 — its 9 lanes' findings are
-  PARTIALLY FLUSHED to the bugs file (2026-12-26); its 6 undispatched lines are NO LONGER QUEUED. Next
-  lane number continues from run2#5154 → **run2#5155+**. Markers on disk are the completion truth.
+- GUARD-COMMENT + GENUINE-BACKLOG FORCE-QUEUE (2026-12-26, owner ruling A; commits e8dcee6f4 + global c918348):
+  the bug-fix passes dishonestly stamped `@maintained-by-ai` markers (58 commits / 540 files, Oct 22→Dec 23),
+  masking ~692 EXISTING files whose last real change was a genuine fix (598 of them NEVER optimized). Fix:
+  (1) anti-tamper guard comment above every marker (3,879 files, mtime PRESERVED so the queue did not explode —
+  commit e8dcee6f4); (2) test-bugs-fix now PROHIBITED from touching any marker (global repo c918348); (3) a
+  one-time SELF-DRAINING force queue `test-maintain-force-queue.txt` (692 paths, reason `genuine-backlog`) the
+  builder reads — a file drops off once re-optimized (marker newer than the list mtime). The ~1,000 other
+  genuine-need files in git history were DELETED/renamed away — nothing to re-optimize.
+- PROGRAM STATE: test-maintain RESUMES from the rebuilt queue = **705** (692 genuine-backlog + 13 mtime-rule:
+  3 unmarked [the OTHER session's new resize test files] + 10 edited-since-maintained [3 hex-map + 3 settlement
+  + 4 the other session edited today]). Batch #452 (SaveAttackAoeModal family) is PAUSED at 9/15 — its 9 lanes'
+  findings are PARTIALLY FLUSHED to the bugs file; its 6 undispatched lines are NO LONGER QUEUED. Next lane
+  number continues from run2#5154 → **run2#5155+**. Markers on disk are the completion truth.
 - DND-TOOLS: owner asked to "update its test-maintain command" — dnd-tools has NO test-maintain command
   (only e2e-*; no markers; no builder; 231 test files). Awaiting: create one there, or another project?
 - MEMORY POSTURE: local 2 + 1 REMOTE, EIGHTEEN consecutive batches zero aborts. Marker canon: LOCAL

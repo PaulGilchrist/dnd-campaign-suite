@@ -34,7 +34,7 @@
 // Usage: node .opencode/plans/test-maintain-delta-queue.mjs
 // Design + origin: .opencode/plans/test-maintain-date-stamp.md + owner ruling 2026-12-26.
 
-import { writeFileSync, readdirSync, statSync, readFileSync } from 'node:fs';
+import { writeFileSync, readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MARKER = '@maintained-by-ai';
@@ -101,6 +101,42 @@ for (const { file, markerFound, date, time } of rows) {
     queue.push({ file, marker: date, mtime: localDateTime(mtimeMs), reason: 'edited-since-maintained', age: daysBetween(date, mDate) });
   }
 }
+
+// --- ONE-TIME genuine-backlog force queue (owner ruling 2026-12-26) ---
+// The bug-fix passes dishonestly stamped @maintained-by-ai markers on ~692 EXISTING test files
+// (marker ≈ mtime), masking them from the pure mtime-vs-marker rule above — 598 were NEVER
+// actually optimized. This optional list force-queues them. The builder stays PURE by default:
+// when the list file is ABSENT, behavior is byte-identical to before (no git, mtime-only).
+// SELF-DRAINING: a listed file is queued only while its marker is OLDER than the list file's own
+// mtime — i.e. it has NOT been re-optimized since the list was created. Once test-maintain
+// re-optimizes a file (fresh date+time marker newer than the list), it drops off automatically:
+// no manual clearing, no re-queue churn on later runs. Deleted/renamed files are skipped.
+const FORCE_LIST = '.opencode/plans/test-maintain-force-queue.txt';
+if (existsSync(FORCE_LIST)) {
+  const listMtimeMs = statSync(FORCE_LIST).mtimeMs;
+  const inQueue = new Set(queue.map((q) => q.file));
+  const rowByFile = new Map(rows.map((r) => [r.file, r]));
+  let forced = 0;
+  for (const rawLine of readFileSync(FORCE_LIST, 'utf8').split('\n')) {
+    const f = rawLine.trim();
+    if (!f || inQueue.has(f) || !existsSync(f)) continue; // gone/renamed or already queued — skip
+    const r = rowByFile.get(f);
+    if (r && r.date) {
+      const [Y, M, D] = r.date.split('-').map(Number);
+      let markerEpochMs;
+      if (r.time) { const [h, mi, s] = r.time.split(':').map(Number); markerEpochMs = new Date(Y, M - 1, D, h, mi, s).getTime(); }
+      else markerEpochMs = new Date(Y, M - 1, D).getTime();
+      if (markerEpochMs >= listMtimeMs) continue; // re-optimized since the list was created — drop it
+    }
+    const mtimeMs = statSync(f).mtimeMs;
+    const markerStr = r && r.date ? `${r.date}${r.time ? ` ${r.time}` : ''}` : '';
+    queue.push({ file: f, marker: markerStr, mtime: localDateTime(mtimeMs), reason: 'genuine-backlog', age: r && r.date ? daysBetween(r.date, localDate(mtimeMs)) : 9999 });
+    inQueue.add(f);
+    forced++;
+  }
+  if (forced) console.log(`force-queue: +${forced} genuine-backlog file(s) (marker older than list mtime; self-draining).`);
+}
+
 queue.sort((a, b) => (a.marker || '0000').localeCompare(b.marker || '0000') || b.age - a.age);
 
 // Emit queue + details + counts.
