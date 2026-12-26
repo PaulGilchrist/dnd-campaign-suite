@@ -84,6 +84,33 @@ describe('MapToolbar — floor style picker', () => {
     });
 });
 
+// Wall-style picker (owner decision 2026-12-26): GM-only control riding the
+// authored wallStyle doc field (Built vs Cavern RENDERING); no handler
+// (visitor/outdoor) = no control. Mirrors the floor-style picker lane.
+describe('MapToolbar — wall style picker', () => {
+    it('offers Built + Cavern, mirrors the authored value (absent reads Built), and writes the choice', () => {
+        const onWallStyleChange = vi.fn();
+        const { container } = renderMapToolbar({ onWallStyleChange, wallStyle: 'cavern' });
+        const select = container.querySelector('select[aria-label="Wall style"]');
+        expect(select).not.toBeNull();
+        expect(select.value).toBe('cavern');
+        expect(Array.from(select.options).map((o) => o.value)).toEqual(['built', 'cavern']);
+        fireEvent.change(select, { target: { value: 'built' } });
+        expect(onWallStyleChange).toHaveBeenCalledWith('built');
+    });
+
+    it('absent wallStyle reads the Built option (the canonical default shape)', () => {
+        const { container } = renderMapToolbar({ onWallStyleChange: vi.fn() });
+        const select = container.querySelector('select[aria-label="Wall style"]');
+        expect(select.value).toBe('built');
+    });
+
+    it('renders no picker without a handler (visitor/outdoor lanes untouched)', () => {
+        const { container } = renderMapToolbar();
+        expect(container.querySelector('select[aria-label="Wall style"]')).toBeNull();
+    });
+});
+
 describe('MapToolbar', () => {
     describe('rendering', () => {
         it('formats the map name when no displayName is provided', () => {

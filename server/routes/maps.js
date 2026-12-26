@@ -640,7 +640,10 @@ export function wholeMapErasureError(storedData, incomingData, kind) {
 //     paintCells, items, players, fog, parentHex, parentTerrain, bgFill,
 //     floorStyle (the GM-authored floor material, map-visual-polish Phase 3
 //     item 15 — absent means the theme face, config/floorStyles.js guards the
-//     set), and rooms — the dungeon layout room list legacy stored docs carry and
+//     set), wallStyle (the GM-authored wall RENDERING style, owner
+//     2026-12-26 — absent/'built' means the straight masonry rects,
+//     'cavern' the rocky face, config/wallStyles.js guards the set; walls
+//     themselves stay cell keys either way), and rooms — the dungeon layout room list legacy stored docs carry and
 //     the whole-doc spread echoes (no current consumer strips it, so a
 //     GET→PUT round-trip must not 400 on it) + the two veil-toggle document
 //     flags lighting / lastKnownMode (Map.jsx toolbar presses spread them
@@ -679,7 +682,7 @@ export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'generationOpts', 'generationMode', 'draft', 'revealed',
   'zoom', 'panX', 'panY',
   'walls', 'placedItems', 'paintCells', 'items', 'players', 'fog',
-  'parentHex', 'parentTerrain', 'bgFill', 'rooms', 'floorStyle',
+  'parentHex', 'parentTerrain', 'bgFill', 'rooms', 'floorStyle', 'wallStyle',
   'lighting', 'lastKnownMode',
   'terrain', 'pois', 'rivers', 'roads', 'marchingOrder', 'partyPosition',
   'weather', 'travelState', 'fitVersion', 'hexCols', 'miPerHex',

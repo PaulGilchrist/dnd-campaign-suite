@@ -303,4 +303,39 @@ describe('maps whole-doc PUT — unknown top-level field guard', () => {
             expect(saved.players[0]).toMatchObject({ gridX: 9, gridY: 9 });
         });
     });
+
+    // Wall-style toggle (owner decision 2026-12-26): the toolbar's Built/Cavern
+    // picker spreads `wallStyle` into mapData (Map.jsx — same autosave lane as
+    // floorStyle), so the PUT must accept, persist and echo it. The VALUE set
+    // is guarded client-side (config/wallStyles.js — same division as
+    // floorStyle); the server lane only whitelists the key.
+    describe('wall-style document field (wallStyle)', () => {
+        it('PUT carrying wallStyle 200s, persists it, and echoes it on the map-data frame', async () => {
+            const res = await putIndoor({ ...STORED_INDOOR, wallStyle: 'cavern' });
+
+            expect(res.status).toBe(200);
+            const saved = JSON.parse(mockFsState.files.get(INDOOR_FILE));
+            expect(saved.wallStyle).toBe('cavern');
+            expect(publishedEvents).toHaveLength(1);
+            expect(publishedEvents[0].key).toBe('map-data-test-campaign-test-map');
+            expect(publishedEvents[0].data.wallStyle).toBe('cavern');
+        });
+
+        it('GET→PUT echo of a stored doc carrying wallStyle (switch back to built writes "built", key survives)', async () => {
+            mockFsState.files.set(INDOOR_FILE, JSON.stringify({ ...STORED_INDOOR, wallStyle: 'cavern' }));
+            const res = await putIndoor({ ...STORED_INDOOR, wallStyle: 'built' });
+
+            expect(res.status).toBe(200);
+            const saved = JSON.parse(mockFsState.files.get(INDOOR_FILE));
+            expect(saved.wallStyle).toBe('built');
+        });
+
+        it('a doc without the key is untouched by a plain save (absence stays the canonical default)', async () => {
+            const res = await putIndoor({ ...STORED_INDOOR });
+
+            expect(res.status).toBe(200);
+            const saved = JSON.parse(mockFsState.files.get(INDOOR_FILE));
+            expect(saved.wallStyle).toBeUndefined();
+        });
+    });
 });

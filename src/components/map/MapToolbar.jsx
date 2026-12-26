@@ -1,6 +1,7 @@
 import * as mapsService from '../../services/maps/mapsService.js';
 import { backToMapLabel } from '../../services/maps/backToMapLabel.js';
 import { FLOOR_STYLES } from '../../config/floorStyles.js';
+import { WALL_STYLES } from '../../config/wallStyles.js';
 import { TOOL_MARKER, TOOL_NONE } from '../../config/mapConfig.js';
 import SpellOverlayControls from './SpellOverlayControls.jsx';
 import { OverlayShape } from '../../models/SpellOverlay.js';
@@ -124,11 +125,12 @@ const MarkerPlacementToggle = ({ isLocalhost, active, onToggle }) =>
 // (plan map-resize.md — the plain grid-size number input this replaces grew
 // blank space on one side without renumbering; ResizeControl grows/shrinks
 // toward a corner and the server renumbers the whole board) + the authored
-// floorStyle picker. Extracted as ONE component to keep the toolbar host under
-// the eslint complexity cap; visitors and the outdoor lane render neither
-// control. Indoor maps are never atlas-derived (carving produces outdoor
-// docs only), so the resize door is always offered here.
-const MapDocControls = ({ isLocalhost, gridSize, campaignName, mapName, floorStyle, onFloorStyleChange, onResized }) => {
+// floorStyle picker + the authored wallStyle picker (owner 2026-12-26 —
+// Built vs Cavern wall rendering). Extracted as ONE component to keep the
+// toolbar host under the eslint complexity cap; visitors and the outdoor
+// lane render neither control. Indoor maps are never atlas-derived (carving
+// produces outdoor docs only), so the resize door is always offered here.
+const MapDocControls = ({ isLocalhost, gridSize, campaignName, mapName, floorStyle, onFloorStyleChange, wallStyle, onWallStyleChange, onResized }) => {
     if (!isLocalhost) return null;
     return (
         <>
@@ -154,6 +156,24 @@ const MapDocControls = ({ isLocalhost, gridSize, campaignName, mapName, floorSty
                     >
                         <option value="">Theme default</option>
                         {FLOOR_STYLES.map((style) => (
+                            <option key={style} value={style}>
+                                {style[0].toUpperCase() + style.slice(1)}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            )}
+            {onWallStyleChange && (
+                <label className="grid-size-label no-print">
+                    Walls&nbsp;&nbsp;
+                    <select
+                        className="grid-size-input"
+                        value={wallStyle || 'built'}
+                        onChange={(e) => onWallStyleChange(e.target.value)}
+                        aria-label="Wall style"
+                        title="Indoor wall rendering — Built = straight masonry, Cavern = natural rock faces (rendering only; walls stay grid cells)"
+                    >
+                        {WALL_STYLES.map((style) => (
                             <option key={style} value={style}>
                                 {style[0].toUpperCase() + style.slice(1)}
                             </option>
@@ -225,6 +245,10 @@ const MapToolbar = ({
     // doc field; no handler means no control (visitor/outdoor lanes untouched).
     floorStyle,
     onFloorStyleChange,
+    // GM-only wall-style picker (owner 2026-12-26): the authored wallStyle
+    // doc field — Built vs Cavern rendering; no handler means no control.
+    wallStyle,
+    onWallStyleChange,
 }) => {
     const {
         spellMode,
@@ -292,6 +316,8 @@ const MapToolbar = ({
                     mapName={mapName}
                     floorStyle={floorStyle}
                     onFloorStyleChange={onFloorStyleChange}
+                    wallStyle={wallStyle}
+                    onWallStyleChange={onWallStyleChange}
                     onResized={onResized}
                 />
             </div>

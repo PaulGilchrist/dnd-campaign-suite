@@ -21,6 +21,11 @@ import { FLOOR_STYLES } from '../../config/floorStyles.js';
 // state or memo, so re-render freshness is implied by the verbatim oracles.
 // Decorative pattern internals (stone/grain rect coordinates) are NOT pinned —
 // the behavioral contract is def existence + cell-aligned tile size.
+// Cavern wall style (owner 2026-12-26): the built face is byte-identical
+// (rect.wall-cell oracles above stay the contract); the cavern lane pins the
+// RENDER face (one silhouette fill + rim path, fog over the traced set, junk
+// fallback) -> cavern tests below. The contour MATH (union silhouette, room
+// holes, determinism) is owned by services/maps/cavernContours.test.js.
 
 const gridElement = (props) => (
     <svg>
@@ -199,5 +204,82 @@ describe('GridAndWalls', () => {
         expect(walled.container.querySelector('rect.wall-cell[data-cell="7,0"]')).toBeInTheDocument();
         expect(walled.container.querySelector('rect.wall-cell[data-cell="0,7"]')).toBeNull();
         expect(walled.container.querySelectorAll('rect[data-cell="2,3"]')).toHaveLength(2);
+    });
+});
+
+// Cavern wall style lane (owner decision 2026-12-26): rendering-only twin of
+// the floor-material lane. The contour MATH (union silhouette, holes,
+// determinism) is owned by services/maps/cavernContours.test.js; this lane
+// pins the RENDER face — one filled + one rim path per board, the fog law,
+// and the built/junk fallbacks.
+describe('GridAndWalls — cavern wall style', () => {
+    it('traces the wall union as one filled silhouette + one rim path sharing the same d', () => {
+        const { container } = renderComponent({
+            gridSize: 6,
+            walls: new Set(['1,1', '2,1', '3,1', '1,2', '3,2', '1,3', '2,3', '3,3']),
+            wallStyle: 'cavern',
+        });
+        const fills = container.querySelectorAll('path.wall-cell-cavern');
+        const rims = container.querySelectorAll('path.wall-cavern-rim');
+        expect(fills).toHaveLength(1);
+        expect(rims).toHaveLength(1);
+        expect(fills[0]).toHaveAttribute('fill', 'url(#map-wall-cavern)');
+        const d = fills[0].getAttribute('d');
+        expect(d).not.toBeNull();
+        expect(d).toContain('Z');
+        // The room inside the ring is a hole loop — the silhouette carries
+        // more than one closed subpath (outer + hole).
+        expect(d.split('Z').length - 1).toBeGreaterThanOrEqual(2);
+        expect(rims[0]).toHaveAttribute('d', d);
+        // The built rect face is absent in cavern mode.
+        expect(container.querySelectorAll('rect.wall-cell')).toHaveLength(0);
+    });
+
+    it('paints nothing when the visible wall set is empty (player fog over every wall)', () => {
+        const { container } = renderComponent({
+            gridSize: 4,
+            walls: new Set(['0,0', '2,0']),
+            isLocalhost: false,
+            fog: new Set(['0,0', '2,0']),
+            wallStyle: 'cavern',
+        });
+        expect(container.querySelectorAll('path.wall-cell-cavern')).toHaveLength(0);
+        expect(container.querySelectorAll('path.wall-cavern-rim')).toHaveLength(0);
+    });
+
+    it('traces only the visible set for a player (fogged walls leave the silhouette)', () => {
+        const walls = new Set(['0,0', '1,0', '4,4']);
+        const gm = renderComponent({ gridSize: 6, walls, wallStyle: 'cavern' });
+        const player = renderComponent({ gridSize: 6, walls, isLocalhost: false, fog: new Set(['4,4']), wallStyle: 'cavern' });
+        const gmD = gm.container.querySelector('path.wall-cell-cavern').getAttribute('d');
+        const playerD = player.container.querySelector('path.wall-cell-cavern').getAttribute('d');
+        // The fogged boulder (4,4) is gone from the player's silhouette —
+        // one fewer closed subpath (GM: run + boulder = 2; player: run = 1),
+        // and the strings differ.
+        expect(playerD).not.toBe(gmD);
+        expect(playerD.split('Z').length - 1).toBe(gmD.split('Z').length - 2);
+    });
+
+    it('carries the rock pattern def only in cavern mode', () => {
+        const cavern = renderComponent({ gridSize: 2, wallStyle: 'cavern' });
+        const pattern = cavern.container.querySelector('pattern#map-wall-cavern');
+        expect(pattern).not.toBeNull();
+        expect(pattern.getAttribute('width')).toBe('80');
+        expect(pattern.getAttribute('patternUnits')).toBe('userSpaceOnUse');
+
+        const built = renderComponent({ gridSize: 2 });
+        expect(built.container.querySelector('pattern#map-wall-cavern')).toBeNull();
+    });
+
+    it('absent or junk wallStyle renders the built rects (content-wins guard)', () => {
+        for (const wallStyle of [undefined, 'marble', 42]) {
+            const { container } = renderComponent({
+                gridSize: 4,
+                walls: new Set(['0,0', '1,1']),
+                wallStyle,
+            });
+            expect(container.querySelectorAll('rect.wall-cell')).toHaveLength(2);
+            expect(container.querySelectorAll('path.wall-cell-cavern')).toHaveLength(0);
+        }
     });
 });

@@ -308,6 +308,23 @@
     opacity: 0.85;
 }
 
+/* Cavern wall face (wall-style toggle, owner 2026-12-26): authored rock
+   content wins on BOTH theme faces — the fill is an inline pattern ref on
+   .wall-cell-cavern, and NO CSS fill rule may target that class (a CSS fill
+   would outrank the presentation attribute and flatten the rock). One
+   silhouette path per board (union of the wall cells, smoothed off-grid by
+   services/maps/cavernContours.js) carries the fill; the rim strokes the
+   SAME path, so the organic outline reads as one contiguous rock mass —
+   there are no per-cell seams to show at all. Same face dark and light —
+   content, not theme. */
+.map .wall-cavern-rim {
+    fill: none;
+    stroke: #2e2921;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 /* Creature group */
 .map .creature-group {
     cursor: grab;

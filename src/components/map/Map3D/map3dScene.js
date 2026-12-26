@@ -1,8 +1,10 @@
 import { CELL_SIZE, HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
 import { knownFloorStyle } from '../../../config/floorStyles.js';
+import { knownWallStyle } from '../../../config/wallStyles.js';
 import { getAssetUrl } from './map3dAssets.js';
 import { createOverlayGroup } from './map3dSpellOverlays.js';
 import { computeEffectiveWalls } from '../../../services/maps/effectiveWalls.js';
+import { buildCavernLoops } from '../../../services/maps/cavernContours.js';
 import { applyCameraStep } from '../../../services/maps/cameraStep.js';
 import { isItemVisible, isCreatureToken, isPlayerVisible } from './map3dVisibility.js';
 // One label law shared with the 2D twin (PlacedItems.jsx imports the same fn):
@@ -248,6 +250,12 @@ export class Map3DScene {
         dir.shadow.camera.bottom = -750;
         dir.shadow.camera.near = 1;
         dir.shadow.camera.far = 2200;
+        // The cavern extrude's top caps are GIANT flat triangles (earcut over
+        // the whole mass) — depth interpolation across them self-shadows into
+        // comb-shaped acne unless the shadow lookup is offset along the
+        // normal (observed in cavern 3D QA 2026-12-26). 2 world units ≈ 0.05
+        // cell: invisible object-shadow shift, kills the acne.
+        dir.shadow.normalBias = 2;
         scene.add(dir);
 
         this.mapGroup = new THREE.Group();
@@ -566,7 +574,7 @@ export class Map3DScene {
         const gen = ++this.buildGen;
         const {
             gridSize, walls, items, players, fog, isLocalhost,
-            npcImages, playerAvatars, bgFill, floorStyle, lastKnown,
+            npcImages, playerAvatars, bgFill, floorStyle, wallStyle, lastKnown,
         } = data;
         this.gridSize = gridSize;
         this.half = (gridSize * CELL_SIZE) / 2;
@@ -576,7 +584,7 @@ export class Map3DScene {
         if (gen !== this.buildGen || this.disposed) return false;
         this._buildFloorAndGrid(gridSize, bgFill, floorStyle);
         const effectiveWalls = computeEffectiveWalls(walls, items);
-        this._buildWalls(effectiveWalls, fog, isLocalhost);
+        this._buildWalls(effectiveWalls, fog, isLocalhost, wallStyle);
         await this._buildPlacedItems(items, fog, isLocalhost, gen);
         if (gen !== this.buildGen || this.disposed) return false;
         this._buildPlayers(players, fog, isLocalhost, playerAvatars, gen);
@@ -721,14 +729,24 @@ export class Map3DScene {
     }
 
     // Mirrors GridAndWalls.jsx: fogged wall cells are hidden from players.
-    _buildWalls(walls, fog, isLocalhost) {
+    // BUILT style: the classic flush masonry boxes. CAVERN style (owner
+    // 2026-12-26 + same-day rework): the SAME silhouette the 2D board traces
+    // (services/maps/cavernContours.js) extruded into one organic rock mass
+    // per connected wall mass — rooms cut as voids — so top-down 3D reads
+    // exactly like the 2D cavern and angled views read as rough rock, never
+    // as a field of rectangles.
+    _buildWalls(walls, fog, isLocalhost, wallStyle) {
         const THREE = this.THREE;
         const unique = Array.from(new Set(walls || [])).filter((key) => isLocalhost || !fog.has(key));
         if (!unique.length) return;
-        const geo = new THREE.BoxGeometry(CELL_SIZE, WALL_H, CELL_SIZE);
         const mat = new THREE.MeshStandardMaterial({ color: COLORS.wall, roughness: 0.92 });
         this._applyWallTexture(mat);
         this.wallMat = mat;
+        if (knownWallStyle(wallStyle) === 'cavern') {
+            this._buildCavernWalls(unique, mat);
+            return;
+        }
+        const geo = new THREE.BoxGeometry(CELL_SIZE, WALL_H, CELL_SIZE);
         const inst = new THREE.InstancedMesh(geo, mat, unique.length);
         const m = new THREE.Matrix4();
         unique.forEach((key, i) => {
@@ -740,6 +758,102 @@ export class Map3DScene {
         inst.receiveShadow = true;
         inst.userData.census = { kind: 'walls' };
         this.mapGroup.add(inst);
+    }
+
+    // Cavern wall mass: contour loops (2D svg space) → THREE shapes with the
+    // room holes attached → extruded up WALL_H. Winding pairing is two-pass
+    // (order-independent): a hole loop winds OPPOSITE its container, so each
+    // loop binds to the NEAREST (smallest-area) opposite-winding loop that
+    // contains it — an island's hole binds to its island, never to the outer
+    // mass across the room. UVs scale by CELL_SIZE so the rock photo tiles
+    // one texture per cell, matching the box faces' density. The census wall
+    // count rides ONE mesh's tag (getCensus sums tag.count across meshes).
+    _buildCavernWalls(wallKeys, mat) {
+        const THREE = this.THREE;
+        const loops = buildCavernLoops(wallKeys, this.gridSize);
+        if (!loops.length) return;
+        const signedArea = (pts) => {
+            let a = 0;
+            for (let i = 0; i < pts.length; i += 1) {
+                const [x1, y1] = pts[i];
+                const [x2, y2] = pts[(i + 1) % pts.length];
+                a += x1 * y2 - x2 * y1;
+            }
+            return a / 2;
+        };
+        const contains = (pts, [px, py]) => {
+            let inside = false;
+            for (let i = 0, j = pts.length - 1; i < pts.length; j = i, i += 1) {
+                const [xi, yi] = pts[i];
+                const [xj, yj] = pts[j];
+                if ((yi > py) !== (yj > py)
+                    && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+            }
+            return inside;
+        };
+        const areas = loops.map(signedArea);
+        const n = loops.length;
+        // hostOf[i]: the nearest opposite-winding loop containing loop i, or
+        // -1 when loop i is an outer silhouette.
+        const hostOf = new Array(n).fill(-1);
+        for (let i = 0; i < n; i += 1) {
+            if (areas[i] === 0) continue;
+            let best = -1;
+            for (let j = 0; j < n; j += 1) {
+                if (j === i || areas[j] === 0) continue;
+                if (Math.sign(areas[j]) === Math.sign(areas[i])) continue;
+                if (!contains(loops[j], loops[i][0])) continue;
+                if (best === -1 || Math.abs(areas[j]) < Math.abs(areas[best])) best = j;
+            }
+            hostOf[i] = best;
+        }
+        const bodies = [];
+        const bodyByLoop = new Map();
+        // Scene space is CENTERED (cellX/cellZ subtract this.half); the
+        // contour loops are raw SVG world coords (0..gridSize*CELL_SIZE) —
+        // shift both axes so the extruded mass lands on the floor.
+        const toVec2 = ([x, y]) => new THREE.Vector2(x - this.half, y - this.half);
+        // Winding law: three.js triangulation wants the outer contour CCW and
+        // holes CW (math orientation, positive shoelace). The marching-squares
+        // loops arrive in whatever winding the table produced — orient each
+        // loop to its role before building the shape/holes.
+        const oriented = (pts, wantCCW) => ((signedArea(pts) > 0) === wantCCW ? pts : [...pts].reverse());
+        loops.forEach((loop, i) => {
+            if (areas[i] === 0 || hostOf[i] !== -1) return;
+            const body = new THREE.Shape(oriented(loop, true).map(toVec2));
+            bodyByLoop.set(i, body);
+            bodies.push(body);
+        });
+        loops.forEach((loop, i) => {
+            if (hostOf[i] === -1) return;
+            const host = bodyByLoop.get(hostOf[i]);
+            // Holes ride the SHAPE itself (shape.holes) — ExtrudeGeometry
+            // reads them from there, never from a side array.
+            if (host) host.holes.push(new THREE.Path(oriented(loop, false).map(toVec2)));
+        });
+        bodies.forEach((shape, bi) => {
+            const geo = new THREE.ExtrudeGeometry(shape, { depth: WALL_H, bevelEnabled: false, steps: 1 });
+            const uv = geo.attributes.uv;
+            for (let i = 0; i < uv.count; i += 1) {
+                uv.setXY(i, uv.getX(i) / CELL_SIZE, uv.getY(i) / CELL_SIZE);
+            }
+            uv.needsUpdate = true;
+            // Extrusion runs +Z in shape space; rotate so it rises along +Y
+            // (shape y → world z keeps the 2D orientation) and seat the base
+            // a hair ABOVE the floor plane: a coplanar bottom cap z-fights
+            // the floor mesh and flickers through the room holes from
+            // top-down (cavern 3D QA 2026-12-26). 0.5 units = 1.25% of a
+            // cell — invisible from every angle, shadows hide it.
+            geo.rotateX(Math.PI / 2);
+            geo.translate(0, WALL_H + 0.5, 0);
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.userData.census = bi === 0
+                ? { kind: 'walls', count: wallKeys.length }
+                : { kind: 'walls', count: 0 };
+            this.mapGroup.add(mesh);
+        });
     }
 
     // World position/rotation for a placed prop. Two-cell props extend from the

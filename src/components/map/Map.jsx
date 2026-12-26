@@ -936,6 +936,12 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 onToggleLastKnown={() => setMapData(prev => ({ ...prev, lastKnownMode: !prev.lastKnownMode }))}
                 floorStyle={mapData.floorStyle}
                 onFloorStyleChange={(v) => setMapData(prev => ({ ...prev, floorStyle: v }))}
+                // Wall-style toggle (owner 2026-12-26): the same document-flag
+                // lane as floorStyle — the pick rides setMapData's autosave PUT
+                // and every client adopts it over the SSE echo. RENDERING only:
+                // walls stay cell keys; paint/erase/fog never consult it.
+                wallStyle={mapData.wallStyle}
+                onWallStyleChange={(v) => setMapData(prev => ({ ...prev, wallStyle: v }))}
                 lightingMode={!!mapData.lighting}
                 onToggleLighting={() => setMapData(prev => ({ ...prev, lighting: !prev.lighting }))}
                 spellOverlayState={{
@@ -1040,6 +1046,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     fog={fog}
                     bgFill={mapData.bgFill}
                     floorStyle={mapData.floorStyle}
+                    wallStyle={mapData.wallStyle}
                 />
 
                 <Players

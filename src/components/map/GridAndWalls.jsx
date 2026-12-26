@@ -1,12 +1,24 @@
 
 import { CELL_SIZE } from '../../config/mapConfig';
 import { floorPatternId } from '../../config/floorStyles.js';
+import { knownWallStyle } from '../../config/wallStyles.js';
 import { isWallRow } from '../../services/maps/effectiveWalls.js';
+import { buildCavernContourD } from '../../services/maps/cavernContours.js';
 
-const GridAndWalls = ({ gridSize, walls, isLocalhost, fog, bgFill, floorStyle }) => {
+const GridAndWalls = ({ gridSize, walls, isLocalhost, fog, bgFill, floorStyle, wallStyle }) => {
     const SVG_SIZE = gridSize * CELL_SIZE;
     const TILE = CELL_SIZE * 2;
     const STONE = CELL_SIZE - 4; // 2px mortar seam per side, as the 3D flagstones
+    // The cavern face rides the same content-wins law as the floor material:
+    // known 'cavern' inlines the rock pattern over both themes; absent/junk
+    // renders the built rects byte-identical.
+    const cavern = knownWallStyle(wallStyle) === 'cavern';
+    // The visible wall set (isWallRow survival + player fog filter), computed
+    // once: the BUILT face paints it cell by cell; the CAVERN face traces the
+    // union's smoothed silhouette from the SAME set (fog boundaries contour
+    // organically too — the traced set is whatever is visible).
+    const visibleWalls = Array.from(walls).filter(key => isWallRow(key) && (isLocalhost || !fog?.has(key)));
+    const contourD = cavern ? buildCavernContourD(visibleWalls, gridSize) : '';
     // Authored material (owner ruling 2026-12-09): a KNOWN floorStyle inlines
     // its pattern over both theme faces (content wins, bgFill still outranks
     // it); absent/unknown falls through to the theme-owned CSS face.
@@ -78,6 +90,31 @@ const GridAndWalls = ({ gridSize, walls, isLocalhost, fog, bgFill, floorStyle })
                     <circle cx="38" cy="70" r="1.4" fill="#3d3223" />
                     <circle cx="60" cy="76" r="2.0" fill="#2a2216" />
                 </pattern>
+                {/* Cavern wall rock (wall-style toggle, owner 2026-12-26):
+                    mottled dark rock with strata lines and mineral flecks.
+                    userSpaceOnUse at the 2-cell tile → the texture is
+                    continuous across the WHOLE wall mass (every cell samples
+                    the same board-space pattern, so no cell seam shows).
+                    Strata endpoints match at the tile edges (y 20/20, 58/58)
+                    so the pattern tiles without a visible seam. Rides only
+                    the cavern mount — built maps stay byte-identical. */}
+                {cavern && (
+                    <pattern id="map-wall-cavern" width={TILE} height={TILE} patternUnits="userSpaceOnUse">
+                        <rect width={TILE} height={TILE} fill="#554e43" />
+                        <circle cx="14" cy="12" r="7" fill="#675f52" />
+                        <circle cx="46" cy="26" r="9" fill="#48423a" />
+                        <circle cx="70" cy="8" r="6" fill="#6d6557" />
+                        <circle cx="26" cy="52" r="8" fill="#443e35" />
+                        <circle cx="58" cy="64" r="7" fill="#61594c" />
+                        <circle cx="8" cy="72" r="5" fill="#4d473d" />
+                        <path d="M0 20 L18 24 L34 19 L52 25 L80 20" stroke="#322d26" strokeWidth="2" fill="none" />
+                        <path d="M0 58 L22 54 L40 60 L62 55 L80 58" stroke="#322d26" strokeWidth="2" fill="none" />
+                        <circle cx="34" cy="38" r="1.6" fill="#857b6a" />
+                        <circle cx="66" cy="46" r="1.3" fill="#857b6a" />
+                        <circle cx="12" cy="34" r="1.4" fill="#79705f" />
+                        <circle cx="50" cy="74" r="1.5" fill="#79705f" />
+                    </pattern>
+                )}
             </defs>
 
             {/* Grid background — an AUTHORED bgFill is map content and always
@@ -146,8 +183,19 @@ const GridAndWalls = ({ gridSize, walls, isLocalhost, fog, bgFill, floorStyle })
                 row can only come from a document poisoned before the server
                 walls guard shipped; skipping it keeps one bad row from
                 bricking the whole view through the ErrorBoundary (the split
-                below throws on anything non-string). */}
-            {Array.from(walls).filter(key => isWallRow(key) && (isLocalhost || !fog?.has(key))).map((key) => {
+                below throws on anything non-string). The BUILT face paints
+                the visible set cell by cell; the CAVERN face traces the SAME
+                set's union silhouette as one smoothed organic contour
+                (services/maps/cavernContours.js) — rooms become chambers and
+                wall runs flowing bands instead of grid rectangles. */}
+            {cavern ? (
+                contourD && (
+                    <>
+                        <path className="wall-cell-cavern" fill="url(#map-wall-cavern)" d={contourD} />
+                        <path className="wall-cavern-rim" d={contourD} />
+                    </>
+                )
+            ) : visibleWalls.map((key) => {
                 const [gx, gy] = key.split(',').map(Number);
                 return (
                     <rect
