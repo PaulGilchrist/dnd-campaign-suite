@@ -117,6 +117,9 @@ describe('maps POST /api/campaigns/:campaign/maps/carve', () => {
 
         const doc = readMockFile(`${MAPS_DIR}/mini-section.json`);
         expect(doc.type).toBe('outdoor');
+        // Atlas-derivation stamp (plan map-resize.md): a carved section sits
+        // edge-to-edge on the shared atlas, so the resize lane refuses it.
+        expect(doc.worldAtlas).toBe('faerun-world');
         expect(doc.gridSize).toBe(5);
         expect(doc.displayName).toBe('Faerûn — Mini Section');
         // The carved section keeps the atlas's published scale (the sections
@@ -252,13 +255,16 @@ describe('maps POST /api/campaigns/:campaign/maps/world-map', () => {
         mockFsState.files.set(OVERVIEW_FILE, JSON.stringify(CANONICAL));
     });
 
-    it('seeds a campaign that has no world map yet, verbatim, and publishes created', async () => {
+    it('seeds a campaign that has no world map yet (verbatim + the resize-lock stamp), and publishes created', async () => {
         const { publish } = await import('../utils/changeData.js');
         const res = await request(createTestApp())
             .post('/api/campaigns/test-campaign/maps/world-map');
         expect(res.status).toBe(201);
         expect(res.body.message).toBe('World map added from the atlas');
-        expect(readMockFile(CAMPAIGN_OVERVIEW)).toEqual(CANONICAL);
+        // The copy carries the canonical document PLUS the atlas-derivation
+        // stamp (plan map-resize.md): the overview's grid edges sit on atlas
+        // sections, so the resize lane refuses it.
+        expect(readMockFile(CAMPAIGN_OVERVIEW)).toEqual({ ...CANONICAL, worldAtlas: 'faerun-world' });
         expect(publish).toHaveBeenCalledWith(
             'maps-list-test-campaign',
             { action: 'created', map: { name: 'Faerûn — World Map', fileName: 'faerun-overview.json', slug: 'faerun-overview' } },
@@ -315,6 +321,9 @@ describe('maps POST /api/campaigns/:campaign/maps/world-map', () => {
         expect(doc.weather).toBe('rain');
         expect(doc.travelState).toEqual({ pace: 'Fast' });
         expect(doc.marchingOrder).toEqual(['AasimarTest', 'HexWarlock']);
+        // The resize-lock stamp self-heals onto a legacy unstamped copy (plan
+        // map-resize.md): the refresh re-states it like it re-states the terrain.
+        expect(doc.worldAtlas).toBe('faerun-world');
     });
 
     it('broadcasts the new document to a board already open on the world map', async () => {

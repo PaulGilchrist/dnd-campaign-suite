@@ -21,6 +21,8 @@ const TOOL_TITLES = {
 const TOOL_NAMES = { ...TOOL_TITLES, [TOOL_ERASE]: 'Erase terrain' };
 
 // The GM toolbar's full button contract: exact set and DOM order (byte-for-byte).
+// The trailing 'Resize map' door (plan map-resize.md) renders inside the
+// grid-size block, after the zoom controls.
 const BUTTON_TITLE_ORDER = [
     'Back to maps',
     TOOL_TITLES[TOOL_PAINT],
@@ -34,6 +36,7 @@ const BUTTON_TITLE_ORDER = [
     'Zoom in',
     'Zoom out',
     'Reset view',
+    'Resize map',
 ];
 
 // bug-lan-player-terrain-paint-persists: the GM-only editor cluster (paint/
@@ -79,7 +82,13 @@ describe('HexMapToolbar', () => {
             poiPanelOpen: false,
             setPoiPanelOpen: vi.fn(),
             gridSize: 30,
-            setGridSize: vi.fn(),
+            hexCols: hexColsForSquare(30),
+            // Resize lane (plan map-resize.md) — the directional grow/shrink
+            // door replaced the plain grid-size number input.
+            campaignName: 'test-campaign',
+            resizeMapName: 'test-map',
+            worldAtlasLocked: false,
+            onResized: vi.fn(),
             marchingOrderOpen: false,
             setMarchingOrderOpen: vi.fn(),
             marchingOrder: [],
@@ -301,18 +310,22 @@ describe('HexMapToolbar', () => {
         expect(screen.getByText(expected)).toBeInTheDocument();
     });
 
-    it('exposes grid size with min/max bounds, numeric change payload, and hex dimension hint', () => {
+    it('exposes the grid dimension readout and the Resize door (plan map-resize.md)', () => {
         renderToolbar({ gridSize: 40, hexCols: hexColsForSquare(40) });
-        const input = screen.getByDisplayValue('40');
-        expect(input).toHaveAttribute('min', '30');
-        expect(input).toHaveAttribute('max', '150');
-        // The hint names the DOCUMENT's column count (square law), never a
+        // The readout names the DOCUMENT's column count (square law), never a
         // fixed multiple of the rows.
         expect(screen.getByText('35×40')).toBeInTheDocument();
+        // The plain grid-size number input (which grew blank space on one side
+        // without renumbering) is REPLACED by the directional resize door — the
+        // server renumbers the whole board, so the toolbar no longer PUTs a raw
+        // gridSize.
+        expect(screen.queryByRole('spinbutton')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Resize map' })).toBeInTheDocument();
+    });
 
-        fireEvent.change(input, { target: { value: '50' } });
-        expect(props.setGridSize).toHaveBeenCalledTimes(1);
-        expect(props.setGridSize).toHaveBeenCalledWith(50); // number, not string
+    it('hides the Resize door on an atlas-locked (carved) map', () => {
+        renderToolbar({ worldAtlasLocked: true });
+        expect(screen.queryByRole('button', { name: 'Resize map' })).toBeNull();
     });
 
     // Panel toggles: closed face → setter(true) once; open face byte + .active

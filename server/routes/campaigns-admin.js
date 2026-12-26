@@ -14,7 +14,10 @@ import { bucketKeySlug, censusChangeDataKeys } from '../utils/changeDataKeys.js'
 import { CAMPAIGN_TYPES, writeCampaignMeta } from './campaigns-meta.js';
 // The published world-map path and its campaign file name live in the maps lane
 // (which also serves the refresh route), so seed and refresh cannot drift.
-import { WORLD_OVERVIEW_FILE, WORLD_OVERVIEW_MAP_FILE } from './maps.js';
+// readWorldAtlasId feeds the same atlas-derivation stamp the refresh lane
+// stamps (plan map-resize.md), so a seeded copy carries the resize lock from
+// its first write.
+import { WORLD_OVERVIEW_FILE, WORLD_OVERVIEW_MAP_FILE, readWorldAtlasId } from './maps.js';
 import { logCache, flushLogs } from './log.js';
 
 const router = express.Router();
@@ -31,7 +34,15 @@ function seedWorldOverviewMap(campaignName) {
         console.error(`[campaigns] world-map overview asset missing (${WORLD_OVERVIEW_FILE}) — new campaign "${campaignName}" starts without the Faerûn world map`);
         return;
     }
-    fs.copyFileSync(WORLD_OVERVIEW_FILE, path.join(campaignMapsDir(campaignName), WORLD_OVERVIEW_MAP_FILE));
+    // Atlas-derivation stamp (plan map-resize.md): the seed copy carries the
+    // same resize lock as the refresh lane — the overview's grid edges already
+    // sit on atlas sections this campaign does not hold, so it can never be
+    // grown or shrunk. An unreadable atlas id proceeds WITHOUT the stamp
+    // (readWorldAtlasId logs it loudly — best-effort, never silent).
+    const overview = JSON.parse(fs.readFileSync(WORLD_OVERVIEW_FILE, 'utf-8'));
+    const atlasId = readWorldAtlasId();
+    if (atlasId) overview.worldAtlas = atlasId;
+    fs.writeFileSync(path.join(campaignMapsDir(campaignName), WORLD_OVERVIEW_MAP_FILE), JSON.stringify(overview, null, 2));
     console.log(`[campaigns] seeded Faerûn world overview map into "${campaignName}"`);
 }
 

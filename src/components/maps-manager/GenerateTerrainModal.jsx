@@ -36,12 +36,15 @@ function GenerateTerrainModal({ campaignName, initialMapName, onClose, onMapCrea
         }
 
         // Block an out-of-range grid size with a persistent inline error
-        // BEFORE generating — the old silent clamp (min 30, max 150) landed a
-        // bigger map than the hint promised and closed the modal so no notice
-        // was ever seen, diverging from the dungeon twin's block law
-        // (TE backlog 2026-11-12). Empty input reads as 0, so blanks and
-        // non-integers are honestly refused here too.
-        const gridInput = parseGridInput(gridSize, 30, 150);
+        // BEFORE generating — the old silent clamp landed a bigger map than the
+        // hint promised and closed the modal so no notice was ever seen,
+        // diverging from the dungeon twin's block law (TE backlog 2026-11-12).
+        // Empty input reads as 0, so blanks and non-integers are honestly
+        // refused here too. The floor is 10 (not the old 30): the server's grid
+        // law is 5..150, and 10 rows is the smallest board where the generator's
+        // water frame still leaves a real interior — "start small, grow as the
+        // campaign progresses" (plan map-resize.md).
+        const gridInput = parseGridInput(gridSize, 10, 150);
         if (gridInput.error) {
             setError(gridInput.error);
             return;
@@ -123,7 +126,7 @@ function GenerateTerrainModal({ campaignName, initialMapName, onClose, onMapCrea
                         <span>Grid Size</span>
                         <input
                             type="number"
-                            min={30}
+                            min={10}
                             max={150}
                             value={gridSize}
                             onChange={editGrid}

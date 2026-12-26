@@ -13,6 +13,7 @@ import {
     ROAD_WIDTHS,
     ROAD_SURFACES,
 } from '../../config/settlementConfig.js';
+import ResizeControl from '../common/ResizeControl.jsx';
 
 const surfaceLabel = { dirt: 'Dirt', cobble: 'Cobble' };
 
@@ -30,6 +31,13 @@ function SettlementMapToolbar({
     onToggleTokens,
     rulerMode,
     onToggleRuler,
+    // Resize lane (plan map-resize.md): the campaign + the map's raw file
+    // handle + the board size + the host's success toast feed the GM-only
+    // resize door in the tool group.
+    campaignName,
+    mapName,
+    gridSize,
+    onResized,
     onEnter3D,
     zoomIn,
     zoomOut,
@@ -132,6 +140,16 @@ function SettlementMapToolbar({
                     >
                         <i className="fa-solid fa-ruler" aria-hidden="true"></i>
                     </button>
+                    {/* Directional resize door (plan map-resize.md) — the town
+                        grows/shrinks toward a corner as the campaign evolves;
+                        the server renumbers buildings, roads and tokens. */}
+                    <ResizeControl
+                        campaignName={campaignName}
+                        mapName={mapName}
+                        mapType="settlement"
+                        gridSize={gridSize}
+                        onResized={onResized}
+                    />
                     {selection && (
                         <button
                             type="button"

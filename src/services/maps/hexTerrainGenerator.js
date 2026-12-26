@@ -89,6 +89,39 @@ export function generateRiversFromTerrain(terrain, hexCols, hexRows) {
   return generateRivers(elevationMap, null, terrain, hexCols, hexRows);
 }
 
+// Reusable noise sampler (plan map-resize.md): the generator's own octave
+// math exposed as a factory so the hex resize lane can grow a map's terrain
+// strip with the SAME elevation/moisture character the generator ships —
+// one build per resize call (the octave grids are built once), then a cheap
+// sample(col, row) per hex. Normalized over the GIVEN board dimensions, so
+// a caller sizing it to a GROWN board gets a coherent field spanning the
+// whole new extent (the strip samples its edge of the field). Determinism:
+// same dimensions + seed → identical grids (mulberry32, no wall-clock).
+export function createTerrainNoiseSampler({ hexCols, hexRows, seed }) {
+  const baseResolution = Math.max(4, Math.floor(Math.max(hexCols, hexRows) / 3));
+
+  const octaves = [
+    { amplitude: 1.0, frequency: 1 },
+    { amplitude: 0.5, frequency: 2 },
+    { amplitude: 0.25, frequency: 4 },
+  ];
+
+  const elevationOctaveGrids = octaves.map((oct, i) =>
+    buildNoiseGrid(baseResolution * oct.frequency, seed, 1, i)
+  );
+  const moistureOctaveGrids = octaves.map((oct, i) =>
+    buildNoiseGrid(baseResolution * oct.frequency, seed, 2, i)
+  );
+
+  return {
+    sample(col, row) {
+      const elevation = sampleFractal({ octaveGrids: elevationOctaveGrids, octaves, col, row, hexCols, hexRows, baseResolution });
+      const moisture = sampleFractal({ octaveGrids: moistureOctaveGrids, octaves, col, row, hexCols, hexRows, baseResolution });
+      return { elevation, moisture };
+    },
+  };
+}
+
 function mulberry32(seed) {
   return function next() {
     seed |= 0;
@@ -147,7 +180,7 @@ function sampleFractal({ octaveGrids, octaves, col, row, hexCols, hexRows, baseR
   return value / maxPossible;
 }
 
-function elevationMoistureToTerrain(elevation, moisture) {
+export function elevationMoistureToTerrain(elevation, moisture) {
   if (elevation > 0.85) {
     return 'tundra';
   }

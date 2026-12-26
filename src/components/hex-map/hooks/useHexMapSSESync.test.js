@@ -11,6 +11,7 @@ function createArgs(overrides = {}) {
         campaignName: 'test-campaign',
         mapName: 'test-map',
         setGridSize: vi.fn(),
+        setHexCols: vi.fn(),
         setTerrain: vi.fn(),
         setRivers: vi.fn(),
         setRoads: vi.fn(),
@@ -79,6 +80,7 @@ describe('useHexMapSSESync', () => {
     it.each`
         field               | setter                   | value
         ${'gridSize'}       | ${'setGridSize'}         | ${30}
+        ${'hexCols'}        | ${'setHexCols'}          | ${35}
         ${'terrain'}        | ${'setTerrain'}          | ${'forest'}
         ${'rivers'}         | ${'setRivers'}           | ${['river1']}
         ${'roads'}          | ${'setRoads'}            | ${['road1']}

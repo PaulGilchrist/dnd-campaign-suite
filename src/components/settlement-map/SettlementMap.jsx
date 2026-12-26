@@ -507,6 +507,13 @@ function SettlementMap({
                     onToggleTokens={() => setTokensOpen((open) => !open)}
                     rulerMode={rulerMode}
                     onToggleRuler={() => setRulerMode(!rulerMode)}
+                    // Resize lane (plan map-resize.md): the town grows/shrinks
+                    // toward a corner; the host's notice strip carries the
+                    // confirmation toast.
+                    campaignName={campaignName}
+                    mapName={mapName}
+                    gridSize={gridSize}
+                    onResized={(result) => showNotice(`${result.message} — now ${result.gridSize}×${result.gridSize} cells`, 4000)}
                     onEnter3D={() => setViewMode('3d')}
                     zoomIn={zoomIn}
                     zoomOut={zoomOut}

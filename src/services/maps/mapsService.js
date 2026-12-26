@@ -142,6 +142,32 @@ export const refreshWorldMap = async (campaignName) => {
   }
 };
 
+// Directional resize lane (plan .opencode/plans/map-resize.md): grow or shrink
+// a map's board toward a diagonal corner (NE/SE/SW/NW) — the GM extends the
+// world one hallway at a time instead of pre-planning the whole board. The
+// server owns the transform (pure module src/services/maps/mapResize.js):
+// every stored coordinate is renumbered, out-of-bounds content is pruned on
+// shrink, and a hex grow generates seam-blended terrain for the new strip.
+// GM-only server-side (refuseUnlessGm); the toolbar control hides itself for
+// atlas-derived maps, which the server refuses regardless.
+export const resizeMap = async (campaignName, mapName, { direction, amount, mode }) => {
+  try {
+    const response = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/maps/${mapSegment(mapName)}/resize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ direction, amount, mode }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to resize map');
+    }
+    return data;
+  } catch (error) {
+    console.error('Error resizing map:', error);
+    throw error;
+  }
+};
+
 export const deleteMap = async (campaignName, mapName) => {
   try {
     const encodedCampaign = encodeURIComponent(campaignName);

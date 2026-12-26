@@ -90,7 +90,12 @@ function buildHexEnvelope({ displayName, gridSize, hexCols, miPerHex, terrain, r
 //     re-emits it like the generation keys. The load path carries the RAW stored
 //     value; the hex view pass overwrites it with HEX_FIT_VERSION exactly once, via
 //     claimMountFitStamp, when a stamp-less/stale doc's one-shot auto-fit lands.
-const CARRIED_DOC_KEYS = ['seed', 'generationOpts', 'fitVersion'];
+//   • worldAtlas — the atlas-derivation stamp (plan map-resize.md): carved Faerûn
+//     sections and the published overview carry it so the resize lane refuses
+//     them. It is not board-editable, so an envelope that dropped it would silently
+//     UNLOCK a carved map on the next autosave — it rides every save like the
+//     generation keys (absent on ordinary maps, so their bytes are unchanged).
+const CARRIED_DOC_KEYS = ['seed', 'generationOpts', 'fitVersion', 'worldAtlas'];
 function pickCarriedDocKeys(existing) {
     const carried = {};
     for (const key of CARRIED_DOC_KEYS) {
@@ -745,6 +750,22 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         journeyTrail, setJourneyTrail, journeyTrailRef,
         setTravelStateRef, appendJourneyTrail, resetJourneyTrail, adoptJourneyTrailFromDoc,
     } = useJourneyTrailLane(travelStateRef, setTravelSaveVersion);
+    // Resize travelState seam (plan map-resize.md): a hex resize shifts the
+    // document's travelState hex lanes (path / destination / journey trail),
+    // but this board's save ref still holds the PRE-resize bytes — the 1s
+    // autosave settle would write them back over the resize. The route's
+    // `map-resized-` frame (a SEPARATE event key — see useHexMapSSESync)
+    // carries the authoritative post-resize travelState; this seam adopts it
+    // into the save ref so the settle CONVERGES instead of reverting. It sets
+    // the bytes verbatim (the server's post-resize doc is authoritative — no
+    // trail re-stamp that could diverge) and bumps the save version so the
+    // persistence effect rebuilds the envelope. Non-resize frames never call
+    // this, so the quiet-board zero-PUT contract stays intact.
+    const adoptResizedTravelState = useCallback((ts) => {
+        if (ts === undefined) return;
+        travelStateRef.current = ts;
+        setTravelSaveVersion(prev => prev + 1);
+    }, [travelStateRef, setTravelSaveVersion]);
     // True when a LOADED map file carried a live trip (improve 2026-10-26-D):
     // lets useTravelToolSync distinguish the reopen/adoption resume from an
     // external (other-tab) travel start. Set only by the load path, never by
@@ -1186,6 +1207,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         travelStateRef, setTravelStateRef,
         resumedTripRef,
         journeyTrail, appendJourneyTrail, resetJourneyTrail, adoptJourneyTrailFromDoc,
+        adoptResizedTravelState,
         zoom, setZoom,
         panX, setPanX,
         panY, setPanY,

@@ -45,7 +45,10 @@ const mapToolbarProps = (props = {}) => ({
     tool: 'none',
     setTool: vi.fn(),
     gridSize: 5,
-    setGridSize: vi.fn(),
+    // Resize lane (plan map-resize.md) — the directional grow/shrink door
+    // replaced the plain grid-size spinbutton.
+    campaignName: 'test-campaign',
+    onResized: vi.fn(),
     setItemsPanelOpen: vi.fn(),
     zoomIn: vi.fn(),
     zoomOut: vi.fn(),
@@ -342,15 +345,14 @@ describe('MapToolbar', () => {
             expect(resetFog).toHaveBeenCalledTimes(1);
         });
 
-        it('exposes value/min/max bytes and dispatches numeric updates', () => {
-            const setGridSize = vi.fn();
-            renderMapToolbar({ gridSize: 10, setGridSize });
-            const gridInput = screen.getByRole('spinbutton');
-            expect(gridInput).toHaveValue(10);
-            expect(gridInput).toHaveAttribute('min', '5');
-            expect(gridInput).toHaveAttribute('max', '100');
-            fireEvent.change(gridInput, { target: { value: '20' } });
-            expect(setGridSize).toHaveBeenCalledWith(20);
+        it('exposes the grid dimension readout and the Resize door (plan map-resize.md)', () => {
+            renderMapToolbar({ gridSize: 10 });
+            // The plain grid-size spinbutton (which grew blank space on one side
+            // without renumbering) is REPLACED by the readout + directional
+            // resize door — the server renumbers the whole board.
+            expect(screen.queryByRole('spinbutton')).toBeNull();
+            expect(screen.getByTestId('map-grid-size-readout')).toHaveTextContent('10×10');
+            expect(screen.getByRole('button', { name: 'Resize map' })).toBeInTheDocument();
         });
     });
 

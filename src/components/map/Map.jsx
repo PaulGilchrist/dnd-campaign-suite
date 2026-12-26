@@ -811,7 +811,10 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 tool={tool}
                 setTool={setTool}
                 gridSize={gridSize}
-                setGridSize={setGridSize}
+                // Resize lane (plan map-resize.md): the campaign + the host's
+                // success toast feed the GM-only resize door (MapDocControls).
+                campaignName={campaignName}
+                onResized={(result) => showMapNotice(`${result.message} — now ${result.gridSize}×${result.gridSize} cells`, 4000)}
                 itemsPanelOpen={itemsPanelOpen}
                 setItemsPanelOpen={setItemsPanelOpen}
                 zoomIn={zoomIn}

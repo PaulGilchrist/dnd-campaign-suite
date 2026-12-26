@@ -344,6 +344,14 @@ function BindModalMount({ campaignName, poi, onClose, onApply }) {
     return <POIBindModal campaignName={campaignName} entity={poi} onClose={onClose} onApply={onApply} />;
 }
 
+// Atlas-derivation flag for the resize door (plan map-resize.md): a carved
+// Faerûn section / the published overview carries `worldAtlas` and gets no
+// resize control. Hoisted so the optional-chain stays out of the HexMap
+// component's own complexity budget (this file sits at its ceiling).
+function atlasLockedFlag(mapData) {
+    return Boolean(mapData && mapData.worldAtlas);
+}
+
 function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName, localCharacterName, onOpenSettlements }) {
     // svgRef: the viewBox coordinate transforms; autoFitArmedRef: the mount
     // auto-fit one-shot (consumeMountFit below) — one statement to keep HexMap
@@ -384,7 +392,8 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     const {
         loading, setMapData,
         gridSize, setGridSize,
-        hexCols,
+        hexCols, setHexCols,
+        adoptResizedTravelState,
         miPerHex,
         terrain, setTerrain,
         rivers, setRivers,
@@ -720,7 +729,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
 
     // ── SSE sync ──
     const { handleSSEEvent: handleMapDataEvent } = useHexMapSSESync({
-        campaignName, mapName, setGridSize, setTerrain, setRivers, setRoads, setPois,
+        campaignName, mapName, setGridSize, setHexCols, setTerrain, setRivers, setRoads, setPois,
         setZoom, setPanX, setPanY, setMarchingOrder, setPartyPosition, setMapData,
         setWeather,
         mergeUnflushedMarchingOrder,
@@ -744,11 +753,20 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // board lane through the SAME handler — one SSE connection, one funnel.
     const handleSSEEvent = useCallback((event) => {
         handleMapDataEvent(event);
+        // The resize travelState seam (plan map-resize.md): the map-data frame
+        // (handled above) adopts the resized geography; this SEPARATE frame
+        // carries the shifted travelState into the save ref, so the 1s autosave
+        // settle CONVERGES instead of writing the pre-resize trip/trail bytes
+        // back over the resize. A distinct event key keeps the marker out of
+        // the map-data frame (which other loaders baseline verbatim).
+        if (event && event.key === `map-resized-${campaignName}-${mapName}`) {
+            adoptResizedTravelState(event.data?.travelState);
+        }
         if (event && event.key === `maps-list-${campaignName}`) {
             setMapsListVersion(v => v + 1);
         }
         handleLaneFrame(event);
-    }, [campaignName, handleMapDataEvent, handleLaneFrame]);
+    }, [campaignName, mapName, handleMapDataEvent, adoptResizedTravelState, handleLaneFrame]);
 
     // ── View reset on grid size change ──
     // Mount auto-fit (XF backlog 2026-11-16 + fitVersion law, YG backlog
@@ -996,8 +1014,15 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 zoomIn={zoomIn} zoomOut={zoomOut} resetView={resetView}
                 zoom={zoom}
                 poiPanelOpen={poiPanelOpen} setPoiPanelOpen={setPoiPanelOpen}
-                gridSize={gridSize} setGridSize={setGridSize}
+                gridSize={gridSize}
                 hexCols={hexCols}
+                // Resize lane (plan map-resize.md): the raw file handle (the
+                // toolbar's `mapName` is the display-formatted title), the
+                // atlas-lock flag, and the host's success toast.
+                campaignName={campaignName}
+                resizeMapName={mapName}
+                worldAtlasLocked={atlasLockedFlag(mapLoader.mapData)}
+                onResized={(result) => showMapToast(`${result.message} — now ${result.hexCols}×${result.gridSize} hexes`, 4000)}
                 marchingOrderOpen={marchingOpen} setMarchingOrderOpen={setMarchingOpen}
                 marchingOrder={marchingOrder}
                 travelActive={travelPanelOpen}

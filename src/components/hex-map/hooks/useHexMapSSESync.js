@@ -7,8 +7,13 @@ import useSSEEqualityGuard from '../../../hooks/runtime/useSSEEqualityGuard';
  * that echoed-back updates identical to current state are ignored.  This prevents
  * re-render loops when the local client's own changes come back through publish().
  */
-function useHexMapSSESync({ campaignName, mapName, setGridSize, setTerrain, setRivers, setRoads, setPois, setZoom, setPanX, setPanY, setMarchingOrder, setPartyPosition, setMapData, setWeather, onTravelStateChange, mergeUnflushedMarchingOrder }) {
+function useHexMapSSESync({ campaignName, mapName, setGridSize, setHexCols, setTerrain, setRivers, setRoads, setPois, setZoom, setPanX, setPanY, setMarchingOrder, setPartyPosition, setMapData, setWeather, onTravelStateChange, mergeUnflushedMarchingOrder }) {
     const setGridSizeG = useSSEEqualityGuard(setGridSize);
+    // hexCols adopts alongside gridSize (plan map-resize.md): a resize grows
+    // BOTH dimensions, and the board reads its column count from the doc — a
+    // frame that lands gridSize but not hexCols would render stale cols and the
+    // next autosave would write them back over the resize.
+    const setHexColsG = useSSEEqualityGuard(setHexCols);
     const setTerrainG = useSSEEqualityGuard(setTerrain);
     const setRiversG = useSSEEqualityGuard(setRivers);
     const setRoadsG = useSSEEqualityGuard(setRoads);
@@ -29,6 +34,7 @@ function useHexMapSSESync({ campaignName, mapName, setGridSize, setTerrain, setR
         const data = event.data;
         const fieldSetters = [
             ['gridSize', setGridSizeG],
+            ['hexCols', setHexColsG],
             ['terrain', setTerrainG],
             ['rivers', setRiversG],
             ['pois', setPoisG],
@@ -67,7 +73,7 @@ function useHexMapSSESync({ campaignName, mapName, setGridSize, setTerrain, setR
         if (data.type) {
             setMapDataG(prev => ({ ...prev, ...data }));
            }
-       }, [campaignName, mapName, setGridSizeG, setTerrainG, setRiversG, setRoadsG, setPoisG, setZoomG, setPanXG, setPanYG, setMarchingOrderG, setPartyPositionG, setMapDataG, setWeatherG, onTravelStateChange, mergeUnflushedMarchingOrder]);
+       }, [campaignName, mapName, setGridSizeG, setHexColsG, setTerrainG, setRiversG, setRoadsG, setPoisG, setZoomG, setPanXG, setPanYG, setMarchingOrderG, setPartyPositionG, setMapDataG, setWeatherG, onTravelStateChange, mergeUnflushedMarchingOrder]);
 
     return { handleSSEEvent };
 }

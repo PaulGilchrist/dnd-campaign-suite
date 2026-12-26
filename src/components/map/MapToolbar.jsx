@@ -3,6 +3,7 @@ import { backToMapLabel } from '../../services/maps/backToMapLabel.js';
 import { FLOOR_STYLES } from '../../config/floorStyles.js';
 import SpellOverlayControls from './SpellOverlayControls.jsx';
 import { OverlayShape } from '../../models/SpellOverlay.js';
+import ResizeControl from '../common/ResizeControl.jsx';
 
 const TOGGLE_TOOLS = [
     { tool: 'paint', icon: 'fa-paint-brush', label: 'Paint' },
@@ -99,25 +100,28 @@ const LightingToggle = ({ isLocalhost, active, onToggle }) =>
 // the legend is per-client view state (Map.jsx local useState, zero server
 // traffic), so every origin toggles its own.
 // GM-only document controls (map-visual-polish Phase 3, audit item 15 +
-// owner ruling): grid size + the authored floorStyle picker (rides the same
-// autosave PUT as every other map-doc edit). Extracted as ONE component to
-// keep the toolbar host under the eslint complexity cap; visitors and the
-// outdoor lane render neither control.
-const MapDocControls = ({ isLocalhost, gridSize, setGridSize, floorStyle, onFloorStyleChange }) => {
+// owner ruling): the grid-dimension readout + the directional resize door
+// (plan map-resize.md — the plain grid-size number input this replaces grew
+// blank space on one side without renumbering; ResizeControl grows/shrinks
+// toward a corner and the server renumbers the whole board) + the authored
+// floorStyle picker. Extracted as ONE component to keep the toolbar host under
+// the eslint complexity cap; visitors and the outdoor lane render neither
+// control. Indoor maps are never atlas-derived (carving produces outdoor
+// docs only), so the resize door is always offered here.
+const MapDocControls = ({ isLocalhost, gridSize, campaignName, mapName, floorStyle, onFloorStyleChange, onResized }) => {
     if (!isLocalhost) return null;
     return (
         <>
-            <label className="grid-size-label no-print">
-                Grid Size&nbsp;&nbsp;
-                <input
-                    type="number"
-                    min="5"
-                    max="100"
-                    value={gridSize}
-                    onChange={(e) => setGridSize(Number(e.target.value))}
-                    className="grid-size-input"
-                />
-            </label>
+            <span className="grid-size-label no-print" data-testid="map-grid-size-readout">
+                {gridSize}×{gridSize}
+            </span>
+            <ResizeControl
+                campaignName={campaignName}
+                mapName={mapName}
+                mapType="indoor"
+                gridSize={gridSize}
+                onResized={onResized}
+            />
             {onFloorStyleChange && (
                 <label className="grid-size-label no-print">
                     Floor&nbsp;&nbsp;
@@ -162,7 +166,10 @@ const MapToolbar = ({
     tool,
     setTool,
     gridSize,
-    setGridSize,
+    // Resize lane (plan map-resize.md): the campaign + the host's success toast
+    // feed the GM-only resize door in MapDocControls.
+    campaignName,
+    onResized,
     setItemsPanelOpen,
     zoomIn,
     zoomOut,
@@ -256,9 +263,11 @@ const MapToolbar = ({
                 <MapDocControls
                     isLocalhost={isLocalhost}
                     gridSize={gridSize}
-                    setGridSize={setGridSize}
+                    campaignName={campaignName}
+                    mapName={mapName}
                     floorStyle={floorStyle}
                     onFloorStyleChange={onFloorStyleChange}
+                    onResized={onResized}
                 />
                 <div className="toolbar no-print">
                     {/* Paint-family tools (Paint/Erase/Select) — toggle buttons

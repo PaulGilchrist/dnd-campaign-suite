@@ -1,5 +1,6 @@
 import { TOOL_NONE, TOOL_PAINT, TOOL_ERASE, TOOL_RIVER, TOOL_TRAVEL, TOOL_ROAD } from '../../config/outdoorConfig';
 import { backToMapLabel } from '../../services/maps/backToMapLabel.js';
+import ResizeControl from '../common/ResizeControl.jsx';
 
 // One open/closed copy pair feeds title AND aria-label (a0211afcb pattern:
 // icon-only buttons mirror their title into the accessible name).
@@ -125,8 +126,14 @@ function HexMapToolbar({
     poiPanelOpen,
     setPoiPanelOpen,
     gridSize,
-    setGridSize,
     hexCols,
+    // Resize lane (plan map-resize.md): the campaign + the map's RAW file handle
+    // (the slug — `mapName` above is the display-formatted title), the atlas-lock
+    // flag (carved/overview docs get no door), and the host's success toast.
+    campaignName,
+    resizeMapName,
+    worldAtlasLocked,
+    onResized,
     marchingOrderOpen,
     setMarchingOrderOpen,
     marchingOrder,
@@ -271,21 +278,25 @@ function HexMapToolbar({
                 </button>
             </div>
 
-            {/* Grid size — editor scope (gridSize PUTs the document; the
-                server 403s the delta from LAN), so GM-only like the tools. */}
+            {/* Grid dimensions + the directional resize door (plan map-resize.md)
+                — editor scope, GM-only like the tools above. The plain grid-size
+                number input this replaces grew blank space on one side without
+                renumbering; ResizeControl grows/shrinks toward a corner and the
+                server renumbers the whole board. The readout stays visible so the
+                GM always sees hexCols×gridSize. Atlas-locked docs (carved Faerûn
+                sections / the overview) render no Resize button. */}
             {isLocalhost && (
                 <div className="hex-map-grid-size no-print">
-                    <label>
-                        Grid:
-                        <input
-                            type="number"
-                            min="30"
-                            max="150"
-                            value={gridSize}
-                            onChange={(e) => setGridSize(Number(e.target.value))}
-                        />
-                        <span className="hex-map-grid-hint">{hexCols}×{gridSize}</span>
-                    </label>
+                    <span className="hex-map-grid-hint">{hexCols}×{gridSize}</span>
+                    <ResizeControl
+                        campaignName={campaignName}
+                        mapName={resizeMapName}
+                        mapType="outdoor"
+                        gridSize={gridSize}
+                        hexCols={hexCols}
+                        locked={worldAtlasLocked}
+                        onResized={onResized}
+                    />
                 </div>
             )}
         </div>

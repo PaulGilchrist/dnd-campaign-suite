@@ -1,0 +1,200 @@
+/* Directional map resize modal (plan .opencode/plans/map-resize.md).
+   Self-contained — mounted from the three editor toolbars, so it must not lean
+   on the maps-manager modal chrome. Visual vocabulary mirrors the gen-modal
+   family (same tokens, same green-primary selection language); every rule is
+   scoped under this modal's root so nothing bleeds into the boards behind it. */
+
+.resize-map-modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: var(--background-color-overlay);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+
+.resize-map-modal {
+    background-color: var(--background-color-modal);
+    padding: 24px;
+    border-radius: 12px;
+    min-width: 420px;
+    max-width: 500px;
+    box-shadow: 0 4px 24px var(--shadow-color);
+}
+
+.resize-map-modal h3 {
+    margin: 0 0 8px 0;
+    color: var(--color-header);
+    font-size: 1.3em;
+}
+
+.resize-map-subtitle {
+    margin: 0 0 16px 0;
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.resize-map-error {
+    color: var(--color-error-light);
+    font-size: 13px;
+    margin: 0 0 12px 0;
+    line-height: 1.5;
+}
+
+.resize-map-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin: 16px 0;
+}
+
+.resize-map-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.resize-map-field-label {
+    font-weight: 500;
+    color: var(--color-header);
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Operation toggle — the same pill vocabulary as the gen-modal mode buttons. */
+.resize-map-mode-options {
+    display: flex;
+    gap: 8px;
+}
+
+.resize-map-mode-btn {
+    flex: 1;
+    padding: 8px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--background-color-button-secondary);
+    color: var(--color-text);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.resize-map-mode-btn:hover {
+    background: var(--background-color-button-secondary-hover);
+    border-color: var(--border-color-light);
+}
+
+.resize-map-mode-btn.active {
+    background: var(--color-primary);
+    border-color: var(--color-primary-dark);
+    color: var(--color-text-inverse);
+}
+
+/* Direction compass — a 2×2 grid laid out as the board's four corners
+   (row 0 = north, col 0 = west), so the picker reads as the board itself. */
+.resize-map-compass {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    max-width: 240px;
+}
+
+.resize-map-compass-btn {
+    padding: 12px 0;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--background-color-button-secondary);
+    color: var(--color-text);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.resize-map-compass-btn:hover {
+    background: var(--background-color-button-secondary-hover);
+    border-color: var(--border-color-light);
+}
+
+.resize-map-compass-btn.active {
+    background: var(--color-primary);
+    border-color: var(--color-primary-dark);
+    color: var(--color-text-inverse);
+}
+
+.resize-map-field input[type="number"] {
+    padding: 8px 12px;
+    border: 1px solid var(--border-color-input);
+    border-radius: 6px;
+    background: var(--background-color-input);
+    color: var(--color-text);
+    font-size: 14px;
+    max-width: 120px;
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+.resize-map-field input[type="number"]:focus {
+    outline: none;
+    border-color: var(--border-color-focus);
+}
+
+.resize-map-field input[type="number"]::-webkit-outer-spin-button,
+.resize-map-field input[type="number"]::-webkit-inner-spin-button {
+    appearance: none;
+    margin: 0;
+}
+
+.resize-map-hint {
+    font-size: 12px;
+    color: var(--color-text-secondary);
+    margin-top: 2px;
+    line-height: 1.5;
+}
+
+.resize-map-warning {
+    font-size: 12px;
+    color: var(--color-text-secondary);
+    line-height: 1.5;
+    border: 1px solid var(--color-error-light);
+    border-radius: 6px;
+    padding: 10px 12px;
+    background: var(--background-color-button-secondary);
+}
+
+.resize-map-warning i {
+    color: var(--color-error-light);
+}
+
+.resize-map-warning strong {
+    color: var(--color-header);
+}
+
+.resize-map-actions {
+    display: flex;
+    gap: 12px;
+    justify-content: flex-end;
+    margin-top: 16px;
+}
+
+.resize-map-primary-btn {
+    background: var(--color-primary);
+    color: var(--color-text-inverse);
+    font-weight: 600;
+}
+
+.resize-map-primary-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}

@@ -17,6 +17,34 @@ import { isWallRow } from '../../../services/maps/effectiveWalls.js';
 // `!== undefined` landed revealed:null as a non-array.
 const mergedField = (value, prevValue) => (value !== undefined ? value : prevValue) ?? [];
 
+// The present-lands lanes, hoisted out of the SSE callback to keep it under the
+// complexity ceiling. A PRESENT key lands (null/undefined coerced to the field's
+// honest empty domain — items/pois/fog/paintCells/rooms are arrays, terrain is
+// an object); an ABSENT key is OMITTED so the caller's `...prev` spread preserves
+// it. The two GM boolean flags normalize to strict booleans (a flag left out of
+// this seam keeps a stale value in the mounted tab's mapData, which its next
+// autosave PUT would write back over the GM's press). The items/pois lanes are
+// the dress/add/remove document lanes (an AI Dress applied while this editor is
+// open arrives as a snapshot; leaving them out let the debounced autosave re-PUT
+// stale rows back). fog/paintCells/terrain/rooms ride here too so a server-side
+// resize's renumbered lanes LAND (plan map-resize.md) instead of this tab's next
+// autosave PUTting the pre-resize bytes back. gridSize deliberately does NOT
+// merge — it lives in the separate gridSize state slot the 2D board reads (the
+// present-lands law the merge tests pin); Map3D's mapData.gridSize read self-
+// heals on the next remount.
+const EMPTY_DOMAIN = {
+    items: [], pois: [], fog: [], paintCells: [], rooms: [], terrain: {},
+};
+function presentLands(data) {
+    const landed = {};
+    for (const [key, empty] of Object.entries(EMPTY_DOMAIN)) {
+        if (data[key] !== undefined) landed[key] = data[key] ?? empty;
+    }
+    if (data.lastKnownMode !== undefined) landed.lastKnownMode = !!data.lastKnownMode;
+    if (data.lighting !== undefined) landed.lighting = !!data.lighting;
+    return landed;
+}
+
 /**
  * WARNING: SSE re-render loop risk
  * All setters called in this handler are wrapped with useSSEEqualityGuard so
@@ -57,32 +85,9 @@ function useSSESync({ campaignName, mapName, setGridSize, setMapData, setPlacedI
                 // non-iterable value keeps the same throw the Set had before.
                 walls: new Set([...mergedField(data.walls, prev?.walls)].filter(isWallRow)),
                 revealed: mergedField(data.revealed, prev?.revealed),
-                // items (legacy creature-token lane — AI-Dress tokens now land in
-                // the rendered placedItems lane instead, but generator-era docs
-                // still carry rows here) and pois are full-array document
-                // lanes the dress/add/remove flows author: an AI Dress applied
-                // while this editor is open arrives as a snapshot, and leaving
-                // these out let the debounced autosave re-PUT the stale rows
-                // back to disk (dress-remove resurrected live 2026-11-01).
-                // Conditional present-lands (a PRESENT key lands, null coerced
-                // to the honest [] domain; an ABSENT key preserves prev via the
-                // spread) — unlike the legacy three, they are only emitted when
-                // carried, so documents without those lanes keep their shape.
-                ...(data.items !== undefined ? { items: data.items ?? [] } : {}),
-                ...(data.pois !== undefined ? { pois: data.pois ?? [] } : {}),
-                // Last-known-position mode (roadmap Item 7) and the dynamic
-                // lighting veil (deferred plan C): GM-authored boolean flags on
-                // the document — same present-lands law, normalized to a strict
-                // boolean; an absent key preserves the client's current rule
-                // (documents predating a toggle press are honestly OFF via the
-                // mapData default). Both must merge: a flag left out of this
-                // seam keeps a stale value in the mounted tab's mapData, which
-                // its next autosave PUT would write back over the GM's press
-                // (the items/pois stomp class above), and the veil never
-                // reaches that tab live (Map.jsx "players adopt on the
-                // map-data SSE echo").
-                ...(data.lastKnownMode !== undefined ? { lastKnownMode: !!data.lastKnownMode } : {}),
-                ...(data.lighting !== undefined ? { lighting: !!data.lighting } : {}),
+                // The present-lands lanes (items/pois/fog/paintCells/terrain/
+                // rooms + the boolean flags + gridSize) — see presentLands.
+                ...presentLands(data),
             };
         });
         if (data.placedItems !== undefined) {

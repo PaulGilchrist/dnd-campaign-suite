@@ -52,7 +52,7 @@ const clickGenerate = () =>
 const getGenerateButton = () =>
   screen.getByRole('button', { name: 'Generate' });
 
-const GRID_BANNER = 'Grid size must be between 30 and 150';
+const GRID_BANNER = 'Grid size must be between 10 and 150';
 const SEED_BANNER = 'Seed must be a whole number';
 
 describe('GenerateTerrainModal', () => {
@@ -208,9 +208,10 @@ describe('GenerateTerrainModal', () => {
     // a bad grid BLOCKS with a persistent inline error, exactly like the
     // dungeon twin. The full value-space (101, 45.5, NaN) is pinned in
     // gridInput.test.js; these two sample the modal wiring: out-of-range
-    // (whose banner copy also pins THIS modal's 30–150 bounds) and the blank
-    // field (React-19: Number('') === 0) that used to slip past.
-    it.each(['20', ''])(
+    // (whose banner copy also pins THIS modal's 10–150 bounds — the floor came
+    // down from 30 so a map can start small and grow, plan map-resize.md) and
+    // the blank field (React-19: Number('') === 0) that used to slip past.
+    it.each(['5', ''])(
       'blocks grid size "%s" with an inline error and no map created, modal stays open',
       async (typed) => {
         generateWith({ gridSize: typed });
@@ -237,7 +238,7 @@ describe('GenerateTerrainModal', () => {
     ])('editing the %s field clears a stale error banner', async (_label, edit) => {
       render(<GenerateTerrainModal {...props} />);
       typeMapName('Test');
-      setGridSize('20');
+      setGridSize('5');
       clickGenerate();
 
       expect(await screen.findByText(GRID_BANNER)).toBeInTheDocument();

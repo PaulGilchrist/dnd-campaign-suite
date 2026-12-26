@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import lodash from 'lodash';
-import { publish, activeMaps, characterChangeData, markDirty, warnIfNewTopLevelKey } from '../utils/changeData.js';
+import { publish, activeMaps, characterChangeData, markDirty, warnIfNewTopLevelKey, spellOverlayData } from '../utils/changeData.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { campaignMapsDir, campaignImagesDir, normalizeMapFile } from '../utils/campaignPaths.js';
 import { addEntry as addLogEntry } from './log.js';
@@ -14,6 +14,15 @@ import { addEntry as addLogEntry } from './log.js';
 // miPerHex canonical-shape change) — the client's fresh-board default reads
 // the same constant, so a created doc and its board can never disagree.
 import { hexColsForSquare, DEFAULT_MI_PER_HEX } from '../../src/config/outdoorConfig.js';
+// Directional map resize (plan .opencode/plans/map-resize.md): the pure module
+// is the ONE authority for the grow/shrink transform — every validation
+// (direction/mode enums, the hex even-amount lattice law, grid bounds, the
+// atlas lock, the journey gate) plus the per-kind lane renumbering lives there.
+// The route stays thin: load → resize → output guards → write → publish.
+// resizeContentShift feeds the indoor spell-overlay shift (overlay rows are
+// grid-addressed and must move with the board; the pure module cannot reach
+// the overlay store, so the route recomputes the SAME delta through this seam).
+import { resizeMapDocument, resizeContentShift } from '../../src/services/maps/mapResize.js';
 // Settlement-map creation law (settlement-maps plan §2.2, owner rulings
 // 2026-12-16): the server reads the SAME client config the create lane stamps
 // from (the outdoorConfig import above is the precedent) — registry ids, the
@@ -649,6 +658,14 @@ export function wholeMapErasureError(storedData, incomingData, kind) {
 //     canonical unbound shape). `roads` is shared with the outdoor key set
 //     above but carries the settlement cell-run shape ({cells, width,
 //     surface}), guarded by settlementRoadsShapeError on settlement docs.
+//   • worldAtlas (plan map-resize.md): the atlas-derivation stamp — the carve
+//     lane, the world-map refresh lane and the campaign seed hook all stamp
+//     `worldAtlas: <atlas id>` on the documents they publish from the shared
+//     Faerûn atlas. Its presence is the resize lane's lock: a carved section /
+//     published overview sits edge-to-edge on atlas sections this campaign does
+//     not hold, so growing or shrinking it would invent geography the atlas
+//     does not contain. Ordinary maps never carry the key (key ABSENCE is the
+//     canonical uncarved shape).
 export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'displayName', 'name', 'type', 'gridSize', 'description', 'seed',
   'generationOpts', 'generationMode', 'draft', 'revealed',
@@ -659,6 +676,7 @@ export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'terrain', 'pois', 'rivers', 'roads', 'marchingOrder', 'partyPosition',
   'weather', 'travelState', 'fitVersion', 'hexCols', 'miPerHex',
   'buildings', 'feetPerCell', 'settlementId',
+  'worldAtlas',
 ]));
 
 // Returns a plain-English 400 naming EVERY top-level body key outside
@@ -1797,6 +1815,10 @@ router.post('/api/campaigns/:campaign/maps/carve', asyncHandler((req, res) => {
     displayName: carveDisplayName(body, resolved.presetSection, name),
     name: toKebabCase(name.trim()),
     type: 'outdoor',
+    // Atlas-derivation stamp (plan map-resize.md): a carved section sits
+    // edge-to-edge on the shared atlas — the resize lane refuses stamped docs
+    // (growing one would invent geography the atlas does not hold).
+    worldAtlas: source.sections.atlas,
     gridSize: window.rows,
     hexCols: window.cols,
     // A carved section keeps the atlas's PUBLISHED scale — the sections doc's
@@ -1858,6 +1880,27 @@ router.post('/api/campaigns/:campaign/maps/carve', asyncHandler((req, res) => {
 export const WORLD_OVERVIEW_FILE = path.join(WORLD_MAPS_DIR, 'faerun-overview.json');
 export const WORLD_OVERVIEW_MAP_FILE = 'faerun-overview.json';
 
+// The atlas id for the derivation stamp (plan map-resize.md) — read from the
+// published sections document (the atlas file itself is never loaded on these
+// lanes). BOTH overview-copy lanes stamp it — the campaign seed hook and the
+// world-map refresh below — so every atlas-derived document a campaign receives
+// carries the resize lock (the refresh lane self-heals a legacy unstamped copy).
+// null when the sections document is absent/unreadable: the lanes then log
+// loudly and proceed WITHOUT the stamp — an unstamped overview is resizable, a
+// best-effort lock for docs the lanes cannot identify, never a silent
+// fabrication (the no-fallback law's honest-degradation arm).
+export function readWorldAtlasId() {
+  try {
+    const sectionsFile = path.join(WORLD_MAPS_DIR, 'faerun-sections.json');
+    if (!fs.existsSync(sectionsFile)) return null;
+    const sections = JSON.parse(fs.readFileSync(sectionsFile, 'utf-8'));
+    return typeof sections.atlas === 'string' && sections.atlas !== '' ? sections.atlas : null;
+  } catch (e) {
+    console.error('[maps] world-atlas id read failed — the resize lock cannot be stamped:', e);
+    return null;
+  }
+}
+
 // The keys the world atlas owns. Every OTHER top-level key of the campaign's
 // existing document is campaign-authored state and carries through untouched.
 // miPerHex rides the geography set (2026-12-08 canonical-shape change): the
@@ -1886,7 +1929,13 @@ router.post('/api/campaigns/:campaign/maps/world-map', asyncHandler((req, res) =
   // on the fitted view instead of re-fitting and re-dirtying the envelope).
   const mapData = existing
     ? { ...existing, ...Object.fromEntries(WORLD_OVERVIEW_GEOGRAPHY_KEYS.map((key) => [key, canonical[key]])) }
-    : canonical;
+    : { ...canonical };
+  // Atlas-derivation stamp (plan map-resize.md): the overview is a COPY of the
+  // published atlas plate — the resize lane refuses stamped docs (its grid
+  // edges already sit on atlas sections this campaign does not hold). A legacy
+  // unstamped copy self-heals here on the first refresh.
+  const atlasId = readWorldAtlasId();
+  if (atlasId) mapData.worldAtlas = atlasId;
 
   const rowsError = outdoorRowsShapeError(mapData);
   if (rowsError) {
@@ -1917,6 +1966,175 @@ router.post('/api/campaigns/:campaign/maps/world-map', asyncHandler((req, res) =
   res.status(existing ? 200 : 201).json({
     ...saveResponse(mapData, mapData, existing ? 'World map refreshed from the atlas' : 'World map added from the atlas'),
     map,
+  });
+}));
+
+// ─── Directional map resize (plan .opencode/plans/map-resize.md) ────────────
+// Indoor resize overlay shift — overlay rows are grid-addressed
+// (startGridX/startGridY) and board-scoped by their `mapName` slug, so a
+// resized board must carry them along or zones strand at pre-resize
+// coordinates. Mutates the campaign overlay store through the SAME seam the
+// spell-overlay route uses (direct Map mutation + markDirty, which rides the
+// debounced cache→disk write), then republishes through the existing action
+// vocabulary: a board-scoped `clear` followed by an `add` of the shifted
+// survivors (only when the map actually carries rows), so every mounted board
+// converges. Fail-safe doctrine (the token-art prune's): an overlay-store
+// failure never fails the resize — the document write already succeeded and a
+// stranded zone is recoverable cosmetic debt (Clear-All / re-place), so every
+// error is console.error'd, never silent.
+// Shift ONE overlay row by the resize delta. Returns { row, changed, pruned }:
+// a malformed row rides through untouched (changed:false), a row shifted out of
+// a SHRUNK board is pruned, anything else carries the shifted coordinates.
+function shiftOverlayRow(row, dCol, dRow, isShrink, gridSize) {
+  if (!Number.isFinite(row.startGridX) || !Number.isFinite(row.startGridY)) {
+    return { row, changed: false, pruned: false };
+  }
+  const gx = row.startGridX + dCol;
+  const gy = row.startGridY + dRow;
+  if (isShrink && (gx < 0 || gx >= gridSize || gy < 0 || gy >= gridSize)) {
+    return { row, changed: true, pruned: true };
+  }
+  return {
+    row: { ...row, startGridX: gx, startGridY: gy },
+    changed: gx !== row.startGridX || gy !== row.startGridY,
+    pruned: false,
+  };
+}
+
+function shiftSpellOverlaysForResize({ campaign, mapSlug, direction, amount, mode, gridSize }) {
+  try {
+    const rows = spellOverlayData.get(campaign);
+    if (!Array.isArray(rows) || rows.length === 0) return;
+    const isMine = (row) => row && row.mapName === mapSlug;
+    const mine = rows.filter(isMine);
+    if (mine.length === 0) return;
+    const { dCol, dRow } = resizeContentShift(direction, amount, mode);
+    const isShrink = mode === 'shrink';
+    const survivors = [];
+    let changed = false;
+    for (const row of mine) {
+      const result = shiftOverlayRow(row, dCol, dRow, isShrink, gridSize);
+      if (result.changed) changed = true;
+      if (!result.pruned) survivors.push(result.row);
+    }
+    if (!changed) return;
+    spellOverlayData.set(
+      campaign,
+      rows.filter((row) => !isMine(row)).concat(survivors),
+    );
+    markDirty(campaign);
+    publish(`spell-overlay-${campaign}`, { action: 'clear', mapName: mapSlug }, campaign);
+    if (survivors.length > 0) {
+      publish(`spell-overlay-${campaign}`, { action: 'add', overlays: survivors, mapName: mapSlug }, campaign);
+    }
+  } catch (e) {
+    console.error(`[maps] resize overlay shift failed for ${campaign}/${mapSlug}:`, e);
+  }
+}
+
+// POST /api/campaigns/:campaign/maps/:mapname/resize — GM-only. Grow or shrink
+// the map's board toward a diagonal corner (NE/SE/SW/NW), the way a GM extends
+// a hallway northward: one direction, two axes, the board stays square and the
+// data file's grid is renumbered to match. The PURE MODULE
+// (src/services/maps/mapResize.js) is the one authority for the transform —
+// every validation (direction/mode enums, the hex even-amount lattice law,
+// grid bounds, the atlas lock, the journey gate) plus the per-kind lane
+// renumbering lives there; this route stays thin: load → resize → output
+// guards → write → publish.
+//
+// The output guards are the module-bug backstop: the resized document is a
+// pure shift of a stored (already-guarded) document, so the canonical
+// write-lane guards must never fire — if one does, the module has a bug and
+// the route fails LOUD (500 + console.error), never writing silently.
+router.post('/api/campaigns/:campaign/maps/:mapname/resize', asyncHandler((req, res) => {
+  const { campaign, mapname } = req.params;
+  const body = req.body || {};
+  // Refusal-audit law (the carve/create precedent): every refused write on this
+  // lane stamps exactly ONE write_rejected row — never a success. A 404 on a
+  // missing document is a MISS (the read lanes' idiom), not a refused write —
+  // no document was touched and there is nothing to name beyond the path.
+  if (!refuseUnlessGm(req, res)) {
+    auditWriteRejected(refusalAuditTarget(campaign, mapname), 'Access denied: GM-only feature', 'gm-guard');
+    return;
+  }
+
+  const mapsDir = campaignMapsDir(campaign);
+  const fileName = resolveMapFileName(mapsDir, mapname);
+  const filePath = path.join(mapsDir, fileName);
+  const storedData = readStoredMapDocument(filePath);
+  if (!storedData) {
+    return res.status(404).json({ error: 'Map not found' });
+  }
+
+  const audit = { campaign, mapName: slugFromFileName(fileName) };
+  const { direction, amount, mode } = body;
+  const result = resizeMapDocument(storedData, { direction, amount, mode });
+  if (result.error) {
+    console.log(`[maps] BLOCKED POST ${campaign} (resize "${fileName}") — ${result.error}`);
+    auditWriteRejected(audit, result.error);
+    return res.status(400).json({ error: result.error });
+  }
+  const mapData = result.mapData;
+
+  // Kind-appropriate output guards (see the route header).
+  const kind = mapDocKind(storedData, {});
+  const guardError = kind === 'outdoor'
+    ? (outdoorRowsShapeError(mapData) || poiBindingShapeError(mapData) || outdoorTerrainBoundsError(mapData))
+    : kind === 'settlement'
+      ? settlementRowsShapeError(mapData)
+      : indoorWallsBoundsError(mapData);
+  if (guardError) {
+    console.error(`[maps] resize produced an invalid document for ${fileName} — refusing (server bug):`, guardError);
+    return res.status(500).json({ error: 'Resize produced an invalid map document — refused (server bug).' });
+  }
+
+  fs.writeFileSync(filePath, JSON.stringify(mapData, null, 2));
+
+  // Indoor spell-overlay shift (see the helper's comment). Hex and settlement
+  // boards have no overlay placement lane — nothing to shift there.
+  if (kind === 'indoor') {
+    shiftSpellOverlaysForResize({
+      campaign,
+      mapSlug: slugFromFileName(fileName),
+      direction,
+      amount,
+      mode,
+      gridSize: mapData.gridSize,
+    });
+  }
+
+  // Broadcast map-data so open boards adopt the new geography live (the
+  // world-map refresh precedent). The open boards' autosave CONVERGES rather
+  // than reverts: the hex lane adopts hexCols + the resize-travelState seam
+  // (useHexMapSSESync), the indoor lane adopts the shifted lanes (useSSESync),
+  // the settlement lane replaces the whole document (useSettlementMapLoader).
+  const eventMapName = slugFromFileName(fileName);
+  publish(`map-data-${campaign}-${eventMapName}`, mapData, campaign);
+
+  // Hex travelState seam: the resize shifts travelState's hex lanes (path /
+  // destination / journey trail) INSIDE the document, but an open hex board's
+  // save ref still holds the pre-resize bytes — its 1s-autosave settle would
+  // write them back over the resize. A SEPARATE event key (never a marker
+  // inside the map-data frame — that would leak into the settlement loader's
+  // baseline and its players-flush PUT body → unknown-field 400) carries the
+  // shifted travelState to the hex loader's adopt-resized seam. Every other
+  // SSE handler filters by its own key and ignores this one.
+  if (kind === 'outdoor') {
+    publish(`map-resized-${campaign}-${eventMapName}`, {
+      travelState: mapData.travelState,
+      direction,
+      amount,
+      mode,
+    }, campaign);
+  }
+
+  res.status(200).json({
+    message: mode === 'grow' ? 'Map grown successfully' : 'Map shrunk successfully',
+    gridSize: mapData.gridSize,
+    // hexCols is undefined on indoor/settlement docs — JSON.stringify drops the
+    // key (the never-invent law).
+    hexCols: mapData.hexCols,
+    map: { name: mapData.displayName, fileName, slug: eventMapName },
   });
 }));
 
