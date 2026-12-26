@@ -43,6 +43,15 @@ vi.mock('../../services/campaign/factionsService.js', () => ({
     })),
 }));
 
+vi.mock('../../services/campaign/dungeonsService.js', () => ({
+    loadDungeons: vi.fn(() => Promise.resolve({
+        dungeons: [
+            { name: 'Undermountain', tags: 'underdark' },
+            { name: "Webster's Cave", tags: '' },
+        ],
+    })),
+}));
+
 const POI = { id: 'poi-1', type: 'settlement', label: 'Ironhaven', col: 4, row: 4, visible: true };
 
 const renderModal = (props = {}) => {
@@ -136,6 +145,31 @@ describe('POIBindModal — search, toggles, apply/cancel', () => {
         expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ settlementId: 'Riverwood' }));
     });
 
+    it('the dungeon section lists the loaded dungeons and selecting one stages the draft (dungeons-lane plan Phase 2)', async () => {
+        const { onApply } = renderModal();
+        await waitLoaded();
+
+        // The Dungeon section renders with the GM-only lane's rows.
+        expect(screen.getByTestId('poi-bind-dungeon')).toBeInTheDocument();
+        expect(screen.getByTestId('poi-bind-dungeon-Undermountain')).toBeInTheDocument();
+
+        // Selecting a dungeon stages the draft; Apply carries it.
+        fireEvent.click(screen.getByTestId('poi-bind-dungeon-Undermountain'));
+        fireEvent.click(screen.getByTestId('poi-bind-apply'));
+        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ dungeonId: 'Undermountain' }));
+    });
+
+    it('a bound dungeon stages into the draft and Unbind clears it (absence-is-unbound)', async () => {
+        const { onApply } = renderModal({ entity: { ...POI, dungeonId: 'Undermountain' } });
+        await waitLoaded();
+
+        // The bound row shows its Unbind action.
+        expect(screen.getByTestId('poi-bind-dungeon-unbind')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('poi-bind-dungeon-unbind'));
+        fireEvent.click(screen.getByTestId('poi-bind-apply'));
+        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ dungeonId: '' }));
+    });
+
     it('checkboxes pre-check existing bindings, toggles edit the draft, and Apply carries the full toggled draft', async () => {
         const { onApply } = renderModal({ entity: { ...POI, questIds: ['q-1'], npcIds: ['Marta Copperkettle'], factionTags: [] } });
         await waitLoaded();
@@ -158,6 +192,7 @@ describe('POIBindModal — search, toggles, apply/cancel', () => {
         fireEvent.click(screen.getByTestId('poi-bind-apply'));
         expect(onApply).toHaveBeenCalledWith('poi-1', {
             settlementId: '',
+            dungeonId: '',
             questIds: ['q-1', 'q-2'],
             npcIds: [],
             factionTags: ['f-1'],

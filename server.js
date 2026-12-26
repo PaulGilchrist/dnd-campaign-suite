@@ -12,6 +12,7 @@ import npcsRoutes from './server/routes/npcs.js';
 import questsRoutes from './server/routes/quests.js';
 import factionsRoutes from './server/routes/factions.js';
 import settlementsRoutes from './server/routes/settlements.js';
+import dungeonsRoutes from './server/routes/dungeons.js';
 import sessionsRoutes from './server/routes/sessions.js';
 import inventoryRoutes from './server/routes/inventory.js';
 import campaignsBasic from './server/routes/campaigns-basic.js';
@@ -259,6 +260,10 @@ app.use(factionsRoutes);
 
 // Settlement routes
 app.use(settlementsRoutes);
+
+// Dungeon routes (GM-only lane — no player board; mounted before the wildcard
+// :campaign routes like every entity lane)
+app.use(dungeonsRoutes);
 
 // Session planner routes (must be before wildcard :campaign routes)
 app.use(sessionsRoutes);

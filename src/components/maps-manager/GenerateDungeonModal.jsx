@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { generateDungeon, generateAdjacentDungeon } from '../../services/maps/dungeonGenerator.js';
 import { parseGridInput } from '../../services/maps/gridInput.js';
 import { parseSeedInput, SEED_INPUT_PLACEHOLDER } from '../../services/maps/seedInput.js';
+import { loadDungeons } from '../../services/campaign/dungeonsService.js';
 import * as mapsService from '../../services/maps/mapsService.js';
 import { FEET_PER_CELL } from '../../services/combat/movementBudget.js';
 import './GenerateDungeonModal.css';
@@ -26,13 +27,29 @@ const CORRIDOR_OPTIONS = [
     { value: 'sprawling', label: 'Sprawling (long halls)' },
 ];
 
-function GenerateDungeonModal({ campaignName, initialMapName, onClose, onMapCreated }) {
+function GenerateDungeonModal({ campaignName, initialMapName, initialDungeonId = '', isLocalhost, onClose, onMapCreated }) {
     const [mapName, setMapName] = useState(initialMapName || '');
     const [gridSize, setGridSize] = useState(30);
     const [density, setDensity] = useState(50);
     const [seed, setSeed] = useState('');
     const [generating, setGenerating] = useState(false);
     const [error, setError] = useState(null);
+    // The OPTIONAL dungeon link (dungeons-lane plan Phase 1): a generated
+    // dungeon map can be tied to a dungeons-lane record at creation (N maps →
+    // 1 dungeon). The dropdown rides the GM-only dungeons lane, so it loads
+    // only for the GM (the create-form's dropdown gate, mirrored); initialDungeonId
+    // carries the create-form's current selection into the modal.
+    const [dungeonId, setDungeonId] = useState(initialDungeonId);
+    const [dungeonOptions, setDungeonOptions] = useState([]);
+
+    useEffect(() => {
+        if (!isLocalhost) return undefined;
+        let cancelled = false;
+        loadDungeons(campaignName)
+            .then((data) => { if (!cancelled) setDungeonOptions(data.dungeons || []); })
+            .catch(() => { if (!cancelled) setDungeonOptions([]); });
+        return () => { cancelled = true; };
+    }, [campaignName, isLocalhost]);
 
     // Mode
     const [mode, setMode] = useState('bsp');
@@ -130,8 +147,10 @@ function GenerateDungeonModal({ campaignName, initialMapName, onClose, onMapCrea
             void generatedName;
             // Full effective options ride the create body so the saved doc can
             // re-derive its own dungeon (UF backlog 2026-11-12); the server
-            // create builders pass `generationOpts` through verbatim.
-            await mapsService.createMap(campaignName, name, { ...mapData, generationOpts });
+            // create builders pass `generationOpts` through verbatim. The
+            // OPTIONAL dungeonId ties the generated map to a dungeons-lane
+            // record (dungeons-lane plan Phase 1 — undefined drops when unbound).
+            await mapsService.createMap(campaignName, name, { ...mapData, generationOpts, dungeonId: dungeonId || undefined });
 
             onMapCreated();
             onClose();
@@ -303,6 +322,26 @@ function GenerateDungeonModal({ campaignName, initialMapName, onClose, onMapCrea
                             placeholder={SEED_INPUT_PLACEHOLDER}
                         />
                     </label>
+
+                    {/* The OPTIONAL dungeon link (dungeons-lane plan Phase 1) —
+                        GM-only (the dungeons lane is GM-only), mirroring the
+                        create-form's IndoorCreateOptions dropdown. */}
+                    {isLocalhost && (
+                        <label className="gen-modal-field">
+                            <span>Dungeon (optional)</span>
+                            <select
+                                value={dungeonId}
+                                onChange={(e) => { setError(null); setDungeonId(e.target.value); }}
+                                aria-label="Link this map to a dungeon"
+                                data-testid="gen-dungeon-link"
+                            >
+                                <option value="">None</option>
+                                {dungeonOptions.map((d) => (
+                                    <option key={d.name} value={d.name}>{d.name}</option>
+                                ))}
+                            </select>
+                        </label>
+                    )}
 
                 </div>
                 <div>

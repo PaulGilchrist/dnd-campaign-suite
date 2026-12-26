@@ -90,6 +90,13 @@ export const VIEWS = {
       component: 'Settlements',
       description: 'Settlement management'
     },
+    DUNGEONS: {
+      name: 'dungeons',
+      stateVar: 'activeView',
+      type: 'string',
+      component: 'Dungeons',
+      description: 'GM dungeon ledger — describe dungeons, tie them to indoor maps (N maps → 1 dungeon), and author rooms anchored to map markers'
+    },
   SESSIONS: {
     name: 'sessions',
     stateVar: 'activeView',
@@ -183,7 +190,7 @@ export const VIEWS = {
 /**
  * All sidebar views — mutually exclusive via single activeView variable.
  */
-export const SIDEBAR_VIEWS = ['charSheet', 'initiative', 'mapsManager', 'encounter', 'factions', 'notes', 'quests', 'questBoard', 'npcs', 'sessions', 'settlements', 'partyInventory', 'campaignBuilder', 'campaignLog', 'chronicle', 'gmScreen', 'music', 'campaignRepair'];
+export const SIDEBAR_VIEWS = ['charSheet', 'initiative', 'mapsManager', 'encounter', 'factions', 'notes', 'quests', 'questBoard', 'npcs', 'sessions', 'settlements', 'dungeons', 'partyInventory', 'campaignBuilder', 'campaignLog', 'chronicle', 'gmScreen', 'music', 'campaignRepair'];
 
 /**
  * Neutral app name — matches index.html's static <title> so the

@@ -1,6 +1,7 @@
 import * as mapsService from '../../services/maps/mapsService.js';
 import { backToMapLabel } from '../../services/maps/backToMapLabel.js';
 import { FLOOR_STYLES } from '../../config/floorStyles.js';
+import { TOOL_MARKER, TOOL_NONE } from '../../config/mapConfig.js';
 import SpellOverlayControls from './SpellOverlayControls.jsx';
 import { OverlayShape } from '../../models/SpellOverlay.js';
 import ResizeControl from '../common/ResizeControl.jsx';
@@ -91,6 +92,25 @@ const LightingToggle = ({ isLocalhost, active, onToggle }) =>
             onClick={onToggle}
         >
             <i className="fa-solid fa-fire"></i> Torchlight
+        </button>
+    ) : null;
+
+// Manual marker placement toggle (dungeons-lane plan Phase 3, owner ruling):
+// a binary button in the same idiom as Last Seen / Torchlight — arming it sets
+// the indoor board's TOOL_MARKER, and the next grid click drops a labeled
+// landmark (the room-anchoring surface). Hoisted for the toolbar's complexity
+// cap. GM-only (the indoor marker lane is a GM authoring surface).
+const MarkerPlacementToggle = ({ isLocalhost, active, onToggle }) =>
+    (isLocalhost && onToggle) ? (
+        <button
+            className={active ? 'active' : ''}
+            aria-label="Add marker"
+            aria-pressed={active}
+            title="Place a labeled marker — then click a cell on the board (dungeons/rooms anchoring)"
+            onClick={onToggle}
+            data-testid="add-marker-toggle"
+        >
+            <i className="fa-solid fa-location-dot"></i> Marker
         </button>
     ) : null;
 
@@ -341,6 +361,17 @@ const MapToolbar = ({
                     )}
                     <LastKnownModeToggle isLocalhost={isLocalhost} active={!!lastKnownMode} onToggle={onToggleLastKnown} />
                     <LightingToggle isLocalhost={isLocalhost} active={!!lightingMode} onToggle={onToggleLighting} />
+                    {/* Manual marker placement (dungeons-lane plan Phase 3,
+                        owner ruling): the GM arms TOOL_MARKER, then clicks a
+                        cell to drop a labeled landmark (room anchoring).
+                        Hoisted for the toolbar's complexity cap. Sits after the
+                        display toggles so the Items → Last Seen adjacency the
+                        toolbar order test pins stays intact. */}
+                    <MarkerPlacementToggle
+                        isLocalhost={isLocalhost}
+                        active={tool === TOOL_MARKER}
+                        onToggle={() => setTool(tool === TOOL_MARKER ? TOOL_NONE : TOOL_MARKER)}
+                    />
                     <button onClick={zoomIn} aria-label="Zoom in" title="Zoom in">
                         <i className="fa-solid fa-magnifying-glass-plus"></i>
                     </button>

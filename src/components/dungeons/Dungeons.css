@@ -1,0 +1,203 @@
+/* Dungeons planner (dungeons-lane plan Phase 1) — mirrors Settlements.css,
+   scoped to this component (no global bleed). Reuses the global .ct-* chrome
+   (container/header/list/modal/buttons/inputs) exactly as the sibling planner
+   lanes do; only the dungeon-specific bits live here. */
+
+/* Row-level delete chip — icon-only, rides the global .ct-btn / .ct-btn-danger
+   colors; sized down for the list header row. */
+.dungeons-delete-btn {
+  padding: 4px 10px;
+}
+
+.dungeons-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dungeons-list-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dungeons-list-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.dungeons-list-tags {
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  /* Tag pill treatment (tag tokens, pill radius) so the tag list reads as a
+     set, not a run-on sentence — mirrors .settlements-list-tags. */
+  background: var(--background-color-tag);
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 1px 10px;
+}
+
+.dungeons-list-preview {
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+  margin: 4px 0 0;
+  line-height: 1.3;
+}
+
+.dungeons-modal {
+  max-width: 720px;
+}
+
+.dungeons-section-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--color-header);
+  margin: 16px 0 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+/* Inline error message (mirrors .settlements-form-error / .maps-manager-error) */
+.dungeons-form-error {
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--color-error-border);
+  border-radius: 4px;
+  background-color: var(--background-color-error);
+  color: var(--color-error-light);
+  font-size: 13px;
+}
+
+/* "Reload list" one-click recovery inside a 409 conflict banner — rides the
+   global .ct-btn styling, sized like .ct-btn-sm, own line under the copy. */
+.dungeons-error-reload-btn {
+  display: block;
+  width: fit-content;
+  margin-top: 8px;
+  padding: 4px 10px;
+}
+
+/* ── Map deep-link lane ─────────────────────────────────────────────────── */
+
+/* The row action cluster: the dungeon→map deep link + the delete chip,
+   sitting together at the meta row's right edge. */
+.dungeons-list-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.dungeons-openmap-btn {
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+/* The >1-hit picker (the ct-modal family chrome): a compact list of the
+   dungeon's maps — click activates + opens, backdrop/Escape cancels. */
+.dungeons-map-picker-overlay {
+  z-index: 1200;
+}
+
+.dungeons-map-picker {
+  max-width: 420px;
+  width: 90vw;
+}
+
+.dungeons-map-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+}
+
+.dungeons-map-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-start;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+/* ── Read-only weave overview (Linked Maps / Linked Encounters) ─────────── */
+
+.dungeons-linked-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dungeons-linked-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--background-color-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font-size: 0.85rem;
+}
+
+.dungeons-linked-row .ct-btn {
+  margin-left: auto;
+}
+
+/* ── Rooms editor (dungeons-lane plan Phase 3) ──────────────────────────── */
+
+.dungeons-rooms-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dungeons-room-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  background: var(--background-color-surface);
+  border-radius: 4px;
+  border: 1px solid var(--border-color);
+}
+
+.dungeons-room-fields-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.dungeons-room-fields-row .dungeons-room-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.dungeons-room-desc {
+  width: 100%;
+  min-height: 40px;
+}
+
+.dungeons-room-anchor {
+  width: 100%;
+}
+
+.dungeons-linked-xp {
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.dungeons-linked-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+}

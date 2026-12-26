@@ -164,7 +164,7 @@ function migrateCampaignMemoryMaps(oldName, newName) {
 }
 
 function isCharacterJsonFile(file) {
-    return file.endsWith('.json') && !file.startsWith('campaign-') && !file.startsWith('npcs') && !file.startsWith('quests') && !file.startsWith('factions') && !file.startsWith('settlements');
+    return file.endsWith('.json') && !file.startsWith('campaign-') && !file.startsWith('npcs') && !file.startsWith('quests') && !file.startsWith('factions') && !file.startsWith('settlements') && !file.startsWith('dungeons');
 }
 
 // Update imagePath fields in character JSON files after a campaign rename
@@ -695,7 +695,7 @@ router.get('/api/campaigns/:campaign/admin/download', asyncHandler(async (req, r
 // Top-level entries that are campaign data but never characters (the same
 // exclusion set isCharacterJsonFile uses, plus the known entity data files
 // that live at the archive root or under data/).
-const KNOWN_CAMPAIGN_FILES = new Set(['npcs.json', 'quests.json', 'factions.json', 'settlements.json', 'sessions.json', 'notes.json', 'maps.json']);
+const KNOWN_CAMPAIGN_FILES = new Set(['npcs.json', 'quests.json', 'factions.json', 'settlements.json', 'dungeons.json', 'sessions.json', 'notes.json', 'maps.json']);
 
 // Judge a decoded zip entry path (slash-separated) as a recognizable piece of
 // a campaign backup: the data/ folder, one of the known campaign data files,

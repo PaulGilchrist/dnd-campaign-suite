@@ -3,6 +3,7 @@ import useSSEEqualityGuard from '../../hooks/runtime/useSSEEqualityGuard.js';
 import useEphemeralToast from '../map/hooks/useEphemeralToast.js';
 import * as mapsService from '../../services/maps/mapsService.js';
 import { loadSettlements } from '../../services/campaign/settlementsService.js';
+import { loadDungeons } from '../../services/campaign/dungeonsService.js';
 import {
     FEET_PER_CELL_OPTIONS,
     DEFAULT_FEET_PER_CELL,
@@ -158,6 +159,55 @@ function SettlementCreateOptions({
                         <option value="">None</option>
                         {settlementOptions.map((s) => (
                             <option key={s.name} value={s.name}>{s.name}</option>
+                        ))}
+                    </select>
+                </label>
+            )}
+        </div>
+    );
+}
+
+// Indoor create choices (dungeons-lane plan Phase 1): the OPTIONAL dungeon
+// link (N maps → 1 dungeon — a multi-level dungeon names several boards).
+// Renders ONLY while the indoor type is armed on the GM lane; the dropdown
+// rides the GM-only dungeons lane (dungeons.js refuseUnlessGm), so a visitor
+// tab sees no dropdown — its create is refused by the server's GM gate anyway.
+// Mirrors SettlementCreateOptions (reuses the .map-settlement-options layout).
+function IndoorCreateOptions({ mapType, isLocalhost, campaignName, dungeonLink, setDungeonLink }) {
+    const [dungeonOptions, setDungeonOptions] = useState([]);
+
+    // The dungeons lane is consulted ONLY while the indoor type is armed on the
+    // GM lane. The service owns the one service line per failed leg; the empty
+    // face is the honest UI state for a campaign with no dungeons.
+    useEffect(() => {
+        if (mapType !== 'indoor' || !isLocalhost) return;
+        let cancelled = false;
+        loadDungeons(campaignName)
+            .then((data) => {
+                if (!cancelled) setDungeonOptions(data.dungeons || []);
+            })
+            .catch(() => {
+                if (!cancelled) setDungeonOptions([]);
+            });
+        return () => { cancelled = true; };
+    }, [mapType, isLocalhost, campaignName]);
+
+    if (mapType !== 'indoor') return null;
+
+    return (
+        <div className="map-settlement-options">
+            {isLocalhost && (
+                <label className="map-settlement-option">
+                    Dungeon
+                    <select
+                        value={dungeonLink}
+                        onChange={(e) => setDungeonLink(e.target.value)}
+                        aria-label="Link this map to a dungeon"
+                        data-testid="map-dungeon-link"
+                    >
+                        <option value="">None</option>
+                        {dungeonOptions.map((d) => (
+                            <option key={d.name} value={d.name}>{d.name}</option>
                         ))}
                     </select>
                 </label>
@@ -342,7 +392,7 @@ function MapToggleNotice({ message }) {
     );
 }
 
-function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true, createIntent, onCreateIntentConsumed }) {
+function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true, createIntent, onCreateIntentConsumed, dungeonCreateIntent, onDungeonIntentConsumed }) {
     const [maps, setMaps] = useState([]);
     const setMapsGuarded = useSSEEqualityGuard(setMaps);
     const [loading, setLoading] = useState(true);
@@ -360,6 +410,10 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
     const [settlementFeetPerCell, setSettlementFeetPerCell] = useState(DEFAULT_FEET_PER_CELL);
     const [settlementGridSize, setSettlementGridSize] = useState(String(DEFAULT_SETTLEMENT_GRID_SIZE));
     const [settlementLink, setSettlementLink] = useState('');
+    // The indoor→dungeon link (dungeons-lane plan Phase 1): the OPTIONAL
+    // dungeonId the indoor create stamps (the dungeons lane is GM-only, so the
+    // dropdown loads only on localhost).
+    const [dungeonLink, setDungeonLink] = useState('');
     const [showGenerateModal, setShowGenerateModal] = useState(false);
     const [showTerrainModal, setShowTerrainModal] = useState(false);
     const [showSettlementModal, setShowSettlementModal] = useState(false);
@@ -397,6 +451,18 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
         setShowSettlementModal(true);
         if (onCreateIntentConsumed) onCreateIntentConsumed();
     }, [createIntent, onCreateIntentConsumed]);
+
+    // The Dungeons "no map yet" deep link (dungeons-lane plan Phase 1): the
+    // intent pre-arms the INDOOR create lane (type + the dungeon link stamped
+    // into the dropdown) — the create form is always visible, so the intent
+    // just sets the two fields and retires. Consumed ONCE (a later manual flip
+    // is the GM's own).
+    useEffect(() => {
+        if (!dungeonCreateIntent || dungeonCreateIntent.type !== 'dungeon') return;
+        setMapType('indoor');
+        setDungeonLink(dungeonCreateIntent.dungeonId || '');
+        if (onDungeonIntentConsumed) onDungeonIntentConsumed();
+    }, [dungeonCreateIntent, onDungeonIntentConsumed]);
 
     const generateModalOpeners = {
         indoor: setShowGenerateModal,
@@ -486,6 +552,10 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
                 if (Number.isFinite(parsedGrid)) options.gridSize = parsedGrid;
                 if (settlementLink) options.settlementId = settlementLink;
             }
+            // Indoor creates carry the OPTIONAL dungeon link (dungeons-lane plan
+            // Phase 1 — N maps → 1 dungeon; dungeonId stays ABSENT when unbound,
+            // the canonical unbound shape).
+            if (mapType === 'indoor' && dungeonLink) options.dungeonId = dungeonLink;
             const result = await mapsService.createMap(campaignName, name, options);
             if (result?.alreadyExists) {
                 // Kebab collision the display-name dup-check above missed
@@ -742,6 +812,13 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
                     settlementLink={settlementLink}
                     setSettlementLink={setSettlementLink}
                 />
+                <IndoorCreateOptions
+                    mapType={mapType}
+                    isLocalhost={isLocalhost}
+                    campaignName={campaignName}
+                    dungeonLink={dungeonLink}
+                    setDungeonLink={setDungeonLink}
+                />
                 <button onClick={handleCreate} disabled={!createName.trim()} aria-label="Create Map">
                     Create Map
                 </button>
@@ -835,6 +912,20 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
                                         aria-label={`Map type: ${MAP_TYPE_LABELS[map.type]}`}
                                     >
                                         {MAP_TYPE_LABELS[map.type]}
+                                    </span>
+                                )}
+                                {/* The dungeon tie (dungeons-lane plan Phase 1):
+                                    an indoor row bound to a dungeon names it, so
+                                    the GM sees at a glance which boards belong to
+                                    which dungeon (the server folds dungeonId into
+                                    the list row). */}
+                                {map.type === 'indoor' && map.dungeonId && renamingMap !== map.fileName && (
+                                    <span
+                                        className="map-dungeon-badge"
+                                        aria-label={`Part of dungeon: ${map.dungeonId}`}
+                                        data-testid={`map-dungeon-part-of-${map.dungeonId}`}
+                                    >
+                                        <i className="fa-solid fa-dungeon" /> {map.dungeonId}
                                     </span>
                                 )}
                                 {map.isActive && <span className="maps-manager-active-badge">Active</span>}
@@ -943,6 +1034,8 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
                 <GenerateDungeonModal
                     campaignName={campaignName}
                     initialMapName={createName}
+                    initialDungeonId={dungeonLink}
+                    isLocalhost={isLocalhost}
                     onClose={() => setShowGenerateModal(false)}
                     onMapCreated={handleMapCreated}
                 />

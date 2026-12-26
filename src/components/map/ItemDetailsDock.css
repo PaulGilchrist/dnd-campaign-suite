@@ -49,3 +49,44 @@
     color: #f85149;
     font-size: 0.78rem;
 }
+
+/* GM story notes (dungeons-lane plan Phase 2) — a full-width dock row riding
+   the same flex-basis:100% pattern as the token-art controls. The dock itself
+   is GM-only (selectionChromeFor gates on isLocalhost), so this row never
+   reaches a player face. */
+.map .item-details-dock-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex-basis: 100%;
+}
+
+.map .item-details-dock-notes-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--color-text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.map .item-details-dock-notes-input {
+    width: 100%;
+    min-height: 52px;
+    resize: vertical;
+    font: inherit;
+    font-size: 0.82rem;
+    line-height: 1.35;
+    padding: 6px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--border-color);
+    background: var(--background-color-surface);
+    color: var(--color-text);
+}
+
+.map .item-details-dock-notes-input:focus {
+    outline: none;
+    border-color: var(--color-primary);
+}

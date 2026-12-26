@@ -28,6 +28,7 @@ import useCharacterManagement from './hooks/management/useCharacterManagement.js
 import useCampaignManagement from './hooks/management/useCampaignManagement.js';
 import useMapHistory from './hooks/management/useMapHistory.js';
 import useSettlementMapNavigation from './hooks/management/useSettlementMapNavigation.js';
+import useDungeonMapNavigation from './hooks/management/useDungeonMapNavigation.js';
 import { useCharacterWizard } from './hooks/wizard/useCharacterWizard.js';
 import rulesFactory from './services/rules/rulesFactory.js';
 import Subscriber from './components/common/Subscriber.jsx';
@@ -44,6 +45,7 @@ import Quests from './components/quests/Quests.jsx';
 import QuestBoard from './components/quest-board/QuestBoard.jsx';
 import NPCs from './components/npcs/NPCs.jsx';
 import Settlements from './components/settlements/Settlements.jsx';
+import Dungeons from './components/dungeons/Dungeons.jsx';
 import CampaignBuilder from './components/campaign-builder/CampaignBuilder.jsx';
 import Sessions from './components/sessions/Sessions.jsx';
 import Factions from './components/factions/Factions.jsx';
@@ -739,7 +741,7 @@ function useCampaignScopeRescope(campaignName, showCampaignSelection) {
   }, [campaignName, showCampaignSelection]);
 }
 
-function MapsAreaView({ campaignName, characters, npcs, isLocalhost, mapsView, activeMapName, activeCharacter, onBackFromMap, backMapTarget, onEncounterCreated, setMapsView, setActiveMapName, onRetryActiveMap, onOpenSettlements, settlementMapIntent, onCreateIntentConsumed }) {
+function MapsAreaView({ campaignName, characters, npcs, isLocalhost, mapsView, activeMapName, activeCharacter, onBackFromMap, backMapTarget, onEncounterCreated, setMapsView, setActiveMapName, onRetryActiveMap, onOpenSettlements, onOpenDungeons, settlementMapIntent, onCreateIntentConsumed, dungeonMapIntent, onDungeonIntentConsumed }) {
   if (mapsView.type === 'manager') {
     return (
       <MapsManager
@@ -756,6 +758,11 @@ function MapsAreaView({ campaignName, characters, npcs, isLocalhost, mapsView, a
         // the 1:1 link pre-stamped), then the consumer retires it.
         createIntent={settlementMapIntent}
         onCreateIntentConsumed={onCreateIntentConsumed}
+        // The Dungeons "no map yet" deep link (dungeons-lane plan Phase 1):
+        // the intent pre-arms the indoor create lane (type + dungeon link),
+        // then the consumer retires it.
+        dungeonCreateIntent={dungeonMapIntent}
+        onDungeonIntentConsumed={onDungeonIntentConsumed}
       />
     );
   }
@@ -804,6 +811,9 @@ function MapsAreaView({ campaignName, characters, npcs, isLocalhost, mapsView, a
           // POI popover deep link (map-campaign-weave §2): the GM-only
           // "Open in Settlements" button navigates to the Settlements planner.
           onOpenSettlements={onOpenSettlements}
+          // The dungeon-bound POI's "Open in Dungeons" twin (dungeons-lane plan
+          // Phase 2) — the same GM-only deep-link lane.
+          onOpenDungeons={onOpenDungeons}
         />
       </ErrorBoundary>
     );
@@ -846,7 +856,7 @@ function handleChecklistNavigate(view, intent, target, setActiveView) {
   setActiveView(view);
 }
 
-function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme, toggleTheme, onRenameCampaign, onDeleteCampaign, setActiveView, restoredSnapshot, hiddenViews, onOpenSettlementMap, onCreateSettlementMap }) {
+function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme, toggleTheme, onRenameCampaign, onDeleteCampaign, setActiveView, restoredSnapshot, hiddenViews, onOpenSettlementMap, onCreateSettlementMap, onOpenDungeonMap, onCreateDungeonMap }) {
   const views = {
     encounter: <EncounterBuilder characters={characters} campaignName={campaignName} onJoinEncounter={() => setActiveView('initiative')} />,
     notes: <Notes campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} />,
@@ -863,6 +873,16 @@ function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme
         campaignName={campaignName}
         onOpenSettlementMap={onOpenSettlementMap}
         onCreateSettlementMap={onCreateSettlementMap}
+      />
+    ),
+    // Dungeons (dungeons-lane plan Phase 1): the GM-only dungeon ledger. The
+    // map deep-link handlers ride in the same way Settlements' do — a bare
+    // mount (tests) keeps the list-only face.
+    dungeons: (
+      <Dungeons
+        campaignName={campaignName}
+        onOpenDungeonMap={onOpenDungeonMap}
+        onCreateDungeonMap={onCreateDungeonMap}
       />
     ),
     sessions: <Sessions campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} onViewInitiative={() => setActiveView('initiative')} />,
@@ -1021,6 +1041,14 @@ function App() {
     handleCreateSettlementMap,
     consumeCreateIntent,
   } = useSettlementMapNavigation({ setMapsView, setActiveMapName, setActiveView });
+  // The Dungeons → map deep-link lane (dungeons-lane plan Phase 1) — the twin
+  // of the settlement lane above, in its own hook (App's statement ceiling).
+  const {
+    dungeonMapIntent,
+    handleOpenDungeonMap,
+    handleCreateDungeonMap,
+    consumeDungeonIntent,
+  } = useDungeonMapNavigation({ setMapsView, setActiveMapName, setActiveView });
 
   const handleEnterMap = useCallback((mapName) => {
     if (mapsView.type === 'map' && mapsView.mapName) {
@@ -1402,6 +1430,7 @@ function App() {
            onInventoryClick={handleInventoryClick}
            onSessionsClick={() => setActiveView('sessions')}
            onSettlementsClick={handleSettlementsClick}
+           onDungeonsClick={() => setActiveView('dungeons')}
            onCampaignBuilderClick={() => setActiveView('campaignBuilder')}
             onFactionsClick={handleFactionsClick}
            onGMScreenClick={() => setActiveView('gmScreen')}
@@ -1513,10 +1542,18 @@ function App() {
             // POI popover deep link (map-campaign-weave §2) — the same view
             // switch the sidebar's Settlements handler performs.
             onOpenSettlements={() => setActiveView('settlements')}
+            // The dungeon-bound POI's "Open in Dungeons" twin (dungeons-lane
+            // plan Phase 2) — the same view switch the sidebar's Dungeons
+            // handler performs.
+            onOpenDungeons={() => setActiveView('dungeons')}
             // The Settlements "no map yet" deep link (settlement-maps plan
             // §4 item 5.3) — consumed once the create lane arms.
             settlementMapIntent={settlementMapIntent}
             onCreateIntentConsumed={consumeCreateIntent}
+            // The Dungeons "no map yet" deep link (dungeons-lane plan Phase 1)
+            // — consumed once the indoor create lane pre-arms the dungeon link.
+            dungeonMapIntent={dungeonMapIntent}
+            onDungeonIntentConsumed={consumeDungeonIntent}
           />
         )}
         <OverlayViews
@@ -1533,6 +1570,8 @@ function App() {
           hiddenViews={hiddenViews}
           onOpenSettlementMap={handleOpenSettlementMap}
           onCreateSettlementMap={handleCreateSettlementMap}
+          onOpenDungeonMap={handleOpenDungeonMap}
+          onCreateDungeonMap={handleCreateDungeonMap}
         />
         </ErrorBoundary>
         </NarrationProvider>

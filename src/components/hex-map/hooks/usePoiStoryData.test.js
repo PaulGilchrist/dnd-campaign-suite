@@ -22,6 +22,12 @@ vi.mock('../../../services/campaign/questsService.js', () => ({
 vi.mock('../../../services/campaign/factionsService.js', () => ({
     loadFactionStandings: vi.fn(() => Promise.resolve([{ id: 'f-1', name: 'Consortium' }])),
 }));
+// The dungeons lane is GM-only (dungeons-lane plan Phase 2): loadDungeonsForStory
+// gates on isLocalhostBrowser and resolves { dungeons: [...] }. Mocked empty so
+// the lane shape is deterministic in the test env regardless of the jsdom host.
+vi.mock('../../../services/campaign/dungeonsService.js', () => ({
+    loadDungeons: vi.fn(() => Promise.resolve({ dungeons: [] })),
+}));
 
 import { loadSettlementBoard } from '../../../services/campaign/settlementsService.js';
 import { loadNpcBoard } from '../../../services/npcs/npcsService.js';
@@ -35,7 +41,7 @@ beforeEach(() => {
 });
 
 describe('usePoiStoryData — mount load', () => {
-    it('loads all four whitelisted lanes on mount', async () => {
+    it('loads the four board lanes + the GM-only dungeons lane on mount', async () => {
         const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
         await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
 
@@ -48,6 +54,7 @@ describe('usePoiStoryData — mount load', () => {
             npcs: [{ name: 'Marta', attitude: 'positive' }],
             quests: [{ id: 'q-1', status: 'active' }],
             factions: [{ id: 'f-1', name: 'Consortium' }],
+            dungeons: [],
         });
     });
 
@@ -206,6 +213,7 @@ describe('usePoiStoryData — same-campaign overlap (request-generation guard)',
             npcs: [{ name: 'Marta', attitude: 'positive' }],
             quests: [{ id: 'q-1', status: 'active' }],
             factions: [{ id: 'f-1', name: 'Consortium' }],
+            dungeons: [],
         });
     });
 });

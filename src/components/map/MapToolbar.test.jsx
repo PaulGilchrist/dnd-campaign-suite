@@ -95,7 +95,7 @@ describe('MapToolbar', () => {
             const { container } = renderMapToolbar({ onEnter3D: vi.fn() });
             const buttons = [...container.querySelectorAll('.toolbar button')];
             expect(buttons.map(b => b.textContent.trim())).toEqual([
-                'Paint', 'Erase', 'Select', 'Spell', 'Ruler', 'Coords', '3D', 'Items', '', '', 'Reset Fog',
+                'Paint', 'Erase', 'Select', 'Spell', 'Ruler', 'Coords', '3D', 'Items', 'Marker', '', '', 'Reset Fog',
             ]);
             expect(buttons.map(b => b.querySelector('i')?.className)).toEqual([
                 'fa-solid fa-paint-brush',
@@ -106,6 +106,7 @@ describe('MapToolbar', () => {
                 'fa-solid fa-border-all',
                 'fa-solid fa-cube',
                 'fa-solid fa-box',
+                'fa-solid fa-location-dot',
                 'fa-solid fa-magnifying-glass-plus',
                 'fa-solid fa-magnifying-glass-minus',
                 'fa-solid fa-rotate-left',

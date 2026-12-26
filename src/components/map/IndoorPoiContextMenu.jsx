@@ -6,9 +6,12 @@
  * Delete arms the shared requestDelete descriptor seam so the named confirm
  * renders through the in-app DeleteFromMapModal (role=dialog tier, backlog
  * 2026-11-01 BA — never a native confirm), so a mis-click cannot
- * silently orphan a POI row. Hex-only rename/link/road rows
- * are deliberately absent: the indoor dress producer authors plain labelled
- * landmark POIs (server dressMap.js addPoi).
+ * silently orphan a POI row. The Bind… row (dungeons-lane plan Phase 2) opens
+ * the shared POIBindModal — the same GM-authored story-binding surface the hex
+ * board uses (the menu itself is GM-only: the marker hit area is
+ * isLocalhost-gated upstream). Hex-only rename/road rows stay absent: the
+ * indoor dress producer authors plain labelled landmark POIs (server
+ * dressMap.js addPoi).
  */
 function IndoorPoiContextMenu({
     selectedPoi,
@@ -17,6 +20,7 @@ function IndoorPoiContextMenu({
     gridCenterY,
     handleTogglePoiVisibility,
     handleDeletePoi,
+    onBind,
     onClose,
 }) {
     if (!selectedPoi) return null;
@@ -33,10 +37,21 @@ function IndoorPoiContextMenu({
             onPointerUp={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}>
             <g>
-                <rect x={menuX} y={menuY} width="120" height="54" rx="4" fill="#2a2a2a" stroke="#555" strokeWidth="1" />
+                <rect x={menuX} y={menuY} width="120" height="76" rx="4" fill="#2a2a2a" stroke="#555" strokeWidth="1" />
                 <text
                     x={menuX + 8}
                     y={menuY + 20}
+                    fill="#ccc"
+                    fontSize="11"
+                    className="menu-option"
+                    data-testid="indoor-poi-bind"
+                    onClick={() => { onBind(poi.id); onClose(); }}
+                >
+                    Bind…
+                </text>
+                <text
+                    x={menuX + 8}
+                    y={menuY + 42}
                     fill="#ccc"
                     fontSize="11"
                     className="menu-option"
@@ -46,7 +61,7 @@ function IndoorPoiContextMenu({
                 </text>
                 <text
                     x={menuX + 8}
-                    y={menuY + 42}
+                    y={menuY + 64}
                     fill="#ccc"
                     fontSize="11"
                     className="menu-option"

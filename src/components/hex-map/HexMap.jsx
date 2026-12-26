@@ -352,7 +352,7 @@ function atlasLockedFlag(mapData) {
     return Boolean(mapData && mapData.worldAtlas);
 }
 
-function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName, localCharacterName, onOpenSettlements }) {
+function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName, localCharacterName, onOpenSettlements, onOpenDungeons }) {
     // svgRef: the viewBox coordinate transforms; autoFitArmedRef: the mount
     // auto-fit one-shot (consumeMountFit below) — one statement to keep HexMap
     // inside its max-statements ceiling.
@@ -1294,6 +1294,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                         svgRef={svgRef}
                         isLocalhost={isLocalhost}
                         onOpenSettlements={onOpenSettlements}
+                        onOpenDungeons={onOpenDungeons}
                         enterable={popoverEnterable}
                         onEnter={() => handlePoiEnter(popoverPoi)}
                         onClose={closePopover}

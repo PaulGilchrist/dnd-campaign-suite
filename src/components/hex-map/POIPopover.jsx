@@ -68,6 +68,7 @@ function settlementCardFacts(settlement) {
 // rather than a blank rectangle.
 function popoverHasContent(resolved, enterable) {
     return !!resolved.settlement
+        || !!resolved.dungeon
         || resolved.quests.length > 0
         || resolved.npcs.length > 0
         || resolved.factions.length > 0
@@ -110,6 +111,40 @@ export function SettlementSection({ settlement, isLocalhost, onOpenSettlements }
                     title={`Open ${settlement.name} in the Settlements planner`}
                 >
                     <i className="fa-solid fa-arrow-up-right-from-square"></i> Open in Settlements
+                </button>
+            )}
+        </div>
+    );
+}
+
+// Dungeon section (dungeons-lane plan Phase 2) — the GM-only face of a bound
+// dungeon. Visitors never resolve a dungeon (the dungeons lane is GM-only —
+// usePoiStoryData hands them an empty lane, so resolved.dungeon is null), and
+// the isLocalhost gate is defense-in-depth on top of that data flow.
+export function DungeonSection({ dungeon, isLocalhost, onOpenDungeons }) {
+    const excerpt = typeof dungeon.description === 'string' && dungeon.description.length > 160
+        ? `${dungeon.description.slice(0, 160).trimEnd()}…`
+        : dungeon.description;
+    return (
+        <div className="poi-popover-section" data-testid="poi-popover-dungeon">
+            <div className="poi-popover-section-head">
+                <span className="poi-popover-settlement-name">
+                    <i className="fa-solid fa-dungeon"></i> {dungeon.name}
+                </span>
+            </div>
+            {excerpt && <p className="poi-popover-blurb">{excerpt}</p>}
+            {dungeon.tags && (
+                <p className="poi-popover-fact"><span>Tags:</span> {dungeon.tags}</p>
+            )}
+            {isLocalhost && typeof onOpenDungeons === 'function' && (
+                <button
+                    type="button"
+                    className="poi-popover-deeplink"
+                    data-testid="poi-popover-open-dungeons"
+                    onClick={onOpenDungeons}
+                    title={`Open ${dungeon.name} in the Dungeons planner`}
+                >
+                    <i className="fa-solid fa-arrow-up-right-from-square"></i> Open in Dungeons
                 </button>
             )}
         </div>
@@ -176,7 +211,7 @@ export function FactionSection({ factions }) {
     );
 }
 
-function POIPopover({ poi, story, view, svgRef, isLocalhost, onOpenSettlements, enterable = false, onEnter, onClose }) {
+function POIPopover({ poi, story, view, svgRef, isLocalhost, onOpenSettlements, onOpenDungeons, enterable = false, onEnter, onClose }) {
     const [anchor, setAnchor] = useState(null);
 
     // Re-measure on every view change (pan/zoom/map-switch) so the card tracks
@@ -204,7 +239,7 @@ function POIPopover({ poi, story, view, svgRef, isLocalhost, onOpenSettlements, 
 
     if (!poi) return null;
 
-    const resolved = story || { settlement: null, quests: [], npcs: [], factions: [] };
+    const resolved = story || { settlement: null, dungeon: null, quests: [], npcs: [], factions: [] };
     const hasContent = popoverHasContent(resolved, enterable);
 
     return (
@@ -237,6 +272,15 @@ function POIPopover({ poi, story, view, svgRef, isLocalhost, onOpenSettlements, 
                         settlement={resolved.settlement}
                         isLocalhost={isLocalhost}
                         onOpenSettlements={onOpenSettlements}
+                    />
+                )}
+                {/* The dungeon section is GM-only: visitors resolve no dungeon
+                    (empty lane), and the isLocalhost gate is defense-in-depth. */}
+                {isLocalhost && resolved.dungeon && (
+                    <DungeonSection
+                        dungeon={resolved.dungeon}
+                        isLocalhost={isLocalhost}
+                        onOpenDungeons={onOpenDungeons}
                     />
                 )}
                 {resolved.quests.length > 0 && <QuestSection quests={resolved.quests} />}

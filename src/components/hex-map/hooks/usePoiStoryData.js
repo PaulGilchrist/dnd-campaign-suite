@@ -3,13 +3,28 @@ import { loadSettlementBoard } from '../../../services/campaign/settlementsServi
 import { loadNpcBoard } from '../../../services/npcs/npcsService.js';
 import { loadQuestBoard } from '../../../services/campaign/questsService.js';
 import { loadFactionStandings } from '../../../services/campaign/factionsService.js';
+import { loadDungeons } from '../../../services/campaign/dungeonsService.js';
+import { isLocalhostBrowser } from '../../../services/ui/isLocalhostBrowser.js';
+
+// The dungeons lane is GM-only (no player board read — owner ruling
+// 2026-12-26). A visitor fetch of /dungeons would 403 and the service would log
+// a spurious error, so the story loader returns an EMPTY lane for visitors —
+// the popover honestly omits the dungeon section. GMs fetch the full lane.
+const loadDungeonsForStory = async (campaignName) => {
+  if (!isLocalhostBrowser()) return [];
+  const data = await loadDungeons(campaignName);
+  return data.dungeons || [];
+};
 
 /**
- * POI story data (map-campaign-weave plan §2-3) — the four field-whitelisted
- * BOARD lanes behind the map's story surfaces (POI popover, quest pins,
- * faction/NPC chips). Every lane is visitor-open (the quests.js /board +
- * factions.js /standings pattern; settlements + npcs gained their board
- * lanes in the same change), so GM and player tabs render from ONE code path.
+ * POI story data (map-campaign-weave plan §2-3) — the field-whitelisted BOARD
+ * lanes behind the map's story surfaces (POI popover, quest pins, faction/NPC
+ * chips). Four lanes are visitor-open (the quests.js /board + factions.js
+ * /standings pattern; settlements + npcs gained their board lanes in the same
+ * change), so GM and player tabs render from ONE code path. The FIFTH lane —
+ * dungeons (dungeons-lane plan Phase 2) — is GM-only (no board read; owner
+ * ruling 2026-12-26): loadDungeonsForStory returns an empty lane for visitors
+ * (never a 403), so the popover's dungeon section is a GM-only face.
  *
  * Liveness (QuestBoard precedent): the existing `<kind>-list-<campaign>` SSE
  * frames already fan out to every subscriber on the ONE shared connection —
@@ -31,6 +46,7 @@ const LANE_FRAME_PREFIXES = {
   npcs: 'npcs-list',
   quests: 'quests-list',
   factions: 'factions-list',
+  dungeons: 'dungeons-list',
 };
 
 const LANE_LOADERS = {
@@ -38,9 +54,12 @@ const LANE_LOADERS = {
   npcs: loadNpcBoard,
   quests: loadQuestBoard,
   factions: loadFactionStandings,
+  // LAST on purpose — the mount effect destructures the allSettled results
+  // positionally, so the lane order here is the destructure order there.
+  dungeons: loadDungeonsForStory,
 };
 
-const EMPTY_LANES = { settlements: [], npcs: [], quests: [], factions: [] };
+const EMPTY_LANES = { settlements: [], npcs: [], quests: [], factions: [], dungeons: [] };
 
 export default function usePoiStoryData(campaignName) {
   const [lanes, setLanes] = useState(EMPTY_LANES);
@@ -57,13 +76,13 @@ export default function usePoiStoryData(campaignName) {
   // allSettled over all four lanes while refreshLane supersedes ONE lane —
   // a single counter would strand the three non-superseded lanes when one
   // lane's refresh interleaves mid-mount.
-  const laneGenRef = useRef({ settlements: 0, npcs: 0, quests: 0, factions: 0 });
+  const laneGenRef = useRef({ settlements: 0, npcs: 0, quests: 0, factions: 0, dungeons: 0 });
 
   useEffect(() => {
     let cancelled = false;
     loadedCampaignRef.current = campaignName;
     setLanes(EMPTY_LANES);
-    // Claim the latest generation for ALL FOUR lanes before issuing, so a
+    // Claim the latest generation for ALL lanes before issuing, so a
     // refreshLane interleaving mid-mount supersedes the mount's rows lane
     // by lane.
     const generation = {
@@ -71,11 +90,12 @@ export default function usePoiStoryData(campaignName) {
       npcs: ++laneGenRef.current.npcs,
       quests: ++laneGenRef.current.quests,
       factions: ++laneGenRef.current.factions,
+      dungeons: ++laneGenRef.current.dungeons,
     };
     Promise.allSettled(Object.values(LANE_LOADERS).map((load) => load(campaignName)))
       .then((results) => {
         if (cancelled || loadedCampaignRef.current !== campaignName) return;
-        const [settlements, npcs, quests, factions] = results.map((r) => (
+        const [settlements, npcs, quests, factions, dungeons] = results.map((r) => (
           r.status === 'fulfilled' ? r.value : []
         ));
         // Per-lane latest-wins: a lane whose generation moved (a refreshLane
@@ -86,6 +106,7 @@ export default function usePoiStoryData(campaignName) {
           npcs: laneGenRef.current.npcs === generation.npcs ? npcs : prev.npcs,
           quests: laneGenRef.current.quests === generation.quests ? quests : prev.quests,
           factions: laneGenRef.current.factions === generation.factions ? factions : prev.factions,
+          dungeons: laneGenRef.current.dungeons === generation.dungeons ? dungeons : prev.dungeons,
         }));
       });
     return () => { cancelled = true; };

@@ -13,6 +13,8 @@ import MonsterCardModal from './MonsterCardModal.jsx';
 import PreviewToggle from '../common/PreviewToggle.jsx';
 import AiRefineButton from '../common/AiRefineButton.jsx';
 import { formatEncounterName } from '../../services/encounters/encountersService.js';
+import useEncounterLinks from '../../hooks/management/useEncounterLinks.js';
+import EncounterLinksSection from './EncounterLinksSection.jsx';
 import { consumePendingEncounterLoad, subscribeToEncounterLoad } from '../../services/ui/encounterLoadSignal.js';
 import { addMonstersToInitiative } from '../../services/encounters/encounterToInitiative.js';
 import { calculateXPThreshold, calculateDifficultyMultiplier } from '../../services/encounters/encounterGenerator.js';
@@ -244,6 +246,16 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
   const [encounterTitle, setEncounterTitle] = useState('Encounter Builder');
   const [currentEncounterName, setCurrentEncounterName] = useState(null);
   const [description, setDescription] = useState('');
+  // Dungeon/quest links (dungeons-lane plan Phase 1): the encounter is the
+  // REFERENCING side — dungeonId + questIds ride the saved encounter row. The
+  // state + lane-loading live in useEncounterLinks (hoisted out of this body
+  // per its statement ceiling); the UI in EncounterLinksSection.
+  const {
+    dungeonId, setDungeonId,
+    questIds, setQuestIds,
+    roomId, setRoomId,
+    dungeonOptions, questOptions,
+  } = useEncounterLinks(campaignName);
 
 
 
@@ -357,10 +369,6 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
     setSelectedMonsters(prev => prev.filter(m => m.index !== index));
   };
 
-  const handleClearMonsters = () => {
-   setSelectedMonsters([]);
-  };
-
   const handleJoinEncounter = async () => {
     if (!selectedMonsters.length) return;
 
@@ -417,6 +425,13 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
       description: description,
       effectiveXP,
       };
+    // The dungeon/quest links ride the row ONLY when set (dungeons-lane plan
+    // Phase 1 — canonical absence when unbound; the PUT lane replaces the whole
+    // row, so clearing a link drops the key on the next save).
+    if (dungeonId) data.dungeonId = dungeonId;
+    if (questIds.length > 0) data.questIds = questIds;
+    // The room link (dungeons-lane plan Phase 3) — same absence-is-unbound law.
+    if (roomId) data.roomId = roomId;
     if (currentEncounterName) {
       // Named native confirm before overwriting durable campaign data — house
       // canon for destructive/durable mutations (row delete: EncounterModal.jsx:68
@@ -479,6 +494,12 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
       setCurrentEncounterName(name);
 
       setDescription(data.description || '');
+      // The dungeon/quest links (dungeons-lane plan Phase 1) + the room link
+      // (Phase 3) — absent keys read as unbound (empty link), the canonical
+      // absence shape.
+      setDungeonId(data.dungeonId || '');
+      setQuestIds(Array.isArray(data.questIds) ? data.questIds : []);
+      setRoomId(data.roomId || '');
 
       // Post-migration 2026-11-16 every saved row carries selectedMonsters —
       // the one source the load path reads (no snapshot-key fallbacks).
@@ -559,6 +580,9 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
     setSelectedMonsters([]);
     setSearchQuery('');
     setDescription('');
+    setDungeonId('');
+    setQuestIds([]);
+    setRoomId('');
     };
 
   // Fix#410: no confirm here — the leaf EncounterModal owns the single delete
@@ -743,6 +767,23 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
         />
       </div>
 
+      {/* Dungeon / Quest links (dungeons-lane plan Phase 1) — the encounter is
+          the REFERENCING side: it names the dungeon it belongs to and the quests
+          it advances, so the GM reaches the same details from the Dungeons
+          planner's Linked-encounters section and the Quests planner. The state +
+          lane-loading live in useEncounterLinks; the UI in EncounterLinksSection
+          (both hoisted out of this body per its statement ceiling). */}
+      <EncounterLinksSection
+        dungeonOptions={dungeonOptions}
+        questOptions={questOptions}
+        dungeonId={dungeonId}
+        onDungeonChange={setDungeonId}
+        questIds={questIds}
+        onQuestIdsChange={setQuestIds}
+        roomId={roomId}
+        onRoomChange={setRoomId}
+      />
+
         {/* Join Encounter Button */}
       {selectedMonsters.length > 0 && (
         <div className="encounter-join-section">
@@ -797,7 +838,7 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
           difficultyLabels={difficultyLabels}
           difficultyColors={['var(--color-success)', 'var(--color-warning)', '#fd7e14', 'var(--color-error)']}
           selectedMonsters={selectedMonsters}
-          onClearMonsters={handleClearMonsters}
+          onClearMonsters={() => setSelectedMonsters([])}
         />
       </div>
 

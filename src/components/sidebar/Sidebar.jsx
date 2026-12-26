@@ -206,7 +206,7 @@ function SidebarFooter({ campaignName, isLocalhost, activeView, hiddenViews = []
     );
 }
 
-function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns, onAddCharacter, onCharacterClick, onInitiativeClick, onEncounterClick, onFactionsClick, onGMScreenClick, onMapsClick, onMusicClick, onNotesClick, onQuestsClick, onQuestBoardClick, onNPCsClick, onSessionsClick, onInventoryClick, onSettlementsClick, onCampaignBuilderClick, onLogClick, onChronicleClick, onRepairClick, onHelpClick, onRenameCampaign: _onRenameCampaign, onDeleteCampaign: _onDeleteCampaign, isLocalhost, activeView, deleteErrorName, onDismissDeleteError, campaignType = 'standard', hiddenViews, onSaveHiddenViews }) {
+function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns, onAddCharacter, onCharacterClick, onInitiativeClick, onEncounterClick, onFactionsClick, onGMScreenClick, onMapsClick, onMusicClick, onNotesClick, onQuestsClick, onQuestBoardClick, onNPCsClick, onSessionsClick, onInventoryClick, onSettlementsClick, onDungeonsClick, onCampaignBuilderClick, onLogClick, onChronicleClick, onRepairClick, onHelpClick, onRenameCampaign: _onRenameCampaign, onDeleteCampaign: _onDeleteCampaign, isLocalhost, activeView, deleteErrorName, onDismissDeleteError, campaignType = 'standard', hiddenViews, onSaveHiddenViews }) {
     // The die currently on stage (null = no die). The 3D stage rolls the face
     // itself and reports the settled value; there is NO auto-hide — the die
     // stays until the player clicks it (dnd-tools' DiceStage law). Pure
@@ -291,7 +291,7 @@ function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns,
     const navHandlers = {
         onEncounterClick, onFactionsClick, onGMScreenClick, onInitiativeClick, onLogClick,
         onMapsClick, onMusicClick, onNPCsClick, onNotesClick, onQuestsClick, onQuestBoardClick,
-        onSessionsClick, onInventoryClick, onSettlementsClick, onCampaignBuilderClick,
+        onSessionsClick, onInventoryClick, onSettlementsClick, onDungeonsClick, onCampaignBuilderClick,
         onChronicleClick, onHelpClick,
     };
     for (const key of Object.keys(navHandlers)) navHandlers[key] = selectAndClose(navHandlers[key]);

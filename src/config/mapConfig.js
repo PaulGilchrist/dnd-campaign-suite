@@ -18,6 +18,11 @@ export const TOOL_NONE = 'none';
 export const TOOL_PAINT = 'paint';
 export const TOOL_ERASE = 'erase';
 export const TOOL_SELECT = 'select';
+// Manual marker placement (dungeons-lane plan Phase 3): a transient tool mode
+// — the GM arms it, the next grid click drops a labeled landmark and the tool
+// resets to NONE. Reusing the `tool` state (rather than a parallel flag) keeps
+// the placement mode mutually exclusive with paint/erase/select for free.
+export const TOOL_MARKER = 'marker';
 
 // Paint-family gate: the ONE canonical check for "a wall-stroke tool is armed"
 // (useWallDrawing's stroke lane). The token drag lanes (usePlayerDragging,

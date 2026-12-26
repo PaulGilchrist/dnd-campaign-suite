@@ -393,6 +393,10 @@ router.get('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
     // generationOpts precedent). Non-string/blank values and every
     // non-settlement doc omit the key (undefined drops from the JSON).
     let settlementId;
+    // The indoor→dungeon link rides the list row the same way (dungeons-lane
+    // plan Phase 1): the Dungeons planner's "Open map" lookup resolves a
+    // dungeon name → its indoor maps from the list alone (N maps → 1 dungeon).
+    let dungeonId;
     try {
       const mapContent = JSON.parse(fs.readFileSync(path.join(mapsDir, f), 'utf-8'));
       mapType = mapContent.type || 'indoor';
@@ -404,6 +408,9 @@ router.get('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
       }
       if (typeof mapContent.settlementId === 'string' && mapContent.settlementId !== '') {
         settlementId = mapContent.settlementId;
+      }
+      if (typeof mapContent.dungeonId === 'string' && mapContent.dungeonId !== '') {
+        dungeonId = mapContent.dungeonId;
       }
     } catch (_e) { /* ignore */ }
     // Draft invisibility (campaign-authoring plan Phase 3): an AI-drafted map
@@ -417,6 +424,7 @@ router.get('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
       type: mapType,
       description,
       settlementId,
+      dungeonId,
       draft: isDraftMap || undefined,
       generationOpts,
       isActive: slugFromFileName(f) === activeMap
@@ -675,7 +683,7 @@ export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'lighting', 'lastKnownMode',
   'terrain', 'pois', 'rivers', 'roads', 'marchingOrder', 'partyPosition',
   'weather', 'travelState', 'fitVersion', 'hexCols', 'miPerHex',
-  'buildings', 'feetPerCell', 'settlementId',
+  'buildings', 'feetPerCell', 'settlementId', 'dungeonId',
   'worldAtlas',
 ]));
 
@@ -811,6 +819,8 @@ export function outdoorRowsShapeError(body) {
 // validator update). POI rows gained OPTIONAL binding fields — the GM-authored
 // story links a row carries into the entity lanes:
 //   settlementId?  string   — the settlements lane row's name (idField 'name')
+//   dungeonId?     string   — the dungeons lane row's name (idField 'name';
+//                             dungeons-lane plan Phase 2 — GM-only in popovers)
 //   questIds?      string[] — quests lane row ids (uuids)
 //   npcIds?        string[] — npcs lane row names (idField 'name')
 //   factionTags?   string[] — factions lane row ids
@@ -822,7 +832,7 @@ export function outdoorRowsShapeError(body) {
 // whole-doc PUT) — the same single-rule law as outdoorRowsShapeError.
 // Absent/null `pois` passes (the erasure guard owns the omission protocol).
 // ---------------------------------------------------------------------------
-const POI_BINDING_FIELDS = ['settlementId', 'questIds', 'npcIds', 'factionTags'];
+const POI_BINDING_FIELDS = ['settlementId', 'dungeonId', 'questIds', 'npcIds', 'factionTags'];
 
 const poiBindingLabel = (row, i) => {
   const label = typeof row?.label === 'string' && row.label.trim() !== '' ? row.label.trim() : '';
@@ -835,16 +845,19 @@ const poiBindingLabel = (row, i) => {
 // rowKind; a binding field is policed only on PRESENCE (absent = the canonical
 // unbound shape and always passes).
 // The FIELD loop is the shared poi-like-row law (settlement-maps plan §3.4):
-// outdoor `pois` rows and settlement `buildings` rows carry the same four
-// binding fields under the same absence-is-unbound rule, so one function
-// answers both — only the container verdict and the offender label differ.
+// outdoor `pois` rows, indoor `pois` rows and settlement `buildings` rows carry
+// the same binding fields under the same absence-is-unbound rule, so one
+// function answers all of them — only the container verdict and the offender
+// label differ.
 function bindingFieldsError(row) {
   for (const field of POI_BINDING_FIELDS) {
     const value = row[field];
     if (value === undefined) continue;
-    if (field === 'settlementId') {
+    // Single-value string bindings (settlement / dungeon names).
+    if (field === 'settlementId' || field === 'dungeonId') {
+      const noun = field === 'settlementId' ? 'settlement' : 'dungeon';
       if (typeof value !== 'string' || value.trim() === '') {
-        return '"settlementId" must be a non-empty settlement name';
+        return `"${field}" must be a non-empty ${noun} name`;
       }
       continue;
     }
@@ -1101,6 +1114,21 @@ export function settlementScaleError(mapData) {
   return null;
 }
 
+// The OPTIONAL `dungeonId` link on an INDOOR map doc (dungeons-lane plan
+// Phase 1): N maps → 1 dungeon (a multi-level dungeon names several boards;
+// the settlement 1:1 ruling does NOT carry over). Shape-strict on PRESENCE
+// exactly like the settlementId arm above — a non-string/blank value is
+// refused, and the canonical unbound shape is key ABSENCE (the poiStory law:
+// unbinding happens by omitting the key, never by nulling it). Runs on the
+// indoor create + PUT lanes via refuseCreateRowsError / the PUT-lane block.
+export function dungeonLinkError(mapData) {
+  const dungeonId = mapData?.dungeonId;
+  if (dungeonId !== undefined && (typeof dungeonId !== 'string' || dungeonId.trim() === '')) {
+    return 'Map save rejected: "dungeonId" must be a non-empty dungeon name — or omit the key entirely for an unbound map.';
+  }
+  return null;
+}
+
 // ONE fold for the settlement lanes (the refuseCreateRowsError precedent):
 // scale + roads + buildings (shape, then the overlap law), first offender
 // wins, one 400, one audit row.
@@ -1124,7 +1152,7 @@ export function settlementRowsShapeError(mapData) {
 // one object keeps the signature inside the max-params law.
 function refuseCreateRowsError(res, target, body, kind) {
   if (kind === 'settlement') return false;
-  const error = outdoorRowsShapeError(body) || poiBindingShapeError(body);
+  const error = outdoorRowsShapeError(body) || poiBindingShapeError(body) || dungeonLinkError(body);
   if (!error) return false;
   console.log(`[maps] BLOCKED POST ${target.campaign} (create "${target.name}") — ${error}`);
   auditWriteRejected({ campaign: target.campaign, mapName: slugFromFileName(target.fileName) }, error);
@@ -1451,6 +1479,10 @@ const buildIndoorMapData = (name, body) => dedupeWallsRows({
   fog: body.fog ?? [],
   generationMode: body.generationMode,
   description: body.description,
+  // The OPTIONAL indoor→dungeon link (dungeons-lane plan Phase 1): passes
+  // through verbatim — undefined drops from the JSON (key ABSENCE is the
+  // canonical unbound shape, the settlementId precedent).
+  dungeonId: body.dungeonId,
   seed: body.seed,
   // Full effective generation options (UF backlog 2026-11-12): stamped by the
   // generate-dungeon modal so the doc alone can re-derive its own dungeon.
@@ -2397,6 +2429,17 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${poiBindingError}`);
     auditWriteRejected(audit, poiBindingError);
     return res.status(400).json({ error: poiBindingError });
+  }
+
+  // The OPTIONAL indoor `dungeonId` link (dungeons-lane plan Phase 1): the
+  // same single-rule shape law as the settlementId arm (non-empty string or
+  // ABSENT). Runs on BOTH origins — shape validity, not authority (the visitor
+  // lane cannot change an indoor doc at all: the indoor PUT is GM-gated).
+  const dungeonLinkErr = dungeonLinkError(req.body);
+  if (dungeonLinkErr) {
+    console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${dungeonLinkErr}`);
+    auditWriteRejected(audit, dungeonLinkErr);
+    return res.status(400).json({ error: dungeonLinkErr });
   }
 
   // players[] token-id normalization (backlog 2026-11-04 CQ) — BEFORE the

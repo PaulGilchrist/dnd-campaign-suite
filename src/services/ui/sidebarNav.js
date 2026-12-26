@@ -18,6 +18,7 @@
 export const VIEW_LABELS = {
     charSheet: { label: 'Character', icon: 'fa-user' },
     chronicle: { label: 'Chronicle', icon: 'fa-book-open' },
+    dungeons: { label: 'Dungeons', icon: 'fa-dungeon' },
     encounter: { label: 'Encounters', icon: 'fa-dragon' },
     factions: { label: 'Factions', icon: 'fa-handshake' },
     gmScreen: { label: 'GM Screen', icon: 'fa-eye' },
@@ -54,6 +55,11 @@ export const NAV_ITEMS = [
     // what a paper-night table wants to keep.
     { view: 'chronicle', onClick: 'onChronicleClick', arenaHidden: true },
     { view: 'campaignBuilder', onClick: 'onCampaignBuilderClick', localhostOnly: true, arenaHidden: true },
+    // Dungeons (dungeons-lane plan Phase 1): the GM-only dungeon ledger — a
+    // place lane like Settlements (record ⇄ indoor-map tie ⇄ story bindings).
+    // localhostOnly + arenaHidden like the other campaign planning views; the
+    // owner ruling 2026-12-26 keeps it GM-only (no player board lane).
+    { view: 'dungeons', onClick: 'onDungeonsClick', localhostOnly: true, arenaHidden: true },
     { view: 'encounter', onClick: 'onEncounterClick', localhostOnly: true },
     { view: 'factions', onClick: 'onFactionsClick', localhostOnly: true, arenaHidden: true },
     // Pure-read GM lookup panel — localhost-only like the other GM views. NOT
@@ -125,7 +131,7 @@ export const TOOLBELT_PRESETS = [
         id: 'full-digital',
         label: 'Full digital',
         hint: 'Everything the table plays with, none of the between-session prep chrome.',
-        hidden: ['campaignBuilder', 'factions', 'notes', 'quests', 'sessions', 'settlements'],
+        hidden: ['campaignBuilder', 'dungeons', 'factions', 'notes', 'quests', 'sessions', 'settlements'],
     },
 ];
 

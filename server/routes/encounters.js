@@ -18,6 +18,15 @@ const listRowOf = (enc) => ({
   name: enc.name,
   savedAt: enc.savedAt,
   effectiveXP: enc.effectiveXP,
+  // The dungeon/quest links ride the list row (dungeons-lane plan Phase 1):
+  // the Dungeons planner's "Linked encounters" section filters by dungeonId
+  // from the list alone, no per-row whole-doc GET (the maps-list settlementId
+  // precedent). Blank/absent values drop from the JSON (undefined).
+  dungeonId: typeof enc.dungeonId === 'string' && enc.dungeonId !== '' ? enc.dungeonId : undefined,
+  questIds: Array.isArray(enc.questIds) && enc.questIds.length > 0 ? enc.questIds : undefined,
+  // The room link (dungeons-lane plan Phase 3): the encounter names the room
+  // row it belongs to (a dungeon rooms[] uuid). Same absence-is-unbound law.
+  roomId: typeof enc.roomId === 'string' && enc.roomId !== '' ? enc.roomId : undefined,
   draft: enc.draft === true || undefined,
 });
 

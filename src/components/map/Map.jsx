@@ -65,6 +65,7 @@ import MapNoticeToast from './MapNoticeToast.jsx';
 import MapSaveStatus from './MapSaveStatus.jsx';
 import { OverlayShape, DEFAULTS } from '../../models/SpellOverlay.js';
 import HexMap from '../hex-map/HexMap';
+import POIBindModal from '../hex-map/POIBindModal.jsx';
 import '../hex-map/HexMap.css';
 import SettlementMap from '../settlement-map/SettlementMap.jsx';
 import PlayerContextMenu from './PlayerContextMenu.jsx';
@@ -77,7 +78,7 @@ import useSelectMove from './hooks/useSelectMove';
 import useRuler from './hooks/useRuler';
 import useSpellHandlers from './hooks/useSpellHandlers';
 import useMapDrops from './hooks/useMapDrops';
-import { CELL_SIZE, TOOL_NONE, TOOL_PAINT, TOOL_ERASE, TOOL_SELECT } from '../../config/mapConfig';
+import { CELL_SIZE, TOOL_NONE, TOOL_PAINT, TOOL_ERASE, TOOL_SELECT, TOOL_MARKER } from '../../config/mapConfig';
 import {
     SelectionPreviewRect,
     SelectionOutline,
@@ -91,6 +92,9 @@ function getCursor({ panning, rulerMode, tool, moveOffset }) {
     if (rulerMode) return 'crosshair';
     if (tool === TOOL_NONE) return 'grab';
     if (tool === TOOL_SELECT) return moveOffset ? 'grabbing' : 'crosshair';
+    // Manual marker placement (dungeons-lane plan Phase 3): crosshair signals
+    // "click a cell to drop the marker here".
+    if (tool === TOOL_MARKER) return 'crosshair';
     return 'default';
 }
 
@@ -161,7 +165,7 @@ const DELEGATED_BOARD_TYPES = new Set(['outdoor', 'settlement']);
 function DelegatedBoard({
     mapData, campaignName, mapName, mapDisplayName, onBack, backMapTarget,
     characters, onEncounterCreated, onPoiEntered, isLocalhost,
-    localCharacterName, onOpenSettlements,
+    localCharacterName, onOpenSettlements, onOpenDungeons,
 }) {
     if (mapData.type === 'outdoor') {
         return (
@@ -188,6 +192,9 @@ function DelegatedBoard({
                 // handler — the popover renders the button GM-only, matching
                 // the planner's localhostOnly lane).
                 onOpenSettlements={onOpenSettlements}
+                // The dungeon-bound POI's "Open in Dungeons" twin (dungeons-lane
+                // plan Phase 2) — same GM-only deep-link lane.
+                onOpenDungeons={onOpenDungeons}
             />
         );
     }
@@ -244,11 +251,27 @@ function mergeNewlyRevealed(visible, revealed) {
     return Array.from(current);
 }
 
+// The GM story-bind modal for indoor POIs (dungeons-lane plan Phase 2) —
+// hoisted so Map's body renders it unconditionally and does NOT carry the
+// null-guard branch (Map sits at its complexity ceiling). null when no POI is
+// being bound. The shared .poi-bind-* styles ride HexMap.css (Map imports it).
+function IndoorPoiBindModal({ campaignName, bindPoi, onClose, onApply }) {
+    if (!bindPoi) return null;
+    return (
+        <POIBindModal
+            campaignName={campaignName}
+            entity={bindPoi}
+            onClose={onClose}
+            onApply={onApply}
+        />
+    );
+}
+
 // localCharacterName: this device's sidebar-selected character name
 // (App-level activeCharacter — per-client local state only, never synced).
 // Threaded to Players for the visitor ownership tint (roadmap Item 6);
 // undefined on the GM lane keeps every token neutral.
-function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, mapIsActive, localCharacterName, onViewNewMap, onBack, backMapTarget, onEncounterCreated, onPoiEntered, onOpenSettlements }) {
+function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, mapIsActive, localCharacterName, onViewNewMap, onBack, backMapTarget, onEncounterCreated, onPoiEntered, onOpenSettlements, onOpenDungeons }) {
     const [gridSize, setGridSize] = useState(30);
     const SVG_SIZE = gridSize * CELL_SIZE;
     const svgRef = useRef(null);
@@ -357,6 +380,12 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         handlePoiContextMenu,
         handleTogglePoiVisibility,
         handleDeletePoi,
+        bindPoi,
+        openBind,
+        closeBind,
+        applyBinding,
+        handleAddPoi,
+        handleRenamePoi,
     } = useIndoorPois({ setMapData, mapData, requestDelete });
 
     const {
@@ -634,6 +663,30 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
 
     const handleToolPanStart = useCallback((e) => {
         if (spellDragActiveRef.current) return;
+        // Manual marker placement (dungeons-lane plan Phase 3): with the
+        // TOOL_MARKER tool armed, the next left-click DROPS a labeled landmark
+        // at that cell and immediately arms the rename popover (the GM names the
+        // marker at placement time), then resets to TOOL_NONE. Intercepted
+        // BEFORE the pan/tool lanes so a placement never pans or paints. The
+        // rename-popover DOM-anchor math mirrors handleRenameClicked; tagged
+        // `kind: 'poi'` so the commit branches to handleRenamePoi.
+        if (tool === TOOL_MARKER) {
+            if (e.button !== 0) return;
+            const cell = getGridFromEvent(e);
+            if (cell && svgRef.current) {
+                const gridX = Math.floor(cell.gridX);
+                const gridY = Math.floor(cell.gridY);
+                const newId = handleAddPoi(gridX, gridY);
+                const svgRect = svgRef.current.getBoundingClientRect();
+                const scaleX = svgRect.width / (SVG_SIZE / zoom);
+                const scaleY = svgRect.height / (SVG_SIZE / zoom);
+                const domX = svgRect.left + (gridCenterX(gridX) + 10 - panX) * scaleX;
+                const domY = svgRect.top + (gridCenterY(gridY) + 10 - panY) * scaleY + 80;
+                setRenamePopover({ id: newId, name: 'Marker', position: { left: `${domX}px`, top: `${domY}px` }, kind: 'poi' });
+            }
+            setTool(TOOL_NONE);
+            return;
+        }
         // Back-stop interlock: with the ruler armed, a canvas gesture is a
         // measurement and must NEVER mutate the map document. The toolbar
         // interlock prevents dual-arming; this lane defends the map file
@@ -650,7 +703,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
             }
         }
         handlePanStart(e, panX, panY);
-    }, [tool, panX, panY, rulerMode, handleGridPointerDown, handleSelectPointerDown, handlePanStart, placedItems, mapData, setMapData, spellDragActiveRef]);
+    }, [tool, getGridFromEvent, handleAddPoi, svgRef, SVG_SIZE, zoom, gridCenterX, gridCenterY, panX, panY, setTool, setRenamePopover, rulerMode, handleGridPointerDown, handleSelectPointerDown, handlePanStart, placedItems, mapData, setMapData, spellDragActiveRef]);
 
     const handleToolPointerMove = useCallback((e) => {
         handlePointerMove(e);
@@ -757,6 +810,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 isLocalhost={isLocalhost}
                 localCharacterName={localCharacterName}
                 onOpenSettlements={onOpenSettlements}
+                onOpenDungeons={onOpenDungeons}
             />
         );
     }
@@ -1098,6 +1152,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     gridCenterY={gridCenterY}
                     handleTogglePoiVisibility={handleTogglePoiVisibility}
                     handleDeletePoi={handleDeletePoi}
+                    onBind={openBind}
                     onClose={closePoiMenu}
                 />
 
@@ -1163,6 +1218,20 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 onConfirm={confirmOverlayAction}
             />
 
+            {/* GM story-bind modal (dungeons-lane plan Phase 2) — armed by the
+                indoor POI context menu's Bind… row. The hoisted component
+                returns null when no POI is bound (Map renders it
+                unconditionally to stay under its complexity ceiling). GM-only
+                (the marker hit area is isLocalhost-gated upstream); Apply
+                writes through the shared rowWithBindings merge onto the one
+                setMapData autosave chokepoint (useIndoorPois). */}
+            <IndoorPoiBindModal
+                campaignName={campaignName}
+                bindPoi={bindPoi}
+                onClose={closeBind}
+                onApply={applyBinding}
+            />
+
             {viewMode === '2d' && renamePopover && (
                 <MonsterNameAutocomplete
                     key={renamePopover.name}
@@ -1173,7 +1242,17 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     // mount legitimately owns the caret (board-card mounts are
                     // intent-gated — see the focus law in MonsterNameAutocomplete).
                     initialFocus
-                    onCommit={(newName) => handleRenameItem(renamePopover.id, newName)}
+                    onCommit={(newName) => {
+                        // kind 'poi' → the marker rename leg (dungeons-lane
+                        // plan Phase 3); the item/NPC rename clears the popover
+                        // itself, so the POI leg clears it here.
+                        if (renamePopover.kind === 'poi') {
+                            handleRenamePoi(renamePopover.id, newName);
+                            setRenamePopover(null);
+                        } else {
+                            handleRenameItem(renamePopover.id, newName);
+                        }
+                    }}
                 />
             )}
 

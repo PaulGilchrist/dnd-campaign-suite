@@ -760,6 +760,35 @@
   margin-bottom: 16px;
 }
 
+/* ============ Dungeon / Quest links (dungeons-lane plan Phase 1) ============ */
+.encounter-builder .encounter-links-section {
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.encounter-builder .encounter-links-section .ct-select {
+  max-width: 320px;
+}
+
+.encounter-builder .encounter-quest-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.encounter-builder .encounter-quest-link-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
 /* ============ Join Encounter Section ============ */
 .encounter-builder .encounter-join-section {
   margin-bottom: 16px;

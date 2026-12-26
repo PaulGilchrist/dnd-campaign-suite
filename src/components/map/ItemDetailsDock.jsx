@@ -100,6 +100,37 @@ function TokenArtControls({ item, campaignName, onPatchItem }) {
     );
 }
 
+// GM story notes (dungeons-lane plan Phase 2) — the staged-draft textarea for
+// an item's `notes` field (trap mechanics, chest contents, lore). Commits on
+// BLUR (the modal-family staged-draft idiom — one patch per edit, not per
+// keystroke); the parent keys it by item.id so it re-initializes when the
+// selection moves. An empty value commits as `undefined` — useMapLoader's
+// jsonSafeEntry strips it, returning the row to its canonical minimal shape
+// (the token-art "Remove art" law). GM-only: the dock itself is gated on
+// isLocalhost upstream, so these notes never reach a player face.
+function ItemNotes({ item, onPatchItem }) {
+    const [value, setValue] = React.useState(item.notes || '');
+    return (
+        <div className="item-details-dock-notes">
+            <label htmlFor="item-details-dock-notes-input" className="item-details-dock-notes-label">
+                <i className="fa-solid fa-scroll" aria-hidden="true" /> GM Notes
+            </label>
+            <textarea
+                id="item-details-dock-notes-input"
+                className="item-details-dock-notes-input"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                onBlur={() => {
+                    const current = item.notes || '';
+                    if (value !== current) onPatchItem(item.id, { notes: value || undefined });
+                }}
+                placeholder="Trap mechanics, chest contents, lore…"
+                rows={3}
+            />
+        </div>
+    );
+}
+
 function ItemDetailsDock({ item, handleDeleteItem, onDismiss, campaignName, onPatchItem }) {
     if (!item) return null;
 
@@ -134,6 +165,13 @@ function ItemDetailsDock({ item, handleDeleteItem, onDismiss, campaignName, onPa
             </button>
             {isCreature && campaignName && onPatchItem && (
                 <TokenArtControls item={item} campaignName={campaignName} onPatchItem={onPatchItem} />
+            )}
+            {/* GM story notes (dungeons-lane plan Phase 2) — the dock itself is
+                GM-only (selectionChromeFor gates on isLocalhost), so these
+                notes never reach a player face. Keyed by item.id so the staged
+                draft re-initializes when the selection moves to another item. */}
+            {onPatchItem && (
+                <ItemNotes key={item.id} item={item} onPatchItem={onPatchItem} />
             )}
         </div>
     );

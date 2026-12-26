@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { loadSettlements } from '../../services/campaign/settlementsService.js';
+import { loadDungeons } from '../../services/campaign/dungeonsService.js';
 import { loadQuests } from '../../services/campaign/questsService.js';
 import { loadNPCs } from '../../services/npcs/npcsService.js';
 import { loadFactions } from '../../services/campaign/factionsService.js';
@@ -37,6 +38,7 @@ import QuestStatusPill from '../common/QuestStatusPill.jsx';
 
 const emptyDraft = (entity) => ({
     settlementId: entity.settlementId || '',
+    dungeonId: entity.dungeonId || '',
     questIds: Array.isArray(entity.questIds) ? [...entity.questIds] : [],
     npcIds: Array.isArray(entity.npcIds) ? [...entity.npcIds] : [],
     factionTags: Array.isArray(entity.factionTags) ? [...entity.factionTags] : [],
@@ -141,6 +143,61 @@ function SettlementBindSection({ settlements, poiLabel, draft, onDraft }) {
     );
 }
 
+// ── Section 1b: dungeon (single-select, search + unbind) — dungeons-lane plan
+// Phase 2. The dungeons lane is GM-only (no board read), and this modal is
+// already a GM-authoring surface (every lane it loads is GM-gated), so the
+// picker lists the full dungeons lane. Single-select like the settlement
+// section (dungeonId is a name, the settlements precedent).
+function DungeonBindSection({ dungeons, draft, onDraft }) {
+    const [search, setSearch] = useState('');
+    const filtered = dungeons.filter((d) => {
+        if (!search.trim()) return true;
+        return (d.name || '').toLowerCase().includes(search.trim().toLowerCase());
+    });
+    return (
+        <BindSection title="Dungeon" testId="poi-bind-dungeon">
+            {draft.dungeonId && (
+                <div className="poi-bind-current">
+                    <span>Bound: <strong>{draft.dungeonId}</strong></span>
+                    <button
+                        type="button"
+                        className="poi-bind-unbind"
+                        data-testid="poi-bind-dungeon-unbind"
+                        onClick={() => onDraft({ ...draft, dungeonId: '' })}
+                    >
+                        Unbind
+                    </button>
+                </div>
+            )}
+            <input
+                type="text"
+                className="poi-bind-search"
+                data-testid="poi-bind-dungeon-search"
+                placeholder="Search dungeons by name…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+            />
+            <div className="poi-bind-list">
+                {filtered.length === 0 && (
+                    <span className="poi-bind-empty">No dungeons{search.trim() ? ' match' : ' yet'}.</span>
+                )}
+                {filtered.map((d) => (
+                    <button
+                        key={d.name}
+                        type="button"
+                        className={`poi-bind-pick${d.name === draft.dungeonId ? ' selected' : ''}`}
+                        data-testid={`poi-bind-dungeon-${d.name}`}
+                        onClick={() => onDraft({ ...draft, dungeonId: d.name })}
+                    >
+                        {d.name}
+                        {d.tags ? <span className="poi-bind-pick-meta"> {d.tags}</span> : null}
+                    </button>
+                ))}
+            </div>
+        </BindSection>
+    );
+}
+
 // ── Section 2: quests (checkbox list, status pills) ───────────────────────
 function QuestBindSection({ quests, draft, onDraft }) {
     return (
@@ -205,22 +262,26 @@ function FactionBindSection({ factions, draft, onDraft }) {
 
 function POIBindModal({ campaignName, entity, onClose, onApply }) {
     const [loading, setLoading] = useState(true);
-    const [lanes, setLanes] = useState({ settlements: [], quests: [], npcs: [], factions: [] });
+    const [lanes, setLanes] = useState({ settlements: [], dungeons: [], quests: [], npcs: [], factions: [] });
     const [draft, setDraft] = useState(() => emptyDraft(entity));
 
-    // Lane load on open (the modal is transient — zero cost when unused).
+    // Lane load on open (the modal is transient — zero cost when unused). The
+    // dungeons lane is GM-only like every other lane this modal loads (the
+    // modal itself is a GM-authoring surface), so a plain load is correct.
     useEffect(() => {
         let cancelled = false;
         setLoading(true);
         Promise.allSettled([
             loadSettlements(campaignName),
+            loadDungeons(campaignName),
             loadQuests(campaignName),
             loadNPCs(campaignName),
             loadFactions(campaignName),
-        ]).then(([settlements, quests, npcs, factions]) => {
+        ]).then(([settlements, dungeons, quests, npcs, factions]) => {
             if (cancelled) return;
             setLanes({
                 settlements: settlements.status === 'fulfilled' ? unwrap(settlements.value, 'settlements') : [],
+                dungeons: dungeons.status === 'fulfilled' ? unwrap(dungeons.value, 'dungeons') : [],
                 quests: quests.status === 'fulfilled' ? unwrap(quests.value, 'quests') : [],
                 npcs: npcs.status === 'fulfilled' ? unwrap(npcs.value, 'npcs') : [],
                 factions: factions.status === 'fulfilled' ? unwrap(factions.value, 'factions') : [],
@@ -272,6 +333,13 @@ function POIBindModal({ campaignName, entity, onClose, onApply }) {
                         <SettlementBindSection
                             settlements={lanes.settlements}
                             poiLabel={entityName(entity)}
+                            draft={draft}
+                            onDraft={setDraft}
+                        />
+                    )}
+                    {!loading && (
+                        <DungeonBindSection
+                            dungeons={lanes.dungeons}
                             draft={draft}
                             onDraft={setDraft}
                         />
