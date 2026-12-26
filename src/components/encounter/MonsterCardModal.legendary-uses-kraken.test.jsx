@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1057/MA-1058 Kraken legendary lane — canon kraken BY-name data locks +
 // the two effect-distinct gated clicks, once each.

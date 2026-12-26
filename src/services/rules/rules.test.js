@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // rules.js FACADE-GLUE lane — owns ONLY the glue inside rules.js that no other lane
 // can observe:

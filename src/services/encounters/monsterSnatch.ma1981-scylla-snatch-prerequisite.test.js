@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1981: Scylla "Snatch" legendary shipped a prose-only prerequisite ("One head
 // lunges at a Grappled or Restrained creature") with NO structured

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Nature's Veil handler tests. Fully deterministic: the runtime store,
 // expiration queue, log service and combat summary are mocked; assertions pin

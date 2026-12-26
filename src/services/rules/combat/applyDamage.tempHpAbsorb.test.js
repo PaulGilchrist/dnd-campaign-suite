@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-30
 // Temp-HP absorb disclosure at the applyDamage producer seam (2026-11-30
 // temp-HP-absorb-copy backlog): absorbWithTempHp reports the eaten leg, so the

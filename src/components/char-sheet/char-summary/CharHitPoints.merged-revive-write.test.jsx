@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Network-shape lock for the merged sheet-revive write (backlog 2026-11-14 MM):
 // a value>0 HP commit used to fire FOUR full-bucket POSTs per action

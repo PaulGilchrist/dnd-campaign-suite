@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Staging-map lane (backlog 2026-10-26 run E): accepted travel events reuse
 // ONE map per campaign instead of spawning a per-event arena. This file owns

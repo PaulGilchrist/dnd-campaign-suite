@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // tashasHideousLaughterService lane — Enchantment MODAL-FRONT (Tasha's Hideous Laughter, disk level 1).
 // Single export: triggerTashasHideousLaughter(spell, metaCtx, playerStats, campaignName, _mapName) —

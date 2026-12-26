@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Deterministic unit coverage for the Trance of Order handler (CLA-364): the
 // runtime-store state machine — free press (uses 0 + active true + refresh

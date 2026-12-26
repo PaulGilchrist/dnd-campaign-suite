@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Deterministic unit coverage for handOfUltimateMercyHandler.handle — all external
 // services mocked. This lane owns the HANDLER WIRING: the focus cost/fallback

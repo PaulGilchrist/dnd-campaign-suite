@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 /* Lane — transient state resets on the close→reopen lane
  * (bug-encounter-modal-rename-target-sticky: the Load-mode pen sets modal-local

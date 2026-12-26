@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: EFFECTS config view — the form mounted after selecting an effect badge.
 // Owns: selection→config header bytes + Back→browse (:215-220, :292),

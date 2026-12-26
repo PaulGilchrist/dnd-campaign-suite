@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Item-move confirmation legs. QA backlog 2026-11-24 (lane sweep) retired both native
 // window.confirms on these lanes — confirmSpy throws if one fires here (regression).

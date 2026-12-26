@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0020 framework lane (Aboleth "Dominate Mind (2/Day)", #976 exemplar):
 // owns ALL generic ability-save N/Day machinery — the rest of the family

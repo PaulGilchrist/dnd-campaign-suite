@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23: fixpass#1268 (S230 — the charm `_metaCtx`
 // wrong-key read classification, Class E dead-read deletion).
 // The gated charm runner's metaOf transports EXACTLY the picker selection + the

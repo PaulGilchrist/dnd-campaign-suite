@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 /**
  * TRIM PASS 2026-12-25: dropped the disk-parity data pin (every service-relevant

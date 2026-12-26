@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MN-018: executeManeuver (the LIVE pending-prompt executor for Sweeping Attack)
 // must open a secondary-target chooser, stash pendingSweepingAttack (RAW combatants),

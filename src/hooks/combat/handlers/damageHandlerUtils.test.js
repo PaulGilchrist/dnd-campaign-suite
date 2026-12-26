@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // resolveAppliedDamage (damageHandlerUtils.js) — the fleet consumption contract
 // (fixpass#463 fleet idiom; HurlThroughHellModal.jsx landed the same shape):

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Player quest board contract: reads ONLY the two whitelisted board lanes via
 // plain GETs (zero writes on mount — the board is presentation, not new

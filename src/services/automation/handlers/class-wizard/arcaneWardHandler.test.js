@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Lane: handle() seam ONLY — not-active guard, arcane_ward_bonus_action →
 // 'arcaneWardRestore' modal routing, and the full projected_ward absorption lane

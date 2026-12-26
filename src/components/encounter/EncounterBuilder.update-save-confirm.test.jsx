@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 /* Lane — update-save named overwrite confirm + toast honesty (bug-eb-update-save-silent-overwrite).
  * The toolbar Save lane with a loaded encounter (currentEncounterName set) must gate its PUT

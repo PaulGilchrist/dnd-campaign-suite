@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0014 modal press-refusal lane (owner): a dispatched damage-chip press whose roll
 // resolves null must console.error + emit exactly ONE 'automation blocked' log carrying

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // This lane owns the service/NPC/rumor row-linking contract in the settlement
 // modal: rows add blank, every field edit binds to the correct row by index,

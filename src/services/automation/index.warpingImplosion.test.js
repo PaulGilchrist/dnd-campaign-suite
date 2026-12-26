@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-19
 // Registry lane #1998 (CLA-384 successor) — Warping Implosion type routing:
 // the 2024 Aberrant Sorcery lv18 capstone row in public/data/2024/classes.json

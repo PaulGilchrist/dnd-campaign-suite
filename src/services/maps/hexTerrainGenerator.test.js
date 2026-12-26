@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane: procedural overland map generation (terrain grid + rivers) for fixed seeds.
 // Flagship shape: byte-exact full-map pins for fixed seeds — terrain grids as row

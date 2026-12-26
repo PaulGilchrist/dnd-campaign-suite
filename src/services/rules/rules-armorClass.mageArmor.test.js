@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SP-074 mage_armor RUNTIME-BUFF AC-MATH OWNER: rules-armorClass.js computeBaseArmorClass
 // buff branch (rules-armorClass.js:60-65) — 13 + Dex UNCAPPED (RAW) + precedence over the

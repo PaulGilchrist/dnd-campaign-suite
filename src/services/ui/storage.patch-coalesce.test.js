@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Scoped PATCH coalescing (improvement backlog 2026-11-05 CV): burst arming
 // shipped 3 in-flight same-key PATCHes + 3 full-board SSE echoes (CU PT2,

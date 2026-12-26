@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Unit lane for handle()'s activation state machine: already-active guard,
 // rest-use tracking + level-5 spell-slot consumption, aura-target reset,

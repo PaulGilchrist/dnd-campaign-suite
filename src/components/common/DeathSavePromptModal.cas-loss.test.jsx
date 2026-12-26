@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-01
 // Regression: bug-two-tab-simultaneous-roll-race-double-adjudicates-one-prompt
 // (death-save family leg) — two mounted tabs clicking Roll Death Save ~3 ms

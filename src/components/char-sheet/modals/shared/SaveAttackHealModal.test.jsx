@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Render/selection lane for SaveAttackHealModal: the pre-apply selection screen —
 // instruction text (save type/DC/range, damage preview, heal preview), the checkbox

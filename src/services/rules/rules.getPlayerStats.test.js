@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // rules.getPlayerStats TRUNK-ORCHESTRATION lane: owns the call-ORDER and
 // integration seams of rules.js getPlayerStats as observable bytes. The two

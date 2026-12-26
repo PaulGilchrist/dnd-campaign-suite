@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // §9.4 — confirmed world proposals: narrative → log, quest_draft → CRUD lane.
 // Pure dispatcher over a stable KIND_APPLY table with service boundaries mocked;

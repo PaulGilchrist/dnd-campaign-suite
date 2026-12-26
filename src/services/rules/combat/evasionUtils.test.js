@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-124/CLA-125 + CLA-211: shared evasion eligibility helper — mirrors
 // resolveSaveEvasion (saveProcessing.js:332) gate order: own evasion gated on

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Hermetic unit suite for powerWordFortifyHandler: all deps mocked, no timers/network/server state.
 // Pins stable contracts — slot-level substitution precedence, dice/arith expression evaluation,

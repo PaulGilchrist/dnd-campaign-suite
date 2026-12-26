@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE: ConditionEffectBadges.dc-absent — F18 Class A no-fallback fleet sweep.
 // Locks the honest absent-DC contract for the te-row save-reroll badge family

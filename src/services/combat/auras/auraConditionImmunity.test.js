@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-019: aura-granted condition-immunity channel feeding the condition-apply seams.
 // Per the auras/ folder lane map in auraComboEffects.test.js: membership/range gating

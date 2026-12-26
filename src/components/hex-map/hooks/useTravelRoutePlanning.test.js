@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // useTravelRoutePlanning (travel-route-choices plan §3): the destination-click
 // branching contract — feature OFF → today's single A* commit; visitor origin

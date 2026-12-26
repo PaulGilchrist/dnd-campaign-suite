@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // CharInventory equipment-data guards in the popup builder (seam unique to this file):
 //   - desc as a non-array string is dropped by the Array.isArray guard in

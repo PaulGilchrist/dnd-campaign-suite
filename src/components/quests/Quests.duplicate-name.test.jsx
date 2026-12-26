@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Duplicate-name banner lifecycle for the Quests modal (backlog 2026-10-13:
 // banner never cleared while typing; 2026-10-25: aligned to the Factions

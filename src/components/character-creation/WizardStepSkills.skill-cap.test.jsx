@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // FT-002 regression lane: skill-proficiency cap enforcement in
 // WizardStepSkills — over-cap selections must be refused at the checkbox

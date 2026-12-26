@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // truePolymorph HEXAD lane #1985 — .summon-revert (SIXTH lane). Subject: truePolymorphService.js.
 // Seam map: truePolymorphHandleModes.test.js header (#1980–#1986).

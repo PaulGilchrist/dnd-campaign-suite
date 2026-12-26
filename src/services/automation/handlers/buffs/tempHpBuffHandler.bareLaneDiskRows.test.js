@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 — REAL-resolver disk-row pin for the ONLY remaining
 // bare-lane 5e temp_hp_buff disk row: Dark One's Blessing (public/data/classes.json).
 // The row's OWN automation bytes must resolve END-TO-END through the house expression

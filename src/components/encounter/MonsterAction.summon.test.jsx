@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SummonLink chip lane (MonsterAction.jsx:256-268): one press pattern, once.
 // Arms exactly ONE .mc-dice-link-summon per monster_summon row with the exact

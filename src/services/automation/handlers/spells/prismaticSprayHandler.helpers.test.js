@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 /**
  * prismaticSpray SEXTET lane #1941 — canonical home for the internals of the

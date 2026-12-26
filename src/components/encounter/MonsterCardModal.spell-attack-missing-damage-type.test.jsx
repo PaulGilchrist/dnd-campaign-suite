@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 // #1094 S18 — no-fallback pins for the monster spell-attack damage TYPE
 // (Class A: the MA-0033 attack seam must NEVER invent a damage type).

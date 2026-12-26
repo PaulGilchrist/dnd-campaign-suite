@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-08
 // Regression pin for bug-travel-panel-next-hex-time-always-plains: travel path
 // points are {col,row} OFFSET bytes (since the hex-offset conversion), but the

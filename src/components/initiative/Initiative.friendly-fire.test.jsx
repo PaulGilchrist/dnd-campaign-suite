@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Lane: Initiative CONTAINER friendly-fire overlay wiring (backlog 2026-11-04
 // CQ). End-to-end bridge WITHOUT any native dialog: an ally-target select

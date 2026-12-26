@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0043 zoneOnly picker seam — Shroud of Darkness (canonical darkness lair
 // action, NO save). ONE lifecycle test (same fixture/flow as the pre-split

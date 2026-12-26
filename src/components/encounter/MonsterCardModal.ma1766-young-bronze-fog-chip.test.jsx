@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1766: Young Bronze Dragon lair_actions[0] was a BARE STRING (inert
 // static span, zero affordance — MonsterCardBody.jsx:357 first disjunct).

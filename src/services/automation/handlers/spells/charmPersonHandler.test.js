@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // # charmPersonHandler — Charm Person (WIS save-or-suck charm, concentration). #1883
 // Production module is a 12-line DELEGATION shell: handle() → handleCharmSpell(action, playerStats,

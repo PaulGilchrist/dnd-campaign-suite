@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 /**
  * LANE: chargeEconomy.js — the L5-002 STORE BRIDGE (cloneDeep + persist on the

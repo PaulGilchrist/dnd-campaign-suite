@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Seam: processInitiativeRoll — the initiative-roll tail: popup rebuild, tracker
 // write, and `initiative-rolled` dispatch. (Roll-side Cosmic Omen / tandem-footwork

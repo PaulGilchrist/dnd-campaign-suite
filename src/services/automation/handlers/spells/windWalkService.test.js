@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // LANE WW2 (owner dispatch 2026-11-30) — Wind Walk staged-revert machine +
 // descent service pins (windWalkService.js). Coverage: the press lane (both

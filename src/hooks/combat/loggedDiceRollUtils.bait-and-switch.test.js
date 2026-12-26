@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // MN-002: defender-side Bait and Switch AC fold getter — reads the dedicated
 // baitAndSwitchActive/Bonus runtime keys (written by executeBaitAndSwitchChoice /

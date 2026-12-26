@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Lapsed-gate advisory render lane (backlog 2026-12-01 run F): a te row
 // stamped `advisory: 'save_lapsed'` by the consumerless rescue lane

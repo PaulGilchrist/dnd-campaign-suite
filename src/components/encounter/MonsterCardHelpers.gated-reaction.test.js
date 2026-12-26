@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Gated monster reaction COMPUTATION owner (MA-0006 feather_fall archetype, MA-0013
 // counterspell, MA-0341 parry gate + MA-0681 elemental_absorption): trigger identity,

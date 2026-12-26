@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Handler-only lane for zealousPresenceHandler.js (producer seam): handle() gating
 // (already-active refusal, uses/rage resource management, 60-ft range-gated chooser

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // mapsService.test.js — owner lane: maps CRUD transport (exact-fetch canon #1010).
 // Every fetch pinned to method + URL + options/body BYTES (no objectContaining);

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // WM-003/WM-008 seam owner: canonical weapon→mastery recognition at row level through
 // the REAL collectWeaponMastery kind gate (unmocked) inside getAttacks'

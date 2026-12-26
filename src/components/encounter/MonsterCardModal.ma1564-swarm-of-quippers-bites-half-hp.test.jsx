@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1564: Swarm of Quippers Bites — conditional_damage:{dice:"2d6",damage_type:"piercing",
 // condition:"half HP or fewer"} authored on monsters.json swarm-of-quippers actions[0] so the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Lane: quick-create modal dismiss (backlog 2026-11-13 DG). The three
 // Create-family modals (New Campaign / New Arena Battle / New Starter

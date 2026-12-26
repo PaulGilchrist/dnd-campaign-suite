@@ -17,6 +17,7 @@
 // MonsterCardHelpers.hit-choice.test.js:89-94 and MonsterCardModal.hit-choice
 // .test.jsx:214. Hybrid row §147: ONE "+10" chip, no melee/ranged toggles or
 // ranged dice swaps.
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 import { render, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';

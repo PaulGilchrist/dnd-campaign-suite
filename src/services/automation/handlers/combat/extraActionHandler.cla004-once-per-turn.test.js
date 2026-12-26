@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-004 regression lane: the once-per-turn latch round threading in
 // extraActionHandler's gateOncePerTurn seam. The pre-fix round read resolved

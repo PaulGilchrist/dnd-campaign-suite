@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0501: Cockatrice Petrifying Bite (DC-11) — transport + dc_success
 // adjudication. The attack+save combo rides buildSaveOptions (NPC inline →

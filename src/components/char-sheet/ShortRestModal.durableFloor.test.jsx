@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // PP60 row 6 (fixpass#755) + owner ruling Q6 2026-12-19: the Durable feat's
 // minimum hit-die recovery floor — "When you roll a Hit Die to regain hit

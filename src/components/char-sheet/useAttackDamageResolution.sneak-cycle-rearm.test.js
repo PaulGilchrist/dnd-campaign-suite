@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Regression ledger — sneak-cycle degradation (bug-sheet-nick-mastery-hit-
 // drops-damage-stage). Pipeline seam of "cycle 2 after a completed cycle 1

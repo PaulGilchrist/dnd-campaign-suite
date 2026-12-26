@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 /* Lane — name-gate disabled family (2026-11-16 QA backlog convergence onto
  * the NPCs/Quests disabled majority: `disabled={!name.trim()}` on both commit

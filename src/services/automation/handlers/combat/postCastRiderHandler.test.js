@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane: postCastRiderHandler.js (automation handler, HANDLER_MAP['post_cast_rider'] — index.js:363).
 // Live: Beguiling Magic (2024 classes.json College of Glamour passive_rule+riderSave) →

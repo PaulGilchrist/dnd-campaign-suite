@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Consumerless save-prompt resolution (bug-shieldbash-save-resolved-after-reload-is-a-dead-end).
 // A save prompt REPLAYS after a tab reload by design (SSE snapshot law), but the

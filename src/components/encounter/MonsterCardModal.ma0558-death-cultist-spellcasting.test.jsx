@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0558 data lock: Death Cultist Spellcasting rode the MA-0524/0532
 // markup-gap twin template. Pre-fix ONLY the tier header carried <strong>;

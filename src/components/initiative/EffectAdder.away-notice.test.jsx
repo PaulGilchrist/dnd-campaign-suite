@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-09
 // EffectAdder away-refusal notice lane (QA run CH 2026-12-09): the stale-modal
 // race — modal opened while present, Split Party parks the creature away, GM

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Base lane of 2024 getAttacks: the unique orchestration seams and ability-select
 // byte contracts NOT owned by topic lanes. Real builders end-to-end — only

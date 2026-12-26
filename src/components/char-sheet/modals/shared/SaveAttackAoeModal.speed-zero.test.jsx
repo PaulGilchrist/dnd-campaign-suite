@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0146: Adult White Dragon Freezing Burst sphere picker — CON DC 14,
 // 2d6 Cold, 30-ft radius. Owns the two speed_zero PICKER gate legs not

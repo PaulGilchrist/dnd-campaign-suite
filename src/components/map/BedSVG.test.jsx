@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SVG asset lane — static decorative token, zero mocks, golden-once.
 // 12 attr-spike tests -> 4 -> 3: (1) props/ref forwarding contract,

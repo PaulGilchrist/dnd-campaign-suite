@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1450: Seahorse "Bubble Dash" — RAW pure self-movement row formerly
 // carried junk attack_bonus:0 → clickable "+0" chip adjudicating a bogus

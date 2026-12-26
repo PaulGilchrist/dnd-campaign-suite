@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-11-16
 // Client-side bestiary-name gate for the NPCs manager (2026-11-16 WK backlog):
 // a published-monster name DISABLES Save live while typing (same disabled

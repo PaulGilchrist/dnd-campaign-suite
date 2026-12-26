@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Deterministic unit contract for the Third Eye automation handler (2024 wizard feature):
 // already-active popup/refusal-log branches, option-selection modal payload, strict

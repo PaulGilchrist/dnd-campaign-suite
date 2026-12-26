@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 (improved-and-trimmed)
 // DeathSavePromptModal — SSE queue management, roll dispatch payloads, and
 // outcome display. Mock boundaries: the network send/clear (savePromptService),

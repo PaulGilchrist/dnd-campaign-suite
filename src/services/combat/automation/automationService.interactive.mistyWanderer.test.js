@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-229 regression: misty_wanderer must be an interactive type so the
 // Special Actions "Misty Wanderer:" row renders clickable and dispatches

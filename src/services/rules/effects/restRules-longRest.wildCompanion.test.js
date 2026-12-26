@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // CLA-388 lane: the ONLY tripwire pinning `_Wild_Companion_freeCast` REGISTRATION.
 // The grant is stamped by WildCompanionModal.jsx (:43/:60, paid-but-unspent Find

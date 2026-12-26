@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // GENERIC save-margin-rider authority (MA-0639 origin: Drow Hand Crossbow
 // "If the saving throw fails by 5 or more, the target is also unconscious

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0348 regression lane — Bandit Deceiver Spellcasting, damageless-save lift.
 // Pre-fix Hold Person was damageless, so handleSpellCast routed it advisory:

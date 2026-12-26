@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1656: Vampire Umbral Lord "Hunger of Hadar" (actions[3]) save-lane DATA
 // lock. Pre-fix the row was a DC chip shell (save_dc 18 + save_type Charisma

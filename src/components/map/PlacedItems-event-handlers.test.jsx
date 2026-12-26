@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // PlacedItems event-lane contract: DOM events on GM hit areas transport
 // exact bytes to the callbacks received as props.

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // Modal action mechanics only: loading/empty states, modal open/close,
 // delete-button visibility, and generate button state. Intentionally NOT

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MN-017: CharReactions.handleAutomationReaction must flush handler logEntries to the
 // campaign log on EVERY handled result type (the drop shared with MN-013 Parry / CLA-228) —

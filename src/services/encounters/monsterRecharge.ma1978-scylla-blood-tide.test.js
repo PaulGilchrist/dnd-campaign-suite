@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1978: Scylla "Blood Tide (Recharge 5-6)" save core live-verified
 // EXACT (DC 25 DEX, 10d10 Piercing, half-on-success RAW-correct default —

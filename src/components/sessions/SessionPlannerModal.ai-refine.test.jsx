@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 /* Lane: Session planner AI refine payload (bug-ai-refine-session-preflight-dead).
  * Raw editor formData always carries the GM-owned lifecycle fields

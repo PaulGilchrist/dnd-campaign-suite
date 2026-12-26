@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1363: Quaggoth Claw — modifier-less conditional_damage:{dice:"2d6",damage_type:
 // "Slashing",condition:"bloodied"} authored on monsters.json actions[1]: HIT popup offers

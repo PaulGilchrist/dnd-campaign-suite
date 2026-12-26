@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1224 modal press seam: Nalfeshnee "Pursuit" REACTION-row advisory chip
 // → resolveMonsterActionAdvisoryRow (DATA-only fix, zero code — reactions[]

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-15
 // Deterministic unit tests for the once-per-turn latch contract (FT-082:
 // re-arm is round-scoped off the holder's own store, never the stale

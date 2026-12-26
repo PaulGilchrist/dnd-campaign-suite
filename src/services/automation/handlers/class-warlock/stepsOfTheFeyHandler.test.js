@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Deterministic: handle() is pure over mocked getRuntimeValue/evaluateAutoExpression/
 // getCombatContext; the save DC rides the REAL buildSaveDc (savePrompt.js unmocked —

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Owns: empty-state contract of useWizardFeatAbilityChoices.js at mount —
 // result.current.featAbilityChoices stays [] through each early-return guard

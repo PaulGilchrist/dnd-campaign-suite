@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Backlog 2026-11-08 EL: repeat-save prompt provenance chrome. The turn-END
 // repeat-save PC prompt must carry `sourceName` (the te row's `source` +

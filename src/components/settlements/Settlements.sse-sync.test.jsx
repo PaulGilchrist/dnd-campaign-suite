@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Live-sync contract for the Settlements manager (improve settlements-
 // sessions-no-list-sse; payload adoption 2026-12-07): every

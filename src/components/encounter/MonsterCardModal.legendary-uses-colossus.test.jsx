@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11 — MA-0510 (Colossus) / MA-0566 (Death Knight)
 // lanes: by-name data locks (header uses:2 resolves; Smite→Radiant Ray +
 // Stomp→Slam and Lunge→Dread Blade delegate resolution with byte-exact weapon

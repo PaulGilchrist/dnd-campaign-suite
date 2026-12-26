@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // senseUtils apex-guard lane (#204-class half-guarded apexes at applyBlindsightSenses :65-era
 // and applyTruesightSenses :88-era sites): automation?.tolerant array guards already LOUD

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Regression pins for bug-stale-level-down-pool-overshoot: a persisted bucket
 // can outlive a shrink of its level-derived max (DM edits a character's level

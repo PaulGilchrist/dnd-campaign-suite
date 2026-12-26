@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1877: Demogorgon Tentacle — the save-FAIL-face max-HP-reduce consumer
 // (§388 code-gap fix, MA-1847 §511 fail-face grant seam precedent). The row

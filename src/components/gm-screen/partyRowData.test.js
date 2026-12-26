@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Pure-derivation contract for the GM Screen party rows: every formatter
 // reads exactly the PlayerStats fields the rules engine computes (abilities

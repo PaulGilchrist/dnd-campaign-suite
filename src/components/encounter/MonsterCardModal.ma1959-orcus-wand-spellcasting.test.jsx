@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1959 data lock + chip+shell fork lock: Orcus "Wand Spellcasting" rode a
 // HALF-live fingerprint — the generic ActionSaveRoll shell was LIVE ("DC 18

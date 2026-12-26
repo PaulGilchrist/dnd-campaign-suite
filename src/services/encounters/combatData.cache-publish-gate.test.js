@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-05
 // Regression: bug-two-tab-quick-spawn-lost-update-audit-divergence (echo-race
 // half) — the guarded join/load/+NPC lanes publish their ACKED board to the sync

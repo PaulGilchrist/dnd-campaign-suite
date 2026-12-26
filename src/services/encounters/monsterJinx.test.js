@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0895 lane: Goblin Hexer "Jinx" (reactions[0]) — press the gated chip over the
 // attacker's pending HIT popup before Done (parry §235 window). Press order census:

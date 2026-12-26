@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // LANE: sseHandlers-overlay — createOverlayHandler BODY: setOverlays semantics for
 // spell-overlay SSE events (sseHandlers.js:12-47), behind the app's ONE shared SSE

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // MapsManager.rename-refusal-keeps-open.test.jsx — backlog 2026-11-26: a
 // duplicate-name or non-kebab rename commit used to CLOSE the inline editor,

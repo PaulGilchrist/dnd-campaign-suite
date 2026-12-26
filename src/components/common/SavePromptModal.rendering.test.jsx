@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13 — removed 2 vacuous negatives ('Half/No damage on successful save' render nowhere — P1 subsumed them into stakes lines; half/none mutual-exclusivity lives in the real stakes-line pins), consolidated the advantage/disadvantage sentence-badge pair into one it.each
 // SavePromptModal — rendering (panel display face).
 // Static prompt-copy contract, complete sentences pinned byte-exact against

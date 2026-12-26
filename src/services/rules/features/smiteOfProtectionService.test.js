@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // smiteOfProtectionService lane — post-cast DISPATCHER for Oath of Devotion's
 // Smite of Protection. Sole real-body owner: every spellCastService lane vi.mocks

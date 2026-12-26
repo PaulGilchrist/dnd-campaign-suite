@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // MA-0352 HP-threshold-kill seam on the SAVE path (saveProcessing.js
 // maybeApplyThresholdKillLeg → applyHpThresholdKill). Failed-save seam ONLY:

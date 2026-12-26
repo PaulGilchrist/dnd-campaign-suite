@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Roadmap Item 10 (sensory cues) — the audio playback lane contract.
 // Lanes: the asset census (the exact cue map, every referenced file exists on

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Routing-seam lane: combat-superiority maneuver-choice modal confirms in useCharActionsModalHandlers.
 // Pins arg-gate refusals (both falsy clauses, all four handlers), byte-exact dispatch payloads +

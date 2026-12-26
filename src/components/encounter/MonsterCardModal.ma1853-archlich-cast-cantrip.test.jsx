@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1853 regression: Archlich legendary_actions[1] "Cast Cantrip" authored
 // name+description only — the gated "Expend Legendary" chip spent a use then

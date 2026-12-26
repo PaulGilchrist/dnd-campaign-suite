@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Deterministic unit tests for bardicInspirationDefenseHandler.handle — the sole
 // execution coverage for the 'bardic_inspiration_defense' automation (dispatched via

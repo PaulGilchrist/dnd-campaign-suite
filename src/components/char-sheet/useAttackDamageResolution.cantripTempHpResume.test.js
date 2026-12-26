@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // W4 ruling (artifact-678 rank 86) — the cantrip temp-HP picker AFFIRMATIVE-
 // RESUME lane at the useAttackDamageResolution seam: the picker pauses the

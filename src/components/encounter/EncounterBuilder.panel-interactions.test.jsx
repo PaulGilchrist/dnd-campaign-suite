@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // EncounterBuilder lane: table-row / selected-panel interactions + monster card modal.
 // This lane uniquely owns (per lane map): checkbox toggle incl. decrement-to-zero,

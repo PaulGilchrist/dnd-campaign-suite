@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // Lane: local mount/resume/re-queue mechanics (lazy iframe, pause/resume reuse,
 // persisted re-queue, active-mood highlight, volume forwarding) + the

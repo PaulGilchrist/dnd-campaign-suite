@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Regression (bug-death-save-terminal-roll-chip-never-renders): the per-roll
 // death-save result chip must mount on EVERY roll — including the life-ending

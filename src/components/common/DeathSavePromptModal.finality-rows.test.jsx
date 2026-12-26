@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // DeathSavePromptModal — terminal finality summary rows + the RAW 0-HP contract
 // (death-save-modal-terminal-no-finality-row)

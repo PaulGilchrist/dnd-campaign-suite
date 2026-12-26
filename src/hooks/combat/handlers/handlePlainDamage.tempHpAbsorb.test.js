@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Plain-damage combined-row temp-HP absorb disclosure (2026-11-30
 // temp-HP-absorb-copy backlog): writePlainHpResults stamps the honest real-HP

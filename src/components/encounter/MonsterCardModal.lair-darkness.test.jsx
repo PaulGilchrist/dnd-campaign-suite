@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0043 darkness lane (zoneOnly picker press). Sibling owners: generic
 // lair chip render/title/advisory/cannotAct seams are owned by

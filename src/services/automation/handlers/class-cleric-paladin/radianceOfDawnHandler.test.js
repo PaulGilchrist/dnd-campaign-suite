@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Deterministic contract suite for radianceOfDawnHandler: Channel Divinity charge
 // gate (zero-spend census), full-shape modal payload, level-resolved damage,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Flesh to Stone initial-cast handler — one test per observable lane:
 // refusals (no combat / no target), construct auto-success (class-5 Speed 0

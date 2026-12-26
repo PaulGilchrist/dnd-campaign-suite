@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-15
 // MA-1872: Cthulhu Madness Whisper — the saveProcessing adjudication of a
 // DAMAGE+CLAUSE row (monsters.json cthulhu legendary_actions "Madness Whisper

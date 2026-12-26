@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // reactionDebuffHandler octet — lane: BRANCHES OF THE TREE (effect
 // 'teleport_and_slow' — 2024 Path of the World Tree lv6 Barbarian Reaction;

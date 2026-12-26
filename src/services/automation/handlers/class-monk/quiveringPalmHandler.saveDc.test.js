@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // CLA-277: shockwave CON save must use the Monk's Focus save DC (8 + WIS + PB),
 // built data-driven via saveDc:'ability' + saveAbility:'WIS' in classes.json.

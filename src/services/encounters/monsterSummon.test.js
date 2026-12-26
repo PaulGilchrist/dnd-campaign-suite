@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // monsterSummon.js BASE lane: MA-0648 drow-mage "Summon Demon" (1/Day gate →
 // d100 coin flip ≤50 shadow-demon else quasit fallback → spawn into

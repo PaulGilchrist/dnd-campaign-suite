@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // PartyPresenceModal — the bulk Split-Party picker: presence initial state
 // from the away flags, Apply emits the full want-away map for every player

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SEARING VENGEANCE CONFIRM LANE (quad file 2/4). Canonical home of:
 // - confirm-path guards: selectedTargets guard table (undefined/empty array),

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MN-013 lane: '_Parry_usedRound' reaction round latch — PLAYER_ROUND_LATCH_KEYS family
 // round-wrap re-arm. Owned here — ticket-distinct seams only, mapped from source faces

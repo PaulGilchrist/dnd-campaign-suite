@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-366 regression: the Invoke Duplicity "move the illusion" clause had no
 // producer anywhere. While the create_illusion buff is active, a

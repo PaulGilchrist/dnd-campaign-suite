@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // #1903 dominateHandler.person — NAME-VARIANT lane of the dominate trio
 // (#1901 beast / #1902 monster / THIS person). Internals canon lives in

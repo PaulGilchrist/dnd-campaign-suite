@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Regression: bug-eb-join-swallowed-network-fail-phantom-row — when the
 // combatSummary board write failed (network abort lane), storage.set swallowed

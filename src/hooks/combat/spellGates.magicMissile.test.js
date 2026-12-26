@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SP-075: gateMagicMissile must arm the Distribute pending at the EFFECTIVE slot
 // level (upcastLevel wins over the disk row's level — SpellDetailPopup onCast

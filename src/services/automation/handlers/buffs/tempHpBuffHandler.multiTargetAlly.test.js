@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — deterministic contract tests for the multiTargetAlly (Inspiring Leader)
 // lane of tempHpBuffHandler: handle() modal payload, FT-046 featName→ASI resolution and
 // once-per-rest latch, confirmBolsteringPerformance apply/clamp/log/range-gate. Fully mocked,

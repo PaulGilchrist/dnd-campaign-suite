@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-14
 // Owns: unit canon for mergeDeduplicated in buffApplier.js (case-insensitive
 // dedupe, append-not-replace, create-key-on-missing) — the module's sole export.

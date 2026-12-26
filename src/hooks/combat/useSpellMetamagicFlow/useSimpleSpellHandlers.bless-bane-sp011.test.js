@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SP-011 bless/bane twin-spec lane (#1340) — the HOOK-SIDE envelope-forwarding
 // contract for the bless/bane confirm specs in useSimpleSpellHandlers.js

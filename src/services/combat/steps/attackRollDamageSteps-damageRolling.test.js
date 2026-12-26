@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // damageRolling lane — the dice-rolling pipeline legs of the attackRollDamageSteps
 // pipeline: buildRollBaseDamageStep / buildBuildContextStep / buildSneakAttackStep

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Item 4: the NPC row earns a labeled Print Card button next to the
 // initiative verb. It must (a) never be gated — lore-only NPCs print a

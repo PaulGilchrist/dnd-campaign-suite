@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1962 lane: Orcus legendary advisory row "Creeping Death (Costs 2 Actions)"
 // (§829 original: silent-burn MA-0510 fingerprint — gated chip spent 2 while

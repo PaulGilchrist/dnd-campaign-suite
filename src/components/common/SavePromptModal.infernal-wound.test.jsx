@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13 — trim pass: vacuous "full damage regardless" leak-guard it.each REMOVED (that copy exists nowhere in src; the stakes line is a single DOM element so clauses cannot co-render; per-mode copy byte-pinned in promptStakes.test.js, half/none exclusivity in .rendering.test.jsx); source-element assertion folded into the stakes regex so it pins the modal→builder sourceName wiring; the four cancel-seam legs kept untouched (each kills a distinct mutation)
 // SavePromptModal — MA-0367 Infernal Wound: the dc_success "full" stakes copy
 // and the reroll-success cancel seam in createSubmitSaveResult

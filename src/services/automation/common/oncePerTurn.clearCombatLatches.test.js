@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Regression (bug-round-reuse-after-clear-drops-once-per-turn-riders): the
 // once-per-turn latches stamp the BARE combatSummary.round number, and the

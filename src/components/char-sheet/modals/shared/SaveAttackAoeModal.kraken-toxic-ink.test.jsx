@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1058: Kraken Toxic Ink emanation picker (CON DC 23, 15-ft Emanation,
 // DAMAGELESS). Pre-fix the row had NO numeric save_dc and NO range → the save

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0048 frightful-presence-specific seam ONLY (saveProcessing failed-save
 // lane): the Adult Blue Dracolich "Frightful Presence" disk row (monsters.json

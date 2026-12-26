@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Dreadful Step lane only: the selection-view copy (note + DC description —
 // owned solely here; the step-card copy lives in render.test.jsx), the

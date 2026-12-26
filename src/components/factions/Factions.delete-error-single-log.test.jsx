@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-14
 // Single console line per failed FACTION DELETE (planner delete-lane
 // console-convergence family, fixpass#75 follow-on): the whole chain —

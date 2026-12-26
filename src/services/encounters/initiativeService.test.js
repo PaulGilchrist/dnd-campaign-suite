@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane: initiativeService — the RUNTIME +NPC / turn-navigation seam of initiative.
 // Ownership split (do not re-pin here): d20 ROLL math → diceRoller.test.js;

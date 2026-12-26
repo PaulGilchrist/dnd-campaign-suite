@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // bug-power-of-the-wilds-row-inert-no-producer regression — lane: lv14 POWER OF THE
 // WILDS (Falcon/Lion/Ram) through the same combat_stance handler as its lv3

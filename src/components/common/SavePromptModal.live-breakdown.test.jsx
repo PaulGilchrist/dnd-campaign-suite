@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-19
 // SavePromptModal — LIVE mid-prompt save-bonus breakdown (DG 2026-11-06 header lie).
 // A mid-prompt activeBuffs change (e.g. stamping a warding_bond saveBonus on the

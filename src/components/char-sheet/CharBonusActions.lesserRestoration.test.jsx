@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // CharBonusActions host wiring for the shared TargetSpellPopups mount gate
 // (targetSpellPopupsArmed = pendingLesserRestoration || pendingHex — CLA-066):

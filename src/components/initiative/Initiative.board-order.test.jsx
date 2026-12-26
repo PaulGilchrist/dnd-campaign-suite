@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // FW 2026-11-09 improve — BOARD ORDER LAW at the mount seam (component face of
 // sseHandlers.board-order.test.js): a fresh mount hydration must RENDER the card

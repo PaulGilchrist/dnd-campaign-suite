@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Trim pass 2 (2026-12-25): folded the two 2024-field negatives into one test;
 // folded the Cleric L2 ||-coercion row, the Warlock L10 boundary and the

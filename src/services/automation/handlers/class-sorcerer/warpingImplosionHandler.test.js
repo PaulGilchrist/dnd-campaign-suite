@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-384: the confirm leg was unreachable dead code — locked contract is now
 // resource spend (uses OR 5 SP restore) + teleport te marker + refusal logs.

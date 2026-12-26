@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — CLA-211 Leading Evasion: trigger gate, stamp/skip/Apply flow, share survive-and-consume
 // CLA-211 — Leading Evasion chooser TRIGGER + MODAL side of the contract:
 //   1. Trigger gate (hasShareableEvasionFor): a chooser session opens only

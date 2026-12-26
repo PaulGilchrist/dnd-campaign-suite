@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 /* Lane — FULL-STACK rename chain for defect #410 (fix#38): REAL EncounterBuilder
  * + REAL EncounterModal + REAL useEncounterManagement, network severed at the

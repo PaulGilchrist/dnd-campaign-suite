@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // TashasLaughterModal condition-immunity gate lane (ledger #35 — ruling 5.7,
 // owner ruling 2026-12-21): the modal-inline resolution face consults the SAME

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // FT-007: Boon of Combat Prowess — once a miss is converted, the popup must
 // flip to a hit state: offer button hides, the conversion row appears, and the

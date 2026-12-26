@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // CharActions grapple CLICK integration — owns only the component wiring lane:
 // span click → useCharActionsBaseActions invoked with the component's props/mocks →

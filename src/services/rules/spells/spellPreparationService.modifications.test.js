@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // spellPreparationService.modifications.test.js — the modifiedSpell TRANSFORM face:
 // exactly what prepareSpellCast hands back to callers as "the spell to actually cast".

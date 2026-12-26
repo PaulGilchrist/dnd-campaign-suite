@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // S288 (fixpass — Flurry of Blows EA per-strike extension) — the Flurry lane's
 // per-strike Elemental Attunement ELEMENTAL STRIKES face. Book: "Whenever you

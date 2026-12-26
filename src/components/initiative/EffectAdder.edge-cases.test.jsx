@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: EffectAdder overflow mount edge cases — ONLY the unowned malformed-input /
 // default-tab paths, asserted at modal-open level.

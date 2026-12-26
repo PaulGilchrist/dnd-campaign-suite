@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-14
 // CLA-023 (owner ruling 2026-12-14 — option C): the GM-declared magical-weapon
 // surface on CreatureCard — the MagicalWeaponBadge display/removal lane (idiom

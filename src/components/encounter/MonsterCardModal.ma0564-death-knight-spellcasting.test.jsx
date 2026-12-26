@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-0564/MA-0572 data locks: Death Knight + Death Knight Aspirant Spellcasting
 // rows rode the MA-0421/MA-0532/MA-0552 twin markup-gap template — pre-fix the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-07: 2026-12-07
 // Live-sync contract for the Campaign Builder drafts panel (improve
 // drafts-panel-no-live-sync; payload adoption 2026-12-07): approve/reject

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-16
 // Settlement config invariants (settlement-maps plan §2.2/§2.3): the building
 // registry is the ONE vocabulary every surface reads (palette, guards, render,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Inline quick-roll lane (useLoggedDiceRollSaves.createSaves.quickRollPlayerSave):
 // own-evasion fold + per-face Evasion ledger row, the eligibility gates

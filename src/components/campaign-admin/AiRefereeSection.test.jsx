@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // L5-005 §9.2 — AI referee console (component lane only): visibility gating,
 // suggest confirm gate, autopilot auto-apply scope, §10.4 proposal override,

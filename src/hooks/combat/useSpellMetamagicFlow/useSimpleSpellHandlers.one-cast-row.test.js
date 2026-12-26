@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-04
 // ONE canonical `spell` chronicle row per confirm commit
 // (bug-animal-friendship-double-spell-cast-row, 2026-12-04; a8c248a0c law).

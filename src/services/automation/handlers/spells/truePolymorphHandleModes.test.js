@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // truePolymorph HEXAD lane #1980 — .handleModes: mode DISPATCH inside handle().
 // Owns: which automation.mode routes to which popup builder + the exact payload

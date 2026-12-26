@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-144: Flurry of Healing and Harm — both numeric halves were dead:
 // (1) Hand of Healing rolled the unparseable literal '1d12 + WIS modifier + 7'

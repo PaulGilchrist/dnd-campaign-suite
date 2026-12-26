@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // 2026-12-13 trim: single-owner lane for the no-target refusal builders, the
 // board predicate and the composite refusal seam. Ownership map: the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // MA-2009 lane: Sun Wukong "Pluck a Hair (1/Day)" (actions[3]) — monster_summon
 // riding the MA-0757 constant-count axis: numeric CONSTANT count 4 (zero count

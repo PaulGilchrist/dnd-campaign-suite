@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-17
 // Regression pin (fixpass#548, CONSUMPTION-CORRUPTION pair, fourth-key class —
 // MEMBER 1): MoonlightStepResourceModal handleConvert's unguarded SYNC

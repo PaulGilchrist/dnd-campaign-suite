@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Grapple ACTION lane of useCharActionsBaseActions: enforcement/selection gates
 // (cannotAct, no-target, already-grappled), L5-002 action-slot charging (never on

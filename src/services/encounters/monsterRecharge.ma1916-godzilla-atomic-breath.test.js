@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1916 head — recharge ticket lane (family: jormungandr #1924 → quetzalcoatl
 // #1970 @#1112:23-49 → scylla #1978 @#1113:22-36, twin byte-shape this file owns).

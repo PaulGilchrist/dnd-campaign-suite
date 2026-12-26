@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // savePromptService lane: this file owns the transport bytes produced by the
 // service itself — exact POST/DELETE URLs (campaign encodeURIComponent'd,

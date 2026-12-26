@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Unit tests for protectionFromPoisonHandler.js — deterministic contract:
 // handle() picker payloads + guards, applyProtectionFromPoison() store writes

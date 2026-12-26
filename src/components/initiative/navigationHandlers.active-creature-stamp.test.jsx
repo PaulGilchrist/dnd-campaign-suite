@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-1966 infra lane: the persisted combatSummary.activeCreatureName MIRROR must move on
 // EVERY tracker step — Next and Previous — in lockstep with the top-level storage key.

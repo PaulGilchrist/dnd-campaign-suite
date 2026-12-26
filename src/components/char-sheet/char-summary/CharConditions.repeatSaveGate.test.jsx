@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE: CharConditions.repeatSaveGate — the sheet-side manual-click GATE face
 // for the repeat-save lanes: the B/D 'repeatSave' marker (owner ruling

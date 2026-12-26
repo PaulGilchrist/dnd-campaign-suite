@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // bardic builder envelopes (lane #2095): pins what the BUILDER emits — exact
 // toEqual envelopes, hardcoded-field probes (#2094 pattern), discriminating

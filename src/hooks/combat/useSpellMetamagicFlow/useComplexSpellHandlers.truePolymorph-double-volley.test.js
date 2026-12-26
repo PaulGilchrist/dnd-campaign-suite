@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-17
 // A4 double-pay claim pins (fixpass#523, A4 family — the #518 magicMissile
 // shape): handleTruePolymorphPathSelect awaits prepareSpellCast (slot payment

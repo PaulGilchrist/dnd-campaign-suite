@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Deterministic contract tests for the Mantle of Inspiration lane: handle() route
 // detection, handleMantleOfInspiration (exhausted-uses refusal, CHA≤0 minimum-1

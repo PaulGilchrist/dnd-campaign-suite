@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // WM-003 sheet seam only: CharSheet's compute effect subscribes to the Nick latch
 // (_Nick_UsedRound) and the weapon-kind mastery bucket

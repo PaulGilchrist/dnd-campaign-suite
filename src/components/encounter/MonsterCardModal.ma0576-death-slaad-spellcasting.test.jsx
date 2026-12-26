@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — trimmed 2026-10-18 (11→7 tests): kept BY-name extraction
 // + exact gate map, save_dc seam pins, strip-tags markup diff, upcast pins,
 // save_dc seam e2e via Blight save leg, per spellcasting template (#645-#655).

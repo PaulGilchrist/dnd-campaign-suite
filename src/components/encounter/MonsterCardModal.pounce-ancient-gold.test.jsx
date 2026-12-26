@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-0220 regression: Ancient Gold Dragon legendary "Pounce" was inert prose
 // ("The dragon moves up to half its Speed, and it makes one Rend attack.") —

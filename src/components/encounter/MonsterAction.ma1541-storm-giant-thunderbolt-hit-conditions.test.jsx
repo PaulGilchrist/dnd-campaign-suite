@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-1541: Storm Giant "Thunderbolt" — prose carries "Hit: 22 (2d12 + 9)
 // Lightning damage, and the target has the Blinded and Deafened conditions until

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Component-seam lane for the generic creature picker: candidate rows, select /
 // confirm / cancel, empty list, HP-affordance law, Heighten radio semantics,

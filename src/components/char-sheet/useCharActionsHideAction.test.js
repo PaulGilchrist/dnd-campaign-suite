@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Base Hide lane for handleHideAction (useCharActionsBaseActions): cannotAct gate,
 // L5-002 action-slot charge (fires only when the roll does — refusals never

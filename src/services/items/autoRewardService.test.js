@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // P4-c (§10.3) auto-rewards lane — owns ONLY the Clear-Combat contract:
 // enforcement gate, kills-only refusals, floor(total/party) XP split through

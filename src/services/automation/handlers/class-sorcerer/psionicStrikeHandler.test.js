@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Psionic Strike rider-lane suite. Owned HERE: the CLA-273 trigger-gate matrix
 // (every refusal face + its logged `reason` token), the energy gate, the

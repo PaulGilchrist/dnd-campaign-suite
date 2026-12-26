@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // ── combatStance builder unit (automationInfoBuilder family) ────────────────
 // Canonical home for the combat_stance builder ENVELOPE (flat per-type pins

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Integration lane for AOEConditionModal: the Heightened Spell metamagic end-to-end
 // path — radio rendering and the disadvantaged save roll flowing through

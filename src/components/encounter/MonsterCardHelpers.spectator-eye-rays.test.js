@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — trimmed 2026-10-18: spectator BY-name gaze-row fingerprint +
 // gate discrimination only; generic parse/picker/synthesis/compute cite-skipped to
 // owners (eye-rays, gazer-eye-rays, slowed-clauses, saveProcessing.eye-rays,

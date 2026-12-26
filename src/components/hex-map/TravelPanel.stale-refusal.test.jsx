@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-09
 /*
  * TravelPanel — stale zero-budget FM refusal gate (improve 2026-12-09 run CI).

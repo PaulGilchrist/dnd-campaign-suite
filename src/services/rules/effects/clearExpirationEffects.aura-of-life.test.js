@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // SP-008: Aura of Life expiry cleanup leg — when the remove_active_buff
 // expiration for 'Aura of Life' fires (the rounds:100 clock expiry OR the

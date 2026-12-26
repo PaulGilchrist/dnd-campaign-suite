@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SVG asset lane — static decorative token, zero mocks, golden-once, no JS
 // timers (purely static art; flicker would be presentation-only here).

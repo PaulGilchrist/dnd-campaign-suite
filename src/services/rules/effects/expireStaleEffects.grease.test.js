@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Lane: Phase 6 GREASE consumer routing of expireStaleEffects — the dispatch
 // seam from a carrier's turn-start sweep to processGreaseAreaSave (owner

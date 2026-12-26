@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-06
 // LANE: useSpellOverlay per-active-map scope (owner ruling 2026-12-06, run BH:
 // overlay zones are scoped PER ACTIVE MAP). The /spell-overlay transport is

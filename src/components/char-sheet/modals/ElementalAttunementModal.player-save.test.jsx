@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 /**
  * ElementalAttunementModal — NO-PROMPT census (fixpass#1058 flip).

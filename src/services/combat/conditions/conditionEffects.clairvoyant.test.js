@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-053 lane: the conditionEffects ENGINE consumer of the `clairvoyant_combatant`
 // te key — the LATE_TARGET_EFFECT_HANDLERS entry (conditionEffects.js:594, map

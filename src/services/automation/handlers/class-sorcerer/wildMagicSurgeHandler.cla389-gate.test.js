@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // @created-by-ai
 // CLA-389 gate sub-lane: d20 nat-20 gate ordering before the Controlled Chaos branch.

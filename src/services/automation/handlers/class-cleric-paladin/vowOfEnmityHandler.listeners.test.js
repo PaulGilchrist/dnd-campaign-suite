@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Deterministic: mocks the runtime-state, combat-context, and log seams at
 // module boundaries; vi.resetModules per test gives each test a fresh module

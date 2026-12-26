@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 /* Lane: remote music-state adoption (bug-music-player-no-remote-state-adoption).
  * The shared 'music' campaign key mirrors across tabs via SSE, but the YouTube

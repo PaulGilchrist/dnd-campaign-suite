@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Unit lane for resolveFrightfulAura() save/apply via handle(): aura targeting
 // (allies / caster / out-of-range skipped), NPC auto-save resolution with the

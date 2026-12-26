@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Unit tests for the save-prompt selectors in savePromptUtils.js — the
 // rules folded at the GM save-prompt seam.

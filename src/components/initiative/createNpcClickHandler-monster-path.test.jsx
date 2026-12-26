@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // LANE: NPC_FORM_HANDLERS → runMonster merge path ONLY (createNpcClickHandler.js:36-38,
 // npcClickFormHandlers.js runMonster :179-221): a monsterIndex runtime combatant merged onto

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-04
 // Improvement pin (2026-12-04 backlog, HoH result stage): the roll breakdown
 // line must reconcile with its total.

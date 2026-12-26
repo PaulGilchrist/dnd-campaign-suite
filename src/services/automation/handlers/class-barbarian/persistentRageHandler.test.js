@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // persistentRageHandler.handle — deterministic contract tests for the
 // Barbarian "Persistent Rage" passive rule: the validation branches (no rages

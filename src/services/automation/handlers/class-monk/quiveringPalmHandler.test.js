@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Main-lane contract for quiveringPalmHandler: handle() happy path (exact popup copy +
 // targetEffects vibration-card write — the card shape pinned nowhere else in the

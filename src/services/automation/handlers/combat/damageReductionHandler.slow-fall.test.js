@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-315: Slow Fall — 'falling' matcher arm (matchesTrigger), gateFallingReaction,
 // and the _Slow_Fall_usedRound reaction latch lane of the damageReduction quint.

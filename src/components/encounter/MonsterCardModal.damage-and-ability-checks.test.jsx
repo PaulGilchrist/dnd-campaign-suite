@@ -29,6 +29,7 @@
 //     captures: every third-arg ctx assertion is exact ({forcedMode} | undefined,
 //     per rayDisadvantageContext/bolsterAdvantageContext at :1510-1525).
 //
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 
 import { render, screen, fireEvent } from '@testing-library/react';

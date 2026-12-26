@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // MA-0298 combo attack+save crit + trap arms ride the pending save prompt:
 // the handler must carry the attack popup's crit flag (and the Soul Tome /

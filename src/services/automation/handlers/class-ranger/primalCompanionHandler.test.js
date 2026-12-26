@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Deterministic mocked-seam lane; runtime store, combat summary, storage, dataLoader and
 // logService are module-mocked; Date.now frozen. Pins the handler's own contract: refusal

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Lane: the torn-window companion law, END-TO-END through its motivating
 // producer (Quick spawn). Regression: bug-quick-spawn-preack-tear-board-

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Pure area-membership math for the Forcecage picker's in-modal area helper
 // (backlog 2026-12-01 run D, owner shape "A"). Mirrors the sync aura-lane

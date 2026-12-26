@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // fix#172 family (census test-maintain-bugs.md:1320): the five same-class
 // monsters.json rows with NO dedicated per-row lane — Kraken "Swallow",

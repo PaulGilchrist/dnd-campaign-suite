@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // CLA-404: Beast Spells (Druid lv18 passive) — lane: blockChecks.js BEAST-FORM
 // BLOCKING face, module-direct through the PUBLIC seam checkBlockedBySpellcastingBuff

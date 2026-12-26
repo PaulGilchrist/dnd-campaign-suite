@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Regression (bug-race-arm-patch-beats-swap-clear-post): the scoped arm PATCH is
 // coalesced ~120 ms client-side, so cross-tab it could land AFTER a concurrent

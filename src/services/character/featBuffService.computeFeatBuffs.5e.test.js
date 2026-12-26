@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // featBuffService.computeFeatBuffs.5e.test.js — LANE #8/9 of the featBuffService
 // nine-lane cluster (queue #2016-2024). Subject seam: computeFeatBuffs (featBuffService.js),

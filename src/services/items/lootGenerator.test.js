@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Pure-helper lane (lootGenerator family map #1161/#1162): owns ONLY the pure exports —
 // normalizeCurrency, formatCurrencyString, parseCurrencyFromLootText,

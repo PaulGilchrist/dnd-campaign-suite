@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0554 base CANON: Darkmantle Darkness Aura (actions[1], 15-ft self
 // emanation, 1/Day) — self-origin zone rows arm the authored te ON SELF via

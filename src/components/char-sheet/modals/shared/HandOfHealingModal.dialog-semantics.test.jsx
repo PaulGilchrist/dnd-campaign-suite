@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Dialog-semantics pin for HandOfHealingModal: all three top-level stages
 // (picker / result / error) borrow .short-rest-modal for a NON-rest flow, so

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-225: 2024 Martial Arts canonical gate (public/data/2024/classes.json lv1):
 // "You can roll 1d6 in place of the normal damage of your Unarmed Strike or

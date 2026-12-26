@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0427: the block-save transport must carry authored secondary damage
 // (monsters.json brazen-gorgon actions[2] damage_dice_secondary "3d8" Fire)

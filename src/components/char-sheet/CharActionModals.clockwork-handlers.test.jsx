@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Clockwork Cavalcade choice routing (handleClockworkCavalcadeChoice in CharActionModals)
 // and the confirm wiring of its sub-modals to their handler props.

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Close-behavior seam: AttackResultPopup owns WHICH close control the popup shows
 // and WHAT each close path does. The contract is behavioral:

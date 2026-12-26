@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // One-shot trigger logic for the shared-adoption arrival notice (backlog
 // JT 2026-11-11): the hook reads the ECHO lane only (synced travel-mode +

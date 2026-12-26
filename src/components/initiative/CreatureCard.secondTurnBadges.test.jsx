@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // CLA-360 ST-row display parity (FU 2026-11-09): a structural second-turn row
 // DISPLAYS the holder's targetEffects and concentration (the Add modal remaps

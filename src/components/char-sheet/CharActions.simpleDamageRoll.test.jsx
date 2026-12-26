@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // Component-seam lane for the weapon damage cell's simple (ungated) damage roll:
 // CharActions -> REAL useSimpleDamageRoll -> mocked rollExpression/addEntry plus a

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-14
 /* Lane — the FAILURE leg of the Load-mode delete. After the 2026-12-12
  * improve-and-trim this file owns ONLY what no sibling pins: a rejected

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // Wrapper-level careful-spell lane: owns the createLogDamageAndShow dispatch
 // contract for metamagicCareful on a player save target — forced save success

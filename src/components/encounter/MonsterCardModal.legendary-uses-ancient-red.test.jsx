@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-0238 regression: Ancient Red Dragon legendary header was display-only
 // prose ("Legendary Action Uses: 3 (4 in Lair)" with NO `uses` field) —

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Lane: grantCelestialResilience in celestialResilienceHandler.js — canonical pins for the
 // patron gate, feature/automation gates, self temp HP guard + setTempHp, ALLY_GRANT_SOURCES

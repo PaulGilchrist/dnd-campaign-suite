@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1494 regression (by-name disk + live-seam owner: sphinx-of-lore Arcane Prowl):
 // Sphinx of Lore legendary_actions[0] was the Arcane Prowl CHILD with uses:1 —

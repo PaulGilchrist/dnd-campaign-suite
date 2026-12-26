@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Journey-so-far trail layer (map-campaign-weave §4): breadcrumb dots for the
 // persistent visitedHexes record, the journey-trail testid the discoverability

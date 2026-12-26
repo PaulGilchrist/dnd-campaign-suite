@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-21
 // THEME 2 (owner rulings 2026-12-21 — .opencode/plans/owner-rulings-2026-12-21.md
 // items 2.1–2.4) — the magic-item ability-score lane, fixpass #992.

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // TravelPanel × journey route choices (travel-route-choices plan §3): the
 // GM-only picker section (travel-route-picker + one card per candidate), the

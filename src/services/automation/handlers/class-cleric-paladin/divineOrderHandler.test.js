@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Divine Order is an info-only automation: handle() echoes the action into an
 // automation_info popup, falls back to "Divine Order" for falsy descriptions, and

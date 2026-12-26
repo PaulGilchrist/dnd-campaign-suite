@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Lane: composition contract of buildAttackRollDamageSteps() ONLY (#1030/#1034).
 // Golden-shape census (#985/#1012) + wiring bytes (#744/#786). Zero mocks (#937):

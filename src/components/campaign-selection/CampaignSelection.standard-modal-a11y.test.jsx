@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: standard New Campaign modal dialog a11y tier (backlog 2026-11-22 SV).
 // The inline quick-create modal rode the shared .modal-* chrome but used to

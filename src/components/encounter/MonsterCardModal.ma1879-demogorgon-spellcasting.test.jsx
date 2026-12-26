@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1879 data lock: Demogorgon Spellcasting rode the MA-0421/MA-1850 twin
 // markup-gap template. Pre-fix the WHOLE description was plain text —

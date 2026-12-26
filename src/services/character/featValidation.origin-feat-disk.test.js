@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Regression for bug-alert-missing-origin-type-quickbuild-self-warns (2026-11-19):
 // the 2024 quick-build draft pre-selects the background-granted feat "Alert"

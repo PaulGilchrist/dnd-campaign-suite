@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 /**
  * Clear Change Data stale-sessions advisory (backlog XY 2026-11-23): the

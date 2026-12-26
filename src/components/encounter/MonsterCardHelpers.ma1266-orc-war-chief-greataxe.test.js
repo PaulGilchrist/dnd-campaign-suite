@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — trimmed 3→2 tests: no-additive guard (secondary/two_handed
 // ABSENT + null transport) folded into the disk lock; parser plus-split behavior +
 // '+'-joined grammar guard kept intact. Distinct from MA-1267 spear twin (actions[2],

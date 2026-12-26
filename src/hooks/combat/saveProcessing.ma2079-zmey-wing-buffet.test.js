@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // MA-2079: Zmey Gorynych "Wing Buffet (Costs 2 Actions)" shipped delegates_to
 // "Triple Fire Breath (Recharge 5-6)" with NO own save/damage fields — the gated

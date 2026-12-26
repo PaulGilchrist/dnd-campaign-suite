@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Open Hand Technique — core lane (modal/popup dispatch, save-path prone/push,
 // option lookup + null-target guards, pendingRiderChoice clear, log-error

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // blessHandler lane contract — Bless popup-builder (automation registry 'bless:' @ index.js:607).
 // Live dispatch: spellCastService/execution/index.js:291 → triggerSpells.handleBless →

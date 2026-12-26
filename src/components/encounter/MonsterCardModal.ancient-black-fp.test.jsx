@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0163 regression: Ancient Black Dragon Frightful Presence (legendary_actions[2])
 // previously authored only name/description — the header uses:3 gate (MA-0161) made

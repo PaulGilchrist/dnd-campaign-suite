@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0875: Gnoll Demoniac "Hunger of Yeenoghu" — 30-foot Cube of Darkness at a
 // point within 60 feet. The Cube token was unparsed (picker-inert, chip degraded

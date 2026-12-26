@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — trimmed 7→5 tests (disk lock incl. key placement; both
 // formulas parse incl. '+'-joined grammar guard; offer; no-additive guard;
 // select logs). All assertions kept except provably-redundant two_handed

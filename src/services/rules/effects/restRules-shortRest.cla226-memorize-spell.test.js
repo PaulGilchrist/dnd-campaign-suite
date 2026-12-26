@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // CLA-226: Memorize Spell once-per-Short-Rest latch re-arm seam (restRules-shortRest.js).
 // Mechanism: generic null-latch (not a gated-special). Disk canon (2024 classes.json

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Enhance Ability handler internals for useTwoStageHandlers (per-handler owner).
 // Owns: the SP-039/CLA-113 call shape — handleEnhanceAbilityConfirm passes a SINGLE

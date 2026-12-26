@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // 2026-12-24 audit+trim pass (consolidations, no coverage loss):
 //  (1) four per-class disk-proficiency getClass pins → one it.each;

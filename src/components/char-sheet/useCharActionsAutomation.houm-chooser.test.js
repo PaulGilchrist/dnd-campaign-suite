@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // modalMap routing for the HoUoM in-sheet corpse chooser (backlog 2026-11-14
 // NP improve): executeHandler's {type:'modal', modalName:'handOfUltimateMercy'}

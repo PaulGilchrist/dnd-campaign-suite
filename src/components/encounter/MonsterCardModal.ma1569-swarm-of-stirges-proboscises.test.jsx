@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1569: Swarm of Stirges "Swarm of Proboscises" — three prose riders made live on
 // monsters.json actions[0]: (1) Bloodied 8 (1d10 + 3) Piercing variant rides the

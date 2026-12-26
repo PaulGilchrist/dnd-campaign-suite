@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // ─── Lane: keyboard-camera hint chip copy (run-BO hint clarity, 2026-12-07) ─
 // The chip's `Shift 2×` clause used to sit bare between the pan and reset

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // attackRiderHandler LOG-HONESTY lane (bug-attack-rider-log-claims-applied-on-
 // declined-or-saved): handleRiderSave's ability_use row branches its LEAD on

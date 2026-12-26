@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 — deterministic unit coverage of resistanceHandler.js:
 // popup payloads, guard lanes (loud refusal, zero writes), and the full write contracts
 // (target effect, runtime keys, concentration, backstop expiration, log) for BOTH

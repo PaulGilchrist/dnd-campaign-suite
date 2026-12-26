@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Lane: DeleteConfirmModal — the shared in-app named-delete dialog extracted
 // VERBATIM from MapsManager's Delete-map modal (backlog 2026-11-01 AZ2 improve

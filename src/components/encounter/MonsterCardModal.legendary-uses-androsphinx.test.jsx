@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // MA-0269 regression: Androsphinx legendary_actions had NO economy header at
 // all — rows[0] WAS the Claw Attack prose row, so legendaryHeaderAction()

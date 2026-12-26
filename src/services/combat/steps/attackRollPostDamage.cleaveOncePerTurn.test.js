@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: WM-001 Cleave once-per-turn LATCH at the cleaveMastery step (attackRollPostDamage.js).
 // This lane owns the latch wiring only — the two seams where the latch meets the step:

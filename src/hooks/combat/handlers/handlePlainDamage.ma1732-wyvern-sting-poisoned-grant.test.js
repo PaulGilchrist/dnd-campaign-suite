@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1732 grant leg: the Wyvern "Sting" poisoned rider through the REAL disk
 // row. One-field DATA fix hit_conditions:["poisoned"] — the Ettercap byte-twin

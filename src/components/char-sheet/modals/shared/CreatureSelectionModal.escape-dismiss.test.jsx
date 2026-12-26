@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-30
 // Escape-cancel law for the gated .sp-overlay creature chooser (owner-sanctioned
 // 2026-11-30, mirroring the QuickMonsterSpawn/EffectAdder lane and the wizard

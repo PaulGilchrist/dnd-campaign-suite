@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 /* QA backlog 2026-11-24 (session-terminating log rows): the server stamps every
  * campaign log row from its LIVE sessionState at write time

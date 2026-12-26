@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // executeManeuver.js lane — the pending-prompt executor's own RUNNER_STEPS
 // effect branches: ally_movement / attack_roll_bonus (parameterized copy +

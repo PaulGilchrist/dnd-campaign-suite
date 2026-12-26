@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-120 lane — attackRollDamageCalc.js buildRollBaseDamageStep (rollBaseDamage).
 // Rule (5e Evocation 10th level, Empowered Evocation): when you cast an evocation

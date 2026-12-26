@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // usePoiStoryData — the four board-lane loader contract: mount load of all
 // whitelisted lanes, `<kind>-list` SSE frame → refetch-the-changed-lane

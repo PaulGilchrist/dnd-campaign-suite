@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1369: Quasit "Invisibility" — formerly a zero-affordance prose-only row
 // with a junk attack_bonus:0 "+0" chip (§490) and no automation; normalized

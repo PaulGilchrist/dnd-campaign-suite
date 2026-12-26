@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-2071: Ziz "Blinding Ascent" legendary child (legendary_actions, by name)
 // rides the LIVE monster_self_buff seam: automation:{type:"monster_self_buff",

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // CharSpecialActions feature-choice lane — REAL FeatureChoiceModal on the sheet:
 // - FEATURE_CHOICE_PROMPTS lane (defensive_tactics / hunter_prey): prompt lists hardcoded

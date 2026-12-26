@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0813/MA-1251 ink-cloud lane: the two RAW Ink Cloud reactions — Giant
 // Octopus (reactions[0], 1/Day gated twin) and plain Octopus (reactions[0],

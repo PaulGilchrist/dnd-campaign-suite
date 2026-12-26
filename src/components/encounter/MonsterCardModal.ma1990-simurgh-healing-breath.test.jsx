@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Re-maintain pass 2026-12-25: both tests re-classified KEEP as-is — the disk
 // pin re-verified byte-exact against public/data/monsters.json, the fold claims

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Duration/dismiss pins for the shared map-notice channel (backlog
 // 2026-11-03 CN: OA enforcement advisories auto-hid at 4000ms while their

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE GZ (GX4=C owner ruling 2026-11-30) — Faithful Hound handler pins.
 // 5e-only disk row (2024 has none — census): duration '8 hours',

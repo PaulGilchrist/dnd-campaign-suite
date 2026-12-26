@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 /* Lane: AI-refine on a SAVED encounter (campaign-authoring Phase 6 residual).
  * The proposal lands in the working draft — selected monsters re-resolve from

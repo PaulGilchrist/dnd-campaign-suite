@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Lane: useItemDragging — placedItems token drag contract (Map.jsx / PlacedItems.jsx).
 //   down  → guard-then-capture (guards fully validate first; capture only when the

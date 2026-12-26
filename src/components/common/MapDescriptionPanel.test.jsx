@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-26
 // Lane: read-only map description panel (backlog 2026-10-26). Self-gates on
 // empty/missing description so both editor roots (Map.jsx indoor, HexMap.jsx

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // skillValidation SUBDIR internals lane (#2060): validation.js gate INTERNALS at the mocked
 // limits/expertise seam — warnClassRestrictedExpertise hard/soft arms + null-list short-circuit,

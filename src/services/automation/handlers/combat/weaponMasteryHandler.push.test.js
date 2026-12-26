@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // WM-004: Push weapon mastery lane — owns applyPushMastery (weaponMasteryHandler.js ~:277):
 // size-gate delegation to MN-015 validateSizeLimit, direct instant push te write

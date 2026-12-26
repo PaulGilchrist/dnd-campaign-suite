@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // twinklingConstellationHandler: CLA-368 chooser lane (distinct from
 // starryFormHandler's assume-form modal and starryFormArrowHandler's attack_roll seam).

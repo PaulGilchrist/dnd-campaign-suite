@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1012: Ice Devil Ice Spear frozen_grip badge consumer lane — the ONE face
 // this file owns is the 'Speed -N' label COLLISION between the frozen_grip

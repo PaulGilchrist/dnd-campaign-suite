@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-09
 // Background-default lane for useWizardBackgroundAbility (the LIVE 2024
 // wizard path): with a known class the default seeds the book-legal 3-point

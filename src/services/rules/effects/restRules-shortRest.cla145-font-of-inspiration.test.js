@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-145: Font of Inspiration SHORT-rest re-arm lane (restRules-shortRest.js).
 // Disk canon (2024 classes.json Bard lv5): "regain all expended uses ... when

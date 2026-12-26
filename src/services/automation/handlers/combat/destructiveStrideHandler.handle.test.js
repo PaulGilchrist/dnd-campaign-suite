@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // handle() is a deterministic entry guard: one runtime read of
 // elementalEpitomeActive → automation_info popup (falsy) or destructiveStride

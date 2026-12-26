@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Shield Bash RESUME lane at the useAttackDamageResolution seam. Since
 // bug-sheet-attack-shield-bash-rider-drops-weapon-damage the chooser pauses

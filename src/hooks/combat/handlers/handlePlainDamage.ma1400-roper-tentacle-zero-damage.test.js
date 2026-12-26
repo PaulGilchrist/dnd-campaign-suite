@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // MA-1400: Roper "Tentacle" damageless hit-clause consumer proof — the row
 // authors ZERO damage, so the whole rider rides the resolved hit through the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-01
 // Drain-to-evict contract of the targetEffects bucket (backlog 2026-12-01 run
 // G): removing the LAST row via a badge × must DELETE the campaign key

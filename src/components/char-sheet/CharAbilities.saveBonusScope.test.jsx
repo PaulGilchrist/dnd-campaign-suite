@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-21
 // #48/#909 value-vs-chip regression (B3-12 documented shape, owner-ordered
 // build — LATENT: zero conditional_save_bonus rows on disk, so these fixtures

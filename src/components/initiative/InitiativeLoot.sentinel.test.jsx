@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Sentinel-only relabel (backlog 2026-12-07 run BL): a loot draft whose only
 // line is the 'No loot for these monsters' sentinel has no goods to award —

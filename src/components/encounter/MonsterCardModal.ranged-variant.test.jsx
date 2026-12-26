@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-0436: Bugbear Javelin "melee or ranged" dual-mode (monsters.json
 // damage_dice_ranged + range "30/120") — GM-adjudicated damage-dice choice on

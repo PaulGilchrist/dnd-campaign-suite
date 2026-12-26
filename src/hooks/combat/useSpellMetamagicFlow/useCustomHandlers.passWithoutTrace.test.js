@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SP-085: Pass Without Trace confirm previously bypassed prepareSpellCast — no slot
 // spent, no concentration tracked. This file is the PWT custom-handler confirm lane:

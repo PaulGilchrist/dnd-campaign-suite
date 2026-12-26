@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // End-to-end console census for the QUESTS save and delete failure lanes, over
 // the REAL hook + REAL questsService on a stubbed fetch: EXACTLY ONE console

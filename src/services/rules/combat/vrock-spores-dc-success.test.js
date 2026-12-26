@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1673/MA-1674/MA-1689: honest dc_success "none" canon for three block-save rows —
 // Vrock "Spores" (DC 15 CON, 20-ft Emanation, 1d10 Poison, Poisoned fail-only),

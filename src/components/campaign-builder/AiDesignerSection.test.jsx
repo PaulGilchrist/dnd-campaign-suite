@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Campaign-authoring Phase 4 — designer section lanes: AI-off hint, chat
 // round-trip, plan proposal → editable counts → generate → draft summary,

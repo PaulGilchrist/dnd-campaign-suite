@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Lane: cleaveMastery step ASSEMBLED via buildAttackRollDamageSteps() (attackRollPostDamage.js:586).
 // Cleave Mastery (2024 feat): on a hit you may make ONE extra weapon attack against a

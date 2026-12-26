@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-130 Faithful Steed (2024 Paladin lv5): free-cast latch auth + consume in
 // spellPreparationService — the preparation-phase half of the fix ("free cast never

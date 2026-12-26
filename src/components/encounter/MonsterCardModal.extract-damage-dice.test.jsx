@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Unit contract for extractDamageDiceFromDescription (MonsterCardModal.jsx:934-939) —
 // the prose dice parser consumed by MonsterCardModal.jsx (:747/:754/:774/:1149/:1290/:1371)

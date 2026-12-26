@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // spellCastHandler .popup lane (#1969) — owns the single-spell free-cast popup
 // composition of spellCastHandler.js: grantFreeCastPopup (L354-368) + castLabels

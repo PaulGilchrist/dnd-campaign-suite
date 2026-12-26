@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-05
 // MapSaveStatus presentational pins (bug-map-autosave-silent-write-loss): a
 // rejected whole-document autosave must be VISIBLE on the board — the shared

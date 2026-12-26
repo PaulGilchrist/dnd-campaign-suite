@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SAVE-ENGINE lane of conditionSaveService (base canonical owner): getCreatureSaveBonus
 // resolution (:13-30, incl. Wild Shape CON shortcut :15-16) and rollConditionSave

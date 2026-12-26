@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1739: Yeti "Chilling Gaze" (DC 13 CON, 30 feet, fail 5 (2d4) Cold +
 // Paralyzed) pays NOTHING on success RAW — "Success: The target is immune to

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1898 + MA-1901: Garmr DATA fingerprints (one byte-pinned row each).
 // MA-1898 "Corpse-Fire Breath (Recharge 5-6)" (actions, aoe-save): core

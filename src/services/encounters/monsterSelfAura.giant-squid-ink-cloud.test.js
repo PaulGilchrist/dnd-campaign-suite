@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-0830: Giant Squid Ink Cloud (reactions[0], formerly a zero-affordance
 // inert prose row with a cosmetic string uses) — BYTE-TWIN of MA-0813 (Giant

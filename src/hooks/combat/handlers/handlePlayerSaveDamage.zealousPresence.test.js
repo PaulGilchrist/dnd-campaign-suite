@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // CLA-394: Zealous Presence (2024 Barbarian, buffExpression advantage_attacks_and_saves
 // stored on the target's activeBuffs by buffToggle.toggleBuff) must grant advantage on

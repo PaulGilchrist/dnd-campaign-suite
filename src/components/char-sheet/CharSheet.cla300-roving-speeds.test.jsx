@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-300 regression: Roving climb/swim must equal the rules-layer folded
 // Speed (stats.speed), never folded Speed + 10 (double-count fingerprint).

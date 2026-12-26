@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SP-074 donning-strip SERVICE lane (mageArmorService.endMageArmorOnDonning — the ONLY
 // export, live at useCharacterWizard.js:76; hook wiring is pinned by

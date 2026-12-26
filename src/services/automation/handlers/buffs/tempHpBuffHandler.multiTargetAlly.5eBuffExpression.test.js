@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Owns the multiTargetAlly lane's DISK-ROW coverage (delegated here by
 // tempHpBuffHandler.multiTargetAlly.test.js and bareLaneDiskRows.test.js): the

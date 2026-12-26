@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // ─── Lane: ItemContextMenu — GM context menu on placed map items ─────────────
 // OWNED here: menu open content per item state (exact ordered label census +

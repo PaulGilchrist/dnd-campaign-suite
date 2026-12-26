@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CharInventory edge cases — SEAM MAP for the CharInventory test family:
 //   edgeCases (THIS FILE): falsy-vs-truthy `cost` line in the popup; empty/null

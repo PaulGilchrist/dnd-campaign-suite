@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // compulsionHandler lane — canonical home for Compulsion (SP-027): WIS save-or-suck charm,
 // concentration, direction-pull prose. Single-target handler; no clock — the charm latch and

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-20 — B6-5 wrapper contract (owner ruling:
 // "add the `return`"): CharSheet's popupHandlers.onDarkOnesLuck
 // (handleDarkOnesLuckWrapped) must FORWARD the executor's resolved value —

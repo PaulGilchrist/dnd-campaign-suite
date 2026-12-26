@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-07
 // Regression lane for bug-initiative-monster-hp-input-stale-echo-blur-reverts-live-hp:
 // on a mounted Initiative tab, a combatSummary write arriving from OUTSIDE the tab

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Versatile Trickster PICKER-FLOW lane only. Owned elsewhere — do not restate
 // here: base chooser rendering / apply payloads / result overlay and the

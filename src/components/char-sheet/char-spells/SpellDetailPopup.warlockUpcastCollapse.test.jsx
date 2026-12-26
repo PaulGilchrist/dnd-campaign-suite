@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 // Improvement 2026-12-02 run Y — warlock "Cast at Level" selector collapse.
 // A Pact Magic warlock is a NO-CHOICE caster: every slot sits at one Pact

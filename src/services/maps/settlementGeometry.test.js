@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-16
 // Settlement geometry — the PURE seam every settlement surface consumes
 // (settlement-maps plan §3.2): cell keys, the free-angle rotation convention

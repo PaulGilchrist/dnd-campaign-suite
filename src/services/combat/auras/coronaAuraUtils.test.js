@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 sweep: two redundant rows pruned — the "{ players: [] }" no-grid row in the grid lane (same resolveCoronaPlayers fallback branch as the undefined-mapData prod face) and the gridless-lane damageType-case-normalization row (shared coronaDamageTypeMatches gate already pinned exhaustively in the grid lane; gridless wiring pinned by its Fire-positive + Cold-negative rows). All other rows verified as distinct-branch coverage; mocks minimal, range edge math delegated to rangeCheck.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Regression pin for bug-manual-save-chip-writes-duplicate-misattributed-rows:
 // a plain Save-chip press (no saveDc — sheet Abilities Save column, monster

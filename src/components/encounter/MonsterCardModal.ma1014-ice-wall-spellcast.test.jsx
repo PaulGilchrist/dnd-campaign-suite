@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1014 modal seam: handleSpellCast forks the spell_save_dc-only utility
 // row (Ice Devil "Ice Wall") to resolveUtilitySpellCastRow BEFORE the

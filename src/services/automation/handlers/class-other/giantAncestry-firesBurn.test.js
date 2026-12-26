@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Deterministic mocked-seam lane: every external module (runtime store, dice, log,
 // damage, findLastAttack) is mocked, so only the Fire's Burn handler composition

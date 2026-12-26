@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SP-096: PC initial heal computed negative (-82) from combatSummary placeholder maxHp=1.
 // FIX-SPECIFIC lock lane (#1948) — pins ONLY what commit d6e630823 changed or guarded:

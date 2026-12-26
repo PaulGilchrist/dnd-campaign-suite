@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SP-074 hook-seam contract: useCharacterWizard must invoke endMageArmorOnDonning
 // with (original, saved, campaign) AFTER a successful character save, and never when

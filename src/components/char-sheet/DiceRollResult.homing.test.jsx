@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-320: Homing Strikes (Soul Blades) popup seam — the popup must mirror the
 // authoritative resolver's miss→hit conversion folded with the psionic die:

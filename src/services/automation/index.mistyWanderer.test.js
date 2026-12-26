@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-229 regression: Misty Wanderer declares automation
 // [free_spell, misty_wanderer]. executeHandler's actionable scan must NOT

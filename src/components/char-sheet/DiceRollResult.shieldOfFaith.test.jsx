@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SP-105: popup must show the effective AC (+2 Shield of Faith) and its
 // recomputed computedHit must agree with the authoritative hit on boundary

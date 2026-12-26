@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-06
 // Regression lock for bug-heal-lanes-revive-dead-creatures (2026-12-06):
 // ordinary healing RESURRECTED dead board creatures live-proved on two lanes

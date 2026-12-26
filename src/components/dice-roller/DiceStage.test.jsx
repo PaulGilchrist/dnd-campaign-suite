@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 /* Lane: DiceStage component contract (ported from dnd-tools'
  * DiceStage.test.jsx, extended for this project's lanes). The real DiceScene

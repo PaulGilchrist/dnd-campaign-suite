@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — deterministic unit tests for the pure stealth_attack handler:
 // modal/popup payload contracts consumed by StealthAttackModal and the exact-key
 // runtime pin ('stealthAttackCost'). No timers, no real I/O (mocked at the boundary).

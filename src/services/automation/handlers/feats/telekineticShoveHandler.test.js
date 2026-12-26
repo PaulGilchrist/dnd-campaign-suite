@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // FT-094: Telekinetic Shove (2024 Telekinesis feat) — one full-chain test per
 // save outcome (listener wiring, ability_use + save_result logs, the

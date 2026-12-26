@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MN-020: poller/rider prompt legs rebuild their own action — the raw 'ability'
 // save token + STR/DEX saveAbility must survive the rebuild so the save resolves

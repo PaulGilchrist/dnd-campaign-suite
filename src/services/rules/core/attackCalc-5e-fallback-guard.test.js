@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-21
 // F20 (fixpass#965, Class A — no-fallback law B5-13): the 5e fallback
 // unarmed lane's Strength read. The former bare `strength?.bonus || 0`

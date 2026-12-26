@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // savePrompt.js — createSaveListener dismissal lanes (divine-spark
 // dismiss-softlock family 2026-11-05 + GT-d=B opt-in channel 2026-11-30).

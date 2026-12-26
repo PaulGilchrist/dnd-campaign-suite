@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // Lane: locally-hosted ambience in the per-mood track editor (offline-
 // ambience backlog Item 3). Uploads become canonical { kind:'local' } draft

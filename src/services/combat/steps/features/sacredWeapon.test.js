@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane map — sacredWeapon (attack step, sacredWeapon.js): while the Sacred Weapon passive
 // is armed, a melee/unarmed attack's damageType is converted to the channeller's

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Owns the modal's OWN behavior via its own props: option description rendering
 // per isTwinkled, the happy path (Choose applies once via the module-default

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0322: Awakened Shrub / Rake — flat "Hit: 1 Slashing damage." (no
 // damage_dice_primary) must arm autoDamageFormula "1" on the attack chip and

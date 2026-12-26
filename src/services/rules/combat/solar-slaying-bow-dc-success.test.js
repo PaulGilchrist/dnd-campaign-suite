@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1477: Solar "Slaying Bow" (monsters.json solar|actions[2], DC 21
 // Dexterity, range "600 feet") — three-field (+dc_success) DATA fix. Before

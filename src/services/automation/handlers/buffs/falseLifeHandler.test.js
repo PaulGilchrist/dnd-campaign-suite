@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Deterministic contract tests for the pure falseLifeHandler: dice, log, and
 // temp-HP side effects are mocked, so the suite pins slot/expression selection,

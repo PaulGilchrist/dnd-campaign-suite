@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SP-026 lane: the Compelled Duel EXPIRY caller edge on executeSpellCast's damage lane
 // (execution/index.js — expireCompelledDuelOnHarmfulCast, called on the "--- Damage

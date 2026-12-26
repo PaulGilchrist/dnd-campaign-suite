@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0294: recharge gate on ATTACK-roll rows — Ape Rock (Recharge 6).
 // This lane owns ONLY the handleAttack press seam (the fix commit e8b221e55:

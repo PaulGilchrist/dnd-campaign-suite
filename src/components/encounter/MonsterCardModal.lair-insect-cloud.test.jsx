@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0042 + MA-1749: black-dragon Insect Cloud lair row — structured zone row
 // with an authored 20-ft zone (adult lair_actions[1]; young lair_actions[2]

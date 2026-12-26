@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-1520: Sprite "Enchanting Bow" — the row's OWN Hit clause carries the
 // Charmed rider ("Hit: 1 Piercing damage, and the target has the Charmed

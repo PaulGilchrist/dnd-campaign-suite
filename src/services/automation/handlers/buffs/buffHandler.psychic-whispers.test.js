@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-276 Psychic Whispers (Soulknife lv3, 2024): multi-target telepathic
 // speech with psionic energy die cost + free first use after Long Rest.

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-2059: Ymir "Glacier Wave (Recharge 5-6)" picker-lane consumer unit — the
 // two-field fix (recharge:"5-6" + save_effect Restrained) on the LIVE Line

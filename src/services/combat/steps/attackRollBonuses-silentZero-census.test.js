@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // #1241-family silent-zero census (fix#241): the STRICT-GRAMMAR matrix arms of the
 // attackRollBonuses.js rider lanes. The fold-host lane

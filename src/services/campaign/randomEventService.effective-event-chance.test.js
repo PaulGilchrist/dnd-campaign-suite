@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Regression pin for bug-event-chance-label-ignores-mods: the TravelPanel
 // readout and shouldTriggerEvent must share ONE formula. This file pins the

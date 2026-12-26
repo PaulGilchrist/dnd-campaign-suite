@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // damageReductionHandler — MISSILE-THROW lane of the damageReduction quint
 // (BATCH-3 :1110, owner ruling 2026-12-19 — fixpass#872): the 2014 Deflect

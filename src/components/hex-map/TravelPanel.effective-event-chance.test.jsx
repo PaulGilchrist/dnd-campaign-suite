@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Display side of bug-event-chance-label-ignores-mods: the active Events row
 // must render the SHARED effectiveEventChance total (roll reads the same

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // FW 2026-11-09 improve (trimmed 2026-12-13) — mount-time turn-pointer resolution.
 // Law pinned here: the Initiative mount prefers the MERGED summary's surviving

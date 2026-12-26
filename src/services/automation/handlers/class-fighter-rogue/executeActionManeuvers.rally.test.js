@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MN-016 Rally lane for executeActionManeuvers.js ONLY — the executeBonusActionManeuver
 // temp_hp path: gateRallyAllies refusal (popup + refusal log, zero roll/spend/stamp),

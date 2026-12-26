@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // useWizardConfig is a stable, generic engine hook: config-driven slot fetching,
 // validation, and pre-select auto-merge. Every test here uses pure mocks and is

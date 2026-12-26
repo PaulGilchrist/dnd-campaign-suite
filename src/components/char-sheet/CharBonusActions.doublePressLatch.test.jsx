@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Regression pin (fixpass#580 — #576 census §4.3 NUMERIC-DECREMENT consume-face
 // adjudication, verdict EXPOSED): CharBonusActions handleApplyPoison /

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0031: monster cone rows reuse the PC-spell AoE area picker — each
 // picked creature rolls its OWN save at DC 18; fail = full, success = half

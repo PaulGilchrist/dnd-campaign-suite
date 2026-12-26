@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 // Regression pin for the paren-strip bug: catalog rows whose stored name legitimately
 // contains parentheses ("Ruby Dust (1,500 gp)" is a verbatim equipment.json name) must

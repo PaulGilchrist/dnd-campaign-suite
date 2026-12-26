@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Live-sync contract for the Notes manager: every notes-list-<campaign> SSE
 // frame (server/routes/notes.js publishes 'replaced' for the whole-list POST

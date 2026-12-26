@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1932: King Kong "Thunder Roar (Recharge 5-6)" save core live-verified
 // EXACT (DC 23 Wisdom, Frightened-until-end-of-next-turn on fail, nothing on

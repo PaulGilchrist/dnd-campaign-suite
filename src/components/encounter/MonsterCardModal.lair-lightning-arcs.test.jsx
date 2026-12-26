@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0064: Adult Blue Dragon lair_actions[2] "Lightning Arcs" — the ONLY
 // authored lair row whose prose line LEADS WITH ITS WIDTH ("5-foot-wide

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — trimmed 2026-10-18 (11→6 tests): kept BY-name extraction
 // + exact gate map (not.toContain/toBeUndefined subsumed by full toEqual, #576
 // precedent), spell_save_dc/spellcasting_ability data pins (DC arithmetic

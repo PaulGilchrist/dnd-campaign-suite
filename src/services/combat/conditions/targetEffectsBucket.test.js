@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Canonical-home contract tests for writeTargetEffectsBucket — the ONE shared
 // writer for the campaign `targetEffects` bucket (backlog 2026-12-01 run H,

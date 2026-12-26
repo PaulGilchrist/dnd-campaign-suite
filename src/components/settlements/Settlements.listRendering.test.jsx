@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // List rendering details only: size badges, name, population, service counts,
 // tags, and description previews. Intentionally NOT duplicated here (covered in

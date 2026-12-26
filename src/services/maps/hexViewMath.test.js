@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Pins for the mount auto-fit seam (XF backlog 2026-11-16): the fit math must
 // keep a named ~40 px inset between the board extent and every viewport edge,

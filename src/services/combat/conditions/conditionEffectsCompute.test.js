@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Compute-canon lane: per-te and per-modifier fold math of computeConditionEffects,
 // pinned as EXACT changed-fields diffs vs the engine defaults (folded()). Any

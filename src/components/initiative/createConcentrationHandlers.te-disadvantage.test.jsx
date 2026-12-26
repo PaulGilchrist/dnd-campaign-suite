@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Lane (per createConcentrationHandlers-2.test.jsx header): MA-0038 te-driven
 // disadvantage (concentration_disadvantage) on handleRollConcentrationSave ONLY.

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // Save-disadvantage lane: owns the corona/elder-champion/targetEffect aura →
 // save-roll seam as it flows through createLogDamageAndShow into the NPC save

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // MA-0306/MA-0307/MA-0308 regression: Arch-hag legendary_actions[0] carried
 // "Legendary Action Uses: 3 (4 in Lair)" ONLY as name-text — no numeric

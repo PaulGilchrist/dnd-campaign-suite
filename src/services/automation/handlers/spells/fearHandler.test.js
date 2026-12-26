@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // fearHandler.handle lane (#1911) — closes the fear pair with
 // fearHandler.saveDc.test.js (#1910); PAIR seam map lives in that file's

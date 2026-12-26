@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-0305: Arch-hag "Tongue Twister" reaction was prose-only inert (no
 // automation metadata → getGatedMonsterReaction null → zero affordance).

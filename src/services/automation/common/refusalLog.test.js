@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // W13=A (owner ruling 2026-11-30) — the shared refusal-row writer behind the
 // fleet-wide player-facing refusal pattern. Pins the exemplar byte shape

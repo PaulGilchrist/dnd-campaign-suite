@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0275 owner lane: parseAnimalSpiritVariants truth-table (#497 helper-lane canon).
 // Downstream behavior is owned elsewhere — grants: saveProcessing.animal-spirit.test.js

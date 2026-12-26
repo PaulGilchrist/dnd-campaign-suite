@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-0084: Adult Bronze Dragon "Thunderclap" (legendary, DC 17 CON, 3d6
 // Thunder, dc_success 'none' authored byte) authors a "20-foot-radius

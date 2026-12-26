@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — CLA-034 conditional save advantage; AVOID/END halves consolidated into one it.each (five blocks, six cases), full-string pins kept
 // CLA-034: conditional_advantage saveModifiers whose `condition` matches the
 // SAVE's own condition (Beguiling Twist / Brave / Fey Ancestry: "advantage on

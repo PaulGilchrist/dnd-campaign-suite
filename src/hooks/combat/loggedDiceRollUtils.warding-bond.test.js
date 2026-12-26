@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // SP-125 AC-bonus seam: wardingBondHandler stamps acBonus:1 on the WARDEE's
 // activeBuffs (public/data/spells.json "Warding Bond": +1 AC, +1 saves,

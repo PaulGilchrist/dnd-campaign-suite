@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Command spell lane — canonical home for commandHandler.handle (save-or-suck latch, no clock).
 // Live path (grep-verified 2026-10-16): triggerSpells.js handleCommand → modalName 'commandChoice'

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Canonical home for combatSuperiorityUtils internals: rollManeuverDie Relentless
 // latch / fixed-d8 free roll / paid d12 (combatSuperiorityHandlerUtils.test.js

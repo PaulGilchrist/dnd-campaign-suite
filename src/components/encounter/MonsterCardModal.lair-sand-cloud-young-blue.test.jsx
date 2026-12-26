@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1755 young-blue-dragon Sand Cloud chip — the ONLY young-specific fact at this
 // component seam: young-blue's card renders the [2] row as a clickable chip that opens

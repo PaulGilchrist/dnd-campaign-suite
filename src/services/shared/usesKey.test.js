@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-20
 // 2026-11-15 uses-key convention convergence: getRuntimeUsesKey is the ONE exported
 // derivation for persisted uses-latch keys (camelCase stem + 'Uses'). The table below

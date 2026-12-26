@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // ─── Lane: PARAM_BOUNDS + isValidOverlay size-param bounds (backlog 2026-12-06 BH) ──
 // The panel inputs declare [min,max] (the cone spread even declares max=360)

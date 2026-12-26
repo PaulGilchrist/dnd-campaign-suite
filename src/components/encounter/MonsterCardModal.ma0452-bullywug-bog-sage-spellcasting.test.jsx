@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28 — trimmed 8→4 (10-18 pass 9→8): kept the bog-specific
 // disk locks (row seam bytes + strip-tags markup-only proof) and folded the five-chip
 // extraction lock and the 1/Day counter-render lock into ONE render fingerprint + the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Shared bestiary search/filter/cap helpers (moved verbatim out of
 // EncounterBuilder.jsx by the quick-monster-spawn feature). These are the ONE

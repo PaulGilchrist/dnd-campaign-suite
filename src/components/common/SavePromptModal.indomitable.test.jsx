@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 — CLA-195 Indomitable reroll lane: cap ladder bracketed at every tier, bonus-only-reachable reroll dice, exact visible total/breakdown pins, mock keys mirrored to #1935-#1942, phantoms purged
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';

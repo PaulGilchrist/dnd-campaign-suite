@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // HexMap 2D ↔ 3D view-swap lane (indoor twin pinned in Map.test.jsx #924).
 // Owns ONLY the swap: the toolbar's onEnter3D handler mounts the read-only

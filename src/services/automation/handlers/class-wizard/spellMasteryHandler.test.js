@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Deterministic unit contract for the 2024 Spell Mastery automation handler:
 // selection-state modal/popup payloads, eligibility predicate branches, and

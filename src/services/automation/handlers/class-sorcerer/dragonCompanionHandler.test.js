@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Producer-lane unit tests for dragonCompanionHandler (Summon Dragon free cast):
 // handle's uses-gate (depleted popup vs dragonCompanion modal), the confirm

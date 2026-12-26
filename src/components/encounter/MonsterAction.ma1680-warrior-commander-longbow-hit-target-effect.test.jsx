@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-1680: Warrior Commander "Longbow" — the row's OWN Hit clause carries
 // the Speed-decrease rider ("Hit: 18 (3d8 + 5) Piercing damage, and the

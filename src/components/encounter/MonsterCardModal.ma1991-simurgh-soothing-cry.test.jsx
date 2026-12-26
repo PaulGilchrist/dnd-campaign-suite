@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1991 regression: Simurgh "Soothing Cry (Costs 2 Actions)"
 // (legendary_actions[3]) shipped {name, delegates_to:null, description} only —

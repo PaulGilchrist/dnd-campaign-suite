@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // SP-091: Prayer of Healing once-per-Long-Rest latch re-arm — CLA-288 byte-twin
 // (relentlessEnduranceUsed, the resetFlags batch in restRules-longRest.js). The

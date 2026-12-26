@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0035 monster LINE breath row — modal-side wiring pin ONLY. This file is
 // the sole green owner of the rangeGateFt → isWithinRange ft-argument wiring:

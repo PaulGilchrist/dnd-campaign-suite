@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Deterministic unit tests for the Soul of Vengeance reaction handler.
 // All side-effecting dependencies (runtime store, log service, attack lookup)

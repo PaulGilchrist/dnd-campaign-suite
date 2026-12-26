@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — trimmed to umbral-lord-distinct lanes: BY-name data
 // locks (header uses:2 — was the swallowed Beguile child, MA-1657; Beguile
 // numeric save child DC 18 WIS — the vampire twin's DC 17 lives in

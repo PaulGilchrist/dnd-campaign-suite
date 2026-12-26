@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-11-01
 // ─── Lane: 3D GM hidden-marker dim ───────────────────────────────────────────
 // _setDimmed is the 3D mirror of the 2D GM hidden dim (backlog 2026-11-01

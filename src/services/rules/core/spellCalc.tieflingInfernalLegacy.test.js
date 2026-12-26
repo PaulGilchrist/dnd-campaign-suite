@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: 5e Tiefling Infernal Legacy — the race-level structured spell-grant
 // face + the retired race-name carrier (#1121 / S3, DATA-AUTHORITY).

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0798: Giant Constrictor Snake "Constrict" (actions[2], DC 14 Strength,
 // shapeless "10 feet" → inline auto-save, 2d8 + 4 Bludgeoning) RAW authors NO

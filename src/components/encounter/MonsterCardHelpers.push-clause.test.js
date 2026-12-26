@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0079: parsePushFeetClause — Adult Bronze Dragon Repulsion Breath
 // authored "pushed up to 60 feet" clause parse (MA-0073 parse shape). Feeds

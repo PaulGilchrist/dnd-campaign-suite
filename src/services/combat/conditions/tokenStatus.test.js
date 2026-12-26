@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: tokenStatus pure derivation (roadmap Item 6 — map token indicators).
 // Uses the REAL targetEffectDefinitions registry + CONDITION_DESCRIPTIONS:

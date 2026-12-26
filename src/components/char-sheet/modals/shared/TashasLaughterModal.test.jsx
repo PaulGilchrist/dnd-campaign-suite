@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // TashasLaughterModal BASE lane: initial render/copy, the spellSlotLevel→maxTargets
 // guard (Tashas-owned math), Tasha-specific notes, pre-confirm inertness, skip wiring,

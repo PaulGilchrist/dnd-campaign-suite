@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // clearDeathSavePrompt mirror gate (backlog 2026-11-14 death-save-prompt-evict-404-noise):
 // after a transient HP-0 that never armed a prompt (external full-store POST,

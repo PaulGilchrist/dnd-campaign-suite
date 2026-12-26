@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // MA-0348: Bandit Deceiver Hold Person save leg downstream — the routed save
 // context (saveDc 14 authored on the row, saveType WIS per spells.json

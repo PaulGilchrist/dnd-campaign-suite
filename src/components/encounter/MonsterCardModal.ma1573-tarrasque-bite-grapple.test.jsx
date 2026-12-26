@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1573: Tarrasque "Bite" — inert prose grapple rider fixed on monsters.json Bite row:
 // hit_conditions:["grappled","restrained"] + escape_dc:20 ride the LIVE MA-0909/MA-0930

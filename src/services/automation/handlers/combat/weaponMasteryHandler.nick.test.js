@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Nick mastery lane (weaponMasteryHandler.applyNickMastery): once-per-turn latch
 // written to the player's '_Nick_UsedRound' runtime key as the canonical

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // §9.3 — confirmed director-intent apply: target stamp via existing lane,
 // move advisory only, audit log shape, refusals. Pure dispatcher with an

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0809: Giant Goat Ram — authored TWO fields on monsters.json actions[0]:
 // hit_conditions:["prone"] (MA-0010 prone family) + modifier-less conditional_damage

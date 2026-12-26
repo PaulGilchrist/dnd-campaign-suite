@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Regression (bug-forced-march-refusal-still-logs-march): handleForcedMarch
 // must gate the forced_march travel-log row on forcedMarch()'s boolean.

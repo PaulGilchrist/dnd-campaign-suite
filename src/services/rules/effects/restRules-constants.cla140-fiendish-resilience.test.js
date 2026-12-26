@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // BUG CLA-140 rest-lane lock: 2024 (and 5e) classes.json Fiend Patron lv10 Fiendish
 // Resilience re-chooses "when you finish a Short or Long Rest" — the used-latch

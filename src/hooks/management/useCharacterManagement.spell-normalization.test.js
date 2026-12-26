@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // PP23 / held item #25 integration pin (owner ruling SESSION 10,
 // 2026-12-15) at the UPLOAD ingest seam: a drifted-name character JSON

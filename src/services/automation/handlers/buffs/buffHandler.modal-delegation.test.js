@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 — deterministic modal-delegation contract pins for buffHandler.
 // One picker-lane table drives the three delegation lanes (Blessing of the
 // Trickster, Corona of Light, Telepathic Speech): modal name + creature-target

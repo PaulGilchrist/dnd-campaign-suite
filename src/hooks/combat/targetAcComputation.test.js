@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Seam: computeTargetAc — the single AC math consumed by hitResolution.js and
 // useLoggedDiceRollAttack.js at the attack-roll seam: player/NPC base-AC

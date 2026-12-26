@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Value pins for randomEventService that the sibling files do NOT cover:
 // the frequency TABLE values (nothing else pins the designed chances — the

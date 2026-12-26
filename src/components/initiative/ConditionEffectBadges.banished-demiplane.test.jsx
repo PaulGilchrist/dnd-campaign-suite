@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-0104: banished_demiplane te renders its own badge (monster legendary
 // Banish, Adult Gold Dragon) — honest non-concentration tooltip, distinct

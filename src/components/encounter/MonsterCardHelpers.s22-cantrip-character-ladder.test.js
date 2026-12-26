@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 // S22 (fixpass #1097): the 5e cantrip character-level ladder — resolver pins
 // on REAL disk bytes. The 11 5e cantrip rows (#1094 census: Acid Splash …

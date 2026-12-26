@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane: summonedCreatureService — summoned-creature roster/effects store utilities (SP-114).
 // Family map: sole owner lane — concentrationService, createCreatureHandlers,

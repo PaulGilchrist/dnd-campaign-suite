@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Canonical primary suite for conditionHandler.handle (set_condition / channel_divinity seam).
 // Fully mocked and deterministic. Scope boundaries — do NOT duplicate here:

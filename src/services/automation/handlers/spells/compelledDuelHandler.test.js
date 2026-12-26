@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Handler-lane owner for compelledDuelHandler: the cast (handle), the duel removal
 // primitive (endCompelledDuel), and the attack-break guard (checkCompelledDuelAttackExpiry).

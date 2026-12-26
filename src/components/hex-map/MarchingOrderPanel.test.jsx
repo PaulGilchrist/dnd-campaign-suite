@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Lanes owned here: the panel's prop-driven ordering surface only — exact
 // dispatch payloads, ranks, leader promotion, add/remove, and the insert-

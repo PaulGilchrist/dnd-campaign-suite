@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // ── resource.test.js — automationInfoBuilder resource slice (lane #952 template) ──
 // resourceHandlers builder contract: census guard + exact BARE default envelopes +

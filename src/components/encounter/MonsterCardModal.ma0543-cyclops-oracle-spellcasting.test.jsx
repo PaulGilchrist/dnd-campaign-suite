@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28 — trimmed 5→2 (ma0532/ma0536 twin pattern): one
 // disk-row data lock (extraction + gate binding + save_dc pair + strip-tags
 // markup-only proof folded into one pure-function test) + one e2e that RESTORES

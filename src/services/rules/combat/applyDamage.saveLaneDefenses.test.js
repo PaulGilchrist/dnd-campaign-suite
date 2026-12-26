@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-20
 // B2-8 LANE (owner ruling 2026-12-20 — `save-lane-resistance-fold`): the shared
 // save-lane defense fold resolveSaveLaneDefenses — the reader BOTH save modals'

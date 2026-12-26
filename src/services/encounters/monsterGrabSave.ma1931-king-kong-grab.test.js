@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1931: King Kong "Grab" compound attack+save row — DATA fix pinned on the
 // REAL on-disk monsters.json row (programmatic disk-bytes, never transcribed

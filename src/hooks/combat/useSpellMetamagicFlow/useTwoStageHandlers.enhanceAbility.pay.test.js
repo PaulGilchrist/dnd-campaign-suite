@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-11-15
 // Numeric slot-legality twin for the EA pay-at-confirm seam (slot-owe fix,
 // bug-enhance-ability-stone-skin-confirms-never-pay, owner ruling 2026-11-15):

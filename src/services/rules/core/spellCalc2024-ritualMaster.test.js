@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // FT-068 spellCalc2024 Ritual Master feat lane: chosen lv1 ritual spells injected
 // always-prepared, stamped _ritualMasterRitual with the feat ASI ability (CLA-212/234

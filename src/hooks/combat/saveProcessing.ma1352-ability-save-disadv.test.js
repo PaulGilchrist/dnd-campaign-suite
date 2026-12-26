@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // MA-1352: ability-scoped ability_save_disadvantage te on the monster-card
 // save-chip seam. processNpcSave is the auto-roll path for GM-pressed DC

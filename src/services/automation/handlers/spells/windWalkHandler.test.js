@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE WW1 (W-WALK owner sanction 2026-11-30) — Wind Walk CAST-lane pins
 // (windWalkHandler.js; the WW2 machine lane lives in windWalkService.test.js,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-100: Dread Ambush (Gloom Stalker) Ambusher's Leap — once-per-COMBAT
 // speed_boost grant lifecycle, pinned at the DISPATCH layer: the whole decision

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: Phase 5 WEB consumer routing of expireStaleEffects (SP-126) — the
 // dispatch seam from a carrier's turn-start sweep to processWebAreaSave.

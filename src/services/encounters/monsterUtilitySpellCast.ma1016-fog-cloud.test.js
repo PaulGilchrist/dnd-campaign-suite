@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1016 fog lane: resolveUtilitySpellCastRow — the uses/innate axis the
 // recharge origin lacks. Ice Mephit "Fog Cloud" is the BY-NAME disk row

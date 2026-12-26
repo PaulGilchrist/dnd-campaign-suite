@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Wire-shape lock for the DeathSavePromptModal ROLL lane, run against the REAL
 // useRuntimeState store + REAL savePromptService behind a fetch spy. Lane

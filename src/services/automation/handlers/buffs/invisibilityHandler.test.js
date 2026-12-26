@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Invisibility handler: thin adapter over invisibilityShared.js.
 // This suite pins the regular-Invisibility contract (popup type, buff name

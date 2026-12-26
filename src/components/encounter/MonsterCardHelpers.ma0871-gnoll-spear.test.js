@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-18 — MA-0871 OWNER: Gnoll Spear two-handed versatile disk lock + row wiring (trimmed 6→2)
 // MA-0871: Gnoll Spear versatile "or 1d8 + 2 if used with two hands" was
 // misfiled into damage_dice_secondary — the MA-0426/0531 ADDITIVE combined

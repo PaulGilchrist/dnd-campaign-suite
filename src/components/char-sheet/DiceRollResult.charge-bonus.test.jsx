@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0007: Aarakocra Skirmisher Talons charge-damage clause — the GM-adjudication
 // offer ("30+ ft Charge: +3d4+2 Slashing?") rides the monster attack result popup

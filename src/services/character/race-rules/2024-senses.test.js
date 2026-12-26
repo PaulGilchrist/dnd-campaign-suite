@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 /**
  * LANE (family seam map in 2024-immunities.test.js header): getSenses only —

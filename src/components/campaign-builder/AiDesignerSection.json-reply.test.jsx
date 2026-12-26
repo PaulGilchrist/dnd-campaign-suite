@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Backlog 2026-11-01 AZ2 + 2026-11-22 PPP: designer-chat raw-JSON replies.
 // The chat lane sends no response_format by design, so any misbehaving model

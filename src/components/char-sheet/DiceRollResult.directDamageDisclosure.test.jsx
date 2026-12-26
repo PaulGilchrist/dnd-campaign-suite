@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // HHH 2026-11-21 improve damage-chip-disclosure: the Actions-table DAMAGE-column
 // chip is the ungated direct roller (useSimpleDamageRoll) — it rolls freely even

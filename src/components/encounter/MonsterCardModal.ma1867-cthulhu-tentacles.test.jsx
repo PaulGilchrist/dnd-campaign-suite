@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1867: Cthulhu "Tentacles" — compound attack+save row shipped attack-only;
 // the DC 26 Strength rider save half (post-hit → pulled 20 ft. + Grappled,

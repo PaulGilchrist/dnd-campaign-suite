@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // P4-a (§10.1/§10.4): session console — which pill is lit, clicks move the
 // phase with an audit, the ledger filters/enforces/caps honestly, and the

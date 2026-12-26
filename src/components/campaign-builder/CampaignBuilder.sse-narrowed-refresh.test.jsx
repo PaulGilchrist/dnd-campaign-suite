@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-07: 2026-12-07
 // Lane-isolation contract for the Drafts panel SSE merge (backlog 2026-12-07
 // drafts-panel-fanout, payload adoption 2026-12-07): mounting the panel loads

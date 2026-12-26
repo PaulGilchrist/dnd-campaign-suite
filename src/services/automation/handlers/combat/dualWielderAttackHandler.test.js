@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // FT-104: Dual Wielder dedicated bonus-attack lane — single off-hand attack,
 // own-turn gate, once-per-turn latch, refusal logs, no Flurry multi-fire.

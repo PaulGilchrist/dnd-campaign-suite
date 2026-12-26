@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-18
 // MA-1368: Quasit "Rend" — prose carries "Hit: 5 (1d4 + 3) Slashing damage,
 // and the target has the Poisoned condition until the start of the quasit's

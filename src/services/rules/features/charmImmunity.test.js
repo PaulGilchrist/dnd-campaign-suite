@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 // charmImmunity — the 5e charm-clause oracle (B2-4 charm-immunity-service-law).
 // Extracted from the W12(a) precedent (sleepService.js isSleepImmune charm

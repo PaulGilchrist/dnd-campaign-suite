@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // RitualMasterModal BODY lane (fix#362, ledger :622 rec #394): the first and
 // only lane for this host — pins the ritual filter (:18-21, level 1 AND

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // #386 audit. Disk-faithful fixtures (#387): the mocked fetch serves
 // public/data/resistances-immunities.json verbatim — the prod list is versioned on disk

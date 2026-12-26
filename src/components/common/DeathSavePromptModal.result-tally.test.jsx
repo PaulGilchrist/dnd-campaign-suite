@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-01 (run H improvement: result-face ladder tally)
 // DeathSavePromptModal — the running `Failures x/3 · Successes y/3` tally on
 // the result face (concentration modal's `cnp-result-total` disclosure is the

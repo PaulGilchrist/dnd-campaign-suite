@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0079: Adult Bronze Dragon Repulsion Breath picker adjudication — damageless
 // STR DC 19 cone. This lane owns the CONDITION + push combination path: failed

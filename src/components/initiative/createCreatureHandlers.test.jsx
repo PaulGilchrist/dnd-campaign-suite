@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Base lane for createCreatureHandlers.js: per-lane HP store writes (the hp-clamp and
 // sp069 lanes cite this file as their owner), death-save revival resets (cited by

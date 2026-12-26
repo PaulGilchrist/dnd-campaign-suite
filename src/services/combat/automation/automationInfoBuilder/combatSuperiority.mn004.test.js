@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MN-004: Commanding Presence reaction row never rendered — DISPATCH had no
 // combat_superiority_commanding_presence_reaction entry, so the collector's

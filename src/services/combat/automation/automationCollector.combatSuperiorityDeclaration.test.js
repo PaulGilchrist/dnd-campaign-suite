@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // S252 F1 census — the combat_superiority_declaration row lane (the
 // MN-002 family pattern: #2082 grant_attack, #2083 movement/skill_check —

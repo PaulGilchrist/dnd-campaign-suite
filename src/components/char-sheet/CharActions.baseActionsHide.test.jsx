@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Component-level click-lane coverage for CharActions' Hide & Dodge buttons:
 // rendered spans must reach their hook handlers with the component's props

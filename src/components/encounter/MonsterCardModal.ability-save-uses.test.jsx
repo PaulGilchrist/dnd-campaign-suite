@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-0020 modal-lane owner: Aboleth "Dominate Mind (2/Day)" save-row gate as
 // rendered/clicked in MonsterCardModal. Rides the REAL monsters.json row (data

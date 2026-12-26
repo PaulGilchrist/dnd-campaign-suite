@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Regression lock for bug-spell-overlay-placement-broken-non-secure-origin:
 // crypto.randomUUID only exists in secure contexts (HTTPS/localhost). LAN

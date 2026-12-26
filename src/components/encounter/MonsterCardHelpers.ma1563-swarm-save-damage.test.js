@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1563: Swarm of Poisonous Snakes "Bites" — the save leg shipped with the
 // attack pool only (damage_dice_primary "2d6" piercing), so every DC-chip

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // ─── Lane: screen-aware POI label floor (owner 2026-12-10 — world-board
 // settlement names had to be readable; the old zoom cap alone left them

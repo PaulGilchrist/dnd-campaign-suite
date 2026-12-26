@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // gridInput.test.js — shared grid-size-field validation for the twin map
 // generate modals (TE backlog 2026-11-12): the Terrain twin's silent clamp is

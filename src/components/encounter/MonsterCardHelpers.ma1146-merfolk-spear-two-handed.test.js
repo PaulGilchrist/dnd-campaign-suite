@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1146: Merfolk Spear versatile "or 4 (1d8) piercing damage if used with
 // two hands to make a melee attack" had NO authored damage_dice_two_handed

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-023 Avatar of Battle — disk-row-to-halving application lane.
 // Ticket contract: the 'Avatar of Battle' feature's verbatim automation envelope

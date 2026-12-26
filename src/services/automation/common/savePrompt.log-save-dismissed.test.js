@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // savePrompt.logSaveDismissed — the shared dismissal log-row producer of the
 // save-dismissed sweep family (2026-11-05). Modal producers without their own

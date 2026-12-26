@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 /* ------------------------------------------------------------------ */
 /*  savePath.js — S317 Psychic Veil FORCED-SAVE ender wiring at the  */

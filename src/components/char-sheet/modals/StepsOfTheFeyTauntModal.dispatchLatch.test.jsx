@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Committed-latch regressions for the B-sev-3 modal-local commit-face fleet
 // (the filed ⚠ line test-maintain-backlog.md:1373 — the 7 modal-local commit

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // skillValidation PAIR seam map (this file = choice-sources lane; core = skillValidation-core.test.js):
 //   • choice-sources (HERE): WHERE skill choices come from — getSkillLimits' skillChoiceSources

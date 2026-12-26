@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // MA-0104 helper lane: parseBanishTransportClause truth-table owner (MonsterCardHelpers.js:254-257
 // — guard / case-insensitive match / non-match) + BY-name disk fixture arming (#387) for the

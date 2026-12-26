@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // H3 (§17): turn-END zone-damage repeat consumer — engine lane tests.
 //

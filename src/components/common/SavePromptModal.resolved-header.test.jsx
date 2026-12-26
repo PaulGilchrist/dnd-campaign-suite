@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-01
 // SavePromptModal — header honesty across faces (backlog QE 2026-11-19,
 // re-baseline re-shape backlog 2026-12-01 run J). The ARMED face

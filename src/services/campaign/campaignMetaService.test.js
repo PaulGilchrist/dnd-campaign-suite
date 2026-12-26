@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Campaign meta client lane (server/routes/campaigns-meta.js twin):
 // getCampaignTypes stays defensive ({}) — a failed list read must never

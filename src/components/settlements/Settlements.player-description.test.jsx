@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Player description field (map-campaign-weave, owner ruling 2026-12-10): the
 // Settlements editor gains the authored player-facing line — prefill on edit,

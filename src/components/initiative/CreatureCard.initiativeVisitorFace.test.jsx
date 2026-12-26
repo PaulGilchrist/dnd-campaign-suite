@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Initiative cell visitor face (backlog 2026-11-11 LZ): a read-only (LAN) tab
 // must NEVER mount the permanently-disabled `initiative-input` shell — the

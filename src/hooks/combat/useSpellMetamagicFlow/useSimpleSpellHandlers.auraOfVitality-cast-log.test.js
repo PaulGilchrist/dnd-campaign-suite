@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // bug-aura-of-vitality-cast-log-stamps-first-board-creature — RUNNER leg only:
 // the auraOfVitality spec must (a) forward the DISK automation row bare

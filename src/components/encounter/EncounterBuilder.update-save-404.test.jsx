@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 /* Lane — update-save onto a deleted encounter row (404 recovery, QA backlog
  * 2026-10-28-S). Load arms the toolbar Update lane; if the disk row is deleted

@@ -6,6 +6,7 @@
 // buildFlurryAbilityDesc. Healing/Harm lanes live in the cla144 sibling;
 // generic handle/apply mechanics (and the ruling-4.6 RAW gate) in the main
 // bonusAttacksHandler.test.js.
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 

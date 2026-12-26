@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MN-017: Riposte trigger gates — gated arm-then-row (CLA-297/CLA-310 house standard)
 // Canonical riposte executor suite: gates, latches, economy, no-side-effect refusals.

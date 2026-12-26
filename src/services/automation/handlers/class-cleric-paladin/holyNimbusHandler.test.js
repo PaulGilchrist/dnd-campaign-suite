@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Behavioral contract tests for holyNimbusHandler.handle:
 //  - toggle OFF: buff removal, flag clear, elapsed-time clock cancel (SF3

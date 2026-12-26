@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // HexMap travel lane — travel-tool destination selection (arm → click payload, every guard,
 // right-click), the own-hex hint flag lifecycle (mount-side only), and the advance seam:

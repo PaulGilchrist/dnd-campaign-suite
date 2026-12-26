@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Double-press idempotency on the area-effect confirm lanes: the shared seam
 // (useConfirmableFlow.createConfirmHandler) pays and DISMISSES the pending at

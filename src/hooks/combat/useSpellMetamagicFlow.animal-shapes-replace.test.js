@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // ASLAN-3 WITNESS (test-only): UI-level replace-before-arm proof for the 5e
 // Animal Shapes family — the cast-lane cooperation that fix#45's service

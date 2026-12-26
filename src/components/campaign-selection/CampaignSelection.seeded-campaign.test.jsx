@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Seeded quick-create lane on campaign selection (arena-starter §2.3/§3.4):
 // the localhost-only create row (renamed standard create + Arena/Starter),

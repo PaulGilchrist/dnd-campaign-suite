@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 /* Lane #405 — Reset button → handleReset state-wipe contract (EncounterBuilder.jsx,
  * handleReset). handleReset touches ONLY component-local useState (sort state is

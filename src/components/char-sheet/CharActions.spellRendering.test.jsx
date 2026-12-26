@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CharActions spell-ROW lane: the action-bar spell rows' columns (name/level/
 // range/hit/damage/type), cell clickability and click dispatch (hit chip →

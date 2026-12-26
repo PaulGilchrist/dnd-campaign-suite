@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // MA-1582: Tarrasque legendary "Chomp (Costs 2 Actions)" was plain text with
 // zero affordance (FAIL(b)/DATA). Fix bytes: one DATA field

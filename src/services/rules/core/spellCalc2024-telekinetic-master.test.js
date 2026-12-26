@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-356 regression: Telekinetic Master (2024 Psi Warrior lv18 Fighter).
 // A Fighter has NO spellcasting table for a Psi Warrior (the disk class_levels

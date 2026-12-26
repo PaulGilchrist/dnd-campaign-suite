@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Close-restore regression (backlog 2026-11-17 sp-overlay adoption, second
 // half): the open-pull (28e103710) parks focus on the panel, but every close

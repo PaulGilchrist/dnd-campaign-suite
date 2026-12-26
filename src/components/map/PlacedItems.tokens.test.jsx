@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-11-01
 // Regression (bug-ai-dress-tokens-invisible-write-only-lane): AI-Dress monster
 // tokens now persist as placedItems rows of type 'monster' — the renderer

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Q14/#731 (E1+E2) DOM-seam fulfillment pin: the CharActions
 // PendingActionModalsHost seam for `secondaryTargetModal` must FULFILL the

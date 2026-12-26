@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Backlog improve `at-will-reaction-chip-999`: an At Will reaction authored with
 // the uses/maxUses:999 sentinel (Goblin Boss "Redirect Attack" — live repro of the

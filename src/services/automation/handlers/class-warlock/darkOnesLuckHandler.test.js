@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Main lane for darkOnesLuckHandler: owns popup/log description formatting
 // (full-string own-composition pins), the rollType branches (check/skill

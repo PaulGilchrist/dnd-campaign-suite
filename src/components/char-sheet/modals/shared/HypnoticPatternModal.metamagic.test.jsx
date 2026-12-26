@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // HypnoticPatternModal metamagic lane: Heightened Spell (note + radio wiring and
 // the disadvantage roll on the marked target) and Careful Spell (ally badges,

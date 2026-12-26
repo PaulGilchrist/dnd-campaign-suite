@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-110 regression: Elemental Affinity (2024 Draconic Sorcery lv6) — CONSUMER seam.
 // The chosen-type chooser stamps the runtime key `_Elemental_Affinity_chosenType`

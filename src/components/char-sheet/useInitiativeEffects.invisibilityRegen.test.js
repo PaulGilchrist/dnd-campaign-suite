@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-30
 // Lane (#invisibilityRegen): sole owner of clearActiveInvisibility and
 // clearActiveGreaterInvisibility at this seam. The restoreRegenerateTarget

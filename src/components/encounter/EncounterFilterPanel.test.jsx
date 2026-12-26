@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Component-unit lane for EncounterFilterPanel: the panel's own render surface and
 // callback payloads. Filter STATE / filterMonsters and the disk-derived

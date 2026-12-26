@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-19
 // PP173/#402 Wave 19 — disengage-action event source tier registration law:
 // lastDisengageAction is written campaign-level by EVERY producer lane that

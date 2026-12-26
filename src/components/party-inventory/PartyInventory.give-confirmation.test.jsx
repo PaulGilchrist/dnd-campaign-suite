@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Give-lane laws (party→player currency transfer):
 //  • The modal opens with every amount input at 0 (never the party balance) and the

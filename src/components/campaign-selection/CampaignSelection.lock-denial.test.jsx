@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Backlog 2026-11-11 LZ — quick-create lock denial is INLINE, not a full-page
 // dead end. A refused CREATE (the CAMPAIGN_LOCK 403 for an off-allowlist name)

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: SP-099 re-arm PRODUCER — clearResistanceUsedThisTurnFlags
 // (turnStartEffects.js:39-47): the campaign.targetEffects te-scan that

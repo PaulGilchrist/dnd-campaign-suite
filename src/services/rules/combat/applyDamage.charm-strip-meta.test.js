@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // LANE — applyDamage damage-triggered condition strip (removeCombatConditionsOnDamage,
 // applyDamage.js) owns the activeConditionMeta hygiene leg: every stripped condition

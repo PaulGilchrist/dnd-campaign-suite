@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Save-result sub-lane of the beguilingDefenses pair: covers the save-result
 // listener registered by handle() — promptId guard, listener teardown,

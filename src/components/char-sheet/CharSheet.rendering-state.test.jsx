@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CharSheet STATE lane — what the load-time fetchData seams stamp onto the
 // stats/props handed to children (applyPreparedSpells, applyAspectOfTheWilds,

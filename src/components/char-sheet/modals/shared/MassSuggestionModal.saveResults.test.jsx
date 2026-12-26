@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Save-result event lane of MassSuggestionModal: how the modal resolves the
 // save-result events answering player save prompts — charmed on fail (day-scale

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Generic/5e Dodge hook face: cannotAct gate, toggleBuff + addExpiration byte
 // payloads, toggle-off copy, name propagation (pinned via a non-default name so

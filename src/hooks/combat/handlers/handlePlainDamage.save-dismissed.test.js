@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Stuck-listener rollback leak (consolidated item 13 facet): Death Strike's
 // resolveDeathStrike waited on a RAW `save-result` window listener with no

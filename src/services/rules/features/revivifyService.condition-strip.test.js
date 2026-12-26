@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Revive-crossing `unconscious` strip — Revivify SPELL-LANE end-to-end pin
 // (QY backlog 2026-11-15; trimmed 2026-12-24). The lane commits through the

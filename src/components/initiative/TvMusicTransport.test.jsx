@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-11-08
 /* Lane: TV tracker music transport (improve 2026-11-08 EM backlog). While the
  * full-screen tracker is up, the header shows a minimal Pause/Stop transport

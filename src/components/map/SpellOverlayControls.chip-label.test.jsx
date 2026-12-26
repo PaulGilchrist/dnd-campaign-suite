@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Locks the zone-distinctive chip identity (backlog 2026-11-08 EQ): with 2+
 // active zones every chip must name WHICH zone it belongs to via its origin

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: step-BODY behavior of all three attack-roll chooser riders in attackRollRiders.js —
 // CLA-188 Cunning Strike chooser, FT-022/023 Charger chooser, and the Superiority

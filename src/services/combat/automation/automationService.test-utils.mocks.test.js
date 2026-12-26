@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Contract lane for the vi.mock factories in automationService.test-utils.js — the ONLY
 // thing this file owns. Both mocks contain real authored logic (a '+N Name' parser and an

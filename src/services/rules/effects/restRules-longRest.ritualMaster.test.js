@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // FT-068 lane: what the LONG REST does to Ritual Master bookkeeping.
 // restRules-longRest.js:713-718 writes the ONLY long-rest re-arm of the Quick Ritual

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: spell-overlay service — AoE overlay resolution + map distance badges for the
 // spell-target UI. SOLE OWNER (verified by consumer census) of: GET /spell-overlay

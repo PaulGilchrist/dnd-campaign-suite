@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Backlog 2026-11-13: approving/rejecting a draft used to ride the plain CRUD
 // save/delete lane with NO campaign-log trace — another GM tab could not see

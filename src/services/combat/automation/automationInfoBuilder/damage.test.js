@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // ── Canonical unit home for the damage lane (family split map:
 // automationInfoBuilder.test.js — damage_bonus / damage feat-gate / GWF

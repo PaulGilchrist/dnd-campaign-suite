@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Unit-level owner of the usePostRestoreNotice contract (per the coverage split
 // declared in App.post-restore.test.jsx): notice parsing/consumption from

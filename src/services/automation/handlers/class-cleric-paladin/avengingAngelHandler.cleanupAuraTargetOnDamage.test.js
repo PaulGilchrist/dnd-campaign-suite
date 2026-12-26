@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Unit lane for cleanupAuraTargetOnDamage (aura tracking-list removal + log on damage).
 // Condition removal itself lives in applyDamage.js; the applyDamage call-site

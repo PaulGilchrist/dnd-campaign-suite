@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-17 — four-feature reroll lanes: per-feature token+full-string breakdown pins, spend pins (value+campaign shape + write-count — fixpass#451 de-dup'd the FF/DS/GM double-write; the handler owns the single spend write), per-pool lane gating at fixpass#452 (the cross-pool legs REMOVED — the 2 cross-lane pins flipped to per-pool regression pins), mock keys mirrored to #1935-#1945, phantoms purged, 18→13 trim
 // SavePromptModal — class-feature reroll lanes at the save-prompt seam:
 // Fanatical Focus (Barbarian, +rage-damage reroll), Disciplined Survivor

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CANON framework base for the monsterLegendaryUses family. Generic behavior
 // lives HERE; per-monster disk-byte tickets own their own lanes.

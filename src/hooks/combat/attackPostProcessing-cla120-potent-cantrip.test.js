@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Unit seam for processPotentCantrip (attackPostProcessing.js) — the 2024
 // Potent Cantrip MISS-half lane. Family map (siblings own these, NOT

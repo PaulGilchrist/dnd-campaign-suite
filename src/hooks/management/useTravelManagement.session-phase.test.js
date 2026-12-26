@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: useTravelManagement's L5 §10.1 session-phase OWNERSHIP seam
 // (bug-autoencounter-travel-phase-clobber): an INACTIVE exit restores

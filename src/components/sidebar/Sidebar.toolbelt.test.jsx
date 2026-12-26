@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Sidebar-level toolbelt wiring (learnability backlog Item 1): the stored
 // hidden set drops a view's button for BOTH origins while every neighbour

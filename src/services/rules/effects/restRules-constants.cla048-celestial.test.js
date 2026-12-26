@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // CLA-048: 2024 races.json Celestial Revelation is recharge:'long_rest' only —
 // a spent `_celestialRevelationUses` counter (0) must SURVIVE a Short Rest

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Attack-rider maneuver dispatch lane (Fighter superiority): the hook-side seam
 // between resolveAttackDamage's pause, handleAttackRiderManeuverUse/Skip, and the

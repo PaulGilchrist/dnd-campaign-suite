@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // createEffectAdderHandlers base lane: GM add-effect tab dispatch (effects/
 // conditions/concentration), the canonical early-return guard, exact te append

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // FT-015 Boon of Recovery (Last Stand) long-rest recharge — the SEAM lane.
 // Stateful runtime-store fake: pins the latch key CONTRACT across the write

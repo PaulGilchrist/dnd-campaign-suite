@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Backlog 2026-11-03 (CK): the map-row type badge used to be nested inside
 // .maps-manager-item-name with no whitespace, so screen readers and innerText

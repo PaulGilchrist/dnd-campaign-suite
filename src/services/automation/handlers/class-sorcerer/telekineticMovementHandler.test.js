@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-357 regression: chooser modal + isWithinRange gate + te + refusal log +
 // raw `30_ft` token never leaks into popup/log prose.

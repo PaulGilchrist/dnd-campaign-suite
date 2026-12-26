@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Area-helper lane of the generic picker (Forcecage, owner shape "A: in-modal
 // area helper"): with an active indoor map + token-holding candidates the

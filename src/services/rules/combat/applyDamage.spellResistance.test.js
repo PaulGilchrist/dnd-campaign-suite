@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // CLA-324 Spell Resistance (Abjurer lv14) — owner of the SPELL-ORIGIN seam at applyDamage:
 // which arms fire the categorical 'Spell' reduction (options.isSpellDamage, campaign

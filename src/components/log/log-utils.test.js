@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Unit tests for the pure log helpers in log-utils.js: filterLogEntries
 // (AND-semantics facets + rollType sub-facet contract), getEntrySearchText

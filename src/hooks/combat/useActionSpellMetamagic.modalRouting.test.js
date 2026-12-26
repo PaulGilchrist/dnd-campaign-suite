@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // CLA-389 routeCastModal decision table for THIS lane only: how showCastPopup
 // unwraps a castResult shape and picks a sink. This file owns the top-level

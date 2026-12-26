@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SP-100 confirm-stage refusal lane: gate-stage arming is covered by
 // spellGates.revivify.test.js (picker payload matrix, authoritative),

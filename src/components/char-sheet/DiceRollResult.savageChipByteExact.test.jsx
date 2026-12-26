@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // NB 2026-11-18 backlog (popup-footer leading-space family, sibling of
 // 2da7466dd): the Savage Attacker chip that rides the damage-result popup face

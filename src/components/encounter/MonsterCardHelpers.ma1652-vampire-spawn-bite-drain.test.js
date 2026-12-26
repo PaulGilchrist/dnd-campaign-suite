@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1652: Vampire Spawn "Bite" (actions[2], DC 14 Constitution, 1d4 + 3
 // Piercing plus 3d6 Necrotic) — FAIL(a)/DATA fixed at the data layer by

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Regression (bug-party-inventory-currency-rapid-click-collapse): rapid chip clicks in a
 // single synchronous task each read the SAME stale closure snapshot of `inventory`, so

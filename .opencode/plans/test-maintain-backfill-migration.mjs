@@ -28,6 +28,9 @@ import { join } from 'node:path';
 const DRY_RUN = process.argv.includes('--dry-run');
 const BACKFILL_DATE = '2026-11-26'; // the date-stamp backfill day (mtime of the artifacts)
 const MARKER = '@maintained-by-ai';
+// Anti-tamper guard comment (owner ruling 2026-12-26) — kept in sync with
+// test-maintain-guard-comment-migration.mjs and the test-maintain command's step (e).
+const GUARD = '// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.';
 const BUFFER_MS = 60 * 1000; // same buffer the builder uses
 
 // Walk src/ for test files.
@@ -99,8 +102,11 @@ for (const file of targets) {
   const now = Date.now();
   const stamp = `${localDate(now)} ${localTime(now)}`;
   const lines = readFileSync(file, 'utf8').split('\n');
-  const idx = lines.findIndex((l) => l.includes(MARKER));
+  let idx = lines.findIndex((l) => l.includes(MARKER));
   if (idx === -1) { console.error(`SKIP (no marker line): ${file}`); continue; }
+  // Ensure the anti-tamper guard comment sits directly above the marker (owner ruling 2026-12-26 —
+  // every marker writer must write the guard; idempotent).
+  if (!(idx > 0 && lines[idx - 1].trim() === GUARD)) { lines.splice(idx, 0, GUARD); idx += 1; }
   const replaced = lines[idx].replace(/(@maintained-by-ai\s+)\d{4}-\d{2}-\d{2}/, `$1${stamp}`);
   if (replaced === lines[idx]) { console.error(`SKIP (date token not replaced): ${file}`); continue; }
   lines[idx] = replaced;

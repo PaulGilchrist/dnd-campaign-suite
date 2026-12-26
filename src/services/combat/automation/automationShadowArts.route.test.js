@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-308 Shadow Arts ROUTE lane — dispatch selection ONLY: automation.type
 // 'shadow_arts' → facade buildAttackInfo (misc.js re-aggregates core-handlers.js)

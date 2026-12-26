@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 /**
  * SpellDetailPopup — consumed-material row and MOD resolution in the upcast selector.

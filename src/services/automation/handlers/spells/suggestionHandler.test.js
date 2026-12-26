@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // # suggestionHandler — Suggestion (SP-113): single-target WIS save, dcSuccess 'none', Charmed
 // on fail, damage-break ender. NOT a delegation shell — unlike the charmMonster/charmPerson pair

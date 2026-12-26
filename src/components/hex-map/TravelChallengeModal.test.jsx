@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Scope: TravelChallengeModal's OWN internals (content, tally, approach rows,
 // roll gating + the once-per-character face, attempt history, roller identity,

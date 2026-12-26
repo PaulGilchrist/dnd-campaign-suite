@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // S247 FACE 3 (owner ruling 2026-12-23 — "all book written rules to be honestly
 // implemented and accurate to those rules"): the Crown of Madness turn-END

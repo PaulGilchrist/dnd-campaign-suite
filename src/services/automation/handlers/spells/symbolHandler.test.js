@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // THEME 3 (owner ruling 2026-12-21 — Symbol build, "scope as its own wave")
 // — symbolHandler pins. Disk rows QUOTED (both carry NO automation block —

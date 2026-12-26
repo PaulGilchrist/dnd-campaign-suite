@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 /* Lane: stop-retires-chrome law (backlog 2026-11-12 NN). With no mood armed
  * the sidebar transport must render NO Play/Pause or Stop button — the

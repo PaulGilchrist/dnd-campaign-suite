@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Regression (bug-inventory-chip-cross-tab-full-doc-clobber): currency-chip writes used
 // to POST the tab's WHOLE inventory snapshot through the 400ms trailing debounce, so two

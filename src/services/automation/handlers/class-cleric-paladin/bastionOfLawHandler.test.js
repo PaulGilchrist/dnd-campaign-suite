@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Unit lane for the Bastion of Law handler (sorcery-point-funded ward cast on an ally).
 // Pins the runtime-key write contract (bastionOfLawActive/WardDice/WardSource/WardUsed/

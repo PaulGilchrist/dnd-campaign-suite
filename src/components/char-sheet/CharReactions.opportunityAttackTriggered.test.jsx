@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // PC-sheet PENDING-TRIGGER opportunity-attack resolution (bug-monster-oa-
 // resolution-auto-missed-by-melee-range-gate, PC face of the root bug).

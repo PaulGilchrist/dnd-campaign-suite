@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SP-092 regression lane: 2024 canonical Prismatic Spray damage rays roll 12d6,
 // half on a successful DEX save. The 5e twin stays 10d6 (RAW) — as of fixpass

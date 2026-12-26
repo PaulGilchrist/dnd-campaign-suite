@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MoonlightStepResourceModal — the resource-POOL conversion modal mounted by
 // CharActionModals.jsx (spell slot → Moonlight Step uses). This file pins the

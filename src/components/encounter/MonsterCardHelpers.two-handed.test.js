@@ -4,6 +4,7 @@
 // buildTwoHandedVariantOffer yields the offer with BOTH formulas (two-handed
 // swap formula + one-handed base/default); select-log records each choice;
 // sibling drider rows without the field stay byte-inert.
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // OWNER LANE (generic two-handed): the offer-shape, byte-inert null-offer, and
 // two-vs-one select-fork tests below are cited by sibling MA lanes (#523 ma0871,

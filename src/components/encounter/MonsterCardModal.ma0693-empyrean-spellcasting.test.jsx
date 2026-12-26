@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28 — trimmed 4→2 (ma0543 twin pattern): one
 // consolidated disk-row data lock (typo grep-zero + BY-name extraction +
 // exact-match spell-DB resolution + 1/Day gate map folded into one

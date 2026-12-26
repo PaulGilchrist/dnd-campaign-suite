@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — re-trim 12→8: disk locks consolidated into ONE
 // it.each (MA-1170 + MA-1242 verbatim rows; prose pins dropped — zero behavioral
 // value, the automation toEqual IS the verbatim invariant), corrupt-round family

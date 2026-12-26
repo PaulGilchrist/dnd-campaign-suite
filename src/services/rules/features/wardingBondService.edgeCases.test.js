@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE: this .edgeCases file owns ONLY the three #1425/#1426/#1427 byte families
 // (re-trimmed 2026-12-12 to the minimum strong set — see PRUNED below):

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Multi-stage state-machine lane — unique seams only:
 //  * True Polymorph path-storage: path-select persists the chosen path on the open

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Shared hit-area class contract (backlog 2026-11-01 BB): every GM hit shape
 // across the placed-marker lanes carries the ONE shared class `placed-hit-area`

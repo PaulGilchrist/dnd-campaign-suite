@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SP-080 no-spend family (§CLA-208 pay-no-effect) gate lane: Maze has no chooser
 // modal, so gateMetamagic resolves the exact same armed initiative target mazeHandler

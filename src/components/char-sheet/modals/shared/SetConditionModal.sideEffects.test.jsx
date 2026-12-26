@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: SetConditionModal side effects only — immunity denial on the player-prompt
 // seam (advisory, no ledger, incl. the per-condition applied/immune split),

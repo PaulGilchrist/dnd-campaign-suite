@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Lane: LAN (non-localhost) gating of the GM create affordances — the half
 // of the isLocalhost law no sibling file pins. The localhost face lives

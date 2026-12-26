@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // Roadmap Item 8 — pin for the ONE canonical XP → implied-level ladder used by
 // the LEVEL UP celebration. This file is the strongest home for the shared

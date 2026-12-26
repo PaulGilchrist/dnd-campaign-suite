@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // LANE: NPC_FORM_HANDLERS → runShapechange ONLY (npcClickFormHandlers.js :154-177, guard :226).
 // Shapechange-lane distinguishing bytes vs the polymorph/wildshape siblings: type is NEVER

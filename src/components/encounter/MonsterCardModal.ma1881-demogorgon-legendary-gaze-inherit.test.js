@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1881: legendary Gaze CHILD (`delegates_to:"Gaze"`) inherit-of-variants —
 // PURE-FUNCTION lane: pins what legendaryDelegateChooserAction

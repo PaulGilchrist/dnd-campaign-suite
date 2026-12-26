@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Regression ledger for bug-boon-nat1-conversion-keeps-critical-miss-banner:
 // Boon of Combat Prowess ("Fearless Aim") legitimately converts a natural-1

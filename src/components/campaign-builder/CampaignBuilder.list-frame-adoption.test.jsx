@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-07: 2026-12-07
 // Payload-adoption lock (improve 2026-12-07 drafts-approve-payload-adoption,
 // backlog run-BN bullet): the `<kind>-list` SSE frames carry the mutation

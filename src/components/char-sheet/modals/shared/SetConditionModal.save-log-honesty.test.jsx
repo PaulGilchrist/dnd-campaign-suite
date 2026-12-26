@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-03
 // Regression lock for bug-setconditionmodal-saves-logged-as-caster-damage-rolls:
 // a condition-only SetConditionModal save (Celestial Revelation → Necrotic

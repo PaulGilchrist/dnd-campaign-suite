@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-01
 // targetName-fallback + ghost-warn contract (backlog 2026-12-01 run H
 // silent-badge-filter): a te row arriving with only `targetName` (wildcard

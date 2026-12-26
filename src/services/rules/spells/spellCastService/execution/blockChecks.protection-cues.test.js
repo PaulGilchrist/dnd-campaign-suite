@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-03
 // Protection-blind picker leaves (backlog 2026-12-03 run AI): the side-effect-
 // free mirrors of the Globe/Forcecage/AMF gates that pre-commit picker faces

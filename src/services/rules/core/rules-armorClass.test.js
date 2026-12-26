@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // 5e canon rows of rules.getArmorClass (src/services/rules/rules-armorClass.js).
 // 2024 divergences live in rules-armorClass-2024.test.js (which cites several of

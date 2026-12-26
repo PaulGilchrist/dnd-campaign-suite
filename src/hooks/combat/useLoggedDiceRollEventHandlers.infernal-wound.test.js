@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // MA-0367 (PC-target combo save-result seam): Bearded Devil Infernal Glaive —
 // a failed DC 12 CON save inflicts the wound via infernalWoundService; the

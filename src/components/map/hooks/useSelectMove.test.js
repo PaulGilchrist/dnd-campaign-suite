@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Lane: useSelectMove — GM select+move over walls/placedItems (Map.jsx, select tool).
 // Interaction-tools matrix: ruler owns measurement (see useRuler.test.js — this hook only

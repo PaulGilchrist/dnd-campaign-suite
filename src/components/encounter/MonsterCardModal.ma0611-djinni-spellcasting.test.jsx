@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-0611 data lock: Djinni Spellcasting + the MA-0421/MA-0524/MA-0532/MA-0576
 // markup-gap template family (19 extension rows committed onto this byte-shape).

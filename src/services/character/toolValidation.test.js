@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 improve-and-trim: stale 2026-10-16 marker refreshed (parsing #1885 rec); added padded-table-hit leg (lookup-input trim — no sibling can fail its removal); added full export-face census pinning retired-export absence both directions per services #1886; entry contracts confirmed owned by .limits (covered there stronger, not restated).
 // toolValidation MAIN lane (#2065): the direct-unit lane — normalizeCategory's falsy/
 // null-identity guard cell (declared by services #1886: "null-identity remains pinned

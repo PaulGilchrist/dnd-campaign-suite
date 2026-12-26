@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 // CLA-312 feat-lane regression: once-per-long-rest feat free casts
 // (perSpellTracking entries, uses/recharge entries, and the CLA-252/CLA-308

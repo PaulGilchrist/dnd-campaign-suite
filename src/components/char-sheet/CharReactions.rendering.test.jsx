@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 CharReactions REACTION-ROW VISIBILITY lane: which rows appear under which
 // states — reaction-spell section gate (length-guard legs vs filter leg) and
 // the PWH stance-row negative. Pre-refresh harness purged (slow #1970 idiom):

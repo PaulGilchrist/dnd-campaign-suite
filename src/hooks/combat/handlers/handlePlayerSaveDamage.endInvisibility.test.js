@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Owner file for the invisibility GATE of the forced-success save seam in
 // handlePlayerSaveDamage: the careful-spell and contact-patron routes both

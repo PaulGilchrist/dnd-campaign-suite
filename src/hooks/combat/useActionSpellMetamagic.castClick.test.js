@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Lane: handleActionSpellDamageClick (spell-damage cast click) in
 // useActionSpellMetamagic. Authority for: the damage-click dispatch

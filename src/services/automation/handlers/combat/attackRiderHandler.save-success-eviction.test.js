@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // attackRiderHandler.handleRiderSave ROW-LIFECYCLE lane: a SAVE SUCCESS evicts
 // the pre-save descriptor row from the campaign-root targetEffects store —

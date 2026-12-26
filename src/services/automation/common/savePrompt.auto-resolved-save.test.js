@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-04
 // Regression home for createAutoResolvedSave — the prompt-free NPC auto-resolve
 // lane (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-after-auto-resolve).

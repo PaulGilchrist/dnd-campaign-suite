@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Canonical home for setRuntimeObject contract tests (useRuntimeState.js).
 // Pure in-memory store behaviour with mocked fetch — deterministic, no timers,

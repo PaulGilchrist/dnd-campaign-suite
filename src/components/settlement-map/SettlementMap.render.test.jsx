@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-16
 // SettlementMap Phase-0 render laws (settlement-maps plan §3.1): the board
 // renders straight off the document — grid, smoothed road ribbons, rotated

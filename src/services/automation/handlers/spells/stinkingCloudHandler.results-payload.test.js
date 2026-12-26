@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Results-face RECORD contract (improve-condition-aoe-results-face, 2026-11-24):
 // this file pins ONLY the `aoe_condition_results` records —

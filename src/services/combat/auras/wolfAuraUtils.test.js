@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 sweep: merged 3 mismatch-buff rows into one exact-pair row; dead-fixture legs (Druid/Monk buffs off-grid) made live; dropped same-branch restatements (solo-attacker row, skipRangeCheck attacker/self sub-legs, gridless off-roster/NPC-only/no-buff/self-target/edited-flip rows); merged betrayal pair; null-combat-summary + missing-creatures consolidated.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 

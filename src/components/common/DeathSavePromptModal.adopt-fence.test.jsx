@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-01
 // DeathSavePromptModal — reload-replay adopt lane behind the run-N clear
 // fence. Mirrors ConcentrationPromptModal.adopt-fence.test.jsx: the enter-seam

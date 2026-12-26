@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-230 lane (consumeOneShotAdvantage, attackPostProcessing.js:330-341): a
 // one-shot next_attack_advantage te (Moonlight Step / Shadow Step / Steady Aim /

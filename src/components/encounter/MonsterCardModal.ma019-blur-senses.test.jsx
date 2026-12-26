@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — trimmed to the two MA-0019-distinct attacker-sense legs
 // (Blindsight immunity vs ordinary Disadvantage fold) through the real
 // computeConditionEffects→combineAttackModes seam; 7 bisect-dead service mocks

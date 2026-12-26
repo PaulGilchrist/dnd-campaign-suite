@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // W-MONK #42/#43: 5e (2014 PHB) Martial Arts canonical gate + damage-die
 // swap — the 5e twin of attackCalc2024.cla225-martial-arts-gate.test.js.

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Condition-AoE modal save-prompt hooks + the page-local live registry
 // (bug-aoe-live-save-stamped-reload-lapse, shared-hook lane).

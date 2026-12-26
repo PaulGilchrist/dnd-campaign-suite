@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // SheetMiniStatBar (player-experience-polish P5) — pure render of the sheet's
 // existing stats: AC / live HP / effective speed / condition count. The live

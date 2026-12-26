@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Overchannel channel of SpellDetailPopup: checkbox eligibility, the live
 // necrotic-damage notice driven by the REAL damage table in overchannelHandler

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // interceptionHandler MAIN lane: early-return GATE behavior only — exact refusal
 // message, the one fleet refusal row, the zero-write census, and gate-order

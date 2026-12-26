@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Deterministic handler-contract suite for the psychic_spells popup handler: pins the
 // owned _<FeatureName>_damageType runtime key (exact-key pins, read-key/write-key

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — trimmed 9→4, spellcasting lane only (cataclysm
 // legendary/delegate legs owned by MonsterCardModal.legendary-uses-elemental-
 // cataclysm.test.jsx #629; generic uses-counter/refusal/At-Will-recast and

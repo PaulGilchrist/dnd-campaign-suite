@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-2054: Yamata no Orochi "Head's Vigil" (legendary_actions[2]) DATA fingerprint.
 // The MA-1974/MA-2002 ACTIVE-TRAP family: prose-only row starved of the MA-0051

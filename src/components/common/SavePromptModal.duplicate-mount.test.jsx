@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // SavePromptModal — duplicate same-kind overlay mounts (backlog 2026-11-07 DJ).
 // A single dispatch must mount exactly ONE save-prompt overlay in the

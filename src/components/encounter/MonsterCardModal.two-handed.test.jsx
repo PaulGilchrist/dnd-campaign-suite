@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-0325: Azer Warhammer advertised two-handed 1d10+3 variant (monsters.json
 // damage_dice_two_handed) — GM-adjudicated choice on the monster attack HIT

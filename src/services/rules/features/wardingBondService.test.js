@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE: base face of the wardingBondService family — owns (a) the buff-lookup gate
 // BLOCK census (source :128-133: every input shape that must stop before any distance,

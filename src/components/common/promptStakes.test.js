@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // promptStakes (player-experience-polish P1) — the one plain-English
 // consequence sentence per prompt family. Pure builders: every branch is a

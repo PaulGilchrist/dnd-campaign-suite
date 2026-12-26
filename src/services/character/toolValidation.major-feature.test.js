@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 improve-and-trim: defensive major join converted to 2-row it.each (mixed-category error leg + filter(Boolean) unknown-drop positive leg, previously unpinned), defensive lane result now full-shape toEqual per limits #1883 bar.
 // toolValidation MAJOR-feature lane (#2062): Fighter majors "Tool: " row extraction in
 // applyMajorFeatureGrants — the join where getMajorFeatureProficiencyChoices rows become

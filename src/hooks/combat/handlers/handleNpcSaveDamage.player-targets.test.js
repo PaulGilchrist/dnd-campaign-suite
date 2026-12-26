@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Scope note (2026-12-26 trim): the player-target death-save/currentHitPoints
 // tests this file was created for were REMOVED with a dead-code report — the

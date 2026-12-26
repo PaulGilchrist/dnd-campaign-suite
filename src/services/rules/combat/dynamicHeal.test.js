@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // fixpass#300 (#22 warMagic trio — ruling A) capability unit pins: the
 // 'half_damage' dynamic-heal contract. resolveDynamicHealAmount faces: even /

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Item 4 print-handout shell contract: the preview portals to document.body
 // (so its print isolation lane — body > :not(.handout-preview-portal) — sees

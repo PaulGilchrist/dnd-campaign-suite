@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // MA-0298 Soul Tome trap SERVICE lane (self-owned bytes only). Provenance:
 // attacker 'Arcanaloth' + 'Banishing Claw (Requires Soul Tome)' live in

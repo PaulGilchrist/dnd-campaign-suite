@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-14
 // run2#3066 transport contract: refineEntity NEVER rejects — a network
 // rejection (server down, hiccup) degrades to the same ok:false shape the

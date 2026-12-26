@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0882 component lane: GrantReactionLink chip in MonsterAction.jsx — automation
 // {type:"monster_grant_reaction", effect:"incite_rampage", range_ft:60} (Gnoll Pack

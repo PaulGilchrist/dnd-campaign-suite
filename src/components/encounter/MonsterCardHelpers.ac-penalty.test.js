@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — MA-0115 OWNER truth-table for parseAcPenaltyClause
 // (MonsterCardHelpers.js:226), the ac_penalty te parse lane. Branches:
 // guard (non-string) → null; regex match /[\u2212-]\s*(\d+)\s*penalt(?:y|ies) to AC/i

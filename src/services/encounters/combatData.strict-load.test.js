@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Regression: bug-eb-join-swallowed-network-fail-phantom-row — READ side.
 // loadCombatSummary conflated "fetch failed" with "no combat" (always null),

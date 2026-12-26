@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // ─── Lane: Map container context-menu wiring ──────────────────────────────────
 // OWNED here — the container seam only: how Map.jsx reacts to right-clicks.

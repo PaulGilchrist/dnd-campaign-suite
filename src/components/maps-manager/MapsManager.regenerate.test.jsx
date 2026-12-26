@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Row-level Regenerate-from-stamped-opts lane (VG backlog 2026-11-12; list-envelope
 // data VX 2026-11-12; render-only-when-stamped doctrine owner-ratified 2026-11-23):

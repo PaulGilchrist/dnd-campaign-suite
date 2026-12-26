@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-09
 // Lane: the floor-style known set (map-visual-polish Phase 3, audit item 15) —
 // the closed rules set both the 2D patterns and the 3D textures consult.

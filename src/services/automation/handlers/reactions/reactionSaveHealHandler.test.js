@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Relentless Rage save-then-heal reaction lane over reactionSaveHealHandler.handle()
 // (automation type `reaction_save_heal`; wired in automation/index.js,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-01
 // MATERIAL_REGISTRY ↔ inventory-catalog completeness law (owner ruling 2026-12-01):
 // every costly-material component name that the strict `name === itemName` backpack

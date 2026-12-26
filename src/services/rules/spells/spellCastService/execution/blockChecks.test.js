@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // blockChecks.js module-direct lane (BASE): every blocking gate pinned individually.
 // OWNERSHIP (verbatim, #1465): 'beast-spells lane owns: CLA-404 4-quadrant table,

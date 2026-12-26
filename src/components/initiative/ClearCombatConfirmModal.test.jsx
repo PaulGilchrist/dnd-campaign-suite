@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Lane: ClearCombatConfirmModal — the copy/chrome layer for the Initiative
 // "Clear" overlay (backlog 2026-11-08 EK, replaces the retired native

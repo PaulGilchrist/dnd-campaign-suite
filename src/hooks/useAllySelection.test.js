@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Behavior contract tests for the ally-selection helpers (useAllySelection.js),
 // exercised against the REAL runtime store (server-first pattern) with only the

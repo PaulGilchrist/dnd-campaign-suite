@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane: npcsService.js — the ONLY verifier of /api/campaigns/:c/npcs CRUD transport (exact-if-fetch #1010).
 // Split (owner #1180): npcGenerator.test.js owns /data/* transport; npcFormUtils.test.js owns form

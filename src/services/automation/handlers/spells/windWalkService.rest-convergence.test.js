@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // LANE WW2 (owner ruling W-RULE-2, dispatch 2026-11-30): "a short/long rest
 // ends EVERYTHING cleanly." This file drives the REAL short-rest clock

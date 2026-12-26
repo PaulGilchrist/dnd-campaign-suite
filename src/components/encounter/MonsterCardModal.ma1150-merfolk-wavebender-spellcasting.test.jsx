@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-1150 regression: Merfolk Wavebender Spellcasting.
 // Defect 1 — the advisory cast log stamped the spell-side 5e dc_type ("DEX")

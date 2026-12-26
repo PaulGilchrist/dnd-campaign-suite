@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // GM-only initiative gate (bug-player-clients-can-hijack-initiative): live 2026-10-24 a LAN
 // player tab clicked Next → and the FULL turn-turnover cascade wrote server-side

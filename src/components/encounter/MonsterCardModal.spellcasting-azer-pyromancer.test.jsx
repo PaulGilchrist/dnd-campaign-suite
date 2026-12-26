@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-0328 regression lane — Azer Pyromancer Spellcasting save-leg DC 15.
 // Pre-fix the row authored only prose ("spell save DC 15") with no numeric

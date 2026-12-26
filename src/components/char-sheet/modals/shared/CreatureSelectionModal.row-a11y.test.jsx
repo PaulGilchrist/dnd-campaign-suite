@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-01
 // Accessible-name composition of the picker rows (backlog 2026-12-01 run E):
 // before the fix the label textContent concatenated name/HP/distance/area

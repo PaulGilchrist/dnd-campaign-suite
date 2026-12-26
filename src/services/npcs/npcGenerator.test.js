@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane: npcGenerator.js — pure random custom-NPC factory. Sole export: generateNPC(existingNPCs).
 // Split (owner): npcsService.test.js owns campaign-CRUD transport (/api/.../npcs);

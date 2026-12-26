@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Use Magic Device (CLA-374, Rogue Thief 2024): passive toggle handler — owns
 // activation/deactivation of the 'use_magic_device' buff on activeBuffs, the

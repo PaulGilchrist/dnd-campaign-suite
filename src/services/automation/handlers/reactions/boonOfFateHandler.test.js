@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Unit contract for the Boon of Fate handler (registered in automation/index.js
 // as modify_d20_roll; applyBoonFateChoice consumed by BoonFateModal.jsx, which

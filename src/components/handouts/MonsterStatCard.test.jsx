@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Item 4 monster print card contract: the printed face is the monsters.json
 // row verbatim — standard 5e stat-block lines, ability grid, CR/XP, and the

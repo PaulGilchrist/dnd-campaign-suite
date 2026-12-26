@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 /* Lane: remote-ownership chip (backlog 2026-10-29-AF). Post-576be121d the
  * stand-down tab's transport WORKS (its Pause commands the owner), but its UI

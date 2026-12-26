@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // ─── Lane: placed-item CLICK-select → visible delete dock ────────────────────
 // OWNED here — the click-to-select affordance lane (backlog 2026-10-25:

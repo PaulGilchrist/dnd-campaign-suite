@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // suggestionService lane — lv2 Enchantment mind-affecting forwarder (single-target Suggestion).
 // triggerSuggestion is the cast seam invoked LIVE by triggerSpells.js handleSuggestion, which

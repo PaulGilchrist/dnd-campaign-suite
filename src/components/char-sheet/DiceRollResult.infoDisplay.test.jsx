@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // Info-display lane of the DiceRollResult family: the breakdown line (formula,
 // d20/dice span, modifier text incl. bonusDetail, the bonus+modifier summation

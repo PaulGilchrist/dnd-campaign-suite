@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // spellCastHandler .wildCompanion lane — #1972, LAST of the spellCast septet.
 // Owns per SEPTET SEAM MAP (spellCastHandler.damage.test.js header, the law):

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // bug-monster-ranged-attack-wrong-range-bands: dual-notation ranges ("80/320 ft.",
 // 79 authored bestiary fields) used to fail rangeToFeet's anchored single regex

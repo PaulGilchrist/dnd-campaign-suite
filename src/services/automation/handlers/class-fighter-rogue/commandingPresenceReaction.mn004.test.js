@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MN-004: Commanding Presence reaction executor rule deviations — the die was
 // spent twice (once on the check, again here), disadvantage went down a phantom

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: automationPassives WM-008 — the kind-bucket gate × replaceMastery
 // precedence matrix of collectWeaponMastery. The WM-008 bug: the gate

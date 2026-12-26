@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Spoken narration service (combat Phase 1 + travel extension) — the pure
 // logic: log-entry → descriptor mapping, combatSummary seam diffs, the travel

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CharActionModals.jsx HOST wiring for two modal lanes (the modal components
 // are mocked to minimal doubles — their own behavior lives in modals/**):

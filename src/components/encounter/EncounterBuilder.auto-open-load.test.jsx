@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 /* Lane: starter-checklist "Join <wave>" deep link (backlog 2026-11-11 KW) —
  * a fired encounter-load signal auto-opens the EXISTING Load modal

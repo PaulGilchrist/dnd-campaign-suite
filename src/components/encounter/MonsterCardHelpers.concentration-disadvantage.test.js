@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — MA-0038 OWNER truth-table for parseConcentrationDisadvantageClause (MonsterCardHelpers.js:63).
 // Clause parse arms the registered concentration_disadvantage te (targetEffectDefinitions.js:43) via the
 // MonsterCardModal save context (MonsterCardModal.jsx:1797, :1840) onto the saveProcessing te producer

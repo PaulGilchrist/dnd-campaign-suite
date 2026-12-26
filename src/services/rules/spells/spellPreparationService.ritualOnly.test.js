@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-234 regression — spellPreparationService._ritualOnly CONSUME lane (2024 Barbarian
 // Path of the Wild Heart: Nature Speaker / Animal Speaker unlimited slotless rituals).

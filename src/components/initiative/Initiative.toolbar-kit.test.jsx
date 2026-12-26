@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 /* Lane — .ct-* design-kit convergence (QA backlog tranche 1, Initiative view):
  * the Initiative root carries .ct-container so the App.css kit (every rule

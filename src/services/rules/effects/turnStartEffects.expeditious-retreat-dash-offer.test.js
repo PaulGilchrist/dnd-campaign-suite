@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SP-128: Expeditious Retreat Dash re-offer at the caster's turn start —
 // the expeditious_retreat_dash_offer turn-start lane (turnStartEffects.js

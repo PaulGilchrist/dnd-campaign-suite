@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-17
 // Latch lane: the committed-latch regression below is fixpass#534 B5 (the
 // ShieldBash #481 family idiom; resistance-family twin of fixpass#528 B4's

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Regression test for bug-quest-edit-modal-stays-open-after-delete:
 // an accepted delete that resolves MUST unmount the Edit Quest modal and

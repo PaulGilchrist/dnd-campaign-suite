@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // bug-turn-start-zone-saves-double-arm-via-echo-mirror — the turn-seam expiry sweep
 // (expireStaleEffects, recurring zone saves Phases 3–6: Grease/Sleet Storm/Stinking

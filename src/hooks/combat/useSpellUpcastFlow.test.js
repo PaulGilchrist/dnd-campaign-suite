@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Canonical lane for the useSpellUpcastFlow hook seam: ladder building for
 // damage / heal / upcast_at_slot_level / summon-HP rows (incl. the Class A

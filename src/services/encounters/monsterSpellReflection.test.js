@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1488 lane: Spectator "Spell Reflection" gated reaction — disk row
 // automation {type:"reaction", effect:"spell_reflection", dcSuccess:"none"}

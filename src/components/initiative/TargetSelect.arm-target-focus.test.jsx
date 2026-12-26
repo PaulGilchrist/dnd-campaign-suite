@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 /* Lane: TargetSelect honors the "Arm a target" deep link (backlog 2026-11-24
  * run BA). The sheet refusal's button arms a name-matched, single-shot focus

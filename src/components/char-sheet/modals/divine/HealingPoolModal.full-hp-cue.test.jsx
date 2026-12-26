@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-19
 //
 // Q13 rules-fidelity lane (owner ruling 2026-12-19, item 7 — the #686 HoH

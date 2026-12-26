@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // bonus_action_attack lane: handle() routing (polearm trigger OR weaponRequirement
 // gate entry, uses economy + validate-first guards, Battle Magic row-shape

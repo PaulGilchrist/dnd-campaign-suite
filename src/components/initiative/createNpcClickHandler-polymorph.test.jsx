@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // LANE: NPC_FORM_HANDLERS → runPolymorph ONLY (npcClickFormHandlers.js :128-152, guard :225).
 // Polymorph-lane distinguishing bytes vs the shapechange/wildshape siblings: type='beast'

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // MA-0503: Cockatrice Regent Petrifying Bite — row-unique disk lock ONLY:
 // the actions[1] byte-shape (DC 14, attack +7, 2d8+4 Piercing,

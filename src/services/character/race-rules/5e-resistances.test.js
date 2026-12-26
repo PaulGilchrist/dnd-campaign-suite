@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 /**
  * Lane: getResistances (5e.js:76-113) per FAMILY SEAM MAP in 2024-immunities.test.js

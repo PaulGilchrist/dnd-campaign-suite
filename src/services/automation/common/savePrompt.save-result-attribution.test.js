@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // save_result attribution ledger (bug-save-result-rows-attribute-character-unknown):
 // the generic save_result row emitted by createSaveListener's logSaveOutcome takes

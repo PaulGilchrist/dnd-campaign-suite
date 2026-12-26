@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: EB-join species-series renumbering law (owner decision 2026-11-09).
 // Once a SECOND creature of the same species joins, ALL rows of that species

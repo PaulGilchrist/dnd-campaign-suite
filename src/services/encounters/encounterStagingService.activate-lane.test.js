@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Active-map single source of truth (backlog 2026-11-11 split-brain improve):
 // the staging lane must END on the `/activate` lane — the same client path

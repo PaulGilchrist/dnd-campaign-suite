@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-15
 // MN-018: HIT-triggered attack-rider riders must NOT be offered on a MISS,
 // the miss-triggered rider must STILL be offered on a miss, and the per-trigger

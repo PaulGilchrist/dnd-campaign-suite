@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // ─── Lane: fog culling on the visitor board ──────────────────────────────────
 // This file OWNS fog hiding for PlacedItems (per PlacedItems-hidden-vs-fog's

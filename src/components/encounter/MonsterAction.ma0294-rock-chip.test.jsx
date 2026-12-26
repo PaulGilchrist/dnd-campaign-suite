@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0294 (component unit lane): recharge-spent styling on the ATTACK-roll
 // chip. The attack chip was ungated (rechargeOut previously consumed only by

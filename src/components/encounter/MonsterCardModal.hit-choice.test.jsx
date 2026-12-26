@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0855 MODAL lane: GM-adjudicated CONDITION CHOICE on the monster attack HIT
 // popup (monsters.json hit_choice — Githzerai Psion Psychic Warp, Charmed-or-Prone).

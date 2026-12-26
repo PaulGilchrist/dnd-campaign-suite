@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 //
 // LC 2026-11-14 improve — HoH PICKER-stage combatSummary HP echo. The chooser

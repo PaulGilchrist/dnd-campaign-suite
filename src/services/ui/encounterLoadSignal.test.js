@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 /* Lane: encounter-load signal (backlog 2026-11-11 KW) — single-shot pending
  * request + synchronous window event, the two seams the builder consumes.

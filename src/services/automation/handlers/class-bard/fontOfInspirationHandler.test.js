@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Contract tests for the Font of Inspiration automation handler.
 // Deterministic: handle(action, playerStats, campaignName) is a pure function of

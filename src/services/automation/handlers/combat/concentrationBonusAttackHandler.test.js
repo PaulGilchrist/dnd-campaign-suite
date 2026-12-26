@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-356 regression: Telekinetic Master (Psi Warrior lv18) concentration bonus attack.
 // The row was popup-only (no attack resolved). It must now: gate on LIVE cs concentration

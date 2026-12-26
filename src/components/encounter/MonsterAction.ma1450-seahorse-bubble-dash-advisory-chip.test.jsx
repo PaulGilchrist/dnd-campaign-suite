@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-18
 // MA-1450: Seahorse "Bubble Dash" advisory chip lane in MonsterAction.jsx.
 // Pre-fix disk row carried junk attack_bonus:0 → a clickable "+0" mc-dice-link

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-14
 // ─── Lane: Map container composite event-handler ROUTING (dispatch bytes) ───
 // OWNED here: Map.jsx's SVG + toolbar dispatchers. Click tool button →

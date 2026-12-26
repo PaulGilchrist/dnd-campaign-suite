@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-2017: Thunderbird "Thunderstrike (Recharge 5-6)" — fingerprint #1 recharge
 // name-text trap (MA-0663/1916/1924/1948/1987/1996 family): row authored with

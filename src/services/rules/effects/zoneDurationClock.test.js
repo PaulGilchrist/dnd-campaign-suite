@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // L5-003 §8.3 (triage #1) — duration-clock producer tests.
 // The clock here is the repo's ROUND counter: entries mature at initiative

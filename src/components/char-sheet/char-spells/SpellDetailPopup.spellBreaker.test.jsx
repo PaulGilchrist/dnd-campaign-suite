@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // CLA-322: Spell Breaker — spell detail popup casting-time display.
 // Scope: this file owns ONLY the popup's "Casting Time:" meta row.

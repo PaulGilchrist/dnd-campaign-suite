@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Canonical internals home for Fiendish Resilience (2024 Warlock Fiend Patron):
 // handle() modal payload (fresh vs existing-type log copy), the corrupt-row

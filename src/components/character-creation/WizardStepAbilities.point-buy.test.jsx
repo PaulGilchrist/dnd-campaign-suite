@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Point-buy lane for WizardStepAbilities: budget enforcement on base-score edits.
 // Cost table and total_points pinned to public/data/rules-validation.json (5e):

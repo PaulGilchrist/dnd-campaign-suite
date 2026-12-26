@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Save-flow lane for AOEConditionModal (NON-overlay path): cast logging +
 // storeSpellLastAttack, NPC auto-save resolution, the player prompt round trip

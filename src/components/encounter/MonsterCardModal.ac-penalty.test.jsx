@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0115 modal seam (fused single lane): the Adult Green Dragon gated Noxious
 // Miasma row renders the "DC 17 Constitution" save chip; the first click spends

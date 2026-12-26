@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0855 helper lane: hit_choice condition-choice rider (Githzerai Psion
 // Psychic Warp — "the githzerai's choice of (A) Charmed … or (B) Prone").

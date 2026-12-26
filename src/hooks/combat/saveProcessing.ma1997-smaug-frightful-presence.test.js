@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // MA-1997: Smaug the Golden "Frightful Presence" — the FP save row authored
 // ONLY conditions:["frightened"] + save_dc/save_type (DC 22 WIS) was

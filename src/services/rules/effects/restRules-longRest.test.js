@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LONG-REST BASE LANE: atomic batch reset (HP/slots/hit dice + the generic
 // null-everything batch over every registered LONG_REST_RESOURCES key — this file's

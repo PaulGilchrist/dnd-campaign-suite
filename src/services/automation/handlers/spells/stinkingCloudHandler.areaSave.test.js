@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13 — IMPROVE-AND-TRIM pass: 26→21 cases. Dropped:
 // the undefined-stats immunity row (the cast-immunity sibling pins the
 // unthreaded-roster leg through the REAL immunity chain), the `|| 20`

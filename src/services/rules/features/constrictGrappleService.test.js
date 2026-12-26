@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1842: constrict_grapple turn-start tick consumer — whirlwindService /
 // infernalWoundService seam twin. te-keyed + Grappled-gated recurring

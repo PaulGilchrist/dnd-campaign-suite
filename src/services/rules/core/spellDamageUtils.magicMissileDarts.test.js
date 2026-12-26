@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-06
 /* ------------------------------------------------------------------ */
 /*  RUN-BK 2026-12-06 DATA-AUTHORITY LAW — Magic Missile dart ladder  */

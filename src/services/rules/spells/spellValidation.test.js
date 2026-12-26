@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // spellValidation.js contract suite — REAL disk rules data (both rulesets) served through a
 // version-aware dataLoader mock; expectations are byte-exact against disk so every row is

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1975 regression: Quetzalcoatl "Wind Step (Costs 2 Actions)"
 // (legendary_actions[3]) shipped {name, description} only — the bare MA-0021

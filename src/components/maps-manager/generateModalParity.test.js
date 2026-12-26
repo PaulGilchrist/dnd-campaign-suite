@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Twin-parity pin (UF backlog 2026-11-12, extended to the settlement TRIPLET
 // in settlement-maps Phase 6): the Dungeon/Terrain/Settlement generate modals

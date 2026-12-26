@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane: CANONICAL owner of getMonsterImageUrl / getMonsterData resolution — the
 // custom-vs-bestiary lookup seam (@app invariant: npcs.json is CUSTOM NPCs only;

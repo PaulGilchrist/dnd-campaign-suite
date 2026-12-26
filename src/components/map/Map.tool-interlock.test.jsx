@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // ─── Lane: Map tool MODE INTERLOCK (ruler ↔ spell ↔ paint/erase/select) ───
 // Pins the bidirectional exclusivity that the ruler-not-interlocked bug broke:

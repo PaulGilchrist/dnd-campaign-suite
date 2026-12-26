@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-09
 // Lane: POILayer sprite presence + the overview tier wrapper (map-visual-polish
 // Phase 3). Regression oracle: the tier wrapper's un-scaled branch once

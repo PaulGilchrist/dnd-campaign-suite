@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 /* Lane: continuous playback across view navigation (owner ruling 2026-11-06).
  * Music must NOT stop when the user leaves the Music view — the component is

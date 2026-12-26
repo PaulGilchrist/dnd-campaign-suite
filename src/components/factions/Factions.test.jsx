@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Base CRUD / modal / search lane for Factions: header + mount-load, loading
 // and empty states, list influence-badge presence conditional (tier-color canon

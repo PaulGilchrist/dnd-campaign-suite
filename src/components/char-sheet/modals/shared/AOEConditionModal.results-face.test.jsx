@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Results-face save-equation law (bug-aoe-condition-results-row-brace-literal-leak):
 // both per-target row builders hand-rolled their annotation INSIDE a template

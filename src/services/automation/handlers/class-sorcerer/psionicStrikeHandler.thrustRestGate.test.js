@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-355: Telekinetic Thrust once-per-rest uses gate + seed registration.
 // Owns the telekineticThrustUses lane in BOTH handlers: the psionicStrike

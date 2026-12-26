@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // SP-008 family (#1196/S177 — Class C family extension of the
 // clearExpirationEffects.aura-of-life.test.js (#1289) +

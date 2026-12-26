@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Base lane for ConditionEffectBadges: the empty-state canonical (cited by
 // auras #828 / pass-without-trace — and it carries the CLA-353 negative

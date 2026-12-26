@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — trimmed 6→2 tests (#523/#535/#537): this lane's DISTINCT
 // intents are (1) the BY-name disk lock for Tribal Warrior/Spear (#387 — ma1063
 // header explicitly delegates this row here: "1d8 + 1 literal also authors Tribal

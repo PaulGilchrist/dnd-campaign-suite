@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 /**
  * S102 (2026-12-22, #1162 follow-on [3] Class C) — CreatureTargetPopups

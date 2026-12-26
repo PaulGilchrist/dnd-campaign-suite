@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 /**
  * §18 D3 — 2024 dual-ruleset classifier audit (real-data census lane).

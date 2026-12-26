@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-013 input-truth lane for hasUnlimitedWildShape (cited by
 // buffHandler.wild-shape.test.js as the canonical pin for this predicate's

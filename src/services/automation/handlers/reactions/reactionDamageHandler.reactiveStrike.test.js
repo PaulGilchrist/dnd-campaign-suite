@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // FT-103: Reactive Strike (2024 Polearm Master) reaction lane — trigger
 // creature_enters_reach_while_holding_polearm, dispatched in handle() before

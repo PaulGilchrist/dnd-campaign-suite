@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Spell Thief reaction handler (CLA-325). Fully mocked runtime/log/save-prompt/
 // combat-context — deterministic, no timers, Date.now frozen. Full-shape census pins:

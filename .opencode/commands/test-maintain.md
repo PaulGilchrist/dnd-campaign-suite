@@ -30,9 +30,10 @@ After EVERY subagent return — the ONLY orchestrator action is the cheap read-o
 No ledger/state/bug writes per file. Retain that file's outcome + findings in your summary message
 (these survive compaction as transcript); flush them at the next batch boundary.
 - Marked with today's date → file is done for this run.
-- Reported green but NOT stamped today → stamp `// @maintained-by-ai YYYY-MM-DD HH:MM:SS` (today's
-  date+time, `date '+%Y-%m-%d %H:%M:%S'`) as line 1 yourself (this rare write stays immediate — it is
-  the completion record), then it is done.
+- Reported green but NOT stamped today → stamp the guard-comment + marker PAIR yourself (this rare
+  write stays immediate — it is the completion record), then it is done:
+    // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+    // @maintained-by-ai YYYY-MM-DD HH:MM:SS   (today's date+time, `date '+%Y-%m-%d %H:%M:%S'`)
 - Unfixable/failed → leave its marker date STALE (it must re-enter a future queue). Deleted-as-placeholder → nothing to stamp.
 Never trust a subagent's claim that it stamped; the gate is your grep every time.
 
@@ -179,10 +180,17 @@ STEPS:
       • LOW VALUE — duplicates business logic, no real confidence: remove.
    d. IMPLEMENT the rewrite in this file. This step is REQUIRED — no analysis-only output,
       no approval requests, no planning-only response.
-   e. Markers: place exactly one marker line "// @maintained-by-ai YYYY-MM-DD HH:MM:SS" (current
-      LOCAL date+time, from `date '+%Y-%m-%d %H:%M:%S'`) at the top of the file, replacing the
-      existing marker line wherever it sits, and DELETE any legacy markers "// @improved-by-ai" or
-      "// @cleaned-by-ai". This stamp MUST be the lane's LAST write — the queue rule is "re-queue only
+   e. Markers: place exactly ONE guard-comment + marker PAIR at the top of the file (these two literal
+      lines, written unindented), replacing the existing marker wherever it sits, and DELETE any legacy
+      markers "// @improved-by-ai" or "// @cleaned-by-ai":
+         // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+         // @maintained-by-ai YYYY-MM-DD HH:MM:SS
+      (date+time = current LOCAL time, `date '+%Y-%m-%d %H:%M:%S'`). The guard-comment line above the
+      marker is REQUIRED — the owner-mandated anti-tamper notice; ONLY test-maintain may write this
+      pair (owner ruling 2026-12-26: no other lane, bug-fix included, may ever touch these markers).
+      If the file already carries that guard above its existing marker (every marked file received one
+      in the 2026-12-26 migration), REPLACE that whole pair — never stack a second guard comment.
+      This stamp MUST be the lane's LAST write — the queue rule is "re-queue only
       when the file's mtime is later than its marker," so stamping the date+time as the final edit
       makes mtime ≈ marker and the file will NOT re-queue until something genuinely changes it after.
       This is the ONLY thing that marks this file done. Verify with

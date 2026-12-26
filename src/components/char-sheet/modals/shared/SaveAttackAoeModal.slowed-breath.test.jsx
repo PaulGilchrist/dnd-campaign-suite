@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0087 lane: damageless "slowed" rider picker (Adult Copper Slowing Breath
 // shape — CON DC 18, dc_success none, no damage formula). Given an authored

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // CLA-096: 2024 races.json Draconic Flight is recharge:'long_rest' with a
 // 10-minute buff — buffHandler stamps `draconicFlightUsed = true` on activation

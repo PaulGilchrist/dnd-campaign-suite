@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-201 lane — owns applySpeedIncreasePassives and resolveHalfSpeedFeet as pure units.
 // Bug this lane pins: the automation-layer playerStats may carry no speed (the sheet's

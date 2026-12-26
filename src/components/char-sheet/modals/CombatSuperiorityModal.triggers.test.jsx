@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CombatSuperiorityModal — TRIGGERS lane. Owns the trigger-filtering seam:
 // computeManeuverList predicate table, availableManeuvers override, prompt headers

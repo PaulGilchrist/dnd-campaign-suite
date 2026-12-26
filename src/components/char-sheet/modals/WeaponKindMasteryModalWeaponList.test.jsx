@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Weapon-list lane for WeaponKindMasteryModal: rows rendered from the fetched equipment list
 // (meleeOnly filter, alphabetical sort, invalid-row filtering), row metadata copy including the

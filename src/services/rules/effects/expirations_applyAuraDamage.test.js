@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Barrel-facing lane for expirations.js re-exports (verifies the barrel wires
 // consumers to the real services). Owns: applyAuraDamage early-return gates

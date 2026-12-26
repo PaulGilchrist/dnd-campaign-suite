@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1971: Quetzalcoatl "Wing Defense" reactions[0] — DATA-fix lane (disk is
 // unique to this row; no sibling lane touches it). Defect 2 FIX (shipped):

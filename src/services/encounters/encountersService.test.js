@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // encountersService lane: owns the transport bytes of the encounter-CRUD client —
 // exact GET/POST/PUT/DELETE tuples against /api/campaigns/:campaign/encounters[/...],

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-099 dragonWingsService lane — owns the service internals the sibling lanes
 // explicitly delegate here (scope maps: dragonWingsHandler.test.js:9-11,

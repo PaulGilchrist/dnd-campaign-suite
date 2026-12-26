@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Registry canon owner (#820 golden-once): TARGET_EFFECT_DEFINITIONS is imported by the
 // entire conditions family, the engine dispatch census, the save-roll seams, and the GM

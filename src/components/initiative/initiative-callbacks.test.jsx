@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Owned contract: Initiative.jsx's INLINE window-event listeners —
 //   concentration-result (Initiative.jsx:876-882 NOTE: regression-pinned as

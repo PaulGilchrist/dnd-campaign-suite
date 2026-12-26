@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // Deterministic hook-contract tests for useLog: initial load + MAX_LOG_ENTRIES
 // cap, reloadLog/addEntry delegation (logService is mocked at the network

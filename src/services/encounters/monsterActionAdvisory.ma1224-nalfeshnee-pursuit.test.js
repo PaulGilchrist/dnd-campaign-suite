@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1224 regression lane: nalfeshnee "Pursuit" REACTION-category advisory
 // seam — RAW move-end-triggered teleport reaction, prose-only, zero

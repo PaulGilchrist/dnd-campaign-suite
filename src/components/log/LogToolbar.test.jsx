@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // TOOLBAR lane — Log.jsx toolbar + composer PRESENCE contracts: heading,
 // composer chrome, and the author census (grouping/dedup/default faces by

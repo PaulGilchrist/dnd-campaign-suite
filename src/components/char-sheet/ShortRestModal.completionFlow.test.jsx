@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Completion-flow lane of ShortRestModal: the applyShortRest delegation contract, the
 // HP / hit-dice commit writes (clamped at max), short_rest log-line content and

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Steady-state handle/applyChoice composition for defensiveTacticsHandler (2024 Ranger).
 // CLA-081 regression lane (cla-081-defensive-tactics.test.js) owns the exact-key read pin,

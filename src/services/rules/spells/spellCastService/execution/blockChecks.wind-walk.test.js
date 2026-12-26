@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // WW2 W3 lane: the reverting-minute SPELLCAST block — the ONLY wind-walk-specific
 // path in checkBlockedBySpellcastingBuff (blockChecks.js:60-74). Every sibling

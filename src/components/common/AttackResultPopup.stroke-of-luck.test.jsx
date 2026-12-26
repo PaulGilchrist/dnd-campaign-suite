@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Stroke-of-luck seam: two popup-owned behaviors —
 //   1. A converted attack pays out EXACTLY ONCE: the popup threads hit=true

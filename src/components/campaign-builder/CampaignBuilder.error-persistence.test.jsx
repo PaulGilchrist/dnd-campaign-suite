@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Regression (backlog 2026-11-01 AT: approve-race banner self-erase): when an
 // approve 409s "was modified in another tab … it was NOT saved", runAction

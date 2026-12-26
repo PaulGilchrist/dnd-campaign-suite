@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE: useSpellOverlay named-refusal rollback (bug-overlay-falsy-param-
 // placement-silent-ghost). A refused add (server fail-closed 400 with a

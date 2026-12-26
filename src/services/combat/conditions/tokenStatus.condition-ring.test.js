@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // ─── Lane: tokenStatus.hasTokenStatusIndicators (Item 5 condition-ring law) ───
 // The uniform "wears a condition ring" predicate must answer from the ONE

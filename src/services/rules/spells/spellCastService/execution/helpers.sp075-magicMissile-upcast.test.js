@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SP-075 (git 46d041dbb 'Magic Missile (2024) upcast level dropped in MM lane'):
 // SOLE owner of the live-path slotLevel->dart/formula/log ladder at EVERY disk

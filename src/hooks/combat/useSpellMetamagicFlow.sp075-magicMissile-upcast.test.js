@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SP-075: handleMagicMissileConfirm hardcoded isUpcast:false and took slotLevel
 // from spell.level, so prepareSpellCast paid the lv1 slot even when the popup

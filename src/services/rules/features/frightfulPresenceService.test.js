@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // frightfulPresenceService UNIT lane (MA-0048 family): track — te envelope +
 // ONE merged owner-law finite clock + tracked log byte-exact, #1368(c) re-arm

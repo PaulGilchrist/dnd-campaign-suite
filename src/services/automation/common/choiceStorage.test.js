@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // choiceStorage.js is a thin, stable wrapper: key mangling plus delegation to the
 // in-memory runtime store (fetch is inert in tests via src/test/setup.js).

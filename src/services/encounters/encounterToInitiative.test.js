@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: encounter → initiative ENTRY transformation — this module's ASSEMBLY byte
 // contracts. Initiative ROLL math is owned by the initiative lanes

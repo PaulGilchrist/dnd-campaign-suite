@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // EncounterMonsterTable component lane: rendering contracts and per-row callback payloads
 // for the standalone table only. Builder-level state machines live elsewhere and are NOT re-tested here:

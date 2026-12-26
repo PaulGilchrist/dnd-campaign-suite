@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // "In Play" strip contract: conditions and effects surface from the runtime
 // character stores and the campaign targetEffects key; spell-overlay zones

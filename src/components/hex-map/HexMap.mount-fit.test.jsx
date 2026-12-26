@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // ─── Lane: board mount auto-fit decision (fitVersion law, YG backlog 2026-11-16) ─
 // The full-mount seam for the ONE canonical branch: consumeMountFit fits ONLY

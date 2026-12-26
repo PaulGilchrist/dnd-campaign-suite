@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Authoritative lane for handleActionMetamagicConfirm: payment (CLA-271 psionic
 // checkbox), metamagic/spell logging, metaCtx flag building, and pending

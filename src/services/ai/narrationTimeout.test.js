@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // The shared narration budget (backlog 2026-12-08 run BU) — the ONE formula
 // both halves of the two-sided timeout law derive from: the campaign's

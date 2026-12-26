@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 // Run-AA backlog improvement — live latch adoption while OPEN. Pre-change face: the
 // whole SpellDetailPopup was a mount-time snapshot of the runtime bucket, so a

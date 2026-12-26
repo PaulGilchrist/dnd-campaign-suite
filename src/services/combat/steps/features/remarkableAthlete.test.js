@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // remarkableAthlete lane — 2024 "Remarkable Athlete" crit-movement latch: a crit by a holder of the
 // auto_effect remarkable_athlete_movement rider (2024/classes.json verbatim) writes the

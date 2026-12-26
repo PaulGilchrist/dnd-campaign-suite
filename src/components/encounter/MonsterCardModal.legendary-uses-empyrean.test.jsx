@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0694 empyrean lane — audit + trim 2026-12-24: the by-name data lock was
 // cut to its UNIQUE residuals (Shockwave numeric DC 23 save + Smite→Divine

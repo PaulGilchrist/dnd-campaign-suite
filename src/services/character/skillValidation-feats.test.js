@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // skillValidation PAIR seam map (this file = feats lane; siblings cite it, don't re-pin):
 //   • feats (HERE): canonical home (#2054) for the feat-granted lanes — Boon of Skill all-skills

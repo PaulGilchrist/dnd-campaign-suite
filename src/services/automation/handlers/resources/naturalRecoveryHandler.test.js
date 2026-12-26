@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Contract pin: index.js dispatches automation type `natural_recovery` to this
 // handler; CharSpecialActions.jsx routes the returned modalName

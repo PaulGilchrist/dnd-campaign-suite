@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // SPELL MASTERY PAYMENT lane — CLA-323 (2024 Wizard lv18 'Spell Mastery'): which EFFECTIVE cast
 // levels ride free (chosen name+level EXACT, UNLIMITED, no stamp) and which PAY (every higher

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-219 + producer lane (Charm-Person twin of charmMonsterService.test.js #1343): this is the
 // ONLY lane exercising the REAL charmPersonService — every hook consumer

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-0904: Gorgon "Petrifying Breath" (Recharge 5-6, 30-ft Cone) — this file
 // owns exactly TWO seams:

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Rendering seam: AttackResultPopup owns WHICH content branch renders (raw
 // sanitized-HTML string vs live DiceRollResult), threads the popup roll data

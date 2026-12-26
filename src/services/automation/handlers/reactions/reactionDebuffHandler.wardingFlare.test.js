@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — warding-flare te-PRODUCER lane over reactionDebuffHandler.js
 // (handleWardingFlare + post-route wardingFlareUses spendUse + logWardingFlareTail;
 // effect 'disadvantage_on_attack_roll' → EFFECT_ROUTES; live from classes.json Light

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Handler wiring tests for target-selection modals routed through CharActionModals.
 // Each test pins one modalKey → mounted modal → handler-prop line: clicking the

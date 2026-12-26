@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13 — Evasion NOTE display branches: CLA-211 stamp gating, own-evasion, incapacitated
 // Regression lane (live bug, filed 2026-11-24): the Evasion note's SHARED branch
 // must answer the SAME CLA-211 per-target predicate the adjudication answers —

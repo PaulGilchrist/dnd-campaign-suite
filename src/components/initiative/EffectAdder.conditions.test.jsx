@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // EffectAdder conditions-TAB UI lane: registry census by name, field defaults,
 // selection state machine, DC sanitizer pinned at DISPATCH level, cancel zero-write.

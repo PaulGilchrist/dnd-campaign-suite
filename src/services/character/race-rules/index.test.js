@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: race-rules/index barrel contract only. index.js is a pure forwarding
 // barrel (export { rules5e, rules2024 }); every aspect behavior is pinned

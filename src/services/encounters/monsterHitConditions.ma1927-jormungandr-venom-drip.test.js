@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1927: Jormungandr legendary "Venom Drip" hit-clause rider — live-verified
 // FAIL(b)/DATA: +17 ranged chip self-resolved exact (nat 18+17=35 vs AC12 HIT,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Quest status pins (map-campaign-weave §3): the zoom gate (pins wait for
 // POI_MINOR_LABEL_ZOOM like minor labels — EXCEPT in big-picture mode), the

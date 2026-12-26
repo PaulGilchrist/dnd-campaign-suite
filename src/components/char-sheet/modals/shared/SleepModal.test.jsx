@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // S247 FACE 2 (owner ruling 2026-12-23) — the SleepModal TWO-FACE wiring. The
 // hpPool payload flag (set by handleSleep's 5e no-dc branch) discriminates the

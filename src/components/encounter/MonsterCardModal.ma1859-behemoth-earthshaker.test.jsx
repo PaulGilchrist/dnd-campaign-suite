@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1859: Behemoth "Earthshaker (Recharge 5-6)" — "(Recharge 5-6)" was NAME-TEXT
 // ONLY: no `recharge` field authored, so the recharge gate resolved null → the DC 25

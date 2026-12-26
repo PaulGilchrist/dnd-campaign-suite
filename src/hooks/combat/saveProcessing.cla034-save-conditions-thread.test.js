@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // CLA-034: the monster-card save prompt for a PC must carry the save row's own
 // saveConditions (e.g. ['frightened'] from Fear Ray, monsters.json Gazer '2. Fear

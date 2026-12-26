@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-16
 // settlementAuthoring — the pure transform laws behind every GM editing lane
 // (settlement-maps plan §9.4): the place law (registry defaults + name +

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Pending-OA marker drop law at the initiative turn seam (bug-monster-oa-
 // resolution-auto-missed-by-melee-range-gate, criterion 4). A marker lives

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1510: Sphinx of Wonder "Burst of Ingenuity" (reactions[0]) — formerly a
 // zero-affordance plain-text row: no automation (§60 gated lane unarmed),

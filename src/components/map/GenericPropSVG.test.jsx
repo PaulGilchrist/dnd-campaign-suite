@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-11-05
 // Shared "?" placeholder def (mounted in Map.jsx <defs> as #generic-prop) for
 // placed-item rows whose `type` has NO sprite art and NO bespoke symbol —

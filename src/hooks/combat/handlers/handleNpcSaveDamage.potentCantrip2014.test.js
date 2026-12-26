@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 // Lane: 2014 Potent Cantrip — the SAVE-ONLY half of the 2014 Evoker lv6 disk
 // row (fixpass#1117 / S48; Class B data correction; SUPERSEDES #1035's

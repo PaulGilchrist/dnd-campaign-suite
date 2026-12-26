@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // createLogAndShow — campaign.targetEffects SAVE-FLANK seam: how the targetEffects
 // list survives or is consumed when an attack roll resolves, via

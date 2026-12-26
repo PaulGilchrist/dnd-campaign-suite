@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0524 data lock: Couatl Spellcasting rode the MA-0454 double-defect
 // template (markup + row save fields). Pre-fix the row marked ONLY the tier

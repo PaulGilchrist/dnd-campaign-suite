@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // MA-1459: Shambling Mound "Charged Tendril" size-conditional pull rider —
 // the fix that made the promised transport clause LAND (§944: pull clauses

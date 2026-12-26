@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // CharActions spell-DISPLAY lane: the resolved damage/heal formula cells in the
 // action bar (heal formula threading, Potent Spellcasting cantrip fold and its

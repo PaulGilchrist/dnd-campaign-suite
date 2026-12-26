@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // DeathSaveEntry lane: owned contract = death_save entry RENDER bytes only —
 // enum-cover presentation map (#877): one matrix over every row shape the

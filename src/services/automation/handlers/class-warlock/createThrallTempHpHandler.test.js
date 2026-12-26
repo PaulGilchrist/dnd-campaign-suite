@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-066 Create Thrall temp-HP lane. Deterministic handler composition: feature-marker
 // detection (including the flat 2024 majors/subclass shapes), keyword expression math

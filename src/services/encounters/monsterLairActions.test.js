@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0024 lair-action gated-row model — service BEHAVIOR lane + whole-DB
 // lair DATA census. This file once carried ~60 per-ticket data-lock

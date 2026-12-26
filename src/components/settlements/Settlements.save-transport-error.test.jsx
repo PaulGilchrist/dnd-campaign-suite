@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-05
 // Per-row save lane transport-failure pin (improve 2026-12-05 run AR, log
 // census updated run AV): Settlements saves through saveSettlement directly

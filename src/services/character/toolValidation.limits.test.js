@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 improve-and-trim: full-shape toEqual on limit/preSelected results, Skilled pool drained EXACTLY (inclusive boundary + cross-loop consumption order), lowercase-index feat lookup pinned via disk-verbatim 'chef', redundant missing-key-vs-empty-array leg dropped.
 // toolValidation LIMITS lane (pair opener #2061): getToolLimitsByCategory aggregation of
 // background/class/feat tool grants + validateTools category-overflow & Skilled-pool warnings.

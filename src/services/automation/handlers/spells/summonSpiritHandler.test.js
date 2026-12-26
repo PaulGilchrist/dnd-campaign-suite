@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MAIN LANE #1978 (trio close; #1978-IMPROVE-AND-TRIM 2026-11-27, 46->25 titles;
 // 2026-12-13 IMPROVE-AND-TRIM pass, 25->22 titles; 2026-12-25 IMPROVE-AND-TRIM

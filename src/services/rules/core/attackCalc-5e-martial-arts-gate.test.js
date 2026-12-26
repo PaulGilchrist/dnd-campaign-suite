@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-21
 // F15 (fixpass#950, Class C family extension of #947): the 5e twin of
 // attackCalc2024.cla225-martial-arts-gate.test.js's "CLA-225 MA die refusal

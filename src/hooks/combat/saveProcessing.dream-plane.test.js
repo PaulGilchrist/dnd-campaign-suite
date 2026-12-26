@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // MA-0107: Adult Gold Dragon lair action Dream Plane Banishment authored
 // failed-save grant — distinct te `lair_dream_plane` on the target (not the

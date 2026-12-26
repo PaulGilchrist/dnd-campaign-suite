@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-1000: Homunculus Bite — the save leg gates a CONDITION rider only
 // ("Failure: Poisoned … Failure by 5 or more: Poisoned … While Poisoned, …

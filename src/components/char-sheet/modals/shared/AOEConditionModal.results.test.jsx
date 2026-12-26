@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-14
 // Results lane for AOEConditionModal: (1) activeConditions deduplication on fail-apply,
 // (2) trap-blocking exclusion WIRING — the modal applies the SHARED trap core

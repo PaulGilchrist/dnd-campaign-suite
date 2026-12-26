@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 // Lane: save-prompt emission config + saveResults processing (condition writes
 // incl. dedupe, expiration write shape, mixed results) for resolveMassFear,

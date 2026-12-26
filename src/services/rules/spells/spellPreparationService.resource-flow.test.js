@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // RESOURCE-FLOW lane — the generic slot/SP payment ledger of spellPreparationService.prepareSpellCast.
 // References are by FUNCTION NAME (line numbers drift — re-verified against source 2026-12-25).

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // FW 2026-11-09 improve — BOARD ORDER LAW: display order == walker order, at the
 // SSE ADOPTION seam (the only seam this file owns; see coverage map below).

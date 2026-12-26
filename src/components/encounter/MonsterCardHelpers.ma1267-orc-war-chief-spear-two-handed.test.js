@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28 — MA-1267 OWNER: Orc War Chief Spear two-handed
 // twin, trimmed 3→1 to the two-handed twin recipe established today by
 // ma0965/ma0989 longsword lanes: pure verbatim full-row disk lock (#387), row

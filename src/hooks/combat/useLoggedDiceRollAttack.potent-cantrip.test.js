@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Attack-lane seam (createLogAndShow): Potent Cantrip (2024 classes.json Evoker
 // lv3: "miss with attack roll or target succeeds on saving throw → half the

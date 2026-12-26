@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // B3 (fixpass#1137) — Elemental Attunement ELEMENTAL STRIKES shared save-or-move leg,
 // plus the S288 shared offer gate. Both consumer lanes (the pipeline face and the

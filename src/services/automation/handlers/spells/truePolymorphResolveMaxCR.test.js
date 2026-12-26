@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // truePolymorph HEXAD lane #1982 — .ResolveMaxCR: canonical resolveTruePolymorphMaxCR MATH.
 // Owns (truePolymorphHandler.js :44-55 + parseChallengeRating :13-21): the numeric

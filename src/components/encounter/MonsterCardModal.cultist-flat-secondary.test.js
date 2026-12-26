@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0530: Cultist Ritual Sickle flat "plus 1 Necrotic" rider — authored flat_damage_secondary: 1
 // rides the MA-0426 autoDamageSecondaryFormula transport as the dice-less constant formula "1" (Necrotic);

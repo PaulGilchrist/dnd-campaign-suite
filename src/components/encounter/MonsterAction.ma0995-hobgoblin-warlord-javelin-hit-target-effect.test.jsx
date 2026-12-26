@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-0995: Hobgoblin Warlord "Javelin" — target-effect-ONLY hit lane. The row's
 // OWN Hit clause carries the Speed-decrease rider ("Hit: 11 (2d6 + 4) Piercing

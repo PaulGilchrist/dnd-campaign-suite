@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // S293 — race-grant spell free-cast usage limits [S128 sub-fleet 2, the cast-lane seam].
 // S313 — race-grant free casts with a book-stated CAST LEVEL resolve AT that level

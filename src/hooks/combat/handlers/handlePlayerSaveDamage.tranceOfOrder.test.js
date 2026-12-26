@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // CLA-364 BUG-C lane: handlePlayerSaveDamage hardcoded isTranceOfOrderActive:false,
 // so a Trance of Order holder's save-prompt rolls never got the d20-floor-10 leg.

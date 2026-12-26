@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — MA-0348 OWNER truth-table for spellDamagelessSaveCondition /
 // spellConditionDurationNote / spellSaveLegOutcome (MonsterCardHelpers.js:552, :584, :594).
 // Damageless spell save-leg helpers: Bandit Deceiver Hold Person — damageless

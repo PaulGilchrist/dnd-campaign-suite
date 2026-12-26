@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // SP-127 Aid upcast-slot specifics — the Aid-specific half of the paid-slot contract.
 // The generic CLA-086 stamp / heal-metaCtx / raw-slot skip refund lanes live in

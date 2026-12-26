@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Deterministic unit tests for the Oceanic Gift automation handler: pure control
 // flow over fully-mocked runtime/log/combat boundaries. Pins the exact server-first

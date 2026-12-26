@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // W19=A (owner ruling 2026-11-30) — Forcecage teleport-attempt gate pins.
 // Book: teleport/interplanar exit forces a CHA save (success exits + te gone,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0694 lane: Empyrean Bolster te consumer fold — te `bolster_advantage`
 // ("Advantage on D20 Tests") folded by the LATE handler in conditionEffects.js

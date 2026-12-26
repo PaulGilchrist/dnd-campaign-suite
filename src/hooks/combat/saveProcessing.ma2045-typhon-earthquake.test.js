@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // MA-2045: Typhon legendary_actions[3] "Earthquake (Costs 2 Actions)" — DC 25 Dexterity,
 // 6d8 Bludgeoning, "Failure: ... knocked Prone. Success: half damage and not Prone."

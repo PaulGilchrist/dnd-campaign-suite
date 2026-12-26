@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: usePlacedItems — the hook's own mutation semantics at the setter SEAM (setPlacedItems/
 //   setSelectedItem owned by the PlacedItems component; no persistence here — no network, no timers).

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Mapless quick-spawn end-to-end at the Initiative CONTAINER face (roadmap
 // Item 4): mounts with mapName={null} — no active map anywhere — and walks

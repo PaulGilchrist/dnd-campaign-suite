@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SP-094: monster-attack attacker-type lookup must resolve the real monsterType
 // (EB combatSummary monsters carry type:'npc' with the real D&D type in monsterType).

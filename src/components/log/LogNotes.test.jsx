@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // NOTE lane — canonical home for note entry CONTENT (incl. the session-stamp
 // conditional) AND the compose DISPATCH lane: exact producer-shaped payloads

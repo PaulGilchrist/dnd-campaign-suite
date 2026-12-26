@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 trim pass: 35 → 17 blocks, same-branch consolidation
 // Behavior-focused tests for AllySelectionModal: what the user sees and can do
 // (select via checkbox or row, bulk actions, self-only preset, confirm payload

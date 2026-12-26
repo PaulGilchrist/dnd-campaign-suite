@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1868: Cthulhu "Psychic Shatter" — regular (non-legendary) action row,
 // numeric save_dc → the save chip resolves through the regular save-chip lane

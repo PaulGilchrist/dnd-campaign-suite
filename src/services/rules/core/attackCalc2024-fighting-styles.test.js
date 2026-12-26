@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // 2024 fighting-styles axis of getAttacks: Archery, Dueling, Thrown Weapon
 // Fighting (FS-011). One it.each truth-table pins the FULL builder row for

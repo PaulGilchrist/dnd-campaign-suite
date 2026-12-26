@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1456/MA-1457 regression: Shadow Dragon legendary rows[0] "Pounce" carried
 // `uses:1` with no header row above it — legendaryHeaderAction() swallowed

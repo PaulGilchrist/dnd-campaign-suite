@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MapsManager.rename-aria-label.test.jsx — a11y/automation pin (backlog
 // GK 2026-11-17): while a row's inline rename is open, the rename <input>

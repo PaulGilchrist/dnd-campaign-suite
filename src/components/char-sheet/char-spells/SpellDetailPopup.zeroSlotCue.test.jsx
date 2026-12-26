@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-03
 // Improvement 2026-12-03 run AE backlog — zero-slot upcast rungs must say WHY.
 // Pre-fix, a rung with availableSlots === 0 rendered an EMPTY slot segment

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Owner lane: attacksOtherDisadvantageSource gating in combineAttackModes
 // (conditionEffects.js — the taunting_step / compelled_duel producer folds

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Quick-reference section contract: renders condition mechanical effects from
 // /data/conditions.json (sanitized) and the base actions from

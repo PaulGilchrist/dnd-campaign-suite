@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1952: Nidhogg legendary_actions "Grave Gale (Costs 2 Actions)" shipped
 // delegates_to:"Corpse Wind (Recharge 5-6)" with NO numeric fields — the gated

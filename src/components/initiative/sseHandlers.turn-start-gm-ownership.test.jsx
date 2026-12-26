@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // bug-turn-start-automation-double-fires-with-second-client — GM-ownership guard
 // on the SSE-mirrored turn START pass. With a GM (localhost) tab and a LAN visitor

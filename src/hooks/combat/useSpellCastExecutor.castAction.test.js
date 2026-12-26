@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: useSpellCastExecutor.castAction — the cast TRIGGER seam. Owns what the
 // executor DISPATCHES at the chokepoint: exact executeSpellCast payload (spell,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Regression lock for improve 2026-10-29-V (Sessions dirty-Reload silently
 // discards the open draft): the 409 banner's one-click "Reload list" must

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Initiative CONTAINER lane: proves only what the real Initiative.jsx wiring can prove —
 // (1) mount census: exact card set per combatSummary roster, ONE shared Subscriber (app SSE

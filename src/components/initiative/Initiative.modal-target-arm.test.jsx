@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Host-wiring pins for the .mc-overlay stat modal's target-arm mirror (XD-1116):
 // Initiative hands GmStatBlockModal (and through it MonsterCardModal) the SAME

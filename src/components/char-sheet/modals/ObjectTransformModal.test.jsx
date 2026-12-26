@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // ObjectTransformModal — the True Polymorph object-form picker (CharSheet.modals.jsx
 // true_polymorph_object lane). Every sibling CharSheet.* test mocks this modal

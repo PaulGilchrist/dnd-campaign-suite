@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // LANE OWNERSHIP — AnimalShapesSelectionModal test trio
 // - AnimalShapesSelectionModal.behavior.test.jsx (behavior lane): interaction lifecycle and

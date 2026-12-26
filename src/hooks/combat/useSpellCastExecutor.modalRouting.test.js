@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Owns the authoritative modalName → modal-state key map for the cast lane:
 // exhaustive coverage of every key in MODAL_STATE_KEYS (useSpellCastExecutor.js,

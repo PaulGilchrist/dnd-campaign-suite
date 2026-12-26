@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-120 lane — damageCalculation.js computeEmpoweredEvocation is the SINGLE OWNER of the
 // cast-resolution INT fold (git 9f4a06ba6: "INT modifier added TWICE per damage roll").

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-2012 regression: Sun Wukong "Somersault Leap" (legendary_actions[2])
 // shipped {name, description} only — the generic MA-0021 "Expend Legendary"

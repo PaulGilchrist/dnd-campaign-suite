@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1883 unit lane: Demogorgon legendary_actions[3] "Cast a Spell (Costs 2
 // Actions)" (`delegates_to:"Spellcasting"`) — TWO defects, both fixed here.

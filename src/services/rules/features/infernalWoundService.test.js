@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0367 sole-real-body owner: every sibling lane either MOCKS this service
 // (dispatch pins) or delegates its internals here (saveProcessing.infernal-

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: EFFECTS-TAB EXIT AFFORDANCES (2026-10-29-Y "effect-adder-effects-tab-no-cancel").
 // The Effects tab used to render no Cancel on either of its two views — the only

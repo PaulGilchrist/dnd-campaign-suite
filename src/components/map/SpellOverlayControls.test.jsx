@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Component-level contract for SpellOverlayControls: shape picker + DEFAULTS
 // reset, per-shape param face (labels, fallbacks, writes, declared-bounds

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Abilities-guard lane for 2024 getAttacks (attackCalc2024.js) — ledgers #1236
 // (playerStats.abilities.find unguarded at the 4 apex find sites: absent

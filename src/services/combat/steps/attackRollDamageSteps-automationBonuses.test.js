@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // attackRollDamageSteps-automationBonuses lane: CANON for attackRollBonuses.js
 // steps[10] automationBonuses + steps[11] weaponHitBonuses generic guards (no other

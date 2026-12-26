@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 — IMPROVE-AND-TRIM re-maintain (22→20 it
 //   definitions; 27 cases — no coverage removed, every case pins a distinct
 //   branch): the S249 'ABSENT rules ⇒ settled 5e default' leg folded into the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // DeathSavePromptModal ladder face (player-experience-polish P3): the banked
 // successes/failures render PRE-ROLL in the travel challenge tally's own pip

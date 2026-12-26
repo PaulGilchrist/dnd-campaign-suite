@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — warding-flare RANGE-GATE + IMPROVED WARDING
 // FLARE tempHp TAIL lane over reactionDebuffHandler.js (effect
 // 'disadvantage_on_attack_roll' → EFFECT_ROUTES → wardingFlareRangeGate inside

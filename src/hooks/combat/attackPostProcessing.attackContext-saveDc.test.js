@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // fixpass#647 lane: the SOLE attackContext saveDc writer
 // (attackPostProcessing.js storeRollContextAndSuperiorityPrompt) — an authored

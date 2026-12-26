@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // DH crit-ledger-shape lane (2026-11-06 improve) — attackRollDamageCalc.js sheet-lane crit
 // damage rows carry the monster lane's per-dice-group `*2` marker idiom (playbook §4 "Crit

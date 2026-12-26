@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Deterministic handler-contract suite: pins handle()/confirmMistyWanderer() return shapes,
 // the owned _<FeatureName>_freeCastCount runtime pool key (exact-key pins), full-string own

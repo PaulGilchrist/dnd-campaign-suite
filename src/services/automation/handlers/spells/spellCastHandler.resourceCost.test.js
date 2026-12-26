@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // spellCastHandler .resourceCost lane (#1970) — owns the resource-cost accounting
 // of spellCastHandler.js: handleChannelDivinity charge math +

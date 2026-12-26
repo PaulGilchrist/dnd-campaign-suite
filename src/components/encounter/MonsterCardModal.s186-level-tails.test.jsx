@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // S186 (fixpass #1211) — resolveGatedSpellLevel input-boundary honesty (Class A,
 // the no-fallback standing law). The modal's Counterspell level resolver carried

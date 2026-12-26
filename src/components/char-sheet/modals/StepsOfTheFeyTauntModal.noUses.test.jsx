@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // NoUses lane: exhausted-uses gating (newCount: 0, unlimited unset) for the
 // normal-mode chooser — the "No uses remaining" copy, four inert step options

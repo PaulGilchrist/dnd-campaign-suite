@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE: CreatureCard.repeatSaveGate — the initiative card's manual-click GATE
 // face for BOTH repeat-save lanes (owner ruling 2026-12-18 B/D + fixpass

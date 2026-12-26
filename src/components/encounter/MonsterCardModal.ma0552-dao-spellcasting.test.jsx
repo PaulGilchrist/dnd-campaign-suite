@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — trimmed 2026-10-18 (10→7 tests): kept BY-name extraction
 // + gate map, strip-tags markup diff, save_dc seam e2e, distinct bytes per
 // spellcasting template (#645-#652). Counter-render text folded into the two

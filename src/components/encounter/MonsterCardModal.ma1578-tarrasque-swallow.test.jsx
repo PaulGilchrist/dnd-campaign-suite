@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1578: Tarrasque "Swallow" (save, DC 20 Constitution) — pre-fix the fail face paid
 // NOTHING: dice lived only in save_effect prose, every structured key was absent, so

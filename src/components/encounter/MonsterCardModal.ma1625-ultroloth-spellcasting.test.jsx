@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1625 data lock: Ultroloth Spellcasting (actions[3]) rode the
 // MA-0421/MA-1230/MA-1478/MA-1543/MA-1591 markup-gap family — the WHOLE

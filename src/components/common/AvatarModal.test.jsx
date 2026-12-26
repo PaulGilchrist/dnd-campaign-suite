@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — shared avatar zoom: owns the src/letter branch
 // wiring (branch-by-branch resolution is canonical in avatarSrc.test.js), the
 // dangling-path degrade, the close lanes (×, one-shot document Escape —

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // ─── Lane: seeded-campaign orchestrator (arena-starter plan §2/§3/§6) ───────
 // The orchestrator must RE-USE the existing generators/services, so every

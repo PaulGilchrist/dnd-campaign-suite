@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // ── INTERACTIVE LANE: fey_reinforcements row clickability (CLA-138, #961 family) ──
 // Dead-button regression guard. 'fey_reinforcements' must stay a member of

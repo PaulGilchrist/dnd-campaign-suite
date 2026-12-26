@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 /* Lane — Load-pool row tooltip affordance (2026-11-16 WK backlog): the icon-only
  * Rename (pen) / Delete (trash) row buttons historically carried an aria-label

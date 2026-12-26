@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // fixpass#655 lane: the THIRD saveDc 0 transport face in useAttackDamageResolution.js
 // — mergeDamagePipelineCtx's saveDc leg (the map-aware buildCtx/buildCtxSync branch

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // FW 2026-11-09 improve: the mount merge used to return only {round, creatures}, silently
 // DISCARDING a seeded/baked combatSummary.activeCreatureName — the GM mount POST then

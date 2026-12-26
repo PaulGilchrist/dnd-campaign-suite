@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0248: Ancient Silver Dragon Paralyzing Breath (paralyzingBreathService —
 // PRODUCER lane, MA-0068 staged-sleep shape / MA-0102 weakening sibling): the

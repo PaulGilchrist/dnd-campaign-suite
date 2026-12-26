@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 /* Lane — pool-row DELETE on the shared DeleteConfirmModal a11y tier (QA backlog
  * 2026-11-24: the Load-picker row trash retired its native window.confirm, which

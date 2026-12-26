@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-19
 // PP173/#402 Wave 19 — the Disengage-action event source
 // (common/disengageEvent.js): the stamp helper's record shape (the #398

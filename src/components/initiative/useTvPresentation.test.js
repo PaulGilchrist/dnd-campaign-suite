@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: useTvPresentation UP-NEXT derivation (FT 2026-11-09 backlog fix).
 // Law: the strip is sliced AFTER resolving the active row's position in the

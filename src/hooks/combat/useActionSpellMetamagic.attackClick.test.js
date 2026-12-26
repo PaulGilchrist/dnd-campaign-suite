@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // handleSpellAttackClick lane only. The shared showCastPopup routing, confirm
 // payment/metaCtx/pending-clearing semantics, skip lane, base API shape, the

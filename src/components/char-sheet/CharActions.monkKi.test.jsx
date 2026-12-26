@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // CharActions monk Focus Point lane — component wiring only. The full
 // skip/spend/refuse decision matrix is byte-pinned at the hook seam

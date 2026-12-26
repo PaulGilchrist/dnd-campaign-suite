@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0756: Galeb Duhr Avalanche Slam — the two fields fixed by 7736aeba7:
 // hit_conditions:["prone"] + conditional_damage (2d6 Bludgeoning charge rider)

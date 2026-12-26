@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Lane: handlePlainDamage — popup PAYLOAD BYTES owner for the primary census + the
 // twin/multi secondary namespace. Module under test: src/hooks/combat/handlers/

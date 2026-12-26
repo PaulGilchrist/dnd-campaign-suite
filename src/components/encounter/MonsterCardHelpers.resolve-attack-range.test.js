@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // bug-monster-ranged-attack-wrong-range-bands: the monster-card press lane's
 // resolveAttackRange fell back to a hard-coded 30 ft when an action JSON

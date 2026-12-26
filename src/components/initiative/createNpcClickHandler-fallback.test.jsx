@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // LANE: createNpcClickHandler.js :57-62 — external getMonsterData fallback ONLY
 // ("fallback hit + no-statblock no-op", per the cite map in createNpcClickHandler-early-return.test.jsx:9).

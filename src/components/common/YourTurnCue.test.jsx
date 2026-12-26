@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // YourTurnCue (player-experience-polish P7) — the device-side "Your turn!"
 // pill. Gate law: never on the GM device (the tracker spotlight IS its GM

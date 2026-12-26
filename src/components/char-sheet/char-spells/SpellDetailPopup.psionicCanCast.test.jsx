@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // SpellDetailPopup — Psionic Sorcery canCast lane (component level).
 // Proves that a Sorcerer whose spell is in the Psionic Sorcery list can cast

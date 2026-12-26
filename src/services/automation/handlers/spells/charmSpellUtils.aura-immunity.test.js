@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // #1884 charmSpellUtils.aura-immunity — canonical home of the REAL charmPerson lane:
 // handle() → real handleCharmSpell (charmSpellUtils.js), covering the CLA-020 Aura of

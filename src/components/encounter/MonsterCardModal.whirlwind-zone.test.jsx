@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0610: Djinni Create Whirlwind — zone-picker openability + dc_success
 // none + data integrity. BEFORE the fix this row had NO zone dict + carried

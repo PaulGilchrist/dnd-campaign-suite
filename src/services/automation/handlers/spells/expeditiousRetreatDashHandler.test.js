@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SP-128 lane: Expeditious Retreat Dash handler (bonus-action Dash → speed_boost
 // grant). Owns: cast grant (exact buff/latch/expiration/log bytes), serialization

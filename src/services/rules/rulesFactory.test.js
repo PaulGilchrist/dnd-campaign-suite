@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // rulesFactory BASE lane: the dual-ruleset SELECTOR MATRIX (getRules strict-equality
 // byte gates) + the getPlayerStats hub (lane routing, defense merges, shape guards,

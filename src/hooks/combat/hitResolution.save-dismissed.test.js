@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Stuck-listener rollback leak (consolidated item 13 facet): the Unbreakable
 // Majesty CHA-save gate in hitResolution.runUnbreakableMajesty awaited a RAW

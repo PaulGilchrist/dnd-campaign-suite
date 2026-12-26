@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // POI bind editor (map-campaign-weave §1) — the staged-draft contract: lanes
 // load on open (a rejected lane degrades to an empty list — the services

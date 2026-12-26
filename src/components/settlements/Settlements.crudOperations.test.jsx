@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // Row-level CRUD lives in sibling lanes: serviceNPCRumor (row add/remove),
 // modalActions (open/close + prefilled edit), saveDelete (save/delete flows),

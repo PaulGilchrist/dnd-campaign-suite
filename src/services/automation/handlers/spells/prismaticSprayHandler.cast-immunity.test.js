@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // ── Prismatic Spray Indigo/Violet PER-RAY CONDITION-immunity gate ─
 // The ruling (fixpass #1049): condition immunity is EDITION-WIDE (2024 PHB

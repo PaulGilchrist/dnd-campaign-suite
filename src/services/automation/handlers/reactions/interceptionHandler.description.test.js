@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // interceptionHandler — lane: DESCRIPTION COMPOSITION. Pins the player-facing
 // popup text this handler composes: the baseDescription heading/interposition

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // bug-visitor-drains-pending-save-listener-bucket — GM-ownership guard on the
 // SSE-adopted drain of the campaign GM-authority `pendingSaveListenerPrompts`

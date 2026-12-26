@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 /**
  * ElementalBurstModal — single-file lane (jsx:1-128, the whole modal). No siblings: this is the

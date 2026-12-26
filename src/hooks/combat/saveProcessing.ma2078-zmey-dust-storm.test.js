@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // MA-2078: Zmey Gorynych "Dust Storm" legendary save — DC 23 Strength, 2d6
 // Bludgeoning, "Failure: Blinded until the end of its next turn". The row

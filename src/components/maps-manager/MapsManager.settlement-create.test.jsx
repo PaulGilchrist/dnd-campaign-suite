@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-16
 // Lane: MapsManager settlement create face (settlement-maps plan §3.4 seam 8/10)
 // — the THIRD type radio, the per-doc board scale + board size + the OPTIONAL

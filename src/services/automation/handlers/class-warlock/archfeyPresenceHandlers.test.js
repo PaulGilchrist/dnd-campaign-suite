@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // S275 — the 2014 Archfey Fey Presence + Dark Delirium siblings (book-mandated
 // build, owner ruling 2026-12-23: "all book written rules to be honestly

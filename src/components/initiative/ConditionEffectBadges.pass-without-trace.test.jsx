@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Pass Without Trace badge-face lane (SP-085): golden render of the
 // 'pass_without_trace_bonus' targetEffect (written by

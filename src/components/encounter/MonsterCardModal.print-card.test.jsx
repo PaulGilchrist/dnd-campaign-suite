@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 /* Item 4 — the stat-block modal header earns a labeled Print Card verb that
  * opens the shared paper preview with the SAME monsters.json row the

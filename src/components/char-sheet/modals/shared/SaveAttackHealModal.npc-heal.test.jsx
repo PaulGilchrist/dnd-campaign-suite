@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-208 regression lane: Land's Aid style save+heal area features must restore
 // real HP to EB-joined monsters. Monster HP lives in combatSummary.currentHp

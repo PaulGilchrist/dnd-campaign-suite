@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1872: Cthulhu legendary_actions[3] "Madness Whisper (Costs 2 Actions)"
 // shipped `delegates_to:"Psychic Shatter"` — the gated press spent a legendary

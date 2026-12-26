@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // BA-001 / §39: addExpiration previously issued TWO un-awaited setRuntimeValue
 // POSTs to the same /changes/<Name> replace-route when the store key was

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Selection lane for WeaponKindMasteryModal: click select/deselect at the cap, pre-selection
 // from the `existing` prop, exact applyWeaponKindMastery call (weapons in click order,

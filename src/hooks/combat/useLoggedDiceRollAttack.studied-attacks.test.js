@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Studied Attacks MISS-TRIGGER GRANT lane (attackPostProcessing.js
 // grantMissAdvantageEffects): a resolved (non-auto) miss against a target with

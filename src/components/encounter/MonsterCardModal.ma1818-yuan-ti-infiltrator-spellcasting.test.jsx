@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // MA-1818 data lock: Yuan-ti Infiltrator Spellcasting rode the MA-0421 /
 // MA-1742 / MA-1814 markup-gap family — plain-text spell names (zero

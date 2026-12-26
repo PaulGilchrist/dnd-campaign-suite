@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CharInventory section + magic-item row rendering — seams unique to this file
 // (family seam map lives in CharInventory.edgeCases.test.jsx):

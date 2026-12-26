@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // DivineSparkModal — dismiss-softlock regression (bug 2026-11-05). The Harm
 // branch parks the modal on the `save-result` window event; a GM Dismiss on

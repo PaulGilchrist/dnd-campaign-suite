@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1579: Tarrasque legendary_actions[0] "General" header authors uses:3
 // (adult-blue-dracolich MA-0050 byte-twin, §MA-1456/§MA-1494 header+counter+

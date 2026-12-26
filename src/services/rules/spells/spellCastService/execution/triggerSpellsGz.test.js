@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE GZ (GX4=C owner ruling 2026-11-30) — unit contract of the cast-lane
 // trigger legs in ./triggerSpellsGz.js. The GZ disk rows carry NO automation

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Regression pin for bug-character-delete-sanitizer-mismatch: character DELETE
 // derived `name.toLowerCase().replace(/\s+/g,'-')+'.json'` while the server

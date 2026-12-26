@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Base spellCalc coverage: the spellcasting gate (class row, subclass-row fallback
 // and required_major), DC math, race-trait containers and grants (subrace faces:

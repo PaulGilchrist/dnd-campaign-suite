@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 — deterministic contract tests for handle()'s GENERIC temp_hp_buff
 // lane (missing expression, failed evaluation, grant + popup copy, log-failure tolerance). Fixed
 // lanes are owned by the sibling suites: bolsteringTreats, mantleOfInspiration, multiTargetAlly,

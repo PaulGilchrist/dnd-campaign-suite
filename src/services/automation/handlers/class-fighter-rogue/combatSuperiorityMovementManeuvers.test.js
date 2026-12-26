@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // executeActionManeuvers.js — executeMovementManeuver lane (the ONLY lane for the
 // movement executor: Bait and Switch modal building on the executeActionManeuvers side,

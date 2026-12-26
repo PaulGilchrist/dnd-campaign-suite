@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1555: Swarm of Crawling Claws "Swarm of Grasping Hands" — two inert prose riders
 // fixed on monsters.json actions[0]: (1) Bloodied 11 (2d8 + 2) Necrotic variant rides the

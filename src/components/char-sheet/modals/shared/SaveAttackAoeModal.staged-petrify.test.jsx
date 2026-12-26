@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0904: Gorgon "Petrifying Breath" 30-ft Cone picker — the MA-0501
 // staged-petrify ladder (cockatricePetrifyService, ONE shared ladder, no

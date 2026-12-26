@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 // attackRiderHandler #21 no-target refusal lane (fixpass#1096 S7): a null-target
 // commit is a REFUSAL — ledger #21's ratified law "REFUSALS DO NOT CHARGE". The

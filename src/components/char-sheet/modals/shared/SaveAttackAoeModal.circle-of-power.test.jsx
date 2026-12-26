@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // SP-023: Circle of Power must zero half-damage save damage on a successful
 // save at the SaveAttackAoeModal chooser adjudication seam, and the prompt

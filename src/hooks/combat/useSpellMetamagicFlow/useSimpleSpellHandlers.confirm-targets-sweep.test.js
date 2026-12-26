@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SP-127 SWEEP (bug-simple-spell-specs-missing-confirm-targets-cast-log-misstamp):
 // every picker-gated SIMPLE_SPELL_SPECS entry must carry a confirmTargets clause,

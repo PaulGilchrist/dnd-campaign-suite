@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1987: Simurgh "Purifying Blaze (Recharge 5-6)" save core live-verified
 // EXACT (DC 24 DEX, 12d10 Radiant, half-on-success RAW-correct default —

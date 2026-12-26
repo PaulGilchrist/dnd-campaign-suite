@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Stonecunning activation handler: uses resolution (proficiency_bonus /
 // numeric uses / usesMax / default 1), stored-uses tracking with the W13=A

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — trimmed to blob-distinct lanes: by-name data locks
 // (header uses:3, Decay 4d6 auto-damage, Grasping Glob/Lashing Goo delegates)
 // + one effect-distinct click per lane (auto-damage ctx, delegated save ctx,

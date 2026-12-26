@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-268: Psychic Spells (2024 classes.json Warlock majors[3] Great Old One lv3,
 // automation {type:'psychic_spells', damageType:'Psychic', componentReduction:['V','S'],

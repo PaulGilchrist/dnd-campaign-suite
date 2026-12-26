@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // featBuffService.computeAllFeatBuffs.resilient.test.js — LANE #2021/9 of the featBuffService
 // nine-lane cluster (canonical map in featBuffService.applyFeatBuffsToFormData.test.js, #2016).

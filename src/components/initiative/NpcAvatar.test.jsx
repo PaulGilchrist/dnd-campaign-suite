@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // NpcAvatar leaf lane — props-in/DOM-out render contract of the initiative NPC avatar.
 // Zero module mocks: AvatarImage is pure presentational and its own contract (src

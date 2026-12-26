@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1163 regression: Mind Flayer Extract Brain grappled-target prerequisite on the
 // SAVE chip. The save row authors target_prerequisite {conditions:["grappled"]} —

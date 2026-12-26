@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Origin face of the LEVEL UP celebration's wizard handoff. The door used to
 // be localhost-only because the edit-wizard save lane (PUT /<Name>.json) was

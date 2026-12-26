@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0322 OWNER truth-table for extractFlatHitDamage (MonsterCardHelpers.js,
 // MA-0322 block): flat prose "Hit: N <Type> damage." with NO damage_dice_primary

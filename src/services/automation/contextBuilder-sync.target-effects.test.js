@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Target-axis targetEffects → forcedMode contract for buildAttackContextSync:
 // one-shot consumption (distracting strike), unconsumed adv/dis forced modes

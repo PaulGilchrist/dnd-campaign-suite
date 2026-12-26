@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-1147: Merfolk Skirmisher "Ocean Spear" — the row's OWN Hit clause
 // carries the Speed-decrease rider ("its Speed decreases by 10 feet until the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Base render / NPC-resolution / dispatch lane of MassSuggestionModal: chooser rendering,
 // skip-to-close, the confirm dispatch trail (storeSpellLastAttack, ability_use log, local

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Live-sync contract for the Factions manager: every factions-list-<campaign>
 // SSE frame (per server/routes/factions.js broadcast hook) carries the

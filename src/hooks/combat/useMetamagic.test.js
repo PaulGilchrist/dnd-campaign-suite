@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Authoritative unit tests for useMetamagic.js — the shared sorcery-point
 // state helpers (spend / read / max / log). Sibling lanes (useActionSpellMetamagic,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // MA-1639: Vampire "Bite" SAVE-seam ATTACKER-RECOVER consumer — the regain
 // twin of MA-1547's drain seam (saveProcessing.ma1547-draining-kiss.test.js

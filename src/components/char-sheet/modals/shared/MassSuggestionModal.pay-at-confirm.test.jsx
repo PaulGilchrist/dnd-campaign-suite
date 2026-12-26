@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SP-079 pay-at-confirm lane of MassSuggestionModal: the chooser opens UNPAID and
 // the lv6 slot is spent + the spell cast log produced ONLY at Confirm (exactly one

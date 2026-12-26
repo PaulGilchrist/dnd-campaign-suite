@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Same-cell token stacking derivation (backlog GA 2026-11-10: overlapping
 // tokens made drag-grabs ambiguous — paint order alone decided the mover and

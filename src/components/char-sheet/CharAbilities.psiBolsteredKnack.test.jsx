@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-270: Psi-Bolstered Knack proficiency gate on check contexts.
 // The Knack boost must only be offered for skill/tool checks the

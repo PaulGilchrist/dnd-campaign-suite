@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1224: Nalfeshnee "Pursuit" REACTION-row advisory chip — the first-ever
 // reaction-category advisory (live fingerprint 2026-09-25: Reactions census

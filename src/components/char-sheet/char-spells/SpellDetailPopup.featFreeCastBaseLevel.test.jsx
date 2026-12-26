@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 // CLA-312 feat-lane popup face (component-level): a fixed-level feat free cast
 // (Shadow Touched's Shadow Magic perSpellTracking entry) must pair the

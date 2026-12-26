@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // # charmMonsterHandler — Charm Monster (WIS save-or-suck charm, concentration, freed-on-damage).
 // Production module is an 11-line DELEGATION shell: handle() → handleCharmSpell(action, playerStats,

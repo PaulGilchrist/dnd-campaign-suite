@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // ── FAMILY SPLIT MAP (automationInfoBuilder family) ─────────────────────────
 // automationInfoBuilder.js (flat) is a PURE FACADE: it spreads 21 domain

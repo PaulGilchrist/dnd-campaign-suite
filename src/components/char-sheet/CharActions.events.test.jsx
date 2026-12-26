@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Pins CharActions' window event-bus contract at the component seam (via
 // useCharActionsEventListeners + the inline CLA-230 listener): popup HTML

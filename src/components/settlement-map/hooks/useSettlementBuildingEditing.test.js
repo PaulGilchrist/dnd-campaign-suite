@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-16
 // useSettlementBuildingEditing — the OVERLAP LAW's four choke points (owner
 // ruling 2026-12-16, settlement-maps plan §9.14): occupied cells are disjoint

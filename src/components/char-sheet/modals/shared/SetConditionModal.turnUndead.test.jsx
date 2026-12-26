@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: Turn Undead semantics in SetConditionModal only — the featureName→turnUndead
 // eligibility wiring (via this modal's dispatch of the base filter), the TU empty state,

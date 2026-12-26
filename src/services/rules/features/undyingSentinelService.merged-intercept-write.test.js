@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Audit 2026-12-25: re-verified against undyingSentinelService.js — five tests,
 // one per disjoint branch group (happy-path census / max-HP clamp / latch

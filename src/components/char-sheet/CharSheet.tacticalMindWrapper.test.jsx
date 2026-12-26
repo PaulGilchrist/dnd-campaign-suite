@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-20 — C4 wrapper contract (owner-approved triage —
 // the tactical twin of B6-5): CharSheet's popupHandlers.onTacticalMind
 // (handleTacticalMindWrapped) must FORWARD the executor's resolved value —

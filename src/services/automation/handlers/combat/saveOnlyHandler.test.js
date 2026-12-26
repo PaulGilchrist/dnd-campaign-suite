@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — trim pass: parameterized queue-construction census, consolidated custom-success and no-authored-effects faces, creature-aware dedup mocks (wrong-creature reads now fail), dropped readTargets internal-shape census (getRuntimeValue takes NO campaignName arg — the old header's pinned defect was stale).
 // saveOnlyHandler (dispatched as automation type `save_only` from
 // src/services/automation/index.js — distinct from saveAttackHandler).

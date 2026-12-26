@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-05: 2026-12-05
 // Improve (From-Players currency `To Party` amount entry, QA backlog 2026-12-05 run BD):
 // the currency button used to be FIXED-amount — it force-moved the character's ENTIRE

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // blindnessDeafnessHandler lane contract — save-or-suck modal-opener (automation registry
 // 'blindness_deafness' @ index.js:508; modalName routed via useSpellCastExecutor.js:134 →

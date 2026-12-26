@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Wild Magic Surge trigger lane (post-cast seam). Condensed 2026-12-12:
 // ONE row per DISTINCT branch — duplicate-variant rows (null vs undefined

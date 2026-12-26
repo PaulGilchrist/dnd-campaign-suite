@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-30
 // Host-tier Escape pin for the gated spell-picker family (acceptance: Escape
 // on a gated .sp-overlay picker behaves exactly like its explicit Skip —

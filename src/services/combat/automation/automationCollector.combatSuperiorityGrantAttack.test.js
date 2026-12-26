@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MN-003: Commander's Strike (grant_attack) was inert — the collector dropped
 // it at `if (!info) continue` (no DISPATCH entry), the router pushed it to the

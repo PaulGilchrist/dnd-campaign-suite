@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // 2024 light-ranged seam lane of getAttacks (attackCalc2024.js buildRangedAttacks):
 // row placement by the Light property on Ranged weapons (non-Light → Action;

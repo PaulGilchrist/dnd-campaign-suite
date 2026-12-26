@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-11-02
 // Live-refresh contract for the campaign-selection screen (2026-11-02 BE
 // backlog): the server publishes app-level `campaigns-list` events on

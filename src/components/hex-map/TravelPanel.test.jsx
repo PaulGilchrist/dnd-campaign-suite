@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // TravelPanel leaf lane — owns the panel's own DOM: exact button labels + dispatch payloads,
 // byte-guarded disabled states, and prop-rendered display bytes (budget bar, next-hex ETA,

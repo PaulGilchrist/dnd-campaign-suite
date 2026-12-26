@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-138 STAMP LANE (#1976-IMPROVE-AND-TRIM 2026-12-13) — Fey Reinforcements'
 // arm-time "Skip Concentration" choice rides the modified-spell stamp

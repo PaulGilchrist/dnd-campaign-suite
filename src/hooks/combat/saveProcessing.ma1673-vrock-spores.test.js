@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // MA-1673: Vrock "Spores" on the processSaveRoll seam — this row's unique
 // clause contract at both lanes (NPC inline + player prompt). The monsters.json

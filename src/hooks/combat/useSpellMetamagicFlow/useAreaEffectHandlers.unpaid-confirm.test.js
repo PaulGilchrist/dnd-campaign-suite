@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SP-005 unpaid-commit gate on the THREE area-effect confirm lanes
 // (bug-globe-amf-forcecage-confirm-free-casts-drained-slot, 2026-12-09): the

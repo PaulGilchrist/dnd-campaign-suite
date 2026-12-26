@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-18 — MA-0959 OWNER: Half Ogre Battleaxe two-handed versatile disk lock + row wiring (trimmed 5→2)
 // MA-0959: Half Ogre Battleaxe versatile clause was inert-by-construction —
 // prose-only "or 14 (2d10 + 3) ... if used with two hands" with no authored

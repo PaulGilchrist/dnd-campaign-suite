@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // CLA-311 Share Spells SERVICE (base) lane — owns the trigger gates of primalCompanionSpellShareService.js:
 // passive-absent gate + the loud array guard (falsy passives / missing automation / nullish playerStats apex),

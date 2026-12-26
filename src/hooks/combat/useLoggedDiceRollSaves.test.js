@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Base lane for useLoggedDiceRollSaves.createSaves: the quick-roll save seam
 // (pending guards → roll → damage threading → sendSaveResult → pending removal →

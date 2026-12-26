@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 /*
  * HexMap — extreme-weather audit row + stale-prompt clear (bug 2026-10-27-G).

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1212/1217/1220: Myconid Adult/Sovereign/Sprout "Rapport Spores" ACTION-row →
 // the untouched MA-0043 zoneOnly area picker. The modal's own seam: chip click routes

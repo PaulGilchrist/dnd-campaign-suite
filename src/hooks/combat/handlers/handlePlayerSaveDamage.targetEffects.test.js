@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // handlePlayerSaveDamage targetEffect lane: verifies the handler's resolveTargetSaveContext
 // wiring — activeBuffs-derived flags, strict-=== true runtime flags, the elder champion

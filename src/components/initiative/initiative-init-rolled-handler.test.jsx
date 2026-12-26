@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: Initiative.jsx 'initiative-rolled' window-event listener (Initiative.jsx:953-993)
 // — the GM-side initiative seam. Owned contract (per-creature seam law, owner

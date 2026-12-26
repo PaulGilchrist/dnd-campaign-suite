@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 — item-7 benefit-1 DISK-IMPORT pin (owner
 // ruling "i new disk row", SESSION 10 2026-12-15; Data-Authority sanction for
 // the new row). The 5e Healer feat's NEW kit_stabilize automation row must

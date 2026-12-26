@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Base-render lane for StepsOfTheFeyTauntModal: chooser header title/featureName
 // fallback, prompt copy, four step-card labels/descriptions, the chooser exit

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11 — handler contract: deps mocked, static inputs, exact payloads
 // pinned. The backstop clock ({rounds:600, until:'rest'}) runs through the REAL
 // clauseDurationClock parser — only buffToggle/expirations/runtime-state/combat-context are mocked.

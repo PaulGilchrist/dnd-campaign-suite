@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1203 Mummy Lord "Whirlwind of Sand" (+ MA-1681 Counterattack / MA-1686
 // Warrior Veteran Parry twins): disk rows were prose-only = getGatedMonsterReaction

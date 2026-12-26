@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-05
 // Handler law (backlog run AV 2026-12-05): a size change in the settlement
 // editor must keep every NON-EMPTY field (population/description/atmosphere/

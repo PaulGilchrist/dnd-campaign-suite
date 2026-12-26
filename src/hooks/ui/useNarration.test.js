@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Combat narration hook (Phase 1+2, owner decisions 2026-12-07) — mode
 // persistence, SSE fan-in routing, LIVE-FRAMES-ONLY seeding (and its

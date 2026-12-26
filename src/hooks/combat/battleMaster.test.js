@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Lane: hooks/combat — grant-side notification seam (NOT attack-post-processing consumption;
 // that lives in attackPostProcessing.*.test.js). Module identity: battleMaster.js is the

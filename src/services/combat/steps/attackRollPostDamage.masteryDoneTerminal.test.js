@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Lane: masteryDone terminal-marker END-TO-END FIRING through the real 24-step chain
 // (buildAttackRollDamageSteps) and the real single-path runner (actionPipeline createPipeline).

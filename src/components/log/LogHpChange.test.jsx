@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // HpChangeEntry damage lane (type hp_change): owned contract = DAMAGE-side entry
 // CONTENT bytes for every reachable arm — sourceName/note render on damage rows

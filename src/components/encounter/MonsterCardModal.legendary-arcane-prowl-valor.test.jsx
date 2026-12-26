@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Run-3 audit/trim: 6→3 tests, re-audited 2026-12-11 (still 3 — each test owns unique
 // by-name coverage). Data lanes are DISK-FAITHFUL VERBATIM full-row toEqual (fetched

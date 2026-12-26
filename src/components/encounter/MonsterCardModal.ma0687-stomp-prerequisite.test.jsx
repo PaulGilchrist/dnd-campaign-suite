@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0687 regression: Elephant Stomp prone-target prerequisite on the ATTACK
 // chip (fix c5bdc4a27). This lane keeps MA-0687-distinct legs only:

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Quick mob spawn service (roadmap Item 4). The heart of the acceptance is
 // REUSE: quickSpawnMonster runs the REAL encounterToInitiative join lane

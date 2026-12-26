@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Fixture lane for makePlayerStats / makeFeature — the ONLY canonical owners of these two
 // builders' contracts live here (automationService.test-utils.js:31-51). Both builders are

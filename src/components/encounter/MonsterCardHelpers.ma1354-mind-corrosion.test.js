@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1354 regression: Psychic Gray Ooze Mind Corrosion (At Will) gated reaction.
 // Gate: RAW campaign lastAttack with the monster as save-fail target on a

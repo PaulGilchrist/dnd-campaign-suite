@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // MA-1351: Pseudodragon Sting fail-margin bands on the DAMAGE-BEARING save
 // leg — unlike the MA-0639/MA-1000 rider-only composites (save chip pays no

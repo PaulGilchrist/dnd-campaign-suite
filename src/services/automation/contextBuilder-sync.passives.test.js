@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Deterministic passive-flag contract tests for buildAttackContextSync:
 // hunter lore notice, critical range, glorious defense (retroactive — absent by design),

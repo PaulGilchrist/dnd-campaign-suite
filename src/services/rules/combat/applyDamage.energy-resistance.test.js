@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // FT-009 regression: Boon Of Energy Resistance (2024 Epic Boon) — CONSUMER seam.
 // The multi-choice chooser stamps the runtime key `_Energy_Resistances_chosenTypes`

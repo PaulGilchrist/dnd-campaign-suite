@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // BA-001: 2024-ruleset Dodge lane only. The single branch unique to the 2024
 // path in handleDodgeAction is dexSaveClause === '' (2014 Dodge appends

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // ─── Lane: Map.jsx wiring of the spell-overlay destructive dialog + manage panel ───
 // Backlog 2026-11-01 BA: the overlay Remove / Clear All lanes no longer pay a

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // FT-107 Mounted Combatant (2024) — PRODUCER lane audit.
 // Disk identity: public/data/2024/feats.json feat row "Mounted Combatant"

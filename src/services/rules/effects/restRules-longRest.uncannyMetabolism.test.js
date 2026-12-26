@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // CLA-372 lane — SOLE OWNER of the uncannyMetabolismUsed latch rest-boundary
 // contract. Verified subsumption: the key is absent from LONG_REST_RESOURCES

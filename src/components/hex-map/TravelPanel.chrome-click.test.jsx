@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Panel chrome-click feedback lane (backlog 2026-11-11 JU): the floating
 // TravelPanel overlaps the grid's lower-left and silently absorbed

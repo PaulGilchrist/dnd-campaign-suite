@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // WM-008 lane: campaign-scope '_Vex_appliedTarget' auto-apply latch at the ROUND-WRAP seam
 // of navigationHandlers. #867 header: "wm008 owns _Vex_appliedTarget" — this file is the

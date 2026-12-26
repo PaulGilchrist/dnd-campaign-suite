@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Lane: useAllyEditor (Phase 3.2 tracker ally editor). Owned here: GM-only open
 // gate, roster creature list (self INCLUDED — self-only = "trusts no one", but

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Unit tests for illusorySelfHandler (Wizard Illusory Self reaction: an illusory duplicate
 // makes a hit attack automatically miss and rolls back its damage). Deterministic: runtime

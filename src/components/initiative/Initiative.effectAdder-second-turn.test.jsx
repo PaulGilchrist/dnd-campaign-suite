@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // LANE: Initiative.effectAdder-second-turn — locks the phantom-bucket fix
 // (bug-effectadder-secondturn-phantom-bucket). A Thief's-Reflexes `(Second Turn)`

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-16
 // useSettlementMapNavigation (settlement-maps plan §4 item 5.3) — the two
 // navigation handlers + the one-shot create intent: the 1-hit landing sets

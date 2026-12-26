@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — MA-0421 lane (bone-naga spellcasting bytes + save_dc seam).
 // Trimmed 12→6 tests: generic chip/spend/refuse/advisory/At-Will/formula lanes
 // cited-skipped to owners (MonsterCardModal.spellcasting.test.jsx #588, usage #571,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Charger row-copy face (MA 2026-11-18 backlog): the Charge Attack chooser
 // rendered "Push 10 ft— Push 10 ft" (description echoed the label). Every

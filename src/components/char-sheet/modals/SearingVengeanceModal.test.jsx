@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // SearingVengeanceModal is a thin props adapter over shared/CreatureSelectionModal.jsx
 // (selection toggling, empty/disabled gating, inert-confirm, skip routing, and overlay behavior are

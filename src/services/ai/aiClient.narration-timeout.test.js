@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // askAiNarrate's fetch-abort budget (backlog 2026-12-08 run BU) — the client
 // half of the two-sided narration timeout law: the abort fires at the SHARED

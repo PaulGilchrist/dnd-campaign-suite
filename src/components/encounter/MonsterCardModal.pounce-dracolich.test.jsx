@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-0620/MA-0621 regression: Dracolich legendary rows carried `uses:1` on
 // "Pounce" with no header row — legendaryHeaderAction() swallowed Pounce as

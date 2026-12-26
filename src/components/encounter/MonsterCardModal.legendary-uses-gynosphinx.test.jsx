@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // Gynosphinx legendary-economy lane (uses:2 pool): header/delegate data locks,
 // the exact-exhausting cost-2 Teleport, and the MA-1883 insufficient-cost

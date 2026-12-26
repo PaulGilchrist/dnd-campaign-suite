@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: services/combat/creatureTypeResolver.js — resolveCreatureType(creature) (CLA-173/SP-094)
 // Contract (pure resolver → zero mocks, #952): no creature → undefined; else creature.monsterType || creature.type.

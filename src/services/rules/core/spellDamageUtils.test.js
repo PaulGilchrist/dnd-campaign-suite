@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Damage-formula resolution lane owner (cited by spellCalc2024-circle-of-land.test.js and
 // useSpellUpcastFlow.cla050-fixed-level.test.js): this file is the ONLY unmocked coverage of

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1665: Vine Blight "Entangling Plants" (actions[1]) — row-local cast-save
 // PROCESSING lane (§MA-1656 family). Save-domain seams:

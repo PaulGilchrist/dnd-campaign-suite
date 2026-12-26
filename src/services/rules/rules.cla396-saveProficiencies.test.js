@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // CLA-396 regression (rules-root lane): playerStats.saveProficiencies MUST be
 // written unconditionally at rules.js:520 from allFeatures, AFTER applyFeatBuffs

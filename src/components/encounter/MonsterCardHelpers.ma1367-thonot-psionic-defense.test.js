@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-18 — MA-1367 OWNER: quaggoth-thonot Psionic Defense disk-row lock (shield byte-twin of MA-1170 — gate/press legs cite-skip owner per #422/#522)
 // MA-1367: Quaggoth Thonot Psionic Defense — FAIL(b) zero affordance fixed with
 // the MA-1170 Shield byte-shape (mind-flayer-arcanist / noble-prodigy verbatim).

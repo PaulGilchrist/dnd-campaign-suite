@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // TRIO lane (see resistancesValidation.test.js header seam map): race-side resistance extraction
 // (5e + 2024) via getResistanceLimits — the CANONICAL home for race extraction — plus the

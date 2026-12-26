@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 — re-audit: 2-test minimum confirmed, both kept as-is
 // (data lock unique: Jallarsi homebrew shape pinned nowhere else app-wide, hierophant
 // row byte-fingerprint the only prose-DC↔save_dc tie — spellcasting.test.jsx:455 sweep

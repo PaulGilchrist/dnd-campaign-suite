@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Common-lane contract for ConditionEffectBadges: the cross-effect machinery
 // only — exact-label dedupe (first spec wins), stable spec-table ordering of

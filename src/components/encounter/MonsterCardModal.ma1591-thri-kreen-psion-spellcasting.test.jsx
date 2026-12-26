@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1591 data lock: Thri-kreen Psion Spellcasting rode the MA-1543 (Storm
 // Giant) byte-twin markup-gap template — the row was fully markup-free

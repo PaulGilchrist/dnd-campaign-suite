@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1353: Psychic Gray Ooze "Psychic Crush" (actions[1], DC 10 Intelligence, 3d8
 // Psychic) RAW carries NO half-on-success clause — "Failure: 13 (3d8) Psychic

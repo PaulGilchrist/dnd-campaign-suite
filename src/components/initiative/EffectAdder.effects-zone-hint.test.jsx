@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: EFFECTS config zone hint (QA 2026-11-19, owner decision: informational hint ONLY).
 // Manual adds of the four cast-armed zone defs (grease/sleet_storm/stinking_cloud/web)

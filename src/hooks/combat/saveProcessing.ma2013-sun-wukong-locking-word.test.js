@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // MA-2013: Sun Wukong "Locking Word (Costs 2 Actions)" — the DC 24 Wisdom
 // legendary save child adjudicated honestly (chip armed, Bandit rolled raw +0,

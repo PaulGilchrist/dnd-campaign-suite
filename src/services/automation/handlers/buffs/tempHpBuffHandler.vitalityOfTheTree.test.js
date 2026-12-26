@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — deterministic contract tests for the Vitality of the Tree lane of tempHpBuffHandler:
 // dispatch into handleVitalityOfTheTree, CLA-378 offer/round gates, modal payload, confirmVitalityOfTheTree.
 // Generic-lane message copy ("No temp HP expression defined" / "Could not calculate temp HP") is owned SOLELY

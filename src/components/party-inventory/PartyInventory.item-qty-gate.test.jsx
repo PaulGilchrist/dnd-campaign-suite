@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-11-24
 // QA backlog 2026-11-24 (improve party-inventory-qty-silent-normalize): #pi-item-qty
 // silently rewrote invalid input — 0/−3/1.5/blank became 1 at the keystroke AND again

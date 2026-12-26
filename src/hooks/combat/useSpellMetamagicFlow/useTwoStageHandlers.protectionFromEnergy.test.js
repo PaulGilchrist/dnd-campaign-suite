@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Protection from Energy lane internals for useTwoStageHandlers (per-handler owner —
 // flow orchestration / stage-machine seam lives in ../useSpellMetamagicFlow.gate-two-stage.test.js,

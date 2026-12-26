@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // materialComponents.js — behavior pin suite.
 // Name-keyed MATERIAL_REGISTRY (33 consumed-material spells, service-authored

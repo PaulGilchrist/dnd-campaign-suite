@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Bane base lane: trigger-spell envelope construction + save-prompt wiring for
 // applyBaneEffect. buildSaveDc stays MOCKED here as the isolation boundary — the

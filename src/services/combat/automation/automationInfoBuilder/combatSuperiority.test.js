@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // combatSuperiority.js builder-envelope unit lane (#2099) — this file owns the
 // per-maneuver ENVELOPE VALUES this module emits. Sibling lanes (cite, don't re-pin):

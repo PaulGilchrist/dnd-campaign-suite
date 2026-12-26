@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // EncounterSelectedMonsters component-contract lane: renders the REAL panel directly
 // (never a replica). Uniquely owns (per lane map): exact per-row callback payloads +

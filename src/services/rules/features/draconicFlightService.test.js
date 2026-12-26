@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-096 lane: the draconicFlightService.js retirement seam ITSELF —
 // isDraconicFlightBuff matcher identity (the EFFECT KEY: both 2024 disk rows

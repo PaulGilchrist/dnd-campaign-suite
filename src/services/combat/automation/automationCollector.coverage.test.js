@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // 2026-12-24 full re-audit: all 32 rows re-classified, all KEPT — every face has a unique
 // detection role (default/custom pairs pin both arms of each `|| default` tail; each corrupt

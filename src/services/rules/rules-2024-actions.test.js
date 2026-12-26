@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Lane: rules-actions.js getActions2024 vs its 5e twin (same file, getActions5e) —
 // the 2024-side PARITY of the shared boundary guard (#1435) and the player-first

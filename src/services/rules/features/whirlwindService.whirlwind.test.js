@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0610: whirlwindService — SOLE owner of the REAL applyWhirlwindTurnStart
 // body: the Djinni Create Whirlwind turn-START recurring tick. Lane boundary:

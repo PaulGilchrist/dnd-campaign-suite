@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // #819 follow-on (owner ruling 2026-12-19 BATCH 4 — standalone-lane cantrip
 // picker stranding): the STANDALONE damage seam (resolveAttackDamageStandalone —

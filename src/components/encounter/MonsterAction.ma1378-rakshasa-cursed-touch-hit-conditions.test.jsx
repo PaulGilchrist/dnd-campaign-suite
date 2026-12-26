@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1378: Rakshasa "Cursed Touch" — prose carries "If the target is a
 // creature, it is cursed." but the row shipped WITHOUT hit_conditions, so the

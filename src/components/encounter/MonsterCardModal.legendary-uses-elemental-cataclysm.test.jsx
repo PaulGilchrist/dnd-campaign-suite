@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — trimmed 6→3 to cataclysm-distinct lanes: BY-name #387
 // data locks through the resolvers (header resolves at index 0 — the
 // swallowed-child fingerprint — Eruption→Elemental Burst delegate bytes,

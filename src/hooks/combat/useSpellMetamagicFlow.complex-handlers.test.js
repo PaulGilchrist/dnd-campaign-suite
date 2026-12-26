@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Complex-lane dispatch seam for useSpellMetamagicFlow: the two gate eligibility
 // faces no sibling pins, plus the Stone Skin consume → apply → log → clear

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // CLA-034: Beguiling Twist redirect confirm — char-sheet UI lane pins only.
 // The DC flows from the spell_save_dc payload seam (never a CHA-baked 13); the

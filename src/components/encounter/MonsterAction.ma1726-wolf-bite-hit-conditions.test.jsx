@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1726: Wolf "Bite" — prose carries "If the target is a Medium or
 // smaller creature, it has the Prone condition" but the row shipped WITHOUT

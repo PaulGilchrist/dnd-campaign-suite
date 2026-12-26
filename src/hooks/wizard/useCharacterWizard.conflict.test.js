@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // 409 concurrent-save conflict lane for useCharacterWizard (improve 2026-12-07
 // "players author their own characters"): the edit save echoes the load-time

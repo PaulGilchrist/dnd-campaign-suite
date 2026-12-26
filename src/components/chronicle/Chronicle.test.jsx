@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Chronicle view faces (backlog Item 2): loading/empty (F14 pattern), the
 // session-grouped forward-ordered story, mechanics-noise exclusion, the shared

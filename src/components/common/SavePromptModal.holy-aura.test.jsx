@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 — holy aura lane: te.target matching + ALL-saves grant contrast vs Beacon's WIS gate; mock keys mirrored to #1935-#1941, phantoms purged, exact-string pins
 // SavePromptModal — Holy Aura save advantage (SP-067): the REAL
 // getHolyAuraSaveAdvantage selector (savePromptUtils.js:41-45) runs here, driven

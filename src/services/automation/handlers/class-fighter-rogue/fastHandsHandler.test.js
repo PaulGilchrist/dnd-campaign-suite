@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-14
 // Deterministic contract tests for the Fast Hands bonus-action handler's
 // handle lane: popup/modal shapes and exact '_FastHands_usedRound' latch

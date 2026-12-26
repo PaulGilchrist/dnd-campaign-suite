@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Deterministic state-machine contract tests for useTravelManagement. All services
 // and the runtime store are fully mocked, so this suite stays green across app churn

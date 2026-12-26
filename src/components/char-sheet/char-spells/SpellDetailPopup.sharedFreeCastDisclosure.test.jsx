@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 // Run-AA backlog improvement — spent-grant disclosure for the SHARED free-cast pool.
 // Pre-change face: a spent Magic Initiate grant (`Level 1 Spell [Instance 1]`, a

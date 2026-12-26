@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SP-125: Warding Bond confirm lane — pay-at-confirm (SP-013 barkskin template)
 // and thread the CHOSEN target name onto the handler metaCtx (the production

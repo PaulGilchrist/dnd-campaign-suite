@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-04
 // Run-AK backlog improvement — MM dart popup slot-echo adoption. Pre-change the
 // popup was a mount-time snapshot: a concurrent tab draining the payable tier

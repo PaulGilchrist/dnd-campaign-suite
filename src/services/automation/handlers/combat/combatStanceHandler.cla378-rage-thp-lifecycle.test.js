@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-378: Vitality of the Tree — rage-activation surge ordering + rage-end THP strip.
 // combatStanceHandler sextet lane: owns grant-BEFORE-buff-POST ordering + the single-deferred-POST

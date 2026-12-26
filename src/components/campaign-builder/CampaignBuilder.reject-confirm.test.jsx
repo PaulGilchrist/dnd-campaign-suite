@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Improvement (backlog 2026-11-13 ZC: silent one-click draft Reject): Reject on
 // a draft card must no longer delete immediately — it arms the shared

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Lane: Compelled Duel CONSUMER seam in applyDamageToTarget — damage landing on a
 // duel target ends the duel ONLY when the attacker is neither the caster nor the

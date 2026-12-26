@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SaveAttackAoeModal DISPATCH-Guard lane (picker-confirm-live-while-prompts-stack).
 // The picker route (real CreatureSelectionModal) stays MOUNTED behind the

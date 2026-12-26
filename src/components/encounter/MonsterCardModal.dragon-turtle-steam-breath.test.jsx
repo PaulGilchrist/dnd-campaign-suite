@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0629: Dragon Turtle Steam Breath (BY-name disk lock #387) — zero-damage-on-failed-save
 // was a DATA gap: the row carried NO damage_dice_primary/damage_type_primary and

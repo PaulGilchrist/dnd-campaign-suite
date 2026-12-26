@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // TravelRouteCandidatesLayer (travel-route-choices plan §3): the pre-commit
 // candidate lines — one dashed polyline + name label + wide invisible

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Deterministic mocked-seam lane: runtime store, dice, log, damage, findLastAttack
 // and expirations are all mocked, so only the Storm's Thunder handler composition

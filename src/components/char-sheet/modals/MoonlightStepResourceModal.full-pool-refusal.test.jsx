@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-03
 // Regression pin (bug-moonlightstep-restore-at-full-pool-wastes-slot-fakes-
 // regain-row): the 97ba96385 Wild Resurgence vacancy law ported to this

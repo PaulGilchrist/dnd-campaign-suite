@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Stacked-escape lock for the 2026-12-05 planner-dismiss backlog: the refine
 // shell renders INSIDE host editors (the .ct-modal planner overlays now carry

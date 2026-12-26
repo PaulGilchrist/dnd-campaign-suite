@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // Special-path skip lanes for useSpellMetamagicFlow — branches no sibling suite pins:
 // - Foresight / Protection from Evil and Good gate-armed unpaid skip: these two

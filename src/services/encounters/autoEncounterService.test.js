@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // autoEncounterService contract lane: auto-start on GM Accept (§10.2).
 // Encounters family map: THIS file owns the auto-trigger predicate and the

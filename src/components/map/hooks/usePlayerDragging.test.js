@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: usePlayerDragging — mapData.players token-drag contract (Map.jsx).
 //   down  → stop/prevent + setPointerCapture + drag-ghost state bytes (offset/start cell/unconstrained)

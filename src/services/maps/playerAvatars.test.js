@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-16
 // computePlayerAvatars contract (extracted from Map3D.jsx verbatim when the
 // settlement board gained its own 3D view — settlement-maps Phase 5): a

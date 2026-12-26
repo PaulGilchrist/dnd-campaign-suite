@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // PC-party fan-out disclosure (party-alive model): joining an encounter seeds
 // EVERY saved PC onto the initiative board as type:player combatants — the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // WM-008: the Vex next_attack_advantage te (with vexTarget) is consumed by the NEXT
 // attack ROLL only. Damage-phase ctx rebuilds (proceedWithDamage / buildContext /

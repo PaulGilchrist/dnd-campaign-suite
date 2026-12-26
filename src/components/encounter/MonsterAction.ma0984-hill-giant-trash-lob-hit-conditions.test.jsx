@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0984: Hill Giant "Trash Lob" — the row's OWN Hit clause carries the
 // Poisoned rider but the row originally authored it in the WRONG slot: a

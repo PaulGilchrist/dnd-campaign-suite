@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 — re-maintain pass: already minimal (2 tests, both unique —
 // cultist-fanatic row locked only here; cambion sibling covers MA-0459's own row), no change.
 // Prior pass 2026-11-28: trimmed 5→2 (10-18 pass 5→5): one disk-row data lock

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // CLA-394 modal lane: the Zealous Presence buff (effect advantage_attacks_and_saves
 // read from the target's activeBuffs via hasBuffEffect) must grant BLANKET

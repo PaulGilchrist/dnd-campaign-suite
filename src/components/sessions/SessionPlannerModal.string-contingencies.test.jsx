@@ -9,6 +9,7 @@
 // mass-remove misroute. Strings persist as PLAIN STRINGS end to end (never
 // converted to structured rows on save). Supersedes the interim read-only
 // face shipped in cf373572e (no-legacy policy: one canonical behavior).
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';

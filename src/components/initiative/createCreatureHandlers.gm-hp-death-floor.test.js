@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Regression lane for bug-gm-hp-input-negative-player-hp: the GM HP input on a PLAYER
 // card used to (a) persist negative commits straight into the canonical runtime key

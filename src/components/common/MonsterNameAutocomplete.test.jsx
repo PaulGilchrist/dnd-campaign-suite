@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 — trimmed to core behavior; caret-law mounts are pinned by MonsterNameAutocomplete.focus-intent.test.jsx and the ghost-list echo/outside-click regressions by MonsterNameAutocomplete.no-ghost-list.test.jsx (stronger there, not duplicated here).
 // Bestiary rule: pre-made monsters arrive via loadMonsters (mocked at that seam —
 // the /data/monsters.json fetch itself belongs to the dataLoader lane); the npcs

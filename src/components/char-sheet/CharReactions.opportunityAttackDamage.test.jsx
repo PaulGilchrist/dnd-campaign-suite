@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // bug-sheet-oa-hit-deals-no-damage: both PC sheet OA press lanes rolled the
 // attack WITHOUT the autoDamageFormula/autoDamageName/damageType trio the

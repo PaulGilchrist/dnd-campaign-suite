@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // RAW no-stacking law (PHB 2024 "Cover": when a target has cover from more
 // than one source, only the greatest degree applies) across the COVER

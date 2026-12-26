@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1868: Cthulhu "Psychic Shatter" once-per-turn gate on the REGULAR
 // save-chip lane. The row (actions[3], numeric save_dc → "DC 24 Intelligence"

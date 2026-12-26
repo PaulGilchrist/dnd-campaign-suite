@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-182 Improved Brutal Strike lane: the two hook-side seams the selection
 // service suite does NOT cover — (1) a handleAttackClick with lv9+lv13 riders

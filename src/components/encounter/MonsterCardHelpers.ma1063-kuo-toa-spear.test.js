@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-18 — MA-1063 OWNER: Kuo-Toa Spear two-handed versatile disk lock + row wiring (trimmed 6→2, rec #523)
 // MA-1063: Kuo-Toa Spear versatile "or 5 (1d8 + 1) ... if used with two
 // hands to make a melee attack" was misfiled into damage_dice_secondary —

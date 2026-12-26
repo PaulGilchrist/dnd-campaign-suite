@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-15
 // SP-079 pay-at-confirm family (§CLA-208) gate lane: for Mass Suggestion the gate
 // OPENS THE CHOOSER UNPAID — handleNonSorcererCast short-circuits before

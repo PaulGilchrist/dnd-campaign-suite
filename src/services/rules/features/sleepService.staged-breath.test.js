@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0068: Adult Brass Dragon Sleep Breath — the staged-breath face of the
 // DUAL-FACE sleepService (SP-107 Sleep spell owns the defaults; the breath

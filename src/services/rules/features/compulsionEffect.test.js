@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // compulsionEffect lane — the multi-target CONFIRM side of the Compulsion family:
 // gateCompulsion → pendingCompulsion → handleCompulsionConfirm → applyCompulsionEffect

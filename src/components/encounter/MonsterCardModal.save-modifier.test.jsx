@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MonsterCardModal save-chip click lane (ownership cited: interaction.test.jsx:10 "action
 // save_dc chip → save-modifier.test.jsx"). Pins the modifier-resolution producer seam once,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1301: Piercer "Drop" (actions[1], DC 11 Dexterity, 3d6 Piercing) RAW
 // carries NO half-on-success clause — "Failure: 10 (3d6) Piercing damage",

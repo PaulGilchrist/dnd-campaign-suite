@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-17
 // Regression pin (fixpass#549 A3, HOST-SHAPE TRACE → AWAIT-WHILE-MOUNTED):
 // HandOfHealingModal runHeal awaits the host-injected confirmHeal

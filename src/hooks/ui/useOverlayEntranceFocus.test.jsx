@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Unit tier for useOverlayEntranceFocus (backlog 2026-11-17: sp-overlay choosers
 // left document.activeElement on BODY while open). Locks the composed house

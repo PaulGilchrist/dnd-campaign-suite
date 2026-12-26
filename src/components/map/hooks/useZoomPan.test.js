@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-08
 // useZoomPan — square-map transform lane. Distinct from hex-map zoom lane (#807):
 // this hook mirrors zoomValueRef/panValueRefs via effects AND restates them

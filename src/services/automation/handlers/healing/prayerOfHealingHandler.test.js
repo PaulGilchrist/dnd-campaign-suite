@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // PrayerOfHealing latch lane (SP-091). The generic massHealUtils.createMassHealHandler
 // behaviour (casting-mod/expression resolution, modal-vs-popup dispatch, maxTargets

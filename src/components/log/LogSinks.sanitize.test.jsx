@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SANITIZE-AT-SINK lane (backlog 2026-10-30-AO log-description-raw-html-sink-audit) —
 // the four log sinks that render entry.description via dangerouslySetInnerHTML

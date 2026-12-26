@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-279 lane — attackRollDamageCalc.js buildRollBaseDamageStep (rollBaseDamage),
 // Radiant Soul (Channel Divinity, 2024 Celestial Patron lv6): once per turn, when the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // CLA-308 regression (git 649b48918 "fix(CLA-308): Shadow Arts inert — no castable
 // row"): Shadow Arts (2024 Warrior of Shadow lv3 Monk) free-cast authorization,

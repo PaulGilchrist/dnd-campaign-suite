@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // Pure toolbelt/nav logic (learnability backlog Item 1): the checkbox set is
 // derived from NAV_ITEMS + the Admin footer, presets are convenience

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SP-008: Aura of Life RAW — "your Hit Point maximums can't be reduced"
 // while in the aura. Covers the producer-side gate in applyHpMaxReduce

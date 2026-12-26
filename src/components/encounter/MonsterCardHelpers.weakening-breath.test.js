@@ -12,6 +12,7 @@
 // MonsterCardHelpers.subtract-die.test.js (different parser, different te);
 // its text can never reach this regex (no prefix anchor, no parenthesized
 // die), so no near-miss pin for it lives here.
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 import { describe, it, expect } from 'vitest';
 import { parseWeakeningBreathClause } from './MonsterCardHelpers.js';

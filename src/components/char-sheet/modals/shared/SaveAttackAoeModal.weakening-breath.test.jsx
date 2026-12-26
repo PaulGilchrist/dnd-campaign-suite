@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0102/MA-0212 lanes: Gold Dragon Weakening Breath picker — damageless STR
 // cone. The picker seam owns: weakening-clause copy (never the MA-0090 "null

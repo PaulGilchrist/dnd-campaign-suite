@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // PP103 lane (owner ruling 2026-12-17 — REVIVE): the popup-inline miss-maneuver
 // adjudication seam (resolveMissManeuverStandalone) — the ruling's (b) shape.

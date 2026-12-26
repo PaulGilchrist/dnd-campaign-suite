@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Improvement pin (2026-12-02 run V: mixed Approve-all batch has no success
 // disclosure): after "Approve all (2)" where one kind approves live and the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-05
 // Pins for the ONE shared fail-fast decision both map-doc loaders consult
 // (components/map/hooks/useMapLoader.js + hex twin). A deterministic 4xx

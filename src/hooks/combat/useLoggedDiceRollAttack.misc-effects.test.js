@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Ownerless minor effects at the createLogAndShow roll seam: Sundering Blow,
 // target-SELF-applied bane branch, Bless attack fold, target-side + attacker-side

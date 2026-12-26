@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Rules lane: PURE decision math behind the concentration service — the CON save
 // roll (#969/6.2 RAW-offset dice: equal flags roll ONE plain d20, advantage keeps

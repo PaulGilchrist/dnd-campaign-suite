@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // S291 (owner ruling 2026-12-23) — the ColorSprayModal wiring (the Class C
 // family-extension of S247's SleepModal hpPool face). The modal is SINGLE-FACE

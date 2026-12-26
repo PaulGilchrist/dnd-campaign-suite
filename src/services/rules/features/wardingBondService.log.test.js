@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE: this .log file owns ONLY the SUCCESS-path (settled) hp_change log payload of
 // wardingBondService.js (envelope :75-94) — the family's designated payload-byte owner:

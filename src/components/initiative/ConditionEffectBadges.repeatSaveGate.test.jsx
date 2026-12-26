@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE: ConditionEffectBadges.repeatSaveGate — the repeat-save marker-
 // recognition face for the TE-badge reroll family (owner ruling W-COND-OA #9b

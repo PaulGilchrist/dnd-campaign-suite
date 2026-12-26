@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0268 BASE lane: the generic staged-roar engine in roarService.js on the
 // Androsphinx-canonical path — hardcoded ROAR_STAGES default-table bytes

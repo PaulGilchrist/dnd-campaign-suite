@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0104 modal lane (trimmed): clicking the gated Banish legendary row on the
 // Adult Gold Dragon card arms the banished_demiplane te producer + dc_success

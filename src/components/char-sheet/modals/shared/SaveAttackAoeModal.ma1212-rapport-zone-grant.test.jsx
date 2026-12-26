@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // MA-1212/1217/1220: zoneOnly picker CONFIRM through the rapport_spores lane.
 // Rapport-specific semantics pinned here (zone fundamentals live in lair-zone

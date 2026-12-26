@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // LANE — applyDamage buffs CONSUMPTION: the player-only generic activeBuffs
 // resistanceTypes merge (resolveCreatureDefenses :753-757 → addBuffResistances

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1223 modal press seam: Nalfeshnee "Teleport" advisory chip →
 // resolveMonsterActionAdvisoryRow (wired at MonsterCardModal.jsx:3307

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // HexMap × the travel challenge wiring (travel-events-expansion plan): the
 // shared modal mounts from travel-activeChallenge on every origin; its Roll /

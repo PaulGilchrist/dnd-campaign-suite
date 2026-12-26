@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // getPreSelectedSpells — spells auto-granted by class/subclass, race/subrace, and feats.
 // Fixtures are anchored to the real disk data (public/data/[2024/]classes|races|feats.json)

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SP-005-sublane regression guard (fixpass#550 follow-on, Observation 1):
 // CharBonusActions' target-modal wrapper arrows are EXPRESSION-BODY, so the

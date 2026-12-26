@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane: the expireStaleEffects WIRING face + the applyTurnStartEffects turn-seam
 // clears owned here. The round-arithmetic truth table itself (the >= boundary,

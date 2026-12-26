@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // S252 F1 — the pre-roll maneuver-declaration lane (2014 Lunging Attack).
 // BOOK: "When you make a melee weapon attack on your turn, you can expend one

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 — test-audit pass (minimum-coverage trim)
 // ── Sleet Storm CAST-TIME condition-immunity gate (#34(iii), ledger cluster 34
 //    sub-item iii) ─

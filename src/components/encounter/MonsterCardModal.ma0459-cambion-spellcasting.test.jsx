@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 — MA-0459 lane, trimmed 5→2 (ma0532 twin): one
 // pure-function data lock (strip-tags markup-only proof + BY-name extraction + tier
 // gates + row-level save_dc/save_type pair) + one e2e (five chips render — the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // CLA-320 hitResolution seam (hitResolution.js runHomingStrikes/attemptHomingStrike):
 // Soulknife lv9 Soul Blades "Homing Strikes" — on a Psychic Blade miss, roll the

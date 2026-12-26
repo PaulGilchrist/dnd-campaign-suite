@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // ─── Lane: ItemContextMenu — keyboard + focus semantics ───────────────────────
 // OWNED here (trimmed 2026-12-13 to the indoor-consumer faces only):

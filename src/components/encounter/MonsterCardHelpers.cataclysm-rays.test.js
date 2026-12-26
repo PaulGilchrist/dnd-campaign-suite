@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — MA-0673 OWNER truth-table: Elemental Cataclysm
 // "Cataclysmic Event" structured rays[] → eye-rays picker seam (no pooled
 // 13d6 VAR shell). Locks ONLY this lane's MA-0673 branches: buildEyeRayAction's

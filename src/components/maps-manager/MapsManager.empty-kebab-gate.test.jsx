@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // MapsManager.empty-kebab-gate.test.jsx — regression for
 // bug-map-name-empty-kebab-undeletable-dotfile (client half): a name whose

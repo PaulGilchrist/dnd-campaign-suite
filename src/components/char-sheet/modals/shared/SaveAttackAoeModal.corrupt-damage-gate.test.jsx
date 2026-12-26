@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-21
 // SaveAttackAoeModal corrupt-damage gate (fixpass#935, owner ruling
 // 2026-12-21 THEME 1.1 — #929): the validate-first gate at the three roll

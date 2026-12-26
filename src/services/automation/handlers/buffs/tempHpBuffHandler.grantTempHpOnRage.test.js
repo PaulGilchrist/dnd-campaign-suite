@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Rage-gated temp-HP grant contract (called by combatStanceHandler rage stances).
 // grantTempHpOnRage is a small self-contained guard chain: rage gate → expression

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Data-loading contract for useWizardData: deterministic mocked fetch of the
 // static rule-data JSON per ruleset, pure mapping to the returned slice. The

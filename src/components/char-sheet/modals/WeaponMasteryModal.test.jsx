@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // 11 tests: option-list derivation (dedupe/Graze/unknown/empty), description priority,
 // damage-gating, selection state, dispatch→result→Done flow, escaped-render regression,

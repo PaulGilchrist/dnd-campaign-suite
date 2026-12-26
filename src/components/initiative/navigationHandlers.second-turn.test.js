@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // LANE: navigationHandlers.second-turn — locks the turn-economy ST-seam fix
 // (bug-secondturn-seam-starves-holder-economy-phantom-turnstate). A (Second Turn)

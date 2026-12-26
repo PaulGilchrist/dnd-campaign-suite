@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Parity contract (fix#81 precedent): the expertise law in abilityCalc.js (5e)
 // and abilityCalc2024.js (2024) is ONE contract across twins — same inputs ⇒

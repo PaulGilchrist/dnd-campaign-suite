@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-04
 // Regression pin for bug-hand-of-healing-modal-overstates-restored-hp: the
 // result modal used to render the pre-clamp roll total (payload.healAmount) as

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 /**
  * Deferred plan C — lighting math: torch radii (20+20 ft = 4+8 cells at the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-08
 // Run BT 2026-12-08 backlog: monster-attack hp_change rows carried NO
 // sourceName, so the Log line and the spoken narration dropped the attacker

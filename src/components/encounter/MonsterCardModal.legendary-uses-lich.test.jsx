@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1089 regression: Lich "Frightening Gaze" (legendary_actions[2]) was a
 // prose-only "casts Fear" row — MA-0510/0696 silent-burn shape: the Expend

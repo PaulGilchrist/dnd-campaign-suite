@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Canonical unit pins for the character-ingest boundary normalizer (PP23 /
 // held item #25, owner ruling SESSION 10 2026-12-15; W19(a) SESSION 25

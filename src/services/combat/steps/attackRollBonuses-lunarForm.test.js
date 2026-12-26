@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-217 lane: owns attackRollBonuses.js buildWeaponHitBonusesStep's ROUND PLUMBING for
 // the Lunar Form rider — the bug itself: the once-per-turn gate called getCurrentCombatRound()

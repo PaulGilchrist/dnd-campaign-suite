@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1546: Succubus "Charm" (Dominate Person lv8) — a PURE-SAVE row: no
 // attack_bonus, no damage fields, so half-leak is structurally impossible and

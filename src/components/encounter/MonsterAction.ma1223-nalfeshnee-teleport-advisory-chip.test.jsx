@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1223: Nalfeshnee "Teleport" — junk "+0" chip adjudicated bogus to-hit
 // rolls for a RAW pure self-relocation action (live fingerprint 2026-09-25:

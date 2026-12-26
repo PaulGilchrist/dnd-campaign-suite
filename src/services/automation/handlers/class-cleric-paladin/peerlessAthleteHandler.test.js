@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Peerless Athlete self-buff activation contract: already-active guard, Channel Divinity
 // charge spending (stored charges win; class-level max sourcing with fallbacks), the

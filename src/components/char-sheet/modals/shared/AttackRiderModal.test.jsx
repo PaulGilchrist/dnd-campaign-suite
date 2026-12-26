@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Modal-surface lane: chooser rendering, selection gating, apply payloads,
 // committed-cost latch and Stalker's Flurry follow-up. Rider handler internals

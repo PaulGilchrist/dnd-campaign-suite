@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-21
 // W-MONK #44 — the Trickery Blessing confirm-leg duration clock
 // (tricksterBlessingClock.js). The expirations barrel is mocked (the

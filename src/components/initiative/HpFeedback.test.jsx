@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Roadmap Item 10 (sensory cues) — HpFeedback is the floaters' render seam AND
 // the heal cue's audio twin. playCue is the only seam mocked. Pins the floater

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // LANE: initiative.conditions-live-sync — regression for the cross-tab condition-badge staleness
 // (bug-initiative-condition-badges-stale-cross-tab). The displayCreatures memo merges

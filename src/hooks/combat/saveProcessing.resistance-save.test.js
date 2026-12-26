@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // #57 (owner ruling 2026-12-20 — B1-3 parity): the 2014 Resistance armed
 // d4-to-one-save folds at the INLINE NPC save-chip seam (processNpcSave).

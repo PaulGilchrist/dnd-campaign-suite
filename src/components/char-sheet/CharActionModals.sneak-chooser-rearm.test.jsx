@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Regression ledger — bug-sheet-nick-mastery-hit-drops-damage-stage: the
 // second+ Devious Strikes cycle within one tab load silently dropped the

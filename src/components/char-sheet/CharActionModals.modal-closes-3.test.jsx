@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Close-handler coverage for CharActionModals.jsx modal keys NOT covered by
 // modal-closes.test.jsx or modal-closes-2.test.jsx:

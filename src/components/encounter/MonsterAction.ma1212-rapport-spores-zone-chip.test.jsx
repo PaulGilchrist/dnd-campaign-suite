@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-1212/1217/1220: Myconid rapport family (Adult actions[2] / Sovereign
 // actions[4] / Sprout actions[1]) — save-less telepathy-grant zone rows.

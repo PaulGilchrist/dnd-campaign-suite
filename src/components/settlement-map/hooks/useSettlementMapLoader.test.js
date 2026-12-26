@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-16
 // Settlement loader persistence laws (settlement-maps plan §3.3): the zero-edit
 // open writes NOTHING (stored bytes ARE the dirty baseline), the GM edit rides

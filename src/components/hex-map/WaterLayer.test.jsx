@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // WaterLayer (owner law 2026-12-10, river-water occlusion): the water half of
 // the terrain board, rendered ABOVE RiverLayer so a river entering a lake is

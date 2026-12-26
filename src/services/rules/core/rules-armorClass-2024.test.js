@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // 2024-only divergences of rules.getArmorClass (src/services/rules/rules-armorClass.js).
 // Shared rows are pinned VERBATIM elsewhere and are NOT repeated here:

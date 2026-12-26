@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Malformed activeCreatureName echo guard (bug-zero-creature-initiative-null-name):
 // the pre-fix zero-creature mount POSTed an unwrapped {} body, so the server stored

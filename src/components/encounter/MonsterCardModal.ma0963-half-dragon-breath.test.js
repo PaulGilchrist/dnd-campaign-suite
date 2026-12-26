@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-0963: Half-Dragon "Dragon's Breath" (BY-name disk lock #387 family) — the
 // save row was damage-less on BOTH legs: it authored NO damage_dice_primary/

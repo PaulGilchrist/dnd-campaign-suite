@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // LANE: createNpcClickHandler.js :30-43 campaign-NPC lookup + hit (case-folded roster
 // find, verbatim popup, early return), the :36-43 format-null fall-INTO-fallback seam,

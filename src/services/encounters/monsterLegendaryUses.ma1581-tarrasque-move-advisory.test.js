@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1581: Tarrasque legendary "Move" advisory seam. After the 2026-12-11
 // trim this lane holds the TWO assertions no sibling holds:

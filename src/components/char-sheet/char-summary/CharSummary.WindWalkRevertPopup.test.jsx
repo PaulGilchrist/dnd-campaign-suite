@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Wind Walk badge popup wiring (backlog 2026-11-30 run B): CharSummary's
 // badge-press lane must route the {type:'popup'} that pressWindWalkRevert

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // TRIO SEAM MAP (resistancesValidation family — don't duplicate across these lanes):
 //   resistancesValidation.test.js           → THIS FILE: validateResistances message contract (ungranted /

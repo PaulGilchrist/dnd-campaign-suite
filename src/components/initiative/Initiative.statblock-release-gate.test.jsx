@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Live-control gate on the LAN visitor's ALREADY-OPEN monster stat block
 // (bug-released-delegation-stale-open-card-keeps-rolling): the avatar-click open

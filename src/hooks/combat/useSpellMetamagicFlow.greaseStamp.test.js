@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // S136 (owner "WIRE IT" 2026-11-19 dispatch wiring — 9d9bd0c01 follow-on):
 // the grease confirm leg must stamp the REACHABLE automation type

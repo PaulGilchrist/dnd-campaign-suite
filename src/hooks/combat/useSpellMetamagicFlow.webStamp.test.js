@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — caller-liveness lane kept (index.webDispatch marker delegates to it); added roster-forwarding pin
 // SP-126: the live Web confirmer must stamp the REACHABLE automation type
 // 'web_area_save' (the pre-fix 'web' stamp fell through executeHandler to

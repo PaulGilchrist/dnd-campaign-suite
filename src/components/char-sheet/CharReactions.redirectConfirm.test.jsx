@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // W10(a) SPEND ON CONFIRM transport pin (owner ruling 2026-12-19 BATCH 5 item
 // 6 — the #821 fleet pattern): CharReactions' two redirect confirm legs

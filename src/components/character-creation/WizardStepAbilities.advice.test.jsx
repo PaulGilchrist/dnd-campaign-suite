@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-09
 // WizardStepAbilities advice lane: the class-priority summary, the per-card
 // Maximize / Least-useful badges, the 5e race-ASI interaction notes and the

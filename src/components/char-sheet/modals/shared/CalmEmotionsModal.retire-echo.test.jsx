@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-20
 // CalmEmotionsModal — B4-9 external-stranding-census-gap adoption of the
 // fixpass#871 (:1127 BATCH-4 fleet) retire-echo honest-exit idiom per the

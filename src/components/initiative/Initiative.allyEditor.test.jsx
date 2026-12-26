@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Phase 3.2 lane (Initiative CONTAINER ally editor): proves the GM-only
 // "Allies" trigger reaches every card through the container (LAN devices get

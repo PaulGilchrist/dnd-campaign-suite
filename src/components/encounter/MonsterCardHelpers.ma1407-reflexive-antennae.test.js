@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // 2026-12-24 trim (9→7 cases): corrupt-round 3-shape it.each → family-norm
 // single NaN face (all three shapes rode the same Number.isFinite branch and

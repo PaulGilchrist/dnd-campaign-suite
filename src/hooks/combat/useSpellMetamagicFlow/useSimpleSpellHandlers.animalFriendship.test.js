@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-15
 // SP-002 runAnimalFriendship unit seam (useSimpleSpellHandlers): createConfirmHandler
 // already paid the slot at the stamped paid level (stampPaidSlotLevel / CLA-086), so

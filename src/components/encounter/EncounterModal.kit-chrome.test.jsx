@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 /* Lane — .ct-* design-kit convergence (QA backlog tranche 1, Encounters view):
  * the Load/Save/Rename modal shell rides the shared App.css kit tiers —

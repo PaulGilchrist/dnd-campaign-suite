@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-21
 // F-5.7-C family (Class D log honesty — the NPC-lane twin, #996 follow-on 1):
 // applyFailedSaveConditions' playerIsImmuneToCondition suppressions (static race

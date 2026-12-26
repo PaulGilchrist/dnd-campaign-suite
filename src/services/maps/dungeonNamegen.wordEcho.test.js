@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // dungeonNamegen.wordEcho.test.js — dedupe pass for prefix/suffix word echoes.
 //

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // OWNERSHIP-CLASSIFICATION lane for src/services/rules/trackedResources.js
 // (improve tracked-resource-ghost-keys — completes the 03e419d35 Pool gate).

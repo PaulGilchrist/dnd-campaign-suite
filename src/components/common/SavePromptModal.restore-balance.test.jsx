@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-19
 // SavePromptModal — Restore Balance (CLA-295, owner ruling 2026-12-19 Q2):
 // the manual save-prompt lane consults consumeArmedRestoreBalance exactly like

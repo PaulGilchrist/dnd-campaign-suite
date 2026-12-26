@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // SP-105: the popup/log payload must forward the resolver's authoritative
 // effectiveAc (+2 Shield of Faith, +5 Shield — public/data/spells.json) so

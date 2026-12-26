@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // LANE — WARDING BOND CHOKEPOINT WIRING: the end-to-end disk-law chain through
 // the REAL (unmocked) wardingBondService inside applyDamageToTarget: buff

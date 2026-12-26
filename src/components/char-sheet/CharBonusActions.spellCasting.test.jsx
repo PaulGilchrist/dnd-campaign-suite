@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // CharBonusActions host: pending-popup DISPLAY + routing contract.
 // When useSpellMetamagicFlow arms a pending state, this host must surface the

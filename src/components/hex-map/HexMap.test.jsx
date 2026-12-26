@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // HexMap container lane — rendering/loading transition, toolbar wiring (name/back/panels/
 // viewport buttons), tool-conditional SVG pointer·context routing, background-click cleanup,

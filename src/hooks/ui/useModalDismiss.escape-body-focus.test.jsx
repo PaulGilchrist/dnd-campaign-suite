@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Regression lock for bug-quick-create-seeded-modal-escape-dead-after-refused-
 // create: the seeded quick-create modals toggle `disabled={seeding}` on BOTH

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // MA-0303: Arch-hag Crackling Wave cone picker — DEX DC 22, 5d12 Lightning,
 // half on save. The authored "Failure or Success:" tail names cursed +

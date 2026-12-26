@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0038 unit tests — resolveConcentrationRoll: te-driven concentration
 // disadvantage (Adult Black Dragon's Cloud of Insects failed-save clause).

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CharBonusActions rendering lane: bonus-action section visibility, attack /
 // feature / spell row display (level, range, to-hit, save DC, exhaustion,

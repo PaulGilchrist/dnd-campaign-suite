@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Lane: the two post-damage-calc pipeline steps owned by attackRollPostDamage.js —
 //   steps[14] featureRiders: the generic feature-module dispatcher (condition gate,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // MA-1728: Wraith "Life Drain" HP-max-drain rider — wraith-row twin of the
 // MA-1489 Specter lane. MA-1728 authored hit_hp_max_reduce:{equal_to:"damage"}

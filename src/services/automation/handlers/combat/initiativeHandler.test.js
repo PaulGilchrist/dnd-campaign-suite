@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Deterministic unit lane for initiativeHandler.handle — the MANUAL initiative_action
 // execution lane (routed via automation/index.js). All collaborators are mocked at

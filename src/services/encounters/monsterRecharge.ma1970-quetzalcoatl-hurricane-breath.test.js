@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1970: Quetzalcoatl "Hurricane Breath (Recharge 5-6)" save core live-verified
 // EXACT (DC 25 DEX, 20d6 Thunder, half-on-success default RAW-correct; "90-foot

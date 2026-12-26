@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 /* Lane: Music empty face (Item 7, audit F14). The mood chip row + transport
  * row left a big dead canvas with zero hint that ＋/pencil build tracks —

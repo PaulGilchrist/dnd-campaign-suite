@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // FT-105 regression: the Charger (Improved Dash) speed_boost stamp written by
 // buffHandler.handleDashSpeedBonus (CLA-067 shape) must fold into the

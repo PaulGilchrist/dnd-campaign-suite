@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-147: contextBuilder-sync must contribute NO frenzy dice to autoDamageFormula.
 // Pre-fix it baked 'rage_damage_d6' (' plus 4d6') into the display formula, which

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-21
 // Owns the Restore Balance (CLA-295, owner ruling 6.1 2026-12-21 — #911
 // observation; mirrors fixpass#907's landed compulsionHandler shape) seam of

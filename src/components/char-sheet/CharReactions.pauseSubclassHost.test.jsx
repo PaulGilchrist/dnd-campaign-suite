@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-20
 // B4-8 (owner ruling 2026-12-20 — standalone-pause-subclass-census): the
 // CharReactions HOST-side pin for the two SYNTHESIS-family pause subclasses the

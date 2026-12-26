@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Activation sub-lane of the beguilingDefenses pair: covers handle()'s
 // activation flow — entry guards (uses/saveType row faces), the uses gate

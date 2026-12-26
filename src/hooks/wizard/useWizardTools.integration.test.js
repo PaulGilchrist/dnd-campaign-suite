@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Seam (test-suite trim, 2026-10):
 // - Engine `useWizardConfig.test.js` owns generic config behaviour (slot state,

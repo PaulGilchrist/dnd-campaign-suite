@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // MA-1547: Succubus "Draining Kiss" SAVE-SEAM consumer — the §1096 save-path
 // twin of MA-1489's attack-lane hp_max_reduce seam. processSaveRoll →

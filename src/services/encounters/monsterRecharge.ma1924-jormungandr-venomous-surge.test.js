@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1924 head — recharge ticket lane (family: godzilla #1916 @#1117 template
 // VERBATIM → quetzalcoatl #1970 @#1112 → scylla #1978 @#1113 twin byte-shape;

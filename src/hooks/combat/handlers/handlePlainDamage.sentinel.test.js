@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // FT-101 Sentinel (Halt) coverage for the handlePlainDamage OA-hit seam
 // (applySentinelHalt) — rules-validated against public/data/2024/feats.json

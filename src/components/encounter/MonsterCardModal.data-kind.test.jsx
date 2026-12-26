@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // EO 2026-11-08 backlog: every dice-link chip on a monster card carries a
 // `data-kind` attribute accurate to its row type (save / skill / attack /

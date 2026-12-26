@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-19
 // DiceRollResult — superiority result-row rendering seam tests (Q12 parity).
 //

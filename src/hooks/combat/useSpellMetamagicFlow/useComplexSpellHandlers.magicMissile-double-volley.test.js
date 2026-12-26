@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-17
 // A4 double-volley claim pins (fixpass#518, SESSION-20 latch triage CLASS-A):
 // handleMagicMissileConfirm awaits prepareSpellCast (slot payment + cast prep)

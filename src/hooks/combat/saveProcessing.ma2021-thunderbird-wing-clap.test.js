@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-2021: Thunderbird "Wing Clap" legendary save — DC 23 Strength, 2d6 Thunder,
 // "Failure: pushed 20 ft. and knocked Prone". The row shipped save_dc/save_type/

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Wiring-only lane for SaveAttackAoeModal: pins that the modal applies the SHARED
 // trap-blocking core (TRAP_BLOCKING_EFFECTS / trapEffectBlocksAttack imported from

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // CLA-388 Wild Companion material-waiver seam of gateMetamagic (useSpellMetamagicGates.js
 // hasWildCompanionWaiver / isBlockedByConsumedMaterial / handleNonSorcererCast consumption).

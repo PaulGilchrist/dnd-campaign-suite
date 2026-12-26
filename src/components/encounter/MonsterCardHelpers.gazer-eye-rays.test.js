@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07 — MA-0765/MA-0768 gazer FIXTURE lane: Gazer "Eye Rays"
 // launcher rays[] was ABSENT (parseEyeRays → null, fire gate never opened,
 // zero affordance, §154/§88 fingerprint). Pins only the gazer-distinct map:

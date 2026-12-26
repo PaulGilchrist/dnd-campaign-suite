@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Regression wiring (bug-round-reuse-after-clear-drops-once-per-turn-riders):
 // Initiative "Clear" is the board-wide new-combat seam (CLA-100) — the ONLY

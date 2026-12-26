@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CharSheet sheet-side feature-rider wiring lane: spend flags, resource
 // decrements, log shapes, and tracker updates produced by CharSheet.handlers

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // MapsManager.rename-cancel-error.test.jsx — regression for backlog
 // 2026-11-12 RS: the error banner survived a rename CANCEL and only cleared

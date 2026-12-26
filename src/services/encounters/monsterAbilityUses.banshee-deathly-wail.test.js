@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0352 Banshee Deathly Wail (1/Day) — ticket lane: banshee-only bytes
 // from the REAL on-disk monsters.json row (no transcription, #977).

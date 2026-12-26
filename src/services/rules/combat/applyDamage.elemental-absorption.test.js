@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0681 consumer lane — Elemental Absorption (Elemental Cultist, 1/Day): the
 // press-at-pending-hit resolver stamps a one-shot activeBuffs entry

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // SavePromptModal — pre-roll save-bonus breakdown display honesty.
 // Locks what the pre-Roll chip lane must NOT get wrong beyond the face text

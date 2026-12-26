@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1855: Archlich Dread Word (legendary save row) was a stranded save shell —
 // save_dc/save_type authored but NO damage_dice_primary and NO save_effect, so

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1558: Swarm of Insects "Bites" (single-action swarm, indexed BY name) — inert
 // prose Bloodied variant fixed on monsters.json via conditional_damage riding the live

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-03
 // Magic Missile distribute picker — Current-target protection warning
 // (protection-blind pickers, backlog 2026-12-03 run AI): when the pre-assigned

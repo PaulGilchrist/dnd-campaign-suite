@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // randomEventService × route archetype bias (travel-route-choices plan §4):
 // the committed route's archetype shifts the roll exactly like the

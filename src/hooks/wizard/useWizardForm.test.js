@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-15
 // Stable contract suite for useWizardForm: a pure form-state hook (useState/useCallback)
 // with no network, SSE, timer, or DOM coupling. Deterministic by construction; defaults

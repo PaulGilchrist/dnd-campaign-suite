@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0115: Adult Green Dragon Noxious Miasma failed-save AC-penalty clause
 // — "the target takes a −2 penalty to AC until the end of its next turn".

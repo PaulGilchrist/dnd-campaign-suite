@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Host-dispatch tests for the inline choice modals InlineChoiceModals.jsx
 // mounts directly under CharActionModals (no SecondaryTargetModal hop):

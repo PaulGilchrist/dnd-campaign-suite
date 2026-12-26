@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Special-attack lanes of 2024 getAttacks (attackCalc2024.js): Swift Quiver
 // (findSwiftQuiverBow → buildSwiftQuiverAttacks) and Starry Form wiring

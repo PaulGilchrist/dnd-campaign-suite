@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // spellPreparationService.uncovered.typeFiltering.test.js — the type-filter SKIP
 // FACE of isFreeCastAuthorized's free-cast scan (:131 via :9-:13). Sibling

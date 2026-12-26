@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — deterministic: handler is a pure FP-gate (stored FP →
 // _trackedResources → maxFP fallback, < 2 blocks, else deduct 2 + open modal + dispatch).
 // All deps mocked at module boundary; modal internals owned by ElementalBurstModal.test.jsx.

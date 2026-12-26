@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-002 data ground-truth: Abjure Foes (2024 Paladin lv9) in public/data/2024/classes.json
 // must keep the automation shape that feeds conditionHandler's Channel Divinity seam.

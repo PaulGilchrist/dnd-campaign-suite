@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // savePrompt — the shared DETECTOR seam of the fixpass#816 retire-echo
 // honest-exit idiom (owner ruling :1127 BATCH 4, external-stranding fleet).

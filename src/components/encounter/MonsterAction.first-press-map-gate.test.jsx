@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Component unit lane for the 2026-11-20 CCC backlog improvement "Modal
 // first-press mapData race": while the modal's active-map fetch is pending

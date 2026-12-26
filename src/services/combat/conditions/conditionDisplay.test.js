@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Canon for the shared badge/tone DISPLAY helpers (roadmap Item 6): the
 // label capitalization contract (moved from gm-screen/partyRowData.js), the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // MA-0298 (event-bus save-result seam): Arcanaloth Banishing Claw — a failed
 // DC 17 CHA save grants the indefinite Soul Tome te + Incapacitated via

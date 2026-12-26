@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1830 data lock: Yuan-ti Malison (Type 2) Spellcasting rode the MA-0421 /
 // MA-1742 / MA-1814 / MA-1818 / MA-1827 markup-gap family (plain-text spell

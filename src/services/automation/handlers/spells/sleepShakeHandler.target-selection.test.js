@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 /**
  * sleepShakeHandler.target-selection.test.js — #1958 (family #1957–#1959, seam map in sleepHandler.test.js header)

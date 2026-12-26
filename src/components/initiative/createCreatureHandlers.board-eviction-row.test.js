@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-04
 // Audit-row honesty (backlog 2026-12-04 run AN): a Clear Board that evicts real
 // monsters while ZERO once-per-turn latch stamps exist wrote NO campaign-log row

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Owns the Restore Balance (CLA-295, owner ruling 2026-12-19 Q2) quick-roll
 // save-lane seam of createSaves.quickRollPlayerSave: saving throws ARE d20

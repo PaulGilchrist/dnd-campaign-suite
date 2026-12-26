@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // S121 (owner ruling item 30=A, 2026-12-22, fixpass #1203) — monsterSpellcastingMod
 // derives from the Spellcasting row's AUTHORED face, never a WIS hardcode. The

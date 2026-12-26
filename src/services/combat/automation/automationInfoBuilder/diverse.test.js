@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 trimmed same-branch missing-key rows + helper over-pin
 // ── diverse builder unit (automationInfoBuilder family #2104) ───────────────
 // Canonical home for diverse.js — the grab-bag lane of remaining handler

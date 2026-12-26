@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-19
 // PP169/#398 Wave 19 (a) — cast-event source tier registration law:
 // lastSpellCast is written campaign-level by the central PC cast seam

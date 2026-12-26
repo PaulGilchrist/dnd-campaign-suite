@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MN-020: the Superior Technique style grant must carry the save spec tokens
 // (saveDc:'ability', saveAbility:['STR','DEX']) mirroring the Battle Master major

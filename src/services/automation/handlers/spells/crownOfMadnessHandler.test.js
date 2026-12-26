@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Crown of Madness cast lane — canonical home for crownOfMadnessHandler.handle.
 // Live path (grep-verified 2026-10-16): spellCastService triggerSpells.js:255 'crown of madness'

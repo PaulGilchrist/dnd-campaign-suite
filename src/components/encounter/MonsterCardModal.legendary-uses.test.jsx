@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Audit pass 2026-12-25: 16 tests -> 16 (KEEP all, one STRENGTHEN). Cross-file
 // scan confirmed no redundancy to cut: the sibling per-monster lanes

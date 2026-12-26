@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // NPCs container contracts: list load/empty/loading, search filtering,
 // create/generate/edit/delete flows, saveNPC rename args, and the

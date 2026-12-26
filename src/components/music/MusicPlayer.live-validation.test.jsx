@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // Live-validation parity with the .ct-* lanes' typed-while-live banners
 // (improve 2026-10-29-AF backlog): the editor derives its "N valid tracks"

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // metamagicRules lane: OPTION CATALOG + COSTS owner (both rulesets share this one
 // catalog; consumers cite, never re-drive): MetamagicPopup.jsx:78-89/148,

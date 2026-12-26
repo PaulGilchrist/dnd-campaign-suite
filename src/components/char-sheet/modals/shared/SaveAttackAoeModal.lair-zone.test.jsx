@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // MA-0042: area picker persisting-zone arm seam — the save+damage zone lane.
 // With a zoneTe payload the confirm writes a zone te per covered creature

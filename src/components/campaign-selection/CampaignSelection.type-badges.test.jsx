@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Type badges on the campaign list (campaign-meta lane): Arena/Starter rows
 // are visually distinct BEFORE opening, standard rows stay unbadged. Service

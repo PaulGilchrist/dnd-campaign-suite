@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // ZealousPresenceModal is a thin props adapter over shared/CreatureSelectionModal.jsx with no
 // logic of its own. This file pins ONLY that seam: the exact props forwarded to the shared

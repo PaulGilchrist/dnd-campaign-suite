@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SP-094: attacker-type gate must resolve combatSummary monsterType (not 'npc').
 // Deterministic contract lane: fully mocked buildAttackContextSync, asserts the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0049: structured `usage` objects must render human text, never
 // "[object Object]" (MV-26). OWNER lane: the formatActionUsage truth table

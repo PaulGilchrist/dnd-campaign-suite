@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // Owns the CLEAR lanes of the track editor's invalid-save inline error: once a
 // zero-valid Save paints .music-editor-error, it must clear on the next

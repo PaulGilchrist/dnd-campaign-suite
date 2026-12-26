@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Rules-launchpad popup-block feedback lane (backlog 2026-11-12 TE): openRules
 // used to ignore window.open's return, so a browser-blocked popup left the

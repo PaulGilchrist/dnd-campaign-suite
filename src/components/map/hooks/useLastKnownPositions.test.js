@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: useLastKnownPositions = the per-client position-memory oracle behind
 // last-known-position mode (roadmap Item 7). It decides WHO ghosts: recording

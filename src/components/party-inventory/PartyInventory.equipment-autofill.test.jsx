@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Regression (bug-party-inventory-desc-autofill-wrong-key): handleNameChange and showItemPopup
 // read `match.desc`, but every equipment.json entry stores authored text under `description` —

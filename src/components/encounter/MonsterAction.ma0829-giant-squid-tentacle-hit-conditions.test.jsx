@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0829: Giant Squid "Tentacle" — prose carries "If the target is a Huge
 // or smaller creature, it has the Grappled condition (escape DC 16) from one

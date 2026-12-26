@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Factory + 5e disk-anchor lane for featureCategories.js (categories5e half).
 // featureCategories.js is DATA, not logic: getCategories(ruleset) is a

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // CLA-389: owns the bare {type:'popup'} cast-result seam — trigger results
 // (Wild Magic Surge non-20 roll, once-per-turn refusal) that arrive outside an

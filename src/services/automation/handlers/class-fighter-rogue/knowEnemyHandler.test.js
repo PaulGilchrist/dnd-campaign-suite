@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Know Your Enemy (CLA-286): popup composition, superiority-dice accounting
 // (this handler owns uses_max reading on the maneuver-attack lane), the

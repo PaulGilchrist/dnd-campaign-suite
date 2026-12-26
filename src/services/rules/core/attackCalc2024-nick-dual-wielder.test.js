@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Nick off-hand latch + Dual Wielder feat lanes of 2024 getAttacks, real builders
 // end-to-end per the #1235-#1239 canon: the wholesale attackCalc.js builder stubbing

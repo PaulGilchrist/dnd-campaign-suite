@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 // Run-Z backlog improvement — spent-grant disclosure. Pre-change face: once the
 // per-spell free-cast grant (FT-070 free_spell perSpellTracking / CLA-252

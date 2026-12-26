@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // LANE: Initiative.effectAdder-local — locks the 2026-11-19 owner demotion of
 // the EffectAdder open-modal target from the shared campaign change-data store

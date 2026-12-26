@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // S247 FACE 2 — the pure HP-pool resolution core (hpPoolResolution.resolveHpPool).
 // Pins the 2014 book's shared pool shape: ascending current-HP application order,

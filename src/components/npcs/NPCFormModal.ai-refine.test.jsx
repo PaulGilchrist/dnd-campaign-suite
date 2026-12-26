@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 /* Lane: NPC editor AI refine payload (bug-ai-refine-npc-form-preflight-dead).
  * Raw editor formData always carries the GM-owned avatar upload trio and

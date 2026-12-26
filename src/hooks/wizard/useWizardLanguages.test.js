@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // useWizardLanguages is a thin config wrapper over useWizardConfig (whose engine
 // behaviour — validateFn/getDeps invocation, slot resolution, preSelectedKey

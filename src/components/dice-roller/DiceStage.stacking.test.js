@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 /* Dice-overlay stacking lock (adapted from dnd-tools' DiceRoller.stacking
  * test): the rolled die must paint ABOVE the sidebar (z-index 100) so it

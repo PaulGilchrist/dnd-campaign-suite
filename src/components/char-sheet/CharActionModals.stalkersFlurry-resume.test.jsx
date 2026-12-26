@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Regression tests for CLA-326: closing the Stalker's Flurry choice modal in
 // CharActionModals must resume the attack pipeline paused at featureRiders, so

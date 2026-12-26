@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0751 save-side exhaustion seam: Fomorian Warping Hex — failed WIS save
 // DC 16 "and the target gains 1 Exhaustion level". exhaustion is LEVEL-based

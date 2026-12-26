@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Mixed-save drop warning (improve 2026-11-13 DG backlog): a track list with
 // ≥1 valid entry AND ≥1 non-empty unparseable line used to save the parseable

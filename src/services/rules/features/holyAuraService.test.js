@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Producer lane for holyAuraService.js:18-55 (sole export triggerHolyAura; LIVE —
 // handleHolyAura at spells/spellCastService/execution/triggerSpells.js:425-427 is its

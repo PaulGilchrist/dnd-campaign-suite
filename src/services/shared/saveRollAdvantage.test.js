@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // W15(a) shared-module pins — saveRollAdvantage.js is the ONE canonical
 // save-roll advantage lane (owner ruling, test-maintain-gated.md SESSION 25

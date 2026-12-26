@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1334: Poltergeist "Telekinetic Thrust" (actions[2], DC 12 Strength, 2d6 + 2
 // Force) RAW carries NO half-on-success clause — "Failure: 9 (2d6 + 2) Force

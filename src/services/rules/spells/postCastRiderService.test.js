@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SERVICE lane (CLA-037 family): rules/spells/postCastRiderService.js — saves/spreads
 // and school/casting-time gates, NOT heals (postCastHeal twin owns heals, #1452).

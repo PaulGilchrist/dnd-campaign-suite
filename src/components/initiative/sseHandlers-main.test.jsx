@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // LANE: sseHandlers-main — the dispatch table behind the app's ONE shared SSE connection (#app mandate:
 // Initiative.jsx registers a single <Subscriber>; this module owns only event→dataKey routing + the

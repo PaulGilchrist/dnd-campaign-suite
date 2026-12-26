@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1084: Lich "Paralyzing Touch" — prose carries "Hit: ... the target has
 // the Paralyzed condition until the start of the lich's next turn" but the

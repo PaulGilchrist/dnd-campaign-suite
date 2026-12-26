@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // MapsManager.rename-blur-revert.test.jsx — the 2026-11-25 BC regression
 // family (git 636aeb222): the armed inline rename editor used to COMMIT on

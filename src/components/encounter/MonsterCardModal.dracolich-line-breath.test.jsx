@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0049: Adult Blue Dracolich Lightning Breath click-path — dracolich-DISTINCT
 // lane only. Row authors recharge as a structured usage OBJECT

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // LANE: createAutoBreakConditionHandler.second-turn — locks the phantom-bucket
 // removal fix (bug-secondturn-badge-removal-synthetic-name). The (Second Turn)

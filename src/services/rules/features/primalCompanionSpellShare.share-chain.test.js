@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // CLA-311 Share Spells share-chain lane: owns ONLY the service->handler COMPOSITION seam — the disk-fronted
 // 2024 Ranger/Beast Master Share Spells passive -> service-built action -> real handler propagating the

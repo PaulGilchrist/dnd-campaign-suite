@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 // QA backlog 2026-12-02 run T: GM planner rows hard-truncated descriptions
 // at 100 chars with a bare '...' and NO Show-more affordance (the Edit modal

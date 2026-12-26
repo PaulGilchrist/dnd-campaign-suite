@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CharAbilities tool-entry cells: which inventory tools appear, under which ability
 // row, and with what computed bonus (proficiency, exhaustion, negative formatting).

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Playtest orchestration contract (plan 2026-11-25): snapshot FIRST (nothing
 // writes before the restore point exists), awaited stamp BEFORE any lane that

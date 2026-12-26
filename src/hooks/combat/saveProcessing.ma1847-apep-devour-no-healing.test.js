@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1847: Apep "Devour the Boat" save-lane no-heal rider — failed DC 26
 // CON save grants the registered 'no_healing' te on the victim sourced from

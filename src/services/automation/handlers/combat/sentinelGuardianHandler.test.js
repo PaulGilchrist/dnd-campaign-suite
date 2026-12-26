@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Pure handler contract: deterministic output from mocked damageUtils/logService deps.
 // Owns handle() behavior ONLY — the sentinel_guardian token's collector routing is

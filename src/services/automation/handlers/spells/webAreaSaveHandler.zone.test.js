@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // ── webAreaSaveHandler.handle — ZONE PERSISTENCE (quintet #1993 .zone) ──
 // The handle() lane of the webAreaSave QUINTET owns the zone artifacts the

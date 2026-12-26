@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 // Lane: 2014 Disciple of Life — the bonus_healing consumption of the 2014
 // Life-domain disk row (fixpass#1091 / S15; discovery #1084).

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Material-component gate wiring at the HOOK seam: useSpellMetamagicFlow must
 // thread the real hasMaterial/consumeMaterial service, its own setPopupHtml

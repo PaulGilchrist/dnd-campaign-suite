@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-234 regression: SpellDetailPopup for a Nature Speaker ritual-only spell
 // (Path of the Wild Heart Barbarian, lv5 slots EMPTY at every test).

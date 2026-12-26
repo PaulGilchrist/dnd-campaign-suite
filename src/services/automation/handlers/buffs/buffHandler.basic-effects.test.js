@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Basic-effect lanes of buffHandler.handle: the bonus_action_dash delegate
 // (Adrenaline Rush: uses economy + optional temp-HP bonus), effect→handler

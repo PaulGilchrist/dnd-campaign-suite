@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0812: Giant Octopus "Tentacles" grapple-rider fix — hit_conditions
 // ["grappled","restrained"] + escape_dc 13 after damage_type_primary

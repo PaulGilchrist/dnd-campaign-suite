@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-18
 // MA-1153: Merrow "Bite" — prose carries "the target has the Poisoned
 // condition until the end of the merrow's next turn" but the row shipped

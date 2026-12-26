@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-130 defect(b) lane — Find Steed cast must produce a combatant tracker card +
 // a `summons` log row + a `Summoned (source)` te — never a silent log-only cast.

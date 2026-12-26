@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-20
 // Deterministic unit tests for the :1097 Sculpt Spells execution lane (5e +
 // 2024 Evocation — registered as sculpt_spells_allies_auto_save in

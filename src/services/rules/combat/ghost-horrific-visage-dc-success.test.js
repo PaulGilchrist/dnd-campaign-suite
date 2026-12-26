@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0781: Ghost "Horrific Visage" (DC 13 Wisdom, 60-foot Cone, 2d6 + 3 Psychic)
 // RAW carries NO half-on-success clause — "Success: The target is immune to this

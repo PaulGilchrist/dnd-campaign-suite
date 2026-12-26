@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1463: Shield Guardian "Protection" (reactions[0]) — gated defender reaction on
 // automation{type:"reaction", trigger:"attacked_by_hit", effect:"guardian_protection",

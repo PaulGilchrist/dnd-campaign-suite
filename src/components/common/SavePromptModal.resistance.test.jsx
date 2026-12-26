@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-20
 // SavePromptModal — B1-3 (owner ruling 2026-12-20, resistance-ruleset-aware):
 // the 2014/5e Resistance d4-to-one-save at the save-prompt roll seam.

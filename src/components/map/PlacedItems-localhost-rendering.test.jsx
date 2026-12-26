@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // PlacedItems NPC-token lane: the isLocalhost true/false pair for NPCs — token
 // bytes survive identically for network clients, while GM-only affordances

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-0989 OWNER: Hobgoblin Longsword two-handed versatile — pure verbatim full-row
 // disk lock (#387). Press legs stay cite-skipped to owners by describe-block:

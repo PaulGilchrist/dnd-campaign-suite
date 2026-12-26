@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // Rendering lane of the DiceRollResult family — CANONICAL OWNERSHIP MAP for
 // the family (verified against current sibling headers, 2026-11-27).

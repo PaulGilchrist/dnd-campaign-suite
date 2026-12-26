@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // EffectAdder CLA-019 suppression-notice lane: an immunity-suppressed condition add
 // keeps the modal OPEN with a visible inline notice naming the condition + immunity

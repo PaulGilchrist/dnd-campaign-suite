@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Pure dice-math contract for the 3D stage (ported from dnd-tools'
 // dice-roller package, plus the percentile-pair sum this project added for

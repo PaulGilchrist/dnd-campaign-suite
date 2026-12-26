@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Split-party render faces (plan initiative-split-party). Owned here:
 //   away card chrome (creature-away class composes with the dying face + Away badge)

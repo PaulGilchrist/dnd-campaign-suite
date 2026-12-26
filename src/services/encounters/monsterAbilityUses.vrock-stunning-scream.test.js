@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1674 Vrock Stunning Scream (1/Day, DC 15 CON, 3d6 Thunder + Stunned) —
 // ticket lane: vrock-only bytes from the REAL on-disk monsters.json row

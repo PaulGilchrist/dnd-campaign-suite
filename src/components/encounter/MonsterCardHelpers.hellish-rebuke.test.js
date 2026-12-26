@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0329 regression: Azer Pyromancer Hellish Rebuke (2/Day) gated reaction —
 // HELLISH_REBUKE LANE ONLY. Gate identity (damaged-target + damage-dealt probe

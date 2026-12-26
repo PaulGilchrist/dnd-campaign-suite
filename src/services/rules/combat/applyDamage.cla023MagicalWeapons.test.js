@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-14
 // CLA-023 lane at the DAMAGE seam: the 5e 'Avatar of Battle' resistance is
 // prose-qualified ("...from nonmagical weapons", public/data/classes.json:3676)

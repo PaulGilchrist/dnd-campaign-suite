@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // #27 warding-bond AC display-hiding (DiceRollResult consumer face of the
 // #477 family): computeEffectiveAc folds ANY truthy wardingBondAcBonus into

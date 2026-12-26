@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-06
 /**
  * Over-max clamp pins for the sheet HP editor (backlog 2026-12-06 BG,

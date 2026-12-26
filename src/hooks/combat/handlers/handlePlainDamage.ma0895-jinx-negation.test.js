@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-15
 // MA-0895: handlePlainDamage-side WIRING lane for the Goblin Hexer Jinx
 // resolve consumer — `consumePendingJinxOnResolve(campaignName, context)` at

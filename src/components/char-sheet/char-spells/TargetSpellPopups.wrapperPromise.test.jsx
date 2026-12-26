@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // fixpass#550 follow-on (HOST-LANE OBSERVATIONS batch, Observation 1) —
 // SP-005-sublane REGRESSION GUARD for the HYBRID spell lane. Every

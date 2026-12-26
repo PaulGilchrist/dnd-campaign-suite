@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1842: Apep Constrict ongoing grapple-damage rider — parser seam lock.
 // grapple_ongoing_damage:{dice,damage_type} arms ONLY on the structured key

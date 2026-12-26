@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Base lane for WizardStepSkills: disk-faithful skill rendering (names/abilities
 // are a verified subset of public/data/ability-scores.json as loadSkills() derives

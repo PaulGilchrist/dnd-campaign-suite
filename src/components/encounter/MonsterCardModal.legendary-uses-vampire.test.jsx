@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1640 regression: Vampire "Beguile" (legendary_actions[1] post-fix; pre-fix
 // rows[0].uses:1) was swallowed as the economy header (§99 header-swallow):

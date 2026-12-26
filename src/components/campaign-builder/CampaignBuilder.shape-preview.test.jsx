@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 // Improvement (backlog 2026-12-02 run V): Approve-all fired blindly across
 // every kind — the belt's honest refusals only arrived AFTER the write-attempt

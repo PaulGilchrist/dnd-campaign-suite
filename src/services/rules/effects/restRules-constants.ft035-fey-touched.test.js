@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // BUG FT-035(b) rest-lane lock: Fey Touched (2024/feats.json 'Fey Magic' row) spends
 // TWO live latches at cast time, keyed by FEATURE name, never by the formData key:

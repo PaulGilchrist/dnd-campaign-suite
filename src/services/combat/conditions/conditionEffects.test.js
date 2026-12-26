@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Base-canon lane for the conditionEffects engine (conditionEffects.js).
 // Owned HERE: the CONDITIONS_THAT_CANNOT_ACT data set, the per-condition handler census

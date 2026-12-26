@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1436: Fey Melody variant picker — the GM-chosen variant threaded via the
 // saveVariant prop drives per-variant outcomes on the emanation picker:

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // FT-087 Spell Sniper base lane — damageCalculation.js module-direct face (owner split #1468).
 // Owned here: computeRange :15 (FT-087 clause (d) spellRangeBonus/cantripRangeBonus gating +

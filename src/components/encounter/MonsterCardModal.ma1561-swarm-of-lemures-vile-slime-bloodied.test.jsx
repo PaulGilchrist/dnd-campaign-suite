@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1561: Swarm of Lemures "Vile Slime" — inert prose Bloodied variant
 // fixed on monsters.json swarm-of-lemures actions[1] via conditional_damage

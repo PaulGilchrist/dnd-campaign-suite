@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // BUG CLA-198 — Inner Radiance recurring Radiant tick at the turn-start seam.
 // Consumer-side contract of the `inner_radiance_turn_start` handler in

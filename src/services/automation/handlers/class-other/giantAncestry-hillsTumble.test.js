@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-19
 // Hill's Tumble (CLA-169): deterministic contract lock over the shared giantAncestry
 // lane (resolveAncestryUses → ancestryNoUsesPopup → attackerRollGate → exact-key use

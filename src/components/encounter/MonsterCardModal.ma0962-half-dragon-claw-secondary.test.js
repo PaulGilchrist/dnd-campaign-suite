@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0962: Half-Dragon Claw "plus 7 (2d6) damage of the type chosen for the
 // Draconic Origin trait" rider was inert-by-construction — no authored

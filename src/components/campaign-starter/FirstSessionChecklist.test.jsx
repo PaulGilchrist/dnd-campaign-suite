@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // First-session checklist: visibility keyed on the starter seed document,
 // steps name the GENERATED entities and deep-link real views, origin gating

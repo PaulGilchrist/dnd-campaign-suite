@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // FT-007: Boon of Combat Prowess once-per-turn round latch — OWNER lane.
 // This service owns only the latch bytes: the key string (hardcoded verbatim

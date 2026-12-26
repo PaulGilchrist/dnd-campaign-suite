@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Campaign-type lane on the sidebar: an arena battle strips the campaign-only
 // planning views out of the nav (fight sandbox) while keeping the in-combat

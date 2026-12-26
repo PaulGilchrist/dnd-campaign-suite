@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Lane: buffToggle.js contract tests over the REAL runtime store — the stored
 // buff-entry shape is owned here (protectionFromEvilAndGoodHandler.test.js

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Opener lane of the massCureWounds pair: sibling massCureWoundsHandler.confirm.test.js owns
 // confirmMassCureWounds() application behaviour (clamp/apply, maxTargets slicing, hp_change

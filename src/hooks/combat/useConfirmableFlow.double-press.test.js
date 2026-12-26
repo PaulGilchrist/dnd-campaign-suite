@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // #564 cfClearPending root-cause surgery — DOUBLE-PRESS regression pin.
 // The confirm/skip flow keeps a "pending chooser" record. Before the surgery

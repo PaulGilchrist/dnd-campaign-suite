@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-06
 // ─── Lane: spell-overlay drag-hint render draft × per-active-map scope law ──
 // bug-overlay-pending-draft-missing-mapname: the cone/line/cube confirm draft

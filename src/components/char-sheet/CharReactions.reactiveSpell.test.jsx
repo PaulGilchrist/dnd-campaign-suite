@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // FT-099: Reactive Spell picker must render clickable rows (not be swallowed
 // by the generic automation_info popup), the cast leg must route through the

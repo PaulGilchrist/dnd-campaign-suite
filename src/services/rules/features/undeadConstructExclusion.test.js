@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-19
 // Contract pin for the ONE shared rules-aware undead/construct exclusion
 // (#796 origin → full-RAW convergence, owner 2026-12-19). The lane suites

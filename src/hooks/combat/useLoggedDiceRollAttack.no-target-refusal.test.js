@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Sheet-attack no-target refusal at the createLogAndShow seam (monster-chip
 // TA-1116 parity): an in-combat attack press whose attacker initiative row

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 IMPROVE-AND-TRIM (45→35): same-branch merges + exact-subset removals — trim log below
 // featBuffService.computeFeatBuffs.2024.test.js — LANE #7/9 of the featBuffService
 // nine-lane cluster (queue #2016-2024). Subject seam: computeFeatBuffs (featBuffService.js:538-584),

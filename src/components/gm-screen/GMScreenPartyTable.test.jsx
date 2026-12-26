@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // GM Screen party table contract: every cell derives from PlayerStats
 // (fixtures) + the runtime store (seeded via getStore, the same shape SSE

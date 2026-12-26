@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Generation-internals lane of the loot-generator family (#1161/#1162/#1165 cite this file as
 // the loot RNG owner): generateLootSuggestions ONLY — CR-tier gating, treasure-frequency gate,

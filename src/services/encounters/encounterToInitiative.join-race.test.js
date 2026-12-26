@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Regression: bug-two-tab-quick-spawn-lost-update-audit-divergence — two GM tabs
 // clicking `Spawn 1× Goblin` in the same millisecond both read-modify-wrote the

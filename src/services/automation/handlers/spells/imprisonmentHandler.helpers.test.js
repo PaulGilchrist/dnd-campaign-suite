@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 /**
  * imprisonment PAIR lane 1/2 (helpers) — partner: imprisonmentHandler.test.js (#1928).

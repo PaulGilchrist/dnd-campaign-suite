@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0889: Goblin Boss Scimitar/Shortbow advantage-rider METADATA SPLIT —
 // "Hit: 5 (1d6 + 2) … damage, plus 2 (1d4) … damage if the attack roll had

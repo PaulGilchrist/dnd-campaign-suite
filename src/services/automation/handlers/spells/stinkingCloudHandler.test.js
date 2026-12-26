@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 — IMPROVE-AND-TRIM pass: 17→16 cases.
 // Consolidated the two spell.duration-fallback rows (same cast — the clock
 // shape AND the tracking-claim byte are two observables of one handle());

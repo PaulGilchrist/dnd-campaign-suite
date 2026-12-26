@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0035: Adult Black Dragon Acid Breath (Recharge 5-6) click-path.
 // Fresh click spends the recharge (threshold 5), routes the LINE row through

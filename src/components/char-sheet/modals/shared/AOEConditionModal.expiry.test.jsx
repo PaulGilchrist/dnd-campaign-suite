@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — consolidated 8 tests into 3 parameterized lanes (NPC / player / duration); summary-count + condition-application duplicates pruned (pinned more strongly in AOEConditionModal.save-flow.test.jsx)
 // SP-024: Color Spray (2024, save_only) — Blinded condition never expired.
 // Pins the fail-grant expiry clock (resolveConditionClock): ONE addExpiration

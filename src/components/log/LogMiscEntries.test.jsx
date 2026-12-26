@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MISC LEAF CONTENT lane — owns the bytes rendered INSIDE the seven misc leaf components:
 // RestEntry (LogRestEntry.jsx), AutomationEntry, SaveResultEntry, PsionicSorceryEntry,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: applyDamage attacker-condition riders — effects keyed off the ATTACKER,
 // dispatched only inside handleWardedDamageEvents when damage actually lands.

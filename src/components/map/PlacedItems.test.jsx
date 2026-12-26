@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // PlacedItems structural contracts: the full non-NPC per-type census (sprite
 // href, hit-area shape, drag-highlight shape), rotation dispatch across every

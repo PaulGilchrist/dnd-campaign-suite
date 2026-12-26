@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // spellCastHandler .specialCases lane (#1971) — owns the named-feature special-case
 // intercepts + shared plumbing fall-throughs of spellCastHandler.js:

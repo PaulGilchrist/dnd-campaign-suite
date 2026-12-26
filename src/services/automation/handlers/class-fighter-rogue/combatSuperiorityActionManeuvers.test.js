@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // executeActionManeuvers.js executor contracts (imported through the
 // combatSuperiorityHandler barrel). This suite is the ONLY executor lane for the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1498: Sphinx of Secrets "Curse of the Riddle" (actions[2], DC 15
 // Intelligence, range 60 feet, 6d6 Psychic + Cursed on fail) RAW authors NO

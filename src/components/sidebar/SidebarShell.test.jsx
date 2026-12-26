@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SidebarShell gate: renders the sidebar normally, renders nothing while the
 // Initiative tracker broadcasts TV mode (the shell then reclaims the 180px

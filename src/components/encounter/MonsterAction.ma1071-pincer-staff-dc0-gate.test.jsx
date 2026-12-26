@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-1071: Kuo-toa Whip "Pincer Staff" — household save_dc:0/save_type:""/
 // save_effect:"" empty-noise decoy (MA-1021 census family) previously ADMITTED

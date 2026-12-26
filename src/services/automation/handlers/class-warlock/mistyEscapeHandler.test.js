@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // RULESET-SPLIT lanes (S265 — the 2014 book clause vs the 2024 pool). The
 // handler gates on (playerStats.rules || '5e') === '2024' (the B2-9 idiom):

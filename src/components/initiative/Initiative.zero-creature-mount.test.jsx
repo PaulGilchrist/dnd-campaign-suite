@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Initiative SEED-path mount writes (bug-zero-creature-initiative-null-name): a freshly
 // quick-created campaign (Arena/Starter — zero characters, no server combatSummary)

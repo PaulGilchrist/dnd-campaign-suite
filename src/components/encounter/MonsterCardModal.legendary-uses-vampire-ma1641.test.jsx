@@ -146,4 +146,5 @@ describe('MA-1641 Vampire Deathless Strike silent-burn fix', () => {
   });
 });
 
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07

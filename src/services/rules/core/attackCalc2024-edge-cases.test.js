@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Degenerate-input lane for 2024 getAttacks: the proficiency-ladder wiring and
 // the fallback unarmed strike (spells-array ignored / negative STR). Real

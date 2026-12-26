@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0268 regression: Androsphinx Roar INLINE click lane in MonsterCardModal.
 // The disk row (live bytes via roarRow()) is staged_roar:true, maxUses:3,

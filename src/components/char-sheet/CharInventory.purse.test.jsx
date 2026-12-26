@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CharInventory read-only purse row (improve sheet-purse-read-face, backlog 2026-11-17 AB):
 // the sheet's inventory area surfaces the character's coin via the SHARED

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 //
 // Coverage ownership: the Inner Radiance SUMMARY_BADGE_SPECS gate

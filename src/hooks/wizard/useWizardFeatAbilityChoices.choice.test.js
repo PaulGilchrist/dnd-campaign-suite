@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Sole owner of handleFeatAbilityChoice coverage for useWizardFeatAbilityChoices.js:
 // fixed assignment, single/dual choice assignment, ability-increase recompute via

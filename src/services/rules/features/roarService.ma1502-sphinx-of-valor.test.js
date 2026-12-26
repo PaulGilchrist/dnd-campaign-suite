@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1502: Sphinx of Valor "Roar" launcher — row-authored staged roar payload.
 // Pre-fix the row was ['name','description','uses'] ONLY with uses:"3/Day"

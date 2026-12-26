@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MN-012 lane — executeManeuver.js applyDamageBonusRider landing path with
 // lastAttack SET (the ONLY place in this cluster that arms lastAttack through

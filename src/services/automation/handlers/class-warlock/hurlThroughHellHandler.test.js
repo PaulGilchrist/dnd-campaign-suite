@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Deterministic handler-contract suite: everything is mocked at module seams, no timers,
 // no DOM. CANONICAL HOME of the pact-slot matrix (findPactSlotLevel / hasPactSlotAvailable

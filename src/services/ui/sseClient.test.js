@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Unit-canonical home for src/services/ui/sseClient.js — REAL module, never mocked here.
 // Scope: the lanes NO sibling test covers. The shared-pool lifecycle (one

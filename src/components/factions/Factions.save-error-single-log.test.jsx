@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-14
 // Single console line per failed FACTION SAVE (planner delete-lane
 // console-convergence family, fixpass#95 follow-on — the save-leg mirror of

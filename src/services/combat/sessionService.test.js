@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // sessionService contract owner: session phase state machine over the campaign
 // runtime key `sessionState` (exploration | encounter | travel | roleplay).

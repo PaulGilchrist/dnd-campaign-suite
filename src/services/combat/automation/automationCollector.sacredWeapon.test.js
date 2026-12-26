@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-301 collector seam (family #2087): the temp_buff + effect 'sacred_weapon' fingerprint in
 // SPECIAL_AUTOMATIONS must push the passive_buff marker that the live consumer

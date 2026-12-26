@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Unit contract for the Boon of Energy Resistance chooser (registered in
 // automation/index.js as boon_of_energy_resistance). Pins the handle/modal

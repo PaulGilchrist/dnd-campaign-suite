@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // journeyTrail helpers (map-campaign-weave §4) — the ONE shape authority for
 // the persistent trail's two document keys (travelState.visitedHexes /

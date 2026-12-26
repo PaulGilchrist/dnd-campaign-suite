@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SP-112: Spiritual Weapon force record + combat-scoped expiry (#1420) + later-turn move/attack.
 // Producer-vs-forwarder: this lane PRODUCES a persisted force-record buff and an

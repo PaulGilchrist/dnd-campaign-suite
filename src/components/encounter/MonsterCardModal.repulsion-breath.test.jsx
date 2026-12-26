@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0079: Adult Bronze Dragon Repulsion Breath click lane — damageless
 // Recharge 5-6 STR DC 19 30-ft Cone. This file owns the modal producer seam

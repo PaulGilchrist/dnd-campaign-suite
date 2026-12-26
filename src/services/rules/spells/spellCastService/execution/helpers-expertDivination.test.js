@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-128 consumer lane: REAL triggerExpertDivination internals (helpers.js:336-379),
 // BEHIND the index.js:546 dispatch seam (dispatch arg-tuple face owned by

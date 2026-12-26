@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-299 regression: SpellDetailPopup Ritual Adept channel (2024 Wizard lv1).
 // Eligibility runs through the REAL isWizardRitualAdeptSpell service — only the

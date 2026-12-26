@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MAINTENANCE PASS 2026-10-18: 6→3 tests. Data describe collapsed 3→1 BY-name
 // disk lock (fields + derivation + spells.json both paths in one pass). Modal

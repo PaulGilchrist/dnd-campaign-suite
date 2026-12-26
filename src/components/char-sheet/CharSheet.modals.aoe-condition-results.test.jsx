@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // renderPopup routing for the condition-lane Results payload
 // (improve-condition-aoe-results-face, 2026-11-24): the Stinking Cloud

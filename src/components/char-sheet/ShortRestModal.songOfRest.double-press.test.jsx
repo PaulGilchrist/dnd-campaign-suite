@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Regression pin (fixpass#561 — ASYNC-COMMIT-FACE WITH STATE-FLAG-ONLY GUARD
 // family from the #559 latch-class scan, member 1): ShortRestModal

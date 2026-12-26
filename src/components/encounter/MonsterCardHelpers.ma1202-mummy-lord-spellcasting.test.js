@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1202 data lock: Mummy Lord Spellcasting rode the MA-0421/MA-0532/
 // MA-0576/MA-0611 plain-text zero-affordance template. Pre-fix ONLY the

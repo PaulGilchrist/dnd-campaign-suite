@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Cover-aspect home for the attack-row audit message in src/services/ui/logService.js
 // (REAL module, never mocked here — logService.test.js is the canonical whole-file

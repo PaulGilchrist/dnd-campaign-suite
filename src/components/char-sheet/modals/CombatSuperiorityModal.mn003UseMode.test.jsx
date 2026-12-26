@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MN-003 lane: with maneuvers known the modal must render the USE flow (radio list
 // incl. the Grant Attack group) instead of being pinned to Select-View — the

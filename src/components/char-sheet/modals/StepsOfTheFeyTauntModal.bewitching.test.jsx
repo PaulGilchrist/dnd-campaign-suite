@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-037: Bewitching Magic rides the StepsOfTheFeyTauntModal in its own mode —
 // unlimited free Misty Step confirm, never the 4-option chooser, never the

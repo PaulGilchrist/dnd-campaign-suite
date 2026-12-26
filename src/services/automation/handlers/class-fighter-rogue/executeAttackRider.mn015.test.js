@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-15
 // MN-015 regression: Pushing Attack save DC must come from the forwarded
 // combat_superiority automation (8 + STR + PB), never the buildSaveDc DC-10

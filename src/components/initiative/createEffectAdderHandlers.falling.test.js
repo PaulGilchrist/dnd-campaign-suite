@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-315 falling te chip producer lane (createEffectAdderHandlers, effects tab).
 // Contract pinned here: 'falling' is a ONE-SHOT chip — the chip IS the event.

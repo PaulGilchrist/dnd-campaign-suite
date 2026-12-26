@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // CharActions attack-row error resilience (component level).
 // Happy-path click→rollAttack is pinned in CharActions.rendering.test.jsx;

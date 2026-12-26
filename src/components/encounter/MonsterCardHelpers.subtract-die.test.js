@@ -5,6 +5,7 @@
 // Roll-time consumer computeSubtractDiePenalty covered in
 // d20RollComputation.subtract-die.test.js; legendary uses:3 economy in
 // monsterLegendaryUses.test.js.
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 import { describe, it, expect } from 'vitest';
 import { parseSubtractDieClause } from './MonsterCardHelpers.js';

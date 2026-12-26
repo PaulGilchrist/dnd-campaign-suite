@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0590 / MA-0603: authored "N-foot Emanation" RANGE rows (Demilich "Howl"
 // DC 19 CON 20d6 Psychic; Dire Worg "Dreadful Howl" DC 16 WIS 8d8 Psychic —

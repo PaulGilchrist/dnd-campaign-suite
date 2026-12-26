@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 // #1093 S17 — honest-absence pins for the monster spell-cast log
 // CONCENTRATION note, BOTH faces (Class C/D family extension of #1087).

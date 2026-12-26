@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Pure, deterministic contract test for the infoPopup() helper:
 // builds an automation_info popup and Object.assign()s extraProps onto the

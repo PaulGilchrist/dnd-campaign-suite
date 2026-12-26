@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // contextBuilder-sync activeBuffs lane — canonical owner of the buff-scan
 // advantage paths (advantage_attacks_advantage_against / advantage_attacks_and_saves

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // spellPreparationService.arity-unify.test.js — STRUCTURAL family-consistency lock
 // (owner unify call, ledger test-maintain-bugs.md batch #217 ⚠ entry #1512/#1513/#1514).

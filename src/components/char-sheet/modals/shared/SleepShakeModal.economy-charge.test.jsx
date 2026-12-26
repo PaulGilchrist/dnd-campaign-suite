@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-30
 // G12a 2026-11-30: literal pins flipped 'Shake Asleep'->'Shake Awake' (factory default unified to
 // the UI truth, ledger owner discretion); assertions/structure unchanged.

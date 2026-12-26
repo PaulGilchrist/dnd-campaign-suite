@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane: custom-NPC form utilities — authoring defaults, save-time AC/HP
 // coercion, and attitude style lookup.

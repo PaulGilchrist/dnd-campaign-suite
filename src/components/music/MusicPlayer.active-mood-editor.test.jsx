@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Regression lock for bug-music-editor-wrong-mood-default: the pencil button
 // promises "Edit tracks for this mood", but openEditor always seeded

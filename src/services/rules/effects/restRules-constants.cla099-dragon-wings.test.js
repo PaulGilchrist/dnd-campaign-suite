@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // BUG CLA-099 / CLA-130 rule lock: the once-per-Long-Rest uses counter
 // (`dragonWingsUses`, spent to 0 by dragonWingsHandler) and the active stamp

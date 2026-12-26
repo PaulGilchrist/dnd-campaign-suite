@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Sheet-header authoring button FACES per origin (regression:
 // bug-visitor-edit-wizard-unguarded-character-file-put — the group once

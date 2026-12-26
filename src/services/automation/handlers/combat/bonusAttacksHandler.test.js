@@ -21,6 +21,7 @@
 //   attacks and its harm tests start at uses=0, so a stale-threaded-counter
 //   bug would slip past cla144. If cla144 absorbs that seam, delete it here.
 // All module boundaries are mocked; pins are deterministic handler contracts.
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 

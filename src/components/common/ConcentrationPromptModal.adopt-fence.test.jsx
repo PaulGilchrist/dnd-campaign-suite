@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // ConcentrationPromptModal — reload-replay adopt lane behind the run-N clear
 // fence. The enter-seam snapshot itself stays mocked (this pins the ADOPT

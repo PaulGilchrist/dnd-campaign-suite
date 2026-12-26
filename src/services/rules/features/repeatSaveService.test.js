@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // MA-0610: repeatSaveService — the GENERIC turn-END repeat-save roller, and its
 // MA-0048 failed-save arm grant. Consumes te descriptor `te.repeatSave =

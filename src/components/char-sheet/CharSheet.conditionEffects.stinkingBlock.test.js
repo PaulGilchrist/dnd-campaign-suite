@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // SP-111 Stinking Cloud — the Poisoned-in-this-way rider ("can't take an
 // action or a Bonus Action") is a per-source te ('no_action_and_bonus_action').

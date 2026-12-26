@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Split-party presence core (plan initiative-split-party): the away-flag
 // predicate, the end-of-round rejoin slot, board sort (away rows LAST), and

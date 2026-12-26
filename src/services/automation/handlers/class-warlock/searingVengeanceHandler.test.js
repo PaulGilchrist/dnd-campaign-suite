@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SEARING VENGEANCE HANDLE/SKIP LANE (quad file 3/4). Canonical home of:
 // - handle() routing truth tables, each full-shape pinned: exhausted-uses popup,

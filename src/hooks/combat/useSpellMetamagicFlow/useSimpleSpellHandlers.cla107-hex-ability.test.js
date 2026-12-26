@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-15
 // CLA-107 runHex handoff seam: the ability chosen in HexAbilityModal arrives via
 // metaCtx and is persisted by gateHex (spellGates.js — the ONLY hex-pending producer,

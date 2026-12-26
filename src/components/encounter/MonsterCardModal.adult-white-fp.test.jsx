@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0147 regression: Adult White Dragon Frightful Presence (legendary_actions[2])
 // previously authored only name/description/save_dc/save_type — no save_effect —

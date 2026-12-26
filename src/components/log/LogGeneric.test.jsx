@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // GENERIC fallback lane — leaf content for LogGenericEntry.jsx (bug-log-api-ghost-entries).
 // Unregistered entry types (or raw API posts) must render an honest row: type

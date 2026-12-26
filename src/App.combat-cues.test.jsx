@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 /**
  * App-shell contract for the log-decoded audio cue lane (roadmap Item 10,

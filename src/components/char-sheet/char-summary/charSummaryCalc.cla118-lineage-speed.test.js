@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // CLA-118 regression: the sheet Speed line must fold in the Elfish Lineage
 // ladder grant (Wood Elf speedBonus 5 from races.json) — race JSON alone

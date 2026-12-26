@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SP-056 WIRE IT lock (owner decision 2026-11-19): the grease/sleet zone
 // clocks produced by greaseAreaSaveHandler.js / sleetStormHandler.js must

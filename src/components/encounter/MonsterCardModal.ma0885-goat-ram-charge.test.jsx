@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Re-maintain 2026-11-28: dead-mock purge bisected per-mock on THIS lane — the six
 // module mocks left from the pre-#583 grant/decline era (sanitize, logService,

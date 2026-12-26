@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // MA-0275 Animal Lord "Animal Spirit" variant trio (monsters.json row: DC 20
 // Dex, 4d10+6 Radiant half-on-success, "Failure or Success: one of the

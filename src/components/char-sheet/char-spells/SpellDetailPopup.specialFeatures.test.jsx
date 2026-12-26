@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-322 Spell Breaker dispelAbilityCheckBonus payload + Psychic Spells
 // damage-type override (SPELL lane). Covered elsewhere — do not duplicate:

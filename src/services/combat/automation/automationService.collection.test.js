@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CITATION-OWNER (#957/#960): automationService.collection.test.js owns service-level catalog
 // categorization — which features the facade collects, what filters them out, and which bucket

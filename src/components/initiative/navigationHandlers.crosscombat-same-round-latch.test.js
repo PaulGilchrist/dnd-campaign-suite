@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // fixpass#340/#400/#401/#402 lane: cross-combat same-round collision — the WRAP
 // half of the belt-and-suspenders pair. Five player-bucket latch keys were

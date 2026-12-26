@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-05
 // Unit pins for the planner save-failure copy funnel (improve 2026-12-05 run
 // AR): a transport-level failure must never render its raw "Failed to fetch"

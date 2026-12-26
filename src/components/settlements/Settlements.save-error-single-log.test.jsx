@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Single console line per failed SETTLEMENT SAVE or DELETE (improve 2026-12-05
 // run AV, mirrors the notes/quests lanes 7e7e872ac/e27e96aaa; the delete leg

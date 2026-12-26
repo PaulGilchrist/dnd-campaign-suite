@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // TerrainDetailLayer (map-visual-polish Phase 1): the zoom-gated, viewport-culled
 // texture/decoration layer. Oracle discipline: ZERO module mocks — the rendered

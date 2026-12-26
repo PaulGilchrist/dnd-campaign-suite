@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Deterministic unit tests for heroesFeastHandler: stable contracts (popup payload shape,
 // runtime-store keys, expiration registration, log entry shape). Mocks are keyed by

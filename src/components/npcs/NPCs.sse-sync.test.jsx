@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Live-sync contract for the NPCs manager: every npcs-list-<campaign> SSE
 // frame (server/routes/npcs.js publishes created/updated/renamed/deleted/

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // SavePromptModal — special save-handler faces: attacker-side bane token and
 // lastAttack/combatSummary persistence at the prompt seam.

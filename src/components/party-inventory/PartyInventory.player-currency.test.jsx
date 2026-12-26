@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Regression (bug-player-currency-give-is-one-way-invisible): Give wrote currency into
 // the character file (inventory.currency) and audited the move, but the From Players

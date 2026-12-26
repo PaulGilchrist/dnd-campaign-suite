@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1223 family base (#976 owner ruling, reaffirmed #1084): owns ALL generic
 // normal-ACTION advisory machinery — detector admission/truthiness, popup/log

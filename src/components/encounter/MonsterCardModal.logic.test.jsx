@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Audit + trim (8 → 7): combat-context load/skip faces collapsed into one
 // unmount-based test (same :2124 guard); dead _rollAbilityCheck/_rollSkillCheck/

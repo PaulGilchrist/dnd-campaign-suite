@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane: handlePlainDamage — MULTI-TARGET ITERATION owner. Module under test:
 // src/hooks/combat/handlers/handlePlainDamage.js (reached via createLogDamageAndShow,

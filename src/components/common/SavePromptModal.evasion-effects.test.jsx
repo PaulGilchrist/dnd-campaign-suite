@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 — evasion effects lane: Beacon WIS gate + te.target matching, cosmic-omen consume, charmed/Otto DEX disadvantage (rolling-delegated)
 // SavePromptModal — Evasion Effects: effect-driven save advantage/disadvantage
 // and one-shot Cosmic Omen consumption at the roll seam.

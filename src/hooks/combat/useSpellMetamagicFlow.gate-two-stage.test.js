@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Two-stage flow-orchestration seam for useSpellMetamagicFlow.
 // Owns: gateMetamagic → stage-machine entry, select→advance→confirm→clear+log,

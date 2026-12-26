@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 full re-audit: all 8 blocks (12 tests) re-verified mutation-unique and KEPT — cap pair stays unmerged (score-16 arm isolates the cap operand with pool>cap; score-20 arm pins drain-to-zero + roll-details display; structurally incompatible fixtures), dieType census arms re-justified (disjunct-unique mutant killers), Escape arm kept (separate keydown-effect path the Done lane never reaches); stale sibling line-number refs replaced with test-name refs
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

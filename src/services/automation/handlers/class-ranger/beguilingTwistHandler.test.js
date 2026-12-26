@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-034 Beguiling Twist (ranger reaction, routed via automation/index.js `reaction_save`).
 // Deterministic seam pins: getCombatContext / getRuntimeValue('campaign','lastAttack') /

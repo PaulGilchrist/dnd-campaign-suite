@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 /* Lane: editor save/reset confirmation toasts + playing-state untouched by editor
  * saves (backlog 2026-10-24 — silent Save/Reset + surprise-autoplay risk).

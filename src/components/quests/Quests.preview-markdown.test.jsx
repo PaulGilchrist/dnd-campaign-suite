@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Quest row previews print the description as SANITIZED markdown via
 // MarkdownPreview (the Notes-list pattern) while the edit modal keeps the raw

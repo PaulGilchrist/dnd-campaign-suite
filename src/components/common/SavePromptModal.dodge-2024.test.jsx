@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 — mock keys mirrored to #1935-#1939, phantoms purged, exact-string breakdown pins, findByTestId/exact-copy flushes
 // BA-001 save lane: the 2024-ruleset Dodge gate face at the save-prompt seam
 // (is2024 clause, SavePromptModal.jsx:131). "Advantage on Dexterity saving

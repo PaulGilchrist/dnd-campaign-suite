@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Seam map for the quiveringPalm cluster: THIS file owns the handle() success-path
 // addEntry(...).catch() at quiveringPalmHandler.js L127 (set-vibrations log) —

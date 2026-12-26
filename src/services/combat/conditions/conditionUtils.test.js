@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Lane: conditionUtils direct-helper canon (pure helpers, zero mocks).
 // 76 consumer test files vi.mock this module, so the REAL behavior of these

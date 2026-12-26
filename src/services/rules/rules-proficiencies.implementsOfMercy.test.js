@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-181 — Implements of Mercy (2024 Warrior of Mercy monk major, classes.json lv3):
 // "Gain proficiency in Insight and Medicine skills and Herbalism Kit."

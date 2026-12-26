@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Complex-spell routing table for the sheet-confirm metamagic flow.
 // Owns: the area-lane executeHandler automation payload STAMPS (Globe /

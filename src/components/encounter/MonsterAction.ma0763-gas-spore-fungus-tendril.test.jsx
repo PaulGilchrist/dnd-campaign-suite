@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0763: Gas Spore Fungus "Tendril" — prose carries "Hit: ... the target has
 // the Poisoned condition" but the row shipped WITHOUT hit_conditions, so the

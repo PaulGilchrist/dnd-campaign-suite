@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Regression lock for improve 2026-10-28 (NPCs 409 recovery silently discards
 // the open draft): "Reload list" must NAME the discard before it acts. With

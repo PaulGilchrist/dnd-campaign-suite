@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-17
 // ElfisLineageModal isolated lane (fixpass#544 A1 lineage-confirm twins —
 // the elfish twin of GnomishLineageModal.test.jsx): the chooser's

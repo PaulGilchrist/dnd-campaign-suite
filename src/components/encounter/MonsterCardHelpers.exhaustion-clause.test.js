@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-18
 // MA-0751: Fomorian Warping Hex — "The target gains 1 Exhaustion level."
 // exhaustion is LEVEL-based (stackable to 6) and OUTSIDE the canonical

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // XD-1116 improvement (2026-11-16): the target-arm select mirrors from the
 // initiative card into the .mc-overlay stat-modal header so the full GM attack

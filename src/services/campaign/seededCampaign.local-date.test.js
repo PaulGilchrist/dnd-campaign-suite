@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // localDateStamp — the YYYYMMDD quick-create default must be sourced from the
 // LOCAL date, not the UTC ISO slice (2026-11-04 backlog: `Arena-20261105`

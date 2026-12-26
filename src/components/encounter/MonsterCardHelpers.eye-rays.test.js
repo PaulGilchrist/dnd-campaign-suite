@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — MA-0374/MA-0383/MA-0577 OWNER lane: eye-rays shared-seam
 // truth tables for parseEyeRays validation, the len(rays)-sized reroll-if-used
 // picker (d10 Beholder / d4 Beholder Zombie / d10 DC 17 Death Tyrant), single-

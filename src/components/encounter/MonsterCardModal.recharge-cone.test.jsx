@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0031: Abominable Yeti Cold Breath (Recharge 6) — the recharge CONE lane of
 // MonsterCardModal. This file owns the row-specific click lane only: fresh press

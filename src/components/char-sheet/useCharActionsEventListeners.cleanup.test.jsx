@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Leak pins for the damage-type-choice/skip window listeners in
 // useCharActionsEventListeners (⚠ defect, maintenance ledger run2 #5,

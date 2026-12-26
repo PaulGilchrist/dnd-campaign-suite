@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Base lane for useModalHandlers: owns the returned-handler registry contract and
 // handleMasteryClose — the only handler not owned by a slice lane. Sibling owners:

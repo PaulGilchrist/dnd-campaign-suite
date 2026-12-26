@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Careful Spell ledger-disclosure lane (backlog run CK 2026-12-09): every
 // exempted ally leaves exactly ONE `automation`/`careful_spell_protected`

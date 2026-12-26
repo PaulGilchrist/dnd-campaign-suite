@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Regression lock for bug-ct-editor-concurrent-save-silently-drops-other-tabs-edits:
 // a rejected Notes save must SURFACE in the in-modal banner with the error's

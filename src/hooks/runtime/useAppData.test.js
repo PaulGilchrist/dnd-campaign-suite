@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Deterministic contract test for useAppData: mocks the dataLoader boundary and
 // asserts the hook's output shape (initial values, happy path, showButton guard,

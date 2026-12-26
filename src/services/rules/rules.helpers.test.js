@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // rules-helpers lane: the rules-helpers.js helper surface (ruleset precedence,
 // Fey/Shadow runtime seed, rules-type writer, GENERIC merge contract) plus the

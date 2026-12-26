@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MN-017 lane (clearRiposteDieOnMiss, attackPostProcessing.js:173-195): an armed
 // pendingRiposteDieValue proves a Riposte press rides this attack — the damage

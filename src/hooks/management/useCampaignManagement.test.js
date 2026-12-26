@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // Campaign roster/selection hook contract: mount census (zero backend calls),
 // select/back lifecycle, delete guard+wire+error, rename skip/prompt/pre-

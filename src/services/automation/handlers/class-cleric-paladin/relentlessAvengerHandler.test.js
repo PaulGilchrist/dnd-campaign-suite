@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-21: 2026-12-21
 // Unit lane for the Relentless Avenger handler (paladin Oath of Vengeance reaction).
 // Pins the full contract of handle(): the ability_use log entry stamped ONLY on the

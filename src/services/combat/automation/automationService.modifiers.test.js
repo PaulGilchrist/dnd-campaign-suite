@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // ── MODIFIERS LANE: automationService-local evasion + save-proficiency rows ──
 // AUDIT 2026-12-25: all 7 tests KEPT — every arm guards a distinct code path

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-05
 /**
  * Regression lock for bug-map-autosave-silent-write-loss: the indoor board's

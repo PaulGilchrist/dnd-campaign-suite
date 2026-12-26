@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-29
 // LANE 6 FACET 4 (2026-11-29): saveVariantTransportStamp PRODUCER honesty.
 // The MA-1878 pruned stamp ferries the GM-picked save-variant (MA-1436

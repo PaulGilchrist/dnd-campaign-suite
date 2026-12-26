@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-231 regression: Mystic Arcanum spells (class.arcanums) are slotless free
 // casts and must survive the "no spell slots at this level" filter in

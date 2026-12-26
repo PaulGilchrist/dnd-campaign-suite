@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1656: Vampire Umbral Lord "Hunger of Hadar" SAVE-seam consumer lock.
 // Disk row (monsters.json actions[3]): DEX save DC 18, dc_success:"none",

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // MA-1489: Specter "Life Drain" HP-max-drain lane — the fix that made the
 // HIT clause "its Hit Point maximum decreases by an amount equal to the damage

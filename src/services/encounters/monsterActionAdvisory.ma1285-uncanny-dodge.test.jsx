@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1285/1290/1309/1313 reaction-category advisory twins — FAIL(b) zero-
 // affordance rows (name/trigger/description-only §60) fixed via the SAME

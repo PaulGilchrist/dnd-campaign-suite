@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1571: Swarm of Wasps Bites — conditional_damage:{dice:"2d4",damage_type:"piercing",
 // condition:"half HP or fewer"} authored on monsters.json swarm-of-wasps actions[0] so the

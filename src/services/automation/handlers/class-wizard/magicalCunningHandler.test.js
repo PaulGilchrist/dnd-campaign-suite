@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Deterministic contract tests for the Magical Cunning Pact Magic slot-restoration
 // handler: rest-usage gate, slot-availability and no-expended gates, the corrupt-bucket

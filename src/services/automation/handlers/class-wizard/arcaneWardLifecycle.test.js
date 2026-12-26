@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Lane: arcane-ward lifecycle seam — onAbjurationSpellCast (ward creation on first
 // Abjuration cast, restore 2 HP per slot level when already active, rethrows on addEntry

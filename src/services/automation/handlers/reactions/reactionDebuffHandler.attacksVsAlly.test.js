@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22 — #1141 (S78, owner ruling #10→(b)) GATE
 // REDEFINITION on this lane: the book trigger's range is the ATTACKED ALLY's
 // proximity to the holder ("attacks a target other than you that is within 5

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: the STANDALONE (no-hook) path of useAttackDamageResolution.js — the only
 // entry point exercised here is resolveAttackDamageStandalone;

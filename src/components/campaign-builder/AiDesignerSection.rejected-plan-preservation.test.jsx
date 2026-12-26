@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Backlog 2026-11-22 UI23 follow-up: refused-edit preservation. The freshness
 // 409 honestly refuses a stale save, but the lane's founding doctrine is

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Backlog 2026-10-31 (stat-blind referee dice) — client-side actor-stats
 // projection. Fixtures mirror the REAL character-file shape on disk

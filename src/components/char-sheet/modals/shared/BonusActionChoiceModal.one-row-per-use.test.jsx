@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 // LANE: ONE-ROW-PER-USE campaign-log invariant for the Cunning Action chooser
 // (backlog 2026-12-02 run AB). One bonus-action commit used to write THREE

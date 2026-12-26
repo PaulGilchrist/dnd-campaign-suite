@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // FT-036 Grappler "Punch and Grab" lane. Owner-split (cite, do NOT re-drive here):
 //  - conditionSaveService.test.js #1005 owns grapple CON-save advantage channels (save math).

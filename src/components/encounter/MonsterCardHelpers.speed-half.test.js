@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0073: parseSpeedHalfClause parser contract — Adult/Ancient Brass Dragon
 // Scorching Sands authored failed-save "Speed is halved" clause arms the

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Barrel-import lane: addExpiration is reached here via ./expirations.js —
 // the public re-export many production consumers import (CharActions, the

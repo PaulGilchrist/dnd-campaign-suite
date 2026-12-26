@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1996: Smaug the Golden "Fire Breath (Recharge 5-6)" save core live-verified
 // EXACT (DC 24 DEX, 22d6 Fire, half-on-success RAW-correct default — do NOT

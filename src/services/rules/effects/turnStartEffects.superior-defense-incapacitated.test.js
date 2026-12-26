@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 // SD lane (fixpass#1134): the TURN-START incapacitated face of Superior
 // Defense (2024 Warrior lv18). 2024 classes.json row, verbatim: "At start of

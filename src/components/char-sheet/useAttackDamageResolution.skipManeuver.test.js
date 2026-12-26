@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // handleAttackRiderManeuverSkip guard matrix — this file owns ONLY the skip lane's
 // gates: prompt close + exactly when the paused pipeline may resume (step gate,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1160: Mimic Bite grapple-double conditional damage — additive conditional_damage
 // delta authored on monsters.json actions[0] (MA-0007 seam): base 1d8 + 3 Piercing +

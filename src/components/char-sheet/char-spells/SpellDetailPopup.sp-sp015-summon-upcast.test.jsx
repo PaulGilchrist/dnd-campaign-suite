@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // SP-015: summon spells scale the creature's HP via automation.hpPerLevelAbove
 // ("+5 HP per slot level above 2") and carry NO damage/heal ladder. That automation

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-16
 /* global HTMLCanvasElement */
 // Lane: the settlement 3D scene (settlement-maps Phase 5) — twin of

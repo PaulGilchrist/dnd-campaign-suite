@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // RZ 2026-11-18 backlog (popup-footer leading-space family): the staged-HIT
 // `.popup-modal` footer leaves must be BYTE-EXACT — the Done button's label is

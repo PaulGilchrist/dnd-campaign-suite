@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // seeInvisibilityService lane contract — triggerSeeInvisibility is the ONLY export and the
 // SOLE production producer of the 'see_invisibility' temp_buff envelope (thirdEyeHandler.js

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Canonical pause-state matrix for the resolveAttackDamage seam (applyPauseState):
 // which _modalType pause stashes WHAT — byte-exact stash shapes with key sets

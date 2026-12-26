@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // BUG CLA-099 handler lane: activation economy, the 0-uses SP gate/refusal,
 // the ONE expiry-clock registration, the retract DELEGATION pin.

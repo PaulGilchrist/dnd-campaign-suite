@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // CLA-237 regression: Nature's Ward (2024 Druid, Circle of the Land lv10)
 // resistance was ignored on the PC save-damage prompt lane — persisted

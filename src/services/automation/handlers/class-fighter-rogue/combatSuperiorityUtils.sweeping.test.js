@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MN-018: executeSweepingAttack must re-use the ORIGINAL attack roll vs the
 // SECOND creature's AC, gate on 5 ft of the original target, apply REAL damage

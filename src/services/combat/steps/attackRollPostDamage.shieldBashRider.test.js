@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Regression pins for bug-sheet-attack-shield-bash-rider-drops-weapon-damage:
 // the Shield Bash rider mounts on the POST-damage seam 'shieldBashRider'

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Behavioral coverage for buildVictoryLines (victory-banner copy off a
 // `lastCombatResult` stamp): the byte-exact victory face, every foes-line

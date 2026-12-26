@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MMM 2026-11-21 — quest_draft ledger-check PENDING face: while the ledger
 // fetch is in flight (ledgerNames === null) the card says "Checking ledger

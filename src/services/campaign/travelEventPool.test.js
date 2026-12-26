@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // travel-events-expansion plan — the pure content machinery: the ONE picker
 // (terrain filter + archetype weight bias + the per-campaign dedupe ledger +

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // CLA-308 regression: Shadow Arts long-rest re-arm (re-arm policy lane — cited owner:
 // automationShadowArts.route.test.js and spellCalc2024-shadow-arts.test.js both delegate

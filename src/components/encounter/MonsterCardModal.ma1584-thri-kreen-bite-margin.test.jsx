@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // MA-1584: Thri-Kreen Bite — save_effect carried the deep-band word
 // "paralyzed" AND the repeat-save prose ungated, so extractConditionsFromSaveEffect

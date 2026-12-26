@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Rules canon: the app's 2024 "treat any 1 or 2 on a damage die as a 3" contract,
 // pinned verbatim from public/data/2024/feats.json (index "great-weapon-fighting")

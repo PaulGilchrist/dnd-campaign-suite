@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // EncounterBuilder lane: residual interaction wiring NOT owned by sibling files.
 // This lane uniquely owns: the Join-button selection gate both directions (open on

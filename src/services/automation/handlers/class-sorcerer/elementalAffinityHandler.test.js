@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Handler-only lane for Elemental Affinity (2024 Draconic Sorcery): the damage-type
 // choice modal payload, the valid-type guard, chosenType store + "set to"/"changed to"

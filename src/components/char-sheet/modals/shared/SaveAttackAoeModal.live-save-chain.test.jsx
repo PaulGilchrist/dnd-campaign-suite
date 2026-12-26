@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SaveAttackAoeModal picker-lane LIVE save chain (bug-aoe-live-save-stamped-reload-lapse).
 // A fully-live, same-page AoE save resolution used to write a contradictory

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // Form-change behavior while editing an existing settlement: typing into fields
 // updates the draft, and the conditional threat field tracks its value.

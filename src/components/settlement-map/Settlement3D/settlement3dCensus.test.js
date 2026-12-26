@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-16
 // settlement3dCensus contract (settlement-maps Phase 5): the per-origin
 // header counts derive from the SAME predicates the 3D scene's build dispatch

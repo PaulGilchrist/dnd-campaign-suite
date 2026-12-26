@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Item 4: the GM Quests planner header earns a labeled Print Quest Board
 // verb with the honest disabled face (no player-facing quests — or only

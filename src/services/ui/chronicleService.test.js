@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Chronicle compose model (backlog Item 2): the deliberate include/exclude
 // entry-type set, session grouping, forward-time ordering, the unsessioned

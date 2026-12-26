@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Confirm wiring for the mass-healing modals rendered through CharActionModals:
 // clicking a modal's confirm button invokes its handler prop with the modal's

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Unit lane for the Cloak of Shadows handler (monk Way of Shadow, 3-focus toggle).
 // Pins the toggle semantics: deactivation removes the buff by action name, strips

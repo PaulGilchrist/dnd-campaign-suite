@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: combatLoggingService.js — service-side log entry PRODUCTION bytes only.
 // UI consumers (initiative handlers, CharConditions, LogEntryRendering #885, LogRoll #887)

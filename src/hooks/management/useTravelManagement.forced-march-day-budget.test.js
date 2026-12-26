@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Regression (bug-forced-march-budget-dedupe-zero-penalty): forcedMarch() must
 // penalize THE DAY's stored travel-dailyBudget one ×5/6 floor step per press —

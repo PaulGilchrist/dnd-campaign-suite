@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-15
 // Contract suite for largeFormHandler (Giant ancestry "Large Form" toggle):
 // exact popup strings, exact runtime-key writes (largeFormActive,

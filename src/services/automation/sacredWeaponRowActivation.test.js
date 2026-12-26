@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-301 regression — fingerprint-delegation row-activation lane at the service level
 // (row-activation pair #2001, paired with inspiringSmiteRowActivation.test.js #2000).

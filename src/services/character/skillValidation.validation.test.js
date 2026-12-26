@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // skillValidation FLAT-FAMILY CLOSER — this file's lane: validateSkills warning MESSAGES +
 // getSkillInfo public façade. Sibling lanes are cited, never re-pinned:

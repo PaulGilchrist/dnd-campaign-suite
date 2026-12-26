@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-0467 heal-lane owner: Celestial Spirit (Defender) Healing Touch — self-initiated
 // touch heal reaction (2024 PHB: reaction, touch, target regains 2d8+spell level).

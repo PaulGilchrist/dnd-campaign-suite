@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1939: Ladon Constrict — live-verified FAIL(b)/DATA, two-field core fix.
 // Disk actions[2] carried attack_bonus 15 / 4d8 + 8 Bludgeoning / hit_conditions

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1551: Succubus/Incubus "Etherealness" — rides the MA-0655/0780
 // monster_self_buff seam: automation:{type:"monster_self_buff",

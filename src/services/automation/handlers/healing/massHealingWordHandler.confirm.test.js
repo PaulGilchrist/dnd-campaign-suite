@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Confirm lane of the massHealingWord trio (#1820; siblings: integration #1821, main #1822).
 // massHealingWordHandler.js is a thin config wrapper around massHealUtils.createMassHealHandler —

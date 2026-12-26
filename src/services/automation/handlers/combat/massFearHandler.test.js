@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Lane: target selection for resolveMassFear — the module's only export (the
 // former handle() registry wrapper was deleted as dead: zero production

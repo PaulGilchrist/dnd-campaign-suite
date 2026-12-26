@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // MA-0138: Adult Silver Dragon Cold Gale — the picker lane for the legendary
 // line action (DEX DC 19, 4d6 Cold, half-on-success, push-only fail clause

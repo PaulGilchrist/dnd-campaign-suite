@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0822: Giant Seahorse Ram — one-field DATA fix: modifier-BEARING conditional_damage
 // {dice:"2d8", modifier:2, damage_type:"Bludgeoning"} authored on monsters.json

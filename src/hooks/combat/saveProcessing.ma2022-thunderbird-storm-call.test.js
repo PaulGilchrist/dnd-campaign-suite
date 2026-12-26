@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-26
 // MA-2022: Thunderbird legendary_actions[3] "Storm Call (Costs 2 Actions)" shipped
 // `delegates_to:"Thunderstrike (Recharge 5-6)"` with NO own save/damage fields — the

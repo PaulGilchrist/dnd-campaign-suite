@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // spellCastHandler .multiSpell lane (#1968) — owns handleMultiSpellFreeCast
 // (L336-387) of spellCastHandler.js: the perSpellTracking used/freeKey stamping +

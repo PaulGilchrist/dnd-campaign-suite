@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // WRITE_REJECTED lane: the server's key-validator refusals
 // (server/routes/campaigns-changedata.js) log their own row type so the

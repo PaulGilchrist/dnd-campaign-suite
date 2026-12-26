@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // S316 — Psychic Veil's own ender contract (psychicVeilService.endPsychicVeil).
 // Book authority: 2024 PHB Soulknife 13 — "This invisibility ends early

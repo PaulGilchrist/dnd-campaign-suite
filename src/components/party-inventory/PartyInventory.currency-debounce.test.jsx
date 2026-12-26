@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Trimmed 2026-12-12 to the currency-debounce paths NO sibling pins, at fetch level
 // (fake ledger mirrors server/routes/inventory.js: clamp-and-add deltas, rows an intent

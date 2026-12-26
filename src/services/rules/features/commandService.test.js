@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-21
 // commandService lane — the CONFIRM-side forwarder of the Command modal lane.
 // Created by #1002 (Class C transport wiring): the service leg of the command

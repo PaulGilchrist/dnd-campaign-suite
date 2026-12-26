@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // W22=A (owner ruling 2026-11-30): hp_max_reduce is class 5 (no authored end
 // ⇒ indeterminate ⇒ MANUAL GM ONLY — AGENTS.md duration law). This file owns

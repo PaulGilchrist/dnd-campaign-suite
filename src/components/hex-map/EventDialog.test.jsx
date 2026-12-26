@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Scope: the dialog's OWN internals (content, type mapping, encounter block,
 // re-roll budget copy, hint gating, prop wiring). Whether HexMap MOUNTS the

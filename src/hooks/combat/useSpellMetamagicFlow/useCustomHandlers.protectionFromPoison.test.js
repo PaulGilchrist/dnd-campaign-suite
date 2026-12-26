@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SP-095: Protection from Poison confirm previously bypassed prepareSpellCast — no
 // slot spent. This file is the PFP custom-handler CONFIRM seam: it runs the REAL

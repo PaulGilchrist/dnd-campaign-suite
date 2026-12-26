@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Pure, deterministic geometry contract for SpellOverlay.js: stable shape
 // defaults and hit-test math. Needs no churn as the app changes; only

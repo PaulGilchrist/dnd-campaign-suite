@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0248 / MA-1469: Paralyzing Breath click-path enforcement for the Ancient
 // Silver Dragon (DC 24, prose-derived 90-ft Cone) and its byte-twin Silver

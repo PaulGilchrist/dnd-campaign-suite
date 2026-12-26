@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // CLA-244 consumer lane: with overchannel context present, SaveAttackAoeModal rolls the
 // tagged damage formula through the REAL maximizer (diceRoller stays live) and delegates

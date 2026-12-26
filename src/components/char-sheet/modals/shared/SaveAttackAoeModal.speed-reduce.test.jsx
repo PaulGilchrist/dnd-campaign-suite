@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1530: Steam Mephit Steam Breath cone picker — CON DC 10, 2d4 Fire,
 // 15-ft Cone. Confirms the picker grants the authored fail clause

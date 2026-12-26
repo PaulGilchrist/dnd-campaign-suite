@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // useJourneyChoices (travel-route-choices plan): the campaign-meta feature
 // gate — default ON (an absent field answers true), a failed FIRST load keeps

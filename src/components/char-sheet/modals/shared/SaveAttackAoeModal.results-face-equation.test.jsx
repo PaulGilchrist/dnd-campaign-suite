@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Results-face save-equation law (bug-spell-results-face-save-total-contradicts-saved-verdict).
 // The per-target rows used to print ONLY the raw d20 in `(rolled M)` while the verdict

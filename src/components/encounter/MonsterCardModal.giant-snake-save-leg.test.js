@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Owner legs (keep stable, cited by ma1329/ma1427 headers): disk BY-name
 // bytes · save-chip ctx damage fields adjudicating 3d6 Poison through the

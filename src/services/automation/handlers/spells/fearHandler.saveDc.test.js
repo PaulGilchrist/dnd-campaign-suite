@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-17
 // SP-045 regression: Fear cone saves must resolve the caster's spell save DC
 // (data automation saveDc 'spell_save_dc' -> buildSaveDc -> DC 17), never the

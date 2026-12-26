@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-15
 // Contract tests for useWizardAbilities: step-5 point-buy validation, the three
 // handler APIs (base-score / misc-bonus edits gated by the 8–15 range, the

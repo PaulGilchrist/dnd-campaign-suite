@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 — deterministic unit tests for the damageRollback.js public contract.
 // All I/O (runtime store, combat context, healing, log, conditions) is mocked, so these
 // tests exercise stable pure selection/arithmetic behaviour that does not churn with app changes.

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // S293 / SP-005 family completion — the sorcerer METAMAGIC chooser lane's
 // unpaid-refusal gate (useMetamagicHandler.handleConfirm + handleSkip). An

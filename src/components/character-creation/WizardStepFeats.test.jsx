@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // WizardStepFeats owns: the feat-step wiring over SelectableList (SelectableList.test.jsx
 // owns the shared list/search/toggle internals), the exact onArrayFieldChange payloads

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-2002: Smaug the Golden "Detection" (legendary_actions[4]) DATA fingerprint.
 // The MA-1974 ACTIVE-TRAP family: prose-only row starved of the MA-0051

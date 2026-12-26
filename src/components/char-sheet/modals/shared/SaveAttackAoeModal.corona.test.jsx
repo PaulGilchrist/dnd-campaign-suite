@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Corona of Light (sunlight_aura) picker-route pins — bug-corona-aura-inert-in-
 // aoe-picker-route: the SaveAttackAoeModal adjudication seams (computeNpcSave +

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Rules lane: deathSaveRules.js — the ONLY owner of death-save state-machine math.
 // 5e thresholds (source hand-read 2026-10-19, no 2024 twin exists):

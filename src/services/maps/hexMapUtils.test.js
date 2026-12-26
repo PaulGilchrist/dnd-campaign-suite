@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane: pure hex math/layout for pointy-top OFFSET (odd-r) grids — the app's
 // canonical coordinate (plan hex-offset-rectangular-map.md §3): offset storage

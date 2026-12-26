@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // ─── Lane: Map container PLAYER context-menu wiring ──────────────────────────
 // OWNED here (delegated by Map-context-menus.test.jsx #920 header:

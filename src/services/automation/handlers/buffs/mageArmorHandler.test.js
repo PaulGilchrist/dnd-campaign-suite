@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Handler-contract lane for SP-074 Mage Armor: the exact picker popup of
 // handle() and the stamp / clock / log contract of applyMageArmor().

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // MA-1957 lane: Orcus "Conjure Undead (1/Day)" (actions[4]) — monster_summon with
 // a 25% wight attempt, chance-less skeleton fallback (zombie is a third, never-

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Lane: Disappearing Step mode-specific render + accept dispatch exact payloads.
 // Consolidated 3 tests → 2: the free-cast decrement test shared the same click

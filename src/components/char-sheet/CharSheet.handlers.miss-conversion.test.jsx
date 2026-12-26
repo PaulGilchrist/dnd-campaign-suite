@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Regression ledger for the miss→hit conversion lanes (CharSheet.handlers.js
 // handleStrokeOfLuck + persistConvertedAttackHit.js): a miss converted to a hit

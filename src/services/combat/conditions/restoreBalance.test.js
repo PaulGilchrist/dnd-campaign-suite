@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-19
 // ── restoreBalance.test.js — CLA-295 Restore Balance lane ──────────────────
 // There is no restoreBalance.js module. The LIVING feature is the arm-then-

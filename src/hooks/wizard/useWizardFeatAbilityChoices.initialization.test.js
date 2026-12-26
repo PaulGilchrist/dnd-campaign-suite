@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Owns: saved-choice DEFAULTS written through the setFormData payload when the
 // mount effect initializes featAbilityChoices (needsInit branch of

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Pass 2026-12-25: consolidated the two minimal-input grant tests (defaults /
 // `rolled ?` copy + MA-0212 per-monster die) into ONE test — same execution

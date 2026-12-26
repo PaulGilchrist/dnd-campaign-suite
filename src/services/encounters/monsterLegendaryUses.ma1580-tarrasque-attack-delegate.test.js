@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // MA-1580 lane: Tarrasque legendary_actions "Attack" was plain text with zero
 // affordance — the claw-or-tail choice was never consumable (post-MA-1579 the

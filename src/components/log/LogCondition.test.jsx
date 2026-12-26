@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // ConditionEntry render contract (#862 polarity oracle): condition log entries render
 // exact bytes per entry shape. Producer payload bytes are owned/cited in their lanes

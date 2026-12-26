@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 /**
  * Lane: hex map loader — pagehide keepalive flush (bug-hex-map-unload-drops-

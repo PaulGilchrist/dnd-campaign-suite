@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // spellLimits.js contract suite — REAL disk slot tables (both rulesets) served through
 // the fetch mock; expectations are literal bytes so every assertion is falsifiable.

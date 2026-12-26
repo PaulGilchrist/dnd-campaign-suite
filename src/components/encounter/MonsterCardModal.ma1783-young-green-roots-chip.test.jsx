@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // MA-1783/84/85 modal-seam lane: young-green-dragon lair_actions [0] was a
 // BARE STRING, [1] a nameless dict, [2] a nameless thorn-wall dict (all inert

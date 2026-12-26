@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // ─── Lane: zoom-gated POI labels (plan .opencode/plans/faerun-world-map.md) ──
 // World-scale boards carry hundreds of POIs; at fit-zoom their labels would

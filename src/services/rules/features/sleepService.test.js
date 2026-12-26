@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // SP-107 Sleep spell face (BASE lane) of the DUAL-FACE sleepService. Per the
 // #1414 split recorded in the breath twin's header

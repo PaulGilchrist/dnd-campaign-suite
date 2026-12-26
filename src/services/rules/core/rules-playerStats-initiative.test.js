@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Initiative lane of getPlayerStats: pins computeInitiative() numeric composition and
 // Alert/Gloom Stalker flags (rules.js:556 calls it unmodified). Facade invocation of

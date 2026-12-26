@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-315 lane companion: Feather Fall reaction — retroactive undo of a stamped
 // trigger:'falling' lastAttack (heal through the applyHealingToTarget chokepoint)

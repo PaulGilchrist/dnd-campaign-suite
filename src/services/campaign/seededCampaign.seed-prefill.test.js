@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // seedPrefillName (backlog 2026-11-22 improve seed-prefill-lock-aware): under
 // a CAMPAIGN_LOCK set that refuses the dated quick-create default, the modal

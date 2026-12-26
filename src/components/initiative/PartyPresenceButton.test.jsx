@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-09
 // PartyPresenceButton — toolbar host accessible-name contract (backlog 2026-12-09
 // run CF): with heroes away, name-from-content glued the `.split-party-count`

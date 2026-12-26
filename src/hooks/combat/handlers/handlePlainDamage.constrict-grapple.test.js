@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1842: Apep Constrict ongoing grapple-damage producer — the hit-clause
 // leg registers the registered constrict_grapple te + ONE rounds:100 backstop

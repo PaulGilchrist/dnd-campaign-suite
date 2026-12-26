@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CharBonusActions cast-lane host contract: spell-detail-popup → Hex ability
 // chooser lifecycle (a Hex cast opens the chooser, Cancel dismisses without

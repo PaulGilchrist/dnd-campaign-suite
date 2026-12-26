@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: last-known-position ghosting on the placed creature-token layer
 // (roadmap Item 7) — the RENDER half of the rule. Since the SK 2026-11-19

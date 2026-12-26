@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Natural Recovery lane: Druid 2024 slot recovery UI
 // wiring — gating flags, budget/disable states, CLA-232 merged-batch apply, once-per-

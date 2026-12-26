@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10 — deterministic dispel contract (level<=6 cut, whole-store
 // rewrite pins, null-safety); loadSpells is mocked so real spell data can drift freely.
 // Seam: clockworkCavalcadeHandler.test.js mocks dispelSpellsOnTarget (delegation only);

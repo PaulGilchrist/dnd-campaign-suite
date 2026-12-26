@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // Integration lane: renders the real CharActions (real useCharActionsAttackHandlers)
 // and presses the real attack row to pin ONLY the component-seam wiring the hook

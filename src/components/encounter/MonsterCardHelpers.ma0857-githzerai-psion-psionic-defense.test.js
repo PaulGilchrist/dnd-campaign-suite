@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-18 — MA-0857 OWNER: githzerai-psion Psionic Defense At-Will 999 disk lock + spend economy
 // MA-0857 regression: Githzerai Psion "Psionic Defense" (RAW unlimited) — disk row was
 // prose-only (name/description/spellcasting_ability) = gate-null inert, zero affordance.

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-11-10
 // Missing-material cast refusal on the gateMetamagic lane (useSpellMetamagicGates.js):
 // refuse-must-log-and-popup law (2026-11-10 improve). A registry-gated spell whose

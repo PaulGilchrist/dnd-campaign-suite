@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // LANE WW1 (W-WALK owner sanction 2026-11-30) — Wind Walk gaseous-form speed
 // seam pins. Calc seam only (ft105 twin): the stamp-WRITING lane is owned by

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Lane: 2024-only getProficiencyChoiceCount ("Choose N" string parsing + majors
 // schema). Pair split with proficiencyUtils.test.js: the 5e class.proficiency_choices

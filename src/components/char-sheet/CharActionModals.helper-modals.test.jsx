@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CharActionModals host-prop tests for helper modals: what the host passes
 // INTO the shared selection modals (title, description, note, showHp, merged

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Pins the manage-only vs placement face contract (backlog 2026-11-09 ER) in
 // ONE unarmed→armed flip: with the spell tool NOT armed (isActive=false)

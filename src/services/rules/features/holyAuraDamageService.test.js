@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Sole-real-body-owner lane for holyAuraDamageService.js:1-69. Only production
 // consumer is applyDamage.js:949 (handleWardedDamageEvents), which runs this

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 /* Lane: bounded bestiary render (EN backlog 2026-11-08 — ~640 monster-checkbox
  * rows rendered unfiltered behind the search box). Locks the two faces:

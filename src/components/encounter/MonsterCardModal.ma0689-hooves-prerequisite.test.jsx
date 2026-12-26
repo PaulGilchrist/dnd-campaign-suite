@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0689 regression: Elk Hooves prone-target prerequisite on the ATTACK chip.
 // Twin of MA-0687 (Elephant Stomp, #662 lane): the row authors target_prerequisite

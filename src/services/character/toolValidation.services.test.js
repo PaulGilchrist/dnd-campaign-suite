@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 improve-and-trim: short-circuit null leg deleted (indistinguishable undefined twin); fabricated-grid + disk legs raised to full-shape whole-row toEqual; disk leg gains exact 10-row Musical Instrument census (old one-way every() check could not fail on omissions); added rejecting-mock propagates-not-swallowed pin; stale header claims corrected (quickBuildService consumer, removed same-name-row fiction, sibling seam re-verified).
 // toolValidation SERVICES lane (#2064): getToolsByCategory units — the dataLoader-backed
 // category filter (short-circuit guard, compound predicate, verbatim pass-through, error face).

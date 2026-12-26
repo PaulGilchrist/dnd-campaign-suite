@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // sorceryHandler.js — Innate Sorcery lane (2024 Sorcerer resource economy).
 // index.js HANDLER_MAP dispatches `sorcery_aura` and `sorcery_incarnate`

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // MA-1479 regression: Solar legendary_actions[0] was the Blinking Gaze CHILD
 // with uses:1 — legendaryHeaderAction() (monsterLegendaryUses.js:153, rows[0].uses

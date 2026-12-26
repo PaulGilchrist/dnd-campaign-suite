@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-11-24
 // Stale-save (409) face for the item EDIT lane (QA backlog 2026-11-24: the
 // native alert "…was deleted elsewhere — this window now shows the current

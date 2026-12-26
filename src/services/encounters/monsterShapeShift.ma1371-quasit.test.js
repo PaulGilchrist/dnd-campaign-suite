@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1371: Quasit "Shape-Shift" — formerly a junk attack_bonus:0 row rendering
 // a lone clickable "+0" chip (zero real affordance, live audit: presses →

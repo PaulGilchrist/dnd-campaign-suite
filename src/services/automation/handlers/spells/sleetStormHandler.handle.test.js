@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25 — IMPROVE-AND-TRIM pass: 14→12 tests (two REDUNDANT removed, one redundant assertion trimmed; nothing weakened):
 //   • REMOVED "2024 fold: target held none — self-gate" — the shared
 //     breakSleetConcentration self-gate (board consulted, nothing broken, no

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Expression ENGINE bytes — token table, arithmetic, _min_ clamps, die-token
 // refusal contracts (no-fallback law), disk-row pins, and

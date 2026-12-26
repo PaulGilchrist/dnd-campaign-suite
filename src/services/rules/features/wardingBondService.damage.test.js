@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE: wardingBondService.js — the HP-arithmetic faces NO sibling owns (re-audited
 // 2026-12-25: still the minimum strong set, 3 rows): (1) NPC caster whose summary

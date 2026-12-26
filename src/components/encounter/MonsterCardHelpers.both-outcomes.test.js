@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0303/MA-0590: parseBothOutcomesClause helper-lane canon — the tail after
 // the byte-exact "Failure or Success:" marker arms the AoE picker SUCCESS-leg

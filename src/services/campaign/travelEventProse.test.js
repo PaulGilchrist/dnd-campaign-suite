@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-06
 // Pins for the wander-encounter prose builder (owner ruling 2026-12-06,
 // bug-travel-wander-event-roster-ignores-description): generated title +

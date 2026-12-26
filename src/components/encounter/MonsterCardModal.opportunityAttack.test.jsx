@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Monster-lane opportunity-attack resolution (bug-monster-oa-resolution-
 // auto-missed-by-melee-range-gate). The card's ONLY pre-fix resolution lane

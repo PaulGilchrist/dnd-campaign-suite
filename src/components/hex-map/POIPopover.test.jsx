@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // POI story popover (map-campaign-weave §2) — the read-only card's render
 // contract: settlement face (playerDescription with the atmosphere fallback,

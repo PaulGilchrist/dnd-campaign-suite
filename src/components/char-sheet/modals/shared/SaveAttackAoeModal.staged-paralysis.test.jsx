@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0248: Ancient Silver Dragon Paralyzing Breath picker lane — stagedParalysis
 // arms the multi-stage ladder seam: picker copy states the two-stage ladder

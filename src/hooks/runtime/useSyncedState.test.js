@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Canonical home for the useSyncedState HOOK contract — the preferred read/write
 // hook of the server-first architecture (AGENTS.md). Covers the hook's own

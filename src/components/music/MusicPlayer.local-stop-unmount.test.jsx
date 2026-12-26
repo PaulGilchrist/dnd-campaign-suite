@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 /* Lane: local-stop frame unmount (improve 2026-11-20 backlog).
  * The remote-adoption lane has always torn the frame down on a FOREIGN stop

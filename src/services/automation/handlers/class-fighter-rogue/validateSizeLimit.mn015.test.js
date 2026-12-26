@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MN-015 regression: validateSizeLimit must resolve monster SIZE from
 // monsters.json via getMonsterData (suffix-strip 'Hill Giant 1' -> 'Hill Giant')

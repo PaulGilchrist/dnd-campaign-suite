@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0868: Gladiator "Shield Bash" (gladiator|actions[2], DC 15 Strength, one
 // creature within 5 feet, 2d4 + 4 Bludgeoning on fail + Prone on Medium-or-smaller)

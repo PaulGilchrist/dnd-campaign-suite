@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // Phase 1 TV-mode lane (Initiative CONTAINER): proves the presentation toggle
 // (per-client localStorage display setting + the app-shell sidebar-gate

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // TvExitButton: the app-level TV escape hatch (mounted in App.jsx on every
 // view, outside the outlet). Cold-loads from the per-client pref (localStorage

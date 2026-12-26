@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0367 seam lock: applyTurnStartEffects invokes the Infernal Wound bleed
 // tick for the ACTIVE creature's turn start BEFORE the playerStats guard, so it

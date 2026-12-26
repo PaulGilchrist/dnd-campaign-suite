@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Dialog-semantics pin for ShortRestModal (backlog 2026-11-10 HD): the shell that
 // historically sat OUTSIDE the shared role="dialog" tier now carries

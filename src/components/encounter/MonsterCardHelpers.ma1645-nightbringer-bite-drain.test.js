@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1645: Vampire Nightbringer "Bite" (actions[1], +7 melee, 1d6 + 4
 // Piercing plus 3d6 Necrotic) — disk RAW: "The target's Hit Point maximum

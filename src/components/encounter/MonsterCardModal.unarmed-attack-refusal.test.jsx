@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // TA-1116 (2026-11-16): an attack chip pressed on a monster card with NO armed
 // target used to roll real dice, log a dangling `roll attack` row missing

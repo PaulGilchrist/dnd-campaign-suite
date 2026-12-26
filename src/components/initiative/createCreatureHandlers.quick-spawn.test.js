@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // createCreatureHandlers.handleQuickSpawnMonster (roadmap Item 4) — the
 // tracker-side mirror of an ACCEPTED quick spawn. The board bytes themselves

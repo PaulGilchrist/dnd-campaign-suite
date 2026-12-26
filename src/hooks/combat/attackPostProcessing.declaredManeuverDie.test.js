@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // S252 F1 — declared-maneuver die hygiene (attackPostProcessing.js
 // clearDeclaredManeuverDieOnMiss). BOOK: 2014 Lunging Attack — "If you hit,

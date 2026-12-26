@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // CLA-237 lane: Nature's Ward compute-time merge inside rulesFactory.getPlayerStats
 // (rulesFactory.js:148-176) ONLY. Host feature: "Nature's Ward" 2024 Druid Circle of

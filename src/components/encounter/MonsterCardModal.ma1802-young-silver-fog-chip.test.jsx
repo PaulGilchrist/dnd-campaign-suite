@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1802/MA-1803 young-silver-dragon fog lane — the SILVER modal seam ONLY.
 // The two disk rows are ADVISORY dicts {name, advisory:"fog_cloud",

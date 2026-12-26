@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // SP-074 gateMageArmor — RAW "You touch a willing creature who isn't wearing
 // armor": the picker offers only unarmored targets, decided by the CLA-225

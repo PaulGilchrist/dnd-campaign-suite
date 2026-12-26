@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // MA-2072: Ziz "Sky Screech (Costs 2 Actions)" legendary save child — formerly
 // a prose-only row (name + delegates_to:null + description only) that spent 2

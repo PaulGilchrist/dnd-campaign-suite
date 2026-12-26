@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0374 / MA-0383: Beholder Eye Rays service — failed-save grants + the two
 // end-of-turn repeat-save ladders. Every expectation is derived from the

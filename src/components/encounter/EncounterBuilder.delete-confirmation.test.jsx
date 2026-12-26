@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 /* Lane — FULL-STACK delete single-confirmation for defect #410 (fix#410 2026-10-22;
  * confirm tier unified 2026-11-24 QA backlog: the leaf's native window.confirm

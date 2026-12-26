@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // LANE: CreatureCard.noDcBadgeClick — locks the click-gate fix
 // (bug-condition-badge-no-dc-auto-success-removal). The EffectAdder Conditions

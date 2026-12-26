@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // MA-1451: Shadow "Draining Swipe" Strength-drain rider — the fix that made
 // the promised numeric drain LAND (was FAIL(a) zero-state, §942: zero producers

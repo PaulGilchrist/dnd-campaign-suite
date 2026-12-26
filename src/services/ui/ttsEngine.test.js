@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Combat narration (Phase 2) — the Kokoro voice lane: per-client prefs
 // (defaults, persistence, garbage tolerance), the proxy synthesis call with

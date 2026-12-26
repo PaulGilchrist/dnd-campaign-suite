@@ -14,6 +14,7 @@
 // MonsterCardModal.two-handed.test.jsx:213-223; null-triple transport for
 // secondary-less rows in MonsterCardModal.cultist-flat-secondary.test.js:38.
 // Key-order pins dropped as non-behavioral (#555).
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 import { describe, it, expect } from 'vitest';
 import monstersJson from '../../../public/data/monsters.json';

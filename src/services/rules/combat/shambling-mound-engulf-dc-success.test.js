@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1460: Shambling Mound "Engulf" (actions[2], DC 15 Strength, shapeless
 // "" range → inline auto-save, 3d6 Lightning) RAW success = unaffected — the

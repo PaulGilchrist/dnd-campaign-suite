@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0501 Cockatrice Petrifying Bite + MA-0904 shared staged-petrify ladder
 // (cockatricePetrifyService): the 1d4+1 Piercing damage rides the ATTACK HIT;

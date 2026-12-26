@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23: 2026-12-23
 // S71/#1143 (owner ruling 2026-12-22 #1→(a)): the 5e 'Stoneskin' gate-key
 // routing. The book-true one-word 2014 PHB row name must reach gateStoneSkin

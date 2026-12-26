@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Regression pin (fixpass#567 SecondaryTargetModal skip-lane scan —
 // LATCH-GAP FAMILY): the potent-spellcasting-temp-hp listener's onSkip is a

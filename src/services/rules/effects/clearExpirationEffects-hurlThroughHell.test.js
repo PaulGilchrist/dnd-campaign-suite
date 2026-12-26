@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Regression tests for CLA-175: Hurl Through Hell incapacitated duration and
 // return-to-space resolution via the expiration queue.

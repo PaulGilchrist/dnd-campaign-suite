@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1427: Salamander Constrict (monsters.json actions[2]) — the attack_bonus:0
 // decoy satisfied isCompositeAttackSaveRow → saveLegCarriesSecondaryDamage matched

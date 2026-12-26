@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Unit-level owner of the sheet deep-link PARSER (backlog
 // sheet-deeplink-precedence 2026-12-09): URL shape recognition only.

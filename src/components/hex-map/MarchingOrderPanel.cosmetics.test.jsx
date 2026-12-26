@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-25
 // ─── Lane: MarchingOrderPanel — Item 5 cosmetics on the hex 2D face ───────────
 // OWNED here: the marching-order avatar is a character's TOKEN FACE on the

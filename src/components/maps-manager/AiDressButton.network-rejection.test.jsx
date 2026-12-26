@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-14
 // fixpass#76 follow-on regression face, END-TO-END: the real aiClient
 // transport is under test here (only the runtime-hook read is mocked, as in

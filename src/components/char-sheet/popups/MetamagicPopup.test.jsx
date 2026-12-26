@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // Popups-folder canon (run2#2129-#2131): this lane owns ONLY the UI seam —
 // option list render, selection payload shape, and gating. Rules math lives in

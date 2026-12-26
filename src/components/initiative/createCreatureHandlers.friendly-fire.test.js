@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Lane: createCreatureHandlers.js friendly-fire confirm (Phase 3.2 betrayal,
 // arena-starter §4; migrated off native window.confirm 2026-11-04 CQ). Arming

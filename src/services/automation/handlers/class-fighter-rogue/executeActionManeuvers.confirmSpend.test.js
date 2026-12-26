@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-20
 // W10(a) SPEND ON CONFIRM gate unit lane (owner ruling 2026-12-19 BATCH 5 —
 // #821 fleet-audit remainder item 7): spendSuperiorityDieOnConfirm — the ONE

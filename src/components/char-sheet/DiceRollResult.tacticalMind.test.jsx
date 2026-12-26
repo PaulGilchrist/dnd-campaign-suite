@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // DiceRollResult — Tactical Mind offer-gate + declare-face tests
 // (B6-6 tactical-mind-second-wind-popup, owner ruling 2026-12-20 — the #828

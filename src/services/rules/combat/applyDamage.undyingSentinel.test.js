@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 // Lane: Undying Sentinel (Paladin feature) zero-HP interception through applyDamageToTarget —
 // the DISPATCH-REGISTRATION seam. This file's unique contract: checkUndyingSentinel is

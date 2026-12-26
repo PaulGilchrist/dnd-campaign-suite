@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // L5-005 §9.2 — confirmed-ruling apply tests: gated lanes, refusals, audit.
 // Mutating boundaries (runtime store, log, dice, effect registry) are mocked;

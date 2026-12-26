@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-0633 Dretch Fetid Cloud (1/Day) — ticket lane: dretch-only bytes from
 // the REAL on-disk monsters.json row (no transcription, #977).

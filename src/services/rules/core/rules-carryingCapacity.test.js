@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Carrying-capacity law lane for the fixed rules.js:395-405 facade + rules-core.js:21-23
 // bundle wiring (#1251). Pre-fix the facade delegated to abilityCalc.getHitPoints on

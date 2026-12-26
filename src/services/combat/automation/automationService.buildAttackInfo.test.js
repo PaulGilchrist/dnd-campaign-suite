@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // ── FACADE LANE: automationService buildAttackInfo re-export identity ───────
 // S137 (fixpass#1204, Class E — 2026-12-23): the getAutomationInfo facade lane

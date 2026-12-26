@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // LANE: this file owns ONLY the concentration-DC face of wardingBondService.js:
 //   (1) the stamp itself — shareWardingBondDamage :95-120: guard `concentration &&

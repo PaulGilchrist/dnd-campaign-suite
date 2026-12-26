@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Behavioral contract for superiorHunterDefenseHandler, organized by rule face:
 // trigger-gate refusals (spend nothing), the CLA-371 hit gate + reaction latch,

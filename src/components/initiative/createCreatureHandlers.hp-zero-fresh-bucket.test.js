@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-01
 // Regression lane for bug-initiative-player-hp-zero-commit-dead-noop-before-
 // bucket-hydration: on a freshly-entered board the character bucket carries

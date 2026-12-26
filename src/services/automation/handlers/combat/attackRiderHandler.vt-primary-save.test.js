@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // VT picker-header honesty threading (bug-vt-picker-header-claims-trip-after-save-success):
 // when a Trip cast with the versatile_trickster passive finds secondary targets,

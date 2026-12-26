@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Campaign-authoring plan Phase 3 — approve/reject must ride the EXISTING
 // per-kind services (approve = same-lane save minus the draft field; reject =

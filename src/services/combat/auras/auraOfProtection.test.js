@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 sweep: same-branch ally-refusal row + redundant phantom zero-face dropped; placedItems[] token leg pinned on both display probes.
 // auraOfProtection primitives lane — canonical home (folder lane map in
 // auraComboEffects.test.js) for the saving-throw aura primitives and constants.

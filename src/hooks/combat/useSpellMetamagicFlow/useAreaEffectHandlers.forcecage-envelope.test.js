@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // End-to-end regression pin for bug-5e-forcecage-stamps-2024-concentration-envelope:
 // the ONLY lane a real sheet Forcecage cast rides is gateMetamagic →

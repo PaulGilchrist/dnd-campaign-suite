@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // LANE: useSpellOverlay null-row fail-soft (bug-overlay-viewer-null-row-crashes-map-view).
 // Legacy pre-guard disk docs (public/campaigns/<c>/data/spell-overlays.json) can carry

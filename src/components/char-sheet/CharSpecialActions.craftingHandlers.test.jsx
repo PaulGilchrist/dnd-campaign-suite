@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CharSpecialActions crafting lane (seam map #68): the Replenishing Meal and
 // Bolstering Treats CONFIRM/DISTRIBUTE contract — per-target grants, crafter

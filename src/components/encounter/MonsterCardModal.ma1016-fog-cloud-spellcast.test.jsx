@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1016 modal seam: handleSpellCast forks the innate utility row
 // (Ice Mephit "Fog Cloud", real monsters.json bytes: spellcasting_ability

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // MapNoticeToast presentational pins (backlog map-fresh-fallback-silent): the
 // indoor rejected-load notice renders in the shared .map-toast slot as a

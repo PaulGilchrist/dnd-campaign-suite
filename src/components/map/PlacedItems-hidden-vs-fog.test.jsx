@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-11-11
 // ─── Lane: GM hidden-vs-fog tier differentiation ─────────────────────────────
 // Backlog 2026-11-11 (IE): on the 2D GM board a visible:false item (dimmed to

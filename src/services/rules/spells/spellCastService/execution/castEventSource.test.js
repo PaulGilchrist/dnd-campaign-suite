@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // PP169/#398 Wave 19 (a): the cast-event source stamp at the central PC cast
 // seam — executeSpellCast writes the campaign-level lastSpellCast record

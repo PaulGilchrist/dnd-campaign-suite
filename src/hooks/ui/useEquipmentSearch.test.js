@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Deterministic unit tests for the pure useEquipmentSearch hook. All data loading
 // is mocked; assertions cover the stable filter/select contract and should not

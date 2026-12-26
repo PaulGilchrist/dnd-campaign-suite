@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // animalFriendshipHandler lane (#1858). DISTINCT spell from animalShapes (#1859-#1861) —
 // charm/friend here, polymorph family there; no shared coverage. The picker/gate side

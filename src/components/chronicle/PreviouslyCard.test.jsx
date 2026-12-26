@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // PreviouslyCard (player-experience-polish Phase 3) — the "Last time: …"
 // session-ritual hook on campaign enter. Reads the ORIGIN-OPEN log lane

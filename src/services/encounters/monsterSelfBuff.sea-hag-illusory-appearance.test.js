@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-1449: Sea Hag "Illusory Appearance" — formerly a FAIL(a) MISROUTE row:
 // the caster's "spell save DC 13" (a CON caster stat) was transcribed into

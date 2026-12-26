@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Canonical home for replaceRuntimeObject contract tests (useRuntimeState.js) —
 // the SSE-echo adoption lane for full-bucket (character) stores.

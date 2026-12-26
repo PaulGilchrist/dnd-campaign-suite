@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // Spell-share HANDLER lane: owns the handler-direct branches of primalCompanionSpellShareHandler.js —
 // guard popups (type gate > strict-alive gate > spell gate), the caster-effect match window

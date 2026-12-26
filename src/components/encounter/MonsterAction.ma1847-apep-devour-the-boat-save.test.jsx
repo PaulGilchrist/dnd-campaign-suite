@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-18
 // MA-1847 fused-2 save lane: Apep "Devour the Boat (Costs 2 Actions)" legendary
 // child shipped as a delegates_to:"Constrict" prose row — DC 26 never enforced,

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-21
 /**
  * Durable data-integrity pin for the #19 magic-items DATA wave (fixpass #919,

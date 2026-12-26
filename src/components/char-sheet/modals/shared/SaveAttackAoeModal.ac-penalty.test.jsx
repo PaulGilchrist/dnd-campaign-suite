@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
 // MA-0115 ac-penalty lane: Adult Green Dragon Noxious Miasma sphere picker
 // (CON DC 17, 2d6 Poison, dcSuccess none) grants the authored "−N penalty to

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // CLA-308 regression: Shadow Arts (2024 Warrior of Shadow Monk) — sheet grants/stamps
 // lane (cited by automationShadowArts.route.test.js as the grants-stamp owner).

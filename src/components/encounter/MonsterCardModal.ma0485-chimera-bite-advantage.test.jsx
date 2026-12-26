@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-10-18 (MA-0485 audit/trim: 5→2 tests; advantage-face press + data lock;
 // generic MA-0007 seam faces — ctx forward :190-206, grant/crit, decline :235, guards — stay owned by MonsterCardModal.charge-bonus.test.jsx)
 // MA-0485: Chimera Bite advantage-damage variant — conditional_damage authored on

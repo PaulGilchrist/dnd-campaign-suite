@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // ─── Lane: ItemContextMenu — viewport clamp law ──────────────────────────────
 // Backlog 2026-11-17 (live FI): a token low on the board anchored the SVG menu

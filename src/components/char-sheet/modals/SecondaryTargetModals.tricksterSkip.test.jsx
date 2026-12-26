@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-18
 // Owner ruling W4(A) (test-maintain-gated.md SESSION 25 Wave 4, E1 skip→self
 // family): TricksterBlessing skip→self is DESIGN under 2024 ("choose yourself

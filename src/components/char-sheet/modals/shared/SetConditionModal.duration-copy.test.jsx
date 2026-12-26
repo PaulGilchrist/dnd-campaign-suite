@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-03
 // Regression lock for bug-setconditionmodal-picker-copy-hardcodes-1-minute:
 // the pre-commit picker description must render the payload's REAL duration

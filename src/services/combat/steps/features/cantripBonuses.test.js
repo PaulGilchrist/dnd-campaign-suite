@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Dedicated lane for src/services/combat/steps/features/cantripBonuses.js
 // (closes ledger rec "modal-interrupt branch pinned by NO lane", pass #298).

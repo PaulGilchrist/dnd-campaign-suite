@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 // Regression lock for bug-hex-poi-enter-deleted-map-phantom-resurrect: the golden
 // Enter chip rendered next to a POI whose linked indoor map was deleted under the

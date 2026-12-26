@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1559: Swarm of Larvae "Bites" (single-action swarm) — inert prose Bloodied
 // variant fixed on monsters.json via conditional_damage riding the live MA-0007

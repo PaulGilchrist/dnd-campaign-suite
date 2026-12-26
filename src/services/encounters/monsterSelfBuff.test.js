@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-0655/0658 self-buff BASE seam canon — Duergar "Enlarge" + "Invisibility".
 // One chip click: already-active latch → MA-0020 uses gate → spend FIRST

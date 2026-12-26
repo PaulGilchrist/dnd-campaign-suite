@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 /**
  * ElementalAttunementModal — DURATION CLOCK lane (owner rulings Q1 + Q12,

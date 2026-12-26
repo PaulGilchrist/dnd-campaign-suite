@@ -1,6 +1,7 @@
 // Scoped to rollDamageForAction (pure: diceRoller is the only collaborator).
 // buildAttackContextForDamage lanes live in buildAttackContext-map.test.js
 // and buildAttackContext-noMap.test.js — keep new tests out of this file.
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';

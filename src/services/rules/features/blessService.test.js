@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // blessService lane contract — two live lanes, one file, no duplication elsewhere:
 // 1) triggerBlessSpell: gate + envelope forwarder. Live dispatch:

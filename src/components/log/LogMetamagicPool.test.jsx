@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // METAMAGIC / HEALING_POOL / ABILITY_USE CONTENT lane — owns the entry bytes rendered by
 // MetamagicEntry (LogSpellEntry.jsx), HealingPoolEntry, and AbilityUseEntry. Routing and

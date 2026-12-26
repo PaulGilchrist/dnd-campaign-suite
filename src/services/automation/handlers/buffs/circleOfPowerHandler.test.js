@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — deterministic unit tests for the circleOfPowerHandler
 // public contract (handle popup, applyCircleOfPower writes/registrations, isCircleOfPowerActive).
 // registerTargetEffect update/append semantics are covered directly in

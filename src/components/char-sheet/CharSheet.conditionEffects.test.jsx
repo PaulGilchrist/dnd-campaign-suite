@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CharSheet RENDER prop-flow lane. computeConditionEffects (service) is mocked;
 // computeCharConditionEffects in CharSheet.conditionEffects.js runs for real, so

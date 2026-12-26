@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-02
 // Backlog 2026-12-02 run R: approveDraft used to strip ONLY `draft`, so whatever
 // shape the AI authored went LIVE into the kind's editor — the settlements

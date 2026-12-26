@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-23
 // useMultiTargetHandler direct-harness lane — S193/#1218 spellLevel
 // sibling-tail census belt pins. The host-level confirm/skip contract (roster

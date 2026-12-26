@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // interceptionHandler companion lane: the #10 REMOVAL (owner ruling 2026-12-20
 // — W-REACTION, option (a)) — the success path writes ZERO campaign

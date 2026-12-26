@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MA-1732: Wyvern "Sting" — prose carries "the target has the Poisoned
 // condition until the start of the wyvern's next turn" but the row shipped

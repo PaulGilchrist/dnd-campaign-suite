@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // MA-1020: Imp "Shape-Shift" — formerly a zero-affordance dead prose row
 // (name + description ONLY; MA-1020 audit: 0 buttons/chips/pointer children,

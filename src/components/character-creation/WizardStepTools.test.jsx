@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-28
 // WizardStepTools component lane: disk-faithful tool grid (equipment.json Tools rows are
 // imported VERBATIM and served through the getToolsByCategory seam exactly as prod filters

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // baneHandler lane contract — Bane popup-builder (automation registry 'bane:' @ index.js:606).
 // Live dispatch: spellCastService/execution/index.js:290 → triggerSpells.handleBane →

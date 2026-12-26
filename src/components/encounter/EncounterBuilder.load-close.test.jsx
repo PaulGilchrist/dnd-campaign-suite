@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-12
 /* Lane — Load-row close-on-action (QA backlog 2026-10-28-S: the Load modal
  * stayed OPEN after a `Load "<name>"` row click and intercepted the toolbar Save

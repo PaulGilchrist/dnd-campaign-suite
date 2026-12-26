@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27 trimmed subsumed bare-default assertion + deduped same-envelope disk rows
 // ── initiative_action builder envelope (automationInfoBuilder family) ──────
 // Canonical home for the initiative_action BUILDER envelope. The builder is a

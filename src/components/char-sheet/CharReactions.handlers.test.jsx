@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 Stand-lane it.each consolidated 4→2 (prone-strip branch covered once with BOTH spellings; no-prone branch once — empty-conditions row hit the identical branch with identical census); RB-1115 gate + PP127/B4-10 carrier pins kept.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';

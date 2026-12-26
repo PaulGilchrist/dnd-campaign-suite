@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // MapsManager.rename-confirm-cancel.test.jsx — backlog 2026-11-24 BA: the
 // toolbar create field (`New map name...`, Enter CREATES) and the row's armed

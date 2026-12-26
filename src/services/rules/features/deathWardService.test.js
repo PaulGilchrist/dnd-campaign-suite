@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-22
 // Unit tests for the Death Ward zero-HP interceptor consumed via applyDamage's
 // ZERO_HP_INTERCEPTORS table. The cast/arming lane (buff application, target-selection

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // CLA-279: Radiant Soul save-AoE one-target model — SIGNED CHA folds onto the FIRST
 // eligible selected target's damage roll exactly once per cast, and the once-per-turn

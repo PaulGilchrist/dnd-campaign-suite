@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
 // Return-value contract + cachedPosRef identity/lifecycle seam for the executor hook.
 // The castAction clearing matrix (success / reject / falsy non-promise) is owned by

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-09
 // Background-default lane for WizardStepAbilities (2024 3-point pool): the
 // seeded default is +2 on the top-ranked background ability, +1 on the

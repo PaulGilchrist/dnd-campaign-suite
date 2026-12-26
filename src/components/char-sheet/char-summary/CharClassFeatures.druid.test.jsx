@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Owns: Druid region rendering — what DruidFeatures displays from the values
 // the class-rules service returns (service level math is pinned by

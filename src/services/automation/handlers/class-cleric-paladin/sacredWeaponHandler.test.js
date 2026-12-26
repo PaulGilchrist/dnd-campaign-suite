@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // sacredWeaponHandler.js internal contract (handle / applyDamageTypeChoice /
 // cancelSacredWeapon). Side-effect seams (runtime store, expirations, log

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-14
 // fixpass#96 follow-on family regression faces, END-TO-END: the real aiClient
 // transport is under test here (the sibling AiDesignerSection.test.jsx mocks

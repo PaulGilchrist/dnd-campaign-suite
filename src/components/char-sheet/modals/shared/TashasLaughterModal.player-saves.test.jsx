@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // TashasLaughterModal player-saves lane: the modal-side player-save seam only.
 // Prompt dispatch at confirm (payload, pending-prompt registration, inertness

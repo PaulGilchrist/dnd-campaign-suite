@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Terminal chooser handlers (confirm/cancel) of useCharActionsAttackHandlers —
 // the modal-resolved half of the attack lane: buff arming, sticky arm/clear

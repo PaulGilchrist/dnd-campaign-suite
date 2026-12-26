@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // AI Dress overlay preview layer (backlog ai-dress-belongs-in-map-view):
 // proposed ops render as cell-anchored markers ON the map svg before Apply,

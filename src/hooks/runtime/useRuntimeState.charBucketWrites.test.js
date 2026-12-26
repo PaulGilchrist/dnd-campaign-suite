@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Lane-selection contract for character-bucket commits (bug-two-tab-char-bucket-
 // post-reverts-acked-field-edit). setRuntimeValue / setRuntimeBatch used to POST

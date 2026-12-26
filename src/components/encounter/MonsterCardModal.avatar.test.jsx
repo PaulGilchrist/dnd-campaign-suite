@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // MonsterCardModal header avatar (improvement 2026-11-16): the GM's stat-block
 // modal carries the monster avatar like the character sheet, and clicking it

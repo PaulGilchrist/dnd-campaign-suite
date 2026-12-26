@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Lane: useTvPresentation victory-banner CROSS-TAB dismissal (bug-victory-dismiss-not-retired-in-sibling-tab-same-context).
 // Law: the dismiss stamp lives in localStorage, i.e. per browser CONTEXT. When a

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 /* Lane: save/load confirmation toasts (backlog 2026-10-13 — silent save/load).
  * Owned here: the FAILURE lanes (create-save and load GET each surface an

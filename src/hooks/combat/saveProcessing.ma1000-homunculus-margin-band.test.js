@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // MA-1000: Homunculus Bite fail-margin bands — the rider-only composite save
 // chip (MA-0560 fork, MA-1000 guard fix) rides applyDamagelessSaveConditions

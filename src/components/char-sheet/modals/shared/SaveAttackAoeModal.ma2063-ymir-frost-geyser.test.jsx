@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // MA-2063: Ymir "Frost Geyser (Costs 2 Actions)" picker-lane consumer unit — the
 // full-struct fix (save_dc/save_type/damage dice+type/range/save_effect + the honest

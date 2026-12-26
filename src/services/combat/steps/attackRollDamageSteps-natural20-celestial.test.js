@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // Lane: attackRollDamageSteps.js steps[12]/[13] — buildNatural20BonusesStep /
 // buildCelestialRevelationStep (attackRollBonuses.js:665/:746).

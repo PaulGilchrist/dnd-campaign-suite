@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // Quick-monster-spawn picker (roadmap Item 4). Component lane only: the
 // bestiary comes through useMonstersData (mocked — the loader lane is owned

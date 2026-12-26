@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
 // AUDITED 2026-12-24 — falseLife lane: minimal behavioral suite (guard table, exact envelope + slot chain, error passthrough). Expression selection owned by falseLifeHandler (own lane); hub routing covered by spellCastService/execution/aoeHealingSpecial.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';

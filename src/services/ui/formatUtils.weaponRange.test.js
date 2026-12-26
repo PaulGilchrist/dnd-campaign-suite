@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // formatWeaponRange — melee-vs-ranged Range-cell label branch for the sheet
 // Actions tab (2026-11-03 backlog: bare "5 ft." read as a firing range).

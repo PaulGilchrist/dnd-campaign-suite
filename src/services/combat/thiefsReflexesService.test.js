@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 // LANE: Thief's Reflexes (2024 Thief master's option, public/data/2024/classes.json)
 // SECOND-TURN GRANT service. This file owns the ONLY real implementation coverage:

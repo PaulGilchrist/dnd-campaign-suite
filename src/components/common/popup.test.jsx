@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-11-27
 // Shared Popup surface contract: html/children ternary + real DOMPurify
 // sanitization, the modal-family dismissal tier (Done / panel-Escape /

@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // NarrationControl (Phase 1+2 + travel extension) — presentation only: the
 // three-state cycle (off → os → ai → off) with each face's icon/aria/title,

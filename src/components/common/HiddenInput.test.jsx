@@ -1,3 +1,4 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24 — improved-and-trimmed pass (19→16 tests; blur-commit and clamping consolidated into it.each tables, added the edit-mode draft-integrity case)
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
