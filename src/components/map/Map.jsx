@@ -271,6 +271,44 @@ function IndoorPoiBindModal({ campaignName, bindPoi, onClose, onApply }) {
 // (App-level activeCharacter — per-client local state only, never synced).
 // Threaded to Players for the visitor ownership tint (roadmap Item 6);
 // undefined on the GM lane keeps every token neutral.
+// Rail-mode description chrome (map-controls-sidebar plan, owner 2026-12-26):
+// the 📜 toggle + its overlay card own their per-client open flag HERE (the
+// MapDeactivatedHint hoist precedent) so the Map host stays under its eslint
+// cap. ≥1024px CSS hides the toggle and the overlay (the sidebar's inline
+// panel is the face); below that the toggle opens the card over the board.
+// UI state only — never persisted, never synced.
+function MapDescRailZone({ mapData }) {
+    const [open, setOpen] = useState(false);
+    return (
+        <>
+            <button
+                type="button"
+                className="map-desc-rail-toggle no-print"
+                onClick={() => setOpen((prev) => !prev)}
+                aria-pressed={open}
+                aria-label="Toggle map description"
+                title="Show the map description"
+            >
+                <i className="fa-solid fa-scroll" aria-hidden="true"></i>
+            </button>
+            {open && (
+                <div className="map-desc-overlay no-print">
+                    <button
+                        type="button"
+                        className="map-desc-overlay-close"
+                        onClick={() => setOpen(false)}
+                        aria-label="Close description"
+                        title="Close"
+                    >
+                        <i className="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
+                    <MapDescriptionPanel mapData={mapData} />
+                </div>
+            )}
+        </>
+    );
+}
+
 function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, mapIsActive, localCharacterName, onViewNewMap, onBack, backMapTarget, onEncounterCreated, onPoiEntered, onOpenSettlements, onOpenDungeons }) {
     const [gridSize, setGridSize] = useState(30);
     const SVG_SIZE = gridSize * CELL_SIZE;
@@ -851,6 +889,12 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 />
             ) : (
                 <>
+            {/* Docked sidebar + full-height board column (map-controls-sidebar
+                plan, owner 2026-12-26): the board is the flex remainder of a
+                ROW, so the toolbar stack no longer eats the square map's
+                height. The sidebar collapses to an icon rail below 1024px. */}
+            <div className="map-layout">
+            <aside className="map-sidebar">
             <MapToolbar
                 mapName={mapName}
                 displayName={mapData.displayName}
@@ -911,15 +955,25 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 // The hook already nulls both pieces for LAN players.
                 dressButton={dress.button}
             />
-            {/* Read-only header description panel (backlog 2026-10-26) — the
-                panel self-gates on empty/missing description, so this call
-                site adds zero branches. */}
+            {/* Read-only description panel (backlog 2026-10-26) — the sidebar's
+                CSS order lifts it visually to the TOP (right under the header,
+                above the tool groups): readable width, scrolls with the
+                sidebar, never crushed by the board column (owner 2026-12-26,
+                map-controls-sidebar plan). Self-gates on empty description. */}
             <MapDescriptionPanel mapData={mapData} />
+            {/* Rail-mode description chrome (map-controls-sidebar plan): the 📜
+                toggle + overlay card own their per-client state inside the
+                hoisted zone (hidden ≥1024px where the inline panel above is
+                the face). Hoisted so Map stays under its eslint cap. */}
+            <MapDescRailZone mapData={mapData} />
+            </aside>
+            <div className="map-board">
             {/* Keyboard + wheel camera hint (owner 2026-11-25, trackpad
                 game-day; wheel wording folded to hex-chip parity 2026-12-08,
                 run BW): the .map3d-hint idiom on the 2D board — muted one-liner
                 so the WASD/arrow/+/-/R and plain-wheel zoom lanes are
-                discovered, not memorized. */}
+                discovered, not memorized. FLOATING over the board corner
+                (settlement idiom) so it never eats the square map's height. */}
             <div className="map-keyboard-hint no-print">
                 <i className="fa-solid fa-circle-info"></i>
                 <span>WASD/arrows to pan · Scroll or +/- to zoom · Shift 2× pan · R to reset view</span>
@@ -1181,6 +1235,8 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     (the default): zero legend DOM, zero layout shift. */}
                 <CoordinateLegend gridSize={gridSize} enabled={coordsMode} />
             </svg>
+            </div>
+            </div>
             {/* Enforcement snap-back toast (display-only visibility for the
                 movement-budget clamp — see MapSnapToast.jsx) */}
             <MapSnapToast snapToast={snapToast} />

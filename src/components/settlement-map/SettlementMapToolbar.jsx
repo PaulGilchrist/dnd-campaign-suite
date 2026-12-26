@@ -62,7 +62,7 @@ function SettlementMapToolbar({
                         aria-pressed={tool === TOOL_SELECT}
                         data-testid="tool-select"
                     >
-                        <i className="fa-solid fa-arrow-pointer" aria-hidden="true"></i>
+                        <i className="fa-solid fa-arrow-pointer" aria-hidden="true"></i> <span className="tb-label">Select</span>
                     </button>
                     <button
                         type="button"
@@ -72,7 +72,7 @@ function SettlementMapToolbar({
                         aria-pressed={tool === TOOL_ROAD}
                         data-testid="tool-road"
                     >
-                        <i className="fa-solid fa-road" aria-hidden="true"></i>
+                        <i className="fa-solid fa-road" aria-hidden="true"></i> <span className="tb-label">Roads</span>
                     </button>
                     <button
                         type="button"
@@ -82,7 +82,7 @@ function SettlementMapToolbar({
                         aria-pressed={tool === TOOL_ERASE}
                         data-testid="tool-erase"
                     >
-                        <i className="fa-solid fa-eraser" aria-hidden="true"></i>
+                        <i className="fa-solid fa-eraser" aria-hidden="true"></i> <span className="tb-label">Erase</span>
                     </button>
                     {roadOptionsActive && (
                         <span className="settlement-road-options">
@@ -118,7 +118,7 @@ function SettlementMapToolbar({
                         aria-pressed={paletteOpen}
                         data-testid="tool-buildings"
                     >
-                        <i className="fa-solid fa-house" aria-hidden="true"></i>
+                        <i className="fa-solid fa-house" aria-hidden="true"></i> <span className="tb-label">Buildings</span>
                     </button>
                     <button
                         type="button"
@@ -128,7 +128,7 @@ function SettlementMapToolbar({
                         aria-pressed={tokensOpen}
                         data-testid="tool-tokens"
                     >
-                        <i className="fa-solid fa-chess-pawn" aria-hidden="true"></i>
+                        <i className="fa-solid fa-chess-pawn" aria-hidden="true"></i> <span className="tb-label">Tokens</span>
                     </button>
                     <button
                         type="button"
@@ -138,7 +138,7 @@ function SettlementMapToolbar({
                         aria-pressed={rulerMode}
                         data-testid="tool-ruler"
                     >
-                        <i className="fa-solid fa-ruler" aria-hidden="true"></i>
+                        <i className="fa-solid fa-ruler" aria-hidden="true"></i> <span className="tb-label">Ruler</span>
                     </button>
                     {/* Directional resize door (plan map-resize.md) — the town
                         grows/shrinks toward a corner as the campaign evolves;
@@ -159,7 +159,7 @@ function SettlementMapToolbar({
                             data-testid="delete-selection"
                         >
                             <i className="fa-solid fa-trash" aria-hidden="true"></i>
-                            {' '}Delete {selection.kind === 'road' ? 'road' : 'building'}
+                            <span className="tb-label">Delete {selection.kind === 'road' ? 'road' : 'building'}</span>
                         </button>
                     )}
                 </div>
@@ -180,7 +180,7 @@ function SettlementMapToolbar({
                     aria-label="View settlement in 3D"
                     data-testid="tool-3d"
                 >
-                    <i className="fa-solid fa-cube" aria-hidden="true"></i> 3D
+                    <i className="fa-solid fa-cube" aria-hidden="true"></i> <span className="tb-label">3D</span>
                 </button>
             )}
             <div className="settlement-tool-group settlement-zoom-group">

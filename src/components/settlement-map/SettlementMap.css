@@ -12,15 +12,41 @@
     position: relative;
 }
 
-/* Toolbar */
+/* Docked sidebar + board column (map-controls-sidebar plan, owner 2026-12-26):
+   the settlement view is a ROW — the sidebar carries back/title/chip/tools so
+   the board keeps every remaining pixel. Below 1024px the sidebar collapses
+   to a 48px icon rail (labels hidden, tooltips/aria-labels remain). */
+.settlement-map-layout {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 12px;
+    padding: 8px;
+}
+
 .settlement-map-toolbar {
+    width: 180px;
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.settlement-map-toolbar > * {
+    flex-shrink: 0;
+}
+
+.settlement-map-toolbar-header {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px;
-    background: #2a2a2a;
-    border-bottom: 1px solid #444;
-    flex-shrink: 0;
+}
+
+.settlement-map-toolbar-header button {
+    flex: 0 0 auto;
 }
 
 .settlement-map-toolbar button {
@@ -47,10 +73,38 @@
 }
 
 .settlement-map-scale {
-    margin-left: auto;
     color: #ccc;
     font-size: 12px;
     white-space: nowrap;
+}
+
+/* Rail collapse (map-controls-sidebar plan): identity chrome (title, part-of
+   chip, scale, coords, view-only chip) hides below 1024px; the back button
+   and the icon tool buttons remain. No description lane on this board, so
+   no description toggle here. */
+@media (max-width: 1023px) {
+    .settlement-map-toolbar {
+        width: 48px;
+        gap: 5px;
+    }
+
+    .settlement-map-toolbar-header .settlement-map-title,
+    .settlement-map-toolbar-header .settlement-partof-chip,
+    .settlement-map-scale,
+    .settlement-coords,
+    .settlement-view-only,
+    .settlement-road-options {
+        display: none;
+    }
+
+    .settlement-toolbar-right button {
+        justify-content: center;
+        padding: 6px 8px;
+    }
+
+    .settlement-tool-group.settlement-zoom-group {
+        flex-direction: column;
+    }
 }
 
 /* ── Phase 4 weave chrome (settlement-maps plan §4 items 5.2–5.4) ─────── */
@@ -125,19 +179,42 @@
 
 /* ── Phase 2 authoring chrome (settlement-maps plan §9.4) ─────────────── */
 
-/* The right-hand control cluster (tools · zoom · coords) — pushed right of
-   the title by the auto margin; the scale readout follows it. */
+/* The control cluster (tools · zoom · coords) — a vertical column inside the
+   docked sidebar (map-controls-sidebar plan): one button per row, groups
+   stacked, scale readout last. */
 .settlement-toolbar-right {
-    margin-left: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.settlement-toolbar-right button {
+    width: 100%;
+    justify-content: flex-start;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
 }
 
 .settlement-tool-group {
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    align-items: stretch;
     gap: 4px;
+}
+
+/* Compact zoom cluster (owner 2026-12-26): + · − · reset on ONE centered
+   row, icon-only — the hex toolbar's group idiom ported to this board.
+   Rail mode stacks the trio. */
+.settlement-tool-group.settlement-zoom-group {
+    flex-direction: row;
+    justify-content: center;
+}
+
+.settlement-toolbar-right .settlement-zoom-group button {
+    width: auto;
+    flex: 0 0 auto;
 }
 
 .settlement-map-toolbar button.tool-active {

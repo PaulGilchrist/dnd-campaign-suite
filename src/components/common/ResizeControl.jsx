@@ -29,7 +29,7 @@ function ResizeControl({ campaignName, mapName, mapType, gridSize, hexCols, lock
                 aria-label="Resize map"
                 data-testid="resize-map-btn"
             >
-                <i className="fa-solid fa-expand" aria-hidden="true"></i> Resize
+                <i className="fa-solid fa-expand" aria-hidden="true"></i> <span className="tb-label">Resize</span>
             </button>
             {open && (
                 <ResizeMapModal

@@ -14,39 +14,113 @@
     position: relative;
 }
 
-/* Toolbar row — F2 (visual audit 2026-11-25, Item 7): the indoor toolbar is
-   long (Paint…Torchlight + zoom/reset). The row now WRAPS instead of pushing
-   the document past the viewport: the header (back/title/Grid Size) keeps
-   one line, and the button group drops below it full-width, wrapping itself
-   again at narrow widths. */
-.map .toolbar-row {
+/* Docked sidebar + board column (map-controls-sidebar plan, owner 2026-12-26):
+   the map view is a ROW — the sidebar carries back/title/description/tools so
+   the square board keeps every remaining pixel of height (the old top stack
+   turned each chrome row into lost map size). Below 1024px the sidebar
+   collapses to a 48px icon rail; labels hide, tooltips/aria-labels remain. */
+.map-layout {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    row-gap: 8px;
-    margin-bottom: 8px;
-    position: sticky;
-    top: 0;
-    z-index: 10;
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 12px;
 }
 
-/* F6: the title owns a single line (ellipsis) instead of wrapping into the
-   Grid Size input's slot. */
-.map .toolbar-row h4 {
+.map-sidebar {
+    width: 180px;
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+/* Nothing inside the sidebar shrinks — the sidebar scrolls instead. The old
+   column squeezed the description to a clipped strip because overflow-y:auto
+   on the panel zeroed its flex auto-min-size. */
+.map-sidebar > * {
+    flex-shrink: 0;
+}
+
+/* Sidebar reading order (owner 2026-12-26): header → description → doc →
+   tools → ruler hint. The description is rendered by Map.jsx AFTER the
+   toolbar fragment (the DOM order keeps the toolbar-mounted census tests
+   honest); the order lifts it visually to the top of the sidebar. The rail
+   toggle rides second so the icon-rail face reads back → 📜 → tools. */
+.map-sidebar > .map-toolbar-header {
+    order: 1;
+}
+
+.map-sidebar > .map-desc-rail-toggle {
+    order: 2;
+}
+
+.map-sidebar > .map-description-panel {
+    order: 3;
+}
+
+.map-sidebar > .map-toolbar-doc {
+    order: 4;
+}
+
+.map-sidebar > .toolbar {
+    order: 5;
+}
+
+.map-sidebar > .ruler-hint {
+    order: 6;
+}
+
+.map-toolbar-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+/* F6: the title owns a single line (ellipsis) instead of wrapping. */
+.map-toolbar-header h4 {
     flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    margin: 0 8px 0 0;
+    margin: 0;
 }
 
-.map .toolbar-row .grid-size-label {
+.map-toolbar-doc {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.map-toolbar-doc .grid-size-label {
     flex: 0 0 auto;
     white-space: nowrap;
     display: inline-flex;
     align-items: center;
+}
+
+/* The board column keeps the PROVEN square-svg flex law: a column whose main
+   axis is vertical, so .grid-svg's height-constrained aspect-ratio sizing
+   (max-height + align-self:center) still yields a true square. A row here
+   would let flex-grow stretch the svg's main axis (width) and letterbox the
+   square inside a wide bordered box. */
+.map-board {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    /* Size container so .grid-svg can size itself off the board's OWN box
+       (min of the two axes) — the flex-grow square law broke letterbox-wide
+       whenever the board was narrower than tall (the sidebar era). */
+    container-type: size;
 }
 
 .map .toolbar-back-btn {
@@ -64,15 +138,31 @@
     background: #555;
 }
 
-.map h4 {
-    margin: 0 0 12px 0;
-    font-size: 1.25em;
-    font-weight: 600;
+/* 3D view chrome — Map3D mounts its OWN horizontal .toolbar-row inside the
+   .map root; the 2D sidebar replaced the row but the 3D ribbon is unchanged,
+   so its layout rules stay scoped to .map3d. */
+.map3d .toolbar-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    row-gap: 8px;
+    margin-bottom: 8px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
 }
 
-/* Toolbar — wraps with the F2 law above: full-width second line when the
-   header row can't keep it inline, multi-line at narrow widths. */
-.map .toolbar {
+.map3d .toolbar-row h4 {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin: 0 8px 0 0;
+}
+
+.map3d .toolbar {
     display: flex;
     flex-direction: row;
     flex-wrap: wrap;
@@ -98,6 +188,48 @@
     transition: background 0.15s ease, border-color 0.15s ease;
 }
 
+/* Sidebar toolbar overrides (map-controls-sidebar plan): the same button
+   chrome as the 3D ribbon, stacked one-per-row full-width inside the docked
+   sidebar. Source order beats the equal-specificity base rules above. */
+.map-sidebar .toolbar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 6px;
+}
+
+.map-sidebar .toolbar button {
+    width: 100%;
+    justify-content: flex-start;
+    text-align: left;
+    gap: 6px;
+    padding: 6px 10px;
+}
+
+.map-sidebar .toolbar .tb-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Compact zoom cluster (owner 2026-12-26): + and − on ONE centered row,
+   icon-only, inside the sidebar stack — the hex toolbar's group idiom
+   ported to the indoor board. Rail mode stacks the pair. */
+.map-sidebar .map-zoom-controls {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+}
+
+.map-sidebar .map-zoom-controls button {
+    width: auto;
+    flex: 0 0 auto;
+    padding: 6px 10px;
+}
+
 .map .toolbar button:hover {
     background: #3a3a3a;
     border-color: #555;
@@ -116,20 +248,17 @@
 }
 
 /* Grid SVG — the map is the flex-growing, HEIGHT-constrained member of the
-   .map column: the toolbar/overlay panel/description above and the legend
-   below take their space first, and the square svg takes the rest of the
-   viewport (never taller than wide). Panel rows above therefore translate
-   1:1 into lost map size — keep them horizontal. */
+   .map-board row: the sidebar takes its fixed column and the square svg
+   takes the rest (never taller than wide). Chrome rows are gone from this
+   axis — the sidebar scrolls, the board never shrinks. */
 .map .grid-svg {
     display: block;
-    height: auto;
-    width: auto;
-    max-width: 100%;
-    max-height: 100%;
-    flex: 1 1 auto;
-    min-height: 0;
-    align-self: center;
-    aspect-ratio: 1;
+    /* True square = min(board width, board height) via container-query units
+       (owner 2026-12-26 sidebar layout): centered in the board column, never
+       letterboxed by a stretched flex main axis. */
+    width: min(100cqw, 100cqh);
+    height: min(100cqw, 100cqh);
+    flex: 0 0 auto;
     border: 1px solid var(--border-color);
     border-radius: 4px;
     cursor: default;
@@ -1338,10 +1467,14 @@
 
 /* Keyboard camera hint (owner 2026-11-25, trackpad game-day) — the
    .map3d-hint idiom scoped to the 2D board: small, muted, italic one-liner
-   with info icon, in flow ABOVE the svg so it never eats canvas pointer
-   events. Mirrored by .hex-map-keyboard-hint in HexMap.css for the
-   outdoor twin (the 3D twins duplicate the same style per component). */
+   with info icon. FLOATING over the board's bottom edge (settlement idiom,
+   map-controls-sidebar plan) so it never eats the square map's height;
+   pointer-events:none keeps it out of every canvas gesture. */
 .map .map-keyboard-hint {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1349,9 +1482,133 @@
     color: #99a;
     font-size: 11px;
     font-style: italic;
-    padding: 0 0 4px;
+    pointer-events: none;
+    z-index: 10;
+    white-space: nowrap;
 }
 
 [data-theme="light"] .map .map-keyboard-hint {
     color: #667;
+}
+
+/* Rail-mode chrome (map-controls-sidebar plan): the .tb-label spans and the
+   foreign AiDressButton wrapper disappear below 1024px; the description
+   toggle appears and the description moves to an overlay card. */
+.tb-ext {
+    display: contents;
+}
+
+.map-desc-rail-toggle {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 6px 8px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: #2a2a2a;
+    color: #ccc;
+    font-size: 13px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.map-desc-rail-toggle[aria-pressed="true"] {
+    background: var(--color-primary);
+    border-color: var(--color-primary-dark);
+    color: var(--color-text-inverse);
+}
+
+.map-desc-overlay {
+    display: none;
+}
+
+.map-desc-overlay-close {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    background: none;
+    border: none;
+    color: #ccc;
+    font-size: 14px;
+    cursor: pointer;
+    z-index: 1;
+}
+
+@media (max-width: 1023px) {
+    .map-sidebar {
+        width: 48px;
+        gap: 6px;
+    }
+
+    .tb-label,
+    .tb-ext {
+        display: none;
+    }
+
+    .map-toolbar-header h4,
+    .map-deactivated-hint,
+    .map-toolbar-doc {
+        display: none;
+    }
+
+    .map-sidebar .toolbar button {
+        justify-content: center;
+        padding: 6px 8px;
+    }
+
+    .map-sidebar .map-zoom-controls {
+        flex-direction: column;
+    }
+
+    .map-desc-rail-toggle {
+        display: flex;
+    }
+
+    /* Direct child ONLY — the overlay card's panel is a descendant and must
+       stay visible (the overlay is the rail-mode face). */
+    .map-sidebar > .map-description-panel {
+        display: none;
+    }
+
+    .map-desc-overlay {
+        display: block;
+        position: absolute;
+        top: 60px;
+        left: 60px;
+        width: 320px;
+        max-width: calc(100% - 80px);
+        max-height: 60%;
+        overflow-y: auto;
+        z-index: 30;
+        background: #2a2a2a;
+        border: 1px solid #444;
+        border-radius: 6px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+        padding: 10px 12px 8px;
+    }
+
+    [data-theme="light"] .map-desc-overlay {
+        background: var(--background-color-surface);
+        border-color: var(--border-color);
+    }
+
+    [data-theme="light"] .map-desc-overlay-close {
+        color: #555;
+    }
+}
+
+@media print {
+    .map-layout {
+        flex-direction: column;
+    }
+
+    .map-sidebar {
+        width: 100%;
+        overflow: visible;
+    }
+
+    .map-desc-overlay {
+        display: none;
+    }
 }

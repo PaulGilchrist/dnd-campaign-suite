@@ -18,7 +18,7 @@ function EditorTools({ tool, setTool, selectedTerrain, setSelectedTerrain, terra
             title="Paint terrain"
             aria-label="Paint terrain"
         >
-            <i className="fa-solid fa-paint-brush"></i>
+            <i className="fa-solid fa-paint-brush"></i> <span className="tb-label">Paint</span>
         </button>
         <button
             className={tool === TOOL_ERASE ? 'active no-print' : 'no-print'}
@@ -26,7 +26,7 @@ function EditorTools({ tool, setTool, selectedTerrain, setSelectedTerrain, terra
             title="Erase terrain paint (re-click Paint rivers tool to remove river hexes)"
             aria-label="Erase terrain"
         >
-            <i className="fa-solid fa-eraser"></i>
+            <i className="fa-solid fa-eraser"></i> <span className="tb-label">Erase</span>
         </button>
 
         {/* Terrain selector — visible when paint or erase is active */}
@@ -51,7 +51,7 @@ function EditorTools({ tool, setTool, selectedTerrain, setSelectedTerrain, terra
             title="Paint rivers"
             aria-label="Paint rivers"
         >
-            <i className="fa-solid fa-water"></i>
+            <i className="fa-solid fa-water"></i> <span className="tb-label">Rivers</span>
         </button>
         {/* Road tool */}
         <button
@@ -60,7 +60,7 @@ function EditorTools({ tool, setTool, selectedTerrain, setSelectedTerrain, terra
             title="Connect cities and settlements with roads"
             aria-label="Connect cities and settlements with roads"
         >
-            <i className="fa-solid fa-road"></i>
+            <i className="fa-solid fa-road"></i> <span className="tb-label">Roads</span>
         </button>
     </>);
 }
@@ -80,7 +80,7 @@ function BigPictureToggle({ bigPicture, onToggle }) {
             data-testid="big-picture-toggle"
             className={bigPicture ? 'active no-print' : 'no-print'}
         >
-            <i className="fa-solid fa-mountain-sun"></i>
+            <i className="fa-solid fa-mountain-sun"></i> <span className="tb-label">Atlas</span>
         </button>
     );
 }
@@ -102,7 +102,7 @@ function WeatherSoundToggle({ enabled, onToggle }) {
             aria-pressed={enabled}
             className={enabled ? 'active no-print' : 'no-print'}
         >
-            <i className={`fa-solid ${enabled ? 'fa-volume-high' : 'fa-volume-xmark'}`}></i>
+            <i className={`fa-solid ${enabled ? 'fa-volume-high' : 'fa-volume-xmark'}`}></i> <span className="tb-label">Weather</span>
         </button>
     );
 }
@@ -162,12 +162,18 @@ function HexMapToolbar({
     // Empty stack (or legacy hosts passing no target) → byte-identical
     // "Back to maps"; armed stack → names the popped map (JV label fix).
     const backLabel = backToMapLabel(backMapTarget);
+    // Sidebar split (map-controls-sidebar plan, owner 2026-12-26): header
+    // (back + title) and the control body are separate blocks so the host can
+    // stack description between them inside the docked sidebar.
     return (
-        <div className="hex-map-toolbar">
-            <button onClick={onBack} title={backLabel} aria-label={backLabel} className="no-print">
-                <i className="fa-solid fa-arrow-left"></i>
-            </button>
-            <span className="hex-map-title">{displayName || mapName}</span>
+        <>
+            <div className="hex-map-toolbar-header">
+                <button onClick={onBack} title={backLabel} aria-label={backLabel} className="no-print">
+                    <i className="fa-solid fa-arrow-left"></i>
+                </button>
+                <span className="hex-map-title">{displayName || mapName}</span>
+            </div>
+            <div className="hex-map-toolbar-body">
 
             {/* Editor tools (terrain/erase/rivers/roads) + grid sizing — GM
                 (localhost) only, mirroring the dressButton host gate above
@@ -204,7 +210,7 @@ function HexMapToolbar({
                 title="Travel mode — plan and execute overland travel"
                 aria-label="Travel mode — plan and execute overland travel"
             >
-                <i className="fa-solid fa-route"></i>
+                <i className="fa-solid fa-route"></i> <span className="tb-label">Travel</span>
             </button>
 
             {/* POI panel toggle */}
@@ -214,7 +220,7 @@ function HexMapToolbar({
                 aria-label={poiLabel}
                 className={poiPanelOpen ? 'active no-print' : 'no-print'}
             >
-                <i className="fa-solid fa-layer-group"></i>
+                <i className="fa-solid fa-layer-group"></i> <span className="tb-label">POIs</span>
             </button>
 
             {/* Marching order toggle */}
@@ -224,7 +230,7 @@ function HexMapToolbar({
                 aria-label={marchingLabel}
                 className={marchingOrderOpen ? 'active no-print' : 'no-print'}
             >
-                <i className="fa-solid fa-people-group"></i>
+                <i className="fa-solid fa-people-group"></i> <span className="tb-label">Marching</span>
                 {marchingOrder.length > 0 && (
                     <span className="hex-map-marching-indicator">{marchingOrder.length}</span>
                 )}
@@ -255,13 +261,13 @@ function HexMapToolbar({
                 the handler). Read-only view, players included. */}
             {onEnter3D && (
                 <button onClick={onEnter3D} title="View map in 3D" aria-label="View map in 3D">
-                    <i className="fa-solid fa-cube"></i> 3D
+                    <i className="fa-solid fa-cube"></i> <span className="tb-label">3D</span>
                 </button>
             )}
 
             {/* Print */}
             <button onClick={() => window.print()} title="Print map" aria-label="Print map" className="no-print">
-                <i className="fa-solid fa-print"></i>
+                <i className="fa-solid fa-print"></i> <span className="tb-label">Print</span>
             </button>
 
             {/* Zoom controls */}
@@ -299,7 +305,8 @@ function HexMapToolbar({
                     />
                 </div>
             )}
-        </div>
+            </div>
+        </>
     );
 }
 

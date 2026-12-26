@@ -107,7 +107,7 @@ describe('HexMapToolbar', () => {
     }
 
     const titleBytes = () =>
-        [...container.querySelectorAll('.hex-map-toolbar button[title]')].map(b => b.getAttribute('title'));
+        [...container.querySelectorAll('button[title]')].map(b => b.getAttribute('title'));
 
     // Three-arm census (MapToolbar #2192 canon): GM full editor set, then a
     // no-remount rerender into the read-only visitor set. The visitor arm
@@ -143,7 +143,7 @@ describe('HexMapToolbar', () => {
     // test's open-face title assertions below.
     it('mirrors every button title into its aria-label', () => {
         const checkMirror = () => {
-            const buttons = [...container.querySelectorAll('.hex-map-toolbar button')];
+            const buttons = [...container.querySelectorAll('button')];
             expect(buttons.length).toBe(BUTTON_TITLE_ORDER.length);
             for (const button of buttons) {
                 const title = button.getAttribute('title');
@@ -155,7 +155,7 @@ describe('HexMapToolbar', () => {
             }
             // The split branch actually fired (non-vacuous).
             expect(buttons.some(b => b.getAttribute('aria-label') === 'Erase terrain')).toBe(true);
-            expect(container.querySelectorAll('.hex-map-toolbar button:not([aria-label])')).toHaveLength(0);
+            expect(container.querySelectorAll('button:not([aria-label])')).toHaveLength(0);
         };
 
         renderToolbar();

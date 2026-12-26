@@ -7,18 +7,87 @@
     position: relative;
 }
 
-/* Toolbar */
-.hex-map-toolbar {
+/* Docked sidebar + board column (map-controls-sidebar plan, owner 2026-12-26):
+   the hex view is a ROW — the sidebar carries back/title/description/tools so
+   the canvas keeps every remaining pixel. Below 1024px the sidebar collapses
+   to a 48px icon rail (labels hidden, tooltips/aria-labels remain). */
+.hex-map-layout {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 12px;
     padding: 8px;
-    background: #2a2a2a;
-    border-bottom: 1px solid #444;
+}
+
+.hex-map-sidebar {
+    width: 180px;
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+/* Nothing inside the sidebar shrinks — the sidebar scrolls instead, which is
+   what keeps the description readable. */
+.hex-map-sidebar > * {
     flex-shrink: 0;
 }
 
-.hex-map-toolbar button {
+/* Sidebar reading order (owner 2026-12-26): header → description → tool body.
+   The description is rendered by HexMap.jsx AFTER the toolbar fragment; the
+   order lifts it visually to the top. The rail toggle rides second so the
+   icon-rail face reads back → 📜 → tools. */
+.hex-map-sidebar > .hex-map-toolbar-header {
+    order: 1;
+}
+
+.hex-map-sidebar > .hex-desc-rail-toggle {
+    order: 2;
+}
+
+.hex-map-sidebar > .map-description-panel {
+    order: 3;
+}
+
+.hex-map-sidebar > .hex-map-toolbar-body {
+    order: 4;
+}
+
+.hex-map-toolbar-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* The header's back button keeps its intrinsic width — the sidebar button
+   rule below gives body buttons width:100%, which would otherwise squeeze
+   the title to zero on the same row. Scoped under the sidebar so it out-
+   specifies that rule regardless of source order. */
+.hex-map-sidebar .hex-map-toolbar-header button {
+    width: auto;
+    flex: 0 0 auto;
+}
+
+.hex-map-toolbar-header .hex-map-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #e0e0e0;
+    font-weight: 600;
+    font-size: 14px;
+}
+
+.hex-map-toolbar-body {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.hex-map-sidebar button {
     background: #444;
     color: #e0e0e0;
     border: 1px solid #555;
@@ -26,23 +95,34 @@
     border-radius: 4px;
     cursor: pointer;
     font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    width: 100%;
 }
 
-.hex-map-toolbar button:hover {
+.hex-map-sidebar button:hover {
     background: #555;
 }
 
 /* F17/F8 family (Item 7): outdoor twin — armed tool green, not buff-blue. */
-.hex-map-toolbar button.active {
+.hex-map-sidebar button.active {
     background: var(--color-primary);
     border-color: var(--color-primary-dark);
     color: var(--color-text-inverse);
 }
 
-.hex-map-toolbar .hex-map-marching-indicator {
+.hex-map-sidebar .hex-map-marching-indicator {
     color: #ccc;
     font-size: 12px;
     padding: 0 4px;
+}
+
+.hex-map-sidebar .tb-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .terrain-selector {
@@ -2169,9 +2249,14 @@
 
 /* Keyboard camera hint (owner 2026-11-25) — outdoor 2D twin of
    .map .map-keyboard-hint (Map.css), same .map3d-hint idiom: small, muted,
-   italic one-liner above the canvas, never intercepting board pointer
-   events. */
+   italic one-liner. FLOATING over the canvas's bottom edge (settlement
+   idiom, map-controls-sidebar plan) so it never eats canvas height;
+   pointer-events:none keeps it out of every board gesture. */
 .hex-map .hex-map-keyboard-hint {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2179,7 +2264,137 @@
     color: #99a;
     font-size: 11px;
     font-style: italic;
-    padding: 0 0 4px;
+    pointer-events: none;
+    z-index: 10;
+    white-space: nowrap;
+}
+
+/* Rail-mode chrome (map-controls-sidebar plan): labels and the foreign
+   AiDressButton wrapper disappear below 1024px; the description toggle
+   appears and the description moves to an overlay card. */
+/* Scoped under the sidebar so it out-specifies the sidebar button rule
+   (display:flex) — an unscoped (0,1,0) rule loses and the toggle leaks onto
+   the desktop face under the back button. */
+.hex-map-sidebar .hex-desc-rail-toggle {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 6px 8px;
+    background: #444;
+    color: #e0e0e0;
+    border: 1px solid #555;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.hex-map-sidebar .hex-desc-rail-toggle[aria-pressed="true"] {
+    background: var(--color-primary);
+    border-color: var(--color-primary-dark);
+    color: var(--color-text-inverse);
+}
+
+.hex-desc-overlay {
+    display: none;
+}
+
+.hex-desc-overlay-close {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    background: none;
+    border: none;
+    color: #ccc;
+    font-size: 14px;
+    cursor: pointer;
+    z-index: 1;
+}
+
+/* Sidebar-scope tweaks: the terrain swatch row and the zoom/grid readouts
+   were toolbar separators in the old ribbon; in the sidebar column they are
+   own rows without the divider borders. */
+.hex-map-sidebar .terrain-selector {
+    border-left: none;
+    border-right: none;
+    padding: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+/* Zoom cluster stays the COMPACT horizontal group the owner liked
+   (+ · 400% · − · reset on one row) — centered in the sidebar column; rail
+   mode stacks it vertically and drops the % readout. */
+.hex-map-sidebar .hex-map-zoom-controls {
+    justify-content: center;
+}
+
+@media (max-width: 1023px) {
+    .hex-map-sidebar {
+        width: 48px;
+        gap: 5px;
+    }
+
+    .tb-label {
+        display: none;
+    }
+
+    .hex-map-toolbar-header .hex-map-title {
+        display: none;
+    }
+
+    .hex-map-sidebar .hex-map-grid-size {
+        display: none;
+    }
+
+    .hex-map-sidebar .hex-map-zoom-controls > span {
+        display: none;
+    }
+
+    .hex-map-sidebar button {
+        justify-content: center;
+        padding: 6px 8px;
+    }
+
+    .hex-map-sidebar .hex-desc-rail-toggle {
+        display: flex;
+    }
+
+    .hex-map-sidebar .hex-map-zoom-controls {
+        flex-direction: column;
+    }
+
+    /* Direct child ONLY — the overlay card's panel is a descendant and must
+       stay visible (the overlay is the rail-mode face). */
+    .hex-map-sidebar > .map-description-panel {
+        display: none;
+    }
+
+    .hex-desc-overlay {
+        display: block;
+        position: absolute;
+        top: 60px;
+        left: 60px;
+        width: 320px;
+        max-width: calc(100% - 80px);
+        max-height: 60%;
+        overflow-y: auto;
+        z-index: 30;
+        background: #2a2a2a;
+        border: 1px solid #444;
+        border-radius: 6px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+        padding: 10px 12px 8px;
+    }
+
+    [data-theme="light"] .hex-desc-overlay {
+        background: var(--background-color-surface);
+        border-color: var(--border-color);
+    }
+
+    [data-theme="light"] .hex-desc-overlay-close {
+        color: #555;
+    }
 }
 
 [data-theme="light"] .hex-map .hex-map-keyboard-hint {
@@ -2831,28 +3046,8 @@
    MUST stay at END OF FILE: the hint chip's base rule (display:flex) sits
    further down with equal specificity, and source order decides ties. */
 @media (max-width: 700px) {
-    .hex-map-toolbar {
-        flex-wrap: wrap;
-        gap: 6px;
-        padding: 6px;
-    }
-
-    .hex-map-toolbar button {
-        padding: 6px 8px;
-        font-size: 12px;
-    }
-
-    .hex-map-title {
-        /* Own row next to the back button (basis leaves room for it), so the
-           map name keeps identity on phones instead of shrinking to zero. */
-        flex: 1 1 calc(100% - 52px);
-        min-width: 0;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        margin-left: 4px;
-    }
-
+    /* The 1024px icon rail already owns the phone face (map-controls-sidebar
+       plan) — phones keep the rail and lose only the floating hint chip. */
     .hex-map .hex-map-keyboard-hint {
         display: none;
     }

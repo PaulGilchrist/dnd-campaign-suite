@@ -352,6 +352,44 @@ function atlasLockedFlag(mapData) {
     return Boolean(mapData && mapData.worldAtlas);
 }
 
+// Rail-mode description chrome (map-controls-sidebar plan, owner 2026-12-26):
+// the 📜 toggle + its overlay card own their per-client open flag HERE (the
+// BigPictureToggle hoist precedent) so the HexMap host stays under its eslint
+// cap. ≥1024px CSS hides the toggle and the overlay (the sidebar's inline
+// panel is the face); below that the toggle opens the card over the board.
+// UI state only — never persisted, never synced.
+function HexDescRailZone({ mapData }) {
+    const [open, setOpen] = useState(false);
+    return (
+        <>
+            <button
+                type="button"
+                className="hex-desc-rail-toggle no-print"
+                onClick={() => setOpen((prev) => !prev)}
+                aria-pressed={open}
+                aria-label="Toggle map description"
+                title="Show the map description"
+            >
+                <i className="fa-solid fa-scroll" aria-hidden="true"></i>
+            </button>
+            {open && (
+                <div className="hex-desc-overlay no-print">
+                    <button
+                        type="button"
+                        className="hex-desc-overlay-close"
+                        onClick={() => setOpen(false)}
+                        aria-label="Close description"
+                        title="Close"
+                    >
+                        <i className="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
+                    <MapDescriptionPanel mapData={mapData} />
+                </div>
+            )}
+        </>
+    );
+}
+
 function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName, localCharacterName, onOpenSettlements, onOpenDungeons }) {
     // svgRef: the viewBox coordinate transforms; autoFitArmedRef: the mount
     // auto-fit one-shot (consumeMountFit below) — one statement to keep HexMap
@@ -1003,6 +1041,12 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 isLocalhost={isLocalhost}
                 onExit={() => setViewMode('2d')}
             >
+            {/* Docked sidebar + full-height board column (map-controls-sidebar
+                plan, owner 2026-12-26): the canvas is the flex remainder of a
+                ROW, so the toolbar stack no longer eats board height. Below
+                1024px the sidebar collapses to a 48px icon rail. */}
+            <div className="hex-map-layout">
+            <aside className="hex-map-sidebar">
             <HexMapToolbar
                 onBack={onBack}
                 backMapTarget={backMapTarget}
@@ -1049,21 +1093,18 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 // for LAN players / cleared proposals).
                 dressButton={dress.button}
             />
-            {/* Read-only header description panel (backlog 2026-10-26) —
-                indoor twin in Map.jsx; the panel self-gates on empty/missing
-                description (and while mapData is still loading), so this
-                call site adds zero branches. */}
+            {/* Read-only description panel (backlog 2026-10-26) — the sidebar's
+                CSS order lifts it visually to the TOP (right under the header,
+                above the tool body): readable width, scrolls with the sidebar,
+                never crushed by the board column (owner 2026-12-26,
+                map-controls-sidebar plan). Indoor twin in Map.jsx. */}
             <MapDescriptionPanel mapData={mapLoader.mapData} />
-            {/* Keyboard camera hint (owner 2026-11-25) — same chip as the
-                indoor 2D/3D lanes; keys work with no pointer focus. The pan
-                clause carries a semantic modifier while clampHexPan pins pan
-                (fit-regime zoom on small boards) so the chip never advertises
-                a keystroke that moves nothing. */}
-            <div className="hex-map-keyboard-hint no-print">
-                <i className="fa-solid fa-circle-info"></i>
-                <span className={hintPanClauseClass(hexCols, hexRows, zoom)}>WASD/arrows to pan</span>
-                <span>· Scroll or +/- to zoom · Right-drag to pan · Shift 2× pan · R to reset view</span>
-            </div>
+            {/* Rail-mode description chrome (map-controls-sidebar plan): the 📜
+                toggle + overlay card own their per-client state inside the
+                hoisted zone (hidden ≥1024px where the inline panel above is
+                the face). Hoisted so HexMap stays under its eslint cap. */}
+            <HexDescRailZone mapData={mapLoader.mapData} />
+            </aside>
 
             {loading ? (
                 <div className="hex-map-loading">Loading map...</div>
@@ -1329,7 +1370,19 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     <div className="no-print"><WeatherOverlay weather={weather} /><WeatherAmbience weather={weather} enabled={weatherSoundOn} /></div>
                 </div>
             )}
-
+            </div>
+            {/* Keyboard camera hint (owner 2026-11-25) — same chip as the
+                indoor 2D/3D lanes; keys work with no pointer focus. The pan
+                clause carries a semantic modifier while clampHexPan pins pan
+                (fit-regime zoom on small boards) so the chip never advertises
+                a keystroke that moves nothing. FLOATING over the board's
+                bottom edge (settlement idiom, map-controls-sidebar plan) so
+                it never eats canvas height. */}
+            <div className="hex-map-keyboard-hint no-print">
+                <i className="fa-solid fa-circle-info"></i>
+                <span className={hintPanClauseClass(hexCols, hexRows, zoom)}>WASD/arrows to pan</span>
+                <span>· Scroll or +/- to zoom · Right-drag to pan · Shift 2× pan · R to reset view</span>
+            </div>
             {marchingOpen && (
                 <div className="no-print">
                     <MarchingOrderPanel

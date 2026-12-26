@@ -69,7 +69,7 @@ describe('indoor map editor header description panel', () => {
         clearRuntimeState('test-campaign');
     });
 
-    it('renders the description as sanitized markdown under the toolbar', async () => {
+    it('renders the description as sanitized markdown at the top of the sidebar', async () => {
         mockLoadedMap({ description: '## The Ruins\n\n**misty** over *the sea*' });
         const { container } = renderEditor();
         await waitFor(() => expect(screen.getByTestId('map-description-panel')).toBeInTheDocument());
@@ -79,11 +79,15 @@ describe('indoor map editor header description panel', () => {
         expect(panel.querySelector('h2')?.textContent).toBe('The Ruins');
         expect(panel.querySelector('strong')?.textContent).toBe('misty');
         expect(panel.querySelector('em')?.textContent).toBe('the sea');
-        // Editor fully mounted; panel sits below the toolbar header row,
-        // before the grid canvas.
+        // Editor fully mounted; the panel lives INSIDE the docked sidebar
+        // (map-controls-sidebar plan): after the toolbar header, before the
+        // grid canvas column.
         expect(screen.getByTestId('map-editor')).toBeInTheDocument();
-        const toolbarRow = container.querySelector('.toolbar-row');
-        expect(toolbarRow.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        const sidebar = container.querySelector('.map-sidebar');
+        expect(sidebar).toBeTruthy();
+        expect(sidebar.contains(panel)).toBeTruthy();
+        const toolbarHeader = container.querySelector('.map-toolbar-header');
+        expect(toolbarHeader.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(panel.compareDocumentPosition(container.querySelector('svg.grid-svg')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 

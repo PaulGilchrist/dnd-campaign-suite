@@ -73,7 +73,7 @@ const LastKnownModeToggle = ({ isLocalhost, active, onToggle }) =>
             title="Last-known-position mode: creatures in unrevealed fog stop moving live on player boards (dimmed ghost at the last-seen cell). The GM always sees the true position."
             onClick={onToggle}
         >
-            <i className="fa-solid fa-ghost"></i> Last Seen
+            <i className="fa-solid fa-ghost"></i> <span className="tb-label">Last Seen</span>
         </button>
     ) : null;
 
@@ -91,7 +91,7 @@ const LightingToggle = ({ isLocalhost, active, onToggle }) =>
             title="Dynamic torchlight: unlit areas darken on every board (GMs see through the veil). Tokens carry their own light setting — read-only spectacle, rules stay untouched. Off = the classic flat-lit map."
             onClick={onToggle}
         >
-            <i className="fa-solid fa-fire"></i> Torchlight
+            <i className="fa-solid fa-fire"></i> <span className="tb-label">Torchlight</span>
         </button>
     ) : null;
 
@@ -110,7 +110,7 @@ const MarkerPlacementToggle = ({ isLocalhost, active, onToggle }) =>
             onClick={onToggle}
             data-testid="add-marker-toggle"
         >
-            <i className="fa-solid fa-location-dot"></i> Marker
+            <i className="fa-solid fa-location-dot"></i> <span className="tb-label">Marker</span>
         </button>
     ) : null;
 
@@ -173,7 +173,7 @@ const CoordsModeToggle = ({ active, onToggle }) => (
         title="Show grid coordinate labels (the 0-based column,row numbers map messages cite)"
         onClick={onToggle}
     >
-        <i className="fa-solid fa-border-all"></i> Coords
+        <i className="fa-solid fa-border-all"></i> <span className="tb-label">Coords</span>
     </button>
 );
 
@@ -272,7 +272,10 @@ const MapToolbar = ({
 
     return (
         <>
-            <div className="toolbar-row">
+            {/* Sidebar header (map-controls-sidebar plan): back + title + the
+                deactivated advisory. The doc controls and the tool groups are
+                sibling blocks so the sidebar can stack them vertically. */}
+            <div className="map-toolbar-header">
                 {onBack && (
                     <button onClick={onBack} title={backLabel} aria-label={backLabel} className="toolbar-back-btn no-print">
                         <i className="fa-solid fa-arrow-left"></i>
@@ -280,6 +283,8 @@ const MapToolbar = ({
                 )}
                 <h4>{displayName || mapsService.formatMapName(mapName) || 'Map'}</h4>
                 <MapDeactivatedHint mapIsActive={mapIsActive} onViewNewMap={onViewNewMap} />
+            </div>
+            <div className="map-toolbar-doc">
                 <MapDocControls
                     isLocalhost={isLocalhost}
                     gridSize={gridSize}
@@ -289,105 +294,112 @@ const MapToolbar = ({
                     onFloorStyleChange={onFloorStyleChange}
                     onResized={onResized}
                 />
-                <div className="toolbar no-print">
-                    {/* Paint-family tools (Paint/Erase/Select) — toggle buttons
-                        in the Spell/Ruler idiom: aria-pressed mirrors the
-                        .active class (both driven by the same `tool` prop) so
-                        SRs and harnesses can read WHICH wall tool is armed and
-                        witness the disarm re-click, not just the class. */}
-                    {isLocalhost && TOGGLE_TOOLS.map(({ tool: t, icon, label }) => (
-                        <button
-                            key={t}
-                            className={tool === t ? 'active' : ''}
-                            aria-label={label}
-                            aria-pressed={tool === t}
-                            title={TOOL_TITLES[t]}
-                            onClick={() => {
-                                const next = tool === t ? 'none' : t;
-                                setTool(next);
-                                // Interlock: arming a canvas tool disarms the
-                                // ruler so one pointerdown is never both a
-                                // measurement point and a wall edit.
-                                if (next !== 'none' && rulerMode) setRulerMode(false);
-                            }}
-                        >
-                            <i className={`fa-solid ${icon}`}></i> {label}
-                        </button>
-                    ))}
-                    {/* Spell tool — binary toggle: aria-pressed mirrors the .active
-                        class (HexMapToolbar travel-button pattern) so SRs and
-                        harnesses can read armed/disarmed without probing the
-                        controls panel. */}
+            </div>
+            <div className="toolbar no-print">
+                {/* Paint-family tools (Paint/Erase/Select) — toggle buttons
+                    in the Spell/Ruler idiom: aria-pressed mirrors the
+                    .active class (both driven by the same `tool` prop) so
+                    SRs and harnesses can read WHICH wall tool is armed and
+                    witness the disarm re-click, not just the class. */}
+                {isLocalhost && TOGGLE_TOOLS.map(({ tool: t, icon, label }) => (
                     <button
-                        className={spellMode ? 'active' : ''}
-                        aria-label="Spell"
-                        aria-pressed={!!spellMode}
-                        title="Place a spell-effect zone on the board"
-                        onClick={toggleSpellMode}
+                        key={t}
+                        className={tool === t ? 'active' : ''}
+                        aria-label={label}
+                        aria-pressed={tool === t}
+                        title={TOOL_TITLES[t]}
+                        onClick={() => {
+                            const next = tool === t ? 'none' : t;
+                            setTool(next);
+                            // Interlock: arming a canvas tool disarms the
+                            // ruler so one pointerdown is never both a
+                            // measurement point and a wall edit.
+                            if (next !== 'none' && rulerMode) setRulerMode(false);
+                        }}
                     >
-                        <i className="fa-solid fa-wand-magic-sparkles"></i> Spell
+                        <i className={`fa-solid ${icon}`}></i> <span className="tb-label">{label}</span>
                     </button>
-                    {/* Ruler tool — binary toggle: aria-pressed mirrors the .active
-                        class (Spell-button/HexMapToolbar travel-button pattern) so
-                        SRs and harnesses can read armed/disarmed without probing
-                        the .ruler-hint panel. */}
-                    <button
-                        className={rulerMode ? 'active' : ''}
-                        aria-label="Ruler"
-                        aria-pressed={!!rulerMode}
-                        title="Measure distance — click two points on the grid"
-                        onClick={() => setRulerMode(!rulerMode)}
-                    >
-                        <i className="fa-solid fa-ruler"></i> Ruler
+                ))}
+                {/* Spell tool — binary toggle: aria-pressed mirrors the .active
+                    class (HexMapToolbar travel-button pattern) so SRs and
+                    harnesses can read armed/disarmed without probing the
+                    controls panel. */}
+                <button
+                    className={spellMode ? 'active' : ''}
+                    aria-label="Spell"
+                    aria-pressed={!!spellMode}
+                    title="Place a spell-effect zone on the board"
+                    onClick={toggleSpellMode}
+                >
+                    <i className="fa-solid fa-wand-magic-sparkles"></i> <span className="tb-label">Spell</span>
+                </button>
+                {/* Ruler tool — binary toggle: aria-pressed mirrors the .active
+                    class (Spell-button/HexMapToolbar travel-button pattern) so
+                    SRs and harnesses can read armed/disarmed without probing
+                    the .ruler-hint panel. */}
+                <button
+                    className={rulerMode ? 'active' : ''}
+                    aria-label="Ruler"
+                    aria-pressed={!!rulerMode}
+                    title="Measure distance — click two points on the grid"
+                    onClick={() => setRulerMode(!rulerMode)}
+                >
+                    <i className="fa-solid fa-ruler"></i> <span className="tb-label">Ruler</span>
+                </button>
+                {/* Coordinate legend toggle — pure display chrome: no
+                    tool/ruler interlock, no server write. See
+                    CoordsModeToggle above. */}
+                <CoordsModeToggle active={coordsMode} onToggle={onToggleCoords} />
+                {onEnter3D && (
+                    <button onClick={onEnter3D} title="View map in 3D" aria-label="View map in 3D">
+                        <i className="fa-solid fa-cube"></i> <span className="tb-label">3D</span>
                     </button>
-                    {/* Coordinate legend toggle — pure display chrome: no
-                        tool/ruler interlock, no server write. See
-                        CoordsModeToggle above. */}
-                    <CoordsModeToggle active={coordsMode} onToggle={onToggleCoords} />
-                    {onEnter3D && (
-                        <button onClick={onEnter3D} title="View map in 3D" aria-label="View map in 3D">
-                            <i className="fa-solid fa-cube"></i> 3D
-                        </button>
-                    )}
-                    {/* AI Dress mount (backlog ai-dress-belongs-in-map-view): the host
-                        Map.jsx supplies the localhost-gated AiDressButton so the GM
-                        dresses THIS map with the grid in view; the toolbar stays a
-                        presentational shell (players pass nothing → no button). */}
-                    {dressButton}
-                    {isLocalhost && (
-                        <button onClick={() => setItemsPanelOpen(prev => !prev)} aria-label="Items" title="Open the placed-items panel (drag props and tokens onto the board)">
-                            <i className="fa-solid fa-box"></i> Items
-                        </button>
-                    )}
-                    <LastKnownModeToggle isLocalhost={isLocalhost} active={!!lastKnownMode} onToggle={onToggleLastKnown} />
-                    <LightingToggle isLocalhost={isLocalhost} active={!!lightingMode} onToggle={onToggleLighting} />
-                    {/* Manual marker placement (dungeons-lane plan Phase 3,
-                        owner ruling): the GM arms TOOL_MARKER, then clicks a
-                        cell to drop a labeled landmark (room anchoring).
-                        Hoisted for the toolbar's complexity cap. Sits after the
-                        display toggles so the Items → Last Seen adjacency the
-                        toolbar order test pins stays intact. */}
-                    <MarkerPlacementToggle
-                        isLocalhost={isLocalhost}
-                        active={tool === TOOL_MARKER}
-                        onToggle={() => setTool(tool === TOOL_MARKER ? TOOL_NONE : TOOL_MARKER)}
-                    />
+                )}
+                {/* AI Dress mount (backlog ai-dress-belongs-in-map-view): the host
+                    Map.jsx supplies the localhost-gated AiDressButton so the GM
+                    dresses THIS map with the grid in view; the toolbar stays a
+                    presentational shell (players pass nothing → no button). */}
+                {/* display:contents wrapper — the rail collapse hides the
+                    foreign AiDressButton label face (it owns no .tb-label). */}
+                <span className="tb-ext">{dressButton}</span>
+                {isLocalhost && (
+                    <button onClick={() => setItemsPanelOpen(prev => !prev)} aria-label="Items" title="Open the placed-items panel (drag props and tokens onto the board)">
+                        <i className="fa-solid fa-box"></i> <span className="tb-label">Items</span>
+                    </button>
+                )}
+                <LastKnownModeToggle isLocalhost={isLocalhost} active={!!lastKnownMode} onToggle={onToggleLastKnown} />
+                <LightingToggle isLocalhost={isLocalhost} active={!!lightingMode} onToggle={onToggleLighting} />
+                {/* Manual marker placement (dungeons-lane plan Phase 3,
+                    owner ruling): the GM arms TOOL_MARKER, then clicks a
+                    cell to drop a labeled landmark (room anchoring).
+                    Hoisted for the toolbar's complexity cap. Sits after the
+                    display toggles so the Items → Last Seen adjacency the
+                    toolbar order test pins stays intact. */}
+                <MarkerPlacementToggle
+                    isLocalhost={isLocalhost}
+                    active={tool === TOOL_MARKER}
+                    onToggle={() => setTool(tool === TOOL_MARKER ? TOOL_NONE : TOOL_MARKER)}
+                />
+                {/* Compact zoom cluster (owner 2026-12-26: the hex toolbar's
+                    + · % · − group reads tight and ports to the other boards) —
+                    icon-only on one row inside the sidebar stack. */}
+                <div className="map-zoom-controls no-print">
                     <button onClick={zoomIn} aria-label="Zoom in" title="Zoom in">
                         <i className="fa-solid fa-magnifying-glass-plus"></i>
                     </button>
                     <button onClick={zoomOut} aria-label="Zoom out" title="Zoom out">
                         <i className="fa-solid fa-magnifying-glass-minus"></i>
                     </button>
-                    {isLocalhost ? (
-                        <button onClick={() => { resetView(); resetFog(); }} title="Reset fog of war and view" aria-label="Reset Fog">
-                            <i className="fa-solid fa-rotate-left"></i> Reset Fog
-                        </button>
-                    ) : (
-                        <button onClick={resetView} title="Reset view" aria-label="Reset View">
-                            <i className="fa-solid fa-rotate-left"></i> Reset View
-                        </button>
-                    )}
                 </div>
+                {isLocalhost ? (
+                    <button onClick={() => { resetView(); resetFog(); }} title="Reset fog of war and view" aria-label="Reset Fog">
+                        <i className="fa-solid fa-rotate-left"></i> <span className="tb-label">Reset Fog</span>
+                    </button>
+                ) : (
+                    <button onClick={resetView} title="Reset view" aria-label="Reset View">
+                        <i className="fa-solid fa-rotate-left"></i> <span className="tb-label">Reset View</span>
+                    </button>
+                )}
             </div>
             {/* Truthy gate unifies the falsy arms: '' and null render identically
                 (no controls, inactive button) — spellMode is only ever null or a

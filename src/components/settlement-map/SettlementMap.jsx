@@ -483,16 +483,23 @@ function SettlementMap({
                 isLocalhost={isLocalhost}
                 onExit={() => setViewMode('2d')}
             >
-            <div className="settlement-map-toolbar">
-                <button onClick={onBack} title={backLabel} aria-label={backLabel} className="no-print">
-                    <i className="fa-solid fa-arrow-left"></i>
-                </button>
-                <span className="settlement-map-title" data-testid="settlement-map-title">{title}</span>
-                <SettlementPartOfChip
-                    settlementId={mapData.settlementId}
-                    isLocalhost={isLocalhost}
-                    onOpenSettlements={onOpenSettlements}
-                />
+            {/* Docked sidebar + full-height board column (map-controls-sidebar
+                plan, owner 2026-12-26): the board is the flex remainder of a
+                ROW, so the chrome row no longer eats board height. Below
+                1024px the sidebar collapses to a 48px icon rail. */}
+            <div className="settlement-map-layout">
+            <aside className="settlement-map-toolbar">
+                <div className="settlement-map-toolbar-header">
+                    <button onClick={onBack} title={backLabel} aria-label={backLabel} className="no-print">
+                        <i className="fa-solid fa-arrow-left"></i>
+                    </button>
+                    <span className="settlement-map-title" data-testid="settlement-map-title">{title}</span>
+                    <SettlementPartOfChip
+                        settlementId={mapData.settlementId}
+                        isLocalhost={isLocalhost}
+                        onOpenSettlements={onOpenSettlements}
+                    />
+                </div>
                 <SettlementMapToolbar
                     isLocalhost={isLocalhost}
                     tool={tool}
@@ -526,7 +533,7 @@ function SettlementMap({
                     <i className="fa-solid fa-ruler-combined" aria-hidden="true"></i>
                     {' '}{gridSize}×{gridSize} · {mapData.feetPerCell} ft/cell
                 </span>
-            </div>
+            </aside>
             <div className="settlement-map-board">
                 {/* Game-day camera discoverability (the indoor/hex hint idiom):
                     WASD/arrows pan, wheel or +/- zooms, R resets — muted,
@@ -674,6 +681,7 @@ function SettlementMap({
                     renamePopover={tokenActions.renamePopover}
                     onRenameCommit={tokenActions.commitRename}
                 />
+            </div>
             </div>
             </SettlementStage>
             <MapSaveStatus saveFailed={saveFailed} onRetry={() => { flushSave(); flushPlayers(); }} />
