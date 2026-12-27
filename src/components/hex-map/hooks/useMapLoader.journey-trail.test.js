@@ -68,6 +68,7 @@ const loadedMap = (travelState) => ({
     rivers: [],
     roads: [],
     pois: [],
+    placedEncounters: [],
     gridSize: 12,
     hexCols: hexColsForSquare(12),
     miPerHex: 6,
@@ -110,7 +111,11 @@ describe('useMapLoader — journey trail seeding', () => {
     });
 
     it('a trip-carrying doc seeds the trail AND stamps it onto the adopted trip bytes', async () => {
-        const trip = { travelMode: 'traveling', travelPace: 'normal', destination: { col: 9, row: 3 }, path: [{ col: 7, row: 3 }, { col: 8, row: 3 }, { col: 9, row: 3 }], pathIndex: 1, accruedCost: 1, dailyBudget: 4, dayExhausted: false, forcedMarchHours: 0 };
+        // The reduced publish-snapshot shape (owner ruling 2026-12-27): the
+        // adopted trip bytes carry no path/pathIndex — the manual-step model
+        // retired the path lane. The R5 believed position coerces to null when
+        // the file carries none (Phase 2).
+        const trip = { travelMode: 'traveling', travelPace: 'normal', destination: { col: 9, row: 3 }, accruedCost: 1, dailyBudget: 4, dayExhausted: false, forcedMarchHours: 0, believedPosition: null };
         const result = await renderLoaded({ ...trip, ...TRAIL });
 
         expect(result.current.journeyTrail).toEqual(TRAIL);
@@ -162,7 +167,7 @@ describe('useMapLoader — journey trail write lanes', () => {
     });
 
     it('an append mid-trip stamps the trail onto the trip snapshot (the publisher never learns the trail exists)', async () => {
-        const trip = { travelMode: 'traveling', path: [{ col: 0, row: 0 }, { col: 1, row: 0 }], pathIndex: 0 };
+        const trip = { travelMode: 'traveling' };
         const result = await renderLoaded(null);
         mapsService.saveMapData.mockClear();
 
@@ -213,7 +218,7 @@ describe('useMapLoader — journey trail write lanes', () => {
     });
 
     it('resetJourneyTrail mid-trip keeps the trip fields minus the trail keys', async () => {
-        const trip = { travelMode: 'traveling', pathIndex: 2 };
+        const trip = { travelMode: 'traveling' };
         const result = await renderLoaded(null);
         act(() => {
             result.current.setTravelStateRef(trip);

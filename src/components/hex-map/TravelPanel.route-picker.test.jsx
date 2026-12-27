@@ -16,28 +16,19 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import TravelPanel from './TravelPanel.jsx';
 
-const PATH = [
-    { col: 0, row: 0 },
-    { col: 1, row: 0 },
-    { col: 2, row: 0 },
-];
-
 const makeProps = (overrides = {}) => ({
     travelPace: 'normal',
-    path: PATH,
-    pathIndex: 0,
     accruedCost: 0,
     dailyBudget: 4,
     dayExhausted: false,
     lastMessage: null,
-    hexesRemaining: 2,
     isTravelActive: true,
     pendingEvent: null,
-    terrain: { '0,0': 'plains', '1,0': 'plains', '2,0': 'plains' },
+    terrain: { '0,0': 'plains' },
+    currentPosition: { col: 0, row: 0 },
     eventFrequency: 'normal',
     showOwnHexHint: false,
     onChangePace: vi.fn(),
-    onAdvance: vi.fn(),
     onCancel: vi.fn(),
     onForceCamp: vi.fn(),
     onForcedMarch: vi.fn(),
@@ -46,6 +37,8 @@ const makeProps = (overrides = {}) => ({
     onSetEventFrequency: vi.fn(),
     horseback: false,
     onToggleHorseback: vi.fn(),
+    boat: false,
+    onToggleBoat: vi.fn(),
     forcedMarchHours: 0,
     partyHasMaxExhaustion: false,
     ...overrides,
@@ -85,6 +78,9 @@ describe('TravelPanel — route picker (GM only)', () => {
             routeCandidates: [makeCandidate('direct', 'Bleak Expanse'), makeCandidate('wary', 'Open Verge')],
         })} />);
         const picker = screen.getByTestId('travel-route-picker');
+        // The picker's own guidance copy (owner ruling R1: committing a road
+        // guides the march — the party still STEPS hex by hex).
+        expect(picker).toHaveTextContent('Pick a road — each is a different journey. Commit one to guide the march; the party still steps hex by hex.');
         const direct = screen.getByTestId('travel-route-option-direct');
         const wary = screen.getByTestId('travel-route-option-wary');
         expect(picker).toContainElement(direct);
@@ -165,8 +161,9 @@ describe('TravelPanel — Events-row route attribution', () => {
                 archetype: { id: 'infiltration', label: 'Enemy Territory', description: 'watched', eventChanceBias: 0.03, eventWeights: {} },
             }),
         })} />);
-        // Normal 12% + plains 0 + infiltration +3 → 15% with the route named.
-        expect(eventsDesc()).toContain('15% chance per hex');
+        // R6: the base leg is the pressure die (quiet 0 normal = 1-in-6 ≈ 16.7%)
+        // + plains 0 + infiltration +3 → 20% with the route named.
+        expect(eventsDesc()).toContain('20% chance per hex');
         expect(eventsDesc()).toContain('+3 enemy territory');
     });
 });

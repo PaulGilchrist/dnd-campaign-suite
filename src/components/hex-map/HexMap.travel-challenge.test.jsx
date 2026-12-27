@@ -4,7 +4,7 @@
 // shared modal mounts from travel-activeChallenge on every origin; its Roll /
 // Resolve presses dispatch through useTravelChallengeControls to the lanes
 // hook and mint the canonical challenge_roll / challenge_resolved audit rows;
-// the advance seam that fires a challenge mints challenge_opened beside the
+// the STEP seam that fires a challenge mints challenge_opened beside the
 // plain advance row; the GM's Provoke Event mints event_provoke (+
 // challenge_opened for a challenge). Mount/mock style mirrors
 // HexMap.visitor-event-accept.test.jsx — the lanes hook + controls hook run
@@ -38,18 +38,17 @@ vi.mock('./RoadLayer.jsx', () => ({ default: () => <g data-testid="road-layer" /
 vi.mock('./WeatherOverlay.jsx', () => ({ default: () => <div data-testid="weather-overlay" /> }));
 vi.mock('./EventDialog.jsx', () => ({ default: () => null }));
 // The REAL challenge modal (this suite pins HexMap's wiring to it); the panel
-// is a minimal face exposing the Advance + Provoke presses.
+// is a minimal face exposing the Provoke press (the real panel has NO advance
+// button anymore — the GM steps by clicking adjacent hexes on the board).
 vi.mock('./TravelPanel.jsx', () => ({
-    default: ({ isTravelActive, onAdvance, onProvokeEvent }) => (
+    default: ({ isTravelActive, onProvokeEvent }) => (
         <div data-testid="travel-panel">
-            {isTravelActive && <button data-testid="btn-advance" onClick={onAdvance}>Advance</button>}
             {isTravelActive && typeof onProvokeEvent === 'function' && (
                 <button data-testid="btn-provoke" onClick={onProvokeEvent}>Provoke</button>
             )}
         </div>
     ),
 }));
-vi.mock('./TravelPathLayer.jsx', () => ({ default: () => <g data-testid="travel-path-layer" /> }));
 vi.mock('./svg/CampSVG.jsx', () => ({ default: () => <g /> }));
 vi.mock('./svg/CitySVG.jsx', () => ({ default: () => <g /> }));
 vi.mock('./svg/DungeonSVG.jsx', () => ({ default: () => <g /> }));
@@ -124,13 +123,13 @@ const ROLLER = { name: 'Thorn', computedStats: { abilities: [{ name: 'Strength',
 function makeTravelMgmt(overrides = {}) {
     return {
         travelMode: 'paused', travelPace: 'normal',
-        destination: { col: 4, row: 2 }, path: [{ col: 10, row: 5 }, { col: 4, row: 2 }], pathIndex: 0,
+        destination: { col: 4, row: 2 },
         accruedCost: 0, dailyBudget: 4, dayExhausted: false,
         lastMessage: null, pendingEvent: null,
         eventFrequency: 'normal', rerollsRemaining: 3,
-        currentPosition: { col: 10, row: 5 }, remainingSteps: [],
+        currentPosition: { col: 10, row: 5 },
         paceInfo: { id: 'normal', name: 'Normal' },
-        hexesRemaining: 1, horseback: false, forcedMarchHours: 0,
+        horseback: false, boat: false, forcedMarchHours: 0,
         partyHasMaxExhaustion: false,
         isTravelActive: true,
         travelRoute: null,
@@ -141,8 +140,10 @@ function makeTravelMgmt(overrides = {}) {
         resolveChallenge: vi.fn(() => null),
         provokeEvent: vi.fn(() => null),
         startPlanning: vi.fn(), cancelTravel: vi.fn(),
-        setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(),
-        changePace: vi.fn(), advanceOneHex: vi.fn(() => ({ moved: false })),
+        setDestination: vi.fn(), setHorseback: vi.fn(), setBoat: vi.fn(), stepCostEntries: () => [],
+        changePace: vi.fn(), stepToHex: vi.fn(() => ({ moved: false })),
+        commitRoute: vi.fn(() => true),
+        rollRouteKnowledge: vi.fn(() => null),
         forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
         setEventFrequency: vi.fn(), setLastMessage: vi.fn(),
@@ -150,11 +151,14 @@ function makeTravelMgmt(overrides = {}) {
     };
 }
 
-function renderHex({ isLocalhost = true, tm }) {
+function renderHex({ isLocalhost = true, tm, hoverOverrides = {} }) {
     const addEntry = vi.fn();
     useMapLoader.mockReturnValue({
         loading: false, setMapData: vi.fn(),
         gridSize: 30, setGridSize: vi.fn(),
+        // The loader's real return shape carries the document's column count
+        // (square-law default for a hand-built fixture: 26 at gridSize 30).
+        hexCols: 26, setHexCols: vi.fn(),
         terrain: { '10,5': 'plains', '4,2': 'plains' }, setTerrain: vi.fn(),
         rivers: [], setRivers: vi.fn(),
         roads: [], setRoads: vi.fn(),
@@ -164,9 +168,9 @@ function renderHex({ isLocalhost = true, tm }) {
         weather: { label: 'Clear', icon: 'sun' }, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
-        // Journey-trail contract fields (map-campaign-weave §4): the advance
+        // Journey-trail contract fields (map-campaign-weave §4): the step
         // seam appends through appendJourneyTrail — the fixture must model the
-        // loader's real return shape or handleAdvance throws on a mocked hook.
+        // loader's real return shape or handleStep throws on a mocked hook.
         journeyTrail: { visitedHexes: [], visitedPois: [] },
         appendJourneyTrail: vi.fn(),
         resetJourneyTrail: vi.fn(),
@@ -177,7 +181,7 @@ function renderHex({ isLocalhost = true, tm }) {
         needsResetViewRef: { current: false },
     });
     useZoomPan.mockReturnValue({ svgWidth: 1039, svgHeight: 519, zoomIn: vi.fn(), zoomOut: vi.fn(), resetView: vi.fn(), clampPan: vi.fn((z, x, y) => ({ x, y })), centerView: vi.fn(() => ({ x: 0, y: 0 })), panning: false, handlePanStart: vi.fn(), handlePanMove: vi.fn(), handlePanEnd: vi.fn(), handleWheel: vi.fn() });
-    useHexHover.mockReturnValue({ hoveredHex: null, setHoveredHex: vi.fn(), getHexFromEvent: vi.fn(), handleHexHover: vi.fn() });
+    useHexHover.mockReturnValue({ hoveredHex: null, setHoveredHex: vi.fn(), getHexFromEvent: vi.fn(), handleHexHover: vi.fn(), ...hoverOverrides });
     useTerrainPainting.mockReturnValue({ handleTerrainPointerDown: vi.fn(), handleTerrainPointerMove: vi.fn(), handleTerrainPointerUp: vi.fn() });
     usePoiManagement.mockReturnValue({ selectedPoiMenu: null, setSelectedPoiMenu: vi.fn(), showRename: null, setShowRename: vi.fn(), poiDragging: null, roadStartPoiId: null, setRoadStartPoiId: vi.fn(), handlePoiPointerDown: vi.fn(), handlePoiPointerMove: vi.fn(), handlePoiPointerUp: vi.fn(), handlePoiContextMenu: vi.fn(), handleTogglePoiVisibility: vi.fn(), handleDeletePoi: vi.fn(), handleRenamePoi: vi.fn(), handleLinkMap: vi.fn(), handleUnlinkMap: vi.fn(), handleRemoveRoads: vi.fn() });
     useEncounterGeneration.mockReturnValue({ generateMonsterPlacements: vi.fn(() => []), handleStartEncounter: vi.fn(async () => null) });
@@ -269,12 +273,17 @@ describe('HexMap × travel challenge wiring', () => {
         expect(screen.getByTestId('travel-challenge-roll-0')).toBeEnabled();
     });
 
-    it('an advance that fires a challenge mints challenge_opened beside the plain advance row', () => {
-        const advanceOneHex = vi.fn(() => ({ moved: true, challenge: CHALLENGE }));
-        const tm = makeTravelMgmt({ advanceOneHex });
-        const { addEntry } = renderHex({ tm });
+    it('a step that fires a challenge mints challenge_opened beside the plain advance row', () => {
+        const stepToHex = vi.fn(() => ({ moved: true, challenge: CHALLENGE }));
+        const tm = makeTravelMgmt({ stepToHex });
+        // The step click resolves to an EAST neighbour of the party hex
+        // ({col:11,row:5} is adjacent to {col:10,row:5}).
+        const { addEntry } = renderHex({
+            tm,
+            hoverOverrides: { getHexFromEvent: vi.fn(() => ({ col: 11, row: 5 })) },
+        });
 
-        fireEvent.click(screen.getByTestId('btn-advance'));
+        fireEvent.click(screen.getByTestId('hex-svg'));
         const rows = travelRows(addEntry);
         // The plain advance row (the party moved) — NOT advance_with_event.
         expect(rows.some((r) => r.action === 'advance')).toBe(true);

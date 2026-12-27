@@ -68,9 +68,12 @@ const MAX_DANGER = 5;
 // interlock, filled here and consumed there.
 const JOURNEY_CHALLENGE_DANGER_FLOOR = 4;
 
-// A* heuristic scale: the cheapest cost any corridor kind can pay per hex
-// (plains 0.75 in the Wary domain; 1.0 for the uniform kinds) — admissible
-// for all three so the search stays exact.
+// A* heuristic scale: a constant per-hex charge admissible under the R2 cost
+// table (cheapest edge = plains/road 1.0; the Wary domain's tripled harsh
+// costs only raise edges). 0.75 stays admissible for all three corridor kinds
+// (0.75 <= 1.0) so the search remains exact — the scale is deliberately kept
+// BELOW the table minimum so no future cost re-balance silently breaks
+// admissibility; do not raise it to 1.0 without re-deriving the corridor pins.
 const HEURISTIC_SCALE = 0.75;
 
 const hexKeyOf = (col, row) => `${col},${row}`;
@@ -185,9 +188,8 @@ const terrainAt = (terrain, col, row) => terrain[hexKeyOf(col, row)] || DEFAULT_
 // terrain id misses TERRAIN_MOVE_COST as undefined, so NO rules-defined cost
 // exists and none may be fabricated (cost 1 is no one's cost — the
 // no-fallback constitution). The fleet refuses the same lookup with == null
-// (travelService's getHexTravelTime / getHexMoveCostWithRoad / calculatePath),
-// and the walk lane refuses a committed path crossing one (advanceOneHex →
-// effectiveHexCost → null → { moved: false }) — so a corridor may not promise
+// (travelService's getHexTravelTime / getHexMoveCost), and the step lane
+// refuses a step into one (stepToHex → effectiveHexCost → null → { moved: false }) — so a corridor may not promise
 // one either: drift hexes ride the A* null channel, exactly as water does in
 // the uniform domains. MISSING hexes still resolve to DEFAULT_TERRAIN at
 // terrainAt — the established design, a different case from a drift id.

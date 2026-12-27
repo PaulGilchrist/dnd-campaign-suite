@@ -39,10 +39,12 @@ import useTravelManagement from './useTravelManagement.js';
 import { TRIP_OWNER_KEY } from '../../services/maps/travelSession.js';
 
 // Real budget anchors (travelService.js): slow 2, normal 4, fast 5.
+// (Hex-crawl rework: calculatePath is GONE with the manual-step model; the
+// road-cost lane is getHexMoveCost; generateRandomEvent was retired from the
+// module graph — the fire lane's source is the pool picker.)
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }]),
   getDailyHexBudget: vi.fn((paceId) => (paceId === 'slow' ? 2 : paceId === 'fast' ? 5 : 4)),
-  getHexMoveCostWithRoad: vi.fn(() => 1),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -55,7 +57,6 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
@@ -159,16 +160,18 @@ describe('useTravelManagement — day-pool guard cycle across the arm/cancel sea
     expect(result.current.dailyBudget).toBe(4);
 
     // --- press #2 (same day, after cancel): the guard sees press #1's OWN
-    // batch write — the re-arm batch is the two-key record with NO budget
-    // byte and ZERO per-key budget writes, so a spent day is never
-    // re-derived. (Mocks cleared: the cancel's parked idle-face write must
-    // not pollute the re-press census.)
+    // batch write — the re-arm batch carries NO budget byte and ZERO per-key
+    // budget writes, so a spent day is never re-derived. The believed position
+    // DOES ride the re-arm (R5, Phase 2): the exit parked it on null, the
+    // value-aware probe re-stamps it — a new march always re-orients. (Mocks
+    // cleared: the cancel's parked idle-face write must not pollute the
+    // re-press census.)
     setRuntimeObject.mockClear();
     setRuntimeValue.mockClear();
     act(() => { result.current.startPlanning(); });
     expect(armWrites()).toHaveLength(1);
     const [, pressTwo] = armWrites()[0];
-    expect(Object.keys(pressTwo).sort()).toEqual(['travel-mode', TRIP_OWNER_KEY].sort());
+    expect(Object.keys(pressTwo).sort()).toEqual(['travel-believedPosition', 'travel-mode', TRIP_OWNER_KEY].sort());
     expect(budgetWrites()).toEqual([]);
     expect(getStore('campaign').get('travel-dailyBudget')).toBe(4);
     expect(result.current.dailyBudget).toBe(4);

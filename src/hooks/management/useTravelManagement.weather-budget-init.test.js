@@ -48,9 +48,8 @@ import useTravelManagement from './useTravelManagement.js';
 
 // Real budget anchors (travelService.js): slow 2, normal 4, fast 5.
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn((paceId) => (paceId === 'slow' ? 2 : paceId === 'fast' ? 5 : 4)),
-  getHexMoveCostWithRoad: vi.fn(() => 1),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -63,7 +62,6 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({

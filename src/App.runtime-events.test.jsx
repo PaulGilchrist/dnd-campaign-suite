@@ -639,8 +639,9 @@ describe('App - Runtime Events & State Management', () => {
       ['lastAttack', { attackerName: 'FixtureFighter5e', hit: true }],
       ['travel-pendingEvent', { title: 'Wolves on the Hunt', type: 'combat' }],
       ['travel-destination', { q: 20, r: 10 }],
-      ['travel-path', [{ q: 21, r: 10 }, { q: 20, r: 10 }]],
-      ['travel-pathIndex', 1],
+      // travel-path / travel-pathIndex are GONE with the manual-step model
+      // (owner ruling 2026-12-27): unregistered keys have no campaign-eviction
+      // lane to rescue, so their null-echo rows died with the feature.
     ])('removes %s from the campaign store on a null cleared-key echo', async (key, seed) => {
       const stores = new Map([['campaign', new Map([[key, seed]])]]);
       getStore.mockImplementation((name) => {

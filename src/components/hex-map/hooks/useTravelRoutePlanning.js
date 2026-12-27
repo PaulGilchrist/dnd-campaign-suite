@@ -34,8 +34,8 @@ const knowledgeMessage = (routeName, hook, roll, success) =>
  * useState, never the runtime store, no timers.
  *
  * planRouteChoice(hex) branches (in order):
- *  1. journeyChoices OFF → setDestinationAndPath (today's single A* commit —
- *     the feature switch is a switch, never a compat branch);
+ *  1. journeyChoices OFF → setDestination (the plain advisor target — the
+ *     feature switch is a switch, never a compat branch);
  *  2. visitor origin → named refusal toast + one advisory audit row (owner
  *     ruling 2026-12-09: route choice is GM-only on outdoor maps);
  *  3. GM → generate the corridors; 0 candidates (unusable pools / no
@@ -128,7 +128,7 @@ export default function useTravelRoutePlanning({
      */
     const planRouteChoice = useCallback(async (hex) => {
         if (!journeyChoices) {
-            travelMgmt.setDestinationAndPath(hex);
+            travelMgmt.setDestination(hex);
             return;
         }
         if (!isLocalhost) {
@@ -163,9 +163,10 @@ export default function useTravelRoutePlanning({
             knowledgePool,
         });
         if (candidates.length === 0) {
-            // Unusable pools or no corridor — today's commit (the feature
-            // declines this board honestly instead of offering a junk picker).
-            travelMgmt.setDestinationAndPath(hex);
+            // Unusable pools or no corridor — the plain destination commit (the
+            // feature declines this board honestly instead of offering a junk
+            // picker).
+            travelMgmt.setDestination(hex);
             return;
         }
         if (candidates.length === 1) {

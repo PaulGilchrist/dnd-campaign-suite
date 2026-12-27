@@ -29,8 +29,6 @@ export const CAMPAIGN_KEYS = new Set([
     'travel-mode',
     'travel-pace',
     'travel-destination',
-    'travel-path',
-    'travel-pathIndex',
     'travel-accruedCost',
     'travel-dailyBudget',
     'travel-dayExhausted',
@@ -40,6 +38,34 @@ export const CAMPAIGN_KEYS = new Set([
     'travel-eventFrequency',
     'travel-rerollsRemaining',
     'travel-horseback',
+    // Boat toggle (hex-crawl-travel-rework R4) — registered AT BIRTH (the
+    // travel-route drift-fix law below): an unregistered campaign key's OBJECT/
+    // bool echo fails isCampaignKey in applyStoreUpdate and misroutes to a
+    // ghost CHARACTER store.
+    'travel-boat',
+    // Believed position (hex-crawl-travel-rework Phase 2, owner ruling R5):
+    // where the party THINKS it stands while lost — registered AT BIRTH (the
+    // travel-route drift-fix law): an unregistered campaign key's OBJECT echo
+    // fails isCampaignKey in applyStoreUpdate and misroutes to a ghost
+    // CHARACTER store. The map-doc travelState copy (publish snapshot) is the
+    // reload-resume lane; this key is the live multi-device lane.
+    'travel-believedPosition',
+    // Encounter-pressure counter (hex-crawl-travel-rework R6): the quiet-hex
+    // climb the frequency die rides — (quiet+1)/dieSize per quiet hex, reset
+    // on any encounter fire or camp. Registered AT BIRTH (the travel-route
+    // drift-fix law): an unregistered campaign key's NUMBER echo fails
+    // isCampaignKey in applyStoreUpdate and misroutes to a ghost store.
+    'travel-pressureCounter',
+    // Party rations pool (hex-crawl-travel-rework R8): the campaign-level
+    // ration counter the camp seam consumes (1 per PC) and the forage challenge
+    // refills — registered AT BIRTH (the travel-route drift-fix law).
+    'travel-partyRations',
+    // Consumed one-shot placement ids (hex-crawl-travel-rework R7): the live
+    // consume marks for the map document's GM-authored `placedEncounters`
+    // entries — change-data (all-tabs lane) so a visitor step that fires a
+    // placement can mark it consumed without widening the GM-only map-doc
+    // guard. Registered AT BIRTH (the travel-route drift-fix law).
+    'travel-consumedPlacements',
     // bug-hex-trip-clobbered-by-second-client: per-tab provenance stamp for
     // the live trip — the client that pressed Travel claims it, and a second
     // viewer's toggle interactions may never reset/cancel a trip it does not

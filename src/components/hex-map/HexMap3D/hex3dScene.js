@@ -412,7 +412,6 @@ const POOL_Y_UNDER_WATER = -1.5;
 const WATER_LIFT = 0.5;
 const PARTY_COLOR = 0xE8C34A;
 const PARTY_RING = 0xFFD700;
-const PATH_COLOR = 0xD4AF37;
 
 // Blender GLB cache shared across scenes (geometries are immutable per type;
 // each placement clones the root and copies materials so per-instance dimming
@@ -476,7 +475,6 @@ export class Hex3DScene {
         this.controls = null;
         this.mapGroup = null;
         this.partyGroup = null;
-        this.pathGroup = null;
         this.weatherGroup = null;
         this.showLabels = true;
         this.showWeather = true;
@@ -559,13 +557,11 @@ export class Hex3DScene {
 
         this.mapGroup = new THREE.Group();
         scene.add(this.mapGroup);
-        // Patch lanes live OUTSIDE mapGroup so travel-path/party/weather churn
+        // Patch lanes live OUTSIDE mapGroup so party/weather churn
         // never tears down (or re-frames) the terrain — the indoor
         // updateSpellOverlays camera-reset-safety lane.
         this.partyGroup = new THREE.Group();
         scene.add(this.partyGroup);
-        this.pathGroup = new THREE.Group();
-        scene.add(this.pathGroup);
         this.weatherGroup = new THREE.Group();
         scene.add(this.weatherGroup);
 
@@ -625,7 +621,7 @@ export class Hex3DScene {
         if (showLabels !== undefined) this.showLabels = showLabels;
         if (showWeather !== undefined) this.showWeather = showWeather;
         if (this.scene) {
-            [this.mapGroup, this.partyGroup, this.pathGroup].forEach((g) => {
+            [this.mapGroup, this.partyGroup].forEach((g) => {
                 if (!g) return;
                 g.traverse((o) => {
                     if (o.userData.isTokenLabel) o.visible = this.showLabels;
@@ -766,7 +762,7 @@ export class Hex3DScene {
 
     // Dev-only automation handle (backlog 2026-11-10 HD), twin of
     // Map3DScene.getCensus: reads the LIVE scene graph every call (patch
-    // lanes — party/travel path/weather — and rebuilds show through with no
+    // lanes — party/weather — and rebuilds show through with no
     // remount). Hex3DScene.jsx exposes it as globalThis.__hexmap3d behind
     // import.meta.env.DEV, mounted only after the first successful buildMap
     // (see buildMap's boolean contract above). `hexes` counts the relief mesh's per-hex centers;
@@ -784,11 +780,6 @@ export class Hex3DScene {
             roads: 0,
             pois: {},
             party: this.partyGroup && this.partyGroup.children.length > 0 ? 1 : 0,
-            travelPath: this.pathGroup && this.pathGroup.children.length > 0 ? 1 : 0,
-            // Harness progress detail beside the presence flag (backlog
-            // 2026-11-11): travelPathSegments / travelPathTravelled, derived
-            // in _travelProgressCensus from the live pathGroup stamp.
-            ...this._travelProgressCensus(),
             // Verbatim doc condition when the weather object carries one
             // ("clear", "storm"); otherwise the visual bucket (icon-derived
             // rain/snow/fog or null) — see setWeather.
@@ -805,21 +796,6 @@ export class Hex3DScene {
         };
         if (this.mapGroup) this.mapGroup.children.forEach(visit);
         return census;
-    }
-
-    // Travel-progress derivation for getCensus: updateTravelPath stamps the
-    // live pathGroup's userData the way avatar discs carry userData.census,
-    // so patch-lane travel ticks read through with no remount. An N+1 axial-
-    // point trip builds N hex-to-hex path segments; the stamp's `travelled`
-    // is the travel-pathIndex clamped into [0, segments]. A cleared path
-    // (arrival/cancel) leaves no stamp — both counts honestly answer 0
-    // beside travelPath:0.
-    _travelProgressCensus() {
-        const stamp = this.pathGroup && this.pathGroup.userData.travelPath;
-        return {
-            travelPathSegments: stamp ? stamp.segments : 0,
-            travelPathTravelled: stamp ? stamp.travelled : 0,
-        };
     }
 
     _buildBackdrop() {
@@ -1498,43 +1474,6 @@ export class Hex3DScene {
         g.add(label);
     }
 
-    updateTravelPath(path, pathIndex) {
-        if (!this.renderer) return;
-        this._clearGroup(this.pathGroup);
-        // Census stamp (backlog 2026-11-11): re-derived on every patch tick;
-        // cleared up-front so a removed/short path leaves 0/0 in getCensus().
-        this.pathGroup.userData.travelPath = null;
-        if (!path || path.length < 2) return;
-        const THREE = this.THREE;
-        const pts = path.map(({ col, row }) => {
-            const { x, z } = this._world(col, row);
-            return { x, y: this._surface(col, row) + 3.5, z };
-        });
-        const curve = this._curveThrough(pts);
-        if (!curve) return;
-        const tube = new THREE.Mesh(
-            new THREE.TubeGeometry(curve, pts.length * 6, 1.4, 5, false),
-            new THREE.MeshStandardMaterial({ color: PATH_COLOR, roughness: 0.5, metalness: 0.3 }));
-        this.pathGroup.add(tube);
-        const dest = pts[pts.length - 1];
-        const pin = new THREE.Mesh(
-            new THREE.SphereGeometry(4, 12, 8),
-            new THREE.MeshStandardMaterial({ color: PATH_COLOR, emissive: 0x554400, emissiveIntensity: 0.5 }));
-        pin.position.set(dest.x, dest.y + 6, dest.z);
-        this.pathGroup.add(pin);
-        // Progress stamp for the dev census (travelled-vs-remaining SPLIT
-        // COLOURING stays reserved for v2): a path of pts.length axial points
-        // is pts.length-1 hex-to-hex segments; pathIndex (travel-pathIndex)
-        // counts the segments already travelled, clamped into [0, segments]
-        // so a stale/oversized index never reports more than the drawn tube.
-        const segments = pts.length - 1;
-        const idx = Number.isFinite(pathIndex) ? Math.floor(pathIndex) : 0;
-        this.pathGroup.userData.travelPath = {
-            segments,
-            travelled: Math.min(Math.max(idx, 0), segments),
-        };
-    }
-
     setWeather(weather) {
         if (!this.renderer) return;
         this._clearGroup(this.weatherGroup);
@@ -1595,14 +1534,13 @@ export class Hex3DScene {
         this._resizeObserver?.disconnect();
         this._resizeObserver = null;
         if (this.renderer) {
-            for (const g of [this.mapGroup, this.partyGroup, this.pathGroup, this.weatherGroup]) {
+            for (const g of [this.mapGroup, this.partyGroup, this.weatherGroup]) {
                 if (!g) continue;
                 this._clearGroup(g);
                 this.scene.remove(g);
             }
             this.mapGroup = null;
             this.partyGroup = null;
-            this.pathGroup = null;
             this.weatherGroup = null;
             this.renderer.dispose();
             this.renderer.domElement.remove();

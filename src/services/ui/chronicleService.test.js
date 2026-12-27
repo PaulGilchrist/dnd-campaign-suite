@@ -94,6 +94,12 @@ describe('chronicleBeatFor — the include list', () => {
     // HexMap.travel.test) — the beat renders no coordinates, never invents them.
     expect(chronicleBeatFor(travel({ id: 't3', hex: null }))).toMatchObject({ kind: 'travel', hex: null });
     expect(chronicleBeatFor(travel({ id: 't2', action: 'advance_with_event', eventTitle: 'Bandar', eventType: 'ambush' }))).toMatchObject({ eventTitle: 'Bandar', eventType: 'ambush' });
+    // Owner 2026-12-27 (Chronicle-as-story): the fired event's OWN words ride
+    // the beat (the exported Chronicle carries the story, not just titles).
+    expect(chronicleBeatFor(travel({
+      id: 't4', action: 'advance_with_event', eventTitle: 'Fresh Campsite', eventType: 'discovery',
+      eventDescription: 'A ring of blackened stones.',
+    }))).toMatchObject({ eventTitle: 'Fresh Campsite', eventDescription: 'A ring of blackened stones.' });
     for (const action of ['event_accept', 'event_skip', 'event_reroll', 'cancel']) {
       expect(chronicleBeatFor(travel({ id: action, action }))).toBeNull();
     }
@@ -207,6 +213,13 @@ describe('chronicleToMarkdown — export from the same composed model', () => {
     recap({ id: 'rc1', timestamp: T(1, 5) }),
     played({ id: 'sp1', timestamp: T(1, 6) }),
     travel({ id: 't1', timestamp: T(2, 0), session: null }),
+    // Owner 2026-12-27 (Chronicle-as-story): a described event row seeds the
+    // export fixture — the event's OWN words ride the exported markdown.
+    travel({
+      id: 't5', timestamp: T(2, 1), session: null,
+      action: 'advance_with_event', eventTitle: 'Fresh Campsite', eventType: 'discovery',
+      eventDescription: 'A ring of blackened stones.',
+    }),
     { type: 'roll', id: 'x', message: 'Frodo hits for 12', timestamp: T(1, 7), session: 'Session 1' },
   ];
 
@@ -228,6 +241,9 @@ describe('chronicleToMarkdown — export from the same composed model', () => {
     expect(md).toContain('The party **prevails**.');
     // travel beat under Campaign-span
     expect(md).toContain('- **Arrived at** (3, -7) · Hills · Clear');
+    // the event's OWN words follow the title line (Chronicle-as-story)
+    expect(md).toContain('- Event: discovery — Fresh Campsite');
+    expect(md).toContain('    - A ring of blackened stones.');
     // mechanics noise NEVER appears
     expect(md).not.toContain('Frodo hits for 12');
     // forward order: the gate prose precedes the encounter seam

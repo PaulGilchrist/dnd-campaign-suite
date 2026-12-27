@@ -67,24 +67,12 @@ export function releaseTripOwner(campaignName) {
 }
 
 /**
- * Arrival copy (improve 2026-11-11 arrival-echo-notice). Pinned here because
- * the PRODUCER (useTravelManagement's final advance writes TRIP_ARRIVAL_MESSAGE
- * into travel-lastMessage) and the CONSUMERS (the arrival toast copy shared by
- * the presser's handleAdvance trigger and the observer's echo notice) must
- * byte-match — the echo detection compares travel-lastMessage against
- * TRIP_ARRIVAL_MESSAGE, and that key survives arrival by design while the
- * panel that used to render it unmounts.
- */
-export const TRIP_ARRIVAL_MESSAGE = 'The party has arrived at their destination.';
-export const TRIP_ARRIVAL_TOAST_MESSAGE = 'Arrived at destination — travel complete';
-
-/**
  * Zero-budget forced-march refusal copy (bug-forced-march-budget-dedupe-zero-
  * penalty). The PRODUCER (useTravelManagement's forcedMarch() refusal branch,
  * which writes it into travel-lastMessage) and the CONSUMER (TravelPanel's
  * stale-refusal message-row gate) must byte-match — the same shared-copy-
- * module law as TRIP_ARRIVAL_MESSAGE above, and exporting copy from a
- * component file would trip react-refresh. The panel gate identifies the
+ * module law (exporting copy from a component file would trip react-refresh).
+ * The panel gate identifies the
  * refusal precisely: when a budget re-bake (pace change, Camp) lifts
  * travel-dailyBudget above zero the causing condition no longer holds, so
  * the line stops rendering (the stored byte survives — suppression is

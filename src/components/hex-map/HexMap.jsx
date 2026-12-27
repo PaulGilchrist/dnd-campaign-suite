@@ -8,7 +8,7 @@ import {
     TOOL_NONE, TOOL_PAINT, TOOL_ERASE, TOOL_RIVER, TOOL_PAN, TOOL_TRAVEL, TOOL_ROAD,
     TERRAIN_TYPES, POI_TYPES
 } from '../../config/outdoorConfig.js';
-import { hexKey, hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
+import { hexKey, hexToPixel, hexToSVGPath, offsetNeighbors } from '../../services/maps/hexMapUtils.js';
 import { VIEW_RESET_ZOOM, HEX_FIT_INSET_PX, HEX_FIT_VERSION, fitHexView, hexGridPixelBounds, isHexPanClampPinned } from '../../services/maps/hexViewMath.js';
 import TerrainLayer from './TerrainLayer.jsx';
 import WaterLayer from './WaterLayer.jsx';
@@ -27,6 +27,7 @@ import QuestPinLayer from './QuestPinLayer.jsx';
 import usePoiWeave from './hooks/usePoiWeave.js';
 import MarchingOrderPanel from './MarchingOrderPanel.jsx';
 import PartyMarkerLayer from './PartyMarkerLayer.jsx';
+import HexStepCostBadges from './HexStepCostBadges.jsx';
 import HexMap3D from './HexMap3D/HexMap3D.jsx';
 import RiverLayer from './RiverLayer.jsx';
 import RoadLayer from './RoadLayer.jsx';
@@ -53,9 +54,10 @@ import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import useHexMapSSESync from './hooks/useHexMapSSESync.js';
 import useTravelManagement from '../../hooks/management/useTravelManagement.js';
 import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
+import { loadEncounter } from '../../services/encounters/encountersService.js';
+import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import TravelPanel from './TravelPanel.jsx';
 import TravelToast from './TravelToast.jsx';
-import TravelPathLayer from './TravelPathLayer.jsx';
 import TravelRouteCandidatesLayer from './TravelRouteCandidatesLayer.jsx';
 import useLog from '../../hooks/runtime/useLog.js';
 import useTravelRoutePlanning from './hooks/useTravelRoutePlanning.js';
@@ -70,8 +72,7 @@ import useTerrainPainting from './hooks/useTerrainPainting.js';
 import usePoiManagement from './hooks/usePoiManagement.js';
 import useMapLoader from './hooks/useMapLoader.js';
 import useTravelToolSync from './hooks/useTravelToolSync.js';
-import useArrivalEchoNotice from './hooks/useArrivalEchoNotice.js';
-import { TRIP_ARRIVAL_TOAST_MESSAGE, VISITOR_COMBAT_ACCEPT_REFUSAL } from '../../services/maps/travelSession.js';
+import { VISITOR_COMBAT_ACCEPT_REFUSAL } from '../../services/maps/travelSession.js';
 import useEncounterGeneration from './hooks/useEncounterGeneration.js';
 import MapSaveStatus from '../map/MapSaveStatus.jsx';
 import './HexMap.css';
@@ -116,7 +117,7 @@ function rejectedNoticeName(mapDisplayName, parentDisplayName) {
 // and its SSE ticks patch the diorama live via HexMap3D's patch lanes.
 function HexMapStage({
     viewMode, mapData, hexCols, hexRows, terrain, rivers, roads, pois,
-    partyPosition, travelPath, travelPathIndex, weather, isLocalhost,
+    partyPosition, weather, isLocalhost,
     onExit, children,
 }) {
     if (viewMode !== '3d') return children;
@@ -130,8 +131,6 @@ function HexMapStage({
             roads={roads}
             pois={pois}
             partyPosition={partyPosition}
-            travelPath={travelPath}
-            travelPathIndex={travelPathIndex}
             weather={weather}
             isLocalhost={isLocalhost}
             onExit={onExit}
@@ -154,22 +153,53 @@ function committedTravelFace(syncReturn, travelMgmt) {
         : travelMgmt.isTravelActive;
 }
 
-// Panel chrome-click feedback copy (backlog 2026-11-11 JU). Echoes the
-// advance-button tooltip (NO_DESTINATION_TITLE in TravelPanel) — a dead click
-// on the panel while it awaits a destination now says so on the .travel-toast
-// lane instead of no-op'ing silently.
-const AWAITING_DESTINATION_TOAST_MESSAGE = 'Select a destination hex on the map';
+// R12 badge-entries face (hex-crawl-travel-rework Phase 1.5): empty when
+// travel mode is NOT active on this client — the question "which adjacent
+// hex?" is live only while traveling (owner ruling 2026-12-27). Hoisted out
+// of HexMap's render (the complexity ceiling).
+function stepCostBadgeEntries(travelPanelOpen, travelMgmt) {
+    return travelPanelOpen ? travelMgmt.stepCostEntries() : [];
+}
 
-// The panel awaits a destination when the committed travel face is open, the
-// mode is PLANNING, and no hex is armed yet — the only face whose absorbed
-// grid clicks are dead (traveling/paused chrome stays feedback-free). An
-// OPEN route picker is not "awaiting a destination": the GM is choosing a
-// road, not staring at a dead grid (travel-route-choices plan §3), so the
-// candidate count joins the predicate. Mode is compared on the literal like
-// the PartyMarkerLayer 'inactive' gate. Hoisted to keep the HexMap body
-// inside the statement/complexity ceilings.
-const travelAwaitingDestination = (panelOpen, travelMode, destination, candidateCount = 0) =>
-    panelOpen && travelMode === 'planning' && !destination && candidateCount === 0;
+// Opt-in travel-row fields (the log lane's byte-identical-shape law): only the
+// keys the caller actually supplied land on the entry — `note` rides the
+// authored `message` face (R10's dismount/beach lines, and from Phase 2 the
+// lost-roll detail) through TravelEntry's existing message line. Hoisted out
+// of logTravel (the complexity ceiling).
+function travelRowExtras({ battleMap, linkedMap, refusal, note, lost, evt }) {
+    return {
+        ...(battleMap ? { battleMap } : {}),
+        ...(linkedMap ? { linkedMap } : {}),
+        ...(refusal ? { refusal } : {}),
+        ...(note ? { message: note } : {}),
+        ...(lost ? { lost } : {}),
+        // Owner 2026-12-27 (Chronicle-as-story): the fired event's description
+        // prose rides every row that carries the event (advance_with_event /
+        // event_accept / event_skip / event_reroll) — the Chronicle reads as
+        // the STORY, not just a title stamp. Rows without a described event
+        // keep their byte-identical shape (the spread is opt-in like the rest).
+        ...(evt && typeof evt.description === 'string' && evt.description
+            ? { eventDescription: evt.description }
+            : {}),
+    };
+}
+
+// R5 render-lane ring law (owner ruling 2026-12-27): the party marker and the
+// step-adjacency click lane ring the BELIEVED position while a trip is live —
+// idle (no believed face) the ring is the actual position. File-local pure
+// helper (the hexTerrainAt precedent).
+function travelRenderPos(believed, actual) {
+    return believed || actual;
+}
+
+// R5 GM ghost gate: the actual-position ghost overlay shows ONLY on a GM
+// client AND only while the believed and actual faces diverge (the party is
+// lost) — players never see the truth face (the one GM-private face in the
+// travel lane). Plain field compare (two integers, no lodash dependency).
+function lostGhostPos(isLocalhost, believed, actual) {
+    if (!isLocalhost || !believed || !actual) return null;
+    return believed.col === actual.col && believed.row === actual.row ? null : actual;
+}
 
 // Mount auto-fit branch of the view-normalize layout pass (XF backlog
 // 2026-11-16): ONLY an UNSTAMPED-or-stale document (heldFitVersion differs
@@ -273,12 +303,12 @@ function isVisitorCombatAccept(pendingEvent, isLocalhost) {
     return !!pendingEvent && pendingEvent.type === 'combat' && !isLocalhost;
 }
 
-// Journey-trail append at the advance seam (map-campaign-weave §4): the hex
+// Journey-trail append at the step seam (map-campaign-weave §4): the hex
 // just entered joins the persistent record (+ any POI standing on it —
-// landmarks the party passed). Hoisted module pair so handleAdvance carries
-// zero branches of its own; appended at the ADVANCE seam only (the plan's
-// no-timers law: never a clock), covering the arrival hex too (arrival IS a
-// moved press). The loader stamps the trail onto the document's travelState
+// landmarks the party passed). Hoisted module pair so handleStep carries
+// zero branches of its own; appended at the STEP seam only (the plan's
+// no-timers law: never a clock) — every moved press records its hex. The
+// loader stamps the trail onto the document's travelState
 // and one autosave PUT rides the debounce.
 function poisOnHex(pois, hex) {
     return pois.filter(p => p.col === hex.col && p.row === hex.row).map(p => p.id);
@@ -286,7 +316,11 @@ function poisOnHex(pois, hex) {
 
 function recordTrailStep(result, nextHex, pois, appendJourneyTrail) {
     if (!result.moved || !nextHex) return;
-    appendJourneyTrail({ hex: nextHex, poiIds: poisOnHex(pois, nextHex) });
+    // R5 (Phase 2): the trail is the ACTUAL path — a drifted step appends the
+    // hex the party LANDED on (result.actual always rides the step result; on
+    // every oriented step it equals the clicked hex), never the hex it meant.
+    const landed = result.actual;
+    appendJourneyTrail({ hex: landed, poiIds: poisOnHex(pois, landed) });
 }
 
 // Journey-so-far summary chip (map-campaign-weave §4): the trail count every
@@ -437,6 +471,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         rivers, setRivers,
         roads, setRoads,
         pois, setPois,
+        placedEncounters, setPlacedEncounters,
         marchingOrder, setMarchingOrder,
         partyPosition, setPartyPosition,
         weather, setWeather,
@@ -462,8 +497,8 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // Declared ABOVE the zoom lane so the keyboard camera keys arm ONLY in
     // 2D mode (the 3D diorama runs its own key lane).
     const [viewMode, setViewMode] = useState('2d');
-    const zoomPan = useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, panY, setPanY, keyboardEnabled: viewMode === '2d', storedViewRef });
-    const { svgWidth, svgHeight, zoomIn, zoomOut, resetView, clampPan, centerView,
+    const zoomPan = useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, panY, setPanY, keyboardEnabled: viewMode === '2d', storedViewRef, partyPosition });
+    const { svgWidth, svgHeight, zoomIn, zoomOut, resetView, centerOnParty, clampPan, centerView,
         panning, handlePanStart, handlePanMove, handlePanEnd } = zoomPan;
 
     // ── Hex hover & coordinate conversion ──
@@ -504,7 +539,13 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     const travelMgmt = useTravelManagement({
         hexCols, hexRows, terrain, partyPosition,
         onPartyMove: setPartyPosition,
-        weather, monsters, playerLevels, roads, characters, campaignName,
+        weather, monsters, playerLevels, roads, rivers, characters, campaignName,
+        // R7 (Phase 3): the map document's placements — the pressure counter's
+        // freeze gate + the fire lane's placed roll read them (B's loader slot).
+        placedEncounters,
+        // R8 (Phase 4): the marching order — the party size camp consumes
+        // rations at (the forage refill pays at the same count).
+        marchingOrder,
         initialTravelState: travelInit,
         onTravelStateChange: setTravelStateRef,
     });
@@ -534,22 +575,6 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         // instead of resetting or cancelling the session that owns it.
         campaignName,
     }), travelMgmt);
-
-    // Shared-adoption arrival notice (backlog JT 2026-11-11): a tab that only
-    // WATCHES the shared trip gets the same arrival toast when the echo lane
-    // flips travel-mode inactive with the arrival sentence — per-client
-    // one-shot, display-only (see hooks/useArrivalEchoNotice.js). The ref
-    // marks a LOCAL completing press so the presser keeps the single
-    // synchronous toast of handleAdvance untouched.
-    const localArrivalRef = useRef(false);
-    useArrivalEchoNotice({
-        isTripVisible: travelMgmt.isTravelActive,
-        lastMessage: travelMgmt.lastMessage,
-        localArrivalRef,
-        // Inlined one-line wrapper (the hook's effect is ref-guarded and
-        // idempotent — exactly-once per trip regardless of this identity).
-        onArrival: () => showMapToast(TRIP_ARRIVAL_TOAST_MESSAGE),
-    });
 
     // ── POI management ──
     const poiMgmt = usePoiManagement({ pois, setPois, roads, setRoads, terrain, hexCols, hexRows, getHexFromEvent, tool });
@@ -591,8 +616,12 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // every other travel row so existing shapes remain byte-identical. The
     // linkedMap/refusal pair names the target and refusal reason on an
     // enter_refused row (stale POI-link gate) with the same opt-in rule.
+    // `note` (R10, hex-crawl-travel-rework) rides the step row's authored
+    // `message` face — the mutual-exclusion dismount/beach lines and, from
+    // Phase 2, the lost-roll detail — through TravelEntry's existing message
+    // line (no new travel action, no TRAVEL_ACTION_CONFIG churn).
     const logTravel = useCallback((action, hex, tileTerrain, w, opts = {}) => {
-        const { evt, battleMap, linkedMap, refusal } = opts;
+        const { evt } = opts;
         addEntry({
             type: 'travel', action,
             hex: hex || null,
@@ -601,9 +630,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             weatherIcon: w?.icon || null,
             eventType: evt?.type || null,
             eventTitle: evt?.title || null,
-            ...(battleMap ? { battleMap } : {}),
-            ...(linkedMap ? { linkedMap } : {}),
-            ...(refusal ? { refusal } : {}),
+            ...travelRowExtras(opts),
         });
     }, [addEntry]);
 
@@ -611,7 +638,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // The modal/panel orchestration + the challenge audit rows (opened / roll /
     // resolved / provoked) — they carry challenge identity fields the generic
     // logTravel shape does not, so the hook owns them (the useTravelRoutePlanning
-    // precedent). logChallengeOpened is returned for handleAdvance /
+    // precedent). logChallengeOpened is returned for handleStep /
     // handleEventReroll, which mint it for the challenge their seams fire.
     const { logChallengeOpened, handleChallengeRoll, handleChallengeResolve, handleProvoke } =
         useTravelChallengeControls({ travelMgmt, addEntry, showMapToast, terrain, weather, partyPosition });
@@ -637,7 +664,21 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         const newWeather = handleGenerateWeather();
         travelMgmt.forceCamp(newWeather);
         const pos = travelMgmt.currentPosition || partyPosition;
-        logTravel('camp', pos, hexTerrainAt(terrain, pos), weather);
+        // R8 (Phase 4): the camp row carries the ration warning when the pool
+        // crossed into the very-low/out-of faces (the banners are the panel's;
+        // the LOG names them once per camp — automation-must-log). The post-
+        // camp pool reads the STORE synchronously (the camp wrote it this tick;
+        // the synced React value lags).
+        const rations = getRuntimeValue('campaign', 'travel-partyRations');
+        const daysLeft = travelMgmt.partySize > 0 && Number.isFinite(rations)
+            ? Math.floor(rations / travelMgmt.partySize) : null;
+        const rationNote = daysLeft === 0
+            ? 'Out of rations — the next camp enforces a forage challenge.'
+            : (daysLeft !== null && daysLeft <= 3)
+                ? `Very low rations — ${daysLeft} day${daysLeft === 1 ? '' : 's'} left.`
+                : null;
+        logTravel('camp', pos, hexTerrainAt(terrain, pos), weather,
+            { ...(rationNote ? { note: rationNote } : {}) });
     }, [travelMgmt, handleGenerateWeather, partyPosition, terrain, weather, logTravel]);
 
     const handleReRollWeather = useCallback(() => {
@@ -654,30 +695,67 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         }
     }, [handleGenerateWeather, travelMgmt, weather]);
 
-    const handleAdvance = useCallback(() => {
-        const nextIdx = travelMgmt.pathIndex + 1;
-        const nextHex = travelMgmt.path[nextIdx];
-        const result = travelMgmt.advanceOneHex();
+    // R7 (Phase 3): a FIRED placement starts the SAVED encounter at the travel
+    // hex — resolve the roster through the encounters lane (loud refusal when
+    // the saved row is gone or roster-less: never fabricate a fight), spawn
+    // through the event-accept idiom, and mint the audit row naming it. The
+    // advance row the step seam already logged speaks the march, never the
+    // ambush; this row is the ambush.
+    const startPlacedEncounter = useCallback(async (entry, hex) => {
+        try {
+            const saved = await loadEncounter(campaignName, entry.encounterId);
+            if (!saved || !Array.isArray(saved.monsters)) {
+                console.error('[HexMap] placed encounter refused — no saved encounter with a monster roster named', entry.encounterId);
+                return;
+            }
+            const monsterItems = generateMonsterPlacements(saved.monsters, 30);
+            await handleStartEncounter(hex.col, hex.row, monsterItems, typeof saved.title === 'string' ? saved.title : null);
+            logTravel('placed_fired', hex, hexTerrainAt(terrain, hex), weather,
+                { note: `Placed encounter "${typeof saved.title === 'string' ? saved.title : entry.encounterId}" fired at the traveled hex.` });
+        } catch (err) {
+            console.error('[HexMap] placed encounter start failed:', err);
+        }
+    }, [campaignName, generateMonsterPlacements, handleStartEncounter, logTravel, terrain, weather]);
+
+    // THE step lane (owner ruling R1, hex-crawl-travel-rework): a click on an
+    // adjacent hex steps the party there — no path, no arrival. The log row
+    // keeps the established `advance` action (the party advanced one hex);
+    // the `arrived` action is GONE with the arrival seam. Refusals log EXACTLY
+    // what stepToHex refused on (the reason field) — a blocked press never
+    // mints a row the log would read as a march or a spent day.
+    const handleStep = useCallback((hex) => {
+        const result = travelMgmt.stepToHex(hex);
 
         if (result.moved) {
-            const terrainKey = nextHex ? hexKey(nextHex.col, nextHex.row) : null;
-            const tileTerrain = terrainKey ? terrain[terrainKey] || 'plains' : null;
-            const action = result.event ? 'advance_with_event' : (result.arrived ? 'arrived' : 'advance');
-            logTravel(action, nextHex, tileTerrain, weather, { evt: result.event });
-            recordTrailStep(result, nextHex, pois, appendJourneyTrail);
+            const tileTerrain = hexTerrainAt(terrain, hex);
+            const action = result.event ? 'advance_with_event' : 'advance';
+            // R10 (owner ruling 2026-12-27): the step seam cleared an
+            // out-of-context transport boolean (stepping into water dismounts,
+            // stepping onto land beaches the boat) — the row carries the note
+            // through the log lane's authored-message face. Mutually exclusive
+            // by terrain: a hex is water or it is not.
+            const note = result.dismounted
+                ? 'Horses refuse the water — the party dismounts.'
+                : result.beached
+                    ? 'The party leaves the boat beached at the shore.'
+                    : null;
+            // R5 (Phase 2): the lost check's structured detail rides the row's
+            // own `lost` field (TravelEntry's lost line speaks it) — whose roll,
+            // the roll vs the terrain DC, and where a failure drifted the party.
+            logTravel(action, hex, tileTerrain, weather, {
+                evt: result.event,
+                ...(note ? { note } : {}),
+                ...(result.lost ? { lost: result.lost } : {}),
+            });
+            recordTrailStep(result, hex, pois, appendJourneyTrail);
             // A fired CHALLENGE rides a plain 'advance' row (the party moved) +
             // its own challenge_opened row (the narration stub speaks the
             // challenge — never the event descriptor's double speak).
-            if (result.challenge) logChallengeOpened(result.challenge, nextHex, tileTerrain);
-            if (result.arrived) {
-                // The panel just auto-closed (mode → inactive) — surface the
-                // completion where it stays visible (display only, no game
-                // state). localArrivalRef tells the echo-notice hook this
-                // commit's active→inactive flip is OUR press, already toasted.
-                localArrivalRef.current = true;
-                showMapToast(TRIP_ARRIVAL_TOAST_MESSAGE);
-            }
-        } else {
+            if (result.challenge) logChallengeOpened(result.challenge, hex, tileTerrain);
+            // R7 (Phase 3): a fired placement starts the saved encounter at
+            // the travel hex (its own audit row names it).
+            if (result.placed) startPlacedEncounter(result.placed, hex);
+        } else if (result.reason === 'day_exhausted' || result.reason === 'extreme_weather') {
             // Both blocked-day banner rows carry WHERE the party stands (bug
             // 2026-10-27-G for extreme_weather; banner-row terrain parity
             // owner ruling 2026-12-08 for day_exhausted): one pos/terrain
@@ -685,15 +763,11 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             // hexTerrainAt seam the event_skip/event_reroll twins use.
             const pos = travelMgmt.currentPosition || partyPosition;
             const tileTerrain = hexTerrainAt(terrain, pos);
-            if (travelMgmt.dayExhausted) {
-                logTravel('day_exhausted', pos, tileTerrain, weather);
-            } else if (weather?.moveCostMod === null) {
-                logTravel('extreme_weather', pos, tileTerrain, weather);
-            }
+            logTravel(result.reason, pos, tileTerrain, weather);
         }
 
         return result;
-    }, [travelMgmt, weather, terrain, partyPosition, logTravel, showMapToast, logChallengeOpened, pois, appendJourneyTrail]);
+    }, [travelMgmt, weather, terrain, partyPosition, logTravel, logChallengeOpened, pois, appendJourneyTrail, startPlacedEncounter]);
 
     // ── Map link sources (settlement-maps plan §4 item 5.1) ──
     // BOTH picker lists load from ONE maps-list fetch: city/settlement POIs
@@ -767,7 +841,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
 
     // ── SSE sync ──
     const { handleSSEEvent: handleMapDataEvent } = useHexMapSSESync({
-        campaignName, mapName, setGridSize, setHexCols, setTerrain, setRivers, setRoads, setPois,
+        campaignName, mapName, setGridSize, setHexCols, setTerrain, setRivers, setRoads, setPois, setPlacedEncounters,
         setZoom, setPanX, setPanY, setMarchingOrder, setPartyPosition, setMapData,
         setWeather,
         mergeUnflushedMarchingOrder,
@@ -970,23 +1044,30 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         // Chronicle read that action as "the party marched", so logging the
         // refusal would have the log claim a march the panel simultaneously
         // reports as refused (bug-forced-march-refusal-still-logs-march).
-        // Same gate shape as handleAdvance's result.moved check.
+        // Same gate shape as handleStep's result.moved check.
         const marched = travelMgmt.forcedMarch();
         if (!marched) return;
         const pos = travelMgmt.currentPosition || partyPosition;
         logTravel('forced_march', pos, hexTerrainAt(terrain, pos), weather);
     }, [travelMgmt, partyPosition, terrain, weather, logTravel]);
 
-    // ── Travel destination selection (SVG click) ──
-    // Own-hex clicks stay a machine-lane no-op (zero change-data/log writes);
-    // they only flip the local hint flag so the panel explains the dead click.
-    // The commit itself delegates to the route-planning hook (journey route
-    // choices): feature off → today's single A* commit; visitor → named
-    // refusal; GM → generate/commit/picker.
+    // ── Travel hex click (SVG click) — the manual-step lane (owner ruling
+    // R1): ADJACENT clicks STEP the party (arm first when travel is idle —
+    // stepToHex reads the store synchronously, so the arm+step same-tick race
+    // is handled inside the seam); FAR clicks route to the route ADVISOR
+    // (journey route choices: corridors from the clicked destination — the
+    // GM reads the advice and steps hex by hex). Own-hex clicks stay a
+    // machine-lane no-op (zero change-data/log writes); they only flip the
+    // local hint flag so the panel explains the dead click.
     const handleTravelHexClick = useCallback((hex) => {
         if (!partyPosition || !hex) return;
         if (hex.col < 0 || hex.col >= hexCols || hex.row < 0 || hex.row >= hexRows) return;
-        if (hex.col === partyPosition.col && hex.row === partyPosition.row) {
+        // R5 ring law (owner ruling 2026-12-27): the own-hex check AND the
+        // step-adjacency ring read the BELIEVED position while a trip is live
+        // — the GM steps from what the party thinks it stands on; the actual
+        // face diverges only after a drifted step (the GM ghost shows it).
+        const ring = travelRenderPos(travelMgmt.believedPosition, partyPosition);
+        if (hex.col === ring.col && hex.row === ring.row) {
             if (travelMgmt.isTravelActive) setOwnHexHint(true);
             return;
         }
@@ -994,8 +1075,23 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         if (!travelMgmt.isTravelActive) {
             travelMgmt.startPlanning();
         }
+        const adjacent = offsetNeighbors(ring.col, ring.row)
+            .some(nb => nb.col === hex.col && nb.row === hex.row);
+        if (adjacent) {
+            handleStep(hex);
+            return;
+        }
         routePlanning.planRouteChoice(hex);
-    }, [partyPosition, hexCols, hexRows, travelMgmt, routePlanning]);
+    }, [partyPosition, hexCols, hexRows, travelMgmt, handleStep, routePlanning]);
+
+    // R5 (Phase 2): a GM marker drag is a DELIBERATE reposition — it re-orients
+    // the party (believed = actual; a lost party does not stay lost across a GM
+    // move). Idle (no trip): the believed key stays untouched — it is a
+    // trip-lifetime face (COMPLETED_TRIP_KEYS retires it on both exits).
+    const handlePartyReposition = useCallback((pos) => {
+        setPartyPosition(pos);
+        if (travelMgmt.isTravelActive) travelMgmt.setBelievedPosition(pos);
+    }, [setPartyPosition, travelMgmt]);
 
     // ── POI drop from panel ──
     const handleDrop = useCallback((e) => {
@@ -1035,8 +1131,6 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 roads={roads}
                 pois={pois}
                 partyPosition={partyPosition}
-                travelPath={travelMgmt.path}
-                travelPathIndex={travelMgmt.pathIndex}
                 weather={weather}
                 isLocalhost={isLocalhost}
                 onExit={() => setViewMode('2d')}
@@ -1055,7 +1149,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 tool={tool} setTool={setTool}
                 selectedTerrain={selectedTerrain} setSelectedTerrain={setSelectedTerrain}
                 terrainTypes={TERRAIN_TYPES}
-                zoomIn={zoomIn} zoomOut={zoomOut} resetView={resetView}
+                zoomIn={zoomIn} zoomOut={zoomOut} resetView={resetView} centerOnParty={centerOnParty}
                 zoom={zoom}
                 poiPanelOpen={poiPanelOpen} setPoiPanelOpen={setPoiPanelOpen}
                 gridSize={gridSize}
@@ -1243,22 +1337,40 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             bigPicture={bigPicture}
                         />
                         <PartyMarkerLayer
-                            position={partyPosition}
+                            position={travelRenderPos(travelMgmt.believedPosition, partyPosition)}
                             HEX_SIZE={HEX_SIZE}
                             hexCols={hexCols} hexRows={hexRows}
-                            onPositionChange={setPartyPosition}
+                            onPositionChange={handlePartyReposition}
                             svgRef={svgRef}
                             onEncounter={handleStartEncounter}
-                            contextMenuOpen={partyContextMenu !== null && partyContextMenu.col === (partyPosition?.col) && partyContextMenu.row === (partyPosition?.row)}
+                            contextMenuOpen={partyContextMenu !== null && partyContextMenu.col === (travelRenderPos(travelMgmt.believedPosition, partyPosition)?.col) && partyContextMenu.row === (travelRenderPos(travelMgmt.believedPosition, partyPosition)?.row)}
                             onContextMenu={(col, row) => setPartyContextMenu({ col, row })}
                             travelMode={travelMgmt.travelMode}
-                            onAdvance={handleAdvance}
+                            onCamp={handleForceCamp}
                             onCancelTravel={travelMgmt.cancelTravel}
+                            // R5 (Phase 2): the GM-only ghost overlay — the
+                            // ACTUAL position, shown only while it diverges from
+                            // the believed face the marker rings (players never
+                            // see the truth face; the one GM-private face in the
+                            // travel lane).
+                            ghostPosition={lostGhostPos(isLocalhost, travelMgmt.believedPosition, partyPosition)}
                         />
-                        <TravelPathLayer
-                            path={travelMgmt.path}
-                            pathIndex={travelMgmt.pathIndex}
-                            partyPosition={partyPosition}
+                        {/* R12 shared decision face (owner ruling 2026-12-27):
+                            a cost chip on every adjacent hex of the party's
+                            position, rendered for EVERY origin while travel
+                            mode is active — the players declare the next hex,
+                            so every option's price (red = over the day's
+                            remaining budget) is visible before anyone commits.
+                            Chrome only (pointerEvents none — the hex's own
+                            click lane stays the only hit target); entries come
+                            from the hook's stepCostEntries read seam (same
+                            cost+floor formula as the step). Phase 2 rings the
+                            BELIEVED position (the step seam's ring swaps with
+                            it). */}
+                        <HexStepCostBadges
+                            center={partyPosition}
+                            entries={stepCostBadgeEntries(travelPanelOpen, travelMgmt)}
+                            HEX_SIZE={HEX_SIZE}
                         />
                         {/* Pre-commit route candidates (travel-route-choices
                             plan §3): dashed hues + name labels + click-to-
@@ -1406,15 +1518,13 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     travelMode={travelMgmt.travelMode}
                     travelPace={travelMgmt.travelPace}
                     destination={travelMgmt.destination}
-                    path={travelMgmt.path}
-                    pathIndex={travelMgmt.pathIndex}
+                    currentPosition={travelMgmt.currentPosition}
                     accruedCost={travelMgmt.accruedCost}
                     dailyBudget={travelMgmt.dailyBudget}
                     dayExhausted={travelMgmt.dayExhausted}
                     lastMessage={travelMgmt.lastMessage}
                     proposedBy={travelMgmt.proposedBy}
                     paceInfo={travelMgmt.paceInfo}
-                    hexesRemaining={travelMgmt.hexesRemaining}
                     // One committed state (improve JT 2026-11-11 parity): the
                     // panel mounts on the SAME boolean the toolbar button's
                     // pressed face reads.
@@ -1423,15 +1533,8 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     terrain={terrain}
                     eventFrequency={travelMgmt.eventFrequency}
                     showOwnHexHint={ownHexHint}
-                    // Chrome-click feedback (backlog 2026-11-11 JU): dead panel
-                    // clicks while awaiting a destination ride the shared
-                    // .travel-toast lane (guards live in TravelPanel). An OPEN
-                    // route picker is not "awaiting" (the GM is choosing a
-                    // road), so the candidate count joins the predicate.
-                    awaitingDestination={travelAwaitingDestination(travelPanelOpen, travelMgmt.travelMode, travelMgmt.destination, routePlanning.routeCandidates.length)}
-                    onNoDestinationClick={() => showMapToast(AWAITING_DESTINATION_TOAST_MESSAGE)}
+                    hoveredHex={hoveredHex}
                     onChangePace={travelMgmt.changePace}
-                    onAdvance={handleAdvance}
                     onCancel={travelMgmt.cancelTravel}
                     onForceCamp={handleForceCamp}
                     onForcedMarch={handleForcedMarch}
@@ -1439,7 +1542,13 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     onReRollWeather={handleReRollWeather}
                     onSetEventFrequency={travelMgmt.setEventFrequency}
                     horseback={travelMgmt.horseback}
-                    onToggleHorseback={travelMgmt.toggleHorseback}
+                    onSetHorseback={travelMgmt.setHorseback}
+                    boat={travelMgmt.boat}
+                    onSetBoat={travelMgmt.setBoat}
+                    // R11 pre-commit read seam (owner 2026-12-27): the hover
+                    // row's cost leg + exceeds warning ride the hook's
+                    // stepPreview — the panel never re-derives economics.
+                    stepPreview={travelMgmt.stepPreview}
                     forcedMarchHours={travelMgmt.forcedMarchHours}
                     partyHasMaxExhaustion={travelMgmt.partyHasMaxExhaustion}
                     // Journey route choices (travel-route-choices plan §3):
@@ -1457,6 +1566,14 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     eventsUsed={travelMgmt.eventsUsed}
                     eventModShift={travelMgmt.eventModShift}
                     challengeOpen={!!travelMgmt.activeChallenge}
+                    // R6 (Phase 3): the Events row's base leg climbs from the
+                    // pressure counter — the roll reads the SAME breakdown.
+                    pressureCounter={travelMgmt.pressureCounter}
+                    // R8 (Phase 4): the rations row — pool + party size (the
+                    // days-remaining readout divides by it). READ-ONLY (the
+                    // pool consolidates the bags; nobody sets it).
+                    partyRations={travelMgmt.partyRations}
+                    partySize={travelMgmt.partySize}
                 />
 
                 <EventDialog

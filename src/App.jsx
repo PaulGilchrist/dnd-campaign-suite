@@ -858,7 +858,7 @@ function handleChecklistNavigate(view, intent, target, setActiveView) {
 
 function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme, toggleTheme, onRenameCampaign, onDeleteCampaign, setActiveView, restoredSnapshot, hiddenViews, onOpenSettlementMap, onCreateSettlementMap, onOpenDungeonMap, onCreateDungeonMap }) {
   const views = {
-    encounter: <EncounterBuilder characters={characters} campaignName={campaignName} onJoinEncounter={() => setActiveView('initiative')} />,
+    encounter: <EncounterBuilder characters={characters} campaignName={campaignName} isLocalhost={isLocalhost} onJoinEncounter={() => setActiveView('initiative')} />,
     notes: <Notes campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} />,
     quests: <Quests campaignName={campaignName} isLocalhost={isLocalhost} />,
     // Player quest board — read-only shared-table theatre (open to visitors;

@@ -2,16 +2,18 @@
 // @maintained-by-ai 2026-12-25
 // Lane: useTravelManagement's L5 §10.1 session-phase OWNERSHIP seam
 // (bug-autoencounter-travel-phase-clobber): an INACTIVE exit restores
-// exploration WHILE AND ONLY WHILE travel owns the phase. Both exit lanes
-// that pay the law are pinned — the quiet cancelTravel seam call
-// (useTravelManagement.js:610) and the arrival setter-wrapper
-// (:795→:226) — negative (foreign `encounter` phase survives, zero writes,
-// zero audit) and positive (travel-owned phase restored exactly once with
-// its session_phase audit).
+// exploration WHILE AND ONLY WHILE travel owns the phase.
+//
+// HEX-CRAWL REWORK (owner ruling 2026-12-27): ARRIVAL is GONE — travel ends
+// only by closing the panel (cancelTravel). The former SECOND exit lane (the
+// arrival setter-wrapper INACTIVE branch) is deleted with the feature; the
+// quiet cancelTravel seam call is now the SOLE INACTIVE exit that pays the
+// phase law, pinned here negative (foreign `encounter` phase survives, zero
+// writes, zero audit) and positive (travel-owned phase restored exactly once
+// with its session_phase audit).
 // Owned elsewhere: travel-mode state + travel engine (useTravelManagement
-// .test.js); the TRAVELING producer and the arrival POSITIVE restore
-// (useTravelManagement.traveling-phase.test.js); phase state-machine
-// internals (sessionService.test.js).
+// .test.js); the TRAVELING producer (useTravelManagement.traveling-phase.
+// test.js); phase state-machine internals (sessionService.test.js).
 // Live repro: an auto-encounter writes phase `encounter`, the battle-map
 // remount fires cancelTravel → INACTIVE — which must not regress the phase
 // while monsters sit on the initiative tracker.
@@ -20,9 +22,8 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
-  getHexMoveCostWithRoad: vi.fn(() => 1),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -103,7 +104,6 @@ vi.mock('../../services/ui/logService.js', () => ({
 
 const { getRuntimeValue, setRuntimeValue } = await import('../runtime/useRuntimeState.js');
 const { addEntry } = await import('../../services/ui/logService.js');
-const { calculatePath } = await import('../../services/campaign/travelService.js');
 
 const CN = 'test-campaign';
 
@@ -147,7 +147,7 @@ describe('useTravelManagement — session-phase ownership (bug-autoencounter-tra
     // repro order: Accept → auto phase write → tool-sync cancelTravel).
     phaseIs('encounter');
     const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
+    act(() => { result.current.setDestination({ col: 2, row: 0 }); });
 
     // async act flushes the setSessionPhase microtasks so the zero-write
     // assertion measures the settled state, not just the synchronous half.
@@ -162,34 +162,13 @@ describe('useTravelManagement — session-phase ownership (bug-autoencounter-tra
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('arrival (advanceOneHex INACTIVE branch) likewise leaves an `encounter` phase alone', async () => {
-    // The SECOND exit lane that pays the phase law: arrival rides the
-    // per-key setter wrapper, cancelTravel the quiet seam call — both must
-    // honor the same ownership gate (syncSessionPhaseForMode call sites).
-    calculatePath.mockReturnValue([{ col: 0, row: 0 }, { col: 1, row: 0 }]);
-    phaseIs('encounter');
-    const { result } = renderHook(() => useTravelManagement({
-      ...baseArgs,
-      initialTravelState: { travelMode: 'traveling' },
-    }));
-    act(() => { result.current.setDestinationAndPath({ col: 1, row: 0 }); });
-
-    let res;
-    await act(async () => { res = result.current.advanceOneHex(); });
-
-    expect(res.arrived).toBe(true);
-    expect(result.current.travelMode).toBe('inactive');
-    expect(phaseWrites()).toHaveLength(0);
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
   it('travel owns the phase ⇒ cancelTravel restores exploration exactly once with its session_phase audit', async () => {
     // The gate must not OVER-block: a travel-owned phase is returned to
     // exploration by the quiet exit — one write, one audit, previousPhase
     // naming the phase travel actually held.
     phaseIs('travel');
     const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
+    act(() => { result.current.setDestination({ col: 2, row: 0 }); });
     setRuntimeValue.mockClear();
     addEntry.mockClear();
 

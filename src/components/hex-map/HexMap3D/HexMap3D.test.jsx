@@ -11,7 +11,7 @@ import HexMap3D from './HexMap3D.jsx';
 // dispatch, the counts line (singular/plural + hidden-POI table), the
 // camera-hint placement, the a11y tier, scene lifecycle (loading/error,
 // late-init release, dispose-once), the exact structural → buildMap payload,
-// the patch lanes (party/travelPath/weather/toggles) that must NEVER reach
+// the patch lanes (party/weather/toggles) that must NEVER reach
 // buildMap (the indoor camera-reset bug class), and the ready-gated camera
 // controls.
 // hex3dScene.js is mocked with a full call-arg census surface; three.js is
@@ -20,7 +20,6 @@ import HexMap3D from './HexMap3D.jsx';
 const buildMapMock = vi.fn();
 const setTogglesMock = vi.fn();
 const updatePartyMock = vi.fn();
-const updateTravelPathMock = vi.fn();
 const setWeatherMock = vi.fn();
 const topDownMock = vi.fn();
 const stepCameraMock = vi.fn();
@@ -59,9 +58,6 @@ vi.mock('./hex3dScene.js', () => ({
         updateParty(partyPosition) {
             updatePartyMock(partyPosition);
         }
-        updateTravelPath(path, pathIndex) {
-            updateTravelPathMock(path, pathIndex);
-        }
         setWeather(weather) {
             setWeatherMock(weather);
         }
@@ -95,8 +91,6 @@ const hex3dProps = (overrides = {}) => ({
     roads,
     pois,
     partyPosition: { col: 3, row: 3 },
-    travelPath: [],
-    travelPathIndex: 0,
     weather: null,
     isLocalhost: true,
     onExit: vi.fn(),
@@ -257,7 +251,6 @@ describe('HexMap3D', () => {
         expect(setTogglesMock).toHaveBeenCalledWith({ showLabels: true, showWeather: true });
         // Patch lanes paint once ready.
         expect(updatePartyMock).toHaveBeenCalledWith({ col: 3, row: 3 });
-        expect(updateTravelPathMock).toHaveBeenCalledWith([], 0);
         expect(setWeatherMock).toHaveBeenCalledWith(null);
     });
 
@@ -311,28 +304,24 @@ describe('HexMap3D', () => {
         spy.mockRestore();
     });
 
-    it('patches party, travel path and weather WITHOUT a scene rebuild', async () => {
+    it('patches party and weather WITHOUT a scene rebuild', async () => {
         const { props, rerender } = renderHex3D();
         await act(async () => {});
         expect(buildMapMock).toHaveBeenCalledTimes(1);
         buildMapMock.mockClear();
         setTogglesMock.mockClear();
 
-        const pathB = [{ col: 3, row: 3 }, { col: 4, row: 3 }];
         const weatherB = { label: 'Rain', icon: 'cloud-rain' };
         await act(async () => {
             rerender(
                 <HexMap3D
                     {...props}
                     partyPosition={{ col: 4, row: 3 }}
-                    travelPath={pathB}
-                    travelPathIndex={1}
                     weather={weatherB}
                 />
             );
         });
         expect(updatePartyMock).toHaveBeenLastCalledWith({ col: 4, row: 3 });
-        expect(updateTravelPathMock).toHaveBeenLastCalledWith(pathB, 1);
         expect(setWeatherMock).toHaveBeenLastCalledWith(weatherB);
         // The camera-reset bug class: patch lanes must NEVER full-rebuild.
         expect(buildMapMock).not.toHaveBeenCalled();

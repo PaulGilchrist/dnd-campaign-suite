@@ -8,6 +8,14 @@
  * kept only its unique hook-face retirement (the store bytes + travelMode are
  * pinned in quiet-cancel.test.js)).
  *
+ * HEX-CRAWL REWORK (owner ruling 2026-12-27): the manual-step model retired
+ * travel-path/travel-pathIndex — the deferred reset set is now just
+ * travel-destination + travel-lastMessage, and the plan commit is
+ * setDestination (advisor target, no path). Arrival is GONE, so the
+ * "surviving arrival prose" face is migrated to a generic surviving-prose
+ * fixture (the deferred lastMessage reset itself is unchanged — the source
+ * documents it: the null stays DEFERRED to the plan commit).
+ *
  * The Travel-mode toolbar press used to POST six change-data keys at once —
  * travel-mode:'planning' plus FOUR preemptive null/[] resets
  * (travel-destination/-path/-pathIndex/-travel-lastMessage) and the
@@ -21,11 +29,11 @@
  *   this file owns the arm batch CENSUS; arm-budget.test.js owns the fold's
  *   value law and the guard cycle). No null/[] resets, no setRuntimeValue
  *   per-key writes;
- * - a surviving arrival sentence is never re-POSTed or nulled by arming — it
+ * - a surviving lastMessage prose is never re-POSTed or nulled by arming — it
  *   rides untouched until the plan commit retires it;
- * - the deferred resets land at the plan commit: setDestinationAndPath writes
- *   the full route in ONE batched write with real values (destination/path/
- *   pathIndex) + the honest lastMessage retire + mode planning;
+ * - the deferred resets land at the plan commit: setDestination writes the
+ *   advisor target + the honest lastMessage retire + mode planning in ONE
+ *   batched write;
  * - cancelTravel still fully retires the trip — this file owns the retirement
  *   FACE (hook + store bytes per quiet-cancel.test.js's ownership map); the
  *   exit CENSUS (one batched record, zero per-key POSTs, exactly the DELETE
@@ -38,12 +46,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
-import { tripOwnerStamp, TRIP_OWNER_KEY, TRIP_ARRIVAL_MESSAGE } from '../../services/maps/travelSession.js';
+import { tripOwnerStamp, TRIP_OWNER_KEY } from '../../services/maps/travelSession.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
-  getHexMoveCostWithRoad: vi.fn(() => 1),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -56,7 +63,6 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
@@ -109,8 +115,6 @@ const { getStore, setRuntimeValue, setRuntimeObject } = await import('../runtime
 
 const RESET_KEYS = [
   'travel-destination',
-  'travel-path',
-  'travel-pathIndex',
   'travel-lastMessage',
 ];
 
@@ -152,18 +156,22 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     expect(campaign).toBe('test-campaign');
     // …carrying ONLY the mode + the proposer identity + the day-pool budget
     // fold (improve 2026-12-05 run-BA: budget key absent ⇒ it rides the arm
-    // batch; useTravelManagement.arm-budget.test.js owns the value law).
+    // batch; useTravelManagement.arm-budget.test.js owns the value law) + the
+    // believed-position stamp (R5) + the rations consolidation seed (R8 — the
+    // pool is absent in a fresh store, so the first arm seeds it from the
+    // players' carried bags; the value law lives in useTravelManagement.test.js).
     expect(Object.keys(properties).sort()).toEqual(
-      ['travel-dailyBudget', 'travel-mode', TRIP_OWNER_KEY].sort(),
+      ['travel-believedPosition', 'travel-dailyBudget', 'travel-mode', 'travel-partyRations', TRIP_OWNER_KEY].sort(),
     );
     expect(properties['travel-mode']).toBe('planning');
     expect(properties[TRIP_OWNER_KEY]).toEqual(tripOwnerStamp());
     expect(properties[TRIP_OWNER_KEY].label).toBe('GM'); // jsdom = localhost origin
     expect(properties['travel-dailyBudget']).toBe(6); // mocked base budget
+    expect(properties['travel-partyRations']).toBe(0); // no carried rations in the fixture
     // …and ZERO per-key setRuntimeValue writes (no claim/reset storm).
     expect(setRuntimeValue).not.toHaveBeenCalled();
     // The deferred reset keys are NEVER TOUCHED — not even parked on null:
-    // arming adds no travel-destination/-path/-pathIndex/-lastMessage bytes.
+    // arming adds no travel-destination/-lastMessage bytes.
     RESET_KEYS.forEach((key) => {
       expect(getStore('campaign').has(key)).toBe(false);
     });
@@ -171,28 +179,34 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     expect(result.current.travelMode).toBe('planning');
     expect(result.current.isTravelActive).toBe(true);
     expect(result.current.destination).toBeNull();
-    expect(result.current.path).toEqual([]);
+    // The path-lane exports are GONE with the manual-step model.
+    expect(result.current.path).toBeUndefined();
+    expect(result.current.pathIndex).toBeUndefined();
   });
 
-  it('arming after an arrival keeps the surviving arrival prose out of new writes (deferred, not re-POSTed)', () => {
-    // Post-arrival store shape: trip keys removed, arrival sentence SURVIVES
-    // by design (the observer echo notice reads it after the panel unmounts).
+  it('arming never re-POSTs or nulls a surviving lastMessage prose (deferred to the plan commit)', () => {
+    // A surviving lastMessage prose rides the store (e.g. persisted from a
+    // prior trip's header the exit did not retire). Arming must leave it
+    // UNTOUCHED — the null reset is DEFERRED to the plan commit (the source
+    // documents this: lastMessage null stays deferred to setDestination/
+    // commitRoute, where fresh prose bytes replace it anyway).
     const store = getStore('campaign');
     store.set('travel-mode', 'inactive');
-    store.set('travel-lastMessage', TRIP_ARRIVAL_MESSAGE);
+    const SURVIVING_MESSAGE = '⚡ A travel event the panel header still shows';
+    store.set('travel-lastMessage', SURVIVING_MESSAGE);
 
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
 
     // Exactly one write, no null reset of travel-lastMessage anywhere, and
-    // the surviving sentence stays UNTOUCHED in the store (neither re-POSTed
+    // the surviving prose stays UNTOUCHED in the store (neither re-POSTed
     // nor nulled)…
     expect(setRuntimeObject).toHaveBeenCalledTimes(1);
     expect(setRuntimeObject.mock.calls[0][1]).not.toHaveProperty('travel-lastMessage');
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(store.get('travel-lastMessage')).toBe(TRIP_ARRIVAL_MESSAGE);
+    expect(store.get('travel-lastMessage')).toBe(SURVIVING_MESSAGE);
     // …the stale byte is retired at the plan commit instead.
-    act(() => { result.current.setDestinationAndPath({ col: 1, row: 0 }); });
+    act(() => { result.current.setDestination({ col: 1, row: 0 }); });
     const planProps = setRuntimeObject.mock.calls[1][1];
     expect(planProps['travel-lastMessage']).toBeNull();
     expect(store.get('travel-lastMessage')).toBeNull();
@@ -205,19 +219,17 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     setRuntimeObject.mockClear();
 
     const to = { col: 1, row: 0 };
-    act(() => { result.current.setDestinationAndPath(to); });
+    act(() => { result.current.setDestination(to); });
 
     // The deferred resets (never touched at arm time) land HERE, once, with
-    // real values + the honest prose retire. (The hook face itself —
-    // destination/path/pathIndex/mode — is pinned in useTravelManagement.test.js
-    // "sets destination and path when path is non-empty".)
+    // the real advisor target + the honest prose retire. (The hook face
+    // itself — destination/mode — is pinned in useTravelManagement.test.js
+    // "sets the destination and arms planning without generating any path".)
     expect(setRuntimeObject).toHaveBeenCalledTimes(1);
     const [who, properties] = setRuntimeObject.mock.calls[0];
     expect(who).toBe('campaign');
     expect(properties).toEqual({
       'travel-destination': to,
-      'travel-path': [{ col: 0, row: 0 }, { col: 1, row: 0 }],
-      'travel-pathIndex': 0,
       'travel-lastMessage': null,
       'travel-mode': 'planning',
     });
@@ -228,7 +240,7 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
   it('cancel retires the armed+planned trip on the hook face too', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestinationAndPath({ col: 1, row: 0 }); });
+    act(() => { result.current.setDestination({ col: 1, row: 0 }); });
 
     act(() => { result.current.cancelTravel(); });
 
@@ -236,8 +248,6 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     // per quiet-cancel.test.js's ownership map (that file pins the exit CENSUS
     // and the store bytes off the same setup).
     expect(result.current.destination).toBeNull();
-    expect(result.current.path).toEqual([]);
-    expect(result.current.pathIndex).toBe(0);
     expect(result.current.lastMessage).toBeNull();
   });
 

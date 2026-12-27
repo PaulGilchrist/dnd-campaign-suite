@@ -15,12 +15,13 @@
  * Pinned contract:
  * - unmounting mid-trip performs ZERO change-data writes (no cancel, no key
  *   removal — leaving the map is not leaving the trip);
- * - remount restores destination/path/pathIndex/accruedCost/budget byte-
- *   identical (no new trip started, nothing cleared);
+ * - remount restores destination/accruedCost/budget byte-identical (no new
+ *   trip started, nothing cleared);
  * - a restore-only mount writes NOTHING on its own — no new trip, no resume
  *   publish (the deferred-publish and late-file-trip re-adoption lanes are
  *   owned by useTravelManagement.quiet-adopt-reconcile.test.js);
- * - Advance from the restored state moves the party (refs re-seeded at mount).
+ * - a step from the restored state moves the party (the day's budget/accrual
+ *   ride the module-level store the fresh instance reads).
  *
  * Lane map: publisher snapshot shapes are owned by useTravelManagement.
  * map-writeback.test.js; tool-sync reopen immunity by useTravelToolSync.
@@ -32,9 +33,8 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
-  getHexMoveCostWithRoad: vi.fn(() => 1),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -47,7 +47,6 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
@@ -105,7 +104,6 @@ vi.mock('../../services/ui/logService.js', () => ({
 
 const { setRuntimeValue, getStore } = await import('../runtime/useRuntimeState.js');
 
-const PATH = [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }];
 const DEST = { col: 3, row: 0 };
 
 const baseArgs = (partyPosition) => ({
@@ -129,22 +127,22 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
     _listeners.clear();
   });
 
-  it('restores the FULL trip after navigating away and back — zero writes on the excursion and restore, and advance continues from the restored state', () => {
-    // ── Leg 1: plan + advance on the map view ──
+  it('restores the FULL trip after navigating away and back — zero writes on the excursion and restore, and a step continues from the restored state', () => {
+    // ── Leg 1: plan + step on the map view ──
     const first = renderHook(() => useTravelManagement(baseArgs({ col: 0, row: 0 })));
-    act(() => { first.result.current.setDestinationAndPath(DEST); });
+    act(() => { first.result.current.startPlanning(); });   // bakes the day's budget
+    act(() => { first.result.current.setDestination(DEST); });
     let res;
-    act(() => { res = first.result.current.advanceOneHex(); });
+    act(() => { res = first.result.current.stepToHex({ col: 1, row: 0 }); });
     expect(res.moved).toBe(true);
 
     const before = {
       travelMode: first.result.current.travelMode,
       destination: first.result.current.destination,
-      pathIndex: first.result.current.pathIndex,
       accruedCost: first.result.current.accruedCost,
       dailyBudget: first.result.current.dailyBudget,
     };
-    expect(before).toEqual({ travelMode: 'traveling', destination: DEST, pathIndex: 1, accruedCost: 1, dailyBudget: 6 });
+    expect(before).toEqual({ travelMode: 'traveling', destination: DEST, accruedCost: 1, dailyBudget: 6 });
 
     // ── Leg 2: sidebar click → HexMap unmounts. Leaving is NOT leaving the
     // trip: the unmount must write no travel key (no cancel, no removals). ──
@@ -159,12 +157,11 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
     const store = getStore('campaign');
     expect(store.get('travel-mode')).toBe('traveling');
     expect(store.get('travel-destination')).toEqual(DEST);
-    expect(store.get('travel-path')).toHaveLength(4);
-    expect(store.get('travel-pathIndex')).toBe(1);
     expect(store.get('travel-accruedCost')).toBe(1);
+    expect(store.get('travel-dailyBudget')).toBe(6);
 
     // ── Leg 3: Maps → open the hex map again. Fresh hook instance, party at
-    // the advanced position. Cold mount reads the LIVE store bytes. ──
+    // the stepped position. Cold mount reads the LIVE store bytes. ──
     setRuntimeValue.mockClear();
     const onTravelStateChange = vi.fn();
     const secondArgs = { ...baseArgs({ col: 1, row: 0 }), onTravelStateChange };
@@ -173,11 +170,11 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
     // Panel state re-adopts EXACTLY: identical to pre-navigation values.
     expect(second.result.current.travelMode).toBe(before.travelMode);
     expect(second.result.current.destination).toEqual(before.destination);
-    expect(second.result.current.path).toEqual(PATH);
-    expect(second.result.current.pathIndex).toBe(before.pathIndex);
     expect(second.result.current.accruedCost).toBe(before.accruedCost);
     expect(second.result.current.dailyBudget).toBe(before.dailyBudget);
     expect(second.result.current.isTravelActive).toBe(true);
+    // The party's hex IS the position now (no path derivation).
+    expect(second.result.current.currentPosition).toEqual({ col: 1, row: 0 });
 
     // Restore-only mount = ZERO change-data writes (no new trip, no
     // re-adoption, no cancel — the hasRuntimeValue authority guard).
@@ -191,15 +188,14 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
     second.rerender();
     expect(onTravelStateChange).not.toHaveBeenCalled();
 
-    // ── Leg 4: Advance on the restored instance itself — the internal refs
-    // were re-seeded at mount, so the trip continues at pathIndex 2 and the
-    // party moves from col 1. ──
+    // ── Leg 4: step on the restored instance itself — the day's budget and
+    // accrual ride the module-level store the fresh instance reads, so the
+    // trip continues: the step charges onto the restored accrual (1 → 2). ──
     setRuntimeValue.mockClear();
     let res2;
-    act(() => { res2 = second.result.current.advanceOneHex(); });
+    act(() => { res2 = second.result.current.stepToHex({ col: 2, row: 0 }); });
     expect(res2.moved).toBe(true);
     expect(secondArgs.onPartyMove).toHaveBeenCalledWith({ col: 2, row: 0 });
-    expect(getStore('campaign').get('travel-pathIndex')).toBe(2);
     expect(getStore('campaign').get('travel-accruedCost')).toBe(2);
     second.unmount();
   });

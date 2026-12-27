@@ -35,9 +35,8 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
-  getHexMoveCostWithRoad: vi.fn(() => 1),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -50,7 +49,6 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
@@ -123,31 +121,28 @@ const snapshot = (overrides = {}) => ({
   travelMode: 'planning',
   travelPace: 'normal',
   destination: null,
-  path: [],
-  pathIndex: 0,
   accruedCost: 0,
   dailyBudget: 4,
   dayExhausted: false,
   forcedMarchHours: 0,
+  // R5 (Phase 2): the publish shape carries the believed position; the flows
+  // below seed trips WITHOUT it (pre-R5 store/file bytes) → the null face.
+  believedPosition: null,
   ...overrides,
 });
 
-// The LIVE store trip (survives the reload through change-data): the shorter
-// re-plan, destination (18,9) on a 4-hex path.
+// The LIVE store trip (survives the reload through change-data) and the STALE
+// file trip (the PREVIOUS plan whose debounced PUT was lost to the reload) —
+// they DIVERGE on destination. (The post-rework snapshot carries no
+// path/pathIndex — the manual-step model retired them.)
 const STORE_DEST = { col: 18, row: 9 };
-const STORE_PATH = [{ col: 20, row: 10 }, { col: 19, row: 10 }, { col: 18, row: 9 }, { col: 17, row: 9 }];
-// The STALE file trip (the PREVIOUS 180px plan whose debounced PUT was
-// lost to the reload): destination (17,9) on a 5-hex path.
 const FILE_DEST = { col: 17, row: 9 };
-const FILE_PATH = [{ col: 20, row: 10 }, { col: 19, row: 10 }, { col: 18, row: 10 }, { col: 17, row: 10 }, FILE_DEST];
 
 const seedStoreTrip = (t) => {
   const store = getStore('campaign');
   store.set('travel-mode', t.travelMode);
   store.set('travel-pace', t.travelPace);
   store.set('travel-destination', t.destination);
-  store.set('travel-path', t.path);
-  store.set('travel-pathIndex', t.pathIndex);
   store.set('travel-accruedCost', t.accruedCost);
   store.set('travel-dailyBudget', t.dailyBudget);
   store.set('travel-dayExhausted', t.dayExhausted);
@@ -172,7 +167,7 @@ describe('useTravelManagement — quiet-adopt reconciliation (store vs stale fil
   });
 
   it('holds the premature resume publish, then publishes EXACTLY ONE store snapshot when the file trip diverges', () => {
-    seedStoreTrip(snapshot({ destination: STORE_DEST, path: STORE_PATH }));
+    seedStoreTrip(snapshot({ destination: STORE_DEST }));
     const { rerender, onTravelStateChange } = renderAsyncFile();
 
     // Load window: the resume publish must NOT fire — applyExistingMap would
@@ -181,23 +176,22 @@ describe('useTravelManagement — quiet-adopt reconciliation (store vs stale fil
 
     // Document lands with the STALE trip → one reconciliation publish of the
     // ADOPTED store bytes (the loader dirty-gate turns it into one PUT).
-    act(() => { rerender({ t: snapshot({ destination: FILE_DEST, path: FILE_PATH }) }); });
+    act(() => { rerender({ t: snapshot({ destination: FILE_DEST }) }); });
 
     expect(onTravelStateChange).toHaveBeenCalledTimes(1);
     expect(onTravelStateChange).toHaveBeenCalledWith(snapshot({
       destination: STORE_DEST,
-      path: STORE_PATH,
     }));
 
     // Settle is idempotent: a later document re-render carrying the same
     // file bytes under a NEW identity (the SSE-echo shape) must NOT
     // re-publish — the reconciliation fires exactly once, not per render.
-    act(() => { rerender({ t: snapshot({ destination: FILE_DEST, path: FILE_PATH }) }); });
+    act(() => { rerender({ t: snapshot({ destination: FILE_DEST }) }); });
     expect(onTravelStateChange).toHaveBeenCalledTimes(1);
   });
 
   it('stays byte-silent when the loaded file trip equals the store trip (quiet resume)', () => {
-    const trip = snapshot({ travelMode: 'traveling', destination: STORE_DEST, path: STORE_PATH, pathIndex: 1, accruedCost: 1 });
+    const trip = snapshot({ travelMode: 'traveling', destination: STORE_DEST, accruedCost: 1 });
     seedStoreTrip(trip);
     const { rerender, onTravelStateChange } = renderAsyncFile();
 
@@ -210,7 +204,7 @@ describe('useTravelManagement — quiet-adopt reconciliation (store vs stale fil
   });
 
   it('adoption mount (store silent) is unchanged: one publish of the file bytes after materialization, never a null wipe', () => {
-    const fileTrip = snapshot({ travelMode: 'traveling', destination: FILE_DEST, path: FILE_PATH, pathIndex: 2, accruedCost: 1.5 });
+    const fileTrip = snapshot({ travelMode: 'traveling', destination: FILE_DEST, accruedCost: 1.5 });
     const { rerender, onTravelStateChange } = renderAsyncFile();
 
     act(() => { rerender({ t: fileTrip }); });
@@ -223,15 +217,13 @@ describe('useTravelManagement — quiet-adopt reconciliation (store vs stale fil
     // already holds them in ref + baseline, so this lands as zero PUTs.
     expect(onTravelStateChange).toHaveBeenCalledTimes(1);
     expect(onTravelStateChange).toHaveBeenCalledWith(snapshot({
-      travelMode: 'traveling', destination: FILE_DEST, path: FILE_PATH, pathIndex: 2, accruedCost: 1.5,
+      travelMode: 'traveling', destination: FILE_DEST, accruedCost: 1.5,
     }));
   });
 
   it('a file-less mount (fresh map) defers the resume publish but still publishes real mutations', () => {
     seedStoreTrip(snapshot({
       travelMode: 'traveling',
-      path: [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }],
-      pathIndex: 1,
       accruedCost: 1,
       dailyBudget: 6,
     }));
@@ -242,12 +234,11 @@ describe('useTravelManagement — quiet-adopt reconciliation (store vs stale fil
 
     // …but the write-back lane stays intact: a real mutation publishes.
     let res;
-    act(() => { res = result.current.advanceOneHex(); });
+    act(() => { res = result.current.stepToHex({ col: 1, row: 0 }); });
     expect(res.moved).toBe(true);
     expect(onTravelStateChange).toHaveBeenCalledTimes(1);
     expect(onTravelStateChange).toHaveBeenCalledWith(expect.objectContaining({
       travelMode: 'traveling',
-      pathIndex: 2,
       accruedCost: 2,
     }));
   });

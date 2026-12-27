@@ -16,6 +16,7 @@ function createArgs(overrides = {}) {
         setRivers: vi.fn(),
         setRoads: vi.fn(),
         setPois: vi.fn(),
+        setPlacedEncounters: vi.fn(),
         setZoom: vi.fn(),
         setPanX: vi.fn(),
         setPanY: vi.fn(),
@@ -85,6 +86,7 @@ describe('useHexMapSSESync', () => {
         ${'rivers'}         | ${'setRivers'}           | ${['river1']}
         ${'roads'}          | ${'setRoads'}            | ${['road1']}
         ${'pois'}           | ${'setPois'}             | ${{ x: 1, y: 2 }}
+        ${'placedEncounters'} | ${'setPlacedEncounters'} | ${[{ id: 'p1', encounterId: 'goblin-ambush', col: 3, row: 4, repeat: false }]}
         ${'zoom'}           | ${'setZoom'}             | ${2.5}
         ${'panX'}           | ${'setPanX'}             | ${100}
         ${'panY'}           | ${'setPanY'}             | ${200}

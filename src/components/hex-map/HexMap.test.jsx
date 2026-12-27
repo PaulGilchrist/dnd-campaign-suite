@@ -4,9 +4,9 @@
 // viewport buttons), tool-conditional SVG pointer·context routing, background-click cleanup,
 // delete-dialog lifecycle, exact child prop forwarding + layer paint order, and
 // POI drag-and-drop.
-// Travel-tool destination selection + advance logging live in HexMap.travel.test.jsx and
-// event-dialog dispatch, camp/weather commands, POI linked-map validation, TravelPanel flag
-// forwarding, and weather-overlay visibility live in HexMap.additional.test.jsx (#792 split).
+// Travel-tool hex-click step/advisor branching + step logging live in
+// HexMap.travel.test.jsx and event-dialog dispatch, camp/weather commands, POI linked-map validation,
+// TravelPanel flag forwarding, and weather-overlay visibility live in HexMap.additional.test.jsx (#792 split).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -24,7 +24,7 @@ if (!globalThis.PointerEvent) {
 // Capture props forwarded to each child so one render can verify container→child wiring
 // against the exact values HexMap.jsx computes from its hooks.
 const { childProps } = vi.hoisted(() => ({
-    childProps: { terrain: null, water: null, river: null, grid: null, road: null, poi: null, party: null, travelPath: null, subscriber: null },
+    childProps: { terrain: null, water: null, river: null, grid: null, road: null, poi: null, party: null, subscriber: null },
 }));
 
 // ── Mock child components ──
@@ -34,7 +34,6 @@ vi.mock('./HexGridLayer.jsx', () => ({ default: (props) => { childProps.grid = p
 vi.mock('./RiverLayer.jsx', () => ({ default: (props) => { childProps.river = props; return <g data-testid="river-layer" />; } }));
 vi.mock('./RoadLayer.jsx', () => ({ default: (props) => { childProps.road = props; return <g data-testid="road-layer" />; } }));
 vi.mock('./PartyMarkerLayer.jsx', () => ({ default: (props) => { childProps.party = props; return props.position ? <g data-testid="party-marker" /> : null; } }));
-vi.mock('./TravelPathLayer.jsx', () => ({ default: (props) => { childProps.travelPath = props; return <g data-testid="travel-path-layer" />; } }));
 vi.mock('./POILayer.jsx', () => ({ default: (props) => { childProps.poi = props; return <g data-testid="poi-layer" />; } }));
 vi.mock('./WeatherOverlay.jsx', () => ({ default: ({ weather }) => weather ? <div data-testid="weather-overlay" /> : null }));
 vi.mock('./EventDialog.jsx', () => ({ default: ({ event }) => event ? <div data-testid="event-dialog" /> : null }));
@@ -134,9 +133,9 @@ function makeMapLoader(overrides = {}) {
         weather: null, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
-        // Journey-trail contract fields (map-campaign-weave §4): the advance seam
-        // appends through appendJourneyTrail — the fixture must model the loader's
-        // real return shape or handleAdvance throws on a mocked hook.
+        // Journey-trail contract fields (map-campaign-weave §4): the step seam
+        // appends through appendJourneyTrail — the fixture must model the
+        // loader's real return shape or handleStep throws on a mocked hook.
         journeyTrail: { visitedHexes: [], visitedPois: [] },
         appendJourneyTrail: vi.fn(),
         resetJourneyTrail: vi.fn(),
@@ -207,18 +206,19 @@ function makeEncounterGeneration(overrides = {}) {
 function makeTravelMgmt(overrides = {}) {
     return {
         travelMode: 'inactive', travelPace: 'normal',
-        destination: null, path: [], pathIndex: 0,
+        destination: null,
         accruedCost: 0, dailyBudget: 4, dayExhausted: false,
         lastMessage: null, pendingEvent: null,
         eventFrequency: 'normal', rerollsRemaining: 3,
-        currentPosition: null, remainingSteps: [],
+        currentPosition: null,
         paceInfo: { id: 'normal', name: 'Normal' },
-        hexesRemaining: 0, horseback: false, forcedMarchHours: 0,
+        horseback: false, boat: false, forcedMarchHours: 0,
         partyHasMaxExhaustion: false,
         isTravelActive: false,
         startPlanning: vi.fn(), cancelTravel: vi.fn(),
-        setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(),
-        changePace: vi.fn(), advanceOneHex: vi.fn(() => ({ moved: false })),
+        setDestination: vi.fn(), setHorseback: vi.fn(), setBoat: vi.fn(), stepCostEntries: () => [],
+        setBelievedPosition: vi.fn(), believedPosition: null,
+        changePace: vi.fn(), stepToHex: vi.fn(() => ({ moved: false })),
         forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
         setEventFrequency: vi.fn(), setLastMessage: vi.fn(),
@@ -492,7 +492,8 @@ describe('HexMap', () => {
         expect(childProps.river).toEqual({ rivers: ml.rivers, hexCols, hexRows: 12 });
         expect(childProps.grid).toEqual({ hexCols, hexRows: 12 });
         expect(childProps.road).toEqual({ roads: ml.roads });
-        expect(childProps.travelPath).toEqual({ path: [], pathIndex: 0, partyPosition: ml.partyPosition });
+        // The TravelPathLayer is GONE with the manual-step model (owner ruling
+        // 2026-12-27) — no travel-path lane forwards to any child anymore.
         expect(childProps.poi).toEqual({
             pois: ml.pois,
             onPoiPointerDown: pm.handlePoiPointerDown,
@@ -526,13 +527,22 @@ describe('HexMap', () => {
             HEX_SIZE,
             hexCols,
             hexRows: 12,
-            onPositionChange: ml.setPartyPosition,
+            // R5 (Phase 2): the marker ring reads the BELIEVED position (idle
+            // trip: the actual one) and the GM-only ghost gate — the drag lane
+            // now rides a re-orient wrapper (setPartyPosition + believed sync),
+            // so the handler is pinned as a function; its drag behavior is
+            // pinned by the drag-re-orient test beside the travel lane.
+            onPositionChange: expect.any(Function),
+            ghostPosition: null,
             svgRef: expect.any(Object),
             onEncounter: eg.handleStartEncounter,
             contextMenuOpen: false,
             onContextMenu: expect.any(Function),
             travelMode: 'inactive',
-            onAdvance: expect.any(Function),
+            // The TRAVEL context menu's Camp action (owner ruling 2026-12-27:
+            // the marker's advance seam became the camp seam — travel ends
+            // only by closing the panel).
+            onCamp: expect.any(Function),
             onCancelTravel: tm.cancelTravel,
         });
         // Single shared SSE connection: the container's sync handler must be
@@ -555,6 +565,31 @@ describe('HexMap', () => {
         expect(at('terrain-layer')).toBeLessThan(at('river-layer'));
         expect(at('river-layer')).toBeLessThan(at('water-layer'));
         expect(at('water-layer')).toBeLessThan(at('hex-grid-layer'));
+    });
+
+    // R5 (Phase 2): a GM marker drag is a DELIBERATE reposition — the believed
+    // position syncs ONLY while a trip is live (the key is a trip-lifetime
+    // face: an idle drag must never mint one, and the exit retires it with the
+    // trip — quiet-cancel's census owns that leg).
+    it('the marker drag re-orients the believed position only while a trip is live', () => {
+        const ml = makeMapLoader();
+        useMapLoader.mockReturnValue(ml);
+        const idle = makeTravelMgmt();
+        useTravelManagement.mockReturnValue(idle);
+        renderMap();
+        childProps.party.onPositionChange({ col: 3, row: 3 });
+        expect(ml.setPartyPosition).toHaveBeenCalledWith({ col: 3, row: 3 });
+        expect(idle.setBelievedPosition).not.toHaveBeenCalled();
+
+        const live = makeTravelMgmt({
+            isTravelActive: true, travelMode: 'traveling',
+            believedPosition: { col: 10, row: 5 },
+        });
+        useTravelManagement.mockReturnValue(live);
+        renderMap();
+        childProps.party.onPositionChange({ col: 4, row: 4 });
+        expect(ml.setPartyPosition).toHaveBeenCalledWith({ col: 4, row: 4 });
+        expect(live.setBelievedPosition).toHaveBeenCalledWith({ col: 4, row: 4 });
     });
 
     describe('POI drag and drop', () => {

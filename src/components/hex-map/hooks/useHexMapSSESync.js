@@ -7,7 +7,7 @@ import useSSEEqualityGuard from '../../../hooks/runtime/useSSEEqualityGuard';
  * that echoed-back updates identical to current state are ignored.  This prevents
  * re-render loops when the local client's own changes come back through publish().
  */
-function useHexMapSSESync({ campaignName, mapName, setGridSize, setHexCols, setTerrain, setRivers, setRoads, setPois, setZoom, setPanX, setPanY, setMarchingOrder, setPartyPosition, setMapData, setWeather, onTravelStateChange, mergeUnflushedMarchingOrder }) {
+function useHexMapSSESync({ campaignName, mapName, setGridSize, setHexCols, setTerrain, setRivers, setRoads, setPois, setPlacedEncounters, setZoom, setPanX, setPanY, setMarchingOrder, setPartyPosition, setMapData, setWeather, onTravelStateChange, mergeUnflushedMarchingOrder }) {
     const setGridSizeG = useSSEEqualityGuard(setGridSize);
     // hexCols adopts alongside gridSize (plan map-resize.md): a resize grows
     // BOTH dimensions, and the board reads its column count from the doc — a
@@ -18,6 +18,12 @@ function useHexMapSSESync({ campaignName, mapName, setGridSize, setHexCols, setT
     const setRiversG = useSSEEqualityGuard(setRivers);
     const setRoadsG = useSSEEqualityGuard(setRoads);
     const setPoisG = useSSEEqualityGuard(setPois);
+    // Placed-encounter rows (hex-crawl-travel-rework R7): a GM placement (or
+    // the fire lane's consume stamp) lands through the map-data frame — every
+    // tab adopts the document's list so the travel roll lane reads the same
+    // ambush zones. Adoption alone never flushes (quiet-board zero-PUT
+    // contract); the save lane re-stamps on the next local write.
+    const setPlacedEncountersG = useSSEEqualityGuard(setPlacedEncounters);
     const setZoomG = useSSEEqualityGuard(setZoom);
     const setPanXG = useSSEEqualityGuard(setPanX);
     const setPanYG = useSSEEqualityGuard(setPanY);
@@ -39,6 +45,7 @@ function useHexMapSSESync({ campaignName, mapName, setGridSize, setHexCols, setT
             ['rivers', setRiversG],
             ['pois', setPoisG],
             ['roads', setRoadsG],
+            ['placedEncounters', setPlacedEncountersG],
             ['zoom', setZoomG],
             ['panX', setPanXG],
             ['panY', setPanYG],
@@ -73,7 +80,7 @@ function useHexMapSSESync({ campaignName, mapName, setGridSize, setHexCols, setT
         if (data.type) {
             setMapDataG(prev => ({ ...prev, ...data }));
            }
-       }, [campaignName, mapName, setGridSizeG, setHexColsG, setTerrainG, setRiversG, setRoadsG, setPoisG, setZoomG, setPanXG, setPanYG, setMarchingOrderG, setPartyPositionG, setMapDataG, setWeatherG, onTravelStateChange, mergeUnflushedMarchingOrder]);
+       }, [campaignName, mapName, setGridSizeG, setHexColsG, setTerrainG, setRiversG, setRoadsG, setPoisG, setPlacedEncountersG, setZoomG, setPanXG, setPanYG, setMarchingOrderG, setPartyPositionG, setMapDataG, setWeatherG, onTravelStateChange, mergeUnflushedMarchingOrder]);
 
     return { handleSSEEvent };
 }

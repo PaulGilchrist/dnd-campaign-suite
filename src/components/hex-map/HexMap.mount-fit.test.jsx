@@ -155,7 +155,7 @@ function setupMocks(loaderOverrides = {}) {
         paceInfo: { id: 'normal', name: 'Normal' }, hexesRemaining: 0, horseback: false,
         forcedMarchHours: 0, partyHasMaxExhaustion: false,
         isTravelActive: false, startPlanning: vi.fn(), cancelTravel: vi.fn(),
-        setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(), changePace: vi.fn(),
+        setDestinationAndPath: vi.fn(), setHorseback: vi.fn(), stepCostEntries: () => [], changePace: vi.fn(),
         advanceOneHex: vi.fn(() => ({ moved: false })), forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
         setEventFrequency: vi.fn(), setLastMessage: vi.fn(),

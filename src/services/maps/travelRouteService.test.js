@@ -152,10 +152,11 @@ describe('generateRouteCandidates — corridors (plan §1)', () => {
         // A drift id ('ocean' — outside the 9 known set; the paint UI can
         // never author it, stored-map JSON can carry it) in a partial wall
         // across the straight line: every corridor kind must route around it.
-        // The candidate's hexes ARE the committed travel-path (commitRoute),
-        // and the walk lane refuses a drift hex (advanceOneHex →
+        // The candidate's hexes ARE the proposed corridor the GM commits
+        // (commitRoute carries the route identity; the party then steps hex
+        // by hex), and the step lane refuses a drift hex (stepToHex →
         // effectiveHexCost → null) — a picker that offered one would promise
-        // a walk the party cannot take.
+        // a step the party cannot take.
         const driftKeys = new Set(['5,2', '5,3', '5,4', '5,5', '5,6']);
         const board = { ...flatBoard(), terrain: paint({}, [5], [2, 3, 4, 5, 6], 'ocean') };
         const candidates = generateRouteCandidates(baseArgs(board));
@@ -167,16 +168,18 @@ describe('generateRouteCandidates — corridors (plan §1)', () => {
         expect(direct).toBeDefined();
         // Internal consistency: with no drift hex on the path, estHours
         // covers EVERY entered hex (the getHexTravelTime skip lane is no
-        // longer load-bearing) — 1.5h per plains hex at normal pace.
-        expect(direct.estHours).toBeCloseTo((direct.hexes.length - 1) * 1.5, 6);
+        // longer load-bearing) — 2h per plains hex at normal pace
+        // (hoursPerHex 2 × plains move cost 1.0, the R2 table).
+        expect(direct.estHours).toBeCloseTo((direct.hexes.length - 1) * 2, 6);
     });
 
     it('declines honestly when drift terrain seals every corridor (the caller\'s today\'s-commit lane)', () => {
         // A FULL column of drift id (every row) between start and end: no
         // corridor kind has a domain through it — the generator returns []
         // (the established decline idiom: the feature declines the board),
-        // and useTravelRoutePlanning falls back to setDestinationAndPath,
-        // whose calculatePath refuses the same drift hexes.
+        // and useTravelRoutePlanning falls back to setDestination (the plain
+        // advisor target — the party steps hex by hex, and the step seam
+        // refuses a drift hex via its own cost-null channel).
         const sealed = paint({}, [5], Array.from({ length: ROWS }, (_, r) => r), 'ocean');
         const board = { ...flatBoard(), terrain: sealed };
         expect(generateRouteCandidates(baseArgs(board))).toEqual([]);
@@ -267,14 +270,16 @@ describe('generateRouteCandidates — identity + content (plan §2)', () => {
     });
 
     it('estimates hours at the party\'s pace over the entered hexes (canonical getHexTravelTime math)', () => {
-        // 10-hex straight plains corridor = 9 entered hexes × 1.5h (normal
-        // pace, plains move cost 0.75) = 13.5h.
+        // RE-DERIVED against the R2 terrain table (owner ruling 2026-12-27):
+        // plains move cost is now 1.0 (the old 0.75 floor is gone), so a
+        // normal-pace hex = hoursPerHex 2 × 1.0 = 2h. 10-hex straight plains
+        // corridor = 9 entered hexes × 2h = 18h (was 9 × 1.5 = 13.5).
         const candidates = generateRouteCandidates(baseArgs(flatBoard()));
         const direct = candidates.find(c => c.id === 'direct');
-        expect(direct.estHours).toBeCloseTo(13.5, 6);
-        // Horseback halves it.
+        expect(direct.estHours).toBeCloseTo(18, 6);
+        // Horseback halves it: 18 / 2 = 9.
         const mounted = generateRouteCandidates(baseArgs({ ...flatBoard(), horseback: true }));
-        expect(mounted.find(c => c.id === 'direct').estHours).toBeCloseTo(6.75, 6);
+        expect(mounted.find(c => c.id === 'direct').estHours).toBeCloseTo(9, 6);
     });
 });
 

@@ -49,8 +49,8 @@ export default function useTravelChallengeControls({
     const weatherLabel = weather ? weather.label || null : null;
     const weatherIcon = weather ? weather.icon || null : null;
 
-    // The challenge_opened row's producer (shared by the advance, re-roll and
-    // provoke seams — one shape, one builder). Returned so HexMap's handleAdvance
+    // The challenge_opened row's producer (shared by the step, re-roll and
+    // provoke seams — one shape, one builder). Returned so HexMap's handleStep
     // / handleEventReroll can mint it for the challenge their seams fire.
     const logChallengeOpened = useCallback((instance, pos, tileTerrain) => {
         addEntry({

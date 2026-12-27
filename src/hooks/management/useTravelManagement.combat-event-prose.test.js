@@ -19,9 +19,8 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
-  getHexMoveCostWithRoad: vi.fn(() => 1),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -81,9 +80,8 @@ vi.mock('../runtime/useRuntimeState.js', () => {
     getRuntimeValue: vi.fn(() => null),
     // Faithful store-first simulation (useRuntimeState.js setRuntimeObject):
     // commit each key locally AND notify listeners so useSyncedState re-reads.
-    // A no-op here would strand the plan-commit batch (travel-path/pathIndex)
-    // out of the synced state, leaving currentPosition null and the reroll's
-    // terrain lookup falling back to partyPosition.
+    // A no-op here would strand the arm batch (travel-mode/owner/budget) out
+    // of the synced state, leaving the step's store-read budget gate blind.
     setRuntimeObject: vi.fn((characterKey, fullObject) => {
       if (!fullObject || typeof fullObject !== 'object') return;
       if (!_stores.has(characterKey)) _stores.set(characterKey, new Map());
@@ -147,7 +145,10 @@ describe('useTravelManagement — combat event prose follows the chosen roster',
   const baseArgs = {
     hexCols: 10,
     hexRows: 10,
-    terrain: { '1,0': 'hills', '2,0': 'hills' },
+    // {0,0} is the party's (static) hex in the manual-step model — the reroll
+    // reads the terrain THERE, so it stays hills like the stepped hex and the
+    // prose story is unchanged.
+    terrain: { '0,0': 'hills', '1,0': 'hills', '2,0': 'hills' },
     partyPosition: { col: 0, row: 0 },
     onPartyMove: vi.fn(),
     weather: null,
@@ -159,10 +160,10 @@ describe('useTravelManagement — combat event prose follows the chosen roster',
   };
 
   function advanceIntoEvent(result) {
-    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
+    act(() => { result.current.startPlanning(); });
     shouldTriggerEvent.mockReturnValue(true);
     let res;
-    act(() => { res = result.current.advanceOneHex(); });
+    act(() => { res = result.current.stepToHex({ col: 1, row: 0 }); });
     return res;
   }
 
@@ -239,11 +240,19 @@ describe('useTravelManagement — combat event prose follows the chosen roster',
 
   it('keeps the seeded prose when nothing can be composed (no roster to describe)', () => {
     // No monster bestiary loaded → enhancement short-circuits before the roll.
-    const { result } = renderHook(() => useTravelManagement({ ...baseArgs, monsters: [] }));
-    const res = advanceIntoEvent(result);
+    const { result: r1, unmount: unmountR1 } = renderHook(() => useTravelManagement({ ...baseArgs, monsters: [] }));
+    const res = advanceIntoEvent(r1);
     expect(res.event.title).toBe('Hill Giant');
     expect(res.event.description).toBe(HILL_GIANT_SEED.description);
     expect(res.event.encounter).toBeUndefined();
+
+    // The two halves are INDEPENDENT hook instances: the first scenario's
+    // open pendingEvent rides the shared store, and the manual-step model's
+    // open-interrupt guard (an open event owns the table) would refuse the
+    // second scenario's step. Clear the store so the second half mounts on
+    // idle bytes — the prose lane under test is untouched.
+    unmountR1();
+    _stores.clear();
 
     // Suggestions empty for this terrain/party → the seed survives unchanged.
     generateEncounterSuggestions.mockReturnValue([]);

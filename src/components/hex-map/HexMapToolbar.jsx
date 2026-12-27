@@ -121,7 +121,7 @@ function HexMapToolbar({
     selectedTerrain,
     setSelectedTerrain,
     terrainTypes,
-    zoomIn, zoomOut, resetView,
+    zoomIn, zoomOut, resetView, centerOnParty,
     zoom,
     poiPanelOpen,
     setPoiPanelOpen,
@@ -281,6 +281,13 @@ function HexMapToolbar({
                 </button>
                 <button onClick={resetView} title="Reset view" aria-label="Reset view">
                     <i className="fa-solid fa-expand"></i>
+                </button>
+                {/* Center on party (owner direction 2026-12-27 — AI-GM/table
+                    ergonomics): the locating seam for boards where the party
+                    marker can sit hundreds of hexes off-screen. Centers the
+                    CURRENT zoom on the party's hex. */}
+                <button onClick={centerOnParty} title="Center on party" aria-label="Center on party">
+                    <i className="fa-solid fa-location-crosshairs"></i>
                 </button>
             </div>
 

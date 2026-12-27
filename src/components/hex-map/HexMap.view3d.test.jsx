@@ -54,7 +54,6 @@ vi.mock('./HexGridLayer.jsx', () => ({ default: () => <g /> }));
 vi.mock('./RiverLayer.jsx', () => ({ default: () => <g /> }));
 vi.mock('./RoadLayer.jsx', () => ({ default: () => <g /> }));
 vi.mock('./PartyMarkerLayer.jsx', () => ({ default: () => <g /> }));
-vi.mock('./TravelPathLayer.jsx', () => ({ default: () => <g /> }));
 vi.mock('./POILayer.jsx', () => ({ default: () => <g /> }));
 vi.mock('./POIContextMenu.jsx', () => ({ default: () => null }));
 vi.mock('./POIPanel.jsx', () => ({ default: () => null }));
@@ -115,7 +114,6 @@ const roads = [{ id: 'r1', hexes: ['0,0', '1,0'] }];
 const pois = [{ id: 'p1', type: 'tower', col: 1, row: 1, visible: true, label: 'Watchtower' }];
 const partyPosition = { col: 1, row: 1 };
 const weather = { label: 'Rain', icon: 'cloud-rain' };
-const travelPath = [{ col: 1, row: 1 }, { col: 2, row: 1 }];
 
 function makeMapLoader(overrides = {}) {
     const merged = {
@@ -130,9 +128,9 @@ function makeMapLoader(overrides = {}) {
         weather, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
-        // Journey-trail contract fields (map-campaign-weave §4): the advance seam
-        // appends through appendJourneyTrail — the fixture must model the loader's
-        // real return shape or handleAdvance throws on a mocked hook.
+        // Journey-trail contract fields (map-campaign-weave §4): the step seam
+        // appends through appendJourneyTrail — the fixture must model the
+        // loader's real return shape or handleStep throws on a mocked hook.
         journeyTrail: { visitedHexes: [], visitedPois: [] },
         appendJourneyTrail: vi.fn(),
         resetJourneyTrail: vi.fn(),
@@ -179,18 +177,18 @@ function setupDefaultMocks() {
     });
     useTravelManagement.mockReturnValue({
         travelMode: 'inactive', travelPace: 'normal',
-        destination: null, path: travelPath, pathIndex: 0,
+        destination: null,
         accruedCost: 0, dailyBudget: 4, dayExhausted: false,
         lastMessage: null, pendingEvent: null,
         eventFrequency: 'normal', rerollsRemaining: 3,
-        currentPosition: null, remainingSteps: [],
+        currentPosition: null,
         paceInfo: { id: 'normal', name: 'Normal' },
-        hexesRemaining: 0, horseback: false, forcedMarchHours: 0,
+        horseback: false, boat: false, forcedMarchHours: 0,
         partyHasMaxExhaustion: false,
         isTravelActive: false,
         startPlanning: vi.fn(), cancelTravel: vi.fn(),
-        setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(),
-        changePace: vi.fn(), advanceOneHex: vi.fn(() => ({ moved: false })),
+        setDestination: vi.fn(), setHorseback: vi.fn(), setBoat: vi.fn(), stepCostEntries: () => [],
+        changePace: vi.fn(), stepToHex: vi.fn(() => ({ moved: false })),
         forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
         setEventFrequency: vi.fn(), setLastMessage: vi.fn(),
@@ -237,8 +235,9 @@ describe('HexMap 2D ↔ 3D swap', () => {
             roads,
             pois,
             partyPosition,
-            travelPath,
-            travelPathIndex: 0,
+            // The travelPath/travelPathIndex props are GONE with the manual-
+            // step model (owner ruling 2026-12-27) — the diorama receives no
+            // travel-path lane anymore.
             weather,
             isLocalhost: true,
         });

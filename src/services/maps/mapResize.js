@@ -256,11 +256,13 @@ function shiftPartyPosition(position, dCol, dRow, bounds) {
   return { ...position, col: ncol, row: nrow };
 }
 
-// travelState hex lanes — path (active route), destination, and the PERSISTENT
-// journey trail (visitedHexes). On shrink, out-of-bounds hexes drop from all
-// three (the journey gate refuses a shrink over an ACTIVE trip, so in practice
-// only the trail ever needs pruning here — the arms stay for the defensive
-// case).
+// travelState hex lanes — the destination (the route ADVISOR's target), the
+// R5 believed position (Phase 2 — where the party THINKS it stands while
+// lost) and the PERSISTENT journey trail (visitedHexes). On shrink,
+// out-of-bounds hexes drop from both (the journey gate refuses a shrink over
+// an ACTIVE trip, so in practice only the trail ever needs pruning here — the
+// arms stay for the defensive case). The old `path` lane is GONE with the
+// manual-step model (owner ruling 2026-12-27: no auto-generated path).
 function shiftHexList(list, dCol, dRow, bounds) {
   if (!Array.isArray(list)) return list;
   return list.flatMap((hex) => {
@@ -271,19 +273,32 @@ function shiftHexList(list, dCol, dRow, bounds) {
   });
 }
 
+// Shift one {col,row} face of a travelState field (destination, R5's believed
+// position) exactly like the destination lane always did: out-of-bounds on a
+// shrink drops the field to null (the defensive arm — the journey gate refuses
+// a shrink over an ACTIVE trip). `undefined` = the field is absent/malformed
+// (leave the copy untouched). Module helper (the complexity-ceiling law).
+function shiftTravelHexField(travelState, field, dCol, dRow, bounds) {
+  const hex = travelState[field];
+  if (!hex || typeof hex !== 'object'
+    || !Number.isInteger(hex.col) || !Number.isInteger(hex.row)) return undefined;
+  const point = { col: hex.col + dCol, row: hex.row + dRow };
+  return bounds && !pointInBoard(point, bounds) ? null : { ...hex, col: point.col, row: point.row };
+}
+
 function shiftTravelState(travelState, dCol, dRow, bounds) {
   if (!travelState || typeof travelState !== 'object') return travelState;
   const next = { ...travelState };
-  if (Array.isArray(travelState.path)) next.path = shiftHexList(travelState.path, dCol, dRow, bounds);
   if (Array.isArray(travelState.visitedHexes)) {
     next.visitedHexes = shiftHexList(travelState.visitedHexes, dCol, dRow, bounds);
   }
-  const destination = travelState.destination;
-  if (destination && typeof destination === 'object'
-    && Number.isInteger(destination.col) && Number.isInteger(destination.row)) {
-    const point = { col: destination.col + dCol, row: destination.row + dRow };
-    next.destination = bounds && !pointInBoard(point, bounds) ? null : { ...destination, col: point.col, row: point.row };
-  }
+  const destinationShift = shiftTravelHexField(travelState, 'destination', dCol, dRow, bounds);
+  if (destinationShift !== undefined) next.destination = destinationShift;
+  // R5 (Phase 2): the believed position shifts with the board exactly like
+  // the destination — a lost party's believed hex is a map coordinate like any
+  // other (out-of-bounds on shrink drops to null, the same defensive arm).
+  const believedShift = shiftTravelHexField(travelState, 'believedPosition', dCol, dRow, bounds);
+  if (believedShift !== undefined) next.believedPosition = believedShift;
   return next;
 }
 
@@ -395,14 +410,16 @@ function generateHexStripTerrain({ terrain, newCols, newRows, oldCols, oldRows, 
 
 // ── the three kinds ────────────────────────────────────────────────────────
 
-// A travelState declaring an in-progress journey (travel mode, destination, or
-// a live path). The runtime store's trip keys live OUTSIDE the map document, so
-// resizing a board under a live trip would strand the route's hexes.
+// A travelState declaring an in-progress journey (travel mode or a live
+// destination — the route ADVISOR's target). The runtime store's trip keys live
+// OUTSIDE the map document, so resizing a board under a live trip would strand
+// the trip's hexes. The old `path` clause is GONE with the manual-step model
+// (owner ruling 2026-12-27).
 function hasActiveTrip(ts) {
   if (!ts || typeof ts !== 'object') return false;
   if (typeof ts.travelMode === 'string' && ts.travelMode !== 'inactive') return true;
   if (ts.destination != null) return true;
-  return Array.isArray(ts.path) && ts.path.length > 0;
+  return false;
 }
 
 // The outdoor refusals that do not depend on the computed new dimensions: the
@@ -428,8 +445,8 @@ function outdoorResizeRefusal(doc, amount) {
     return 'This map has no usable grid dimensions (gridSize/hexCols) to resize.';
   }
   if (hasActiveTrip(doc.travelState)) {
-    return 'This map has a journey in progress — arrive at the destination or retire the trip before resizing '
-      + 'the map (the route\'s hexes would fall out of alignment with the shifted board).';
+    return 'This map has a journey in progress — end travel (close travel mode) or retire the trip before resizing '
+      + 'the map (the trip\'s hexes would fall out of alignment with the shifted board).';
   }
   return null;
 }

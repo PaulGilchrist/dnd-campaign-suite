@@ -1,50 +1,48 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-13
 // TravelPanel leaf lane — owns the panel's own DOM: exact button labels + dispatch payloads,
-// byte-guarded disabled states, and prop-rendered display bytes (budget bar, next-hex ETA,
-// weather, forced-march chip incl. the stored-budget face, journey-ledger row, Provoke Event
-// GM gate, narration-control placement). Owned elsewhere, not re-tested here: destination-select
-// routing + advance logging (HexMap.travel.test.jsx #794), container forwarding
-// (HexMap.additional.test.jsx #792), travelInit derivation and pace budgets slow=2/normal=4/
+// disabled states (FM-at-max, Provoke-while-open), and prop-rendered display bytes (budget bar,
+// 'Here' terrain stat, hover step hint, weather, forced-march chip incl. the stored-budget face,
+// journey-ledger row, Provoke Event GM gate, narration-control placement). Owned elsewhere, not
+// re-tested here: step-hex routing (HexMap.travel.test.jsx), container forwarding
+// (HexMap.additional.test.jsx), travelInit derivation and pace budgets slow=2/normal=4/
 // fast=5 (#803, useTravelManagement), tool activation (#806), getHexTravelTime/
 // formatTravelTime math (travelService.test.js), terrain-key lookup + plains fallback +
-// horseback ETA (TravelPanel.next-hex-terrain.test.jsx — this file pins only the pace leg),
-// frequency chip tooltips + active-chip class + bogus-key fallback + effective-chance readout
-// (TravelPanel.effective-event-chance.test.jsx), exhausted-banner budget-context hint
-// (TravelPanel.budget-context-hint.test.jsx), hook-side provoke lane (HexMap.travel-challenge.
-// test.jsx — mocked panel). Zero module mocks — real child render, vi.fn callbacks only.
-// Display bytes are literals (not recomputed via the service) so a mis-wired prop cannot
-// silently agree with itself.
+// horseback ETA on the hover preview (TravelPanel.next-hex-terrain.test.jsx — this file pins
+// only the pace leg), frequency chip tooltips + active-chip class + bogus-key fallback +
+// effective-chance readout (TravelPanel.effective-event-chance.test.jsx), exhausted-banner
+// budget-context hint (TravelPanel.budget-context-hint.test.jsx), hook-side provoke lane
+// (HexMap.travel-challenge.test.jsx — mocked panel). Zero module mocks — real child render,
+// vi.fn callbacks only. Display bytes are literals (not recomputed via the service) so a
+// mis-wired prop cannot silently agree with itself.
+//
+// HEX-CRAWL REWORK (owner ruling 2026-12-27): the manual-step model replaced the
+// destination→Advance flow — the Advance/Remaining/Next-hex/Cancel/Arrived faces are GONE
+// (steps are map clicks, never panel buttons); the bottom button is now End Travel, the
+// step-hint row + 'Here' stat replaced the next-hex ETA stat, and the transport row is the
+// R10 terrain-contextual pair (land [Walking|Horseback] / water [Swimming|Boat] — the
+// invalid-context option is never rendered; set semantics, not flips).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import TravelPanel from './TravelPanel.jsx';
 
-const PATH = [
-  { col: 0, row: 0 },
-  { col: 1, row: 0 },
-  { col: 2, row: 0 },
-];
-
 const WEATHER = { icon: 'cloud-rain', label: 'Light Rain', description: 'Visibility reduced' };
 
 // Fresh props (and fresh vi.fn spies) per test (#771). dailyBudget 4 is the real
-// normal-pace budget (#803); plains at path[0] gives the 1h 30m default ETA.
+// normal-pace budget (#803); plains at the party's hex gives the 'Here' stat.
 const makeProps = (overrides = {}) => ({
   travelPace: 'normal',
-  path: PATH,
-  pathIndex: 0,
   accruedCost: 1.5,
   dailyBudget: 4,
   dayExhausted: false,
-  lastMessage: '2 hexes to Thunder Falls',
-  hexesRemaining: 3,
+  lastMessage: 'The road ahead is long.',
   isTravelActive: true,
   pendingEvent: null,
   terrain: { '0,0': 'plains' },
+  currentPosition: { col: 0, row: 0 },
   eventFrequency: 'normal',
   showOwnHexHint: false,
   onChangePace: vi.fn(),
-  onAdvance: vi.fn(),
   onCancel: vi.fn(),
   onForceCamp: vi.fn(),
   onForcedMarch: vi.fn(),
@@ -52,7 +50,14 @@ const makeProps = (overrides = {}) => ({
   onReRollWeather: vi.fn(),
   onSetEventFrequency: vi.fn(),
   horseback: false,
-  onToggleHorseback: vi.fn(),
+  onSetHorseback: vi.fn(),
+  boat: false,
+  onSetBoat: vi.fn(),
+  // R8 (Phase 4): the rations row's faces (undefined-safe without them — the
+  // pre-feature faces render the pool as 0 with the days faces absent).
+  // READ-ONLY: the GM never sets the pool (owner ruling, revised 2026-12-27).
+  partyRations: 0,
+  partySize: 0,
   forcedMarchHours: 0,
   partyHasMaxExhaustion: false,
   ...overrides,
@@ -72,21 +77,20 @@ describe('TravelPanel', () => {
   });
 
   describe('own-hex dead-click hint', () => {
-    // Render condition for the backlog-2026-10-26 hint: HexMap flips the
+    // Render condition for the manual-step own-hex hint: HexMap flips the
     // showOwnHexHint flag on an own-hex click (wired in HexMap.travel.test.jsx);
     // the panel shows the inline line ONLY while that prop is true — armed,
     // cleared, and every default planning/travelling render in one rerender seam.
-    const HINT = 'Select a hex away from the party to set your destination';
+    const HINT = 'The party is already on this hex — click an adjacent hex to step';
 
     it('renders the muted inline line only while the flag is armed', () => {
       const { rerender } = renderPanel();
       expect(screen.queryByText(HINT)).not.toBeInTheDocument();
-      expect(document.querySelector('.travel-panel-hint')).toBeNull();
 
       rerender(<TravelPanel {...makeProps({ showOwnHexHint: true })} />);
-      const hint = document.querySelector('.travel-panel-hint');
-      expect(hint).not.toBeNull();
-      expect(hint).toHaveTextContent(HINT);
+      // The line rides a `.travel-panel-hint` row (the same lane as the
+      // always-on step hint — scoped by the copy, not the position).
+      expect(screen.getByText(HINT).closest('.travel-panel-hint')).not.toBeNull();
 
       rerender(<TravelPanel {...makeProps({ showOwnHexHint: false })} />);
       expect(screen.queryByText(HINT)).not.toBeInTheDocument();
@@ -95,33 +99,28 @@ describe('TravelPanel', () => {
 
   describe('max-exhaustion travel gate', () => {
     // Backlog 2026-10-26-C: when any PC's exhaustionLevel >= 6 the hook sets
-    // partyHasMaxExhaustion, advanceDisabled hard-blocks Advance, and without
-    // this lane the GM saw only a dead button (the exhausted banner needs an
-    // advance to fire, which is blocked). Both gate arms pinned in one test;
-    // the chip-tooltip and banner-hint collateral are pinned by
-    // TravelPanel.budget-context-hint.test.jsx, not restated here.
+    // partyHasMaxExhaustion and the panel must explain WHY progression is
+    // blocked (the exhausted banner needs a rejected step to fire, which never
+    // happens mid-day). Both gate arms pinned in one test; the chip-tooltip and
+    // banner-hint collateral are pinned by TravelPanel.budget-context-hint.
+    // test.jsx, not restated here.
     const MAX_HINT = 'A party member is at maximum exhaustion — rest required';
     const FM_TITLE = 'Cannot forced march — a party member has reached maximum exhaustion';
-    const OWN_HEX_HINT = 'Select a hex away from the party to set your destination';
+    const OWN_HEX_HINT = 'The party is already on this hex — click an adjacent hex to step';
 
-    it('hard-blocks advance when maxed and clears fully when un-seeded', () => {
-      const { props, rerender } = renderPanel({ partyHasMaxExhaustion: true });
-      const advance = screen.getByRole('button', { name: 'Advance One Hex' });
-      expect(advance).toBeDisabled();
-      expect(advance).toHaveAttribute('title', MAX_HINT);
+    it('shows the max-exhaustion hint at max and clears fully when un-seeded', () => {
+      const { rerender } = renderPanel({ partyHasMaxExhaustion: true });
+      // The max-exhaustion hint + the always-on step-hint row.
       const hints = [...document.querySelectorAll('.travel-panel-hint')];
-      expect(hints).toHaveLength(1);
+      expect(hints).toHaveLength(2);
       expect(hints[0]).toHaveTextContent(MAX_HINT);
       // Max-exhaustion alone must not fake the own-hex line (separate prop lane).
       expect(screen.queryByText(OWN_HEX_HINT)).not.toBeInTheDocument();
 
       rerender(<TravelPanel {...makeProps({ partyHasMaxExhaustion: false })} />);
-      const live = screen.getByRole('button', { name: 'Advance One Hex' });
-      expect(live).toBeEnabled();
-      expect(live).not.toHaveAttribute('title');
       expect(screen.queryByText(MAX_HINT)).not.toBeInTheDocument();
-      expect(document.querySelector('.travel-panel-hint')).toBeNull();
-      expect(props.onAdvance).not.toHaveBeenCalled();
+      // Only the always-on step-hint row remains.
+      expect([...document.querySelectorAll('.travel-panel-hint')]).toHaveLength(1);
     });
 
     it('blocks forced march with the refusal tooltip while camp stays available', () => {
@@ -153,49 +152,26 @@ describe('TravelPanel', () => {
   });
 
   describe('state variants', () => {
-    // One row per visible panel state; every disabled guard of advanceDisabled
-    // (dayExhausted | path end | pendingEvent | partyHasMaxExhaustion) is pinned as a
-    // byte guard here — never click-blocked (#788). The max-exhaustion arm is
-    // owned by the gate describe above (tooltip + banner-face bytes included),
-    // so no row restates it.
+    // One row per visible panel state. The old advanceDisabled byte-guard
+    // matrix (dayExhausted | path end | pendingEvent | max-exhaustion) died
+    // with the Advance button — steps are map clicks, never panel buttons —
+    // and the pendingEvent/max-exhaustion arms are owned by the event-tools
+    // and gate describes above, so no row restates them.
     it.each([
       {
-        label: 'travelling shows stats and an enabled advance, no banners',
+        label: 'travelling shows the Here stat, step hint and an enabled End Travel, no banners',
         props: {},
-        visible: ['Travel Mode', '2 hexes to Thunder Falls', 'Events:', 'Pace:', 'Mount:', 'Walking',
-          'Remaining', '3 hexes', 'Next hex', '1h 30m', 'Budget', '1.5 / 4', '2.5 left'],
-        enabled: ['Advance One Hex', 'Cancel'],
-        absentText: ['Weather:', '3 / 6 stacks', 'Travel budget exhausted — camp or forced march?', 'Arrived'],
-        absentButtons: ['Camp', 'Forced March'],
+        visible: ['Travel Mode', 'The road ahead is long.', 'Events:', 'Pace:', 'Transport:', 'Walking', 'Horseback',
+          'Here', 'Plains', 'Budget', '1.5 / 4', '2.5 left', 'Click a hex adjacent to the party to step'],
+        enabled: ['End Travel'],
+        absentText: ['Weather:', '3 / 6 stacks', 'Travel budget exhausted — camp or forced march?'],
+        absentButtons: ['Camp', 'Forced March', 'Boat', 'Swimming'],
       },
       {
         label: 'exhausted day shows the banner and clamps the budget readout',
         props: { accruedCost: 4.5, dayExhausted: true },
         visible: ['Travel budget exhausted — camp or forced march?', '4.5 / 4', '0.0 left'],
         enabled: ['Camp', 'Forced March'],
-        disabled: ['Advance One Hex'],
-      },
-      {
-        label: 'a pending event blocks advance',
-        props: { pendingEvent: { title: 'Ambush' } },
-        disabled: ['Advance One Hex'],
-      },
-      {
-        label: 'path end shows Arrived and hides the next-hex ETA',
-        props: { pathIndex: 3 },
-        visible: ['Arrived'],
-        absentText: ['Next hex'],
-        disabled: ['Arrived'],
-      },
-      {
-        // Backlog 2026-10-26-E: fresh mount has path=[] and pathIndex=0, so the
-        // old `pathIndex >= path.length` test vacuously read "Arrived" before a
-        // destination existed — the empty path must prompt instead.
-        label: 'empty path prompts for a destination, never claims Arrived',
-        props: { path: [], hexesRemaining: 0 },
-        visible: ['Select a destination'],
-        absentText: ['Arrived', 'Advance One Hex', 'Next hex'],
-        disabled: ['Select a destination'],
       },
     ])('$label', ({ props, visible = [], enabled = [], disabled = [], absentText = [], absentButtons = [] }) => {
       renderPanel(props);
@@ -207,52 +183,25 @@ describe('TravelPanel', () => {
     });
   });
 
-  describe('advance button guidance tooltips', () => {
-    // Backlog 2026-10-26-E lock: the disabled-byte matrix lives in state
-    // variants and the live-route face (enabled, bare title) in the
-    // max-exhaustion gate above — this lane pins only the tooltip bytes: the
-    // no-destination guidance, the bare Arrived face, and the precedence when
-    // the max-exhaustion gate is ALSO set.
-    const NO_DEST_TITLE = 'Select a destination hex on the map to plan a route';
-    const MAX_HINT = 'A party member is at maximum exhaustion — rest required';
-
-    it('prompts with guidance on an empty path; max-exhaustion tooltip wins', () => {
-      const { rerender, unmount } = renderPanel({ path: [], hexesRemaining: 0 });
-      const prompt = screen.getByRole('button', { name: 'Select a destination' });
-      expect(prompt).toBeDisabled();
-      expect(prompt).toHaveAttribute('title', NO_DEST_TITLE);
-
-      rerender(<TravelPanel {...makeProps({ pathIndex: 3 })} />);
-      const ended = screen.getByRole('button', { name: 'Arrived' });
-      expect(ended).toBeDisabled();
-      expect(ended).not.toHaveAttribute('title');
-
-      // Max-exhaustion tooltip wins over the no-destination tooltip.
-      unmount();
-      renderPanel({ path: [], hexesRemaining: 0, partyHasMaxExhaustion: true });
-      expect(screen.getByRole('button', { name: 'Select a destination' }))
-        .toHaveAttribute('title', MAX_HINT);
-    });
-  });
-
   describe('control dispatch', () => {
     // Frequency-chip TOOLTIPS are the effective-event-chance lane's bytes;
     // only the write payload is pinned here.
     it.each([
-      { label: 'advance → onAdvance', target: 'Advance One Hex', handler: 'onAdvance' },
       { label: 'pace → onChangePace', target: 'Fast', handler: 'onChangePace', arg: 'fast' },
-      { label: 'frequency → onSetEventFrequency', target: 'Frequent', handler: 'onSetEventFrequency', arg: 'frequent' },
-    ])('$label', ({ target, handler, arg }) => {
-      const { props } = renderPanel();
+      // R13 (owner 2026-12-27): the frequency die is a GM pacing CONTROL —
+      // the chips are GM-only, so this dispatch pin rides the GM face.
+      { label: 'frequency → onSetEventFrequency', target: 'Frequent', handler: 'onSetEventFrequency', arg: 'frequent', render: { isLocalhost: true } },
+    ])('$label', ({ target, handler, arg, render = {} }) => {
+      const { props } = renderPanel(render);
       fireEvent.click(screen.getByRole('button', { name: target }));
       expect(props[handler]).toHaveBeenCalledTimes(1);
       if (arg !== undefined) expect(props[handler]).toHaveBeenCalledWith(arg);
     });
 
-    it('dispatches onCancel from both the header X and the Cancel button', () => {
+    it('dispatches onCancel from both the header × and the End Travel button', () => {
       const { props } = renderPanel();
-      fireEvent.click(screen.getByTitle('Cancel travel'));
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByTitle('End travel'));
+      fireEvent.click(screen.getByRole('button', { name: 'End Travel' }));
       expect(props.onCancel).toHaveBeenCalledTimes(2);
     });
 
@@ -264,28 +213,152 @@ describe('TravelPanel', () => {
       expect(props.onForcedMarch).toHaveBeenCalledTimes(1);
     });
 
-    it('mount toggle dispatches and flips label, title, and ETA', () => {
-      const { props, rerender } = renderPanel();
+    // R10 (owner ruling 2026-12-27): the transport row is terrain-contextual —
+    // "you cannot be on land and on water at the same time". Land renders
+    // [Walking | Horseback], water renders [Swimming | Boat]; the
+    // invalid-context option is NEVER rendered and the buttons SET the mode
+    // (the mutual-exclusion invariant lives at the step seam, not here).
+    it('land context renders Walking|Horseback and dispatches set-semantic modes', () => {
+      const { props } = renderPanel();
+      expect(screen.queryByRole('button', { name: 'Boat' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Swimming' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Horseback' }));
+      expect(props.onSetHorseback).toHaveBeenCalledWith(true);
       fireEvent.click(screen.getByRole('button', { name: 'Walking' }));
-      expect(props.onToggleHorseback).toHaveBeenCalledTimes(1);
+      expect(props.onSetHorseback).toHaveBeenCalledWith(false);
+      // The lit face follows the stored boolean: unmounted → Walking lit.
+      expect(screen.getByRole('button', { name: 'Walking' })).toHaveClass('active');
+      expect(screen.getByRole('button', { name: 'Horseback' })).not.toHaveClass('active');
+    });
 
-      rerender(<TravelPanel {...makeProps({ horseback: true })} />);
-      expect(screen.getByRole('button', { name: 'Horseback' })).toHaveAttribute('title', 'Riding horses — double travel speed');
+    it('water context renders Swimming|Boat and dispatches set-semantic modes', () => {
+      const { props } = renderPanel({ terrain: { '0,0': 'water' } });
       expect(screen.queryByRole('button', { name: 'Walking' })).not.toBeInTheDocument();
-      expect(screen.getByText('45 min')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Horseback' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Boat' }));
+      expect(props.onSetBoat).toHaveBeenCalledWith(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Swimming' }));
+      expect(props.onSetBoat).toHaveBeenCalledWith(false);
+      // Unboarded → Swimming lit.
+      expect(screen.getByRole('button', { name: 'Swimming' })).toHaveClass('active');
+      expect(screen.getByRole('button', { name: 'Boat' })).not.toHaveClass('active');
+    });
+
+    it('the lit button and titles follow the stored booleans in each context', () => {
+      const { rerender } = renderPanel({ horseback: true });
+      expect(screen.getByRole('button', { name: 'Horseback' })).toHaveClass('active');
+      expect(screen.getByRole('button', { name: 'Horseback' })).toHaveAttribute('title', 'Riding horses — double travel speed');
+      expect(screen.getByRole('button', { name: 'Walking' })).not.toHaveClass('active');
+
+      rerender(<TravelPanel {...makeProps({ terrain: { '0,0': 'water' }, boat: true })} />);
+      expect(screen.getByRole('button', { name: 'Boat' })).toHaveClass('active');
+      expect(screen.getByRole('button', { name: 'Boat' })).toHaveAttribute('title', 'Aboard a vessel — water travel at road cost');
+      expect(screen.getByRole('button', { name: 'Swimming' })).not.toHaveClass('active');
     });
 
     it('shows weather bytes and dispatches onReRollWeather only when weather exists', () => {
-      const { props, rerender } = renderPanel({ weather: WEATHER });
+      // R13: the manual re-roll is a GM narration control — the pin rides the GM face.
+      const { props, rerender } = renderPanel({ isLocalhost: true, weather: WEATHER });
       expect(screen.getByText('Weather:')).toBeInTheDocument();
       expect(screen.getByText('Light Rain')).toBeInTheDocument();
       expect(screen.getByText('Visibility reduced')).toBeInTheDocument();
       fireEvent.click(screen.getByTitle('Re-roll weather'));
       expect(props.onReRollWeather).toHaveBeenCalledTimes(1);
 
-      rerender(<TravelPanel {...makeProps({ weather: null })} />);
+      rerender(<TravelPanel {...makeProps({ isLocalhost: true, weather: null })} />);
       expect(screen.queryByText('Weather:')).not.toBeInTheDocument();
       expect(screen.queryByTitle('Re-roll weather')).not.toBeInTheDocument();
+    });
+  });
+
+  // R8 (owner ruling 2026-12-27, REVISED): the rations row is READ-ONLY — the
+  // pool consolidates the players' bags on the first arm and drains at camp;
+  // nobody sets it. The row shows pool + days-remaining + the two warning
+  // faces; an unknown party size keeps the days faces honest-absent.
+  describe('R8 rations row', () => {
+    it('renders the pool, days-remaining and the two warning faces — read-only', () => {
+      const { rerender } = renderPanel({ partyRations: 6, partySize: 2 });
+      expect(document.querySelector('.travel-ration-value')).toHaveTextContent('6');
+      expect(document.querySelector('.travel-ration-days')).toHaveTextContent('3 days left');
+      expect(document.querySelector('.travel-ration-low')).toHaveTextContent('Very low rations — 3 days left.');
+      // The GM never sets the pool: no input on any face.
+      expect(document.querySelector('.travel-ration-input')).toBeNull();
+
+      rerender(<TravelPanel {...makeProps({ partyRations: 0, partySize: 2 })} />);
+      const banners = [...document.querySelectorAll('.travel-ration-banner')];
+      expect(banners.some((b) => !b.className.includes('travel-ration-low'))).toBe(true);
+      expect(document.querySelector('.travel-ration-low')).toBeNull();
+      expect(document.querySelector('.travel-ration-input')).toBeNull();
+
+      // Unknown party size (empty marching order): the days faces stay absent.
+      rerender(<TravelPanel {...makeProps({ partyRations: 10, partySize: 0 })} />);
+      expect(document.querySelector('.travel-ration-days')).toBeNull();
+      expect(document.querySelector('.travel-ration-banner')).toBeNull();
+    });
+  });
+
+  // R11 (owner ruling 2026-12-27): the hover step preview's cost leg rides the
+  // hook's stepPreview read seam — the panel never re-derives economics. The
+  // seam's null answer (and the prop-less face) keep the shipped terrain+time
+  // row; an exceeds answer raises the loud warning (R12: it matters most to
+  // the players who declare the step — camp vs push is their conscious call).
+  describe('R11 hover step preview', () => {
+    const previewFace = (overrides = {}) => vi.fn(() => ({
+      cost: 1.25, effectiveBudget: 4, remaining: 2.5, exceeds: false, ...overrides,
+    }));
+
+    it('adds the cost leg to the hover row when the seam answers', () => {
+      renderPanel({ hoveredHex: { col: 1, row: 0 }, stepPreview: previewFace() });
+      expect(screen.getByText('Step to Plains — cost 1.25 · 2h')).toBeInTheDocument();
+      expect(document.querySelector('.travel-step-hint-exceeds')).toBeNull();
+    });
+
+    it('keeps the terrain+time face when the seam refuses (no prop, or a null answer)', () => {
+      const { rerender } = renderPanel({ hoveredHex: { col: 1, row: 0 } });
+      expect(screen.getByText('Step to Plains — 2h')).toBeInTheDocument();
+      rerender(<TravelPanel {...makeProps({ hoveredHex: { col: 1, row: 0 }, stepPreview: vi.fn(() => null) })} />);
+      expect(screen.getByText('Step to Plains — 2h')).toBeInTheDocument();
+    });
+
+    it('raises the loud warning when the hovered step exceeds the remaining budget', () => {
+      renderPanel({
+        hoveredHex: { col: 1, row: 0 },
+        stepPreview: previewFace({ cost: 3, exceeds: true }),
+      });
+      const warning = document.querySelector('.travel-step-hint-exceeds');
+      expect(warning).not.toBeNull();
+      expect(warning).toHaveTextContent("Exceeds the day's remaining budget — camp or forced march instead?");
+    });
+
+    it('never previews a non-adjacent hover — the seam is not even asked', () => {
+      const spy = previewFace();
+      renderPanel({ hoveredHex: { col: 5, row: 5 }, stepPreview: spy });
+      expect(spy).not.toHaveBeenCalled();
+      expect(screen.getByText('Click a hex adjacent to the party to step')).toBeInTheDocument();
+    });
+  });
+
+  // R13 (owner 2026-12-27): the travel panel is a SHARED face — players see
+  // it too. Narration controls (the frequency die chips, the manual weather
+  // re-roll) are GM-only; the CONSEQUENCE row (effective chance + attribution)
+  // and the journey ledger stay every-origin: the odds are derivable from
+  // shared environmental facts, and display-and-roll-never-diverge is this
+  // codebase's law.
+  describe('R13 narration-control gate', () => {
+    it('a visitor sees the odds row and the ledger but NOT the frequency chips or the weather re-roll', () => {
+      renderPanel({ weather: WEATHER });
+      expect(document.querySelector('.travel-frequency-buttons')).toBeNull();
+      expect(document.querySelector('.travel-weather-reroll')).toBeNull();
+      expect(document.querySelector('.travel-frequency-desc')).not.toBeNull();
+      // The CONSEQUENCE face stays whole for players: active label + odds.
+      expect(document.querySelector('.travel-frequency-active')).not.toBeNull();
+      expect(document.querySelector('.travel-events-ledger')).not.toBeNull();
+    });
+
+    it('the GM face carries both narration controls', () => {
+      renderPanel({ isLocalhost: true, weather: WEATHER });
+      expect(document.querySelector('.travel-frequency-buttons')).not.toBeNull();
+      expect(document.querySelector('.travel-weather-reroll')).not.toBeNull();
     });
   });
 
@@ -298,10 +371,10 @@ describe('TravelPanel', () => {
     // active-chip class, bogus-key fallback, and modifier-attributed totals
     // are pinned by TravelPanel.effective-event-chance.test.jsx.
     const READOUT = [
-      { frequency: 'none', label: 'None', desc: '0% chance per hex' },
-      { frequency: 'sparse', label: 'Sparse', desc: '5% chance per hex' },
-      { frequency: 'normal', label: 'Normal', desc: '12% chance per hex' },
-      { frequency: 'frequent', label: 'Frequent', desc: '25% chance per hex' },
+      { frequency: 'none', label: 'None', desc: 'no rolls' },
+      { frequency: 'sparse', label: 'Sparse', desc: '1-in-8 climbing (d8)' },
+      { frequency: 'normal', label: 'Normal', desc: '1-in-6 climbing (d6)' },
+      { frequency: 'frequent', label: 'Frequent', desc: '1-in-4 climbing (d4)' },
     ];
 
     it.each(READOUT)('renders "$label" active beside the Events label', ({ frequency, label, desc }) => {
@@ -354,19 +427,23 @@ describe('TravelPanel', () => {
     });
   });
 
-  describe('next-hex ETA honors the pace prop', () => {
+  describe('hover step-preview ETA honors the pace prop', () => {
     // Terrain-key lookup, the plains fallback, and the horseback leg are owned
-    // by TravelPanel.next-hex-terrain.test.jsx; plains @ normal (1h 30m) sits
-    // in the variants row above. This is the ONLY panel-level pin that the
-    // travelPace prop reaches getHexTravelTime: mountains (cost 2) at slow
-    // (3h/hex) must read 6h — never the normal-pace 4h, never the plains
-    // default (the old always-plains bug's faces).
-    it('mountains at slow pace reads 6h, never a normal-pace or plains time', () => {
-      renderPanel({ terrain: { '0,0': 'mountains' }, travelPace: 'slow' });
-      expect(screen.getByText('Next hex')).toBeInTheDocument();
-      expect(screen.getByText('6h')).toBeInTheDocument();
-      expect(screen.queryByText('4h')).not.toBeInTheDocument();
-      expect(screen.queryByText('1h 30m')).not.toBeInTheDocument();
+    // by TravelPanel.next-hex-terrain.test.jsx; the hover rows there cover the
+    // per-terrain times. This is the ONLY panel-level pin that the travelPace
+    // prop reaches getHexTravelTime: mountains (cost 3) at slow (3h/hex) must
+    // read 9h — never the normal-pace 6h, never the plains default (the old
+    // always-plains bug's faces).
+    it('mountains at slow pace reads 9h, never a normal-pace or plains time', () => {
+      renderPanel({
+        terrain: { '0,0': 'plains', '1,0': 'mountains' },
+        currentPosition: { col: 0, row: 0 },
+        hoveredHex: { col: 1, row: 0 },
+        travelPace: 'slow',
+      });
+      expect(screen.getByText('Step to Mountains — 9h')).toBeInTheDocument();
+      expect(screen.queryByText('Step to Mountains — 6h')).not.toBeInTheDocument();
+      expect(screen.queryByText('Step to Plains — 3h')).not.toBeInTheDocument();
     });
   });
 

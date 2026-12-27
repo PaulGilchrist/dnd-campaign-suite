@@ -9,7 +9,7 @@
  * label IS "Extreme" (weatherService.js), doubling the word.
  *
  * Pinned contract:
- * - blocked advance (weather.moveCostMod null) rejects honestly (no move, no
+ * - blocked step (weather.moveCostMod null) rejects honestly (no move, no
  *   accrual, no dayExhausted flag — the banner lane stays the budget lane)
  *   and writes the prompt off weather.label verbatim: the standard "Extreme"
  *   face is the bug-2026-10-27-G byte (no doubled word); the custom-label
@@ -34,10 +34,9 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 4),
   // Base cost is never consulted under a null moveCostMod, but keep it real.
-  getHexMoveCostWithRoad: vi.fn(() => 0.75),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -150,15 +149,16 @@ describe('useTravelManagement — extreme-weather prompt copy', () => {
       weather: { ...EXTREME, label: 'Blizzard' },
       copy: 'Blizzard weather makes travel impossible. Camp and wait it out.',
     },
-  ])('blocked advance — $case', ({ weather, copy }) => {
+  ])('blocked step — $case', ({ weather, copy }) => {
     const args = baseArgs({ weather });
     const { result } = renderHook(() => useTravelManagement(args));
-    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
 
+    // The step's cost gate fires BEFORE the budget gate, so the weather
+    // reject needs no armed day — moveCostMod null nulls every neighbor.
     let res;
-    act(() => { res = result.current.advanceOneHex(); });
+    act(() => { res = result.current.stepToHex({ col: 1, row: 0 }); });
 
-    expect(res.moved).toBe(false);
+    expect(res).toEqual({ moved: false, reason: 'extreme_weather' });
     expect(result.current.lastMessage).toBe(copy);
     // Server-first: the prompt reaches every client through the synced lane.
     expect(getStore('campaign').get('travel-lastMessage')).toBe(copy);
@@ -167,7 +167,6 @@ describe('useTravelManagement — extreme-weather prompt copy', () => {
     // keys off the weather itself, TravelPanel.extreme-weather-camp.test.jsx).
     expect(args.onPartyMove).not.toHaveBeenCalled();
     expect(result.current.accruedCost).toBe(0);
-    expect(result.current.pathIndex).toBe(0);
     expect(result.current.dayExhausted).toBe(false);
   });
 
@@ -176,11 +175,10 @@ describe('useTravelManagement — extreme-weather prompt copy', () => {
     // The first press under the EXTREME closure bakes the blocked day:
     // floor(4 × budgetMod 0) = 0 (the bake lane itself is arm-budget's).
     act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
 
     let rejected;
-    act(() => { rejected = result.current.advanceOneHex(); });
-    expect(rejected.moved).toBe(false);
+    act(() => { rejected = result.current.stepToHex({ col: 1, row: 0 }); });
+    expect(rejected).toEqual({ moved: false, reason: 'extreme_weather' });
     expect(result.current.dailyBudget).toBe(0);
 
     // The panel camp row hands forceCamp the NEW day's roll explicitly.

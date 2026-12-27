@@ -7,6 +7,14 @@
  * the final isEqual guard stays independently pinned by
  * quiet-adopt-reconcile.test.js's quiet-resume settle lane).
  *
+ * HEX-CRAWL REWORK (owner ruling 2026-12-27): the manual-step model shrank the
+ * map-file travelState snapshot — path/pathIndex are GONE (the party steps hex
+ * by hex under GM command, no path to persist), and ARRIVAL is gone (travel
+ * ends only by closing the panel), so the ONLY trip exit is cancelTravel. The
+ * publisher's contract is unchanged: every committed mutation publishes exactly
+ * one snapshot with the exact buildTravelInit round-trip shape, identical-byte
+ * churn never re-publishes, and a trip exit sheds the finished trip to null.
+ *
  * The server-first refactor (4497e99ad) moved live travel state to the
  * change-data keys but dropped the old onTravelStateChange publisher, so the
  * map file's travelState stayed null all trip while buildTravelInit still
@@ -19,24 +27,23 @@
  *   included (over-budget flag, forced-march reset) so a reload resumes the
  *   same day economics — and value churn that produces identical bytes (SSE
  *   echoes re-rendering with new array identities) never re-publishes;
- * - BOTH trip exits (arrival, cancel) clear the map file to null;
- * - a late-arriving file trip is adopted into a WORKING trip (advance refs
- *   repopulated) exactly ONCE — later travelInit churn never re-adopts over
- *   live progress.
+ * - the cancel trip exit clears the map file to null;
+ * - a late-arriving file trip is adopted into a WORKING trip (the day's
+ *   budget/accrual materialized into the store the step reads) exactly ONCE —
+ *   later travelInit churn never re-adopts over live progress.
  * Lane map: change-data key writes are owned by useTravelManagement.test.js;
  * store-vs-file settle reconciliation + per-field adoption materialization +
  * quiet-resume silence by useTravelManagement.quiet-adopt-reconcile.test.js;
- * the never-adopt-over-live-keys authority guard and reload-resume ref
- * seeding by useTravelManagement.navigation-restore.test.js.
+ * the never-adopt-over-live-keys authority guard and reload-resume seeding
+ * by useTravelManagement.navigation-restore.test.js.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
-  getHexMoveCostWithRoad: vi.fn(() => 1),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -51,7 +58,6 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
@@ -105,7 +111,7 @@ vi.mock('../../services/ui/logService.js', () => ({
   addEntry: vi.fn(async () => {}),
 }));
 
-const { calculatePath, getDailyHexBudget, getHexMoveCostWithRoad } = await import('../../services/campaign/travelService.js');
+const { getDailyHexBudget, getHexMoveCost } = await import('../../services/campaign/travelService.js');
 const { shouldTriggerEvent } = await import('../../services/campaign/randomEventService.js');
 const { setRuntimeValue, getStore } = await import('../runtime/useRuntimeState.js');
 
@@ -123,17 +129,19 @@ const baseArgs = {
   campaignName: 'test-campaign',
 };
 
-// Full-budget normal day under the mocks: cost 1/hex, budget 6.
+// Full-budget normal day under the mocks: cost 1/hex, budget 6. The snapshot
+// shape is the post-rework buildPublishSnapshot (no path/pathIndex — the
+// manual-step model retired them) PLUS R5's believedPosition (the arm stamps
+// it; the flows below that skip the arm carry the null face).
 const snapshot = (overrides = {}) => ({
   travelMode: 'planning',
   travelPace: 'normal',
   destination: null,
-  path: [],
-  pathIndex: 0,
   accruedCost: 0,
   dailyBudget: 6,
   dayExhausted: false,
   forcedMarchHours: 0,
+  believedPosition: null,
   ...overrides,
 });
 
@@ -150,10 +158,16 @@ describe('useTravelManagement — map-file write-back publisher', () => {
     vi.clearAllMocks();
     _stores.clear();
     _listeners.clear();
-    calculatePath.mockReturnValue([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]);
+    // The cancel exit's completed-trip DELETEs ride fetch; the mock keeps the
+    // suite offline (the disk-face CENSUS is quiet-cancel's lane).
+    global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
     getDailyHexBudget.mockReturnValue(6);
-    getHexMoveCostWithRoad.mockReturnValue(1);
+    getHexMoveCost.mockReturnValue(1);
     shouldTriggerEvent.mockReturnValue(false);
+  });
+
+  afterEach(() => {
+    delete global.fetch;
   });
 
   it('publishes NOTHING on a quiet idle mount', () => {
@@ -163,12 +177,15 @@ describe('useTravelManagement — map-file write-back publisher', () => {
 
   it('publishes planning and each advance exactly once with the exact snapshot shape — identical-byte churn adds nothing', () => {
     const { result, onTravelStateChange } = renderPublishing();
+    // The step seam reads the day's budget from the STORE synchronously — bake
+    // it (the arm lane) so the advance below can land. A raw store seed is NOT
+    // a synced-state write, so it publishes nothing on its own.
+    getStore('campaign').set('travel-dailyBudget', 6);
 
-    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
+    act(() => { result.current.setDestination({ col: 2, row: 0 }); });
     expect(onTravelStateChange).toHaveBeenCalledTimes(1);
     expect(onTravelStateChange).toHaveBeenLastCalledWith(snapshot({
       destination: { col: 2, row: 0 },
-      path: [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }],
     }));
 
     // Same bytes, new array/object identities — exactly what an SSE echo
@@ -176,62 +193,51 @@ describe('useTravelManagement — map-file write-back publisher', () => {
     // last-published snapshot must swallow it (quiet-adopt-reconcile pins the
     // same guard on the settle lane; this is the mutation-churn lane).
     act(() => {
-      result.current.setDestinationAndPath({ col: 2, row: 0 });
+      result.current.setDestination({ col: 2, row: 0 });
     });
     expect(onTravelStateChange).toHaveBeenCalledTimes(1);
 
-    act(() => { result.current.advanceOneHex(); });
+    act(() => { result.current.stepToHex({ col: 1, row: 0 }); });
     expect(onTravelStateChange).toHaveBeenCalledTimes(2);
     expect(onTravelStateChange).toHaveBeenLastCalledWith(snapshot({
       travelMode: 'traveling',
       destination: { col: 2, row: 0 },
-      path: [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }],
-      pathIndex: 1,
       accruedCost: 1,
+      believedPosition: { col: 1, row: 0 },
     }));
   });
 
-  it('clears the map file to null on BOTH trip exits — cancel and arrival', () => {
+  it('clears the map file to null on the cancel trip exit (arrival is GONE)', () => {
     const { result, onTravelStateChange } = renderPublishing();
-    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
-    act(() => { result.current.advanceOneHex(); });
+    getStore('campaign').set('travel-dailyBudget', 6);
+    act(() => { result.current.setDestination({ col: 2, row: 0 }); });
+    act(() => { result.current.stepToHex({ col: 1, row: 0 }); });
 
     // Cancel exit: the completed-trip keys park on idle bytes, so
     // buildPublishSnapshot's null-gate fires — one null publish, nothing else.
+    // (The manual-step model has ONE trip exit: closing the panel. Arrival —
+    // the old second exit that walked a path to its final hex — is gone.)
     act(() => { result.current.cancelTravel(); });
     expect(onTravelStateChange).toHaveBeenCalledTimes(3);
     expect(onTravelStateChange).toHaveBeenLastCalledWith(null);
-
-    // Arrival exit: a re-planned trip walked to its final hex sheds the
-    // finished trip from the map file exactly like change-data does.
-    onTravelStateChange.mockClear();
-    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
-    act(() => { result.current.advanceOneHex(); });
-    onTravelStateChange.mockClear();
-
-    act(() => { result.current.advanceOneHex(); });   // final hex → arrived
-
-    expect(onTravelStateChange).toHaveBeenCalledTimes(1);
-    expect(onTravelStateChange).toHaveBeenCalledWith(null);
   });
 
   it('publishes the over-budget flag and the forced-march reset in the snapshot', () => {
     getDailyHexBudget.mockReturnValue(2);
-    calculatePath.mockReturnValue([
-      { col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 },
-    ]);
     const { result, onTravelStateChange } = renderPublishing();
-    act(() => { result.current.setDestinationAndPath({ col: 3, row: 0 }); });
-    act(() => { result.current.advanceOneHex(); });
-    act(() => { result.current.advanceOneHex(); });   // spends the day's budget (2)
+    act(() => { result.current.startPlanning(); });   // bakes the 2-hex day
+    act(() => { result.current.stepToHex({ col: 1, row: 0 }); });
+    act(() => { result.current.stepToHex({ col: 2, row: 0 }); });   // spends the day's budget (2)
     // No legal move remains today, so the day flags — and the flag rides in
     // the published bytes: a reload resumes an exhausted day instead of
-    // re-granting the budget.
+    // re-granting the budget. (The second step walks ON: the ring advances
+    // with the believed position, so a re-press on the same hex is no longer
+    // adjacent.)
     expect(onTravelStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ dayExhausted: true }));
 
     // A rejected advance adds NO new bytes (the flag is already on the file).
     onTravelStateChange.mockClear();
-    act(() => { result.current.advanceOneHex(); });
+    act(() => { result.current.stepToHex({ col: 1, row: 0 }); });
     expect(onTravelStateChange).not.toHaveBeenCalled();
 
     // Forced march resets the day — flag cleared, hours banked, accrual
@@ -246,10 +252,11 @@ describe('useTravelManagement — map-file write-back publisher', () => {
   });
 
   it('adopts a late file trip into a working trip and never re-adopts churn', () => {
+    // The post-rework file-trip shape: no path/pathIndex bytes (the
+    // manual-step model retired them).
     const trip = {
       travelMode: 'traveling', travelPace: 'normal', destination: { col: 16, row: 10 },
-      path: [{ col: 20, row: 10 }, { col: 19, row: 10 }, { col: 18, row: 10 }, { col: 17, row: 10 }, { col: 16, row: 10 }],
-      pathIndex: 2, accruedCost: 1.5, dailyBudget: 4, dayExhausted: false, forcedMarchHours: 0,
+      accruedCost: 1.5, dailyBudget: 4, dayExhausted: false, forcedMarchHours: 0,
     };
     const { rerender, result } = renderHook(
       ({ t }) => useTravelManagement({ ...baseArgs, initialTravelState: t }),
@@ -258,20 +265,20 @@ describe('useTravelManagement — map-file write-back publisher', () => {
 
     rerender({ t: trip });
 
-    // The adopted trip must be actionable: advanceOneHex reads the internal
-    // refs, so adoption has to repopulate them (live finding: without
-    // this every post-resume advance silently no-opped).
+    // The adopted trip must be actionable: the step reads the day's budget
+    // from the STORE, so adoption has to materialize it (live finding: without
+    // this every post-resume step silently no-opped).
     let moveRes;
-    act(() => { moveRes = result.current.advanceOneHex(); });
+    act(() => { moveRes = result.current.stepToHex({ col: 1, row: 0 }); });
     expect(moveRes.moved).toBe(true);
-    expect(getStore('campaign').get('travel-pathIndex')).toBe(3);
+    expect(getStore('campaign').get('travel-accruedCost')).toBe(2.5);
 
     // One-shot: further travelInit churn (an SSE echo carrying the file's
     // STALE bytes, new identity) never re-adopts — a re-adoption would
-    // clobber live progress back to the file's pathIndex 2.
+    // clobber live progress back to the file's accruedCost 1.5.
     setRuntimeValue.mockClear();
     rerender({ t: { ...trip } });
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(getStore('campaign').get('travel-pathIndex')).toBe(3);
+    expect(getStore('campaign').get('travel-accruedCost')).toBe(2.5);
   });
 });

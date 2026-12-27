@@ -128,7 +128,7 @@ function makeTravelMgmt() {
         partyHasMaxExhaustion: false,
         isTravelActive: false,
         startPlanning: vi.fn(), cancelTravel: vi.fn(),
-        setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(),
+        setDestinationAndPath: vi.fn(), setHorseback: vi.fn(), stepCostEntries: () => [],
         changePace: vi.fn(), advanceOneHex: vi.fn(() => ({ moved: false })),
         forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
@@ -180,9 +180,10 @@ describe('HexMap rejected-load notice wiring', () => {
         expect(toast).toBeTruthy();
         expect(toast).toHaveTextContent(notice);
 
-        // 4s read window (longer than the 2.5s arrival lane — still up at
-        // 2.6s where the default lane is already gone; the timer mechanism
-        // itself is owned by HexMap.chrome-toast.test.jsx), then a
+        // 4s read window (longer than the retired arrival lane's — still up at
+        // 2.6s where that lane's default is already gone; THIS file owns the
+        // shared auto-hide timer pin end-to-end since the chrome-toast sibling
+        // was deleted with the awaiting-destination lane), then a
         // display-only auto-hide that logs NOTHING — the contrast with the
         // stale-link refusal lane, which does log an audit row.
         act(() => { vi.advanceTimersByTime(2600); });

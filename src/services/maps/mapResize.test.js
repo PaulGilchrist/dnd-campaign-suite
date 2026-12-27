@@ -319,14 +319,26 @@ describe('hex resize refusals', () => {
     expect(error).toMatch(/cannot be grown or shrunk/);
   });
 
-  it('refuses a resize while a journey is active (trip mode, destination, or a live path) but a trail-only doc resizes freely', () => {
+  it('refuses a resize while a journey is active (trip mode or destination) but a trail-only — or legacy path-only — doc resizes freely', () => {
     const base = hexDoc();
+    // The refusal copy is the reworked journey gate (owner ruling 2026-12-27:
+    // the old `path` clause is GONE with the manual-step model).
     expect(resizeMapDocument({ ...base, travelState: { travelMode: 'traveling' } }, { direction: 'SE', amount: 4, mode: 'grow' }).error)
       .toMatch(/journey in progress/);
+    expect(resizeMapDocument({ ...base, travelState: { travelMode: 'traveling' } }, { direction: 'SE', amount: 4, mode: 'grow' }).error)
+      .toMatch(/end travel \(close travel mode\) or retire the trip/);
     expect(resizeMapDocument({ ...base, travelState: { travelMode: 'inactive', destination: { col: 1, row: 1 } } }, { direction: 'SE', amount: 4, mode: 'grow' }).error)
       .toMatch(/journey in progress/);
-    expect(resizeMapDocument({ ...base, travelState: { travelMode: 'inactive', path: [{ col: 1, row: 1 }] } }, { direction: 'SE', amount: 4, mode: 'shrink' }).error)
-      .toMatch(/journey in progress/);
+    // The manual-step migration (owner ruling 2026-12-27): a doc whose ONLY
+    // active-trip signal is a legacy `path` no longer refuses — hasActiveTrip
+    // is travel-mode non-inactive OR destination non-null, and the path bytes
+    // are dead data the loader ignores. The shrink succeeds.
+    const pathOnly = resizeMapDocument(
+      hexDoc({ travelState: { travelMode: 'inactive', path: [{ col: 1, row: 1 }] } }),
+      { direction: 'SE', amount: 4, mode: 'shrink' },
+    );
+    expect(pathOnly.error).toBeUndefined();
+    expect(pathOnly.mapData.gridSize).toBe(6);
     // The contrast: a recorded journey trail with no active trip is not a gate.
     const { mapData } = resizeMapDocument(
       hexDoc({ travelState: { travelMode: 'inactive', visitedHexes: [{ col: 2, row: 2 }] } }),

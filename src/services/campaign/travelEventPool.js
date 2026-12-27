@@ -145,6 +145,10 @@ function shapeReadEffect(effect) {
     case 'hp': return Number.isFinite(effect.amount) && (effect.mode === 'damage' || effect.mode === 'heal');
     case 'eventMod': return Number.isFinite(effect.shift) && Number.isFinite(effect.hexes) && effect.hexes > 0;
     case 'reroll': return Number.isFinite(effect.count);
+    // R8 (hex-crawl-travel-rework Phase 4): the forage success refills a day's
+    // food for the party — perMember is the whole effect (one ration per PC;
+    // the lane reads the party size, the data never encodes it).
+    case 'rations': return effect.perMember === true;
     default: return false;
   }
 }

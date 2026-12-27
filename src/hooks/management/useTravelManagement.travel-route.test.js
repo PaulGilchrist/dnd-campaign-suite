@@ -3,18 +3,23 @@
 // useTravelManagement × travel-route (travel-route-choices plan §3): the
 // committed-route lane — commitRoute's ONE batched campaign-bucket write (the
 // route identity { id, name, archetype, danger, knowledge, journeyChallenge }
-// rides the trip's lifetime; the generator's ephemeral fields stay out) and
-// its synced read, the refusal guards, the plain-commit retire/quiet faces,
+// rides the trip's lifetime; the generator's ephemeral fields AND the corridor
+// hexes stay out — the manual-step model writes NO path bytes) and its synced
+// read, the refusal guards, the plain-commit retire/quiet faces,
 // rollRouteKnowledge's stamp legs + nothing-to-roll guards, the archetype bias
-// feeding the advance event rolls (null when no route — the journeyChoices-off
-// face), and BOTH trip exits' committed-route DELETE censuses (probe-first: a
-// committed route DELETEs with the trio; a route-less trip never 404s a fourth
-// key).
+// feeding the STEP event rolls (null when no route — the journeyChoices-off
+// face), and the CANCEL exit's committed-route DELETE census (probe-first: a
+// committed route DELETEs alongside the carried destination; a route-less trip
+// never 404s a second key).
+//
+// HEX-CRAWL REWORK (owner ruling 2026-12-27): ARRIVAL is GONE — travel ends
+// only by closing the panel. The arrival-exit census test is deleted with the
+// feature; the cancel exit is the sole trip exit. COMPLETED_TRIP_KEYS is now
+// just travel-destination (the travel-path/travel-pathIndex DELETEs are gone),
+// so the cancel census is the carried destination + any live probe-first key.
 //
 // Ownership map — do NOT re-add duplicates here:
-// - arrival's behavioral contract (return shape/prose/hook state):
-//   useTravelManagement.test.js;
-// - the cancel/arrival censuses for trio-only trips + the parked idle faces:
+// - the cancel census for destination-only trips + the parked idle faces:
 //   useTravelManagement.quiet-cancel.test.js.
 //
 // Same rig as the quiet-cancel/quiet-arming siblings (module-level store
@@ -24,11 +29,8 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  // THREE hexes: a two-hex mocked path would make the FIRST advance an
-  // arrival (the event-roll assertions need a mid-route step).
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
-  getHexMoveCostWithRoad: vi.fn(() => 1),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -189,11 +191,12 @@ const deleteCensus = () => fetchSpy.mock.calls
   .map(([url, opts]) => `${opts?.method || 'GET'} ${decodeURIComponent(url)}`)
   .filter((line) => line.startsWith('DELETE '));
 
-const TRIO_DELETES = [
-  'DELETE /api/campaigns/test-campaign/travel-destination',
-  'DELETE /api/campaigns/test-campaign/travel-path',
-  'DELETE /api/campaigns/test-campaign/travel-pathIndex',
-];
+// COMPLETED_TRIP_KEYS is now just travel-destination (the path-lane DELETEs
+// are GONE). A committed route rides as a probe-first key (DELETE only when
+// the store carries a LIVE value).
+const DESTINATION_DELETE = 'DELETE /api/campaigns/test-campaign/travel-destination';
+const BELIEVED_DELETE = 'DELETE /api/campaigns/test-campaign/travel-believedPosition';
+const ROUTE_DELETE = 'DELETE /api/campaigns/test-campaign/travel-route';
 
 describe('useTravelManagement — commitRoute', () => {
   it('writes ONE batch carrying the trip bytes + the plan-shaped route identity, exposed through the synced state', () => {
@@ -209,12 +212,10 @@ describe('useTravelManagement — commitRoute', () => {
     const store = getStore('campaign');
     expect(store.get('travel-mode')).toBe('planning');
     expect(store.get('travel-destination')).toEqual({ col: 4, row: 4 });
-    expect(store.get('travel-path')).toEqual(makeRoute().hexes);
-    expect(store.get('travel-pathIndex')).toBe(0);
     expect(store.get('travel-lastMessage')).toBeNull();
     // The persisted identity is EXACTLY the plan's shape — the generator's
-    // ephemeral fields (kind/estHours) and the hexes (travel-path owns them)
-    // stay out of the key.
+    // ephemeral fields (kind/estHours) and the corridor hexes stay out of the
+    // key (the manual-step model writes NO path bytes).
     expect(store.get('travel-route')).toEqual({
       id: 'wary',
       name: 'Shadowed Marches',
@@ -226,6 +227,9 @@ describe('useTravelManagement — commitRoute', () => {
     expect(Object.keys(store.get('travel-route'))).toEqual(
       ['id', 'name', 'archetype', 'danger', 'knowledge', 'journeyChallenge'],
     );
+    // No path bytes ride the commit.
+    expect(store.has('travel-path')).toBe(false);
+    expect(store.has('travel-pathIndex')).toBe(false);
     // One batch write for the whole commit (no per-key POST storm, no DELETE).
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -235,20 +239,20 @@ describe('useTravelManagement — commitRoute', () => {
     act(() => { result.current.commitRoute(makeRoute()); });
     expect(getStore('campaign').get('travel-route').name).toBe('Shadowed Marches');
     fetchSpy.mockClear();
-    // The journeyChoices-off face commits the single A* path — the previous
-    // trip's identity must not survive beside a path it does not describe:
-    // the DELETE lane retires it on the server, a skipSync park hides the
-    // card/bias in this commit (no echo flicker).
-    act(() => { result.current.setDestinationAndPath({ col: 2, row: 4 }); });
+    // The journeyChoices-off face commits the advisor target — the previous
+    // trip's identity must not survive beside a destination it does not
+    // describe: the DELETE lane retires it on the server, a skipSync park
+    // hides the card/bias in this commit (no echo flicker).
+    act(() => { result.current.setDestination({ col: 2, row: 4 }); });
     expect(getStore('campaign').get('travel-route')).toBeNull();
     expect(result.current.travelRoute).toBeNull();
-    expect(deleteCensus()).toEqual(['DELETE /api/campaigns/test-campaign/travel-route']);
+    expect(deleteCensus()).toEqual([ROUTE_DELETE]);
   });
 
   it('a plain plan commit with NO prior route writes nothing extra (the quiet face)', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestinationAndPath({ col: 2, row: 4 }); });
+    act(() => { result.current.setDestination({ col: 2, row: 4 }); });
     expect(deleteCensus()).toEqual([]);
     expect(getStore('campaign').has('travel-route')).toBe(false);
   });
@@ -312,19 +316,25 @@ describe('useTravelManagement — rollRouteKnowledge', () => {
 
 describe('useTravelManagement — the archetype bias reaches the rolls', () => {
   it.each([
-    ['a committed route feeds its archetype', (r) => r.commitRoute(makeRoute()), ARCHETYPE],
-    ['no route (the journeyChoices-off face) rolls with null', (r) => r.setDestinationAndPath({ col: 2, row: 4 }), null],
+    ['a committed route feeds its archetype', (r) => { r.startPlanning(); r.commitRoute(makeRoute()); }, ARCHETYPE],
+    ['no route (the journeyChoices-off face) rolls with null', (r) => { r.startPlanning(); r.setDestination({ col: 2, row: 4 }); }, null],
   ])('%s', (_label, setup, expectedArchetype) => {
     shouldTriggerEvent.mockReturnValue(true);
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     act(() => { setup(result.current); });
-    // First advance moves to hex[1] — a mid-route step (the three-hex mocked
-    // path keeps it off arrival), where the fire lane runs.
-    act(() => { result.current.advanceOneHex(); });
+    // The step reads the day's budget from the STORE (startPlanning baked it);
+    // {2,4} is adjacent to the party's {1,4} — a mid-route step where the
+    // fire lane runs.
+    act(() => { result.current.stepToHex({ col: 2, row: 4 }); });
     // The roll reads the shared formula (freq + terrain + weather + archetype
-    // + the live event-mod shift — 0 with no shift key), and the pool picker
-    // receives the same archetype.
-    expect(shouldTriggerEvent).toHaveBeenCalledWith('plains', null, 'normal', expectedArchetype, 0);
+    // + the live event-mod shift — 0 with no shift key — + the quiet-hex
+    // pressure climb, 0 on the first step), and the pool picker receives the
+    // same archetype.
+    expect(shouldTriggerEvent).toHaveBeenCalledWith('plains', null, 'normal', {
+      routeArchetype: expectedArchetype,
+      eventModShift: 0,
+      pressureQuietHexes: 0,
+    });
     expect(pickTravelEvent).toHaveBeenCalledWith(expect.objectContaining({
       terrain: 'plains', routeArchetype: expectedArchetype,
     }));
@@ -332,47 +342,38 @@ describe('useTravelManagement — the archetype bias reaches the rolls', () => {
 });
 
 describe('useTravelManagement — trip exits retire travel-route', () => {
-  // The arrival exit's return shape/prose/hook-state contract is owned by
-  // useTravelManagement.test.js; these pins are the committed-route exit
-  // CENSUSES (the trio-only faces live in quiet-cancel.test.js).
+  // The CANCEL exit is the SOLE trip exit now (arrival is GONE — its census
+  // test is deleted with the feature). These pins are the committed-route exit
+  // CENSUSES (the destination-only face + the parked idle face live in
+  // quiet-cancel.test.js).
 
-  it('arrival with a committed route DELETEs the trio + travel-route (exact order)', () => {
+  it('cancel with a committed route DELETEs travel-route alongside the carried destination (exact order)', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     act(() => { result.current.commitRoute(makeRoute()); });
     fetchSpy.mockClear();
 
-    // Walk the 4-hex committed route to arrival (3 advances; cost 1/hex,
-    // budget 6 — no day exhaustion in the way).
-    act(() => { result.current.advanceOneHex(); });
-    act(() => { result.current.advanceOneHex(); });
-    act(() => { result.current.advanceOneHex(); });
+    act(() => { result.current.cancelTravel(); });
 
-    expect(deleteCensus()).toEqual([...TRIO_DELETES, 'DELETE /api/campaigns/test-campaign/travel-route']);
+    // The carried completed-trip key (travel-destination) first, then the
+    // probe-first route identity (a LIVE value → it rides the DELETE).
+    expect(deleteCensus()).toEqual([DESTINATION_DELETE, ROUTE_DELETE]);
     // The local store parks the idle face (travel-route null until the
     // DELETE echo removes the key).
     expect(getStore('campaign').get('travel-route')).toBeNull();
   });
 
-  it('cancel with a committed route DELETEs travel-route alongside the carried trio (exact order)', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.commitRoute(makeRoute()); });
-    fetchSpy.mockClear();
-
-    act(() => { result.current.cancelTravel(); });
-
-    expect(deleteCensus()).toEqual([...TRIO_DELETES, 'DELETE /api/campaigns/test-campaign/travel-route']);
-  });
-
-  it('a route-less trip (trio committed, route never) — cancel DELETEs the trio but never travel-route (no 404 noise)', () => {
+  it('a route-less trip (destination committed, route never) — cancel DELETEs the carried keys but never travel-route (no 404 noise)', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestinationAndPath({ col: 2, row: 4 }); });
+    act(() => { result.current.setDestination({ col: 2, row: 4 }); });
     fetchSpy.mockClear();
 
     act(() => { result.current.cancelTravel(); });
 
     // The exit's probe is VALUE-aware: an absent travel-route key must not
-    // mint a fourth DELETE (changedata honesty law 2026-10-30-AO).
-    expect(deleteCensus()).toEqual(TRIO_DELETES);
+    // mint a DELETE (changedata honesty law 2026-10-30-AO). The carried keys
+    // are the destination AND the arm-stamped believed position (R5, Phase 2
+    // — every armed trip carries it, so it retires with the trip).
+    expect(deleteCensus()).toEqual([DESTINATION_DELETE, BELIEVED_DELETE]);
   });
 });

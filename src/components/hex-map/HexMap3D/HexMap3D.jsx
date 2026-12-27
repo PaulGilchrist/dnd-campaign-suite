@@ -7,13 +7,13 @@ import './HexMap3D.css';
 // src/components/map/Map3D/Map3D.jsx. Same contract: 2D stays the editing/
 // travel console (HexMap.jsx owns the viewMode swap); this view only
 // visualises the loaded document. Structural inputs rebuild the board;
-// party/travel-path/weather/toggles ride patch lanes so they can never
+// party/weather/toggles ride patch lanes so they can never
 // re-frame the camera (the indoor camera-reset bug class).
 function HexMap3D({
     displayName,
     hexCols, hexRows,
     terrain, rivers, roads, pois,
-    partyPosition, travelPath, travelPathIndex,
+    partyPosition,
     weather,
     isLocalhost,
     onExit,
@@ -93,19 +93,14 @@ function HexMap3D({
         scene.setToggles({ showLabels, showWeather });
     }, [ready, showLabels, showWeather]);
 
-    // Party marker + travel route are additive patch lanes (SSE travel ticks
-    // patch in place; the camera never moves).
+    // Party marker + weather are additive patch lanes (SSE travel ticks
+    // patch in place; the camera never moves). The travel-route lane died with
+    // the manual-step model (owner ruling 2026-12-27 — no path to draw).
     useEffect(() => {
         const scene = sceneRef.current;
         if (!ready || !scene) return;
         scene.updateParty(partyPosition || null);
     }, [ready, partyPosition]);
-
-    useEffect(() => {
-        const scene = sceneRef.current;
-        if (!ready || !scene) return;
-        scene.updateTravelPath(travelPath || [], travelPathIndex);
-    }, [ready, travelPath, travelPathIndex]);
 
     useEffect(() => {
         const scene = sceneRef.current;

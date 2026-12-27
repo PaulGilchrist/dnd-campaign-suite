@@ -677,6 +677,68 @@
     padding: 2px 0;
 }
 
+/* Rations row (hex-crawl-travel-rework R8): the read-only supply face — pool
+   + days-remaining inline with breathing room, the warning banners on their
+   own padded line so no text ever touches a box edge or a neighbour (owner QA
+   2026-12-27). Colors ride the panel's warning idioms: the exhausted banner's
+   amber for "very low", the exceeds warning's red for "out of rations". */
+.travel-panel-rations {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 4px 2px;
+}
+
+.travel-ration-value {
+    color: #fff;
+    font-weight: 600;
+    font-size: 12px;
+    padding: 0 6px;
+}
+
+.travel-ration-days {
+    color: #9ab4cc;
+    font-size: 11px;
+    padding: 0 6px;
+}
+
+.travel-ration-banner {
+    flex-basis: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #ff9d9d;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 6px 10px;
+    margin: 2px 0;
+    border-radius: 4px;
+    background: rgba(120, 30, 30, 0.35);
+}
+
+.travel-ration-low {
+    color: #ffd700;
+    background: rgba(136, 102, 0, 0.25);
+}
+
+/* Over-budget step warning (hex-crawl-travel-rework R11/R12, owner ruling
+   2026-12-27): a loud inline line under the step hint — the red face matches
+   the over-budget cost badge, the same hint idiom (icon + text) minus the
+   italic (this one is a warning, not chrome). The preview INFORMS; the click
+   still refuses honestly on override. */
+.travel-step-hint-exceeds {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    color: #ff9d9d;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+    padding: 2px 0;
+}
+
 .travel-panel-close {
     margin-left: auto;
     background: none;
@@ -2441,8 +2503,9 @@
    map and carry theme-aware faces like .poi-label. Quest pins paint their own
    status fills (QuestStatusPill.css ink tones) and need no theme variant. */
 
-/* Journey-so-far trail: muted amber-brown breadcrumbs — distinct from the
-   active trip path's bright gold line (TravelPathLayer). */
+/* Journey-so-far trail: muted amber-brown breadcrumbs — the board's only
+   route line language since the manual-step model retired the trip path
+   layer. */
 .journey-trail-dot {
     fill: #c9a86a;
     fill-opacity: 0.6;

@@ -19,29 +19,19 @@ import { render } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import TravelPanel from './TravelPanel.jsx';
 
-const PATH = [
-  { col: 0, row: 0 },
-  { col: 1, row: 0 },
-  { col: 2, row: 0 },
-  { col: 3, row: 0 },
-];
-
 const makeProps = (overrides = {}) => ({
   travelPace: 'normal',
-  path: PATH,
-  pathIndex: 0,
   accruedCost: 1.5,
   dailyBudget: 4,
   dayExhausted: false,
   lastMessage: null,
-  hexesRemaining: 3,
   isTravelActive: true,
   pendingEvent: null,
   terrain: { '0,0': 'hills' },
+  currentPosition: { col: 0, row: 0 },
   eventFrequency: 'normal',
   showOwnHexHint: false,
   onChangePace: vi.fn(),
-  onAdvance: vi.fn(),
   onCancel: vi.fn(),
   onForceCamp: vi.fn(),
   onForcedMarch: vi.fn(),
@@ -49,7 +39,9 @@ const makeProps = (overrides = {}) => ({
   onReRollWeather: vi.fn(),
   onSetEventFrequency: vi.fn(),
   horseback: false,
-  onToggleHorseback: vi.fn(),
+  onSetHorseback: vi.fn(),
+  boat: false,
+  onSetBoat: vi.fn(),
   forcedMarchHours: 0,
   partyHasMaxExhaustion: false,
   ...overrides,
@@ -81,12 +73,14 @@ describe('TravelPanel pace tooltips are honest (no inert stealth/perception clai
 
   it('the effective-chance row is pace-independent (pace only moves time/budget)', () => {
     // hills + Normal frequency ⇒ the identical readout at every pace: the
-    // roll's inputs never include pace, so the display must never imply
-    // otherwise. The exact literal also anchors that a real computed value
-    // rendered (undefined === undefined would pass an equality-only check).
+    // row's immediate inputs never include pace (the counter's CLIMB rate does,
+    // but the counter is shared state, not a pace prop), so the display must
+    // never imply otherwise. The exact literal also anchors that a real
+    // computed value rendered (undefined === undefined would pass an
+    // equality-only check).
     for (const travelPace of ['slow', 'normal', 'fast']) {
       const { unmount } = renderPanel({ travelPace });
-      expect(descText(), `pace=${travelPace}`).toBe('14% chance per hex (base 12%, +2 hills)');
+      expect(descText(), `pace=${travelPace}`).toBe('19% chance per hex (1-in-6 climbing, +2 hills)');
       unmount();
     }
   });

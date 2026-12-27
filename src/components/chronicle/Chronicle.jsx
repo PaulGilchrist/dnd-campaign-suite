@@ -98,6 +98,10 @@ function TravelBeat({ beat }) {
     <LineBeat icon="fa-route" label={beat.label} cls="chronicle-travel" timestamp={beat.timestamp}>
       {where}
       {beat.eventTitle && <span className="chronicle-travel-event">{beat.eventType ? `${beat.eventType}: ` : ''}{beat.eventTitle}</span>}
+      {/* Owner 2026-12-27 (Chronicle-as-story): the event's OWN words — a
+          readable prose line under the title, not the title's italic-muted
+          chrome. The exported markdown carries the same line. */}
+      {beat.eventDescription && <span className="chronicle-travel-event-desc">{beat.eventDescription}</span>}
     </LineBeat>
   );
 }

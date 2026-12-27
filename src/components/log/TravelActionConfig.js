@@ -26,4 +26,7 @@ export const TRAVEL_ACTION_CONFIG = {
   challenge_roll:    { icon: 'fa-dice-d20',           label: 'Challenge roll',      color: '#6ec6ff' },
   challenge_resolved:{ icon: 'fa-flag-checkered',     label: 'Challenge resolved at', color: '#4CAF50' },
   event_provoke:     { icon: 'fa-bullhorn',           label: 'Event provoked at',   color: '#e87040' },
+  // R7 (hex-crawl-travel-rework Phase 3): a placed encounter fired at the
+  // traveled hex — the ambush row (the march row is the step's advance).
+  placed_fired:      { icon: 'fa-crosshairs',         label: 'Placed encounter fired at', color: '#e87040' },
 };

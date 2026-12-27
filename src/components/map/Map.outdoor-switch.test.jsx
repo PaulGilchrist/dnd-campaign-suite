@@ -197,7 +197,7 @@ vi.mock('../../hooks/management/useTravelManagement.js', () => ({
         partyHasMaxExhaustion: false,
         isTravelActive: false,
         startPlanning: vi.fn(), cancelTravel: vi.fn(),
-        setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(),
+        setDestinationAndPath: vi.fn(), setHorseback: vi.fn(), stepCostEntries: () => [],
         changePace: vi.fn(), advanceOneHex: vi.fn(() => ({ moved: false })),
         forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
@@ -319,6 +319,9 @@ const payloadA = () => ({
     terrain: { '1,1': 'hills' },
     rivers: [],
     roads: [],
+    // R7 (Phase 3): the settled-doc envelope carries the placements key — a
+    // doc missing it reads as NOT settled and earns a settling PUT.
+    placedEncounters: [],
     pois: [{ id: 'poi-a', type: 'camp', col: 1, row: 1, label: 'Watchtower A', visible: true }],
     gridSize: 12,
     hexCols: 10,
@@ -336,6 +339,7 @@ const payloadB = () => ({
     terrain: { '9,9': 'mountain' },
     rivers: [],
     roads: [],
+    placedEncounters: [],
     pois: [{ id: 'poi-b', type: 'tower', col: 2, row: 2, label: 'Bastion B', visible: true }],
     gridSize: 12,
     hexCols: 10,

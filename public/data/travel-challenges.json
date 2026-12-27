@@ -3914,5 +3914,62 @@
         }
       ]
     }
+  },
+  {
+    "id": "wilderness-forage",
+    "title": "Forage for the Party",
+    "description": "The packs are empty and the next camp is a day of marching away. Before the road resumes the party must strip what the country grows — or march hungry and pay for it.",
+    "kind": "hazard",
+    "terrains": [
+      "plains",
+      "hills",
+      "forest",
+      "desert",
+      "swamp",
+      "tundra",
+      "mountains",
+      "beach"
+    ],
+    "approaches": [
+      {
+        "label": "Read the country and strip what grows",
+        "ability": "Survival",
+        "dc": 13,
+        "successText": "Bitterroots, game trails and a fat hare: the packs carry a day's food again.",
+        "failureText": "The country gives nothing back — what was scouted comes back empty-handed."
+      },
+      {
+        "label": "Set snares along the water line",
+        "ability": "Survival",
+        "dc": 12,
+        "successText": "Snares weighted and checked twice a day: the party eats what the water line offers.",
+        "failureText": "The snares stay empty — whatever moves here moves cleverer."
+      }
+    ],
+    "successesNeeded": 1,
+    "failuresAllowed": 1,
+    "onSuccess": {
+      "effects": [
+        {
+          "kind": "rations",
+          "perMember": true
+        },
+        {
+          "kind": "exhaustion",
+          "delta": -1
+        }
+      ]
+    },
+    "onPartial": {
+      "effects": []
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        }
+      ]
+    }
   }
 ]

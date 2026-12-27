@@ -170,6 +170,10 @@ function travelBeat(entry) {
     weather: entry.weather || null,
     eventTitle: entry.eventTitle || null,
     eventType: entry.eventType || null,
+    // Owner 2026-12-27 (Chronicle-as-story): the fired event's description
+    // prose rides the beat so the exported/retold Chronicle carries the
+    // event's OWN words, not just its title.
+    eventDescription: entry.eventDescription || null,
   };
 }
 
@@ -269,6 +273,9 @@ function travelToMarkdown(beat) {
   const where = [beat.hex, beat.terrain, beat.weather].filter(Boolean).join(' · ');
   const lines = [`- **${beat.label}**${where ? ` ${where}` : ''}`];
   if (beat.eventTitle) lines.push(`  - Event: ${[beat.eventType, beat.eventTitle].filter(Boolean).join(' — ')}`);
+  // Owner 2026-12-27 (Chronicle-as-story): the event's own words follow the
+  // title line — the exported Chronicle reads as the STORY.
+  if (beat.eventDescription) lines.push(`    - ${beat.eventDescription}`);
   return lines.join('\n');
 }
 

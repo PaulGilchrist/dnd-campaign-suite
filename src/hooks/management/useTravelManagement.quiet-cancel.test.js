@@ -3,25 +3,29 @@
 /*
  * useTravelManagement — quiet cancel exit (improve 2026-12-05 run-AZ backlog;
  * re-maintained 2026-12-13: 5 tests → 3, the two census halves consolidated;
- * re-maintained 2026-12-25: the convergence test's cancel half was a verbatim
- * duplicate of the census test — trimmed to the arrival-side exit census this
- * file uniquely owns, sharing the retired-route-face constant with the census
- * test so the two pins cannot drift).
+ * re-maintained 2026-12-27 for the hex-crawl rework: the ARRIVAL exit is GONE
+ * (owner ruling R1 — travel ends only by closing the panel), so this file now
+ * owns the CANCEL exit census as the SOLE trip-exit census. The arrival-side
+ * exit test is deleted with the feature.)
  *
  * The Cancel press used to fire the six-POST storm the quiet-arming press had
- * just retired: one wildcard POST per travel byte (mode/destination/path/
- * pathIndex/lastMessage/started-by), six SSE frames, and `key: null` ghosts
- * where the route had lived — asymmetric with arrival's proven key-removal
- * trio.
+ * just retired: one wildcard POST per travel byte, six SSE frames, and
+ * `key: null` ghosts where the route had lived.
  *
- * Pinned contract — this file owns the CANCEL exit census and the arrival
- * exit's DELETE trio (the sibling ownership maps name it as owner):
+ * HEX-CRAWL REWORK (owner ruling 2026-12-27): COMPLETED_TRIP_KEYS is now just
+ * `travel-destination` (the travel-path/travel-pathIndex DELETEs are gone with
+ * the path lane). The batched park writes `travel-destination: null` + the
+ * three probe-first keys (route identity, the open challenge, the event-mod
+ * shift); the DELETE census is the carried completed-trip key plus any
+ * probe-first key the store carries a LIVE value for.
+ *
+ * Pinned contract — this file owns the CANCEL exit census (the sole trip exit
+ * now):
  * - cancelTravel issues EXACTLY ONE posting campaign-bucket write carrying the
  *   mode retire + prose null + owner release (the SAME setRuntimeObject batch
  *   lane quiet arming rides), ZERO per-key setRuntimeValue POSTs, and its ONLY
- *   network traffic is the DELETE trio — the route keys ride the shared
- *   proven removal lane, and arrival's exit pins the SAME trio + retired face,
- *   so Cancel and Arrival converge on one trip-key face;
+ *   network traffic is the carried-key DELETE(s) — the route keys ride the
+ *   shared proven removal lane;
  * - the local store parks on ONE skipSync idle-face record (no POST), so the
  *   panel retires and a reload sees no stale route;
  * - an arm-only Cancel (route keys never committed) probes the mirrored store
@@ -29,17 +33,15 @@
  *   (changedata honesty fix 2026-10-30-AO).
  *
  * Ownership map — do NOT re-add duplicates here:
- * - the cancel retirement FACE (hook + store bytes: mode/destination/path/
- *   pathIndex/lastMessage/owner): useTravelManagement.quiet-arming.test.js
- *   "cancel still fully retires the armed+planned state" (this file's former
- *   store-face test was its duplicate and was removed 2026-12-13; the unique
- *   isTravelActive line moved into the census test below);
+ * - the cancel retirement FACE (hook + store bytes: mode/destination/
+ *   lastMessage/owner): useTravelManagement.quiet-arming.test.js
+ *   "cancel retires the armed+planned trip on the hook face too" (this file's
+ *   former store-face test was its duplicate and was removed 2026-12-13; the
+ *   unique isTravelActive line moved into the census test below);
  * - session-phase restore on cancel: useTravelManagement.session-phase.test.js;
- * - committed-route DELETE lane (travel-route key, both exits):
- *   useTravelManagement.travel-route.test.js;
- * - arrival's owner release: useTravelManagement.trip-owner.test.js;
- * - arrival's behavioral contract (return shape/prose/hook state):
- *   useTravelManagement.test.js.
+ * - committed-route DELETE lane (travel-route key): useTravelManagement.
+ *   travel-route.test.js;
+ * - trip-owner release on cancel: useTravelManagement.trip-owner.test.js.
  *
  * Same rig as the trip-owner/quiet-arming siblings (module-level store
  * stand-ins; travelSession.js REAL).
@@ -50,9 +52,8 @@ import useTravelManagement from './useTravelManagement.js';
 import { TRIP_OWNER_KEY } from '../../services/maps/travelSession.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
-  getHexMoveCostWithRoad: vi.fn(() => 1),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -133,13 +134,29 @@ vi.mock('../runtime/useRuntimeState.js', () => {
   };
 });
 
-const { getStore, setRuntimeValue, setRuntimeObject } = await import('../runtime/useRuntimeState.js');
+const { setRuntimeValue, setRuntimeObject } = await import('../runtime/useRuntimeState.js');
 
-const ROUTE_KEYS = ['travel-destination', 'travel-path', 'travel-pathIndex'];
-const TRIO_DELETES = ROUTE_KEYS.map((key) => `DELETE /api/campaigns/test-campaign/${key}`);
-// The retired route face BOTH exits park: shared so the cancel census and the
-// arrival census pin byte-identical expectations (the convergence contract).
-const RETIRED_ROUTE_FACE = { 'travel-destination': null, 'travel-path': [], 'travel-pathIndex': 0 };
+// COMPLETED_TRIP_KEYS is now just travel-destination (the manual-step model
+// retired travel-path/travel-pathIndex). A planned trip carries the
+// destination AND the arm-stamped believed position (R5, Phase 2), so the
+// cancel exit's DELETE census is exactly those two keys; the probe-first keys
+// (route/challenge/shift) DELETE only when the store carries a LIVE value (a
+// plain arm+plan commit carries none).
+const CARRIED_DELETES = [
+  'DELETE /api/campaigns/test-campaign/travel-destination',
+  'DELETE /api/campaigns/test-campaign/travel-believedPosition',
+];
+// The idle face the batched park writes on EVERY trip exit: the retired
+// destination + the believed position + the three probe-first keys, all null
+// (one skipSync record). The believed null park is what keeps the NEXT arm's
+// value-aware stamp honest (a stale {col,row} would survive the exit).
+const RETIRED_IDLE_FACE = {
+  'travel-destination': null,
+  'travel-believedPosition': null,
+  'travel-route': null,
+  'travel-activeChallenge': null,
+  'travel-eventModShift': null,
+};
 
 const baseArgs = (overrides = {}) => ({
   hexCols: 10,
@@ -178,10 +195,10 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     delete global.fetch;
   });
 
-  it('Cancel is a quiet exit: one batched write, zero per-key POSTs, exactly the DELETE trio', () => {
+  it('Cancel is a quiet exit: one batched write, zero per-key POSTs, exactly the carried-key DELETE', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestinationAndPath({ col: 1, row: 0 }); });
+    act(() => { result.current.setDestination({ col: 1, row: 0 }); });
     setRuntimeObject.mockClear();
     setRuntimeValue.mockClear();
     global.fetch.mockClear();
@@ -202,25 +219,22 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     });
     // …no per-key setRuntimeValue POSTs at all…
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    // …and the ONLY network traffic is arrival's DELETE trio (the route keys
-    // ride the shared proven removal lane; nothing else leaks out).
-    expect(fetchCensus()).toEqual(TRIO_DELETES);
-    // The route trio plus the probe-first route/challenge/shift keys park on
-    // the idle face in ONE skipSync record — local retirement, no POST.
+    // …and the ONLY network traffic is the carried completed-trip keys'
+    // DELETEs (travel-destination + the arm-stamped travel-believedPosition —
+    // the path-lane DELETEs are GONE with the path lane, and the probe-first
+    // keys were never committed, so nothing else leaks out).
+    expect(fetchCensus()).toEqual(CARRIED_DELETES);
+    // The retired destination + believed position + the three probe-first keys
+    // park on the idle face in ONE skipSync record — local retirement, no POST.
     const parks = parkedBucketWrites();
     expect(parks).toHaveLength(1);
-    expect(parks[0][1]).toEqual({
-      ...RETIRED_ROUTE_FACE,
-      'travel-route': null,
-      'travel-activeChallenge': null,
-      'travel-eventModShift': null,
-    });
+    expect(parks[0][1]).toEqual(RETIRED_IDLE_FACE);
     // The panel face retires with it.
     expect(result.current.travelMode).toBe('inactive');
     expect(result.current.isTravelActive).toBe(false);
   });
 
-  it('arm-only Cancel (route keys never committed) probes first: one batch, zero DELETEs', () => {
+  it('arm-only Cancel probes first: the deferred route keys stay silent, the arm-stamped believed position retires', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
     setRuntimeObject.mockClear();
@@ -230,40 +244,15 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     act(() => { result.current.cancelTravel(); });
 
     // Quiet arming deferred the route keys, so the present-only probe finds
-    // nothing to remove: exactly one batch write + one idle-face park, ZERO
-    // fetches (an absent-key DELETE would be honest 404 noise — changedata
-    // honesty fix 2026-10-30-AO).
+    // nothing among THEM to remove (an absent-key DELETE would be honest 404
+    // noise — changedata honesty fix 2026-10-30-AO). The ONE key the arm DID
+    // stamp (R5's believed position — every armed trip carries it) retires
+    // with the trip through the same probe lane.
     expect(postingBucketWrites()).toHaveLength(1);
     expect(parkedBucketWrites()).toHaveLength(1);
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it('arrival exit rides the same proven lanes: the DELETE trio, the same retired face, prose kept', () => {
-    // Full UI flow: plan then arrive (the 2-hex path arrives on the final
-    // advance). This file uniquely owns arrival's exit CENSUS — trip-owner
-    // ("arrival's DELETE trio via the UI-flow convergence test") and
-    // useTravelManagement.test.js ("the arrival EXIT's disk face") both defer
-    // it here. The census and the retired route face are byte-identical to
-    // the cancel census above (shared constants) — the exits converge on one
-    // disk face. (The arrival return shape/prose constants: owned by
-    // useTravelManagement.test.js; the owner release lane: trip-owner.)
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-    act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestinationAndPath({ col: 1, row: 0 }); });
-    global.fetch.mockClear();
-
-    act(() => { result.current.advanceOneHex(); });
-
-    expect(fetchCensus()).toEqual(TRIO_DELETES);
-    const store = getStore('campaign');
-    expect(store.get('travel-mode')).toBe('inactive');
-    ROUTE_KEYS.forEach((key) => {
-      // Deep-compare: the parked [] path is a fresh array per exit.
-      expect(store.get(key)).toEqual(RETIRED_ROUTE_FACE[key]);
-    });
-    // The prose differs honestly from cancel's: arrival KEEPS the arrival
-    // sentence (the observer echo notice reads it by design).
-    expect(store.get('travel-lastMessage')).not.toBeNull();
+    expect(fetchCensus()).toEqual([
+      'DELETE /api/campaigns/test-campaign/travel-believedPosition',
+    ]);
   });
 });

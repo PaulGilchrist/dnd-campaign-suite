@@ -9,10 +9,11 @@
  * 7ae51b5bb pace-change re-bake law a chip press re-bakes the budget off the
  * stored stacks WITHOUT touching lastMessage — so the refusal row could linger
  * beside an ENABLED, now-affordable Forced March button. The panel gates it
- * render-side, exactly like the stale-arrival prose gate: suppress the ROW,
- * never rewrite the stored byte. Keying is "budget no longer zero": a re-bake
- * that legitimately lands back at 0 (extreme weather) keeps the honest
- * sentence; a LIVE refusal (press FM at budget 0) renders verbatim.
+ * render-side: suppress the ROW, never rewrite the stored byte. Keying is
+ * "budget no longer zero": a re-bake that legitimately lands back at 0
+ * (extreme weather) keeps the honest sentence; a LIVE refusal (press FM at
+ * budget 0) renders verbatim. (The sibling stale-arrival gate this lane was
+ * once patterned on died with the arrival seam — owner ruling 2026-12-27.)
  *
  * Leaf-lane rig: real child render, vi.fn callbacks, zero module mocks
  * (TravelPanel.proposed-by.test.jsx precedent).
@@ -22,31 +23,23 @@ import { describe, it, expect, vi } from 'vitest';
 import TravelPanel from './TravelPanel.jsx';
 import { FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
 
-const PATH = [
-  { col: 0, row: 0 },
-  { col: 1, row: 0 },
-];
-
 const FM_ZERO_BUDGET_REFUSAL = 'Cannot forced march — the day\'s travel budget is already spent to zero.';
 const FM_MAX_REFUSAL = 'Cannot forced march — a party member has reached maximum exhaustion.';
 
 const makeProps = (overrides = {}) => ({
   travelPace: 'normal',
-  path: PATH,
-  pathIndex: 1,
+  currentPosition: { col: 0, row: 0 },
   accruedCost: 2,
   dailyBudget: 0,
   dayExhausted: true,
   lastMessage: null,
   proposedBy: '',
-  hexesRemaining: 0,
   isTravelActive: true,
   pendingEvent: null,
   terrain: { '0,0': 'plains', '1,0': 'plains' },
   eventFrequency: 'normal',
   showOwnHexHint: false,
   onChangePace: vi.fn(),
-  onAdvance: vi.fn(),
   onCancel: vi.fn(),
   onForceCamp: vi.fn(),
   onForcedMarch: vi.fn(),
@@ -55,6 +48,8 @@ const makeProps = (overrides = {}) => ({
   onSetEventFrequency: vi.fn(),
   horseback: false,
   onToggleHorseback: vi.fn(),
+  boat: false,
+  onToggleBoat: vi.fn(),
   forcedMarchHours: 2,
   partyHasMaxExhaustion: false,
   ...overrides,

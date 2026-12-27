@@ -6,8 +6,9 @@
 // REAL three.js, headless (no WebGLRenderer): buildMap runs its FULL structural
 // pipeline (relief, decorations, rivers, roads, POIs) with only the GLB model
 // loader stubbed (jsdom cannot fetch/stream POI art — primitive placements
-// census identically). Pins the live-patch contract: party/travel-path/weather
-// reads change without a rebuild.
+// census identically). Pins the live-patch contract: party/weather reads
+// change without a rebuild. (The travel-path census lane died with the
+// manual-step model — owner ruling 2026-12-27: no path state to draw.)
 import * as THREE from 'three';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hex3DScene } from './hex3dScene.js';
@@ -18,7 +19,7 @@ const headlessScene = () => {
     scene.THREE = THREE;
     scene.renderer = {}; // init-complete marker for the guards
     scene.scene = new THREE.Scene();
-    for (const lane of ['mapGroup', 'partyGroup', 'pathGroup', 'weatherGroup']) {
+    for (const lane of ['mapGroup', 'partyGroup', 'weatherGroup']) {
         scene[lane] = new THREE.Group();
         scene.scene.add(scene[lane]);
     }
@@ -78,21 +79,15 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             roads: 1,
             pois: { tower: 1, camp: 1, 'void-gate': 1 }, // counts per placement
             party: 0,
-            travelPath: 0,
-            travelPathSegments: 0,
-            travelPathTravelled: 0,
             weather: null,
         });
     });
 
-    // Patch-lane liveness (party + travel; the weather lane lives in the
-    // condition test below). Backlog 2026-11-11 improve
-    // hex3d-census-travel-segments: harnesses need per-segment progress, not
-    // just the 0/1 presence flag — an N+1-point axial path renders N segments;
-    // travel-pathIndex counts the ones already travelled. The stamp re-derives
-    // on every patch tick (echo lane, NO rebuild) and clears to 0/0 on
-    // arrival/cancel beside travelPath:0.
-    it('patch ticks are LIVE: party and travel-path show through with no rebuild', async () => {
+    // Patch-lane liveness (party; the weather lane lives in the condition test
+    // below). The travel-path patch lane died with the manual-step model
+    // (owner ruling 2026-12-27) — updateTravelPath/pathGroup/PATH_COLOR are
+    // gone from the scene class.
+    it('patch ticks are LIVE: party shows through with no rebuild', async () => {
         const scene = await builtScene();
         const buildSpy = vi.spyOn(scene, 'buildMap');
 
@@ -101,25 +96,6 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
         expect(scene.getCensus().party).toBe(1);
         scene.updateParty(null);
         expect(scene.getCensus().party).toBe(0);
-
-        const trip = [
-            { col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 2, row: 1 }, { col: 3, row: 1 },
-        ]; // 5 points → 4 segments
-        const progress = (idx) => {
-            scene.updateTravelPath(trip, idx);
-            const { travelPath, travelPathSegments, travelPathTravelled } = scene.getCensus();
-            return { travelPath, travelPathSegments, travelPathTravelled };
-        };
-        expect(progress(1)).toEqual({ travelPath: 1, travelPathSegments: 4, travelPathTravelled: 1 });
-        // Cross-client advance echo: same mounted scene, index climbs.
-        expect(progress(3)).toEqual({ travelPath: 1, travelPathSegments: 4, travelPathTravelled: 3 });
-        // Oversized/stale index clamps to the drawn tube; junk never NaNs.
-        expect(progress(99)).toEqual({ travelPath: 1, travelPathSegments: 4, travelPathTravelled: 4 });
-        expect(progress(undefined)).toEqual({ travelPath: 1, travelPathSegments: 4, travelPathTravelled: 0 });
-        // Arrival/cancel: presence and both counts drop together.
-        scene.updateTravelPath([], 4);
-        expect(scene.getCensus()).toEqual(expect.objectContaining(
-            { travelPath: 0, travelPathSegments: 0, travelPathTravelled: 0 }));
 
         expect(buildSpy).not.toHaveBeenCalled();
     });
@@ -175,7 +151,7 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
         expect(fresh.getCensus()).toEqual({
             hexes: 0, ground: 0, terrain: 0, trees: 0, peaks: 0,
             rivers: 0, riverHexes: 0, roads: 0, pois: {},
-            party: 0, travelPath: 0, travelPathSegments: 0, travelPathTravelled: 0,
+            party: 0,
             weather: null,
         });
     });

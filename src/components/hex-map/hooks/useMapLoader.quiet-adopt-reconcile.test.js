@@ -86,6 +86,7 @@ const createMapData = (travelState) => ({
     rivers: [],
     roads: [],
     pois: [],
+    placedEncounters: [],
     gridSize: 10,
     hexCols: hexColsForSquare(10),
     miPerHex: 6,
@@ -100,31 +101,32 @@ const createMapData = (travelState) => ({
 });
 
 // The STALE trip still on disk (trip A — the plan whose debounced PUT was
-// lost to the reload): traveling, destination (17,9), 5-hex path, pi 3.
+// lost to the reload): traveling, destination (17,9). The manual-step model
+// (owner ruling 2026-12-27) retired the path lane — a disk doc's trip block
+// is the reduced snapshot shape (no path/pathIndex).
 const FILE_TRIP = {
     travelMode: 'traveling',
     travelPace: 'normal',
     destination: { col: 17, row: 9 },
-    path: [{ col: 20, row: 10 }, { col: 19, row: 10 }, { col: 18, row: 10 }, { col: 17, row: 10 }, { col: 17, row: 9 }],
-    pathIndex: 3,
     accruedCost: 2.25,
     dailyBudget: 4,
     dayExhausted: false,
     forcedMarchHours: 0,
+    believedPosition: { col: 16, row: 9 },
 };
 
 // The LIVE store trip (change-data survives the reload): re-plan B —
-// planning, destination (18,9), 4-hex path, pi 0.
+// planning, destination (18,9). The store's path keys are unregistered with
+// the campaign-key registry, so the fixture carries none.
 const STORE_TRIP = {
     'travel-mode': 'planning',
     'travel-pace': 'normal',
     'travel-destination': { col: 18, row: 9 },
-    'travel-path': [{ col: 20, row: 10 }, { col: 19, row: 10 }, { col: 18, row: 10 }, { col: 18, row: 9 }],
-    'travel-pathIndex': 0,
     'travel-accruedCost': 2.25,
     'travel-dailyBudget': 4,
     'travel-dayExhausted': false,
     'travel-forcedMarchHours': 0,
+    'travel-believedPosition': { col: 16, row: 9 },
 };
 
 // Normalized store trip in the publish-snapshot shape the ref/baseline hold.
@@ -132,12 +134,11 @@ const storeTripBytes = (overrides = {}) => ({
     travelMode: STORE_TRIP['travel-mode'],
     travelPace: STORE_TRIP['travel-pace'],
     destination: STORE_TRIP['travel-destination'],
-    path: STORE_TRIP['travel-path'],
-    pathIndex: STORE_TRIP['travel-pathIndex'],
     accruedCost: STORE_TRIP['travel-accruedCost'],
     dailyBudget: STORE_TRIP['travel-dailyBudget'],
     dayExhausted: STORE_TRIP['travel-dayExhausted'],
     forcedMarchHours: STORE_TRIP['travel-forcedMarchHours'],
+    believedPosition: STORE_TRIP['travel-believedPosition'],
     ...overrides,
 });
 
@@ -181,12 +182,11 @@ describe('useMapLoader — quiet-adopt reconcile-at-adopt (store trip vs stale f
             'travel-mode': 'traveling',
             'travel-pace': 'normal',
             'travel-destination': FILE_TRIP.destination,
-            'travel-path': FILE_TRIP.path,
-            'travel-pathIndex': FILE_TRIP.pathIndex,
             'travel-accruedCost': FILE_TRIP.accruedCost,
             'travel-dailyBudget': FILE_TRIP.dailyBudget,
             'travel-dayExhausted': FILE_TRIP.dayExhausted,
             'travel-forcedMarchHours': FILE_TRIP.forcedMarchHours,
+            'travel-believedPosition': FILE_TRIP.believedPosition,
         });
         const result = await renderLoadedMap(FILE_TRIP);
 

@@ -8,26 +8,27 @@
  *    though the party stands on a hex — the row that SPECIFICALLY logs the
  *    blocked state lost its location context;
  * 2. after a manual .travel-weather-reroll unblocked travel (budget re-
- *    derived, advance live) the panel header STILL read "Extreme … makes
+ *    derived, steps live) the panel header STILL read "Extreme … makes
  *    travel impossible. Camp and wait it out." — nothing cleared the prompt
  *    until some other message write happened.
  *
  * Pinned contract (this lane only):
- * - a blocked advance under blocking weather (moveCostMod === null) logs an
+ * - a blocked step under blocking weather (moveCostMod === null) logs an
  *   extreme_weather row carrying the party's hex + terrain and the weather
- *   label/icon;
+ *   label/icon — the row is REASON-GATED (owner ruling 2026-12-27): it mints
+ *   ONLY when stepToHex's result carries reason 'extreme_weather';
  * - a manual re-roll whose PREVIOUS weather blocked travel and whose NEW roll
  *   travels again clears lastMessage; re-rolls that do not lift a block
  *   (still extreme, or no block existed) leave lastMessage untouched;
  * - re-rolls while travel is inactive write nothing.
  *
  * Lane map: the pos/terrain derivation twins (plains fallback, currentPosition
- * priority, null honesty) and the blocked-advance silence branch are pinned for
- * the day_exhausted twin by HexMap.travel.test.jsx's parameterized advance
+ * priority, null honesty) and the blocked-step silence branch are pinned for
+ * the day_exhausted twin by HexMap.travel.test.jsx's parameterized step
  * table (shared hexTerrainAt seam, HexMap.jsx); reroll dispatch + terrain-keyed
  * roll by HexMap.additional.test.jsx; changePace/budget re-derivation on the
  * fresh roll by HexMap.weather-mount.test.jsx; prompt copy by
- * useTravelManagement.extreme-weather-copy.test.jsx; panel affordance by
+ * useTravelManagement.extreme-weather-copy.test.js; panel affordance by
  * TravelPanel.extreme-weather-camp.test.jsx.
  */
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -61,15 +62,13 @@ vi.mock('./RoadLayer.jsx', () => ({ default: () => <g data-testid="road-layer" /
 vi.mock('./WeatherOverlay.jsx', () => ({ default: () => <div data-testid="weather-overlay" /> }));
 vi.mock('./EventDialog.jsx', () => ({ default: () => <div data-testid="event-dialog" /> }));
 vi.mock('./TravelPanel.jsx', () => ({
-    default: ({ isTravelActive, onAdvance, onReRollWeather }) =>
+    default: ({ onReRollWeather }) =>
         <div data-testid="travel-panel">
-            {isTravelActive && <button data-testid="btn-advance" onClick={onAdvance}>Advance</button>}
             {/* Re-roll ungated in the mock: HexMap's own isTravelActive guard
                 inside handleReRollWeather is what the inactive test pins. */}
             <button data-testid="btn-reroll" onClick={onReRollWeather}>Re-roll</button>
         </div>,
 }));
-vi.mock('./TravelPathLayer.jsx', () => ({ default: () => <g data-testid="travel-path-layer" /> }));
 vi.mock('./svg/CampSVG.jsx', () => ({ default: () => <g /> }));
 vi.mock('./svg/CitySVG.jsx', () => ({ default: () => <g /> }));
 vi.mock('./svg/DungeonSVG.jsx', () => ({ default: () => <g /> }));
@@ -137,9 +136,9 @@ function makeMapLoader(overrides = {}) {
         weather: null, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
-        // Journey-trail contract fields (map-campaign-weave §4): the advance seam
-        // appends through appendJourneyTrail — the fixture must model the loader's
-        // real return shape or handleAdvance throws on a mocked hook.
+        // Journey-trail contract fields (map-campaign-weave §4): the step seam
+        // appends through appendJourneyTrail — the fixture must model the
+        // loader's real return shape or handleStep throws on a mocked hook.
         journeyTrail: { visitedHexes: [], visitedPois: [] },
         appendJourneyTrail: vi.fn(),
         resetJourneyTrail: vi.fn(),
@@ -155,18 +154,18 @@ function makeMapLoader(overrides = {}) {
 function makeTravelMgmt(overrides = {}) {
     return {
         travelMode: 'planning', travelPace: 'normal',
-        destination: null, path: [], pathIndex: 0,
+        destination: null,
         accruedCost: 0, dailyBudget: 0, dayExhausted: false,
         lastMessage: null, pendingEvent: null,
         eventFrequency: 'normal', rerollsRemaining: 3,
-        currentPosition: null, remainingSteps: [],
+        currentPosition: null,
         paceInfo: { id: 'normal', name: 'Normal' },
-        hexesRemaining: 0, horseback: false, forcedMarchHours: 0,
+        horseback: false, boat: false, forcedMarchHours: 0,
         partyHasMaxExhaustion: false,
         isTravelActive: true,
         startPlanning: vi.fn(), cancelTravel: vi.fn(),
-        setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(),
-        changePace: vi.fn(), advanceOneHex: vi.fn(() => ({ moved: false })),
+        setDestination: vi.fn(), setHorseback: vi.fn(), setBoat: vi.fn(), stepCostEntries: () => [],
+        changePace: vi.fn(), stepToHex: vi.fn(() => ({ moved: false })),
         forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
         setEventFrequency: vi.fn(), setLastMessage: vi.fn(),
@@ -184,14 +183,20 @@ function setupDefaultMocks() {
     useMonstersData.mockReturnValue({ monsters: [], loading: false, error: null });
 }
 
-/** Renders with an active travel session. Returns `{ tm, addEntry }`. */
+/**
+ * Renders with an active travel session, the travel tool armed and the step
+ * click resolving to an EAST neighbour of PARTY ({col:16,row:8} — adjacent to
+ * {col:15,row:8}). Returns `{ tm, addEntry }`.
+ */
 function renderActive({ tmOverrides = {}, mapOverrides = {} } = {}) {
     const tm = makeTravelMgmt(tmOverrides);
     useTravelManagement.mockReturnValue(tm);
     useMapLoader.mockReturnValue(makeMapLoader(mapOverrides));
+    useHexHover.mockReturnValue({ hoveredHex: null, setHoveredHex: vi.fn(), getHexFromEvent: vi.fn(() => ({ col: 16, row: 8 })), handleHexHover: vi.fn() });
     const addEntry = vi.fn();
     useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
     render(<HexMap campaignName="test" mapName="test-map" />);
+    fireEvent.click(screen.getByTestId('tool-travel'));
     return { tm, addEntry };
 }
 
@@ -204,13 +209,14 @@ describe('HexMap — extreme-weather audit row + stale-prompt clear', () => {
     describe('extreme_weather log row', () => {
         // The pos/terrain derivation branches this row shares with its
         // day_exhausted twin (plains fallback, currentPosition priority, null
-        // honesty) are pinned in HexMap.travel.test.jsx's advance table — the
-        // unique bytes here are the extreme_weather gate + label/icon.
-        it('logs the blocked advance as an extreme_weather row with the party hex and terrain', () => {
+        // honesty) are pinned in HexMap.travel.test.jsx's step table — the
+        // unique bytes here are the extreme_weather reason gate + label/icon.
+        it('logs the blocked step as an extreme_weather row with the party hex and terrain', () => {
             const { addEntry } = renderActive({
+                tmOverrides: { stepToHex: vi.fn(() => ({ moved: false, reason: 'extreme_weather' })) },
                 mapOverrides: { partyPosition: PARTY, terrain: { '15,8': 'mountains' }, weather: EXTREME },
             });
-            fireEvent.click(screen.getByTestId('btn-advance'));
+            fireEvent.click(screen.getByTestId('hex-svg'));
             expect(addEntry).toHaveBeenCalledWith({
                 type: 'travel', action: 'extreme_weather',
                 hex: { col: 15, row: 8 }, terrain: 'mountains',

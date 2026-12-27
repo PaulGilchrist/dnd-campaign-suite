@@ -63,6 +63,7 @@ const OUTDOOR_DOC = {
     rivers: [],
     roads: [],
     pois: [],
+    placedEncounters: [],
     zoom: 2,
     panX: SETTLED_PAN.x,
     panY: SETTLED_PAN.y,

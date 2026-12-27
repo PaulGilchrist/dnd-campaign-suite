@@ -156,7 +156,7 @@ function makeTravelMgmt(overrides = {}) {
         partyHasMaxExhaustion: false,
         isTravelActive: false,
         startPlanning: vi.fn(), cancelTravel: vi.fn(),
-        setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(),
+        setDestinationAndPath: vi.fn(), setHorseback: vi.fn(), stepCostEntries: () => [],
         changePace: vi.fn(), advanceOneHex: vi.fn(() => ({ moved: false })),
         forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),

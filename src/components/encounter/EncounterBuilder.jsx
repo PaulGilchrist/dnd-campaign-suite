@@ -10,6 +10,7 @@ import EncounterSelectedMonsters from './EncounterSelectedMonsters.jsx';
 import EncounterModal from './EncounterModal.jsx';
 import EncounterGeneratorModal from './EncounterGeneratorModal.jsx';
 import EncounterPlaytestButton from './EncounterPlaytestButton.jsx';
+import EncounterPlaceOnMap from './EncounterPlaceOnMap.jsx';
 import MonsterCardModal from './MonsterCardModal.jsx';
 import PreviewToggle from '../common/PreviewToggle.jsx';
 import AiRefineButton from '../common/AiRefineButton.jsx';
@@ -134,7 +135,7 @@ function EncounterValidationBanner({ message }) {
   return message ? <div className="encounter-modal-error" role="alert">{message}</div> : null;
 }
 
-function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
+function EncounterBuilder({ characters, campaignName, isLocalhost, onJoinEncounter }) {
   const { monsters, loading } = useMonstersData();
 
   const [filter, setFilter] = useState(() => {
@@ -724,6 +725,15 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
                 description={description}
                 selectedMonsters={selectedMonsters}
                 onApplied={handleAiRefineApply}
+              />
+              {/* Place-on-map (hex-crawl-travel-rework R7): pins the SAVED
+                  encounter onto an outdoor hex's placedEncounters row — GM-only
+                  door + saved-row gate live in the component itself. */}
+              <EncounterPlaceOnMap
+                campaignName={campaignName}
+                encounterName={currentEncounterName}
+                isLocalhost={isLocalhost}
+                onToast={showToast}
               />
            </div>
          </div>

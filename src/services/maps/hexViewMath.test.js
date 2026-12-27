@@ -15,7 +15,7 @@ import {
 } from '../../config/outdoorConfig.js';
 import { hexToPixel } from './hexMapUtils.js';
 import {
-    hexGridPixelBounds, clampHexPan, centerHexView, fitHexView, resolveHexResetView,
+    hexGridPixelBounds, clampHexPan, centerHexView, centerOnHexView, fitHexView, resolveHexResetView,
     HEX_FIT_INSET_PX, HEX_FIT_VERSION, VIEW_RESET_ZOOM, isHexPanClampPinned,
     fitPointSetView, popoverScreenAnchor,
 } from './hexViewMath.js';
@@ -126,6 +126,54 @@ describe('clampHexPan inverted bracket (whole span fits the viewport)', () => {
             expect(clamped.x).toBe(centered.x);
             expect(clamped.y).toBe(centered.y);
         }
+    });
+});
+
+// Center-on-party (owner direction 2026-12-27 — AI-GM operability): the
+// locating seam centers the CURRENT zoom on one hex. Same clamp law as every
+// other pan lane: the hex center minus half the viewport, saturated against
+// the board brackets (and board-centered in the degenerate fit regime).
+describe('centerOnHexView', () => {
+    it('centers the viewport on the hex pixel at an unclamped zoom', () => {
+        const zoom = 4;
+        const b = hexGridPixelBounds(HEX_COLS, GRID_SIZE);
+        const vw = b.width / zoom;
+        const vh = b.height / zoom;
+        // A mid-board hex whose centered viewport stays inside the brackets.
+        const col = 3;
+        const row = 4;
+        const center = hexToPixel(col, row, 30);
+        const view = centerOnHexView(HEX_COLS, GRID_SIZE, col, row, zoom);
+        // Unclamped path: pan = hex center − half viewport, so the hex lands
+        // dead-center in the viewBox.
+        expect(view.x).toBeCloseTo(center.x - vw / 2, 9);
+        expect(view.y).toBeCloseTo(center.y - vh / 2, 9);
+        expect(view.x).toBeGreaterThanOrEqual(b.offsetX);
+        expect(view.x).toBeLessThanOrEqual(b.offsetX + b.width - vw);
+    });
+
+    it('saturates at the board bracket for an edge hex (the view never leaves the board)', () => {
+        // Zoom 4 on the 8-row fixture: the viewport (≈91×94 units) is wider
+        // than the corner hex's offset past the board edge, so centering hex
+        // (0,0) would push the origin off-board — the clamp saturates.
+        const zoom = 4;
+        const b = hexGridPixelBounds(HEX_COLS, GRID_SIZE);
+        const view = centerOnHexView(HEX_COLS, GRID_SIZE, 0, 0, zoom);
+        expect(view.x).toBe(b.offsetX);
+        expect(view.y).toBe(b.offsetY);
+        // The brackets still bound the answer at a free-axis zoom.
+        const vw = b.width / zoom;
+        expect(view.x).toBeLessThanOrEqual(b.offsetX + b.width - vw);
+    });
+
+    it('answers with the centered board in the degenerate fit regime (clamp law)', () => {
+        const fit = fitHexView(HEX_COLS, GRID_SIZE, 1548, 895);
+        const centered = centerHexView(HEX_COLS, GRID_SIZE, fit.zoom);
+        // At fit zoom the whole span fits: every hex request centers the board
+        // (the clamp's inverted-bracket law), byte-identical to centerHexView.
+        const view = centerOnHexView(HEX_COLS, GRID_SIZE, 1, 1, fit.zoom);
+        expect(view.x).toBe(centered.x);
+        expect(view.y).toBe(centered.y);
     });
 });
 

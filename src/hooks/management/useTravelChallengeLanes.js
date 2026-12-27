@@ -4,6 +4,8 @@ import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js'
 import { EXHAUSTION_LEVELS } from '../../services/campaign/travelService.js';
 import { hasSelfRestoration } from '../../services/combat/automation/automationService.js';
 import { shouldTriggerEvent } from '../../services/campaign/randomEventService.js';
+import { placedEncountersInRadius, placedEncounterRollFires, withConsumedMarks } from '../../services/maps/placedEncounters.js';
+import { rollDie } from '../../services/dice/diceRoller.js';
 import {
   pickTravelEvent,
   pickJourneyChallenge,
@@ -49,6 +51,10 @@ export const TRAVEL_ACTIVE_CHALLENGE_KEY = 'travel-activeChallenge';
 export const TRAVEL_EVENTS_USED_KEY = 'travel-eventsUsed';
 export const TRAVEL_EVENT_MOD_SHIFT_KEY = 'travel-eventModShift';
 
+// R8 (Phase 4): the enforced forage challenge's row id (travel-challenges.json
+// — owner ruling: a data row adjudicated through the existing lane, GM-driven).
+const FORAGE_CHALLENGE_ID = 'wilderness-forage';
+
 // The journey slot's challenge instance (pure reads — the writes stay in the
 // fire lane): the slot hex match + the set-piece pick (set-piece first, then
 // any unused challenge the terrain hosts; null declines) + the archetype-
@@ -93,6 +99,18 @@ export default function useTravelChallengeLanes({
   setTravelMode, setPendingEvent, setTravelRoute, setLastMessage,
   setAccruedCost, setRerollsRemaining,
   enhanceCombatEvent,
+  // R6 (hex-crawl-travel-rework Phase 3): the quiet-hex pressure counter the
+  // wander roll climbs from, and the reset callback the owner hook pays on any
+  // fired encounter (the counter's synced setter stays with its owner hook).
+  pressureCounter, onEncounterFired,
+  // R8 (Phase 4): the party size the forage refill pays at, and the rations
+  // pool's synced setter (the owner hook owns the key; the forage success
+  // effect writes through it).
+  partySize, setPartyRations,
+  // R7 (Phase 3): the map document's placed-encounter entries + the consumed
+  // one-shot ids over them + the fired callback (the owner hook consumes the
+  // id and resets the pressure climb).
+  placedEncounters, consumedPlacements, onPlacedFired,
 }) {
   const [activeChallenge, setActiveChallenge] = useSyncedState('campaign', TRAVEL_ACTIVE_CHALLENGE_KEY, null, campaignName);
   const [eventsUsed, setEventsUsed] = useSyncedState('campaign', TRAVEL_EVENTS_USED_KEY, [], campaignName);
@@ -172,15 +190,38 @@ export default function useTravelChallengeLanes({
       recordEventUsed(slotInstance.id);
       if (travelRoute) setTravelRoute({ ...travelRoute, journeyChallenge: null });
       openChallenge(slotInstance);
+      // R6: any encounter firing resets the pressure climb to the opening face.
+      onEncounterFired();
       return { challenge: slotInstance };
     }
 
+    // 1.5 R7 placed encounters (owner ruling 2026-12-27): a placement guarding
+    // the entered hex REPLACES the wander roll for it — never additive. The
+    // proximity roll is a d4 against the falloff numerator (4/4 exact, 3/4
+    // adjacent, 2/4 two out); a fired placement consumes its one-shot and
+    // resets the pressure climb (the owner hook's callback) and returns to the
+    // caller's encounter-start lane; a FAILED placed roll ends the hex with no
+    // wander roll standing in (the placement owns the hex's roll).
+    if (nextHex) {
+      const guarded = placedEncountersInRadius(withConsumedMarks(placedEncounters, consumedPlacements), nextHex)[0];
+      if (guarded) {
+        if (!placedEncounterRollFires(guarded.chance, rollDie(4))) return null;
+        onPlacedFired(guarded.entry);
+        return { placed: guarded.entry };
+      }
+    }
+
     // 2. The wander roll — the SAME shared formula the TravelPanel Events row
-    //    reads (frequency + terrain + weather + route archetype + the live
-    //    event-mod shift), then the dedupe/re-skin pool pick.
+    //    reads (frequency die + the quiet-hex pressure climb + terrain +
+    //    weather + route archetype + the live event-mod shift), then the
+    //    dedupe/re-skin pool pick.
     const routeArchetype = routeArchetypeOf(travelRoute);
     const fires = bypassFrequency
-      || shouldTriggerEvent(fireTerrain, weather, eventFrequency, routeArchetype, eventModShiftValue(eventModShift));
+      || shouldTriggerEvent(fireTerrain, weather, eventFrequency, {
+        routeArchetype,
+        eventModShift: eventModShiftValue(eventModShift),
+        pressureQuietHexes: pressureCounter,
+      });
     if (!fires) return null;
     const picked = pickTravelEvent({
       terrain: fireTerrain,
@@ -195,17 +236,22 @@ export default function useTravelChallengeLanes({
     if (instance.type === 'challenge') {
       recordEventUsed(instance.id);
       openChallenge(instance);
+      // R6: any encounter firing resets the pressure climb to the opening face.
+      onEncounterFired();
       return { challenge: instance };
     }
     const event = enhanceCombatEvent(instance, fireTerrain);
     recordEventUsed(instance.id);
     pauseForEvent(event);
     setLastMessage(`⚡ ${event.title}`);
+    // R6: any encounter firing resets the pressure climb to the opening face.
+    onEncounterFired();
     return { event };
   }, [
     weather, eventFrequency, travelRoute, eventPools, eventsUsed, eventModShift,
     enhanceCombatEvent, pauseForEvent, openChallenge, recordEventUsed,
-    setTravelRoute, setLastMessage,
+    setTravelRoute, setLastMessage, pressureCounter, onEncounterFired,
+    placedEncounters, consumedPlacements, onPlacedFired,
   ]);
 
   // The eventModShift decrement (advance seam): one hex of the shift spent per
@@ -290,11 +336,20 @@ export default function useTravelChallengeLanes({
         case 'reroll':
           if (effect.count !== 0) setRerollsRemaining((prev) => prev + effect.count);
           break;
+        // R8 (Phase 4): the forage success refills a day's food for the party
+        // (perMember = one ration per PC — the effect data can't know the party
+        // size, the lane reads it from the owner hook).
+        case 'rations':
+          if (effect.perMember) {
+            setPartyRations((prev) => (typeof prev === 'number' ? prev : 0) + partySize);
+          }
+          break;
         default:
           console.error('[useTravelChallengeLanes] unknown challenge effect kind — refused:', effect);
       }
     }
-  }, [setAccruedCost, applyExhaustionDelta, applyChallengeHp, setEventModShift, setRerollsRemaining]);
+  }, [setAccruedCost, applyExhaustionDelta, applyChallengeHp, setEventModShift, setRerollsRemaining,
+      partySize, setPartyRations]);
 
   /**
    * One approach attempt from a party member's device (plan §1): the caller
@@ -364,6 +419,22 @@ export default function useTravelChallengeLanes({
     return fireTravelInterrupt({ terrain: tileTerrain, bypassFrequency: true });
   }, [fireTravelInterrupt]);
 
+  /**
+   * R8 (Phase 4): the camp seam's ENFORCED forage challenge — the forage row
+   * opened through the SAME adjudication lane as every challenge (the GM's
+   * modal, the attempts tally, the adjudicate/confirm press — it waits
+   * indefinitely like every prompt). Loud refusal when the pool is not warm or
+   * the row is gone: a fabricated challenge is never minted (no-fallback law).
+   */
+  const openForageChallenge = useCallback(() => {
+    const row = (eventPools.challenges || []).find((r) => r && r.id === FORAGE_CHALLENGE_ID);
+    if (!row) {
+      console.error('[useTravelChallengeLanes] forage challenge refused — the travel-challenges pool carries no wilderness-forage row (or is still warming).');
+      return;
+    }
+    openChallenge(buildChallengeInstance(row, { source: 'camp' }));
+  }, [eventPools, openChallenge]);
+
   return {
     activeChallenge,
     eventsUsed,
@@ -373,5 +444,6 @@ export default function useTravelChallengeLanes({
     rollChallengeApproach,
     resolveChallenge,
     provokeEvent,
+    openForageChallenge,
   };
 }

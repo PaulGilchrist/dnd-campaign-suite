@@ -126,6 +126,20 @@ export function centerHexView(hexCols, hexRows, targetZoom) {
     return clampHexPan(bounds, targetZoom, cx, cy);
 }
 
+// Centered pan for ONE SPECIFIC hex (the "center on party" lane — owner
+// direction 2026-12-27: the app is heading toward an AI GM at the table, and
+// locating the party on a 130×150 board by WASD hunting is not operable for a
+// controller that drives the page). Same clamp law as centerHexView: the hex's
+// pixel center minus half the viewport, saturated against the board brackets
+// so the view never leaves the board. Pure — the caller commits the bytes.
+export function centerOnHexView(hexCols, hexRows, col, row, targetZoom) {
+    const bounds = hexGridPixelBounds(hexCols, hexRows);
+    const center = hexToPixel(col, row, HEX_SIZE);
+    const vw = bounds.width / targetZoom;
+    const vh = bounds.height / targetZoom;
+    return clampHexPan(bounds, targetZoom, center.x - vw / 2, center.y - vh / 2);
+}
+
 // The R / toolbar-reset target (owner decision 2026-11-26: the hex law UNIFIES
 // with the indoor contract — R restores the map doc's STORED view, retiring the
 // old jump-to-VIEW_RESET_ZOOM-center split). `storedView` is the view bytes the

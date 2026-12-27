@@ -1,15 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
-// HexMap travel lane — travel-tool destination selection (arm → click payload, every guard,
-// right-click), the own-hex hint flag lifecycle (mount-side only), and the advance seam:
-// exact log bytes (advance / advance_with_event / arrived / day_exhausted / silence, incl.
-// precedence) plus the journey-trail append riding the same press (map-campaign-weave §4 —
-// entered hex, the arrival hex included ("arrival IS a moved press") + any POI standing
-// on it; no other file asserts the seam's append).
+// HexMap travel lane — the travel-tool hex click branching (ADJACENT → STEP
+// the party, arm-first when travel is idle; FAR → the route advisor), the
+// own-hex hint flag lifecycle (mount-side only), and the step seam: exact log
+// bytes (advance / advance_with_event / reason-gated day_exhausted / silence)
+// plus the journey-trail append riding the same press (map-campaign-weave §4 —
+// entered hex + any POI standing on it; no other file asserts the seam's
+// append). The 'arrived' action is GONE with the arrival seam (owner ruling
+// 2026-12-27: travel ends only by closing the panel — no arrival exists).
 // Base container wiring lives in HexMap.test.jsx (#793); camp / forced-march / weather-reroll /
 // event accept-skip-reroll live in HexMap.additional.test.jsx (#792); the extreme_weather row's
-// hex/terrain content is owned by HexMap.extreme-weather.test.jsx; the arrival toast by
-// HexMap.arrival-toast.test.jsx — none re-tested here.
+// hex/terrain content is owned by HexMap.extreme-weather.test.jsx — none re-tested here.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -24,8 +25,11 @@ if (!globalThis.PointerEvent) {
     };
 }
 
-// ── Mock child components — trimmed to this lane's consumers: only the travel
-// toolbar button (tool arming) and the Advanced travel-panel button are interactive here.
+// ── Mock child components — trimmed to this lane's consumers: the travel
+// toolbar button (tool arming) drives the click lane; the panel mock exposes
+// the cancel button + the own-hex hint flag. The real panel has NO advance
+// button anymore (owner ruling 2026-12-27: the GM steps by clicking adjacent
+// hexes on the board).
 vi.mock('./TerrainLayer.jsx', () => ({ default: () => <g data-testid="terrain-layer" /> }));
 vi.mock('./HexGridLayer.jsx', () => ({ default: () => <g data-testid="hex-grid-layer" /> }));
 // Second (non-travel) button exercises tool DEACTIVATION — a leg of the hint lifecycle.
@@ -48,16 +52,14 @@ vi.mock('./WeatherOverlay.jsx', () => ({ default: () => <div data-testid="weathe
 // EventDialog / camp-command buttons inside TravelPanel are owned by HexMap.additional.test.jsx (#792).
 vi.mock('./EventDialog.jsx', () => ({ default: () => <div data-testid="event-dialog" /> }));
 vi.mock('./TravelPanel.jsx', () => ({
-    default: ({ isTravelActive, onAdvance, onCancel, showOwnHexHint }) =>
+    default: ({ isTravelActive, onCancel, showOwnHexHint }) =>
         <div data-testid="travel-panel">
-            {isTravelActive && <button data-testid="btn-advance" onClick={onAdvance}>Advance</button>}
             {isTravelActive && <button data-testid="btn-cancel" onClick={onCancel}>Cancel</button>}
             {/* Hint marker keys off the FLAG alone (real panel also self-gates on
                 isTravelActive) so tests can observe HexMap's flag lifecycle directly. */}
-            {showOwnHexHint ? <span data-testid="own-hex-hint">Select a hex away from the party to set your destination</span> : null}
+            {showOwnHexHint ? <span data-testid="own-hex-hint">The party is already on this hex — click an adjacent hex to step</span> : null}
         </div>,
 }));
-vi.mock('./TravelPathLayer.jsx', () => ({ default: () => <g data-testid="travel-path-layer" /> }));
 vi.mock('./svg/CampSVG.jsx', () => ({ default: () => <g /> }));
 vi.mock('./svg/CitySVG.jsx', () => ({ default: () => <g /> }));
 vi.mock('./svg/DungeonSVG.jsx', () => ({ default: () => <g /> }));
@@ -84,10 +86,10 @@ vi.mock('./hooks/useHexMapSSESync.js', () => ({ default: vi.fn() }));
 vi.mock('../../hooks/management/useTravelManagement.js', () => ({ default: vi.fn() }));
 // Journey route choices (travel-route-choices plan): the REAL
 // useTravelRoutePlanning hook runs here with the campaign-meta gate mocked
-// OFF, pinning this suite's lane — "Off = destination click commits the
-// single A* path exactly as today" (the plan's own contract). The feature-ON
-// branching (GM picker / single-corridor auto-commit / visitor refusal) is
-// unit-owned by hooks/useTravelRoutePlanning.test.js.
+// OFF, pinning this suite's lane — "Off = a FAR click commits the plain
+// advisor destination (setDestination; no pathfinding — the manual-step
+// model)". The feature-ON branching (GM picker / single-corridor auto-commit
+// / visitor refusal) is unit-owned by hooks/useTravelRoutePlanning.test.js.
 vi.mock('../../hooks/management/useJourneyChoices.js', () => ({
     default: () => ({ journeyChoices: false, saveJourneyChoices: vi.fn() }),
 }));
@@ -130,9 +132,9 @@ function makeMapLoader(overrides = {}) {
         weather: null, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
-        // Journey-trail contract fields (map-campaign-weave §4): the advance seam
-        // appends through appendJourneyTrail — the fixture must model the loader's
-        // real return shape or handleAdvance throws on a mocked hook.
+        // Journey-trail contract fields (map-campaign-weave §4): the step seam
+        // appends through appendJourneyTrail — the fixture must model the
+        // loader's real return shape or handleStep throws on a mocked hook.
         journeyTrail: { visitedHexes: [], visitedPois: [] },
         appendJourneyTrail: vi.fn(),
         resetJourneyTrail: vi.fn(),
@@ -157,18 +159,18 @@ function makeHexHover(overrides = {}) {
 function makeTravelMgmt(overrides = {}) {
     return {
         travelMode: 'inactive', travelPace: 'normal',
-        destination: null, path: [], pathIndex: 0,
+        destination: null,
         accruedCost: 0, dailyBudget: 4, dayExhausted: false,
         lastMessage: null, pendingEvent: null,
         eventFrequency: 'normal', rerollsRemaining: 3,
-        currentPosition: null, remainingSteps: [],
+        currentPosition: null,
         paceInfo: { id: 'normal', name: 'Normal' },
-        hexesRemaining: 0, horseback: false, forcedMarchHours: 0,
+        horseback: false, boat: false, forcedMarchHours: 0,
         partyHasMaxExhaustion: false,
         isTravelActive: false,
         startPlanning: vi.fn(), cancelTravel: vi.fn(),
-        setDestinationAndPath: vi.fn(), toggleHorseback: vi.fn(),
-        changePace: vi.fn(), advanceOneHex: vi.fn(() => ({ moved: false })),
+        setDestination: vi.fn(), setHorseback: vi.fn(), setBoat: vi.fn(), stepCostEntries: () => [],
+        changePace: vi.fn(), stepToHex: vi.fn(() => ({ moved: false })),
         forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
         setEventFrequency: vi.fn(), setLastMessage: vi.fn(),
@@ -205,7 +207,10 @@ function renderWithTravelTool({ tmOverrides = {}, hoverOverrides = {}, mapOverri
 }
 
 const PARTY = { col: 15, row: 8 };
-const DEST = { col: 20, row: 10 };
+// An EAST neighbour of PARTY (offsetNeighbors(15,8) includes 16,8) — the
+// adjacent-hex click STEP lane; a FAR click routes to the route advisor.
+const ADJACENT = { col: 16, row: 8 };
+const FAR = { col: 20, row: 10 };
 
 describe('HexMap travel', () => {
     beforeEach(() => {
@@ -213,28 +218,33 @@ describe('HexMap travel', () => {
         setupDefaultMocks();
     });
 
-    describe('travel-tool destination selection', () => {
-        // One row per branch of HexMap.jsx's travel onClick (button guard, partyPosition
-        // guard, hex-null/bounds/party-hex guards, startPlanning guard) — #793 anchors :212.
-        // A row may click several hexes in ONE render: the bounds check is a single branch
-        // per axis pair, so one row pins both axes.
+    describe('travel-tool hex click — step / advisor branching', () => {
+        // One row per branch of HexMap.jsx's handleTravelHexClick (button guard,
+        // partyPosition guard, hex-null/bounds/party-hex guards, arm-first
+        // guard, adjacent→step vs far→advisor split) — #793 anchors the
+        // container lane. A row may click several hexes in ONE render: the
+        // bounds check is a single branch per axis pair, so one row pins both
+        // axes. The far-click rows ride the REAL planning hook (journeyChoices
+        // mocked OFF above) — its plain branch writes travelMgmt.setDestination.
         it.each([
-            { label: 'starts planning and sets the destination while idle', isTravelActive: false, partyPosition: PARTY, hexes: [DEST], button: 0, expectStartPlanning: true, expectDestination: true },
-            { label: 'sets a new destination without restarting planning while travelling', isTravelActive: true, partyPosition: PARTY, hexes: [DEST], button: 0, expectStartPlanning: false, expectDestination: true },
-            { label: 'does nothing when there is no party position', isTravelActive: false, partyPosition: null, hexes: [DEST], button: 0, expectStartPlanning: false, expectDestination: false },
-            { label: 'does nothing when the click resolves to no hex', isTravelActive: false, partyPosition: PARTY, hexes: [null], button: 0, expectStartPlanning: false, expectDestination: false },
-            { label: 'does nothing for off-grid hexes (negative q or r)', isTravelActive: false, partyPosition: PARTY, hexes: [{ col: -1, row: 5 }, { col: 10, row: -2 }], button: 0, expectStartPlanning: false, expectDestination: false },
+            { label: 'starts planning and steps an adjacent hex while idle', isTravelActive: false, partyPosition: PARTY, hexes: [ADJACENT], button: 0, expectStartPlanning: true, expectStep: true, expectDestination: false },
+            { label: 'steps an adjacent hex without restarting planning while travelling', isTravelActive: true, partyPosition: PARTY, hexes: [ADJACENT], button: 0, expectStartPlanning: false, expectStep: true, expectDestination: false },
+            { label: 'routes a far hex to the route advisor while travelling', isTravelActive: true, partyPosition: PARTY, hexes: [FAR], button: 0, expectStartPlanning: false, expectStep: false, expectDestination: true },
+            { label: 'arms planning and routes a far hex to the advisor while idle', isTravelActive: false, partyPosition: PARTY, hexes: [FAR], button: 0, expectStartPlanning: true, expectStep: false, expectDestination: true },
+            { label: 'does nothing when there is no party position', isTravelActive: false, partyPosition: null, hexes: [ADJACENT], button: 0, expectStartPlanning: false, expectStep: false, expectDestination: false },
+            { label: 'does nothing when the click resolves to no hex', isTravelActive: false, partyPosition: PARTY, hexes: [null], button: 0, expectStartPlanning: false, expectStep: false, expectDestination: false },
+            { label: 'does nothing for off-grid hexes (negative q or r)', isTravelActive: false, partyPosition: PARTY, hexes: [{ col: -1, row: 5 }, { col: 10, row: -2 }], button: 0, expectStartPlanning: false, expectStep: false, expectDestination: false },
             // Backlog 2026-10-26-E (mid-trip navigation guard): the owner's exact
-            // scenario — plan-clicks whose coordinates resolve off-grid WHILE a
-            // trip is live must be clean no-ops: no re-plan, no destination write,
-            // nothing cancelled. The click handler lives on the SVG, so the only
-            // way an off-map click reaches it is an in-SVG but off-GRID coordinate.
-            // (gridSize 30 ⇒ hexCols 26, hexRows 30; one PAST the far edge per
-            // axis — the exact col>=hexCols / row>=hexRows boundaries.)
-            { label: 'does nothing for past-the-far-edge clicks mid-trip', isTravelActive: true, partyPosition: PARTY, hexes: [{ col: 26, row: 5 }, { col: 10, row: 30 }], button: 0, expectStartPlanning: false, expectDestination: false },
-            { label: 'does nothing when the click resolves to the party hex', isTravelActive: false, partyPosition: PARTY, hexes: [PARTY], button: 0, expectStartPlanning: false, expectDestination: false },
-            { label: 'does nothing on a right-click', isTravelActive: false, partyPosition: PARTY, hexes: [DEST], button: 2, expectStartPlanning: false, expectDestination: false },
-        ])('$label', ({ isTravelActive, partyPosition, hexes, button, expectStartPlanning, expectDestination }) => {
+            // scenario — click-clicks whose coordinates resolve off-grid WHILE a
+            // trip is live must be clean no-ops: no re-plan, no step, no advisor
+            // write, nothing cancelled. The click handler lives on the SVG, so the
+            // only way an off-map click reaches it is an in-SVG but off-GRID
+            // coordinate. (gridSize 30 ⇒ hexCols 26, hexRows 30; one PAST the far
+            // edge per axis — the exact col>=hexCols / row>=hexRows boundaries.)
+            { label: 'does nothing for past-the-far-edge clicks mid-trip', isTravelActive: true, partyPosition: PARTY, hexes: [{ col: 26, row: 5 }, { col: 10, row: 30 }], button: 0, expectStartPlanning: false, expectStep: false, expectDestination: false },
+            { label: 'does nothing when the click resolves to the party hex', isTravelActive: false, partyPosition: PARTY, hexes: [PARTY], button: 0, expectStartPlanning: false, expectStep: false, expectDestination: false },
+            { label: 'does nothing on a right-click', isTravelActive: false, partyPosition: PARTY, hexes: [ADJACENT], button: 2, expectStartPlanning: false, expectStep: false, expectDestination: false },
+        ])('$label', ({ isTravelActive, partyPosition, hexes, button, expectStartPlanning, expectStep, expectDestination }) => {
             const getHexFromEvent = vi.fn();
             hexes.forEach(hex => getHexFromEvent.mockReturnValueOnce(hex));
             const { tm } = renderWithTravelTool({
@@ -248,11 +258,17 @@ describe('HexMap travel', () => {
             } else {
                 expect(tm.startPlanning).not.toHaveBeenCalled();
             }
-            if (expectDestination) {
-                expect(tm.setDestinationAndPath).toHaveBeenCalledWith(hexes[0]);
-                expect(tm.setDestinationAndPath).toHaveBeenCalledTimes(1);
+            if (expectStep) {
+                expect(tm.stepToHex).toHaveBeenCalledWith(hexes[0]);
+                expect(tm.stepToHex).toHaveBeenCalledTimes(1);
             } else {
-                expect(tm.setDestinationAndPath).not.toHaveBeenCalled();
+                expect(tm.stepToHex).not.toHaveBeenCalled();
+            }
+            if (expectDestination) {
+                expect(tm.setDestination).toHaveBeenCalledWith(hexes[0]);
+                expect(tm.setDestination).toHaveBeenCalledTimes(1);
+            } else {
+                expect(tm.setDestination).not.toHaveBeenCalled();
             }
             // Silent branches must never disturb a live trip either (navigation-
             // guard backlog: an off-grid click mid-trip may not cancel it).
@@ -264,45 +280,47 @@ describe('HexMap travel', () => {
     });
 
     describe('own-hex dead-click hint lifecycle', () => {
-        // Backlog 2026-10-26: a destination click that lands on the party's own
+        // Backlog 2026-10-26: a click that lands on the party's own
         // hex used to be a pure silent no-op (panel stuck in planning). The
         // click must STILL write nothing, but the panel now shows an inline
         // hint — armed only by that dead-click, cleared by the next valid
-        // destination, by cancel (travel → inactive), and by tool deactivation.
+        // step/destination click, by cancel (travel → inactive), and by tool
+        // deactivation.
         const LIVE = { tmOverrides: { isTravelActive: true }, mapOverrides: { partyPosition: PARTY } };
 
-        it('sets no destination on a live own-hex click, arming the hint instead', () => {
+        it('sets no step or destination on a live own-hex click, arming the hint instead', () => {
             const { tm } = renderWithTravelTool({
                 ...LIVE,
                 hoverOverrides: { getHexFromEvent: vi.fn(() => PARTY) },
             });
             expect(screen.queryByTestId('own-hex-hint')).not.toBeInTheDocument();
             fireEvent.click(mapSvg());
-            // Machine lane stays a pure no-op (zero plan/destination/cancel writes);
-            // the only effect is the local hint flag.
+            // Machine lane stays a pure no-op (zero plan/step/destination/cancel
+            // writes); the only effect is the local hint flag.
             expect(tm.startPlanning).not.toHaveBeenCalled();
-            expect(tm.setDestinationAndPath).not.toHaveBeenCalled();
+            expect(tm.stepToHex).not.toHaveBeenCalled();
+            expect(tm.setDestination).not.toHaveBeenCalled();
             expect(tm.cancelTravel).not.toHaveBeenCalled();
             expect(screen.getByTestId('own-hex-hint')).toBeInTheDocument();
         });
 
-        it('clears when a valid destination is subsequently set', () => {
+        it('clears when a valid adjacent step is subsequently made', () => {
             const { tm, hover } = renderWithTravelTool({
                 ...LIVE,
                 hoverOverrides: { getHexFromEvent: vi.fn(() => PARTY) },
             });
             fireEvent.click(mapSvg());
             expect(screen.getByTestId('own-hex-hint')).toBeInTheDocument();
-            hover.getHexFromEvent.mockReturnValue(DEST);
+            hover.getHexFromEvent.mockReturnValue(ADJACENT);
             fireEvent.click(mapSvg());
-            // The clearing click must be a REAL commit (a fresh destination),
-            // not a silent second dead-click — otherwise a broken clear path
-            // could ride on a no-op click and still "pass".
-            expect(tm.setDestinationAndPath).toHaveBeenCalledWith(DEST);
+            // The clearing click must be a REAL commit (an actual adjacent
+            // step), not a silent second dead-click — otherwise a broken clear
+            // path could ride on a no-op click and still "pass".
+            expect(tm.stepToHex).toHaveBeenCalledWith(ADJACENT);
             expect(screen.queryByTestId('own-hex-hint')).not.toBeInTheDocument();
         });
 
-        it('clears when travel goes inactive (cancel/arrive) even with the flag armed', () => {
+        it('clears when travel goes inactive (end-travel) even with the flag armed', () => {
             const { rerender } = renderWithTravelTool({
                 ...LIVE,
                 hoverOverrides: { getHexFromEvent: vi.fn(() => PARTY) },
@@ -331,18 +349,21 @@ describe('HexMap travel', () => {
         });
     });
 
-    describe('advance logging', () => {
-        // One row per branch of HexMap.jsx handleAdvance + logTravel bytes (#793 anchors :259):
-        // moved → advance | advance_with_event | arrived (precedence), blocked → day_exhausted
-        // (wins over a co-present weather block; the extreme_weather row itself is owned by
-        // HexMap.extreme-weather.test.jsx) | silence. Exact full payload per #786/#792.
+    describe('step logging', () => {
+        // One row per branch of HexMap.jsx handleStep + logTravel bytes:
+        // moved → advance | advance_with_event; refusal → day_exhausted /
+        // extreme_weather ONLY when the step result carries that reason
+        // (owner ruling 2026-12-27: a blocked/anomaly refusal logs NOTHING —
+        // the extreme_weather row itself is owned by
+        // HexMap.extreme-weather.test.jsx). The 'arrived' action is GONE with
+        // the arrival seam. Exact full payload per #786/#792.
         // The SAME press also appends the entered hex to the journey trail
-        // (map-campaign-weave §4 recordTrailStep) — asserted beside the bytes on
-        // every row: moved-with-next-hex appends, everything else stays silent.
+        // (map-campaign-weave §4 recordTrailStep) — asserted beside the bytes
+        // on every row: moved appends, everything else stays silent.
         it.each([
             {
-                label: 'a full advance entry',
-                advanceResult: { moved: true, arrived: false, event: null },
+                label: 'a clean step entry',
+                stepResult: { moved: true, event: null, actual: { col: 11, row: 5 } },
                 mapOverrides: { terrain: { '11,5': 'forest' }, weather: { label: 'Overcast', icon: 'cloud' } },
                 expected: {
                     action: 'advance',
@@ -353,55 +374,35 @@ describe('HexMap travel', () => {
             },
             {
                 label: 'advance_with_event with event details when an event triggers',
-                advanceResult: { moved: true, arrived: false, event: { type: 'combat', title: 'Ambush' } },
+                stepResult: { moved: true, event: { type: 'combat', title: 'Ambush', description: 'The woods go quiet ahead.' }, actual: { col: 11, row: 5 } },
                 mapOverrides: { terrain: { '11,5': 'plains' }, weather: { label: 'Clear', icon: 'sun' } },
                 expected: {
                     action: 'advance_with_event',
                     hex: { col: 11, row: 5 }, terrain: 'plains',
                     weather: 'Clear', weatherIcon: 'sun',
                     eventType: 'combat', eventTitle: 'Ambush',
+                    eventDescription: 'The woods go quiet ahead.',
                 },
             },
             {
-                label: 'arrived without a target hex when the path ends',
-                advanceResult: { moved: true, arrived: true, event: null },
-                pathIndex: 1,
-                mapOverrides: { weather: { label: 'Clear', icon: 'sun' } },
-                expected: {
-                    action: 'arrived',
-                    hex: null, terrain: null,
-                    weather: 'Clear', weatherIcon: 'sun',
-                    eventType: null, eventTitle: null,
+                // R5 (Phase 2): a DRIFTED step — the log row still stamps the
+                // hex the GM CLICKED (the march planned) but carries the lost
+                // detail's structured fields, and the trail appends where the
+                // party ACTUALLY landed (result.actual), never the intent.
+                label: 'a drifted step logs the clicked hex + the lost detail; the trail rides the actual hex',
+                stepResult: {
+                    moved: true,
+                    event: null,
+                    actual: { col: 11, row: 6 },
+                    lost: { who: 'Tracker', roll: 3, dc: 5, pass: false, direction: 'right', driftedTo: { col: 11, row: 6 } },
                 },
-            },
-            {
-                // The REALISTIC completing press: the last step of a live path HAS
-                // a next hex (the destination), so the arrived row stamps it — and
-                // the trail covers the arrival hex too (map-campaign-weave §4:
-                // "arrival IS a moved press"). The path-exhausted null-hex twin
-                // is the row above; the arrival TOAST itself is owned by
-                // HexMap.arrival-toast.test.jsx (toast only, not the row bytes).
-                label: 'arrived at the final path hex stamps the destination and trails it',
-                advanceResult: { moved: true, arrived: true, event: null },
-                pathIndex: 0,
-                mapOverrides: { terrain: { '11,5': 'forest' }, weather: { label: 'Clear', icon: 'sun' } },
+                mapOverrides: { terrain: { '11,5': 'forest' }, weather: { label: 'Overcast', icon: 'cloud' } },
                 expected: {
-                    action: 'arrived',
+                    action: 'advance',
                     hex: { col: 11, row: 5 }, terrain: 'forest',
-                    weather: 'Clear', weatherIcon: 'sun',
+                    weather: 'Overcast', weatherIcon: 'cloud',
                     eventType: null, eventTitle: null,
-                },
-            },
-            {
-                label: 'advance_with_event over arrived when both apply',
-                advanceResult: { moved: true, arrived: true, event: { type: 'combat', title: 'Ambush' } },
-                pathIndex: 1,
-                mapOverrides: { weather: { label: 'Clear', icon: 'sun' } },
-                expected: {
-                    action: 'advance_with_event',
-                    hex: null, terrain: null,
-                    weather: 'Clear', weatherIcon: 'sun',
-                    eventType: 'combat', eventTitle: 'Ambush',
+                    lost: { who: 'Tracker', roll: 3, dc: 5, pass: false, direction: 'right', driftedTo: { col: 11, row: 6 } },
                 },
             },
             {
@@ -409,9 +410,10 @@ describe('HexMap travel', () => {
                 // day_exhausted row stamps the party's current hex + that
                 // hex's terrain like the camp/forced-march/event twins; it
                 // stays null-honest only with a genuinely position-less day.
-                label: 'day_exhausted when the party cannot move and the day is spent',
-                advanceResult: { moved: false },
-                dayExhausted: true,
+                // Reason-gated (owner ruling 2026-12-27): the row mints ONLY
+                // when the step result carries reason 'day_exhausted'.
+                label: 'day_exhausted when the step refuses on the spent day',
+                stepResult: { moved: false, reason: 'day_exhausted' },
                 mapOverrides: {
                     partyPosition: { col: 10, row: 5 },
                     terrain: { '10,5': 'desert' },
@@ -429,8 +431,7 @@ describe('HexMap travel', () => {
                 // party position, and an API-created map's empty terrain dict
                 // plays the hex as 'plains' (engine fallback).
                 label: 'day_exhausted prefers currentPosition and falls back to plains',
-                advanceResult: { moved: false },
-                dayExhausted: true,
+                stepResult: { moved: false, reason: 'day_exhausted' },
                 currentPosition: { col: 13, row: 4 },
                 mapOverrides: {
                     partyPosition: { col: 10, row: 5 },
@@ -445,21 +446,8 @@ describe('HexMap travel', () => {
                 },
             },
             {
-                label: 'day_exhausted stays null-honest when there is genuinely no position',
-                advanceResult: { moved: false },
-                dayExhausted: true,
-                mapOverrides: { weather: { label: 'Clear', icon: 'sun' } },
-                expected: {
-                    action: 'day_exhausted',
-                    hex: null, terrain: null,
-                    weather: 'Clear', weatherIcon: 'sun',
-                    eventType: null, eventTitle: null,
-                },
-            },
-            {
                 label: 'day_exhausted over extreme_weather when both conditions apply',
-                advanceResult: { moved: false },
-                dayExhausted: true,
+                stepResult: { moved: false, reason: 'day_exhausted' },
                 // The Storm label/icon must ride the day_exhausted row even when
                 // blocking weather is present (the extreme_weather branch never
                 // runs; its row bytes are owned by HexMap.extreme-weather.test.jsx).
@@ -476,31 +464,40 @@ describe('HexMap travel', () => {
                 },
             },
             {
-                label: 'nothing when the party cannot move for an unclassified reason',
-                advanceResult: { moved: false },
+                label: 'nothing when the step refuses without a loggable reason',
+                stepResult: { moved: false },
                 mapOverrides: { weather: { condition: 'clear', moveCostMod: 1 } },
                 expected: null,
             },
-        ])('logs $label', ({ advanceResult, mapOverrides, pathIndex = 0, expected, ...tmRest }) => {
+            {
+                // The reason-gating law (owner ruling 2026-12-27): a blocked
+                // refusal (cost-null anomaly / no baked budget — the step
+                // seam's honest refusal channel) mints NO row the log would
+                // read as a march or a spent day.
+                label: 'nothing when the step refuses as blocked (anomaly refusal)',
+                stepResult: { moved: false, reason: 'blocked' },
+                mapOverrides: { weather: { condition: 'clear', moveCostMod: 1 } },
+                expected: null,
+            },
+        ])('logs $label', ({ stepResult, mapOverrides, expected, ...tmRest }) => {
             const { tm, addEntry, appendJourneyTrail } = renderWithActiveTravel({
                 ...tmRest,
-                pathIndex,
-                advanceOneHex: vi.fn(() => advanceResult),
+                stepToHex: vi.fn(() => stepResult),
                 mapOverrides,
             });
-            fireEvent.click(screen.getByTestId('btn-advance'));
-            expect(tm.advanceOneHex).toHaveBeenCalledTimes(1);
+            fireEvent.click(mapSvg());
+            expect(tm.stepToHex).toHaveBeenCalledTimes(1);
             if (expected) {
                 expect(addEntry).toHaveBeenCalledWith({ type: 'travel', ...expected });
             } else {
                 expect(addEntry).not.toHaveBeenCalled();
             }
-            // recordTrailStep's guard is moved && nextHex: a blocked press, or a
-            // path-exhausted arrival whose log hex is null (no next hex), appends
-            // nothing. The logged hex IS the entered hex, so the trail assertion
-            // reuses expected.hex rather than restating the path arithmetic.
-            if (advanceResult.moved && expected?.hex) {
-                expect(appendJourneyTrail).toHaveBeenCalledWith({ hex: expected.hex, poiIds: [] });
+            // recordTrailStep's guard is moved && nextHex: a blocked press
+            // appends nothing. R5 (Phase 2): the appended hex is where the
+            // party ACTUALLY landed (result.actual — the seam always carries
+            // it on a moved press; a drifted step lands beside the click).
+            if (stepResult.moved && expected?.hex) {
+                expect(appendJourneyTrail).toHaveBeenCalledWith({ hex: stepResult.actual, poiIds: [] });
             } else {
                 expect(appendJourneyTrail).not.toHaveBeenCalled();
             }
@@ -511,7 +508,7 @@ describe('HexMap travel', () => {
             // the entered hex's POIs join the step, ids only — a POI elsewhere on
             // the board must not ride the append.
             const { appendJourneyTrail } = renderWithActiveTravel({
-                advanceOneHex: vi.fn(() => ({ moved: true, arrived: false, event: null })),
+                stepToHex: vi.fn(() => ({ moved: true, event: null, actual: { col: 11, row: 5 } })),
                 mapOverrides: {
                     pois: [
                         { id: 'poi-on-hex', col: 11, row: 5 },
@@ -519,28 +516,34 @@ describe('HexMap travel', () => {
                     ],
                 },
             });
-            fireEvent.click(screen.getByTestId('btn-advance'));
+            fireEvent.click(mapSvg());
             expect(appendJourneyTrail).toHaveBeenCalledWith({ hex: { col: 11, row: 5 }, poiIds: ['poi-on-hex'] });
         });
     });
 });
 
 /**
- * Renders HexMap with an active travel session and a two-hex path
- * ({col:10,row:5} → {col:11,row:5}), so a move lands on 11,5. Returns `{ tm, addEntry }`.
+ * Renders HexMap with the travel tool armed, an active travel session and the
+ * party standing on {col:10,row:5}; the step click resolves to the adjacent
+ * {col:11,row:5} (getHexFromEvent), so a move lands on 11,5. Returns
+ * `{ tm, addEntry, appendJourneyTrail }`.
  */
 function renderWithActiveTravel({ mapOverrides = {}, ...tmOverrides }) {
     const tm = makeTravelMgmt({
         isTravelActive: true,
-        path: [{ col: 10, row: 5 }, { col: 11, row: 5 }],
-        pathIndex: 0,
         ...tmOverrides,
     });
     useTravelManagement.mockReturnValue(tm);
     const appendJourneyTrail = vi.fn();
-    useMapLoader.mockReturnValue(makeMapLoader({ ...mapOverrides, appendJourneyTrail }));
+    useMapLoader.mockReturnValue(makeMapLoader({
+        partyPosition: { col: 10, row: 5 },
+        ...mapOverrides,
+        appendJourneyTrail,
+    }));
+    useHexHover.mockReturnValue(makeHexHover({ getHexFromEvent: vi.fn(() => ({ col: 11, row: 5 })) }));
     const addEntry = vi.fn();
     useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
     render(<HexMap campaignName="test" mapName="test-map" />);
+    fireEvent.click(screen.getByTestId('tool-travel'));
     return { tm, addEntry, appendJourneyTrail };
 }

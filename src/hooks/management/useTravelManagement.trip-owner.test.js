@@ -1,49 +1,49 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 /*
- * useTravelManagement — trip-owner ARRIVAL release lane (backlog 2026-10-27).
+ * useTravelManagement — trip-owner CANCEL-exit release lane (migrated
+ * 2026-12-27 for the hex-crawl rework; backlog 2026-10-27 origin).
  *
- * Live defect: releaseTripOwner was wired ONLY into cancelTravel; the code
- * comment claimed "arrival lands through the same inactive seam" but the
- * arrival cleanup (clearCompletedTripKeys) never released, so travel-started-by
- * held the finished trip's owner uuid until the NEXT trip's startPlanning
- * re-stamped it (live read 27-L: key still holds the owner uuid post-arrival).
+ * HEX-CRAWL REWORK (owner ruling R1): ARRIVAL is GONE — travel ends only by
+ * closing the panel (cancelTravel). The former arrival-release test (the
+ * final-hex advance releasing the stamp through the shared releaseTripOwner
+ * null-write) is DELETED with the feature; useTravelManagement no longer
+ * imports releaseTripOwner at all. The owner release STILL EXISTS on the
+ * cancel exit: cancelTravel's batched write carries the owner null byte (the
+ * SAME payload the old releaseTripOwner lane wrote).
  *
- * Pinned contract (this file owns the ARRIVAL release lane ONLY):
- * - arrival (final-hex advance) releases a claimed stamp through the shared
- *   releaseTripOwner null-write — setRuntimeValue('campaign',
- *   'travel-started-by', null) → server POST {value:null} — and the key
- *   parks on null. The seed carries the claim so the release assertion is
- *   non-vacuous even if the claim lane regresses.
+ * Pinned contract (this file owns the OWNER-RELEASE contract on cancel):
+ * - cancelTravel releases a claimed stamp — travel-started-by parks on null.
+ *   The seed carries the claim so the release assertion is non-vacuous even
+ *   if the claim lane regresses.
  *
  * Ownership map — do NOT re-add duplicates here:
  * - startPlanning claim (batched stamp + label):
  *   useTravelManagement.quiet-arming.test.js (+ arm-budget.test.js for the
  *   batch value law);
- * - cancel exit census (batched null stamp, zero per-key POSTs, DELETE trio)
- *   AND arrival's DELETE trio via the UI-flow convergence test:
- *   useTravelManagement.quiet-cancel.test.js;
- * - re-claim after arrival: startPlanning's claim is UNCONDITIONAL
- *   (useTravelManagement.js — no branch on prior stamp), covered by the
- *   claim tests above;
- * - day-state keys (accruedCost/dailyBudget) surviving arrival:
+ * - cancel exit CENSUS (batched mode/prose/owner write, zero per-key POSTs,
+ *   the carried-key DELETE + probe-first park): useTravelManagement.quiet-
+ *   cancel.test.js — that file pins the batch's full SHAPE; this file pins the
+ *   OWNER-RELEASE contract specifically (the claimed stamp is gone);
+ * - re-claim after a trip: startPlanning's claim is UNCONDITIONAL
+ *   (useTravelManagement.js — no branch on prior stamp), covered by the claim
+ *   tests above;
+ * - day-state keys (accruedCost/dailyBudget) surviving the exit:
  *   useTravelManagement.day-exhausted-init.test.js.
  *
  * travelSession.js is NOT mocked: the release rides the mocked runtime-store
  * lane below (same rig as useTravelManagement.null-echo.test.js), so the
- * observable write on the campaign store IS the release mechanism.
+ * observable store state IS the release mechanism.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 import { tripOwnerStamp, TRIP_OWNER_KEY } from '../../services/maps/travelSession.js';
 
-// Real anchors: cost 1 per hex, budget 6 (same shape as the null-echo
-// harness) so the 1-hex trip advances cleanly to arrival.
+// Real anchors: cost 1 per hex, budget 6 (same shape as the null-echo harness).
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
-  getHexMoveCostWithRoad: vi.fn(() => 1),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -56,7 +56,6 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
@@ -107,7 +106,7 @@ vi.mock('../runtime/useRuntimeState.js', () => {
   };
 });
 
-const { getStore, setRuntimeValue } = await import('../runtime/useRuntimeState.js');
+const { getStore } = await import('../runtime/useRuntimeState.js');
 
 const DEST = { col: 1, row: 0 };
 
@@ -126,22 +125,19 @@ const baseArgs = (overrides = {}) => ({
   ...overrides,
 });
 
-// Live one-hex trip bytes owned by THIS tab (advanceOneHex drives off the
-// refs, which seed from the mount-time SYNCED values — this store IS the
-// synced path; the owner stamp mirrors a startPlanning claim).
+// A live trip owned by THIS tab (the owner stamp mirrors a startPlanning
+// claim; the post-rework trip shape carries no path bytes).
 const seedOwnedTrip = () => {
   const store = getStore('campaign');
   store.set('travel-mode', 'traveling');
   store.set('travel-destination', DEST);
-  store.set('travel-path', [{ col: 0, row: 0 }, { col: 1, row: 0 }]);
-  store.set('travel-pathIndex', 0);
   store.set('travel-accruedCost', 0);
   store.set('travel-dailyBudget', 6);
   store.set(TRIP_OWNER_KEY, tripOwnerStamp());
   return store;
 };
 
-describe('useTravelManagement — trip-owner arrival release lane', () => {
+describe('useTravelManagement — trip-owner cancel-exit release lane', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     _stores.clear();
@@ -153,20 +149,19 @@ describe('useTravelManagement — trip-owner arrival release lane', () => {
     delete global.fetch;
   });
 
-  it('arrival (final-hex advance) releases the claimed stamp via the shared null-write lane', () => {
+  it('cancelTravel releases the claimed owner stamp — travel-started-by parks on null', () => {
     const store = seedOwnedTrip();
+    // The claim is live before the exit (non-vacuous: the seed carries it)…
+    expect(store.get(TRIP_OWNER_KEY)).not.toBeNull();
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
 
-    let moved;
-    act(() => { moved = result.current.advanceOneHex(); });
-    expect(moved).toEqual({ moved: true, arrived: true });
+    act(() => { result.current.cancelTravel(); });
 
-    // Release rides setRuntimeValue('campaign', 'travel-started-by', null) —
-    // the shared releaseTripOwner lane (server POST {value:null}) — and the
-    // key parks on null. (The stamp must NEVER join the per-key DELETE trio —
-    // that lane is the hex-editor null-echo crash path; quiet-cancel.test.js
-    // censuses the arrival exit's DELETEs against the UI flow.)
-    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', TRIP_OWNER_KEY, null, 'test-campaign');
+    // …and the cancel exit's batched write releases it: the claimed stamp is
+    // gone, the key parks on null (the SAME null payload the old
+    // releaseTripOwner lane wrote — arrival's separate release is GONE with
+    // the feature). quiet-cancel.test.js censuses the batch's full shape; this
+    // pins the OWNER-RELEASE contract specifically.
     expect(store.get(TRIP_OWNER_KEY)).toBeNull();
   });
 });

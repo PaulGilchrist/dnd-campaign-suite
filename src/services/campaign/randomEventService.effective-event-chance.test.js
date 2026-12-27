@@ -30,32 +30,48 @@ describe('effectiveEventChance (shared display/roll formula)', () => {
     randomSpy.mockRestore();
   });
 
-  it('attributes the base, terrain, and weather legs into ONE total', () => {
-    // The exact session that reproduced the bug: Normal + plains + rain(+10)
-    // must read 22%, not the table's 12%.
+  it('attributes the pressure, terrain, and weather legs into ONE total', () => {
+    // R6 (hex-crawl-travel-rework): the base leg IS the pressure die — quiet 0
+    // at normal = 1-in-6. The exact session that reproduced the bug: Normal +
+    // plains + rain(+10) reads 1-in-6 + 10 ≈ 26.7%, not the retired table's 12%.
     expect(eventChanceBreakdown('plains', RAIN, 'normal')).toEqual({
-      base: 0.12, terrainMod: 0, weatherMod: 0.1, routeMod: 0, modShift: 0,
-      total: expect.closeTo(0.22, 10),
+      pressure: 1 / 6, terrainMod: 0, weatherMod: 0.1, routeMod: 0, modShift: 0,
+      total: expect.closeTo(1 / 6 + 0.1, 10),
     });
-    // Terrain mods stack on the weather mod (swamp +8, rain +10 → 30%).
+    // Terrain mods stack on the weather mod (swamp +8, rain +10).
     expect(eventChanceBreakdown('swamp', RAIN, 'normal')).toEqual({
-      base: 0.12, terrainMod: 0.08, weatherMod: 0.1, routeMod: 0, modShift: 0,
-      total: expect.closeTo(0.3, 10),
+      pressure: 1 / 6, terrainMod: 0.08, weatherMod: 0.1, routeMod: 0, modShift: 0,
+      total: expect.closeTo(1 / 6 + 0.18, 10),
     });
-    // Negative weather mods subtract (fog -10 on plains → 2%).
-    expect(eventChanceBreakdown('plains', FOG, 'normal').total).toBeCloseTo(0.02, 10);
+    // Negative weather mods subtract (fog -10 on plains).
+    expect(eventChanceBreakdown('plains', FOG, 'normal').total).toBeCloseTo(1 / 6 - 0.1, 10);
     // An unknown terrain contributes nothing — the table is a lookup, not a guess.
-    expect(effectiveEventChance('jungle', null, 'normal')).toBe(0.12);
+    expect(effectiveEventChance('jungle', null, 'normal')).toBeCloseTo(1 / 6, 10);
+  });
+
+  // R6: the quiet-hex climb — (quiet+1)/dieSize, one face per quiet hex at the
+  // pace rate (the counter), capped at certainty on the die's last face.
+  it('the pressure leg climbs one face per quiet hex and caps at certainty', () => {
+    expect(eventChanceBreakdown('plains', null, 'normal', { pressureQuietHexes: 0 }).pressure).toBeCloseTo(1 / 6, 10);
+    expect(eventChanceBreakdown('plains', null, 'normal', { pressureQuietHexes: 2 }).pressure).toBeCloseTo(3 / 6, 10);
+    expect(eventChanceBreakdown('plains', null, 'normal', { pressureQuietHexes: 5 }).pressure).toBeCloseTo(1, 10);
+    // Beyond the die the cap holds (the climb never exceeds certainty).
+    expect(eventChanceBreakdown('plains', null, 'normal', { pressureQuietHexes: 40 }).pressure).toBeCloseTo(1, 10);
+    // The die follows the frequency: sparse climbs slower, frequent faster.
+    expect(eventChanceBreakdown('plains', null, 'sparse', { pressureQuietHexes: 1 }).pressure).toBeCloseTo(2 / 8, 10);
+    expect(eventChanceBreakdown('plains', null, 'frequent', { pressureQuietHexes: 1 }).pressure).toBeCloseTo(2 / 4, 10);
+    // A negative/absent counter reads the opening face, never a fabricated climb.
+    expect(eventChanceBreakdown('plains', null, 'normal', { pressureQuietHexes: -3 }).pressure).toBeCloseTo(1 / 6, 10);
   });
 
   it('none/invalid frequency: all-zero breakdown and the roll is never attempted', () => {
-    // An invalid key hits the !freq branch; a live RAIN mod must not leak
+    // An invalid key hits the null-die branch; a live RAIN mod must not leak
     // into an all-zero breakdown (mods never resurrect a none roll).
     expect(eventChanceBreakdown('swamp', RAIN, 'bogus')).toEqual({
-      base: 0, terrainMod: 0, weatherMod: 0, routeMod: 0, modShift: 0, total: 0,
+      pressure: 0, terrainMod: 0, weatherMod: 0, routeMod: 0, modShift: 0, total: 0,
     });
-    // The roll fail-closes BEFORE touching the RNG: 'none' (chance 0) and
-    // 'bogus' (no such frequency) both refuse without consuming randomness.
+    // The roll fail-closes BEFORE touching the RNG: 'none' rides no die and
+    // 'bogus' is no such frequency — both refuse without consuming randomness.
     randomSpy.mockReturnValue(0);
     expect(shouldTriggerEvent('swamp', RAIN, 'none')).toBe(false);
     expect(shouldTriggerEvent('swamp', RAIN, 'bogus')).toBe(false);

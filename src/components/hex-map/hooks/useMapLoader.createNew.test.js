@@ -82,6 +82,7 @@ const freshPayload = (chars = characters) => ({
     terrain: fullPlainsTerrain(),
     pois: [],
     roads: [],
+    placedEncounters: [],
     zoom: MIN_ZOOM,
     marchingOrder: chars.map(c => c.name),
     partyPosition: chars.length > 0 ? CENTER_POS : null,

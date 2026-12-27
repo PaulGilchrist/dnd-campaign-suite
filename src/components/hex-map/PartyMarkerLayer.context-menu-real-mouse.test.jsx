@@ -33,7 +33,7 @@ function makeProps(overrides = {}) {
         hexRows: 10,
         onPositionChange: vi.fn(),
         onEncounter: vi.fn(),
-        onAdvance: vi.fn(),
+        onCamp: vi.fn(),
         onCancelTravel: vi.fn(),
         travelMode: 'inactive',
         svgRef: { current: null },
@@ -103,7 +103,7 @@ describe('PartyMarkerLayer — right-click menu vs svg pointer capture', () => {
         );
     }
 
-    it('a trusted right-press while a trip is active bypasses the svg capture seam, mounts Advance/Cancel, and both actions fire', async () => {
+    it('a trusted right-press while a trip is active bypasses the svg capture seam, mounts Camp Here/End Travel, and both actions fire', async () => {
         const props = makeProps({ travelMode: 'planning' });
         const { container } = renderInHexMapShell(props);
         const path = container.querySelector('g.party-marker-layer path');
@@ -122,13 +122,13 @@ describe('PartyMarkerLayer — right-click menu vs svg pointer capture', () => {
         // contextMenuOpen re-render to mount the menu.
         await waitFor(() => expect(container.querySelectorAll('.party-menu-hit')).toHaveLength(2));
         const menu = container.querySelector('.party-context-menu');
-        expect(menu.textContent).toContain('Advance One Hex');
-        expect(menu.textContent).toContain('Cancel Travel');
+        expect(menu.textContent).toContain('Camp Here');
+        expect(menu.textContent).toContain('End Travel');
 
         // The gesture-mounted menu is live: both trip actions fire.
         const hits = container.querySelectorAll('.party-menu-hit');
         fireEvent.click(hits[0]);
-        expect(props.onAdvance).toHaveBeenCalledTimes(1);
+        expect(props.onCamp).toHaveBeenCalledTimes(1);
         fireEvent.click(hits[1]);
         expect(props.onCancelTravel).toHaveBeenCalledTimes(1);
     });

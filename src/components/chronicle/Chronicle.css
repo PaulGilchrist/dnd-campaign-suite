@@ -215,6 +215,16 @@
     color: var(--color-text-muted);
 }
 
+/* Owner 2026-12-27 (Chronicle-as-story): the fired event's OWN words — a
+   readable prose line under the event title (the title span above stays
+   italic-muted chrome). */
+.chronicle-travel-event-desc {
+    width: 100%;
+    padding-left: 26px;
+    color: var(--color-text);
+    line-height: 1.45;
+}
+
 /* --- Print face: a light reading page whatever the on-screen theme
        (F7 lesson: print media gets its own light face; token overrides in
        this scope, no !important) --- */

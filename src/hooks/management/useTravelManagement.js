@@ -2,9 +2,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import { isEqual } from 'lodash';
 import { useSyncedState } from '../runtime/useSyncedState.js';
 import {
-  calculatePath,
   getDailyHexBudget,
-  getHexMoveCostWithRoad,
+  getHexMoveCost,
   HORSEBACK_SPEED_MULTIPLIER,
   TRAVEL_PACES,
   EXHAUSTION_LEVELS,
@@ -17,7 +16,20 @@ import { offsetNeighbors } from '../../services/maps/hexMapUtils.js';
 import { hasSelfRestoration } from '../../services/combat/automation/automationService.js';
 import { setSessionPhase, readSessionPhase } from '../../services/combat/sessionService.js';
 import { rollD20 } from '../../services/dice/diceRoller.js';
-import { TRIP_OWNER_KEY, tripOwnerStamp, tripStampLabel, releaseTripOwner, TRIP_ARRIVAL_MESSAGE, FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
+import {
+  lostDCForTerrain,
+  partySurvivalRoller,
+  lostCheckPasses,
+  coinFlipDirection,
+  lateralDriftHex,
+} from '../../services/campaign/travelLostService.js';
+import { mulberry32 } from '../../services/maps/rng.js';
+import {
+  advancePressureCounter,
+  resetPressureCounter,
+} from '../../services/campaign/travelPressureService.js';
+import { placedEncounterGuardsHex, withConsumedMarks } from '../../services/maps/placedEncounters.js';
+import { TRIP_OWNER_KEY, tripOwnerStamp, tripStampLabel, FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
 import useTravelChallengeLanes, {
   TRAVEL_ACTIVE_CHALLENGE_KEY,
   TRAVEL_EVENT_MOD_SHIFT_KEY,
@@ -48,11 +60,12 @@ const lazyDailyBudget = () => getDailyHexBudget('normal');
 // loader lanes seed so a quiet open never dirties the document. Everything
 // else (planning, traveling, paused) publishes in full so buildTravelInit
 // can resume from the file exactly as from change-data. BOTH trip exits
-// clear the completed-trip keys (COMPLETED_TRIP_KEYS below — arrival since
-// improve 2026-10-26-D, cancel since the run-AZ quiet-cancel exit), so the
-// post-exit snapshot falls through to null and the map file sheds the
-// finished trip too (improve 2026-10-26-D arrival-stale-destination).
-const COMPLETED_TRIP_KEYS = ['travel-destination', 'travel-path', 'travel-pathIndex'];
+// clear the completed-trip key (COMPLETED_TRIP_KEYS below — cancel since
+// the run-AZ quiet-cancel exit; arrival is GONE in the manual-step model,
+// owner ruling 2026-12-27: travel ends by closing the panel, never by
+// reaching a destination), so the post-exit snapshot falls through to null
+// and the map file sheds the finished trip too.
+const COMPLETED_TRIP_KEYS = ['travel-destination', 'travel-believedPosition'];
 
 // Route-identity key (travel-route-choices plan): the committed route rides
 // the trip's lifetime in change-data and clears with the trip on BOTH exits.
@@ -73,6 +86,174 @@ const PROBE_FIRST_KEYS = [
   TRIP_ROUTE_KEY, TRAVEL_ACTIVE_CHALLENGE_KEY, TRAVEL_EVENT_MOD_SHIFT_KEY,
 ];
 
+// ── R5 ring/lost-lane pure helpers (hex-crawl-travel-rework Phase 2) ──
+// Module scope on purpose: every one of them takes its whole world as
+// arguments (the hook passes the live values), so none of them is a
+// per-render closure — the hook body stays lean (the max-statements law)
+// and no useCallback carries them as deps (the exhaustive-deps law).
+
+// R5 ring law (owner ruling 2026-12-27): the step-adjacency ring, the
+// cheapest-step floor, the cost badges and the hover preview ALL ring the
+// BELIEVED position while a trip is live — idle (no believed face) the ring
+// is the actual position. One formula, so every consumer reads the same ring.
+function travelRing(believed, actual) {
+  return believed || actual;
+}
+
+// The step result's lost bytes: `lost` rides ONLY when a roll happened (the
+// no-roll face keeps the pinned step-result shape).
+function lostBytesFor(lost) {
+  return lost ? { lost } : {};
+}
+
+// The entered/landed hex's terrain id — the doc's own rendering default for
+// genuinely unknown entries (the same `|| 'plains'` law every neighbour loop
+// in this hook reads).
+function terrainIdFor(terrain, hex) {
+  return terrain[`${hex.col},${hex.row}`] || 'plains';
+}
+
+// R5 drift-coin seed (the repo RNG law — the routeSeed idiom): FNV-1a over
+// the step's shared pre-state string (the ring hex the march planned from,
+// the intended hex, the day's pre-step accrual). Same logical step ⇒ same
+// uint32 ⇒ the SAME drift on every device; the coin is never Math.random.
+function stepDriftSeed(ring, intended, accrued) {
+  const text = `${ring.col},${ring.row}>${intended.col},${intended.row}>${accrued}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+// R5 lost leg (owner ruling 2026-12-27): every step into a roll terrain rolls
+// the party's HIGHEST Survival modifier against the intended hex's terrain DC;
+// a road or river on EITHER hex (the one left or the one entered) exempts the
+// roll; a failure drifts the party's ACTUAL position one hex lateral to the
+// intended (seeded coin), while the BELIEVED position stays on the intended
+// hex until a passing roll re-orients. Returns { actual, lost }: `actual` is
+// where the party LANDED (always rides the step result — one shape, no null
+// branch), `lost` rides ONLY when a roll happened. Every refusal is LOUD
+// (no-fallback law): a party without a Survival holder skips the roll rather
+// than fabricating a +0, and a drift whose both lateral sides fall off-board
+// is refused rather than inventing a position.
+function resolveLostLeg({ ring, intended, intendedTerrain, roads, rivers, characters, hexCols, hexRows, accrued }) {
+  const noRoll = { actual: intended, lost: null };
+  // Water (and any unknown terrain) rolls no check — on a known
+  // watercourse/coast there is nothing to get lost FROM.
+  const dc = lostDCForTerrain(intendedTerrain);
+  if (dc === null) return noRoll;
+  // Road/river exemption (rivers are hex-key strings; roads carry hex lists).
+  const hexKeyValue = (hex) => `${hex.col},${hex.row}`;
+  const carriesRoadOrRiver = (hex) => (rivers || []).includes(hexKeyValue(hex))
+    || (roads || []).some((road) => road.hexes && road.hexes.includes(hexKeyValue(hex)));
+  if (carriesRoadOrRiver(ring) || carriesRoadOrRiver(intended)) return noRoll;
+  const roller = partySurvivalRoller(characters);
+  if (!roller) {
+    console.error('[useTravelManagement] stepToHex lost check skipped — no character carries a finite Survival modifier (the seam never fabricates a +0).');
+    return noRoll;
+  }
+  const roll = rollD20();
+  if (lostCheckPasses(roll, roller.modifier, dc)) {
+    return { actual: intended, lost: { who: roller.name, roll, dc, pass: true } };
+  }
+  // Fail: the seeded lateral coin. The coin side that falls off-board nudges
+  // to the other side; both invalid ⇒ refused loudly, no drift.
+  const rng = mulberry32(stepDriftSeed(ring, intended, accrued));
+  let direction = coinFlipDirection(rng);
+  let drift = lateralDriftHex(ring, intended, direction, hexCols, hexRows);
+  if (drift === null) {
+    direction = direction === 'left' ? 'right' : 'left';
+    drift = lateralDriftHex(ring, intended, direction, hexCols, hexRows);
+  }
+  if (drift === null) {
+    console.error('[useTravelManagement] stepToHex drift refused — both lateral sides of the intended hex fall off-board; the party does not drift (the seam never fabricates a position).');
+    return { actual: intended, lost: { who: roller.name, roll, dc, pass: false } };
+  }
+  return { actual: drift, lost: { who: roller.name, roll, dc, pass: false, direction, driftedTo: drift } };
+}
+
+// R6 quiet-hex pressure seam (owner ruling 2026-12-27): a step that fired
+// NOTHING climbs the pressure counter one face per the pace rate — UNLESS a
+// placed encounter guards the entered hex (R7: its proximity roll REPLACES
+// this one and the counter freezes that hex). The reset on fire rides the
+// lanes hook's single fire lane; the camp reset rides forceCamp. Module helper
+// (the complexity-ceiling law — the branch lives out here, not in stepToHex).
+function advancePressureSeam({ placedEncounters, consumedPlacements, targetHex, counter, travelPace, eventFrequency, setPressureCounter }) {
+  if (placedEncounterGuardsHex(withConsumedMarks(placedEncounters, consumedPlacements), targetHex)) return;
+  setPressureCounter(advancePressureCounter(counter, travelPace, eventFrequency));
+}
+
+// R10 mutual exclusion (owner ruling 2026-12-27): "you cannot be on land and
+// on water at the same time" — the step seam clears the out-of-context
+// transport boolean: stepping INTO water dismounts (the horses refuse the
+// water), stepping ONTO land leaves the boat beached. The panel never offers
+// the invalid option (the terrain-contextual transport row); this seam keeps
+// the STORED booleans consistent for the drift paths (the lost deviation lands
+// here too — the ACTUAL hex decides). Returns the result flags ONLY when set —
+// a plain step's flag-free shape stays byte-for-byte — and HexMap's log lane
+// turns them into the step row's authored note.
+function clearOutOfContextTransport(tileTerrain, horseback, boat, setHorseback, setBoat) {
+  const flags = {};
+  if (tileTerrain === 'water') {
+    if (horseback) { setHorseback(false); flags.dismounted = true; }
+  } else if (boat) {
+    setBoat(false); flags.beached = true;
+  }
+  return flags;
+}
+
+// R5/R10 step commit (module helper — the statement-ceiling law): the lost leg
+// resolves, the party LANDS on leg.actual, the believed position moves to the
+// INTENDED hex either way (a passing roll re-orients, a failing one is exactly
+// what the party does NOT know), the day's accrual charges the intended hex
+// (the march planned — the deviation is positional only), and the
+// out-of-context transport boolean clears at the ACTUAL hex's terrain (a drift
+// can land the party in or out of water regardless of the hex it meant). The
+// flags ride the step result ONLY when set — HexMap's log lane turns them into
+// the step row's authored note.
+function commitStepMovement({
+  ring, targetHex, tileTerrain, newAccrued, accrued, roads, rivers, characters, hexCols, hexRows,
+  terrain, horseback, boat, setHorseback, setBoat,
+  onPartyMove, setBelievedPosition, setAccruedCost, setLastMessage,
+}) {
+  const leg = resolveLostLeg({
+    ring, intended: targetHex, intendedTerrain: tileTerrain,
+    roads, rivers, characters, hexCols, hexRows, accrued,
+  });
+  const lostBytes = lostBytesFor(leg.lost);
+  onPartyMove(leg.actual);
+  setBelievedPosition(targetHex);
+  setAccruedCost(newAccrued);
+  setLastMessage(null);
+  const stepFlags = clearOutOfContextTransport(
+    terrainIdFor(terrain, leg.actual), horseback, boat, setHorseback, setBoat);
+  return { leg, lostBytes, stepFlags };
+}
+
+// R8 camp rations (module helper — the statement-ceiling law): camp consumes
+// 1 ration per PC (party size = marching-order count), floored at 0 — the
+// pool never goes negative. Returns the post-camp pool so the seam can decide
+// the forage enforcement (an empty pool enforces the challenge at camp).
+function applyCampRations(partyRations, partySize, setPartyRations) {
+  const after = Math.max(0, partyRations - partySize);
+  setPartyRations(after);
+  return after;
+}
+
+// The arm's believed-position byte (R5, Phase 2): a new march starts oriented
+// (believed = actual). VALUE-aware probe (the PROBE_FIRST idiom): a trip exit
+// parks the key on null (the COMPLETED_TRIP_KEYS retirement), and a present-
+// but-null key is not a live face — only a concrete {col,row} survives the arm
+// untouched (a mid-trip re-plan never re-orients a lost party; startPlanning
+// runs from idle only). Null when there is nothing to stamp.
+function believedArmByte(partyPosition) {
+  if (!partyPosition) return {};
+  if (getStore('campaign').get('travel-believedPosition') != null) return {};
+  return { 'travel-believedPosition': partyPosition };
+}
+
 // Max-exhaustion message lane (backlog 2026-10-26-C / 2026-10-30-AN). The
 // forcedMarch() refusal wording agrees with the panel's FM_MAX_EXHAUSTION_TITLE
 // tooltip and hint lane. While any PC sits at exhaustion 6 the FM button is
@@ -91,7 +272,7 @@ const FM_MAX_EXHAUSTION_MESSAGE = 'Cannot forced march — a party member has re
 const FM_SUCCESS_COPY_PREFIX = 'Forced march — 1 exhaustion added';
 
 const buildPublishSnapshot = (s) => {
-  if (s.travelMode === MODES.INACTIVE && !s.destination && (!s.path || s.path.length === 0)) {
+  if (s.travelMode === MODES.INACTIVE && !s.destination) {
     return null;
   }
   // dailyBudget is the hook's SYNCED value — resolveInitialTravelState parks
@@ -102,12 +283,11 @@ const buildPublishSnapshot = (s) => {
     travelMode: s.travelMode,
     travelPace: s.travelPace,
     destination: s.destination,
-    path: s.path,
-    pathIndex: s.pathIndex,
     accruedCost: s.accruedCost,
     dailyBudget: budget,
     dayExhausted: s.dayExhausted,
     forcedMarchHours: s.forcedMarchHours,
+    believedPosition: s.believedPosition,
   };
 };
 
@@ -117,12 +297,15 @@ const resolveInitialTravelState = (initialTravelState) => {
     travelMode: init.travelMode || MODES.INACTIVE,
     travelPace: init.travelPace || 'normal',
     destination: init.destination || null,
-    path: init.path || [],
-    pathIndex: init.pathIndex || 0,
     accruedCost: typeof init.accruedCost === 'number' ? init.accruedCost : 0,
     dailyBudget: typeof init.dailyBudget === 'number' ? init.dailyBudget : lazyDailyBudget,
     dayExhausted: !!init.dayExhausted,
     forcedMarchHours: typeof init.forcedMarchHours === 'number' ? init.forcedMarchHours : 0,
+    // R5 (Phase 2): the believed position rides the trip's lifetime — the file
+    // carries it once the publisher has stamped a live trip (shape coercion
+    // like destination: absent/null reads as no believed face, and the step
+    // seam's ring falls back to the actual position until the arm stamps one).
+    believedPosition: init.believedPosition || null,
   };
 };
 
@@ -154,34 +337,26 @@ function syncSessionPhaseForMode(campaignName, mode) {
 }
 
 // Trip-route key retirement (arrival's proven lane since improve
-// 2026-10-26-D, shared by BOTH trip exits since the run-AZ quiet-cancel
-// backlog): destination/path/pathIndex describe a trip that is over —
-// retaining them left the post-exit bucket self-contradictory
-// (travel-mode:inactive next to a live destination, backlog 2026-10-26-D),
-// and null-POSTing them only leaves `key: null` ghosts (that was the old
-// Cancel face). They are REMOVED from change-data via the per-key DELETE
-// lane (same as savePromptService). The local store parks on idle bytes
-// with skipSync=true: the DELETEs are the only server writes for these
-// keys, so there is no same-tick POST→DELETE ordering hazard, and null/[]
-// (vs the mount-time defaults a bare store.delete would expose) keeps the
+// 2026-10-26-D, shared by the quiet-cancel exit): destination describes a
+// trip that is over — retaining it left the post-exit bucket self-
+// contradictory (travel-mode:inactive next to a live destination, backlog
+// 2026-10-26-D), and null-POSTing it only leaves `key: null` ghosts (that
+// was the old Cancel face). It is REMOVED from change-data via the per-key
+// DELETE lane (same as savePromptService). The local store parks on idle
+// bytes with skipSync=true: the DELETE is the only server write for this
+// key, so there is no same-tick POST→DELETE ordering hazard, and null (vs
+// the mount-time default a bare store.delete would expose) keeps the
 // publisher's snapshot null even after a reload-resumed trip arrives.
 // `presentOnly` is Cancel's arm-only exit: a trip that never committed a
-// plan holds no route keys, and the server honestly 404s DELETEs for absent
-// keys (changedata honesty fix 2026-10-30-AO) — loud but correct noise for
-// an exit with nothing to remove, so Cancel probes the mirrored store and
-// deletes only keys it actually carries. Arrival always follows a committed
-// route, so it keeps the original unconditional trio. The PROBE-FIRST keys
-// (route identity, the open challenge, the event-mod shift) retire VALUE-aware
-// on BOTH exits: a trip that never wrote them (or parked a null) would honestly
-// 404 an unconditional DELETE. The refs arrive as parameters (the hook's own
-// pathRef/pathIndexRef) so this lane stays a module function, not a hook-body
-// statement.
-function removeCompletedTripKeys(campaignName, pathRef, pathIndexRef, presentOnly) {
-  // NEVER mutate COMPLETED_TRIP_KEYS: the non-presentOnly arm used to take the
-  // constant BY REFERENCE and `.push(TRIP_ROUTE_KEY)` permanently appended the
-  // route key to the module constant — the NEXT exit's filter then carried it
-  // too and the probe pushed it a second time (double DELETE). Both arms now
-  // build a fresh array.
+// plan holds no destination key, and the server honestly 404s DELETEs for
+// absent keys (changedata honesty fix 2026-10-30-AO) — loud but correct
+// noise for an exit with nothing to remove, so Cancel probes the mirrored
+// store and deletes only keys it actually carries. The PROBE-FIRST keys
+// (route identity, the open challenge, the event-mod shift) retire VALUE-
+// aware on BOTH exits: a trip that never wrote them (or parked a null)
+// would honestly 404 an unconditional DELETE.
+function removeCompletedTripKeys(campaignName, presentOnly) {
+  // NEVER mutate COMPLETED_TRIP_KEYS: build a fresh array every call.
   const carried = presentOnly
     ? COMPLETED_TRIP_KEYS.filter((key) => hasRuntimeValue('campaign', key))
     : [...COMPLETED_TRIP_KEYS];
@@ -195,14 +370,16 @@ function removeCompletedTripKeys(campaignName, pathRef, pathIndexRef, presentOnl
   const deletable = [...carried, ...probeRetirable];
   setRuntimeObject('campaign', {
     'travel-destination': null,
-    'travel-path': [],
-    'travel-pathIndex': 0,
+    // R5 (Phase 2): the believed position retires with the trip EXACTLY like
+    // the destination (COMPLETED_TRIP_KEYS above) — and the null park is what
+    // keeps the NEXT arm's value-aware stamp honest: a stale {col,row} left in
+    // the store would survive the exit and the new trip would inherit the old
+    // march's believed face instead of re-orienting at the party position.
+    'travel-believedPosition': null,
     [TRIP_ROUTE_KEY]: null,
     [TRAVEL_ACTIVE_CHALLENGE_KEY]: null,
     [TRAVEL_EVENT_MOD_SHIFT_KEY]: null,
   }, campaignName, true);
-  pathRef.current = [];
-  pathIndexRef.current = 0;
   if (!campaignName) return;
   deletable.forEach((key) => {
     fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(key)}`, { method: 'DELETE' })
@@ -210,9 +387,189 @@ function removeCompletedTripKeys(campaignName, pathRef, pathIndexRef, presentOnl
   });
 }
 
+// R8 (owner ruling 2026-12-27, revised same day): party rations are
+// CONSOLIDATED, never GM-set. The party pool seeds ONCE (first arm, value-
+// aware probe — a pool that already exists is never re-seeded) by counting
+// what each player actually carries: equipment rows named "Ration" (case-
+// insensitive), counting the ×N inventory quantity where the sheet stacks it.
+// Player bags stay player-owned — the app never mutates inventory (R8's
+// lane-crossing law); the consolidation is a count, not a transfer.
+export function countRationsForCharacter(char) {
+  const stats = char && (char.computedStats || char);
+  const inventory = (stats && stats.inventory) || {};
+  // The CARRIED lists are the sheet's own lanes (inventory.equipped +
+  // inventory.backpack — CharInventory renders exactly these); stats.equipment
+  // is the full equipment CATALOG reference and counts nothing.
+  const carried = [].concat(inventory.equipped || [], inventory.backpack || []);
+  return carried.reduce((total, raw) => {
+    const name = typeof raw === 'string' ? raw : (raw && raw.name);
+    if (typeof name !== 'string' || !/ration/i.test(name)) return total;
+    return total + rationRowsFor(name, inventory);
+  }, 0);
+}
+
+// One equipment row's ration count: the ×N inventory quantity where the sheet
+// stacks it (the paren-stripped lookup covers quantity-suffixed stored names
+// like "Ration (5)"), else a single carried row.
+function rationRowsFor(name, inventory) {
+  const meta = inventory[name] || inventory[name.replace(/\s*\(\d+\)\s*$/, '')];
+  const qty = meta && Number(meta.quantity);
+  return Number.isFinite(qty) && qty > 1 ? Math.floor(qty) : 1;
+}
+
+// The party pool's seed byte (module helper — the arm's value-aware probe):
+// {} when the pool already exists (a mid-campaign or post-exit pool is the
+// party's supply — never re-seeded), else the consolidated bag count.
+function rationsSeedByte(characters) {
+  if (getStore('campaign').get('travel-partyRations') != null) return {};
+  return {
+    'travel-partyRations': characters.reduce((sum, c) => sum + countRationsForCharacter(c), 0),
+  };
+}
+
+// R6/R8 camp supplies reset (module helper — the statement-ceiling law): the
+// pressure climb resets to the opening face, the rations pool consumes (1 per
+// PC, floored at 0 — applyCampRations' law), and an EMPTIED pool ENFORCES the
+// forage challenge at the camp seam (owner ruling R8: the GM adjudicates it
+// through the existing modal lane). An unknown party size (empty marching
+// order) consumes nothing and enforces nothing — honest absence.
+function resetCampSupplies({ partyRations, partySize, setPressureCounter, setPartyRations, challengeLanes }) {
+  setPressureCounter(resetPressureCounter());
+  const after = applyCampRations(partyRations, partySize, setPartyRations);
+  if (after === 0 && partySize > 0) challengeLanes.openForageChallenge();
+}
+
+// The day-pool bake byte (module helper — the statement-ceiling law): the arm
+// stamps a fresh budget ONLY when the store carries none (the day-pool fold,
+// improve 2026-12-05 run-BA: a same-day re-press never re-derives a spent
+// day). Empty when the budget is already baked.
+function armBudgetByte(budgetBaked, travelPace, weather, rolledWeather, budgetForPace) {
+  if (budgetBaked) return {};
+  return { 'travel-dailyBudget': budgetForPace(travelPace, rolledWeather ?? weather) };
+}
+
+// Day-bake helper: one day's budget at a pace under a weather —
+// floor(daily hexes × budgetMod). ONLY the bake seams call it (arm /
+// forceCamp / changePace): the day's budget is baked at those seams and
+// NEVER re-derived mid-day (same-day trips share the pool; the forced
+// march penalizes the STORED bake — see forcedMarch). Takes the post-regen
+// weather EXPLICITLY (same idiom as the FM-hours param was): the
+// weather-regen seams (camp / manual re-roll / weatherChange event) roll a
+// new weather and re-derive economics in the SAME tick, and the closure
+// `weather` is always the pre-roll one — the budget landed one weather
+// generation out of date. Callers pass the fresh roll; pace-chip toggles
+// pass nothing and legitimately ride the current closure weather.
+function effectiveBudgetForPace(paceId, w) {
+  const base = getDailyHexBudget(paceId);
+  const mod = w?.budgetMod ?? 1;
+  return Math.floor(base * mod);
+}
+
+// The step seam's fired-interrupt result: a fired challenge returns the
+// modal's instance for the challenge_opened row; a legacy event returns as
+// advance_with_event always did.
+function firedStepResult(fired) {
+  return fired.challenge
+    ? { moved: true, challenge: fired.challenge }
+    : { moved: true, event: fired.event };
+}
+
+// Step-gate helpers: every branch here is a GATE the seam refuses on, never a
+// fallback that fabricates a value.
+function isHexInBoard(hex, hexCols, hexRows) {
+  return hex.col >= 0 && hex.col < hexCols && hex.row >= 0 && hex.row < hexRows;
+}
+
+function isAdjacentHex(pos, target) {
+  return offsetNeighbors(pos.col, pos.row)
+    .some(nb => nb.col === target.col && nb.row === target.row);
+}
+
+// Same-tick store read (see the step-seam comment): budget+accrual come
+// from the STORE synchronously — a click can arm AND step in one tick and
+// the synced React values lag that write. null budget = anomaly (the caller
+// refuses loudly, zero writes); accrued absent = 0 is the documented idle
+// shape (resolveInitialTravelState's own default).
+function resolveStepDayBudget() {
+  const bucket = getStore('campaign');
+  const budget = bucket.get('travel-dailyBudget');
+  if (typeof budget !== 'number') return null;
+  const accrued = bucket.get('travel-accruedCost');
+  return { budget, accrued: typeof accrued === 'number' ? accrued : 0 };
+}
+
+// ONE-HEX FLOOR (owner ruling R3): a positive baked budget smaller than the
+// cheapest adjacent step's cost lifts to that cost — mountains/water at slow
+// pace can never be a zero-progress day. A zero budget (FM spent to zero)
+// keeps the camp law: no floor.
+function applyOneHexFloor(budget, cheapest) {
+  if (budget <= 0 || cheapest === null) return budget;
+  return Math.max(budget, cheapest);
+}
+
+// Extreme-weather block copy (null = the cost-null branch was NOT weather):
+// Label is "Extreme" (weatherService) — `${label} weather` reads
+// "Extreme weather makes travel impossible…" without the old doubled
+// word ("Extreme extreme", bug 2026-10-27-G). The panel's extreme-weather
+// camp row is the affordance this prompt points at.
+function extremeWeatherBlockMessage(weather) {
+  if (weather?.moveCostMod !== null) return null;
+  return `${weather.label || 'Extreme'} weather makes travel impossible. Camp and wait it out.`;
+}
+
+// Step-gate block (module helper — the statement-ceiling law): every refusal
+// stepToHex pays, in the SAME order (position/adjacency/open-interrupt guards,
+// extreme-weather cost null, the no-baked-budget anomaly, the day-exhausted
+// gate). Returns { refusal } for every refusing face, or the resolved economics
+// ({ ring, tileTerrain, cost, day, newAccrued }) for the commit block. The
+// gates are unchanged bytes — only their home moved (stepToHex stays under its
+// ceiling; the commit block below reads the resolved values).
+function gateStepMove({
+  partyPosition, believedPosition, targetHex, hexCols, hexRows,
+  pendingEvent, activeChallenge, terrain, weather, horseback, boat,
+  effectiveHexCost, setLastMessage, setDayExhausted, cheapestAdjacentCost,
+}) {
+  if (!partyPosition || !targetHex) return { refusal: { moved: false } };
+  if (!isHexInBoard(targetHex, hexCols, hexRows)) return { refusal: { moved: false } };
+  const ring = travelRing(believedPosition, partyPosition);
+  if (!isAdjacentHex(ring, targetHex)) return { refusal: { moved: false } };
+  // An open interrupt owns the table: resolve the event/challenge first
+  // (defense-in-depth — the modal lanes already gate the panel; a direct
+  // call must not slip a step past an unresolved adjudication).
+  if (pendingEvent || activeChallenge) return { refusal: { moved: false } };
+  const key = `${targetHex.col},${targetHex.row}`;
+  const tileTerrain = terrain[key] || 'plains';
+  const cost = effectiveHexCost(tileTerrain, targetHex.col, targetHex.row,
+    { w: weather, hb: horseback, bt: boat });
+  if (cost === null) {
+    const blockMsg = extremeWeatherBlockMessage(weather);
+    if (blockMsg) setLastMessage(blockMsg);
+    return { refusal: { moved: false, reason: blockMsg ? 'extreme_weather' : 'blocked' } };
+  }
+  const day = resolveStepDayBudget();
+  if (!day) {
+    console.error('[useTravelManagement] stepToHex refused — no travel-dailyBudget in the store (the day was never armed or baked).');
+    return { refusal: { moved: false, reason: 'blocked' } };
+  }
+  const effectiveBudget = applyOneHexFloor(day.budget, cheapestAdjacentCost(ring));
+  const newAccrued = day.accrued + cost;
+  if (newAccrued > effectiveBudget) {
+    setDayExhausted(true);
+    setLastMessage(`The party has exhausted their travel budget for the day. Camp for the night or push into forced march?`);
+    return { refusal: { moved: false, reason: 'day_exhausted' } };
+  }
+  return { ring, tileTerrain, cost, day, newAccrued };
+}
+
 export default function useTravelManagement({
   hexCols, hexRows, terrain, partyPosition, onPartyMove, weather,
-  monsters, playerLevels, roads = [], characters = [], campaignName = '',
+  monsters, playerLevels, roads = [], rivers = [], characters = [], campaignName = '',
+  // R8 (Phase 4): the marching order — the party size camp consumes rations at.
+  marchingOrder = [],
+  // R7 (Phase 3): the map document's placed-encounter entries — the pressure
+  // counter freezes on a hex any placed encounter guards (its roll replaces
+  // the random one). Default [] = nothing placed (the random roll stands).
+  placedEncounters = [],
   initialTravelState,
   onTravelStateChange,
 }) {
@@ -228,9 +585,7 @@ export default function useTravelManagement({
     syncSessionPhaseForMode(campaignName, mode);
   }, [campaignName, _setTravelModeRaw]);
   const [travelPace, setTravelPace] = useSyncedState('campaign', 'travel-pace', init.travelPace, campaignName);
-  const [destination, setDestination] = useSyncedState('campaign', 'travel-destination', init.destination, campaignName);
-  const [path, setPath] = useSyncedState('campaign', 'travel-path', init.path, campaignName);
-  const [pathIndex, setPathIndex] = useSyncedState('campaign', 'travel-pathIndex', init.pathIndex, campaignName);
+  const [destination, _setDestinationRaw] = useSyncedState('campaign', 'travel-destination', init.destination, campaignName);
   const [accruedCost, setAccruedCost] = useSyncedState('campaign', 'travel-accruedCost', init.accruedCost, campaignName);
   const [dailyBudget, setDailyBudget] = useSyncedState('campaign', 'travel-dailyBudget', init.dailyBudget, campaignName);
   const [dayExhausted, setDayExhausted] = useSyncedState('campaign', 'travel-dayExhausted', init.dayExhausted, campaignName);
@@ -240,6 +595,40 @@ export default function useTravelManagement({
   const [eventFrequency, setEventFrequency] = useSyncedState('campaign', 'travel-eventFrequency', 'normal', campaignName);
   const [rerollsRemaining, setRerollsRemaining] = useSyncedState('campaign', 'travel-rerollsRemaining', 3, campaignName);
   const [horseback, setHorseback] = useSyncedState('campaign', 'travel-horseback', false, campaignName);
+  // Boat toggle (owner ruling R4, hex-crawl-travel-rework): aboard a vessel,
+  // water hexes cost the flat road/bridge rate. Same change-data-only shape as
+  // horseback (never a map-file field) — the cost seam reads it, the panel
+  // toggles it.
+  const [boat, setBoat] = useSyncedState('campaign', 'travel-boat', false, campaignName);
+  // R5 believed position (Phase 2): where the party THINKS it stands while
+  // lost. The live lane is change-data (the established trip-key shape — every
+  // device's ring/marker/ghost read it through the same SSE lane as the rest
+  // of the trip); the map-doc travelState copy (publish snapshot) is the
+  // reload-resume lane. Stamped at the arm (oriented), moved to the INTENDED
+  // hex on every committed step, and cleared with the trip on both exits
+  // (COMPLETED_TRIP_KEYS). The GM's step-adjacency ring rings THIS, never the
+  // actual position, while a trip is live.
+  const [believedPosition, setBelievedPosition] = useSyncedState('campaign', 'travel-believedPosition', init.believedPosition, campaignName);
+  // R6 pressure counter (hex-crawl-travel-rework Phase 3): the quiet-hex climb
+  // the frequency die rides — (quiet+1)/dieSize per quiet hex at the pace rate,
+  // reset to the opening face on any encounter fire (the lanes hook's single
+  // fire lane) or camp. The Events row's base leg and the roll read the SAME
+  // breakdown, so display and roll never diverge.
+  const [pressureCounter, setPressureCounter] = useSyncedState('campaign', 'travel-pressureCounter', 0, campaignName);
+  // R8 party rations pool (hex-crawl-travel-rework Phase 4): the campaign-level
+  // counter camp consumes (1 per PC) and the forage challenge refills. GM-
+  // settable from the panel row; every origin READS it (the warning banners are
+  // consequences, not controls — R13's law).
+  const [partyRations, setPartyRations] = useSyncedState('campaign', 'travel-partyRations', 0, campaignName);
+  // R7 consumed one-shot placement ids (the change-data consume lane — see the
+  // key registration note): the live marks over the map document's GM-authored
+  // placements. A fired placement's id lands here; the guards/rolls read the
+  // consumed marks applied (withConsumedMarks).
+  const [consumedPlacements, setConsumedPlacements] = useSyncedState('campaign', 'travel-consumedPlacements', [], campaignName);
+  // Party size = the marching-order count (owner ruling R8) — the consumption
+  // and forage-refill quantum. An empty order is an unknown party size: the
+  // banner/days faces stay honest-absent rather than dividing by zero.
+  const partySize = Array.isArray(marchingOrder) ? marchingOrder.length : 0;
   // Committed route identity (travel-route-choices plan): { id, name,
   // archetype, danger, knowledge, journeyChallenge } — written by commitRoute
   // at the picker commit, read by the panel's route card + the event-bias
@@ -259,42 +648,6 @@ export default function useTravelManagement({
   // The label is surfaced as `proposedBy` so every auto-opened panel can
   // attribute the press (see TravelPanel).
   const [tripOwnerStampValue] = useSyncedState('campaign', TRIP_OWNER_KEY, null, campaignName);
-
-  // Seeded from the mount-time SYNCED path (change-data resume): advanceOneHex
-  // drives off these refs, so a trip restored into the store (reload resume)
-  // must repopulate them or every advance silently no-ops. The file-adoption
-  // lane repopulates them again when travelInit arrives post-mount.
-  const pathRef = useRef(path);
-  const pathIndexRef = useRef(pathIndex);
-
-  // Null-proof render paths (bug-hex-arrival-null-echo-blank-screen): a
-  // cleared-key SSE echo (arrival's per-key DELETEs, Admin clear-change-data)
-  // mirrors into the campaign store, and a stored null is NOT replaced by
-  // useSyncedState's default. App.jsx now removes cleared keys (declared
-  // defaults win), but a typed consumer must never blank the SPA even if a
-  // raw null slips through another lane — every render path below reads the
-  // guarded copies. Same idiom as useMapLoader.js buildTravelInit
-  // (Array.isArray / typeof number coercions).
-  const safePath = Array.isArray(path) ? path : [];
-  const safePathIndex = typeof pathIndex === 'number' ? pathIndex : 0;
-
-  // Cross-client adoption backfill (bug-travel-cross-client-advance-replays-hex):
-  // advanceOneHex drives off the REFS, but an external SSE echo (the other tab
-  // advancing/cancelling the shared trip) only moves the SYNCED values above —
-  // without this mirror the adopting tab's next press re-walks the already-
-  // traversed hex: phantom daily-budget charge + duplicate `travel advance`
-  // log row + pathIndex stuck (the display reads the synced STATE while the
-  // press math runs a step behind). The mount/resume/arrival/new-destination/
-  // local-advance writes stay; this effect makes them redundant on the echo
-  // lane and is idempotent there (a local advance sets the ref first, the
-  // echo then writes the same bytes back through the store). Coercions mirror
-  // the null-proof render guards so a cleared-key null echo can never feed
-  // stale bytes into the refs either. Event-driven (synced-value deps), no
-  // game timers.
-  useEffect(() => {
-    pathRef.current = safePath;
-    pathIndexRef.current = safePathIndex;
-  }, [path, pathIndex]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Improve 2026-10-26 (run-E backlog): the mode an event interrupted. Events
   // only fire on advance, so mid-route the party was MODES.TRAVELING (set by
@@ -332,15 +685,15 @@ export default function useTravelManagement({
   // — their publish rides the materialized store values and re-confirms the
   // file bytes the loader already holds.
   const mountStoreSnapshotRef = useRef(buildPublishSnapshot({
-    travelMode, travelPace, destination, path, pathIndex,
-    accruedCost, dailyBudget, dayExhausted, forcedMarchHours,
+    travelMode, travelPace, destination,
+    accruedCost, dailyBudget, dayExhausted, forcedMarchHours, believedPosition,
   }));
   const fileSettledRef = useRef(false);
   useEffect(() => {
     if (!onTravelStateChange) return;
     const snapshot = buildPublishSnapshot({
-      travelMode, travelPace, destination, path, pathIndex,
-      accruedCost, dailyBudget, dayExhausted, forcedMarchHours,
+      travelMode, travelPace, destination,
+      accruedCost, dailyBudget, dayExhausted, forcedMarchHours, believedPosition,
     });
     if (!fileSettledRef.current) {
       if (initialTravelState) {
@@ -361,9 +714,9 @@ export default function useTravelManagement({
     // init is deliberately NOT a dep: it re-derives from initialTravelState
     // (below) on every render; the effect must only react to the SETTLE pass.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [travelMode, travelPace, destination, path, pathIndex, accruedCost,
-      dailyBudget, dayExhausted, forcedMarchHours, initialTravelState,
-      onTravelStateChange]);
+  }, [travelMode, travelPace, destination, accruedCost,
+      dailyBudget, dayExhausted, forcedMarchHours, believedPosition,
+      initialTravelState, onTravelStateChange]);
 
   // File→store adoption (improve 2026-10-26-D, second half of the lane).
   // The loader resolves the map document ASYNC, so on a cold mount the
@@ -390,95 +743,97 @@ export default function useTravelManagement({
     // (bug-autoencounter-travel-phase-clobber contract).
     _setTravelModeRaw(init.travelMode);
     setTravelPace(init.travelPace);
-    setDestination(init.destination);
-    setPath(init.path);
-    setPathIndex(init.pathIndex);
+    _setDestinationRaw(init.destination);
     setAccruedCost(init.accruedCost);
     setDailyBudget(typeof init.dailyBudget === 'function' ? init.dailyBudget() : init.dailyBudget);
     setDayExhausted(init.dayExhausted);
     setForcedMarchHours(init.forcedMarchHours);
-    // advanceOneHex reads the REFS, not the synced state — a resumed trip
-    // must repopulate them too, or every advance silently no-ops on the
-    // empty mount-time ref.
-    pathRef.current = init.path;
-    pathIndexRef.current = init.pathIndex;
+    // R5 (Phase 2): the believed position materializes with the rest of the
+    // resumed trip (a file carrying no believed face parks the null — the
+    // step seam's ring falls back to the actual position until the next arm).
+    setBelievedPosition(init.believedPosition);
   }, [initialTravelState, campaignName, init]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isTravelActive = travelMode !== MODES.INACTIVE;
 
-  const toggleHorseback = useCallback(() => {
-    setHorseback(prev => !prev);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Day-bake helper: one day's budget at a pace under a weather —
-  // floor(daily hexes × budgetMod). ONLY the bake seams call it (arm /
-  // forceCamp / changePace): the day's budget is baked at those seams and
-  // NEVER re-derived mid-day (same-day trips share the pool; the forced
-  // march penalizes the STORED bake — see forcedMarch). Takes the post-regen
-  // weather EXPLICITLY (same idiom as the FM-hours param was): the
-  // weather-regen seams (camp / manual re-roll / weatherChange event) roll a
-  // new weather and re-derive economics in the SAME tick, and the closure
-  // `weather` is always the pre-roll one — the budget landed one weather
-  // generation out of date. Callers pass the fresh roll; pace-chip toggles
-  // pass nothing and legitimately ride the current closure weather.
-  const effectiveBudgetForPace = useCallback((paceId, w) => {
-    const base = getDailyHexBudget(paceId);
-    const mod = w?.budgetMod ?? 1;
-    return Math.floor(base * mod);
-  }, []);
 
   // Move-COST domain (budget units), NOT hours: accruedCost pairs with
   // getDailyHexBudget (floor(hexesPerHour × 8h)), so 1 unit = one cost-1 hex
   // = the pace's hoursPerHex hours — same pace-table law getHexTravelTime
   // displays (ledger #2007 rate-contradiction: resolved by deleting the dead
   // getTotalTravelTime/getHexMoveCost carriers; this lane never re-derived a
-  // rate, it consumes the canonical exports).
-  const effectiveHexCost = useCallback((terrainType, col, row, w, hb) => {
-    const base = getHexMoveCostWithRoad(terrainType, col, row, roads);
+  // rate, it consumes the canonical exports). Boat rides the cost seam (R4):
+  // water under a vessel costs the flat road/bridge rate. The three travel
+  // modifiers ride ONE mods object ({ w, hb, bt }) — the param ceiling and
+  // the "these three always travel together" law in one shape.
+  const effectiveHexCost = useCallback((terrainType, col, row, mods) => {
+    const base = getHexMoveCost(terrainType, col, row, roads, mods.bt);
     if (base === null) return null;
-    const mod = w?.moveCostMod;
+    const mod = mods.w?.moveCostMod;
     if (mod === null) return null;
     const cost = base * (mod ?? 1);
-    return hb ? cost / HORSEBACK_SPEED_MULTIPLIER : cost;
+    return mods.hb ? cost / HORSEBACK_SPEED_MULTIPLIER : cost;
   }, [roads]);
 
+  // The cheapest legal adjacent step's cost (null = no legal step: extreme
+  // weather nulls every cost, or the party sits on a board edge with no
+  // in-bounds neighbor). Feeds TWO seams that must agree byte-for-byte: the
+  // mount dayExhausted derivation and stepToHex's budget gate — both read
+  // THIS, never a re-derived neighbor loop.
+  const cheapestAdjacentCost = useCallback((pos) => {
+    if (!pos) return null;
+    const mods = { w: weather, hb: horseback, bt: boat };
+    const costs = [];
+    for (const nb of offsetNeighbors(pos.col, pos.row)) {
+      if (nb.col < 0 || nb.col >= hexCols || nb.row < 0 || nb.row >= hexRows) continue;
+      const cost = effectiveHexCost(terrain[`${nb.col},${nb.row}`] || 'plains', nb.col, nb.row, mods);
+      if (cost !== null) costs.push(cost);
+    }
+    return costs.length === 0 ? null : Math.min(...costs);
+  }, [hexCols, hexRows, terrain, weather, horseback, boat, effectiveHexCost]);
+
   // Over-budget mount flag (improve 2026-10-26-E backlog): a stale accruedCost
-  // survives arrival BY DESIGN (same-day trips share the day's budget pool),
-  // so the panel could mount (map open, or re-press after an arrival that
-  // landed on an exhausted day) into a state where EVERY advance would
-  // reject — disabled Advance with no exhausted banner, Camp/Forced-March
-  // unreachable, until a cancel/re-press or a wasted reject-click flagged
-  // dayExhausted. Mirror the advance reject-and-flag producer at the mount
-  // seam: accrued + the cheapest affordable adjacent-hex entry cost > budget
-  // means no legal move remains today, so flag dayExhausted through the SAME
-  // synced lane (server-first — change-data + SSE + the publisher's null
-  // snapshot gate keep the store and the render byte-consistent). Then the
-  // existing TravelPanel gates (banner :exhausted, advanceDisabled) light up
-  // together with no panel change. Neighbor economics mirror the engine
-  // exactly — advanceOneHex/calculatePath read `terrain[key] || 'plains'`
-  // for in-bounds hexes (API-created maps ship an EMPTY terrain dict; the
-  // whole grid plays as plains), and out-of-bounds hexes are not legal
-  // steps. Conservative by construction:
-  // - some adjacent hex still affordable (accrued + minCost <= budget) →
+  // survives trip exits BY DESIGN (same-day trips share the day's budget pool),
+  // so the panel could mount (map open, or re-press after a trip exit that
+  // landed on an exhausted day) into a state where EVERY step would reject —
+  // a dead grid with no exhausted banner, Camp/Forced-March unreachable, until
+  // a cancel/re-press or a wasted reject-click flagged dayExhausted. Mirror the
+  // step reject-and-flag producer at the mount seam: accrued + the cheapest
+  // adjacent-hex entry cost > the EFFECTIVE budget means no legal move remains
+  // today, so flag dayExhausted through the SAME synced lane (server-first —
+  // change-data + SSE + the publisher's null snapshot gate keep the store and
+  // the render byte-consistent). Then the existing TravelPanel gates (banner
+  // :exhausted) light up together with no panel change.
+  //
+  // The budget carries the ONE-HEX FLOOR (owner ruling R3): a mountains/water
+  // day at slow pace bakes a budget SMALLER than the cheapest legal step, so
+  // the effective budget lifts to the cheapest adjacent step's cost — the
+  // party can always make ONE hex of progress (the floor applies only to a
+  // positive budget; a forced-march-spent-to-zero day still camps, the FM
+  // zero-budget law unchanged). stepToHex's gate reads the SAME
+  // cheapestAdjacentCost + floor, so the flag and the press can never
+  // disagree. Neighbor economics mirror the engine exactly —
+  // `terrain[key] || 'plains'` for in-bounds hexes (API-created maps ship an
+  // EMPTY terrain dict; the whole grid plays as plains), and out-of-bounds
+  // hexes are not legal steps. Conservative by construction:
+  // - some adjacent hex still affordable (accrued + minCost <= effective) →
   //   NEVER flags (a fresh day at accrued 0 cannot trip it either);
-  // - extreme weather (effectiveHexCost null everywhere) leaves no affordable
-  //   cost to compare — the travel-impossible message lane keeps its lane;
+  // - extreme weather (every cost null) leaves no affordable cost to compare —
+  //   the travel-impossible message lane keeps its lane;
   // - never CLEARS the flag — camp / forced march / pace change own that.
   // Event-driven (deps churn), no game timers.
   useEffect(() => {
     if (dayExhausted || !partyPosition) return;
-    const neighborCosts = [];
-    for (const nb of offsetNeighbors(partyPosition.col, partyPosition.row)) {
-      if (nb.col < 0 || nb.col >= hexCols || nb.row < 0 || nb.row >= hexRows) continue;
-      const cost = effectiveHexCost(terrain[`${nb.col},${nb.row}`] || 'plains', nb.col, nb.row, weather, horseback);
-      if (cost !== null) neighborCosts.push(cost);
-    }
-    if (neighborCosts.length === 0) return;
-    if (accruedCost + Math.min(...neighborCosts) > dailyBudget) {
+    // R5: the cheapest legal step rings the BELIEVED position (the same ring
+    // the step gate, the preview and the badges read).
+    const cheapest = cheapestAdjacentCost(travelRing(believedPosition, partyPosition));
+    if (cheapest === null) return;
+    const effectiveBudget = dailyBudget > 0 ? Math.max(dailyBudget, cheapest) : dailyBudget;
+    if (accruedCost + cheapest > effectiveBudget) {
       setDayExhausted(true);
     }
-  }, [dayExhausted, partyPosition, terrain, weather, horseback,
-      hexCols, hexRows, accruedCost, dailyBudget, effectiveHexCost, setDayExhausted]);
+  }, [dayExhausted, partyPosition, believedPosition, cheapestAdjacentCost, accruedCost,
+      dailyBudget, setDayExhausted]);
 
   const enhanceCombatEvent = useCallback((event, terrainType) => {
     if (event.type !== 'combat' || !monsters || monsters.length === 0 || !playerLevels || playerLevels.length === 0) {
@@ -525,12 +880,36 @@ export default function useTravelManagement({
   // enhanceCombatEvent + modeBeforePauseRef, its latest dependencies — so the
   // advance / reroll / camp lanes below can consume the fire lane, and the
   // hook body stays inside its statement ceiling.
+  // R7 (Phase 3): a fired placement consumes its one-shot (the change-data
+  // lane — see travel-consumedPlacements' registration note) and resets the
+  // pressure climb (owner rulings R6/R7: firing resets the counter). Inlined
+  // into the lanes props (the hook body stays under its statement ceiling).
   const challengeLanes = useTravelChallengeLanes({
     campaignName, characters, weather, eventFrequency, travelRoute,
     travelMode, MODES, modeBeforePauseRef,
     setTravelMode, setPendingEvent, setTravelRoute, setLastMessage,
     setAccruedCost, setRerollsRemaining,
     enhanceCombatEvent,
+    // R6 (Phase 3): the pressure counter the wander roll climbs from + the
+    // reset the owner hook pays on any fired encounter (the synced setter
+    // stays with its owner hook; the inline arrow keeps the hook body lean).
+    pressureCounter,
+    onEncounterFired: () => setPressureCounter(resetPressureCounter()),
+    // R8 (Phase 4): the forage refill's party size + the rations pool setter.
+    partySize,
+    setPartyRations,
+    // R7 (Phase 3): the placements the fire lane's placed roll reads + the
+    // consumed marks over them + the fired callback (consume the id and reset
+    // the pressure climb — inline arrow, the hook body stays lean).
+    placedEncounters,
+    consumedPlacements,
+    onPlacedFired: (entry) => {
+      setConsumedPlacements((prev) => {
+        const ids = Array.isArray(prev) ? prev : [];
+        return ids.includes(entry.id) ? prev : [...ids, entry.id];
+      });
+      setPressureCounter(resetPressureCounter());
+    },
   });
 
   // Quiet arming (improve 2026-12-05 run-AY backlog; day-pool fold improve
@@ -552,13 +931,12 @@ export default function useTravelManagement({
   // resume, navigation-restore) rides NO arm byte at all — the pre-fold seed
   // guard's law, unchanged. Clear weather (budgetMod 1) stamps the same base
   // the lazy default displayed, so the batch is byte-identical to what the
-  // seed lane committed before the fold. The null/[] resets of
-  // destination/path/pathIndex/lastMessage stay DEFERRED to the plan commit
-  // (setDestinationAndPath), where real route bytes replace them anyway; every
-  // trip exit (cancelTravel and arrival both ride the shared key-removal
-  // trio below) already retires those keys, so a fresh arm never inherits a
-  // previous session's route (and the panel suppresses a surviving arrival
-  // sentence). The bytes land via the batch lane's per-key SSE frames,
+  // seed lane committed before the fold. The lastMessage null stays DEFERRED
+  // to the plan commit (setDestination/commitRoute), where fresh prose bytes
+  // replace it anyway; the trip exit (cancelTravel rides the shared
+  // key-removal lane below) already retires the destination key, so a fresh
+  // arm never inherits a previous session's route. The bytes land via the
+  // batch lane's per-key SSE frames,
   // byte-identical to the old per-key POST storm; the §10.1 seam stays
   // untouched because PLANNING never moves the session phase (only
   // TRAVELING/INACTIVE do).
@@ -570,34 +948,40 @@ export default function useTravelManagement({
       // second client's toggle interactions can adopt-but-never-destroy it —
       // and every other client's auto-opened panel can name the proposer.
       [TRIP_OWNER_KEY]: tripOwnerStamp(),
+      // R5 (Phase 2): the arm stamps the BELIEVED position — a new march starts
+      // oriented (see believedArmByte's law block above).
+      ...believedArmByte(partyPosition),
+      // R8 (owner ruling, revised): the party rations pool CONSOLIDATES the
+      // players' bags on the FIRST arm of the campaign (value-aware probe —
+      // rationsSeedByte's law block); the GM never sets the pool.
+      ...rationsSeedByte(characters),
+      // R6 day-pool fold: a fresh budget ONLY when the store carries none.
+      ...armBudgetByte(
+        hasRuntimeValue('campaign', 'travel-dailyBudget'),
+        travelPace, weather, rolledWeather, effectiveBudgetForPace),
     };
-    if (!hasRuntimeValue('campaign', 'travel-dailyBudget')) {
-      arm['travel-dailyBudget'] = effectiveBudgetForPace(
-        travelPace, rolledWeather ?? weather);
-    }
     setRuntimeObject('campaign', arm, campaignName);
-  }, [campaignName, travelPace, weather, effectiveBudgetForPace]);
+  }, [campaignName, travelPace, weather, partyPosition, characters]);
 
   // Quiet exit (improve 2026-12-05 run-AZ backlog): Cancel used to fire the
   // six-POST storm the arming press had just retired — one wildcard POST
   // per travel byte, six SSE frames, and `key: null` ghosts where the route
-  // had lived, asymmetric with arrival's removal trio. The exit now rides
+  // had lived. The exit now rides
   // its two sibling lanes: ONE batched campaign-bucket record retires the
   // mode, the prose, and the ownership stamp (the batch lane's per-key
   // change-<campaign>-<key> frames are byte-identical to the old POST
   // sequence's, so every other tab still retires its panel and un-arms the
-  // toolbar live; the travel-started-by null byte is exactly the
-  // releaseTripOwner payload arrival keeps — the same shared face, just
-  // batched), and the route trio leaves through the shared proven DELETE
-  // lane (removeCompletedTripKeys above the hook). Post-exit the travel-*
-  // key set on disk matches arrival's: present — travel-mode 'inactive',
-  // travel-lastMessage (null vs the arrival sentence), travel-started-by
-  // null; absent — destination/path/pathIndex. Day-state keys (pace,
-  // accruedCost, dailyBudget, dayExhausted, forcedMarchHours) survive the
-  // exit exactly as they survive arrival. The trip is gone, so ownership
-  // releases with it (backlog 2026-10-27: both exits must release the stamp
-  // — arrival from clearCompletedTripKeys). The §10.1 phase law is paid
-  // separately: this exit never touches the per-key mode setter, so
+  // toolbar live), and the destination key leaves through the shared proven
+  // DELETE lane (removeCompletedTripKeys above the hook). Post-exit the
+  // travel-* key set on disk: present — travel-mode 'inactive',
+  // travel-lastMessage null, travel-started-by null; absent — destination.
+  // Day-state keys (pace, accruedCost, dailyBudget, dayExhausted,
+  // forcedMarchHours) survive the exit BY DESIGN (owner ruling 2026-12-27):
+  // reopening travel the same day shows the spent budget until Camp or a
+  // re-bake seam resets the day. The trip is gone, so ownership releases
+  // with it (the batched null byte above is the same payload the old
+  // releaseTripOwner lane wrote). The §10.1 phase law is paid separately:
+  // this exit never touches the per-key mode setter, so
   // syncSessionPhaseForMode is the seam that hands a travel-owned table
   // back to exploration.
   const cancelTravel = useCallback(() => {
@@ -606,34 +990,21 @@ export default function useTravelManagement({
       'travel-lastMessage': null,
       [TRIP_OWNER_KEY]: null,
     }, campaignName);
-    removeCompletedTripKeys(campaignName, pathRef, pathIndexRef, true);
+    removeCompletedTripKeys(campaignName, true);
     syncSessionPhaseForMode(campaignName, MODES.INACTIVE);
   }, [campaignName]);
 
-  // Arrival clears the finished trip through the SAME shared lanes as cancel
-  // (route-trio removal + the trip-owner release below), keeping the two
-  // trip exits converging on one disk face. The ownership stamp releases
-  // via the shared releaseTripOwner null-write (POST {value:null}), never a
-  // per-key DELETE, keeping it clear of the hex-editor null-echo crash lane
-  // the trip-key removals ride; the store parks on null and a fresh trip's
-  // startPlanning re-stamps a live owner.
-  const clearCompletedTripKeys = useCallback(() => {
-    removeCompletedTripKeys(campaignName, pathRef, pathIndexRef, false);
-    releaseTripOwner(campaignName);
-  }, [campaignName]);
-
-  // Plan commit (improve 2026-12-05 run-AY backlog): the full route lands in
-  // ONE batched campaign-bucket write with real values — this is where the
-  // null resets quiet-arming deferred finally ride, retired by the route
-  // bytes they precede (lastMessage nulls the previous session's prose before
-  // a fresh route; destination/path/pathIndex carry the real plan). Mode is
-  // included even when the tool already armed PLANNING: a mid-trip re-plan
-  // flips a paused/traveling mode back to planning through the SAME single
-  // write (the §10.1 wrapper has no PLANNING side-effect to lose).
-  const setDestinationAndPath = useCallback((to) => {
+  // Destination set (the route ADVISOR's target — owner ruling R1: the
+  // destination no longer generates a path; the GM steps the party hex by
+  // hex). The advisor lanes (useTravelRoutePlanning) call this for the
+  // journeyChoices-off face and as the commit's target byte; the full plan
+  // lands in ONE batched campaign-bucket write — the deferred null resets
+  // ride here, retired by the destination bytes that precede them (lastMessage
+  // nulls the previous session's prose before a fresh plan). Mode is included
+  // even when the tool already armed PLANNING: a mid-trip re-plan flips a
+  // paused/traveling mode back to planning through the SAME single write.
+  const setDestination = useCallback((to) => {
     if (!partyPosition) return;
-    const newPath = calculatePath(partyPosition, to, { hexCols, hexRows, terrain, roads });
-    if (newPath.length === 0) return;
     // A plain (feature-off) commit carries NO route identity: a previous
     // trip's travel-route retires HERE — the proven DELETE lane for the
     // server (null-POST ghosts are the retired idiom, run-AZ) + a skipSync
@@ -644,8 +1015,6 @@ export default function useTravelManagement({
       && getStore('campaign').get(TRIP_ROUTE_KEY) != null;
     setRuntimeObject('campaign', {
       'travel-destination': to,
-      'travel-path': newPath,
-      'travel-pathIndex': 0,
       'travel-lastMessage': null,
       'travel-mode': MODES.PLANNING,
     }, campaignName);
@@ -654,31 +1023,24 @@ export default function useTravelManagement({
       fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(TRIP_ROUTE_KEY)}`, { method: 'DELETE' })
         .catch((e) => console.error('[useTravelManagement] Failed to retire the route identity:', e));
     }
-    // advanceOneHex drives off the REFS — update them with the same bytes the
-    // batch write just parked in the store (a local press must not wait on
-    // its own echo).
-    pathRef.current = newPath;
-    pathIndexRef.current = 0;
-  }, [partyPosition, hexCols, hexRows, terrain, roads, campaignName]);
+  }, [partyPosition, campaignName]);
 
-  // Route-commit (travel-route-choices plan): the picker's commit leg — the
-  // chosen corridor's hexes ride the EXISTING travel-path lane unchanged
-  // (advance/budget/events all keep working on them byte-for-byte), and the
-  // route IDENTITY lands in the same ONE batched campaign-bucket write as
-  // setDestinationAndPath's (the quiet-arming deferred resets ride here too —
-  // a mid-trip re-plan replaces the previous route identity in the same
-  // single write). The persisted identity is exactly the plan's shape —
-  // { id, name, archetype, danger, knowledge, journeyChallenge } — the
-  // generator's ephemeral fields (hexes/kind/estHours) stay out: the hexes
-  // ARE travel-path, and the card reads live trip rows for hexes/hours.
+  // Route-commit (travel-route-choices plan, R1 manual-step model): the
+  // corridor's IDENTITY rides the trip's lifetime (the event-roll archetype
+  // bias, the knowledge hooks, the journeyChallenge slot) and the destination
+  // byte records WHERE the advisor aimed — but NO path: the party still steps
+  // hex by hex under GM command (owner ruling 2026-12-27). The corridor hexes
+  // stay ephemeral candidate content (the picker's lines/est-hours); the
+  // committed face reads identity only. The quiet-arming deferred resets ride
+  // this same single write (a mid-trip re-plan replaces the previous route
+  // identity in the same batch). The persisted identity is exactly the plan's
+  // shape — { id, name, archetype, danger, knowledge, journeyChallenge }.
   const commitRoute = useCallback((route) => {
     if (!partyPosition) return false;
     if (!route || typeof route !== 'object' || !Array.isArray(route.hexes) || route.hexes.length < 2) return false;
     const destination = route.hexes[route.hexes.length - 1];
     setRuntimeObject('campaign', {
       'travel-destination': { col: destination.col, row: destination.row },
-      'travel-path': route.hexes,
-      'travel-pathIndex': 0,
       'travel-lastMessage': null,
       'travel-mode': MODES.PLANNING,
       [TRIP_ROUTE_KEY]: {
@@ -690,8 +1052,6 @@ export default function useTravelManagement({
         journeyChallenge: route.journeyChallenge ?? null,
       },
     }, campaignName);
-    pathRef.current = route.hexes;
-    pathIndexRef.current = 0;
     return true;
   }, [partyPosition, campaignName]);
 
@@ -741,66 +1101,93 @@ export default function useTravelManagement({
     setDayExhausted(false);
   }, [effectiveBudgetForPace, weather, forcedMarchHours]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The advance seam's fired-interrupt result (module function — keeps
-// advanceOneHex inside its complexity ceiling): a fired challenge returns the
-// modal's instance for the challenge_opened row; a legacy event returns as
-// advance_with_event always did.
-function firedAdvanceResult(fired) {
-  return fired.challenge
-    ? { moved: true, challenge: fired.challenge }
-    : { moved: true, event: fired.event };
-}
+  // ── Pre-commit READ seams (owner rulings R11+R12, hex-crawl-travel-rework
+  // Phase 1.5) — the panel's hover row and the map's step-cost badges consume
+  // THESE, so the economics live in ONE place (the panel never re-derives
+  // cost). Both ride the SAME cost + one-hex-floor formula and the SAME
+  // store-synchronous budget read as stepToHex (byte-agreement by
+  // construction: a hover/press can land in the same tick as the arm). null
+  // / [] is an honest absence — no position, no baked budget, extreme weather
+  // (every cost null), or a non-adjacent target — never a fabricated number
+  // (no-fallback law). Pure reads: zero writes.
+  const stepPreview = useCallback((targetHex) => {
+    if (!partyPosition || !targetHex) return null;
+    if (!isHexInBoard(targetHex, hexCols, hexRows)) return null;
+    const ring = travelRing(believedPosition, partyPosition);
+    if (!isAdjacentHex(ring, targetHex)) return null;
+    const key = `${targetHex.col},${targetHex.row}`;
+    const cost = effectiveHexCost(terrain[key] || 'plains', targetHex.col, targetHex.row,
+      { w: weather, hb: horseback, bt: boat });
+    if (cost === null) return null;
+    const day = resolveStepDayBudget();
+    if (!day) return null;
+    const effectiveBudget = applyOneHexFloor(day.budget, cheapestAdjacentCost(ring));
+    const remaining = effectiveBudget - day.accrued;
+    return { cost, effectiveBudget, remaining, exceeds: cost > remaining };
+  }, [partyPosition, believedPosition, hexCols, hexRows, terrain, weather, horseback, boat,
+      effectiveHexCost, cheapestAdjacentCost]);
 
-const advanceOneHex = useCallback(() => {
-    // Refs mirror the synced path/index; coerce through the same null-proof as
-    // the render paths so a null-echoed store can never feed arithmetic here.
-    const currentPath = Array.isArray(pathRef.current) ? pathRef.current : [];
-    const currentIdx = typeof pathIndexRef.current === 'number' ? pathIndexRef.current : 0;
-    const nextIdx = currentIdx + 1;
-
-    if (currentPath.length < 2 || nextIdx >= currentPath.length) {
-      return { moved: false };
+  // The adjacent-hex cost entries for the map's step-cost badges (R12 — the
+  // shared decision face: the players declare the next hex, so every option's
+  // price is visible before anyone commits). One entry per in-bounds adjacent
+  // hex with a legal cost, ringed around the party's position (Phase 2 swaps
+  // the ring to the BELIEVED position). Neighbor economics mirror
+  // cheapestAdjacentCost exactly — `terrain[key] || 'plains'` for in-bounds
+  // hexes, out-of-bounds are not legal steps.
+  const stepCostEntries = useCallback(() => {
+    if (!partyPosition) return [];
+    const day = resolveStepDayBudget();
+    if (!day) return [];
+    const ring = travelRing(believedPosition, partyPosition);
+    const effectiveBudget = applyOneHexFloor(day.budget, cheapestAdjacentCost(ring));
+    const remaining = effectiveBudget - day.accrued;
+    const mods = { w: weather, hb: horseback, bt: boat };
+    const entries = [];
+    for (const nb of offsetNeighbors(ring.col, ring.row)) {
+      if (nb.col < 0 || nb.col >= hexCols || nb.row < 0 || nb.row >= hexRows) continue;
+      const cost = effectiveHexCost(terrain[`${nb.col},${nb.row}`] || 'plains', nb.col, nb.row, mods);
+      if (cost === null) continue;
+      entries.push({ hex: nb, cost, exceeds: cost > remaining });
     }
+    return entries;
+  }, [partyPosition, believedPosition, hexCols, hexRows, terrain, weather, horseback, boat,
+      effectiveHexCost, cheapestAdjacentCost]);
 
-    const nextHex = currentPath[nextIdx];
-    const key = `${nextHex.col},${nextHex.row}`;
-    const tileTerrain = terrain[key] || 'plains';
-    const cost = effectiveHexCost(tileTerrain, nextHex.col, nextHex.row, weather, horseback);
-    if (cost === null) {
-      if (weather?.moveCostMod === null) {
-        // Label is "Extreme" (weatherService) — `${label} weather` reads
-        // "Extreme weather makes travel impossible…" without the old doubled
-        // word ("Extreme extreme", bug 2026-10-27-G). The panel's extreme-
-        // weather camp row is the affordance this prompt points at.
-        setLastMessage(`${weather.label || 'Extreme'} weather makes travel impossible. Camp and wait it out.`);
-      }
-      return { moved: false };
-    }
+  // THE step seam (owner ruling R1, hex-crawl-travel-rework): the GM clicks an
+  // ADJACENT hex and the party steps there — no destination, no path, no
+  // arrival. Travel ends only by closing the panel (cancelTravel); the day's
+  // budget accrues here and survives panel close/reopen until Camp or a
+  // re-bake seam resets it.
+  //
+  // Same-tick arm+step: the first step of a trip can land in the SAME tick as
+  // startPlanning's batched arm (one click on an adjacent hex both arms and
+  // steps), and the synced React values lag that store write — so the budget
+  // and accrual read the STORE synchronously (the same authority the adoption
+  // lane treats as the resume source). Accrued absent = 0 is the documented
+  // idle shape (resolveInitialTravelState's own default); a budget key absent
+  // at step time is a genuine anomaly (every arm/camp/pace/FM seam bakes one)
+  // — refuse loudly, zero writes, never fabricate a budget (no-fallback law).
+  const stepToHex = useCallback((targetHex) => {
+    // The gate block (gateStepMove's law block above): every refusal face in
+    // the same order, then the resolved economics for the commit block.
+    const gate = gateStepMove({
+      partyPosition, believedPosition, targetHex, hexCols, hexRows,
+      pendingEvent, activeChallenge: challengeLanes.activeChallenge,
+      terrain, weather, horseback, boat, effectiveHexCost,
+      setLastMessage, setDayExhausted, cheapestAdjacentCost,
+    });
+    if (gate.refusal) return gate.refusal;
+    const { ring, tileTerrain, day, newAccrued } = gate;
 
-    const newAccrued = accruedCost + cost;
-    if (newAccrued > dailyBudget) {
-      setDayExhausted(true);
-      setLastMessage(`The party has exhausted their travel budget for the day. Camp for the night or push into forced march?`);
-      return { moved: false };
-    }
-
-    const arrived = nextIdx >= currentPath.length - 1;
-
-    if (onPartyMove) onPartyMove(nextHex);
-    setAccruedCost(newAccrued);
-
-    if (arrived) {
-      // Single lastMessage write (no prior null): two POSTs to the same
-      // endpoint in one tick can reorder and strand the arrival prose.
-      setTravelMode(MODES.INACTIVE);
-      setLastMessage(TRIP_ARRIVAL_MESSAGE);
-      clearCompletedTripKeys();
-      return { moved: true, arrived: true };
-    }
-
-    setPathIndex(nextIdx);
-    pathIndexRef.current = nextIdx;
-    setLastMessage(null);
+    // R5 lost leg + R10 mutual exclusion (commitStepMovement's law block
+    // above): the roll reads the INTENDED hex's terrain; the party lands on
+    // leg.actual and the believed position moves to the intended hex either way.
+    const { leg, lostBytes, stepFlags } = commitStepMovement({
+      ring, targetHex, tileTerrain, newAccrued, accrued: day.accrued,
+      roads, rivers, characters, hexCols, hexRows, terrain,
+      horseback, boat, setHorseback, setBoat,
+      onPartyMove, setBelievedPosition, setAccruedCost, setLastMessage,
+    });
 
     // The ONE fire lane (travel-events-expansion plan §1/§4): the journey
     // slot has priority over the wander roll; the wander roll is the SAME
@@ -809,25 +1196,45 @@ const advanceOneHex = useCallback(() => {
     // re-skin pool pick. A fired challenge returns to HexMap for its
     // challenge_opened row; a legacy event returns as advance_with_event
     // always did.
-    const fired = challengeLanes.fireTravelInterrupt({ terrain: tileTerrain, nextHex });
+    const fired = challengeLanes.fireTravelInterrupt({ terrain: tileTerrain, nextHex: targetHex });
     // The hex just entered spent one step of the live encounter-mod shift (the
     // roll above read the PRE-decrement value — the entered hex WAS shifted).
-    // Skipped on arrival: the trip exit retires the key probe-first.
     challengeLanes.consumeEventModShift();
-    if (fired) return firedAdvanceResult(fired);
+    if (fired) {
+      // R7 (Phase 3): a fired PLACEMENT rides the step result as its own face
+      // (HexMap's encounter-start lane reads it); challenge/event fires keep
+      // their long-standing shapes.
+      if (fired.placed) {
+        return { moved: true, actual: leg.actual, placed: fired.placed, ...lostBytes, ...stepFlags };
+      }
+      return { ...firedStepResult(fired), actual: leg.actual, ...lostBytes, ...stepFlags };
+    }
 
-    // L5 §10.1: the party is now MOVING along a planned route (this advance
-    // neither arrived nor stopped for an event) — the missing producer for
-    // MODES.TRAVELING. The setter wrapper arms sessionState.phase='travel'
-    // exactly once (sessionService dedupes same-phase writes) and arrival /
-    // cancel below return it to exploration through the phase-ownership
-    // guard. Placed AFTER both early returns so an advance never double-writes
-    // travel-mode in one tick (same-endpoint POSTs can race); one mode write
-    // per advance, and the guard skips same-value churn.
+    // R6 (owner ruling 2026-12-27): a QUIET hex climbs the pressure counter one
+    // face per the pace rate — frozen on a hex any placed encounter guards (R7:
+    // its proximity roll replaced this one). The reset on fire rides the lanes
+    // hook's single fire lane; camp rides forceCamp.
+    advancePressureSeam({
+      placedEncounters, consumedPlacements, targetHex, counter: pressureCounter,
+      travelPace, eventFrequency, setPressureCounter,
+    });
+
+    // L5 §10.1: the party is now MOVING (this step neither stopped for an
+    // event nor ended a trip) — the missing producer for MODES.TRAVELING. The
+    // setter wrapper arms sessionState.phase='travel' exactly once
+    // (sessionService dedupes same-phase writes) and cancelTravel returns it
+    // to exploration through the phase-ownership guard. Placed AFTER the fired
+    // early return so a step never double-writes travel-mode in one tick
+    // (same-endpoint POSTs can race); one mode write per step, and the guard
+    // skips same-value churn.
     if (travelMode !== MODES.TRAVELING) setTravelMode(MODES.TRAVELING);
 
-    return { moved: true };
-  }, [accruedCost, dailyBudget, terrain, onPartyMove, weather, effectiveHexCost, horseback, travelMode, clearCompletedTripKeys, challengeLanes]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { moved: true, actual: leg.actual, ...lostBytes, ...stepFlags };
+  }, [partyPosition, believedPosition, hexCols, hexRows, pendingEvent, challengeLanes, terrain,
+      effectiveHexCost, weather, horseback, boat, cheapestAdjacentCost,
+      onPartyMove, setAccruedCost, setDayExhausted, setLastMessage, travelMode,
+      setTravelMode, setHorseback, setBoat, setBelievedPosition, roads, rivers, characters,
+      placedEncounters, consumedPlacements, pressureCounter, travelPace, eventFrequency, setPressureCounter]);
 
   // weatherOverride: see changePace above — Camp regenerates weather in the
   // same tick, so the caller passes the NEW day's roll for the budget write.
@@ -836,6 +1243,9 @@ const advanceOneHex = useCallback(() => {
     setDayExhausted(false);
     setDailyBudget(effectiveBudgetForPace(travelPace, weatherOverride ?? weather));
     setRerollsRemaining(3);
+    // R6/R8 (resetCampSupplies' law block): the pressure climb resets, the
+    // rations pool consumes, an emptied pool enforces the forage challenge.
+    resetCampSupplies({ partyRations, partySize, setPressureCounter, setPartyRations, challengeLanes });
     setPendingEvent(null);
     setForcedMarchHours(0);
     // An OPEN challenge holds the pause through the camp (travel-events-
@@ -844,7 +1254,7 @@ const advanceOneHex = useCallback(() => {
     // reserved for the no-challenge PAUSED face (the legacy event lane).
     if (travelMode === MODES.PAUSED && !challengeLanes.activeChallenge) setTravelMode(MODES.PLANNING);
     setLastMessage('A new day dawns. Travel budget refreshed.');
-  }, [travelPace, effectiveBudgetForPace, weather, travelMode, challengeLanes]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [travelPace, effectiveBudgetForPace, weather, travelMode, challengeLanes, partyRations, partySize, setPressureCounter, setPartyRations]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const partyHasMaxExhaustion = useCallback(() => {
     return characters.some(char => {
@@ -904,15 +1314,12 @@ const advanceOneHex = useCallback(() => {
     return true;
   }, [partyHasMaxExhaustion, addExhaustionToAll, dailyBudget, forcedMarchHours]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const currentPosition = safePath.length > 0 && safePathIndex < safePath.length
-    ? safePath[safePathIndex]
-    : null;
-
-  const remainingSteps = safePath.length > 0 ? safePath.slice(safePathIndex + 1) : [];
+  // The party's hex IS the position now (owner ruling R1: no path — the step
+  // seam moves partyPosition directly). Phase 2 splits this into believed vs
+  // actual when the party is lost; until then the two are one byte.
+  const currentPosition = partyPosition || null;
 
   const paceInfo = TRAVEL_PACES.find(p => p.id === travelPace) || TRAVEL_PACES[1];
-
-  const hexesRemaining = Math.max(0, safePath.length - 1 - safePathIndex);
 
   // Max-EX display gate (backlog 2026-10-30-AN): one render-time read feeds
   // both the panel flag and the stale-march-copy swap (the in-RETURN swap
@@ -971,8 +1378,6 @@ const advanceOneHex = useCallback(() => {
     travelMode,
     travelPace,
     destination,
-    path: safePath,
-    pathIndex: safePathIndex,
     accruedCost,
     dailyBudget,
     dayExhausted,
@@ -983,10 +1388,9 @@ const advanceOneHex = useCallback(() => {
     eventFrequency,
     rerollsRemaining,
     currentPosition,
-    remainingSteps,
     paceInfo,
-    hexesRemaining,
     horseback,
+    boat,
     forcedMarchHours,
     partyHasMaxExhaustion: partyAtMax,
     isTravelActive,
@@ -1004,12 +1408,33 @@ const advanceOneHex = useCallback(() => {
     MODES,
     startPlanning,
     cancelTravel,
-    setDestinationAndPath,
+    setDestination,
     commitRoute,
     rollRouteKnowledge,
-    toggleHorseback,
+    // R10 (owner 2026-12-27): the terrain-contextual transport row sets the
+    // booleans directly (Walking|Horseback on land, Swimming|Boat on water —
+    // the invalid-context option is never rendered). The mutual-exclusion
+    // invariant is enforced at the step seam, not here.
+    setHorseback,
+    setBoat,
+    // R11+R12 pre-commit read seams: the hover step preview + the adjacent-
+    // hex cost badge entries (the SAME cost+floor formula as the step seam).
+    stepPreview,
+    stepCostEntries,
+    // R6 (Phase 3): the pressure counter — the Events row's base leg and the
+    // roll read the same breakdown (display-and-roll-never-diverge).
+    pressureCounter,
+    // R8 (Phase 4): the party rations pool — the panel row sets it, camp
+    // consumes it, the forage challenge refills it (every origin reads it).
+    partyRations,
+    setPartyRations,
+    partySize,
+    // R5 (Phase 2): the believed position + its setter — the GM marker-drag
+    // re-orients through it (a deliberate GM reposition is never lost).
+    believedPosition,
+    setBelievedPosition,
     changePace,
-    advanceOneHex,
+    stepToHex,
     forceCamp,
     forcedMarch,
     acceptEvent,

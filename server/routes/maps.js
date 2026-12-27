@@ -85,8 +85,8 @@ function resolveMapFileName(mapsDir, mapname) {
 // PUT is the party-travel persistence lane (hex useMapLoader writes the party
 // marker / travel state / marching order / per-client view pan-zoom, and the
 // travel lane rolls weather as it runs). Editor-scope deltas (terrain, rivers,
-// roads, pois, gridSize, draft) are GM-only even on outdoor docs — see
-// outdoorEditorDelta below and bug-lan-player-terrain-paint-persists.
+// roads, pois, placedEncounters, gridSize, draft) are GM-only even on outdoor
+// docs — see outdoorEditorDelta below and bug-lan-player-terrain-paint-persists.
 const isLocalhost = (req) => req.hostname === 'localhost' || req.hostname === '127.0.0.1';
 
 // Audit seam for refused whole-doc map PUT writes (backlog 2026-12-05 run BA):
@@ -130,6 +130,11 @@ function refuseUnlessGm(req, res) {
 // gated). miPerHex rides this scope (2026-12-08 canonical-shape change): the
 // board's scale is authored content, so a visitor echo carries it and a
 // visitor MUTATION of it is refused exactly like a terrain paint.
+// placedEncounters rides this scope the same way (hex-crawl-travel-rework
+// R7): the ambush placements are GM-authored CONTENT — a visitor PUT that
+// adds, mutates or removes any entry is refused exactly like a terrain
+// paint, while the honest echo of the stored list carries through the
+// party-travel lane untouched.
 // POI story bindings (map-campaign-weave, owner ruling 2026-12-10) ride this
 // scope DELIBERATELY with no guard change: the binding fields
 // (settlementId/questIds/npcIds/factionTags) live INSIDE the `pois` rows, and
@@ -145,6 +150,7 @@ const outdoorEditorDelta = (storedData, body) => {
     rivers: doc.rivers ?? [],
     roads: doc.roads ?? [],
     pois: doc.pois ?? [],
+    placedEncounters: doc.placedEncounters ?? [],
     gridSize: doc.gridSize,
     miPerHex: doc.miPerHex,
     draft: doc.draft === true,
@@ -153,7 +159,7 @@ const outdoorEditorDelta = (storedData, body) => {
 };
 
 function refuseOutdoorEditorWriteUnlessGm(req, res) {
-  console.log(`[maps] BLOCKED non-localhost PUT ${req.originalUrl} — outdoor editor fields (terrain/rivers/roads/pois/gridSize/miPerHex) are GM-only`);
+  console.log(`[maps] BLOCKED non-localhost PUT ${req.originalUrl} — outdoor editor fields (terrain/rivers/roads/pois/placedEncounters/gridSize/miPerHex) are GM-only`);
   res.status(403).json({ error: 'Access denied: GM-only feature' });
 }
 
@@ -216,7 +222,7 @@ function refuseMapPutUnlessAuthorized(req, res, storedData, kind, audit) {
   refuseOutdoorEditorWriteUnlessGm(req, res);
   auditWriteRejected(
     audit,
-    'Access denied: GM-only feature — outdoor editor fields (terrain/rivers/roads/pois/gridSize/miPerHex) are GM-only',
+    'Access denied: GM-only feature — outdoor editor fields (terrain/rivers/roads/pois/placedEncounters/gridSize/miPerHex) are GM-only',
     'gm-guard'
   );
   return true;
@@ -650,7 +656,10 @@ export function wholeMapErasureError(storedData, incomingData, kind) {
 //     into mapData so they ride the autosave PUT by design — a GM-authored
 //     boolean, absent-means-OFF);
 //   • outdoor/hex (buildHexEnvelope + travel lane): terrain, pois, rivers,
-//     roads, marchingOrder, partyPosition, weather, travelState (which also
+//     roads, placedEncounters (the GM's authored ambush placements —
+//     [{ id, encounterId, col, row, repeat, consumed? }], hex-crawl-travel-
+//     rework R7; GM-only editor scope, placedEncountersShapeError on the
+//     rows), marchingOrder, partyPosition, weather, travelState (which also
 //     carries the PERSISTENT journey trail — visitedHexes/visitedPois,
 //     map-campaign-weave: trip-scoped keys shed on arrival, the trail does
 //     not), hexCols (the offset board's OWN column count — square-law docs
@@ -684,7 +693,8 @@ export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'walls', 'placedItems', 'paintCells', 'items', 'players', 'fog',
   'parentHex', 'parentTerrain', 'bgFill', 'rooms', 'floorStyle', 'wallStyle',
   'lighting', 'lastKnownMode',
-  'terrain', 'pois', 'rivers', 'roads', 'marchingOrder', 'partyPosition',
+  'terrain', 'pois', 'rivers', 'roads', 'placedEncounters',
+  'marchingOrder', 'partyPosition',
   'weather', 'travelState', 'fitVersion', 'hexCols', 'miPerHex',
   'buildings', 'feetPerCell', 'settlementId', 'dungeonId',
   'worldAtlas',
@@ -808,13 +818,59 @@ function roadsShapeError(roads) {
   return null;
 }
 
+// Per-row verdict: null when the row is clean, else the plain-English reason
+// (the poi-row guard's helper shape — the container walk stays thin).
+function placedEncounterRowError(entry, i) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    return `Map save rejected: every placed encounter must be an object shaped { id, encounterId, col, row, repeat } — entry ${i} was ${rowKind(entry)}.`;
+  }
+  if (typeof entry.id !== 'string' || entry.id.trim() === '') {
+    return `Map save rejected: placed encounter ${i} must carry a non-empty string "id".`;
+  }
+  if (typeof entry.encounterId !== 'string' || entry.encounterId.trim() === '') {
+    return `Map save rejected: placed encounter ${i} must carry a non-empty string "encounterId" — the saved encounter row it fires.`;
+  }
+  if (!Number.isInteger(entry.col) || !Number.isInteger(entry.row)) {
+    return `Map save rejected: placed encounter ${i} must carry integer "col" and "row" hex coordinates.`;
+  }
+  for (const flag of ['repeat', 'consumed']) {
+    if (entry[flag] !== undefined && typeof entry[flag] !== 'boolean') {
+      return `Map save rejected: placed encounter ${i} "${flag}" must be a boolean when present.`;
+    }
+  }
+  return null;
+}
+
+// Placed-encounter rows (hex-crawl-travel-rework R7): the GM's authored
+// ambush placements — [{ id, encounterId, col, row, repeat, consumed? }].
+// `encounterId` names the saved encounter row the placement fires; `repeat`
+// keeps a fired one-shot zone alive; `consumed` rides one-shot entries only
+// (the fire lane's consume stamp — absent/false reads as unconsumed). The
+// rows are GM-authored content on a GM-only editor scope (outdoorEditorDelta);
+// this guard is the shape law that keeps the falloff math's integer col/row
+// premise honest at the write seam — a malformed row would silently never
+// guard a hex. Absent/null passes (key absence is the canonical no-placements
+// shape); first offender wins, the register's plain-English tone.
+function placedEncountersShapeError(placedEncounters) {
+  if (placedEncounters === undefined || placedEncounters === null) return null;
+  if (!Array.isArray(placedEncounters)) {
+    return 'Map save rejected: "placedEncounters" must be a list of placement objects shaped { id, encounterId, col, row, repeat } — got ' + rowKind(placedEncounters) + '.';
+  }
+  for (let i = 0; i < placedEncounters.length; i++) {
+    const error = placedEncounterRowError(placedEncounters[i], i);
+    if (error) return error;
+  }
+  return null;
+}
+
 // Returns a plain-English 400 message for the first malformed outdoor row, or
-// null when the body's rivers/roads (if present) match the canonical shapes.
-// Absent/null fields pass — this never over-validates the indoor or
-// party-lane echoes that carry neither key (or carry them unchanged, as the
-// honest outdoor travel lane always does).
+// null when the body's rivers/roads/placedEncounters (if present) match the
+// canonical shapes. Absent/null fields pass — this never over-validates the
+// indoor or party-lane echoes that carry neither key (or carry them unchanged,
+// as the honest outdoor travel lane always does).
 export function outdoorRowsShapeError(body) {
-  return riversShapeError(body?.rivers) || roadsShapeError(body?.roads);
+  return riversShapeError(body?.rivers) || roadsShapeError(body?.roads)
+    || placedEncountersShapeError(body?.placedEncounters);
 }
 
 // ---------------------------------------------------------------------------
@@ -2146,8 +2202,8 @@ router.post('/api/campaigns/:campaign/maps/:mapname/resize', asyncHandler((req, 
   const eventMapName = slugFromFileName(fileName);
   publish(`map-data-${campaign}-${eventMapName}`, mapData, campaign);
 
-  // Hex travelState seam: the resize shifts travelState's hex lanes (path /
-  // destination / journey trail) INSIDE the document, but an open hex board's
+  // Hex travelState seam: the resize shifts travelState's hex lanes
+  // (destination / journey trail) INSIDE the document, but an open hex board's
   // save ref still holds the pre-resize bytes — its 1s-autosave settle would
   // write them back over the resize. A SEPARATE event key (never a marker
   // inside the map-data frame — that would leak into the settlement loader's

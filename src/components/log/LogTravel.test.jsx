@@ -127,4 +127,51 @@ describe('TravelEntry (Log)', () => {
     expect(q('.log-travel-message').textContent)
       .toBe('Route committed — "Bleak Expanse" (Environmental Hazard, danger 4/5).');
   });
+
+  // Owner 2026-12-27 (Chronicle-as-story): the fired event's description
+  // prose rides the row in the authored-prose face — the Chronicle reads as
+  // the STORY in the event's own words. Rows without a described event keep
+  // the byte-identical shape (no prose face at all).
+  it('renders the event description prose on described rows and stays absent without one', () => {
+    setup(Log, [
+      travel({
+        action: 'advance_with_event',
+        eventType: 'discovery',
+        eventTitle: 'Fresh Campsite',
+        eventDescription: 'A ring of blackened stones, a stake for a kettle still warm to the touch.',
+      }),
+      travel({ action: 'advance_with_event', eventType: 'npc', eventTitle: 'Roadwarden' }),
+    ]);
+    const titles = [...document.querySelectorAll('.log-travel-event-title')].map((n) => n.textContent);
+    expect(titles).toContain('Fresh Campsite');
+    expect(titles).toContain('Roadwarden');
+    const prose = [...document.querySelectorAll('.log-travel-message')].map((n) => n.textContent);
+    expect(prose).toEqual(['A ring of blackened stones, a stake for a kettle still warm to the touch.']);
+  });
+
+  // R5 (Phase 2): the step row's structured lost detail rides the same prose
+  // line face — the renderer composes ONE honest sentence per outcome (the
+  // seam's `lost` bytes are inert everywhere else; HexMap's travelRowExtras
+  // is the only producer).
+  it.each([
+    [
+      'a passing check re-orients',
+      { who: 'Tracker', roll: 14, dc: 5, pass: true },
+      'Survival check (Tracker rolled 14 vs DC 5) — re-oriented.',
+    ],
+    [
+      'a failing check names the coin side and the landed hex',
+      { who: 'Tracker', roll: 2, dc: 8, pass: false, direction: 'left', driftedTo: { col: 3, row: 5 } },
+      'Survival check (Tracker rolled 2 vs DC 8) — LOST: drifted LEFT to (3, 5).',
+    ],
+    [
+      'a refused drift says so loudly instead of inventing a position',
+      { who: 'Tracker', roll: 2, dc: 8, pass: false },
+      'Survival check (Tracker rolled 2 vs DC 8) — LOST: drift refused (both lateral sides off-board).',
+    ],
+  ])('lost detail: %s', (_label, lost, copy) => {
+    setup(Log, [travel({ action: 'advance', lost })]);
+    expect(q('.log-travel-message')).toBeInTheDocument();
+    expect(q('.log-travel-message').textContent).toBe(copy);
+  });
 });

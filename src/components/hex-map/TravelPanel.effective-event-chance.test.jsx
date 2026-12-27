@@ -15,32 +15,23 @@ import { describe, it, expect, vi } from 'vitest';
 import TravelPanel from './TravelPanel.jsx';
 import { effectiveEventChance } from '../../services/campaign/randomEventService.js';
 
-const PATH = [
-  { col: 0, row: 0 },
-  { col: 1, row: 0 },
-  { col: 2, row: 0 },
-];
-
 // Real rain/weatherService row shapes (encounterMod is the live roll input).
 const RAIN = { condition: 'rain', label: 'Rain', icon: 'cloud-rain', moveCostMod: 1.25, budgetMod: 1, encounterMod: 10, description: 'Heavy rain — terrain costs +25%' };
 const FOG = { condition: 'fog', label: 'Fog', icon: 'smog', moveCostMod: 1, budgetMod: 1, encounterMod: -10, description: 'Thick fog — encounter chance -10%' };
 
 const makeProps = (overrides = {}) => ({
   travelPace: 'normal',
-  path: PATH,
-  pathIndex: 0,
   accruedCost: 1.5,
   dailyBudget: 4,
   dayExhausted: false,
   lastMessage: null,
-  hexesRemaining: 3,
   isTravelActive: true,
   pendingEvent: null,
   terrain: { '0,0': 'plains' },
+  currentPosition: { col: 0, row: 0 },
   eventFrequency: 'normal',
   showOwnHexHint: false,
   onChangePace: vi.fn(),
-  onAdvance: vi.fn(),
   onCancel: vi.fn(),
   onForceCamp: vi.fn(),
   onForcedMarch: vi.fn(),
@@ -48,7 +39,9 @@ const makeProps = (overrides = {}) => ({
   onReRollWeather: vi.fn(),
   onSetEventFrequency: vi.fn(),
   horseback: false,
-  onToggleHorseback: vi.fn(),
+  onSetHorseback: vi.fn(),
+  boat: false,
+  onSetBoat: vi.fn(),
   forcedMarchHours: 0,
   partyHasMaxExhaustion: false,
   ...overrides,
@@ -57,31 +50,35 @@ const makeProps = (overrides = {}) => ({
 const descText = () => document.querySelector('.travel-frequency-desc').textContent;
 
 describe('TravelPanel effective event chance', () => {
+  // R6 (hex-crawl-travel-rework): the base leg is the pressure die — quiet 0
+  // at normal = 1-in-6 climbing. The row shows the effective total whenever any
+  // modifier attributes, with the pressure leg named in real-dice form; the
+  // no-mod and undetermined lanes fall back to the die copy alone.
   it.each([
     {
-      name: 'plains + Rain + Normal reads the rolled 22%, not the raw table 12%',
+      name: 'plains + Rain + Normal reads the rolled 27% (1-in-6 + 10), not a raw table',
       overrides: { weather: RAIN },
-      expected: '22% chance per hex (base 12%, +10 rain)',
+      expected: '27% chance per hex (1-in-6 climbing, +10 rain)',
     },
     {
-      name: 'attributes the terrain mod alongside weather (swamp + Rain → 30%)',
+      name: 'attributes the terrain mod alongside weather (swamp + Rain → 35%)',
       overrides: { weather: RAIN, terrain: { '0,0': 'swamp' } },
-      expected: '30% chance per hex (base 12%, +8 swamp, +10 rain)',
+      expected: '35% chance per hex (1-in-6 climbing, +8 swamp, +10 rain)',
     },
     {
-      name: 'renders negative weather mods (plains + Fog → 2%)',
+      name: 'renders negative weather mods (plains + Fog → 7%)',
       overrides: { weather: FOG },
-      expected: '2% chance per hex (base 12%, -10 fog)',
+      expected: '7% chance per hex (1-in-6 climbing, -10 fog)',
     },
     {
-      name: 'reads the CURRENT hex while travelling mid-route (pathIndex 1, forest)',
-      overrides: { weather: RAIN, pathIndex: 1, terrain: { '0,0': 'plains', '1,0': 'forest' } },
-      expected: '27% chance per hex (base 12%, +5 forest, +10 rain)',
+      name: 'reads the party CURRENT hex while stepping (forest at {1,0})',
+      overrides: { weather: RAIN, currentPosition: { col: 1, row: 0 }, terrain: { '0,0': 'plains', '1,0': 'forest' } },
+      expected: '32% chance per hex (1-in-6 climbing, +5 forest, +10 rain)',
     },
     {
       name: 'attributes a live journey-challenge shift like every other leg',
       overrides: { eventModShift: { shift: 0.05, hexes: 2 } },
-      expected: '17% chance per hex (base 12%, +5 challenge)',
+      expected: '22% chance per hex (1-in-6 climbing, +5 challenge)',
     },
   ])('$name', ({ overrides, expected }) => {
     render(<TravelPanel {...makeProps(overrides)} />);
@@ -93,37 +90,41 @@ describe('TravelPanel effective event chance', () => {
     { name: 'unknown frequency key', frequency: 'bogus' },
   ])('$name is never resurrected by live mods', ({ frequency }) => {
     render(<TravelPanel {...makeProps({ weather: RAIN, terrain: { '0,0': 'swamp' }, eventFrequency: frequency })} />);
-    expect(descText()).toBe('0% chance per hex');
+    expect(descText()).toBe('no rolls');
   });
 
   it.each([
     {
-      name: 'no route planned yet (the roll terrain is undetermined)',
-      overrides: { weather: RAIN, path: [], pathIndex: 0, hexesRemaining: 0 },
+      name: 'no party position (the roll terrain is undetermined)',
+      overrides: { weather: RAIN, currentPosition: null },
     },
     {
       name: 'non-numeric encounterMod poisons the roll, so the panel declines to invent a number',
       overrides: { weather: { condition: 'rain', label: 'Rain', encounterMod: 'abc' } },
     },
-  ])('$name falls back to the honest base label', ({ overrides }) => {
+  ])('$name falls back to the honest die copy', ({ overrides }) => {
     render(<TravelPanel {...makeProps(overrides)} />);
-    expect(descText()).toBe('12% chance per hex');
+    expect(descText()).toBe('1-in-6 climbing (d6)');
   });
 
-  it('chip tooltips stay per-frequency BASE while the active row shows the effective total', () => {
-    render(<TravelPanel {...makeProps({ weather: RAIN })} />);
+  it('chip tooltips carry the per-frequency DIE copy while the active row shows the effective total', () => {
+    // R13 (owner 2026-12-27): the chips are GM-only — the tooltip lane rides the GM face.
+    render(<TravelPanel {...makeProps({ weather: RAIN, isLocalhost: true })} />);
     const chips = [...document.querySelectorAll('.travel-frequency-btn')];
     expect(chips.map((b) => b.getAttribute('title'))).toEqual([
-      'None: 0% chance per hex',
-      'Sparse: 5% chance per hex',
-      'Normal: 12% chance per hex',
-      'Frequent: 25% chance per hex',
+      'None: no rolls',
+      'Sparse: 1-in-8 climbing (d8)',
+      'Normal: 1-in-6 climbing (d6)',
+      'Frequent: 1-in-4 climbing (d4)',
     ]);
   });
 
-  it('displayed percent equals the roll threshold for every surface combination', () => {
+  it('displayed percent equals the roll threshold for every modded surface combination', () => {
     const terrains = ['plains', 'forest', 'swamp'];
-    const weathers = [null, RAIN, FOG];
+    // Every weather here attributes a mod, so the row always carries the
+    // percent form (the no-mod lane's die copy is pinned by the readout
+    // matrix in TravelPanel.test.jsx).
+    const weathers = [RAIN, FOG, { encounterMod: 30 }];
     const keys = ['sparse', 'normal', 'frequent'];
     for (const terrainType of terrains) {
       for (const weather of weathers) {
@@ -143,7 +144,10 @@ describe('TravelPanel effective event chance', () => {
   });
 
   it('keeps the active frequency label span intact', () => {
-    render(<TravelPanel {...makeProps({ weather: RAIN, eventFrequency: 'frequent' })} />);
+    // R13 (owner 2026-12-27): the active-CHIP face is GM-only — the pin rides
+    // the GM face. The label span itself stays every-origin (pinned on the
+    // visitor face by TravelPanel.test.jsx's R13 gate describe).
+    render(<TravelPanel {...makeProps({ weather: RAIN, eventFrequency: 'frequent', isLocalhost: true })} />);
     expect(document.querySelector('.travel-frequency-active')).toHaveTextContent('Frequent');
     expect(screen.getByRole('button', { name: 'Frequent' })).toHaveClass('active');
   });

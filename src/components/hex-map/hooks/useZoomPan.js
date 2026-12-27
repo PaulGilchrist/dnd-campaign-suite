@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { MIN_ZOOM, MAX_ZOOM } from '../../../config/outdoorConfig.js';
 import useHeldKeys from '../../../hooks/ui/useHeldKeys.js';
 import {
-    hexGridPixelBounds, clampHexPan, centerHexView, resolveHexResetView,
+    hexGridPixelBounds, clampHexPan, centerHexView, centerOnHexView, resolveHexResetView,
 } from '../../../services/maps/hexViewMath.js';
 
 // Keyboard camera speeds — shared contract with the indoor lane
@@ -17,7 +17,7 @@ const KEY_ZOOM_RATE = 0.9;
 const WHEEL_ZOOM_RATE = 0.002;
 const WHEEL_LINE_PX = 33;
 
-function useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, panY, setPanY, keyboardEnabled = false, storedViewRef = null }) {
+function useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, panY, setPanY, keyboardEnabled = false, storedViewRef = null, partyPosition = null }) {
     const [panning, setPanning] = useState(null);
 
     const zoomValueRef = useRef(MIN_ZOOM);
@@ -87,6 +87,20 @@ function useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, pa
         setPanX(target.panX);
         setPanY(target.panY);
     }, [storedViewRef, hexCols, hexRows, setZoom, setPanX, setPanY]);
+
+    // Center-on-party (owner direction 2026-12-27 — AI-GM operability): the
+    // locating seam for a board where the party marker can sit hundreds of
+    // hexes off-screen. Centers the CURRENT zoom on the party's hex (the view
+    // scale is the GM's choice; only the origin moves), clamped by the same
+    // board brackets every other pan lane rides. Null party = honest no-op.
+    const centerOnParty = useCallback(() => {
+        if (!partyPosition) return;
+        const target = centerOnHexView(hexCols, hexRows, partyPosition.col, partyPosition.row, zoomValueRef.current);
+        panXValueRef.current = target.x;
+        panYValueRef.current = target.y;
+        setPanX(target.x);
+        setPanY(target.y);
+    }, [partyPosition, hexCols, hexRows, setPanX, setPanY]);
 
     // ── Keyboard camera lane (trackpad game-day, owner 2026-11-25) ──
     // Same contract as the indoor lane: held keys move at a constant SCREEN
@@ -249,7 +263,7 @@ function useZoomPan({ svgRef, hexCols, hexRows, zoom, setZoom, panX, setPanX, pa
     return {
         svgWidth, svgHeight,
         gridPixelBounds,
-        zoomIn, zoomOut, resetView,
+        zoomIn, zoomOut, resetView, centerOnParty,
         clampPan, centerView,
         panning, handlePanStart, handlePanMove, handlePanEnd,
         handleWheel,

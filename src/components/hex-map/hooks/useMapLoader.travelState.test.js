@@ -9,6 +9,12 @@
  * wins — even over a persisted weather mod; zero survives the typeof guard;
  * missing/junk re-derives from pace × weather budgetMod).
  *
+ * HEX-CRAWL REWORK (owner ruling 2026-12-27): travelInit is the REDUCED
+ * snapshot shape { travelMode, travelPace, destination, accruedCost,
+ * dailyBudget, dayExhausted, forcedMarchHours } — the path/pathIndex lane is
+ * GONE. A legacy disk doc carrying path bytes still LOADS; the keys are
+ * simply ignored (the verbatim-restore test below pins the ignoring).
+ *
  * Lane map (do NOT duplicate across these files):
  * - mount/load args + loaded-field application  -> useMapLoader.loadExisting.test.js
  * - pre-load defaults and ref seeding           -> useMapLoader.init.test.js
@@ -86,14 +92,22 @@ describe('useMapLoader - travel state', () => {
                 accruedCost: 10,
                 dailyBudget: 12,
                 destination: 'City A',
+                // Legacy path bytes on a disk doc: the manual-step model
+                // (owner ruling 2026-12-27) deleted the path lane — the file
+                // still LOADS, the keys are simply ignored (pinned below:
+                // neither key rides the adopted snapshot).
                 path: [{ col: 0, row: 0 }],
                 pathIndex: 3,
                 dayExhausted: true,
+                believedPosition: { col: 7, row: 3 },
             },
         });
 
         // Explicit 12 survives the typeof-number branch untouched: the
         // weather-modded fast-derived counterfactual is floor(5 × 0.75) = 3.
+        // The reduced snapshot shape carries ONLY the trip's day-state fields
+        // — the ignored path/pathIndex bytes above are absent. The R5 believed
+        // position resumes verbatim (Phase 2 passthrough).
         expect(result.current.travelInit).toEqual({
             travelMode: 'active',
             travelPace: 'fast',
@@ -101,9 +115,8 @@ describe('useMapLoader - travel state', () => {
             accruedCost: 10,
             dailyBudget: 12,
             destination: 'City A',
-            path: [{ col: 0, row: 0 }],
-            pathIndex: 3,
             dayExhausted: true,
+            believedPosition: { col: 7, row: 3 },
         });
     });
 
@@ -122,9 +135,8 @@ describe('useMapLoader - travel state', () => {
             accruedCost: 0,
             dailyBudget: 4,
             destination: 'City',
-            path: [],
-            pathIndex: 0,
             dayExhausted: false,
+            believedPosition: null,
         });
     });
 
@@ -150,9 +162,8 @@ describe('useMapLoader - travel state', () => {
             accruedCost: 0,
             dailyBudget: 4,
             destination: null,
-            path: [],
-            pathIndex: 0,
             dayExhausted: false,
+            believedPosition: null,
         });
     });
 
@@ -165,8 +176,6 @@ describe('useMapLoader - travel state', () => {
                 accruedCost: 'not a number',
                 dailyBudget: 'not a number',
                 destination: '',
-                path: 'not an array',
-                pathIndex: null,
             },
         });
 
@@ -180,9 +189,8 @@ describe('useMapLoader - travel state', () => {
             accruedCost: 0,
             dailyBudget: 5,
             destination: null,
-            path: [],
-            pathIndex: 0,
             dayExhausted: false,
+            believedPosition: null,
         });
     });
 

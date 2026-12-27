@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { hexToPixel, pixelToHexSnapped, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
 
-function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChange, svgRef, onEncounter, contextMenuOpen, onContextMenu, travelMode, onAdvance, onCancelTravel }) {
+function PartyMarkerLayer({ position, ghostPosition = null, HEX_SIZE, hexCols, hexRows, onPositionChange, svgRef, onEncounter, contextMenuOpen, onContextMenu, travelMode, onCamp, onCancelTravel }) {
     const draggingRef = useRef(false);
 
     if (!position) return null;
@@ -10,6 +10,12 @@ function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChan
     const cx = center.x;
     const cy = center.y;
     const hexPath = hexToSVGPath(cx, cy, HEX_SIZE);
+    // GM ghost (hex-crawl-travel-rework Phase 2, owner ruling R5): while the
+    // party is LOST the believed hex is what every client's marker shows —
+    // the GM also gets the ACTUAL hex as a dashed ghost so the table's truth
+    // is one glance away. The caller gates this prop (GM-only, and only while
+    // believed ≠ actual); null renders exactly the old face.
+    const ghostCenter = ghostPosition ? hexToPixel(ghostPosition.col, ghostPosition.row, HEX_SIZE) : null;
 
     const getHexFromEvent = (e) => {
         const svg = svgRef?.current;
@@ -80,8 +86,8 @@ function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChan
         }
     };
 
-    const handleAdvance = () => {
-        if (onAdvance) onAdvance();
+    const handleCamp = () => {
+        if (onCamp) onCamp();
     };
 
     const handleCancelTravel = () => {
@@ -92,6 +98,31 @@ function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChan
 
     return (
         <g className="party-marker-layer">
+            {ghostCenter && (
+                <g className="party-marker-ghost" pointerEvents="none">
+                    <path
+                        d={hexToSVGPath(ghostCenter.x, ghostCenter.y, HEX_SIZE)}
+                        fill="none"
+                        stroke="#B8C0CC"
+                        strokeWidth={2}
+                        strokeDasharray="4 4"
+                        opacity={0.85}
+                    />
+                    <text
+                        x={ghostCenter.x}
+                        y={ghostCenter.y + 4}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fill="#B8C0CC"
+                        fontSize={HEX_SIZE * 0.55}
+                        fontWeight="bold"
+                        pointerEvents="none"
+                        style={{ textShadow: '0 0 6px rgba(0,0,0,0.9), 0 0 3px rgba(0,0,0,0.9)' }}
+                    >
+                        GM
+                    </text>
+                </g>
+            )}
             <path
                 d={hexPath}
                 fill="#FFD700"
@@ -147,7 +178,7 @@ function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChan
                 return (
                     <g className="party-context-menu" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
                         <rect x={menuX} y={menuY} width={menuW} height={menuH} rx="4" fill="#2a2a2a" stroke="#FFD700" strokeWidth="1" />
-                        <rect x={menuX} y={menuY} width={menuW} height={menuH / 2 - 2} rx="4" fill="transparent" className="party-menu-hit" onClick={handleAdvance} />
+                        <rect x={menuX} y={menuY} width={menuW} height={menuH / 2 - 2} rx="4" fill="transparent" className="party-menu-hit" onClick={handleCamp} />
                         <text
                             x={menuX + 8}
                             y={menuY + 20}
@@ -156,7 +187,7 @@ function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChan
                             className="party-menu-text"
                             pointerEvents="none"
                         >
-                            Advance One Hex
+                            Camp Here
                         </text>
                         <rect x={menuX} y={menuY + menuH / 2 + 2} width={menuW} height={menuH / 2 - 2} rx="4" fill="transparent" className="party-menu-hit" onClick={handleCancelTravel} />
                         <text
@@ -167,7 +198,7 @@ function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChan
                             className="party-menu-text"
                             pointerEvents="none"
                         >
-                            Cancel Travel
+                            End Travel
                         </text>
                     </g>
                 );

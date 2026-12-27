@@ -806,5 +806,773 @@
     "type": "challenge",
     "weight": 8,
     "challengeId": "beach-hazard-razor-shell"
+  },
+  {
+    "id": "minor-plains-01",
+    "terrain": "plains",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Grass-Fire Scar",
+    "description": "A blackened ribbon of earth marks where last season's grass-fire burned out. Fresh green is already rising through the ash, and larks are singing in the regrowth."
+  },
+  {
+    "id": "minor-plains-02",
+    "terrain": "plains",
+    "type": "npc",
+    "weight": 12,
+    "title": "Sheep Herder",
+    "description": "A herder sits in the wagon's shade, counting a flock that never quite matches her tally. She grumbles that one lamb keeps inventing new companions, and offers directions to the next well for an ear given to her stories."
+  },
+  {
+    "id": "minor-plains-03",
+    "terrain": "plains",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Lone Homestead",
+    "description": "A single farmhouse stands in a sea of grass, shuttered and silent, the door hanging open. The kettle on the stove is cold, but the garden outside is weeded and watered."
+  },
+  {
+    "id": "minor-plains-04",
+    "terrain": "plains",
+    "type": "discovery",
+    "weight": 8,
+    "title": "Sky Omen",
+    "description": "A flight of thousands of birds wheels once across the sun and resettles on a distant rise. The farm kids point and cheer; it portends nothing but a good story for the next campfire."
+  },
+  {
+    "id": "minor-plains-05",
+    "terrain": "plains",
+    "type": "npc",
+    "weight": 12,
+    "title": "Travelling Peddler",
+    "description": "A peddler's loaded handcart has wedged itself fast in a mud rut, and the peddler is delighted at the excuse to rest. He sells nothing but trades tales of three towns over until the wheel is freed."
+  },
+  {
+    "id": "minor-plains-06",
+    "terrain": "plains",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Waymarker's Cairn",
+    "description": "A cairn of river-smooth stones marks a crossroads no map remembers. At its foot lie a braid of hair and a scrap of fine cloth — small offerings from travellers who came before."
+  },
+  {
+    "id": "minor-plains-07",
+    "terrain": "plains",
+    "type": "npc",
+    "weight": 10,
+    "title": "Relocating Family",
+    "description": "A family on ox-cart, all their possessions bundled on top, is heading east to claim river land. The patriarch argues cheerfully about the route while the children race the party along for a mile."
+  },
+  {
+    "id": "minor-plains-08",
+    "terrain": "plains",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Old Battle Line",
+    "description": "A low line of rusted helmet plates and snapped spears traces an old battle across the grass, half-ploughed-under by a century of fields. Crows ride the fenceposts above it, unconcerned."
+  },
+  {
+    "id": "minor-plains-09",
+    "terrain": "plains",
+    "type": "discovery",
+    "weight": 15,
+    "title": "Watching Deer",
+    "description": "A deer stands frozen on a distant ridge, silhouetted against the sky. It watches the party for a long moment, then flows away between the grasses without a sound."
+  },
+  {
+    "id": "minor-plains-10",
+    "terrain": "plains",
+    "type": "npc",
+    "weight": 10,
+    "title": "Message Runner",
+    "description": "A young messenger on a patched horse nearly runs down the party, then reinches in to complain about the state of this road. She waves and is gone in a storm of dust toward the next post."
+  },
+  {
+    "id": "minor-plains-11",
+    "terrain": "plains",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Half-Buried Statue",
+    "description": "The head of a statue juts from a drift of earth, its face worn to a smooth blank by centuries of wind. The grass around it is trampled flat where others have stopped to look."
+  },
+  {
+    "id": "minor-plains-12",
+    "terrain": "plains",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Warm Fire Ring",
+    "description": "A fire ring still ticking with heat holds the shape of a camp broken in haste — a bedroll folded on a cart, and tracks of boots and hooves leading away toward the hills."
+  },
+  {
+    "id": "minor-forest-01",
+    "terrain": "forest",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Hunter's Signs",
+    "description": "Notched saplings and a checked snare line mark a hunter's territory along the trail. A fresh mark on bark points the way to game, and nothing here suggests the hunter wants trouble."
+  },
+  {
+    "id": "minor-forest-02",
+    "terrain": "forest",
+    "type": "npc",
+    "weight": 10,
+    "title": "Honey Seller",
+    "description": "A woodswoman carries buckets of comb honey to the river market, and trades a spoonful for news of the road. She walks quickly and talks faster, about bees mostly."
+  },
+  {
+    "id": "minor-forest-03",
+    "terrain": "forest",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Abandoned Hunting Stand",
+    "description": "A platform treehouse has collapsed into a fern-covered mound, its ladder long gone. A row of carved initials remains at head height on a surviving post, patient as weather."
+  },
+  {
+    "id": "minor-forest-04",
+    "terrain": "forest",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Arrow-Stuck Oak",
+    "description": "Rusted arrowheads still protrude from a huge oak, relics of a battle no one remembers losing. Someone has tied ribbons to the remaining shafts, and the tree has grown around them."
+  },
+  {
+    "id": "minor-forest-05",
+    "terrain": "forest",
+    "type": "npc",
+    "weight": 10,
+    "title": "Herbalist's Errand",
+    "description": "An herbalist reads moss through a lens, hunting a fern that grows only on old-growth stumps. She explains it is for salve and not for poison, and warns which berries are dye-only."
+  },
+  {
+    "id": "minor-forest-06",
+    "terrain": "forest",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Mycelium Map",
+    "description": "A sheet of mycelium laces a fallen log in fractal white threads. In its centre the pattern clears into a shape like a hand or a map, and the party can trace it with a stick all afternoon."
+  },
+  {
+    "id": "minor-forest-07",
+    "terrain": "forest",
+    "type": "npc",
+    "weight": 8,
+    "title": "Barefoot Pilgrim",
+    "description": "A pilgrim walks barefoot and leaves a polished pebble at the base of every tree he prays to. He is carrying a prayer to a coastal shrine and will leave it where the tide can hear it."
+  },
+  {
+    "id": "minor-forest-08",
+    "terrain": "forest",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Old Cairn Shrine",
+    "description": "A stone shrine stands half-swallowed by roots, its carving a nature deity whose name the moss has eaten. Travellers have left buttons, ribbons, and acorn cups, and the party may leave something smaller."
+  },
+  {
+    "id": "minor-forest-09",
+    "terrain": "forest",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Something Large Passing",
+    "description": "The brush parts and closes ahead — a shape far too large moves steadily away through the timber, unhurried. Every bird falls silent until it is gone, and no one suggests following."
+  },
+  {
+    "id": "minor-forest-10",
+    "terrain": "forest",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Fresh Campsite",
+    "description": "A bedroll is rolled and stacked on a deadwood rack, an axe left standing in a stump with a whetstone beside it. Whoever this is, they meant to come back for it."
+  },
+  {
+    "id": "minor-forest-11",
+    "terrain": "forest",
+    "type": "discovery",
+    "weight": 15,
+    "title": "Fern-Lined Spring",
+    "description": "A spring runs clear over white sand, the ferns around it warm to the touch. The basin is deep enough to rinse a pack in, and the water tastes of stone and cold."
+  },
+  {
+    "id": "minor-forest-12",
+    "terrain": "forest",
+    "type": "npc",
+    "weight": 10,
+    "title": "Village Gatherers",
+    "description": "Villagers fill baskets with fallen branches and deadwood, arguing cheerfully about which mushrooms are today's and which are next week's. They wave the party into the best picking patch."
+  },
+  {
+    "id": "minor-hills-01",
+    "terrain": "hills",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Shepherd's Bothy",
+    "description": "A dry-stone hut on the slope has lost its roof but kept its walls, hearth and bread-oven stones intact. One wall is scratched with decades of names and dates, the latest only a season old."
+  },
+  {
+    "id": "minor-hills-02",
+    "terrain": "hills",
+    "type": "npc",
+    "weight": 12,
+    "title": "Wool Drovers",
+    "description": "A drover walks a loose ribbon of sheep along a sunken road, counting under his breath. He complains about the market and offers a shared whistle and a stool at nightfall."
+  },
+  {
+    "id": "minor-hills-03",
+    "terrain": "hills",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Wind-Carved Rock",
+    "description": "A sandstone outcropping has worn into the shape of a sleeping face. The wind flutes through holes in it, changing key hour by hour, and shepherds time their suppers by it."
+  },
+  {
+    "id": "minor-hills-04",
+    "terrain": "hills",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Old Barrow Line",
+    "description": "A row of grass barrows marches over the ridge, each capped with a crown of stones. No marker says what lies beneath, and the locals do not dig."
+  },
+  {
+    "id": "minor-hills-05",
+    "terrain": "hills",
+    "type": "npc",
+    "weight": 10,
+    "title": "Roadside Stonecutter",
+    "description": "A stonecutter works his wheel by the road, selling doorstops and lintels by weight. He explains each piece's origin and refuses to sell the one with the funny face on it."
+  },
+  {
+    "id": "minor-hills-06",
+    "terrain": "hills",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Cairn Field",
+    "description": "Dozens of knee-high cairns scatter a windy saddle, each one added to by passing travellers. The party may add a stone of their own."
+  },
+  {
+    "id": "minor-hills-07",
+    "terrain": "hills",
+    "type": "npc",
+    "weight": 10,
+    "title": "Terrace Farmer",
+    "description": "A farmer works stepped hillside fields whose terrace walls were built by generations before hers. She points out the oldest wall and says it predates any living memory of who raised it."
+  },
+  {
+    "id": "minor-hills-08",
+    "terrain": "hills",
+    "type": "discovery",
+    "weight": 8,
+    "title": "Broken Shield Line",
+    "description": "A broken crescent of corroded shield bosses and spear fragments follows a contour — a battle older than any road here. Sheep shelter in the hollows between them at noon."
+  },
+  {
+    "id": "minor-hills-09",
+    "terrain": "hills",
+    "type": "discovery",
+    "weight": 15,
+    "title": "Vantage View",
+    "description": "From a summit the party sees a patchwork of fields, a river's glint, and smoke from three chimneys. Someone has scratched arrows into the rock, naming each landmark for whoever climbs next."
+  },
+  {
+    "id": "minor-hills-10",
+    "terrain": "hills",
+    "type": "npc",
+    "weight": 10,
+    "title": "Willow Fletcher",
+    "description": "A fletcher tests willow switches by a stream against his thumb, breaking the bad and keeping the good. He says good wood makes a good arrow, and bad wood only a bad omen."
+  },
+  {
+    "id": "minor-hills-11",
+    "terrain": "hills",
+    "type": "npc",
+    "weight": 12,
+    "title": "Shepherd's Fire",
+    "description": "A shepherd waves the party to his fire and shares bread and a bowl. His dog barks once, decides the party is fine, and lies back down in the warmth."
+  },
+  {
+    "id": "minor-hills-12",
+    "terrain": "hills",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Old Standing Stone",
+    "description": "A slab of upright stone marks a fork of roads, carved with a hand and a spiral. Travellers touch it for the road, and the stone is polished shiny at hand-height."
+  },
+  {
+    "id": "minor-mountains-01",
+    "terrain": "mountains",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Cairn Stair",
+    "description": "A line of shoulder-high cairns climbs the pass, each stacked by hands long gone. The wind keeps knocking them down, and the party may rebuild the ones that have fallen."
+  },
+  {
+    "id": "minor-mountains-02",
+    "terrain": "mountains",
+    "type": "npc",
+    "weight": 12,
+    "title": "Salt Porters",
+    "description": "A string of porters hauls salt blocks up the switchbacks, resting to share butter and news. They warn of a flooded section below and point the party to the higher trail."
+  },
+  {
+    "id": "minor-mountains-03",
+    "terrain": "mountains",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Avalanche Scar",
+    "description": "A slope stripped bare by an old avalanche bears snapped trees all sheared at the same height. New pines are already growing in the debris fan below."
+  },
+  {
+    "id": "minor-mountains-04",
+    "terrain": "mountains",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Abandoned Adit",
+    "description": "A mine adit stands braced with sound timbers, a rusted rail line running into the dark. A hand-lettered board says the vein played out a generation ago, and a coil of rope hangs by the door for whoever needs it."
+  },
+  {
+    "id": "minor-mountains-05",
+    "terrain": "mountains",
+    "type": "npc",
+    "weight": 10,
+    "title": "Mountain Pilgrim",
+    "description": "A pilgrim climbs bareheaded in the thin air, ringing a small hand bell at every cairn. The summit shrine is a year's climb, she says, and she is making excellent time."
+  },
+  {
+    "id": "minor-mountains-06",
+    "terrain": "mountains",
+    "type": "discovery",
+    "weight": 8,
+    "title": "Frozen Battlefield",
+    "description": "A frozen moraine strews rusted mail and broken shafts — a pass battle old enough for snow to have covered it twice. The ice has polished the fragments to a dull shine."
+  },
+  {
+    "id": "minor-mountains-07",
+    "terrain": "mountains",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Mirror Tarn",
+    "description": "A tarn lies in a cirque below the trail, so still it doubles the cliffs. A wedge of ice floats near the shore, and the party's voices come back a half-second late."
+  },
+  {
+    "id": "minor-mountains-08",
+    "terrain": "mountains",
+    "type": "npc",
+    "weight": 10,
+    "title": "Belled Goatherd",
+    "description": "A goatherd climbs the switchbacks with bells on the biggest kids and trades cheese for news. She points out a ledge where the ibex live, and does not offer to take the party closer."
+  },
+  {
+    "id": "minor-mountains-09",
+    "terrain": "mountains",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Wind Arch",
+    "description": "A natural stone arch frames a distant valley, worn smooth by a century of wind. Small cairns stack in its shadow where travellers have paused to look through."
+  },
+  {
+    "id": "minor-mountains-10",
+    "terrain": "mountains",
+    "type": "npc",
+    "weight": 12,
+    "title": "Charcoal Burner",
+    "description": "A charcoal burner tends a clamp pit, smoke leaning sideways in the thin air. He sells charcoal by the fistful and says mountain charcoal burns sweeter and twice as hot."
+  },
+  {
+    "id": "minor-mountains-11",
+    "terrain": "mountains",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Shrine Alcove",
+    "description": "A shrine alcove is cut into the cliff above the trail — a carved figure with its face long gone, a clay bowl, a pile of frozen coins. The party may add a coin, or take one for luck."
+  },
+  {
+    "id": "minor-mountains-12",
+    "terrain": "mountains",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Ibex Cliffs",
+    "description": "White ibex pick across a cliff face no climber could follow, not even glancing at the party. One young buck pauses to stare them down from a ledge forty fathoms up."
+  },
+  {
+    "id": "minor-desert-01",
+    "terrain": "desert",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Waystation Well",
+    "description": "A stone-lined well stands at a crossroads, its bucket rope replaced so many times only the top arm-load of fibre remains. A trough serves the animals, and a niche holds a clay cup for travellers' prayers."
+  },
+  {
+    "id": "minor-desert-02",
+    "terrain": "desert",
+    "type": "npc",
+    "weight": 10,
+    "title": "Potter Family",
+    "description": "A family of potters moves its kiln from town to town, firing where the clay is good. They invite the party to choose an unfired piece and fire it as a keepsake."
+  },
+  {
+    "id": "minor-desert-03",
+    "terrain": "desert",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Dune-Shifted Ruin",
+    "description": "The top of a watchtower pokes out of a dune's slip-face, the sand eating it from below a course at a time. Each storm uncovers a new block, and each summer buries it again."
+  },
+  {
+    "id": "minor-desert-04",
+    "terrain": "desert",
+    "type": "npc",
+    "weight": 10,
+    "title": "Wandering Dyer",
+    "description": "A travelling dyer walks the trade road with sample skeins wound on reeds, hawking colours named for distant oases. She dyes the party's handkerchief a blue that will not fade, for the price of a meal's worth of gossip."
+  },
+  {
+    "id": "minor-desert-05",
+    "terrain": "desert",
+    "type": "npc",
+    "weight": 12,
+    "title": "Star Reader",
+    "description": "An old navigator rests under a rock awning, mapping the night by memory alone. He reads the party's heading off their dust and corrects it by a degree, charging nothing but a story."
+  },
+  {
+    "id": "minor-desert-06",
+    "terrain": "desert",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Caravan Fire Ring",
+    "description": "A caravan fire ring is still warm, a saddle folded on a rock beside it. Hoofprints lead off toward the dune sea — the owner went for water and will be back by dark."
+  },
+  {
+    "id": "minor-desert-07",
+    "terrain": "desert",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Petroglyph Panel",
+    "description": "A panel of desert varnish is scratched with swirls, boats where no sea reaches now, and herds of animals none living has seen. Travellers have retouched the oldest lines with red ochre they carried."
+  },
+  {
+    "id": "minor-desert-08",
+    "terrain": "desert",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Beetle Farmer",
+    "description": "A dung beetle the size of a fist works a ball of its own making across the trail, stops, and glares with prehistoric dignity. It rolls its treasure around the party's boots with undisguised contempt and rolls on."
+  },
+  {
+    "id": "minor-desert-09",
+    "terrain": "desert",
+    "type": "npc",
+    "weight": 10,
+    "title": "Mirror Peddler",
+    "description": "A peddler of polished bronze mirrors sets up at the crossroads, angling each one to throw light into a companion's eyes. He demonstrates on the party first, and sells nothing to anyone who flinches."
+  },
+  {
+    "id": "minor-desert-10",
+    "terrain": "desert",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Rockshelter Hearth",
+    "description": "A rockshelter holds hearths stacked in layers, generations of soot, and handprints on the wall at child height. A dry bedroll of old grass sits in the corner, still holding its shape."
+  },
+  {
+    "id": "minor-desert-11",
+    "terrain": "desert",
+    "type": "discovery",
+    "weight": 8,
+    "title": "Singing Dune",
+    "description": "A dune hums a low drone when the party slides down its face, a sound felt in the teeth more than heard. Campers downwind ignore it entirely, which is the correct response."
+  },
+  {
+    "id": "minor-desert-12",
+    "terrain": "desert",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Ammonite Shelf",
+    "description": "A shelf of rock is paved with ammonite spirals, each curl polished by wind to the thickness of a coin. A child a generation ago stacked them into a little stone man, and the wind has not yet knocked him over."
+  },
+  {
+    "id": "minor-swamp-01",
+    "terrain": "swamp",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Sunken Wagon",
+    "description": "A wagon axle still arcs out of the black water, its bed long since gone to root and rot. Whoever tried this ford a generation ago left the rest for the ferns."
+  },
+  {
+    "id": "minor-swamp-02",
+    "terrain": "swamp",
+    "type": "npc",
+    "weight": 12,
+    "title": "Channel Ferryman",
+    "description": "A ferryman poles a flat punt strung with eel traps across the black channel, bound for the night market on the far bank; his fare is a copper or a good story. He knows every sunken log by heart and rows around them without looking."
+  },
+  {
+    "id": "minor-swamp-03",
+    "terrain": "swamp",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Fen Lights",
+    "description": "At dusk, will-o'-wisps drift among the alders, keeping a lazy pace just out of walking distance. As harmless as anything can be, and the party is wise to simply watch."
+  },
+  {
+    "id": "minor-swamp-04",
+    "terrain": "swamp",
+    "type": "npc",
+    "weight": 10,
+    "title": "Candle Woman",
+    "description": "An old woman tends a preaching stone standing in the shallow water, setting a candle in each cracked niche and relighting them at dusk. She asks only that the party remember the stone if they pass this way again."
+  },
+  {
+    "id": "minor-swamp-05",
+    "terrain": "swamp",
+    "type": "npc",
+    "weight": 10,
+    "title": "Eel Trader",
+    "description": "A trader poling past with buckets of eels haggles good-naturedly with a fisher along the bank. He offers the party a slippery one for the pot and warns which bank to camp on, for the mosquitoes."
+  },
+  {
+    "id": "minor-swamp-06",
+    "terrain": "swamp",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Pole Camp",
+    "description": "A camp stands on raised poles above the flood-line — a fire ring of packed mud, smoked fish on a rack, a dugout pushed off under the overhang. The camper went net-mending and will be back with the tide."
+  },
+  {
+    "id": "minor-swamp-07",
+    "terrain": "swamp",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Peat Orchard",
+    "description": "A cut face in a peat bank preserves a sunken orchard — trunks like charcoal, apples turned to soft black stone. The fen has been claiming this margin for a century and shows no hurry."
+  },
+  {
+    "id": "minor-swamp-08",
+    "terrain": "swamp",
+    "type": "npc",
+    "weight": 8,
+    "title": "Canal Surveyor",
+    "description": "A surveyor with a chain and range poles is staking a proposed canal through the fen, arguing with his own stakes. He invites the party to witness the dispute and take a side."
+  },
+  {
+    "id": "minor-swamp-09",
+    "terrain": "swamp",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Slow Wake",
+    "description": "A wake opens and closes across the far channel — something long and unhurried turning in the deep water. Herons lift off without a sound, and the ripples reach shore a full minute later."
+  },
+  {
+    "id": "minor-swamp-10",
+    "terrain": "swamp",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Cypress Knees",
+    "description": "A stand of cypress rises from the water on flared roots, their knees arched like a crowd of heads. The walk among them is quiet as a library, and an old heron's nest sits at eye-height on every third tree."
+  },
+  {
+    "id": "minor-swamp-11",
+    "terrain": "swamp",
+    "type": "npc",
+    "weight": 10,
+    "title": "Snare Trapper",
+    "description": "A trapper walks a log corduroy checking line snags, delighted to show the party his method. He grumbles about muskrats the whole way and shares his tea at the end of it."
+  },
+  {
+    "id": "minor-swamp-12",
+    "terrain": "swamp",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Waymarker Posts",
+    "description": "A row of moss-eaten waymarker posts follows an old causeway, each topped with a carved face — river, owl, child. They were set by a generation that walked here when the water was lower."
+  },
+  {
+    "id": "minor-tundra-01",
+    "terrain": "tundra",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Guide Cairn",
+    "description": "A cairn as tall as a man stacks on the whiteout flat, built by trappers as a marker across the featureless snow. A splinter of bark and a stub of pencil are tucked in its leeward side for whoever comes next."
+  },
+  {
+    "id": "minor-tundra-02",
+    "terrain": "tundra",
+    "type": "npc",
+    "weight": 12,
+    "title": "Fur Trapper",
+    "description": "A trapper with a dog team heads for the coast trade, comparing the party's route notes against his own. By agreement you share a stew, and by the time it is done you both know a better way past the frozen lake."
+  },
+  {
+    "id": "minor-tundra-03",
+    "terrain": "tundra",
+    "type": "discovery",
+    "weight": 15,
+    "title": "Green Sky",
+    "description": "The sky ripens green and violet over the snow, bright enough that the flat reads as noon. The party's shadows slide across it like slow clouds, and no one speaks for a while."
+  },
+  {
+    "id": "minor-tundra-04",
+    "terrain": "tundra",
+    "type": "npc",
+    "weight": 10,
+    "title": "Ice Cutters",
+    "description": "A crew cuts clear ice for a hall downriver, stacking blocks like playing cards. They invite the party to test the thickest block with a knuckle and argue about which note means ready."
+  },
+  {
+    "id": "minor-tundra-05",
+    "terrain": "tundra",
+    "type": "npc",
+    "weight": 10,
+    "title": "Reindeer Herder",
+    "description": "A herder follows a band across the frost-heaved ground, calling softly and counting twice a day. One calf, she reports, keeps inventing new parents, and the band permits it."
+  },
+  {
+    "id": "minor-tundra-06",
+    "terrain": "tundra",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Patterned Ground",
+    "description": "Polygons of frost-cracked stones tile the tundra like a paved road, each stone jostled into place by a century of freeze and thaw. Walking them is like walking a coin mosaic, and the click carries for a long way."
+  },
+  {
+    "id": "minor-tundra-07",
+    "terrain": "tundra",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Musk Ox Line",
+    "description": "A musk ox herd moves across a far basin in a slow dark line, heads down, not even interested. The party may watch them the whole way to the next camp and will be politely ignored the entire time."
+  },
+  {
+    "id": "minor-tundra-08",
+    "terrain": "tundra",
+    "type": "npc",
+    "weight": 10,
+    "title": "Wind Reader",
+    "description": "An old woman crosses the flat with bone needles and a strip of knotted cord, reading wind and cloud like a chart. She declines to explain how she does it, but demonstrates once, and the party sees the logic."
+  },
+  {
+    "id": "minor-tundra-09",
+    "terrain": "tundra",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Hide Lean-To",
+    "description": "A lean-to of stretched hides shelters a fire ring with the last coal still grey-warm. A pair of boots sits heel-to-heel to dry; the trapper is somewhere on the ice and will be back before dark."
+  },
+  {
+    "id": "minor-tundra-10",
+    "terrain": "tundra",
+    "type": "discovery",
+    "weight": 10,
+    "title": "River Shrine",
+    "description": "At a river crossing, a charm of stacked stones and driftwood takes safe passage seriously — horsehair and rags tied by every traveller who has crossed. The whole thing sways in the wind and has never once fallen."
+  },
+  {
+    "id": "minor-tundra-11",
+    "terrain": "tundra",
+    "type": "npc",
+    "weight": 8,
+    "title": "Aurora Watcher",
+    "description": "A watcher is camped on a rise with a brass telescope and a logbook, waiting for a display the guides promised. She invites the party to sign the guest page, which is full of names from three countries."
+  },
+  {
+    "id": "minor-tundra-12",
+    "terrain": "tundra",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Lost Sled Team",
+    "description": "A dog team wanders the flat with no teamster in sight, all pulling in the same direction out of sheer habit. The party follows at a distance and watches the lead dog stop at a snow-drifted camp, sit, and wait."
+  },
+  {
+    "id": "minor-beach-01",
+    "terrain": "beach",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Shell Midden",
+    "description": "An old middens stands a generation of meals deep, its bank polished by tide and rain. A wedge cut into its face shows layers like strata, each band a different season's dinner."
+  },
+  {
+    "id": "minor-beach-02",
+    "terrain": "beach",
+    "type": "npc",
+    "weight": 10,
+    "title": "Salt Boiler",
+    "description": "A family boils seawater in iron pans to salt fish, the whole strand smelling of brine and woodsmoke. They invite the party to taste the last pan and argue cheerfully about whose turn it is to skim."
+  },
+  {
+    "id": "minor-beach-03",
+    "terrain": "beach",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Sea Stack Walk",
+    "description": "A row of sea stacks stands offshore like a fallen colonnade, each carved by a century of surf into a different shape. At low water the party can walk out to the nearest and eat lunch on top of it."
+  },
+  {
+    "id": "minor-beach-04",
+    "terrain": "beach",
+    "type": "npc",
+    "weight": 12,
+    "title": "Duneside Boatbuilder",
+    "description": "A boatbuilder's shed sits on the dune line, a half-planked coracle on tressels. She explains her grandmother's design and lets the party choose the wood for the stem-piece, oak or ash, while she argues for both."
+  },
+  {
+    "id": "minor-beach-05",
+    "terrain": "beach",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Cliff-Face Shrine",
+    "description": "A niche cut into the cliff base above the tide line holds a small carved figure worn smooth by salt spray. Sailors left coins, shells, and ribbons, and the offering pile is heavier than the figure it guards."
+  },
+  {
+    "id": "minor-beach-06",
+    "terrain": "beach",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Seal Watch",
+    "description": "A grey seal hauls out on a sandbar ahead of the party and watches them from ten paces. Every time they close the distance, it slips into the water, waits thirty paces downstream, and hauls out again."
+  },
+  {
+    "id": "minor-beach-07",
+    "terrain": "beach",
+    "type": "npc",
+    "weight": 10,
+    "title": "Boat Launch",
+    "description": "A family launches a new boat with the neighbours for witnesses and a toast of something strong. They ask the party to hold the bow while the family argues about whose idea the figurehead was."
+  },
+  {
+    "id": "minor-beach-08",
+    "terrain": "beach",
+    "type": "npc",
+    "weight": 12,
+    "title": "Dune Farmer",
+    "description": "A farmer tends a garden behind the dune, watered from rain-butts and stubbornness. He shows the party his windbreak of driftwood stakes and says the salt in the soil suits the onions."
+  },
+  {
+    "id": "minor-beach-09",
+    "terrain": "beach",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Driftwood Camp",
+    "description": "A camp sits on the shell terrace above the tide line — a windbreak of driftwood, a fire ring of cold ashes, and a line of rocks weighting an oilskin sheet. The owner went to the dune spring and will be back for it."
+  },
+  {
+    "id": "minor-beach-10",
+    "terrain": "beach",
+    "type": "discovery",
+    "weight": 15,
+    "title": "Cliff Blowhole",
+    "description": "The rising swell compresses in a sea cave and exhales through a chimney in the cliff with a sound like a distant gun. Gulls ride the updraft and scream in tandem, unimpressed."
+  },
+  {
+    "id": "minor-beach-11",
+    "terrain": "beach",
+    "type": "npc",
+    "weight": 10,
+    "title": "Sailor Ashore",
+    "description": "An old sailor came ashore to end his voyaging and now mends crab pots on the strand. He tells the coast's ugliest weather stories to anyone who sits still long enough to hear them."
+  },
+  {
+    "id": "minor-beach-12",
+    "terrain": "beach",
+    "type": "npc",
+    "weight": 8,
+    "title": "Net Menders",
+    "description": "Three women mend nets on the strand to a braid-song older than any church. They hand the party a needle for a turn, and the song loses track midway through, to everyone's delight."
   }
 ]

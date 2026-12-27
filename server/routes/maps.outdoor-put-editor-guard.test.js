@@ -65,7 +65,8 @@ const STORED_HEX = {
     panY: 0,
 };
 
-// The exact 15-key envelope hex useMapLoader.buildHexEnvelope PUTs.
+// The exact 16-key envelope hex useMapLoader.buildHexEnvelope PUTs
+// (placedEncounters joined with R7 — the loader's authored-content slot).
 function hexEnvelope(overrides = {}) {
     return {
         type: 'outdoor',
@@ -76,6 +77,7 @@ function hexEnvelope(overrides = {}) {
         rivers: [],
         roads: [],
         pois: STORED_HEX.pois,
+        placedEncounters: [],
         zoom: 1,
         panX: 0,
         panY: 0,

@@ -26,7 +26,7 @@ function makeProps(overrides = {}) {
         hexRows: 10,
         onPositionChange: vi.fn(),
         onEncounter: vi.fn(),
-        onAdvance: vi.fn(),
+        onCamp: vi.fn(),
         onCancelTravel: vi.fn(),
         travelMode: 'inactive',
         svgRef: { current: null },
@@ -97,12 +97,12 @@ describe('PartyMarkerLayer', () => {
 
     describe('context menu', () => {
         it.each([
-            { travelMode: 'inactive', open: true, visible: ['Start Encounter'], hidden: ['Advance One Hex', 'Cancel Travel'] },
-            { travelMode: 'active', open: true, visible: ['Advance One Hex', 'Cancel Travel'], hidden: ['Start Encounter'] },
+            { travelMode: 'inactive', open: true, visible: ['Start Encounter'], hidden: ['Camp Here', 'End Travel'] },
+            { travelMode: 'active', open: true, visible: ['Camp Here', 'End Travel'], hidden: ['Start Encounter'] },
             // Closed case per branch: pins the contextMenuOpen guard on BOTH
             // menu IIFEs (the inactive branch's guard is otherwise unexercised).
-            { travelMode: 'inactive', open: false, visible: [], hidden: ['Start Encounter', 'Advance One Hex', 'Cancel Travel'] },
-            { travelMode: 'active', open: false, visible: [], hidden: ['Start Encounter', 'Advance One Hex', 'Cancel Travel'] },
+            { travelMode: 'inactive', open: false, visible: [], hidden: ['Start Encounter', 'Camp Here', 'End Travel'] },
+            { travelMode: 'active', open: false, visible: [], hidden: ['Start Encounter', 'Camp Here', 'End Travel'] },
         ])('shows the $travelMode menu only when open ($open)', ({ travelMode, open, visible, hidden }) => {
             renderMarker({ contextMenuOpen: open, travelMode, position: { col: 5, row: 3 } });
             for (const item of visible) {
@@ -186,6 +186,40 @@ describe('PartyMarkerLayer', () => {
             move();
             release();
             expect(props.onPositionChange).not.toHaveBeenCalled();
+        });
+    });
+
+    // GM ghost (hex-crawl-travel-rework Phase 2, owner ruling R5): while the
+    // party is LOST the believed hex is the shared marker face; the GM-only
+    // ghost renders the ACTUAL hex. The prop is caller-gated (GM + lost only)
+    // — null renders the old face byte-for-byte.
+    describe('GM ghost (believed vs actual while lost)', () => {
+        it('renders no ghost when ghostPosition is absent (the not-lost face)', () => {
+            renderMarker();
+            expect(document.querySelector('.party-marker-ghost')).toBeNull();
+        });
+
+        it('renders the actual hex as a dashed GM ghost at the ghost position', () => {
+            renderMarker({ position: { col: 2, row: 3 }, ghostPosition: { col: 3, row: 3 } });
+            const ghost = document.querySelector('.party-marker-ghost');
+            expect(ghost).not.toBeNull();
+            expect(ghost.textContent).toContain('GM');
+            // The ghost hex sits at the ACTUAL hex's pixel center — one hex
+            // east of the believed marker in this fixture.
+            const ghostPath = ghost.querySelector('path');
+            const actual = hexToPixel(3, 3, HEX_SIZE);
+            const expected = hexToSVGPath(actual.x, actual.y, HEX_SIZE);
+            expect(ghostPath.getAttribute('d')).toBe(expected);
+            // The believed marker still renders its own face at ITS hex.
+            const believed = hexToPixel(2, 3, HEX_SIZE);
+            const mainPath = document.querySelector('.party-marker-layer > path');
+            expect(mainPath.getAttribute('d')).toBe(hexToSVGPath(believed.x, believed.y, HEX_SIZE));
+        });
+
+        it('the ghost is display-only — no pointer handlers on the ghost group', () => {
+            renderMarker({ position: { col: 0, row: 0 }, ghostPosition: { col: 1, row: 0 } });
+            const ghost = document.querySelector('.party-marker-ghost');
+            expect(ghost.getAttribute('pointer-events')).toBe('none');
         });
     });
 });

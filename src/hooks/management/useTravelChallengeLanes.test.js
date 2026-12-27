@@ -48,6 +48,21 @@ const CHALLENGE_DEFS = [
     onSuccess: { effects: [{ kind: 'eventMod', shift: -0.03, hexes: 2 }] },
     onFail: { effects: [{ kind: 'hp', mode: 'damage', amount: 6 }, { kind: 'exhaustion', delta: 1 }] },
   },
+  // R8 (Phase 4): the enforced forage challenge — the camp seam's row, mirrored
+  // from /data/travel-challenges.json (the success refills the rations pool per
+  // member and sheds exhaustion; the failure charges it).
+  {
+    id: 'wilderness-forage', title: 'Forage for the Party', description: 'The packs are empty.',
+    kind: 'hazard', terrains: ['plains'],
+    approaches: [
+      { label: 'Read the country', ability: 'Survival', dc: 13, successText: 'Fed.', failureText: 'Hungry.' },
+      { label: 'Set snares', ability: 'Survival', dc: 12, successText: 'Fed.', failureText: 'Hungry.' },
+    ],
+    successesNeeded: 1, failuresAllowed: 1,
+    onSuccess: { effects: [{ kind: 'rations', perMember: true }, { kind: 'exhaustion', delta: -1 }] },
+    onPartial: { effects: [] },
+    onFail: { effects: [{ kind: 'exhaustion', delta: 1 }] },
+  },
 ];
 
 const shouldTriggerEvent = vi.fn(() => false);
@@ -151,6 +166,17 @@ function makeCtx(overrides = {}) {
     setAccruedCost: vi.fn(),
     setRerollsRemaining: vi.fn(),
     enhanceCombatEvent: vi.fn((event) => event),
+    // R6 (Phase 3): the pressure counter the wander roll climbs from + the
+    // reset callback the owner hook pays on any fired encounter.
+    pressureCounter: 0,
+    onEncounterFired: vi.fn(),
+    // R7 (Phase 3): the placements + consumed marks + fired callback.
+    placedEncounters: [],
+    consumedPlacements: [],
+    onPlacedFired: vi.fn(),
+    // R8 (Phase 4): the forage refill's party size + rations setter.
+    partySize: 0,
+    setPartyRations: vi.fn(),
     ...overrides,
   };
 }
@@ -227,6 +253,89 @@ describe('useTravelChallengeLanes — the fire lane', () => {
     act(() => { fired = result.current.fireTravelInterrupt({ terrain: 'plains', nextHex: { col: 9, row: 9 } }); });
     expect(fired).toBeNull();
     expect(ctx.setTravelRoute).not.toHaveBeenCalled();
+  });
+
+  // R6 (owner ruling 2026-12-27): the pressure climb resets to the opening
+  // face on ANY fired encounter — the lanes hook pays the reset through the
+  // owner hook's callback at all three fire points; a refused roll pays none.
+  it('a fired encounter pays the pressure reset; a refused roll pays none', async () => {
+    const refused = await mountLanes({ pressureCounter: 3 });
+    act(() => { refused.result.current.fireTravelInterrupt({ terrain: 'plains' }); });
+    expect(refused.ctx.onEncounterFired).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    _stores.clear();
+    shouldTriggerEvent.mockReturnValue(true);
+    randomSpy.mockReturnValue(0.9);
+    const fired = await mountLanes({ pressureCounter: 3 });
+    act(() => { fired.result.current.fireTravelInterrupt({ terrain: 'plains' }); });
+    expect(fired.ctx.onEncounterFired).toHaveBeenCalledTimes(1);
+  });
+
+  // R7 (owner ruling 2026-12-27): a placed encounter guarding the entered hex
+  // REPLACES the wander roll for it — never additive. The proximity roll is a
+  // d4 against the falloff numerator; a fired placement pays the owner hook's
+  // callback (consume + counter reset); a failed one ends the hex with no
+  // wander roll standing in; a consumed one-shot no longer guards.
+  it('a placed encounter guarding the hex replaces the wander roll (R7)', async () => {
+    shouldTriggerEvent.mockReturnValue(true); // would fire if it stood in
+    randomSpy.mockReturnValue(0.9); // rollDie(4) → 4 → the exact hex's 4/4 hits
+    const { result, ctx } = await mountLanes({
+      placedEncounters: [{ id: 'pe-1', encounterId: 'enc-1', col: 5, row: 5, repeat: false }],
+    });
+    let fired;
+    act(() => { fired = result.current.fireTravelInterrupt({ terrain: 'plains', nextHex: { col: 5, row: 5 } }); });
+    expect(fired.placed.id).toBe('pe-1');
+    expect(ctx.onPlacedFired).toHaveBeenCalledTimes(1);
+    expect(shouldTriggerEvent).not.toHaveBeenCalled();
+
+    // A consumed one-shot no longer guards: the wander roll stands again.
+    vi.clearAllMocks();
+    _stores.clear();
+    shouldTriggerEvent.mockReturnValue(false);
+    const consumed = await mountLanes({
+      placedEncounters: [{ id: 'pe-1', encounterId: 'enc-1', col: 5, row: 5, repeat: false }],
+      consumedPlacements: ['pe-1'],
+    });
+    let fired2;
+    act(() => { fired2 = consumed.result.current.fireTravelInterrupt({ terrain: 'plains', nextHex: { col: 5, row: 5 } }); });
+    expect(fired2).toBeNull();
+    expect(consumed.ctx.onPlacedFired).not.toHaveBeenCalled();
+  });
+
+  it('a failed placed roll ends the hex with NO wander roll standing in', async () => {
+    shouldTriggerEvent.mockReturnValue(true);
+    randomSpy.mockReturnValue(0.9); // rollDie(4) → 4 > the adjacent 3/4 numerator
+    const { result, ctx } = await mountLanes({
+      placedEncounters: [{ id: 'pe-2', encounterId: 'enc-2', col: 6, row: 5, repeat: false }],
+    });
+    let fired;
+    act(() => { fired = result.current.fireTravelInterrupt({ terrain: 'plains', nextHex: { col: 5, row: 5 } }); });
+    expect(fired).toBeNull();
+    expect(ctx.onPlacedFired).not.toHaveBeenCalled();
+    expect(shouldTriggerEvent).not.toHaveBeenCalled();
+  });
+
+  // R8 (owner ruling 2026-12-27): the forage success effect refills the
+  // rations pool one ration per member (the lane reads the party size; the
+  // data never encodes it) and sheds exhaustion through the existing lane.
+  it('the forage success effect refills the rations pool per member (R8)', async () => {
+    const { result, ctx } = await mountLanes({ partySize: 2 });
+    act(() => { result.current.openForageChallenge(); });
+    expect(result.current.activeChallenge.id).toBe('wilderness-forage');
+    let resolved;
+    act(() => { resolved = result.current.resolveChallenge('success'); });
+    expect(resolved.outcome).toBe('success');
+    // The rations effect is an updater (the lane reads the pool, not a stale
+    // copy): applied against a previous pool of 4 with party size 2 → 6.
+    const updater = ctx.setPartyRations.mock.calls[0][0];
+    expect(updater(4)).toBe(6);
+    // The exhaustion shed rides the existing delta lane (−1 per character,
+    // written only on a real change — the level starts at 1 here).
+    getRuntimeValue.mockImplementation((_name, key) => (key === 'exhaustionLevel' ? 1 : null));
+    act(() => { result.current.openForageChallenge(); });
+    act(() => { result.current.resolveChallenge('success'); });
+    expect(setRuntimeValue).toHaveBeenCalledWith('Hero', 'exhaustionLevel', 0, 'test-campaign');
   });
 
   it('a wander CHALLENGE row opens the modal (source wander) + records the ledger', async () => {

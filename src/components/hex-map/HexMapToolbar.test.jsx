@@ -36,6 +36,7 @@ const BUTTON_TITLE_ORDER = [
     'Zoom in',
     'Zoom out',
     'Reset view',
+    'Center on party',
     'Resize map',
 ];
 
@@ -52,6 +53,7 @@ const VISITOR_TITLE_ORDER = [
     'Zoom in',
     'Zoom out',
     'Reset view',
+    'Center on party',
 ];
 
 describe('HexMapToolbar', () => {
@@ -139,6 +141,7 @@ describe('HexMapToolbar', () => {
             'Zoom in',
             'Zoom out',
             'Reset view',
+            'Center on party',
         ]);
         expect(container.querySelector('.terrain-selector')).toBeNull();
         expect(container.querySelector('.hex-map-grid-size')).toBeNull();

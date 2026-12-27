@@ -92,6 +92,7 @@ const loadedMap = () => ({
     rivers: [{ hexes: ['2,2'] }],
     roads: [],
     pois: [{ name: 'Watchtower' }],
+    placedEncounters: [],
     gridSize: 12,
     hexCols: hexColsForSquare(12),
     miPerHex: 6,
@@ -119,6 +120,7 @@ const savedSnapshot = (overrides = {}) => ({
     rivers: [{ hexes: ['2,2'] }],
     roads: [],
     pois: [{ name: 'Watchtower' }],
+    placedEncounters: [],
     zoom: 3,
     panX: PAN_12.x,
     panY: PAN_12.y,
@@ -216,16 +218,18 @@ describe('useMapLoader - API & persistence', () => {
     // this file owns the CARRY leg — the first unrelated edit re-PUTs the
     // SAME travelState instead of clobbering it back to null.
     it('a loaded trip is carried, not clobbered, by the first unrelated edit', async () => {
+        // The reduced publish-snapshot shape (owner ruling 2026-12-27): the
+        // manual-step model retired the path lane — a resumed trip carries no
+        // path/pathIndex bytes.
         const midTripBytes = {
             travelMode: 'traveling',
             travelPace: 'normal',
             destination: { col: 14, row: 10 },
-            path: [{ col: 18, row: 10 }, { col: 17, row: 10 }, { col: 16, row: 10 }],
-            pathIndex: 2,
             accruedCost: 3,
             dailyBudget: 4,
             dayExhausted: true,
             forcedMarchHours: 1,
+            believedPosition: { col: 13, row: 10 },
         };
         mapsService.loadMapData.mockResolvedValue({ ...loadedMap(), travelState: midTripBytes });
         const { result } = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
@@ -238,6 +242,52 @@ describe('useMapLoader - API & persistence', () => {
         expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, savedSnapshot({
             weather: 'rain',
             travelState: midTripBytes,
+        }));
+    });
+
+    // Placed-encounter plumbing (hex-crawl-travel-rework R7): the doc's
+    // authored ambush list loads into the slot the travel roll lane reads,
+    // and the CARRY law holds like every other authored collection — an
+    // unrelated edit re-PUTs the SAME placements instead of clobbering them
+    // (the whole-doc replace can never drop a GM's placements).
+    it('adopts the doc placedEncounters into the slot and carries them through an unrelated edit', async () => {
+        const placements = [
+            { id: 'place-1', encounterId: 'goblin-ambush', col: 3, row: 4, repeat: false },
+            { id: 'place-2', encounterId: 'river-ambush', col: 8, row: 2, repeat: true },
+        ];
+        mapsService.loadMapData.mockResolvedValue({ ...loadedMap(), placedEncounters: placements });
+        const { result } = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
+        await waitFor(() => expect(result.current.loading).toBe(false));
+
+        // The travel roll lane's read seam: the slot holds the doc's rows.
+        expect(result.current.placedEncounters).toEqual(placements);
+
+        // An unrelated edit (party move) re-PUTs the SAME placements.
+        act(() => { result.current.setPartyPosition({ col: 1, row: 1 }); });
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, savedSnapshot({
+            placedEncounters: placements,
+            partyPosition: { col: 1, row: 1 },
+        }));
+    });
+
+    // The canonical ABSENCE read: a keyless doc (the pre-R7 disk shape) drops
+    // the slot to the empty list — the loader's collection default — and the
+    // settling write stamps it (the weather/rivers adoption idiom, one write).
+    it('adopts the empty list for a keyless doc and settles it with one stamping PUT', async () => {
+        const doc = loadedMap();
+        delete doc.placedEncounters;
+        mapsService.loadMapData.mockResolvedValue(doc);
+        const { result } = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
+        await waitFor(() => expect(result.current.loading).toBe(false));
+
+        expect(result.current.placedEncounters).toEqual([]);
+
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, savedSnapshot({
+            placedEncounters: [],
         }));
     });
 
@@ -300,6 +350,7 @@ describe('useMapLoader - API & persistence', () => {
             rivers: [],
             roads: [],
             pois: [{ name: 'Fen Shrine' }],
+            placedEncounters: [],
             gridSize: 14,
             hexCols: hexColsForSquare(14),
             miPerHex: 6,
@@ -357,6 +408,7 @@ describe('useMapLoader - API & persistence', () => {
             rivers: [],
             roads: [],
             pois: [{ name: 'Fen Shrine' }],
+            placedEncounters: [],
             zoom: 4,
             panX: PAN_14.x,
             panY: PAN_14.y,
@@ -390,12 +442,11 @@ describe('useMapLoader - API & persistence', () => {
             travelMode: 'traveling',
             travelPace: 'normal',
             destination: { col: 14, row: 10 },
-            path: [{ col: 18, row: 10 }],
-            pathIndex: 0,
             accruedCost: 3,
             dailyBudget: 4,
             dayExhausted: false,
             forcedMarchHours: 0,
+            believedPosition: { col: 13, row: 10 },
             // A NON-EMPTY trail: the fresh map must not resurrect it either —
             // the synced-empty collapse is only pristine once the previous
             // map's trail bytes are gone.
@@ -435,7 +486,8 @@ describe('useMapLoader - API & persistence', () => {
         expect(result.current.resumedTripRef.current).toBe(false);
         // buildTravelInit({}, null) — the adopt path's own builder, empty
         // source + no weather: the zero shape (dailyBudget 4 = the mocked
-        // getDailyHexBudget('normal')).
+        // getDailyHexBudget('normal')). The reduced snapshot shape — no
+        // path/pathIndex (the path lane died with the manual-step model).
         expect(result.current.travelInit).toEqual({
             travelMode: 'inactive',
             travelPace: 'normal',
@@ -443,9 +495,8 @@ describe('useMapLoader - API & persistence', () => {
             accruedCost: 0,
             dailyBudget: 4,
             destination: null,
-            path: [],
-            pathIndex: 0,
             dayExhausted: false,
+            believedPosition: null,
         });
         expect(result.current.rivers).toEqual([]);
         expect(result.current.roads).toEqual([]);
@@ -468,6 +519,7 @@ describe('useMapLoader - API & persistence', () => {
             rivers: [],
             roads: [],
             pois: [],
+            placedEncounters: [],
             zoom: MIN_ZOOM,
             panX: 0,
             panY: 0,
@@ -538,6 +590,7 @@ describe('useMapLoader - API & persistence', () => {
             rivers: [{ hexes: ['2,2'] }],
             roads: [],
             pois: [{ name: 'Watchtower' }],
+            placedEncounters: [],
             zoom: 3,
             panX: PAN_12.x,
             panY: PAN_12.y,
@@ -603,7 +656,8 @@ describe('useMapLoader - API & persistence', () => {
             partyPosition: { col: 12, row: 6 },
             seed: 7,
             generationOpts: { mode: 'terrain', gridSize: 12, seed: 7 },
-            // NO rivers/roads/marchingOrder/weather/travelState keys at all.
+            // NO rivers/roads/marchingOrder/weather/travelState/placedEncounters
+            // keys at all — the settling write stamps every adoption default.
         });
         const utils = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
         await waitFor(() => expect(utils.result.current.loading).toBe(false));
@@ -624,6 +678,7 @@ describe('useMapLoader - API & persistence', () => {
             rivers: [],
             roads: [],
             pois: [],
+            placedEncounters: [],
             zoom: VIEW_RESET_ZOOM,
             panX: centered.x,
             panY: centered.y,

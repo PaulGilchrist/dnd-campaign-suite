@@ -1,7 +1,8 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-27 00:49:00
 // useTravelRoutePlanning (travel-route-choices plan §3): the destination-click
-// branching contract — feature OFF → today's single A* commit; visitor origin
+// branching contract — feature OFF → today's plain advisor target (setDestination,
+// no pathfinding — the manual-step model); visitor origin
 // → named refusal toast + one advisory audit row (owner ruling: route choice
 // is GM-only); GM → generate, then 0 candidates → today's commit / 1 →
 // auto-commit (today's behavior, route identity attached) / 2–3 → the picker.
@@ -54,7 +55,7 @@ function makeTravelMgmt(overrides = {}) {
     currentPosition: null,
     travelRoute: null,
     startPlanning: vi.fn(), cancelTravel: vi.fn(),
-    setDestinationAndPath: vi.fn(),
+    setDestination: vi.fn(),
     commitRoute: vi.fn(() => true),
     rollRouteKnowledge: vi.fn(() => null),
     ...overrides,
@@ -84,10 +85,10 @@ beforeEach(() => {
 });
 
 describe('planRouteChoice — the branching contract', () => {
-  it('journeyChoices OFF: commits today\'s single A* path (the feature switch is a switch)', async () => {
+  it('journeyChoices OFF: sets the plain advisor destination (the feature switch is a switch)', async () => {
     const { result, travelMgmt } = setup({ journeyChoices: false });
     await act(async () => { await result.current.planRouteChoice(DEST); });
-    expect(travelMgmt.setDestinationAndPath).toHaveBeenCalledWith(DEST);
+    expect(travelMgmt.setDestination).toHaveBeenCalledWith(DEST);
     expect(generateRouteCandidates).not.toHaveBeenCalled();
     expect(travelMgmt.commitRoute).not.toHaveBeenCalled();
   });
@@ -96,7 +97,7 @@ describe('planRouteChoice — the branching contract', () => {
     const { result, travelMgmt, addEntry, showMapToast } = setup({ isLocalhost: false });
     await act(async () => { await result.current.planRouteChoice(DEST); });
     expect(showMapToast).toHaveBeenCalledWith(ROUTE_CHOICE_VISITOR_REFUSAL, 4000);
-    expect(travelMgmt.setDestinationAndPath).not.toHaveBeenCalled();
+    expect(travelMgmt.setDestination).not.toHaveBeenCalled();
     expect(travelMgmt.commitRoute).not.toHaveBeenCalled();
     expect(generateRouteCandidates).not.toHaveBeenCalled();
     expect(addEntry).toHaveBeenCalledTimes(1);
@@ -107,10 +108,10 @@ describe('planRouteChoice — the branching contract', () => {
     expect(row.message).toMatch(/visitor origin/i);
   });
 
-  it('GM + zero candidates: falls back to today\'s commit (the feature declines the board)', async () => {
+  it('GM + zero candidates: falls back to the plain destination commit (the feature declines the board)', async () => {
     const { result, travelMgmt } = setup();
     await act(async () => { await result.current.planRouteChoice(DEST); });
-    expect(travelMgmt.setDestinationAndPath).toHaveBeenCalledWith(DEST);
+    expect(travelMgmt.setDestination).toHaveBeenCalledWith(DEST);
     expect(travelMgmt.commitRoute).not.toHaveBeenCalled();
   });
 
@@ -120,7 +121,7 @@ describe('planRouteChoice — the branching contract', () => {
     const { result, travelMgmt, addEntry } = setup();
     await act(async () => { await result.current.planRouteChoice(DEST); });
     expect(travelMgmt.commitRoute).toHaveBeenCalledWith(only);
-    expect(travelMgmt.setDestinationAndPath).not.toHaveBeenCalled();
+    expect(travelMgmt.setDestination).not.toHaveBeenCalled();
     expect(result.current.routeCandidates).toEqual([]);
     const row = addEntry.mock.calls[0][0];
     expect(row.action).toBe('route_committed');
@@ -135,7 +136,7 @@ describe('planRouteChoice — the branching contract', () => {
     await act(async () => { await result.current.planRouteChoice(DEST); });
     expect(result.current.routeCandidates).toEqual(candidates);
     expect(travelMgmt.commitRoute).not.toHaveBeenCalled();
-    expect(travelMgmt.setDestinationAndPath).not.toHaveBeenCalled();
+    expect(travelMgmt.setDestination).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
   });
 
@@ -192,8 +193,8 @@ describe('commitRoute + picker lifecycle', () => {
     await act(async () => { await result.current.planRouteChoice(DEST); });
     expect(result.current.routeCandidates).toHaveLength(2);
 
-    // Cancel/arrival flip travelMgmt.isTravelActive (the panel unmounts with
-    // the trip anyway); the rerender drives the hook's clear effect.
+    // Cancel/end-travel flips travelMgmt.isTravelActive (the panel unmounts
+    // with the trip anyway); the rerender drives the hook's clear effect.
     travelMgmt.isTravelActive = false;
     rerender();
     expect(result.current.routeCandidates).toEqual([]);

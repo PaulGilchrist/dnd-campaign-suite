@@ -56,6 +56,7 @@ const OUTDOOR_DOC = {
     rivers: [],
     roads: [],
     pois: [{ id: 'poi-1', name: 'Watchtower', col: 11, row: 15, visible: true }],
+    placedEncounters: [],
     zoom: 2,
     panX: SETTLED_PAN.x,
     panY: SETTLED_PAN.y,

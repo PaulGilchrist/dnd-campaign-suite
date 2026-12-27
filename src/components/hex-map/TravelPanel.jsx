@@ -1,23 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { TRAVEL_PACES, formatTravelTime, getHexTravelTime } from '../../services/campaign/travelService.js';
+import { TRAVEL_PACES, formatTravelTime, formatMoveCost, getHexTravelTime } from '../../services/campaign/travelService.js';
 import { EVENT_FREQUENCIES, eventChanceBreakdown } from '../../services/campaign/randomEventService.js';
+import { pressureDieSize } from '../../services/campaign/travelPressureService.js';
 import { eventModShiftValue } from '../../services/campaign/travelEventPool.js';
-import { TRIP_ARRIVAL_MESSAGE, FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
-import { hexKey } from '../../services/maps/hexMapUtils.js';
+import { FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
+import { hexKey, offsetNeighbors } from '../../services/maps/hexMapUtils.js';
 import NarrationControl from '../initiative/NarrationControl.jsx';
 import TravelRouteCard from './TravelRouteCard.jsx';
-
-// Stale-arrival prose gate (improve 2026-12-05 run-AY quiet arming):
-// travel-lastMessage survives arrival BY DESIGN (the arrival toast + the
-// observer echo notice read it after the panel unmounts), and the deferred
-// resets no longer null it at arming. So a freshly armed planning panel with
-// NO route yet would otherwise open on the PREVIOUS session's arrival
-// sentence. A route always exists while the arrival prose is honest (arrival
-// is an advance seam), so route-less + arrival text = stale — suppress the
-// line, never the stored byte. Hoisted to keep TravelPanel under the
-// complexity cap.
-const staleArrivalEcho = (path, lastMessage) =>
-  (path?.length ?? 0) === 0 && lastMessage === TRIP_ARRIVAL_MESSAGE;
 
 // Stale zero-budget FM refusal gate (improve 2026-12-09 run CI): the FM
 // refusal sentence rides travel-lastMessage, but the condition that produced
@@ -79,7 +68,7 @@ function TravelExhaustedBanner({ exhausted, partyHasMaxExhaustion, onForceCamp, 
 // (rolls the new day's weather, refreshes the budget from the NEW roll).
 // Hidden while the exhausted banner is up — it already carries Camp.
 // Banner noun derived from weather.label — the same field the runtime
-// travel-lastMessage uses in useTravelManagement (advanceOneHex cost-null
+// travel-lastMessage uses in useTravelManagement (stepToHex cost-null
 // branch) — so the two surfaces cannot drift if a future non-"Extreme"
 // weather gains moveCostMod:null (backlog 2026-10-27-H). Missing/blank label
 // degrades to the capitalized condition, else the neutral "Extreme" — never
@@ -134,7 +123,7 @@ function TravelForcedMarchStatus({ forcedMarchHours, dailyBudget }) {
   );
 }
 
-function TravelWeatherSection({ weather, onReRollWeather }) {
+function TravelWeatherSection({ weather, isLocalhost, onReRollWeather }) {
   if (!weather) return null;
   return (
     <div className="travel-panel-weather">
@@ -144,9 +133,15 @@ function TravelWeatherSection({ weather, onReRollWeather }) {
       </span>
       <span className="travel-weather-label">{weather.label}</span>
       <span className="travel-weather-desc">{weather.description}</span>
-      <button className="travel-weather-reroll" onClick={onReRollWeather} title="Re-roll weather">
-        <i className="fa-solid fa-dice"></i>
-      </button>
+      {/* R13 (owner 2026-12-27): a MANUAL weather re-roll is a GM narration
+          adjustment (camp already re-rolls the weather openly at the shared
+          seam) — a player clicking it would change the shared environment on
+          a whim. The weather READOUT itself stays every-origin. */}
+      {isLocalhost && (
+        <button className="travel-weather-reroll" onClick={onReRollWeather} title="Re-roll weather">
+          <i className="fa-solid fa-dice"></i>
+        </button>
+      )}
     </div>
   );
 }
@@ -166,9 +161,16 @@ const FM_MAX_EXHAUSTION_TITLE = 'Cannot forced march — a party member has reac
 // and attributes every non-zero modifier. With no route planned yet the roll's
 // terrain is undetermined, and a non-numeric encounterMod poisons the total
 // (the roll fail-closes), so both cases fall back to the honest base label.
-// Chip tooltips keep the per-frequency BASE — terrain changes per hex, so the
-// stable per-frequency number belongs there.
-const frequencyChance = (f) => `${Math.round((f ? f.chance : 0) * 100)}% chance per hex`;
+// R6 (hex-crawl-travel-rework): the BASE leg is now the pressure die — the
+// frequency picks the die, the quiet-hex counter climbs it one face at a time
+// ((quiet+1)/dieSize). The row shows every leg including the pressure leg in
+// real-dice form (owner: real dice only); the chip tooltips carry the same die
+// copy (the frequency is stable; the terrain leg is not).
+const pressureDieCopy = (key) => {
+  const die = pressureDieSize(key);
+  if (!die) return 'no rolls';
+  return `1-in-${die} climbing (d${die})`;
+};
 const lookupFrequency = (key) => EVENT_FREQUENCIES[key] || EVENT_FREQUENCIES.none;
 const modPart = (value, label) =>
   `${value > 0 ? '+' : '-'}${Math.abs(Math.round(value * 100))} ${label}`;
@@ -189,33 +191,37 @@ const frequencyMods = (breakdown, terrainType, weather, routeArchetype) => {
   if (modShift !== 0) mods.push(modPart(modShift, 'challenge'));
   return mods;
 };
-const activeFrequencyChance = (frequencyKey, terrainType, weather, routeArchetype = null, eventModShift = 0) => {
-  const baseLabel = frequencyChance(lookupFrequency(frequencyKey));
-  if (!terrainType) return baseLabel;
-  const breakdown = eventChanceBreakdown(terrainType, weather, frequencyKey, routeArchetype, eventModShift);
-  const { base, total } = breakdown;
-  if (!Number.isFinite(total)) return baseLabel;
+const activeFrequencyChance = (opts) => {
+  // Options object (the max-params law): the roll-side breakdown's display
+  // twin. No parameter defaults (TravelPanel sits at its complexity ceiling) —
+  // every face below is undefined-safe: eventChanceBreakdown coerces a missing
+  // routeArchetype/modShift/counter to its own zeros, and the guards short-
+  // circuit the undetermined/poisoned lanes.
+  const { frequencyKey, terrainType, weather, routeArchetype, eventModShift, pressureCounter } = opts;
+  const dieCopy = pressureDieCopy(frequencyKey);
+  if (!terrainType) return dieCopy;
+  const breakdown = eventChanceBreakdown(terrainType, weather, frequencyKey, {
+    routeArchetype,
+    eventModShift,
+    pressureQuietHexes: pressureCounter,
+  });
+  const { total } = breakdown;
+  if (!Number.isFinite(total)) return dieCopy;
   const mods = frequencyMods(breakdown, terrainType, weather, routeArchetype);
-  if (mods.length === 0) return baseLabel;
+  if (mods.length === 0) return dieCopy;
   // Negative totals (fog on Sparse) never fire the roll — read them honestly as 0%.
   const shown = Math.max(0, Math.round(total * 100));
-  return `${shown}% chance per hex (base ${Math.round(base * 100)}%${mods.length ? ', ' + mods.join(', ') : ''})`;
+  const die = pressureDieSize(frequencyKey);
+  return `${shown}% chance per hex (1-in-${die} climbing, ${mods.join(', ')})`;
 };
 
-// Advance-button label + disabled tooltip (backlog 2026-10-26-E): a fresh tool
-// mount has an EMPTY path, and `pathIndex >= path.length` is vacuously true —
-// so without the empty-path branch the button falsely read "Arrived" before a
-// destination was ever chosen. Hoisted to keep TravelPanel under the
-// complexity cap.
-const NO_DESTINATION_TITLE = 'Select a destination hex on the map to plan a route';
-const advanceLabel = (path, pathIndex) => {
-  if (path.length === 0) return 'Select a destination';
-  return pathIndex >= path.length ? 'Arrived' : 'Advance One Hex';
-};
-// Disabled-button explanations (hover tooltips); undefined leaves the button
-// bare when the gate is not what blocks it.
-const advanceTitle = (maxed, noDestination) =>
-  (maxed ? MAX_EXHAUSTION_HINT : (noDestination ? NO_DESTINATION_TITLE : undefined));
+// Step-hint copy (owner ruling R1, hex-crawl-travel-rework): the manual-travel
+// lane replaced the destination+Advance flow — the GM clicks a hex ADJACENT to
+// the party to step. The hint names the gesture; when the GM hovers an adjacent
+// hex the row previews that step's terrain + pace time (the old "Next hex"
+// stat's information, now pointing at the hex the GM is actually eyeing).
+const STEP_HINT = 'Click a hex adjacent to the party to step';
+const capitalize = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const forcedMarchTitle = (maxed) => (maxed ? FM_MAX_EXHAUSTION_TITLE : undefined);
 // Camp row visibility (bug 2026-10-27-G): a null moveCostMod is the blocking
 // condition itself (weatherService "extreme"). Hoisted to keep TravelPanel
@@ -240,24 +246,25 @@ function TravelMaxExhaustionHint({ visible }) {
 
 function TravelOwnHexHint({ visible }) {
   if (!visible) return null;
-  // Own-hex dead-click hint (backlog 2026-10-26): the destination click on
-  // the party's current hex is a silent no-op — guide the GM to a valid hex.
-  // Pure display flag owned by HexMap (never game state).
+  // Own-hex dead-click hint (backlog 2026-10-26): clicking the party's CURRENT
+  // hex (e.g. stale coords after the party moved) is a deliberate no-op —
+  // guide the GM to the step gesture. Pure display flag owned by HexMap
+  // (never game state).
   return (
     <div className="travel-panel-hint">
       <i className="fa-solid fa-circle-info"></i>
-      <span>Select a hex away from the party to set your destination</span>
+      <span>The party is already on this hex — click an adjacent hex to step</span>
     </div>
   );
 }
 
-// Header message lane (stale-arrival gate + stale zero-budget refusal gate +
-// attribution row hoisted out of TravelPanel to keep the main render under
-// the complexity cap — sibling pattern to TravelOwnHexHint above).
-function TravelHeaderMessage({ path, lastMessage, dailyBudget }) {
-  if (!lastMessage
-    || staleArrivalEcho(path, lastMessage)
-    || staleZeroBudgetRefusal(dailyBudget, lastMessage)) return null;
+// Header message lane (stale zero-budget refusal gate + attribution row
+// hoisted out of TravelPanel to keep the main render under the complexity cap
+// — sibling pattern to TravelOwnHexHint above). The stale-arrival gate is GONE
+// with the arrival seam (owner ruling 2026-12-27: travel ends by closing the
+// panel; no arrival prose is ever produced).
+function TravelHeaderMessage({ lastMessage, dailyBudget }) {
+  if (!lastMessage || staleZeroBudgetRefusal(dailyBudget, lastMessage)) return null;
   return <span className="travel-panel-message">{lastMessage}</span>;
 }
 
@@ -276,27 +283,26 @@ function TravelProposedByLine({ proposedBy }) {
 }
 
 // Spent-day budget context (backlog 2026-10-27-M): accruedCost deliberately
-// survives arrival/cancel (same-day trips share the day's pool), so a freshly
-// planned trip on an already-spent day reject-flags the exhausted banner with
-// no hint that the accrual belongs to an EARLIER trip. Latch the day's accrued
-// cost at the moment the CURRENT trip starts — path empty→non-empty (plan
-// click) or a mount that adopts a just-planned trip (pathIndex 0: no advance
-// has been taken yet, so any accrued cost predates this trip) — and keep it
-// for the trip's lifetime. A trip that spends the day itself latches 0 and
-// the copy never claims a carry; the render-side `carriedCost <= accruedCost`
-// guard below drops the claim once a camp/regen resets the day's accrual.
-// Pure display state — never written to the runtime store, no timers.
-const useCarriedTripCost = (path, pathIndex, accruedCost) => {
-  const tripActive = (path?.length ?? 0) > 0;
+// survives trip exits (owner ruling 2026-12-27: same-day trips share the day's
+// pool — close/reopen shows the spent budget), so a freshly armed trip on an
+// already-spent day reject-flags the exhausted banner with no hint that the
+// accrual belongs to an EARLIER trip. Latch the day's accrued cost at the
+// moment travel goes ACTIVE (the arm press) and keep it for the trip's
+// lifetime; a re-arm the same day re-latches (the carry claim is exactly the
+// reopen scenario). A trip that spends the day itself latches 0 and the copy
+// never claims a carry; the render-side `carriedCost <= accruedCost` guard
+// below drops the claim once a camp/regen resets the day's accrual. Pure
+// display state — never written to the runtime store, no timers.
+const useCarriedTripCost = (isTravelActive, accruedCost) => {
   const [carriedCost, setCarriedCost] = useState(
-    () => (tripActive && pathIndex === 0 ? accruedCost : 0)
+    () => (isTravelActive ? accruedCost : 0)
   );
-  const wasActiveRef = useRef(tripActive);
+  const wasActiveRef = useRef(isTravelActive);
   useEffect(() => {
-    if (tripActive === wasActiveRef.current) return;
-    wasActiveRef.current = tripActive;
-    setCarriedCost(tripActive ? accruedCost : 0);
-  }, [tripActive, accruedCost]);
+    if (isTravelActive === wasActiveRef.current) return;
+    wasActiveRef.current = isTravelActive;
+    setCarriedCost(isTravelActive ? accruedCost : 0);
+  }, [isTravelActive, accruedCost]);
   return carriedCost;
 };
 
@@ -323,6 +329,135 @@ function TravelBudgetContextHint({ dayExhausted, accruedCost, dailyBudget, carri
 // eventChanceBreakdown, owns the math).
 const committedArchetype = (travelRoute) => (travelRoute && travelRoute.archetype) || null;
 
+// Terrain lookup + adjacency helpers (the ceiling law — every branch these own
+// lives OUTSIDE TravelPanel's render). The 'plains' fallback matches the doc's
+// own DEFAULT_TERRAIN rendering default for genuinely unknown entries
+// (bug-travel-panel-next-hex-time-always-plains).
+const terrainIdAt = (terrain, hex) => (hex ? terrain[hexKey(hex.col, hex.row)] || 'plains' : null);
+const isAdjacentTo = (pos, hex) => Boolean(pos && hex)
+  && offsetNeighbors(pos.col, pos.row).some(nb => nb.col === hex.col && nb.row === hex.row);
+
+// Transport row (owner rulings R1/R4/R10): a TERRAIN-CONTEXTUAL segmented
+// pair — "you cannot be on land and on water at the same time", so the row
+// reads the party's CURRENT hex terrain and swaps its two buttons'
+// labels/meanings by context: land [Walking | Horseback], water [Swimming |
+// Boat]. The invalid-context option is NEVER rendered (no boat button on
+// land, no horse button in water). Exactly one button is lit — the active
+// mode. The booleans are SET (not flipped) by the lit-target semantics; the
+// mutual-exclusion invariant lives at the step seam (useTravelManagement),
+// not here. Hoisted out of TravelPanel's render (the complexity ceiling).
+function TravelTransportRow({ currentTerrain, horseback, onSetHorseback, boat, onSetBoat }) {
+  const onWater = currentTerrain === 'water';
+  return (
+    <div className="travel-panel-horseback">
+      <span className="travel-panel-label">Transport:</span>
+      {onWater ? (
+        <>
+          <button
+            className={`travel-horseback-btn ${boat ? '' : 'active'}`}
+            onClick={() => onSetBoat(false)}
+            title="In the water on foot — water hexes cost 4× (wading/swimming)"
+          >
+            <i className="fa-solid fa-person-swimming"></i>
+            Swimming
+          </button>
+          {/* Boat toggle (owner ruling R4, hex-crawl-travel-rework): aboard a
+              vessel, water hexes cost the flat road/bridge rate. */}
+          <button
+            className={`travel-horseback-btn travel-boat-btn ${boat ? 'active' : ''}`}
+            onClick={() => onSetBoat(true)}
+            title="Aboard a vessel — water travel at road cost"
+          >
+            <i className="fa-solid fa-ship"></i>
+            Boat
+          </button>
+        </>
+      ) : (
+        <>
+          <button
+            className={`travel-horseback-btn ${horseback ? '' : 'active'}`}
+            onClick={() => onSetHorseback(false)}
+            title="Not riding — normal travel speed"
+          >
+            <i className="fa-solid fa-horse"></i>
+            Walking
+          </button>
+          <button
+            className={`travel-horseback-btn ${horseback ? 'active' : ''}`}
+            onClick={() => onSetHorseback(true)}
+            title="Riding horses — double travel speed"
+          >
+            <i className="fa-solid fa-horse"></i>
+            Horseback
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+// Rations row (owner ruling R8, hex-crawl-travel-rework Phase 4 — REVISED
+// same day: the GM never sets the pool; it CONSOLIDATES the players' bags on
+// the first arm and drains at camp). Read-only for every origin: the pool +
+// the days-remaining readout + the two warning faces (≤3 days "very low", 0
+// "out of rations" — the camp seam enforces the forage challenge at zero).
+// Hoisted out of TravelPanel's render (the complexity ceiling).
+function TravelRationsRow({ partyRations, partySize }) {
+  // Undefined-safe face (the ceiling law's pattern): the pre-feature panel
+  // faces render without the rations props — the pool reads as 0 then, and the
+  // days faces stay honest-absent (partySize unknown).
+  const rations = Number.isFinite(partyRations) ? partyRations : 0;
+  const daysLeft = partySize > 0 ? Math.floor(rations / partySize) : null;
+  return (
+    <div className="travel-panel-rations">
+      <span className="travel-panel-label">Rations:</span>
+      <span className="travel-ration-value">{rations}</span>
+      {daysLeft !== null && (
+        <span className="travel-ration-days">
+          {daysLeft} day{daysLeft === 1 ? '' : 's'} left
+        </span>
+      )}
+      {daysLeft !== null && daysLeft === 0 && (
+        <span className="travel-ration-banner">Out of rations — the next camp enforces a forage challenge.</span>
+      )}
+      {daysLeft !== null && daysLeft > 0 && daysLeft <= 3 && (
+        <span className="travel-ration-banner travel-ration-low">Very low rations — {daysLeft} day{daysLeft === 1 ? '' : 's'} left.</span>
+      )}
+    </div>
+  );
+}
+
+// The step-hint row (owner ruling R1): names the manual-step gesture; when the
+// GM hovers an ADJACENT hex it previews that step's terrain + cost + pace time
+// — the old "Next hex" stat's information, re-pointed at the hex being eyed.
+// The COST leg rides the hook's stepPreview read seam (owner ruling R11 — the
+// panel never re-derives economics; null = the seam refused, and the row shows
+// only what is known). An over-budget hover raises the loud warning: the
+// preview INFORMS, the click still refuses honestly (R11) — and the warning
+// matters most to the players who declare the step (R12): camp vs push is
+// their conscious call.
+function TravelStepHint({ hoveredAdjacent, hoveredTerrain, hoveredTravelTime, stepPreview, hoveredHex }) {
+  const hoveredStep = stepPreview && hoveredAdjacent ? stepPreview(hoveredHex) : null;
+  const costLeg = hoveredStep ? `cost ${formatMoveCost(hoveredStep.cost)} · ` : '';
+  const preview = hoveredAdjacent && hoveredTravelTime !== null
+    ? `Step to ${capitalize(hoveredTerrain)} — ${costLeg}${formatTravelTime(hoveredTravelTime)}`
+    : STEP_HINT;
+  return (
+    <>
+      <div className="travel-panel-hint">
+        <i className="fa-solid fa-shoe-prints"></i>
+        <span>{preview}</span>
+      </div>
+      {hoveredStep?.exceeds && (
+        <div className="travel-step-hint-exceeds">
+          <i className="fa-solid fa-triangle-exclamation"></i>
+          <span>Exceeds the day's remaining budget — camp or forced march instead?</span>
+        </div>
+      )}
+    </>
+  );
+}
+
 // Journey route-choice sections (travel-route-choices plan §3) — hoisted out
 // of TravelPanel's render to keep it under the complexity ceiling (the
 // TravelHeaderMessage/TravelProposedByLine pattern). The picker is GM-only and
@@ -345,7 +480,7 @@ function TravelRouteSections({
                 <div className="travel-route-picker" data-testid="travel-route-picker">
                     <span className="travel-panel-label">Route choices:</span>
                     <span className="travel-route-picker-hint">
-                        Pick a road — each is a different journey. Click a line or a card to commit.
+                        Pick a road — each is a different journey. Commit one to guide the march; the party still steps hex by hex.
                     </span>
                     {candidates.map((candidate, index) => (
                         <TravelRouteCard
@@ -416,23 +551,19 @@ function TravelEventTools({ isLocalhost, onProvokeEvent, pendingEvent, challenge
 
 function TravelPanel({
   travelPace,
-  path,
-  pathIndex,
+  currentPosition,
   accruedCost,
   dailyBudget,
   dayExhausted,
   lastMessage,
   proposedBy = '',
-  hexesRemaining,
   isTravelActive,
   pendingEvent,
   terrain,
   eventFrequency,
   showOwnHexHint,
-  awaitingDestination = false,
-  onNoDestinationClick,
+  hoveredHex,
   onChangePace,
-  onAdvance,
   onCancel,
   onForceCamp,
   onForcedMarch,
@@ -440,7 +571,13 @@ function TravelPanel({
   onReRollWeather,
   onSetEventFrequency,
   horseback,
-  onToggleHorseback,
+  onSetHorseback,
+  boat,
+  onSetBoat,
+  // R11 pre-commit read seam (owner 2026-12-27): the hook's stepPreview —
+  // the hover row's cost leg + exceeds warning. No default (the ceiling law):
+  // undefined-safe — TravelStepHint short-circuits to the terrain+time face.
+  stepPreview,
   forcedMarchHours,
   partyHasMaxExhaustion,
   // Journey route choices (travel-route-choices plan §3): the GM-only picker
@@ -463,36 +600,25 @@ function TravelPanel({
   eventsUsed,
   eventModShift,
   challengeOpen,
+  // R6 (hex-crawl-travel-rework): the quiet-hex pressure counter — the Events
+  // row's base leg climbs (quiet+1)/dieSize from it (the roll reads the SAME
+  // breakdown, so display and roll cannot diverge).
+  pressureCounter,
+  // R8 (hex-crawl-travel-rework Phase 4): the rations pool + the party size
+  // its days-remaining readout divides by (0 = unknown — the faces stay
+  // honest-absent). READ-ONLY for every origin (owner: the GM never sets the
+  // pool — it consolidates the players' bags on the first arm).
+  partyRations,
+  partySize,
 }) {
   const panelRef = useRef(null);
   // eslint-disable-next-line server-first/no-local-game-state
   const dragState = useRef(null);
-  // True between a real header DRAG (panel move) and the pointerup that ends
-  // it — the panel follows the cursor under it, so a moved pointer must not
-  // read as a dead destination click (see handlePanelPointerUp).
-  const draggedRef = useRef(false);
-  const carriedCost = useCarriedTripCost(path, pathIndex, accruedCost);
-
-  // Planning-mode chrome-click feedback (backlog 2026-11-11 JU): the panel's
-  // lower-left slot overlaps the grid and absorbs destination clicks — a dead
-  // click on non-control chrome while awaiting a destination routes to the
-  // HexMap .travel-toast lane instead of no-op'ing silently. Interactive
-  // controls (every <button>: close/pace/camp/march/horseback/frequency/
-  // advance/reroll) keep their own action and stay silent; a header drag is a
-  // panel move, not a click; traveling/paused (awaitingDestination false)
-  // stays silent. pointerup (not click) because the header's pointerdown
-  // preventDefault governs the drag gesture. Pure display — no game state.
-  const handlePanelPointerUp = (e) => {
-    if (draggedRef.current) return;
-    if (e.button !== 0) return;
-    if (!awaitingDestination || e.target.closest('button')) return;
-    if (onNoDestinationClick) onNoDestinationClick();
-  };
+  const carriedCost = useCarriedTripCost(isTravelActive, accruedCost);
 
   const handleHeaderPointerDown = (e) => {
     if (e.target.closest('button')) return;
     e.preventDefault();
-    draggedRef.current = false;
     const panel = panelRef.current;
     if (!panel) return;
     dragState.current = {
@@ -507,7 +633,6 @@ function TravelPanel({
       if (!dragState.current) return;
       const dx = ev.clientX - dragState.current.startX;
       const dy = ev.clientY - dragState.current.startY;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) draggedRef.current = true;
       panel.style.left = `${dragState.current.origLeft + dx}px`;
       panel.style.top = `${dragState.current.origTop + dy}px`;
       panel.style.bottom = 'auto';
@@ -516,9 +641,6 @@ function TravelPanel({
 
     const handleUp = () => {
       dragState.current = null;
-      // Cleared only AFTER the panel's own pointerup handler has read it
-      // (document listeners run after the React root's bubble phase).
-      draggedRef.current = false;
       if (panel) panel.style.cursor = '';
       document.removeEventListener('pointermove', handleMove);
       document.removeEventListener('pointerup', handleUp);
@@ -533,34 +655,36 @@ function TravelPanel({
   const budgetPct = dailyBudget > 0 ? Math.min(100, (accruedCost / dailyBudget) * 100) : 0;
   const budgetRemaining = Math.max(0, dailyBudget - accruedCost);
 
-  const advanceDisabled = dayExhausted || pathIndex >= path.length || !!pendingEvent || partyHasMaxExhaustion;
   const travelBlocked = extremeWeatherBlocked(weather, dayExhausted);
 
-  // Path points are {col,row} OFFSET bytes (travel-path since d271f4cd3) — the
-  // lookup must ride the same keys as every other travel-lane consumer
-  // (budget accrual, A*, log stamping); the 'plains' fallback matches the doc's
-  // own DEFAULT_TERRAIN rendering default for genuinely unknown entries
-  // (bug-travel-panel-next-hex-time-always-plains: an axial .q/.r key here was
-  // all-undefined and made this stat lie with the plains time on every terrain).
-  const currentHex = path[pathIndex];
-  const currentTerrain = currentHex ? terrain[hexKey(currentHex.col, currentHex.row)] || 'plains' : null;
-  const currentTravelTime = currentTerrain ? getHexTravelTime(currentTerrain, travelPace, horseback) : null;
+  // The party's hex IS the position (owner ruling R1: no path). The Events
+  // row's terrain attribution + the "Here" stat read the SAME lookup helper as
+  // the hover preview (terrainIdAt — one formula, no drift).
+  const currentHex = currentPosition;
+  const currentTerrain = terrainIdAt(terrain, currentHex);
   const activeFrequency = lookupFrequency(eventFrequency);
 
+  // Hover step preview (the old "Next hex" stat's information, re-pointed):
+  // hovering an ADJACENT hex previews that step's terrain + pace time — the
+  // GM reads the cost of the step they are about to click.
+  const hoveredAdjacent = isAdjacentTo(currentHex, hoveredHex);
+  const hoveredTerrain = hoveredAdjacent ? terrainIdAt(terrain, hoveredHex) : null;
+  const hoveredTravelTime = hoveredTerrain ? getHexTravelTime(hoveredTerrain, travelPace, horseback, boat) : null;
+
   return (
-    <div className="travel-panel" ref={panelRef} onPointerUp={handlePanelPointerUp}>
+    <div className="travel-panel" ref={panelRef}>
       <div className="travel-panel-header" onPointerDown={handleHeaderPointerDown}>
         <span className="travel-panel-title">
           <i className="fa-solid fa-route"></i> Travel Mode
         </span>
-        <TravelHeaderMessage path={path} lastMessage={lastMessage} dailyBudget={dailyBudget} />
+        <TravelHeaderMessage lastMessage={lastMessage} dailyBudget={dailyBudget} />
         {/* Travel narration control (travel-narration plan §4): the SAME shared
             component the initiative tracker renders — one global mode, one place
             to set it (the plan's recommended ruling), same Kokoro voice prefs,
             same per-client persistence. Travel speech survives view switches
             because the audio lane lives above the outlet (NarrationProvider). */}
         <NarrationControl scope='travel' />
-        <button className="travel-panel-close" onClick={onCancel} title="Cancel travel">
+        <button className="travel-panel-close" onClick={onCancel} title="End travel">
           <i className="fa-solid fa-xmark"></i>
         </button>
       </div>
@@ -605,24 +729,38 @@ function TravelPanel({
       />
 
       {/* Weather section */}
-      <TravelWeatherSection weather={weather} onReRollWeather={onReRollWeather} />
+      <TravelWeatherSection weather={weather} isLocalhost={isLocalhost} onReRollWeather={onReRollWeather} />
 
       <div className="travel-panel-frequency">
         <span className="travel-panel-label">Events:</span>
         <span className="travel-frequency-active">{activeFrequency.label}</span>
-        <span className="travel-frequency-desc">{activeFrequencyChance(eventFrequency, currentTerrain, weather, committedArchetype(travelRoute), eventModShiftValue(eventModShift))}</span>
-        <div className="travel-frequency-buttons">
-          {Object.entries(EVENT_FREQUENCIES).map(([key, f]) => (
-            <button
-              key={key}
-              className={`travel-frequency-btn ${eventFrequency === key ? 'active' : ''}`}
-              onClick={() => onSetEventFrequency(key)}
-              title={`${f.label}: ${frequencyChance(f)}`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <span className="travel-frequency-desc">{activeFrequencyChance({
+          frequencyKey: eventFrequency,
+          terrainType: currentTerrain,
+          weather,
+          routeArchetype: committedArchetype(travelRoute),
+          eventModShift: eventModShiftValue(eventModShift),
+          pressureCounter,
+        })}</span>
+        {/* R13 (owner 2026-12-27): the frequency die is a GM pacing CONTROL —
+            the chips are GM-only. The CONSEQUENCE row above (effective chance
+            + attribution) and the journey ledger stay every-origin: the odds
+            are derivable from shared environmental facts, and this codebase's
+            law is that display and roll never diverge. */}
+        {isLocalhost && (
+          <div className="travel-frequency-buttons">
+            {Object.entries(EVENT_FREQUENCIES).map(([key, f]) => (
+              <button
+                key={key}
+                className={`travel-frequency-btn ${eventFrequency === key ? 'active' : ''}`}
+                onClick={() => onSetEventFrequency(key)}
+                title={`${f.label}: ${pressureDieCopy(key)}`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        )}
         <TravelEventTools
           isLocalhost={isLocalhost}
           onProvokeEvent={onProvokeEvent}
@@ -648,27 +786,24 @@ function TravelPanel({
         </div>
       </div>
 
-      <div className="travel-panel-horseback">
-        <span className="travel-panel-label">Mount:</span>
-        <button
-          className={`travel-horseback-btn ${horseback ? 'active' : ''}`}
-          onClick={onToggleHorseback}
-          title={horseback ? 'Riding horses — double travel speed' : 'Not riding — normal travel speed'}
-        >
-          <i className="fa-solid fa-horse"></i>
-          {horseback ? 'Horseback' : 'Walking'}
-        </button>
-      </div>
+      <TravelTransportRow
+        currentTerrain={currentTerrain}
+        horseback={horseback}
+        onSetHorseback={onSetHorseback}
+        boat={boat}
+        onSetBoat={onSetBoat}
+      />
+
+      <TravelRationsRow
+        partyRations={partyRations}
+        partySize={partySize}
+      />
 
       <div className="travel-panel-stats">
-        <div className="travel-stat">
-          <span className="travel-stat-label">Remaining</span>
-          <span className="travel-stat-value">{hexesRemaining} hexes</span>
-        </div>
-        {currentTravelTime !== null && (
+        {currentTerrain && (
           <div className="travel-stat">
-            <span className="travel-stat-label">Next hex</span>
-            <span className="travel-stat-value">{formatTravelTime(currentTravelTime)}</span>
+            <span className="travel-stat-label">Here</span>
+            <span className="travel-stat-value">{capitalize(currentTerrain)}</span>
           </div>
         )}
         <div className="travel-stat">
@@ -682,19 +817,18 @@ function TravelPanel({
         <span className="travel-budget-text">{accruedCost.toFixed(1)} / {dailyBudget}</span>
       </div>
 
+      <TravelStepHint
+        hoveredAdjacent={hoveredAdjacent}
+        hoveredTerrain={hoveredTerrain}
+        hoveredTravelTime={hoveredTravelTime}
+        stepPreview={stepPreview}
+        hoveredHex={hoveredHex}
+      />
+
       <div className="travel-panel-controls">
-        <button
-          className="travel-btn-advance"
-          onClick={onAdvance}
-          disabled={advanceDisabled}
-          title={advanceTitle(partyHasMaxExhaustion, path.length === 0)}
-        >
-          <i className="fa-solid fa-person-walking"></i>
-          {advanceLabel(path, pathIndex)}
-        </button>
         <button className="travel-btn-cancel" onClick={onCancel}>
-          <i className="fa-solid fa-ban"></i>
-          Cancel
+          <i className="fa-solid fa-flag"></i>
+          End Travel
         </button>
       </div>
     </div>

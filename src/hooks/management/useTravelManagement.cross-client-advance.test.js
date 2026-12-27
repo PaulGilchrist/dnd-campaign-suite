@@ -1,49 +1,38 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
 /*
- * useTravelManagement — cross-client shared-trip adoption keeps the advance
- * refs in lockstep with the SYNCED path/pathIndex (bug-travel-cross-client-
- * advance-replays-hex).
+ * useTravelManagement — cross-client shared-trip adoption keeps the day's
+ * budget in lockstep with the SYNCED store (migrated 2026-12-27 for the
+ * hex-crawl rework).
  *
- * Live fingerprint: Tab A plans a route; Tab B adopts it via the SSE echo and
- * advances one hex (server travel-pathIndex 0→1, budget charged). Tab A's
- * display mirrors the echo, but advanceOneHex drives off pathRef/pathIndexRef,
- * which pre-fix were only backfilled at mount/resume/arrival/new-destination/
- * local-advance — so Tab A's next press REPLAYED the already-traversed hex:
- * phantom budget charge + duplicate `travel advance` log row + pathIndex
- * stuck, self-healing only on the press after. A 2-hex trip cost 3 advances.
+ * THE OLD BUG CLASS IS DEAD: pre-rework this file pinned the advance refs
+ * (pathRef/pathIndexRef) staying in lockstep with the SSE-echoed
+ * travel-path/travel-pathIndex — a desync made Tab A's next advanceOneHex
+ * REPLAY the already-traversed hex (phantom budget charge + duplicate log
+ * row). The manual-step model (owner ruling R1) deleted the path lane
+ * entirely: no path/pathIndex state, no advanceOneHex, no arrival, no refs
+ * to backfill — replay is structurally impossible (the GM clicks the hex).
+ * The old test 2 ("external path replacement is adopted") pinned exactly
+ * that deleted state and is DELETED with it.
  *
- * Pinned contract (adoption-only backfill effect):
- * - an external (echo-simulated) progress bump moves the refs: each following
- *   press walks the NEXT hex exactly once (no replay, one charge per press)
- *   and the trip ARRIVES with its keys cleared — the live repro end-to-end;
- * - an external path REPLACEMENT is adopted too (advance walks the new route,
- *   never the stale one).
+ * THE SURVIVING LANE: the step reads travel-dailyBudget/travel-accruedCost
+ * from the STORE synchronously (same-tick arm+step contract), so an external
+ * (echo-simulated) charge composed by another client is visible to THIS
+ * client's next press — each press charges exactly ONE hex on top of the
+ * store byte, never a phantom replay of a visitor's step. No sibling file
+ * simulates an external mid-trip store write.
  *
- * Local idempotency needs no dedicated test: every press's own pathIndex
- * write echoes back through the store rig and re-runs the adoption effect
- * with the refs already parked on the press's values (the advance sets them
- * directly), so the effect's no-op-on-echo leg is exercised by every
- * advance in this file.
- *
- * Lane map: mount/resume ref-seeding is owned by navigation-restore.test.js
- * (Leg 5), the map-file adoption by map-writeback.test.js, cleared-key null
- * echoes by null-echo.test.js; this file owns the SSE-echo adoption lane.
- *
- * Re-maintained 2026-12-25: both tests re-verified against the source — no
- * consolidation. The two pin DIFFERENT legs of the adoption effect: a
- * progress-only bump exercises the pathIndex leg, a path replacement the
- * path leg (effect removed → test 1 fails; deps narrowed to [path] → test 2
- * fails). No sibling file simulates an external mid-trip store write.
+ * Lane map: mount/resume seeding is owned by navigation-restore.test.js,
+ * the map-file adoption by map-writeback.test.js, cleared-key null echoes
+ * by null-echo.test.js; this file owns the SSE-echo budget-lane.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
-  getHexMoveCostWithRoad: vi.fn(() => 1),
+  getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [
     { id: 'slow', name: 'Slow' },
@@ -56,7 +45,6 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
@@ -132,10 +120,6 @@ vi.mock('../runtime/useRuntimeState.js', () => {
 });
 
 const { setRuntimeValue, getStore } = await import('../runtime/useRuntimeState.js');
-const { calculatePath } = await import('../../services/campaign/travelService.js');
-
-const PATH = [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }];
-const DEST = { col: 3, row: 0 };
 
 const baseArgs = (partyPosition) => ({
   hexCols: 10,
@@ -157,81 +141,44 @@ const externalWrite = (key, value) => {
   act(() => { setRuntimeValue('campaign', key, value, 'test-campaign'); });
 };
 
-describe('useTravelManagement — cross-client echo adoption re-seeds the advance refs', () => {
+describe('useTravelManagement — cross-client echo adoption keeps the day budget in lockstep', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     _stores.clear();
     _listeners.clear();
-    calculatePath.mockReturnValue([...PATH]);
   });
 
-  it('external progress echo is adopted: following presses walk the remaining hexes once each — no replay — and arrive with the trip cleared', () => {
+  it('an external accruedCost echo composes into the next steps: each press charges exactly ONE hex on top of the store byte — no phantom replay', () => {
     const args = baseArgs({ col: 0, row: 0 });
     const { result } = renderHook(() => useTravelManagement(args));
+    act(() => { result.current.startPlanning(); });
+    expect(getStore('campaign').get('travel-dailyBudget')).toBe(6);
 
-    // Tab A plans the full 4-point route (refs seeded locally).
-    act(() => { result.current.setDestinationAndPath(DEST); });
-    expect(getStore('campaign').get('travel-pathIndex')).toBe(0);
-
-    // Tab B adopts the trip via the echo and advances one hex: server truth
-    // becomes pathIndex 1 / accruedCost 1 while Tab A sits idle.
-    externalWrite('travel-pathIndex', 1);
+    // Tab B adopts the trip via the echo and steps one hex: server truth
+    // becomes accruedCost 1 while Tab A sits idle.
     externalWrite('travel-accruedCost', 1);
-    expect(result.current.pathIndex).toBe(1); // display mirrors honestly…
 
-    // Tab A presses Advance: PRE-fix it re-walked path[1] (charge +2 with
-    // pathIndex stuck at 1 and a duplicate log row). Post-fix it moves ONCE,
-    // onto the hex Tab B had NOT yet traversed…
+    // Tab A steps: the step reads the STORE synchronously, so the charge
+    // composes ON TOP of the visitor's byte (a stale synced value would
+    // under-charge) — and moves ONCE, onto the hex the GM clicked.
     let res;
-    act(() => { res = result.current.advanceOneHex(); });
+    act(() => { res = result.current.stepToHex({ col: 1, row: 0 }); });
 
-    expect(res.moved).toBe(true);
-    expect(res.arrived).toBeUndefined();
+    expect(res).toEqual({ moved: true, actual: { col: 1, row: 0 } });
     expect(args.onPartyMove).toHaveBeenCalledTimes(1);
-    expect(args.onPartyMove).toHaveBeenCalledWith({ col: 2, row: 0 });
-    // …exactly one budget charge on top of the visitor's…
+    expect(args.onPartyMove).toHaveBeenCalledWith({ col: 1, row: 0 });
     expect(getStore('campaign').get('travel-accruedCost')).toBe(2);
-    // …and the shared index advances 1→2 (stuck-at-1 was the fingerprint).
-    expect(getStore('campaign').get('travel-pathIndex')).toBe(2);
 
-    // The second press completes the live repro's two-hex remainder: press
-    // one's own write already parked the refs on the values its echo will
-    // carry (the advance sets pathIndexRef directly), so the adoption
-    // effect's re-run on that echo is a no-op and this press walks the
-    // LAST hex exactly once.
+    // The next press charges exactly one more hex on top — the whole-day
+    // accounting never replays or resets an external step (the old phantom
+    // fourth charge is structurally impossible without a path to walk). The
+    // step walks ON (the ring advanced with the believed position — a re-
+    // press on the same hex is no longer adjacent; production moves the
+    // position prop through onPartyMove).
     let res2;
-    act(() => { res2 = result.current.advanceOneHex(); });
-
-    expect(res2).toEqual({ moved: true, arrived: true });
+    act(() => { res2 = result.current.stepToHex({ col: 2, row: 0 }); });
+    expect(res2).toEqual({ moved: true, actual: { col: 2, row: 0 } });
     expect(args.onPartyMove).toHaveBeenCalledTimes(2);
-    expect(args.onPartyMove).toHaveBeenLastCalledWith({ col: 3, row: 0 });
-    // The whole trip cost exactly 3 advances (the visitor's + these two) —
-    // not 4 (the phantom replay was the fourth charge).
     expect(getStore('campaign').get('travel-accruedCost')).toBe(3);
-    expect(result.current.travelMode).toBe('inactive');
-    // Arrival clears the completed trip keys.
-    expect(getStore('campaign').get('travel-pathIndex')).toBe(0);
-    expect(getStore('campaign').get('travel-path')).toEqual([]);
-  });
-
-  it('external path replacement is adopted (advance walks the NEW route)', () => {
-    const args = baseArgs({ col: 0, row: 0 });
-    const { result } = renderHook(() => useTravelManagement(args));
-    act(() => { result.current.setDestinationAndPath(DEST); });
-
-    // The other client re-plans mid-open (e.g. cancels + re-arms a route).
-    externalWrite('travel-path', [{ col: 0, row: 0 }, { col: 0, row: 1 }, { col: 0, row: 2 }, { col: 0, row: 3 }]);
-    externalWrite('travel-pathIndex', 1);
-
-    let res;
-    act(() => { res = result.current.advanceOneHex(); });
-
-    expect(res.moved).toBe(true);
-    // Pre-fix this replayed the OLD path[1] ({col:1,row:0}); post-fix it walks
-    // the echoed route's next hex — exactly once, one charge.
-    expect(args.onPartyMove).toHaveBeenCalledTimes(1);
-    expect(args.onPartyMove).toHaveBeenCalledWith({ col: 0, row: 2 });
-    expect(getStore('campaign').get('travel-accruedCost')).toBe(1);
-    expect(getStore('campaign').get('travel-pathIndex')).toBe(2);
   });
 });

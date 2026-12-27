@@ -53,7 +53,7 @@ const docKey = (campaignName, mapName) => `${campaignName}\u0000${mapName}`;
 // shape change): it rides every envelope like hexCols — load adopts the stored
 // bytes, fresh creates stamp the config default — so the whole-doc replace can
 // never drop the scale the legend renders.
-function buildHexEnvelope({ displayName, gridSize, hexCols, miPerHex, terrain, rivers, roads, pois, zoom, panX, panY, marchingOrder, partyPosition, weather, travelState }, carriedStamp) {
+function buildHexEnvelope({ displayName, gridSize, hexCols, miPerHex, terrain, rivers, roads, pois, placedEncounters, zoom, panX, panY, marchingOrder, partyPosition, weather, travelState }, carriedStamp) {
     return {
         type: 'outdoor',
         displayName,
@@ -64,6 +64,13 @@ function buildHexEnvelope({ displayName, gridSize, hexCols, miPerHex, terrain, r
         rivers,
         roads,
         pois,
+        // Placed-encounter rows (hex-crawl-travel-rework R7) ride every
+        // envelope like the other authored collections (rivers/roads/pois):
+        // load adopts the stored bytes, the whole-doc replace can never drop
+        // the GM's placements, and an unrelated edit CARRIES them instead of
+        // clobbering. Keyless docs adopt the empty list (the loader's
+        // collection idiom — one settling write stamps it, then quiet).
+        placedEncounters,
         zoom,
         panX,
         panY,
@@ -150,6 +157,7 @@ function buildStoredEnvelope(existing) {
         rivers: existing.rivers,
         roads: existing.roads,
         pois: existing.pois,
+        placedEncounters: existing.placedEncounters,
         zoom: existing.zoom,
         panX: existing.panX,
         panY: existing.panY,
@@ -175,8 +183,11 @@ function buildTravelInit(loadedTravel, weather) {
         travelMode: loadedTravel.travelMode || 'inactive',
         travelPace: loadedTravel.travelPace || 'normal',
         destination: loadedTravel.destination || null,
-        path: Array.isArray(loadedTravel.path) ? loadedTravel.path : [],
-        pathIndex: typeof loadedTravel.pathIndex === 'number' ? loadedTravel.pathIndex : 0,
+        // R5 (Phase 2): the believed position resumes with the trip (shape
+        // coercion like destination — an absent/null face parks null and the
+        // step seam's ring falls back to the actual position until the next
+        // arm stamps one).
+        believedPosition: loadedTravel.believedPosition || null,
         // Noon's exhausted flag is part of the resumable snapshot the write
         // back publishes (improve 2026-10-26-D); dropping it here desynced
         // the file lane from change-data and re-dirtied the document on the
@@ -191,6 +202,11 @@ function resolveLoadedCollections(existing) {
         loadedRivers: existing.rivers || [],
         loadedRoads: existing.roads || [],
         loadedPois: existing.pois || [],
+        // Placed-encounter rows (hex-crawl-travel-rework R7): the GM's authored
+        // ambush placements. Key ABSENCE is the canonical no-placements shape —
+        // the empty list is the loader's collection default (the rivers/roads/
+        // pois idiom above), adopted into the slot the travel roll lane reads.
+        loadedPlacedEncounters: existing.placedEncounters || [],
         // Canonical read — NO fallback (no-legacy law; fixpass#50 hex twin of
         // the indoor loader's deleted legacy-shape fallback). Census
         // 2026-12-14: EVERY outdoor doc carries a numeric gridSize — all disk
@@ -230,8 +246,7 @@ function readStoreTripSnapshot(weather) {
     if (typeof travelMode !== 'string' || travelMode === 'inactive') return null;
     const travelPace = getRuntimeValue('campaign', 'travel-pace') || 'normal';
     const destination = getRuntimeValue('campaign', 'travel-destination');
-    const path = getRuntimeValue('campaign', 'travel-path');
-    const pathIndex = getRuntimeValue('campaign', 'travel-pathIndex');
+    const believedPosition = getRuntimeValue('campaign', 'travel-believedPosition');
     const accruedCost = getRuntimeValue('campaign', 'travel-accruedCost');
     const dailyBudget = getRuntimeValue('campaign', 'travel-dailyBudget');
     const dayExhausted = getRuntimeValue('campaign', 'travel-dayExhausted');
@@ -240,8 +255,7 @@ function readStoreTripSnapshot(weather) {
         travelMode,
         travelPace,
         destination: destination || null,
-        path: Array.isArray(path) ? path : [],
-        pathIndex: typeof pathIndex === 'number' ? pathIndex : 0,
+        believedPosition: believedPosition || null,
         accruedCost: typeof accruedCost === 'number' ? accruedCost : 0,
         dailyBudget: typeof dailyBudget === 'number'
             ? dailyBudget
@@ -306,7 +320,7 @@ function adoptLoadedTrip(existing, ctx) {
 }
 
 function applyExistingMap(existing, mapName, characters, ctx) {
-    const { loadedTerrain, loadedRivers, loadedRoads, loadedPois, loadedGridSize, loadedHexCols } = resolveLoadedCollections(existing);
+    const { loadedTerrain, loadedRivers, loadedRoads, loadedPois, loadedPlacedEncounters, loadedGridSize, loadedHexCols } = resolveLoadedCollections(existing);
     const normalizedView = normalizeExistingView(existing);
     const settledView = settleLoadedView(loadedGridSize, loadedHexCols, normalizedView);
     // Dirty baseline = the document's STORED bytes (built before any default
@@ -336,6 +350,7 @@ function applyExistingMap(existing, mapName, characters, ctx) {
     ctx.setRivers(loadedRivers);
     ctx.setRoads(loadedRoads);
     ctx.setPois(loadedPois);
+    ctx.setPlacedEncounters(loadedPlacedEncounters);
     ctx.setZoom(settledView.zoom);
     ctx.setPanX(settledView.panX);
     ctx.setPanY(settledView.panY);
@@ -423,6 +438,10 @@ function buildInitialMapData(characters) {
         terrain: initialTerrain,
         pois: [],
         roads: [],
+        // Fresh boards carry the empty placement list like pois/roads (R7):
+        // the create-via-PUT body and the persistence envelope key-match, so
+        // the settle compare stays honest from the first mount.
+        placedEncounters: [],
         zoom: MIN_ZOOM,
         marchingOrder: initialOrder,
         partyPosition: initialPartyPos,
@@ -460,6 +479,7 @@ function renderFreshMap(mapName, characters, ctx) {
     ctx.setRivers([]);
     ctx.setRoads([]);
     ctx.setPois([]);
+    ctx.setPlacedEncounters([]);
     ctx.setWeather(null);
     ctx.setMarchingOrder(initialOrder);
     ctx.setPartyPosition(initialPartyPos);
@@ -516,6 +536,7 @@ function renderFreshMap(mapName, characters, ctx) {
             rivers: [],
             roads: [],
             pois: [],
+            placedEncounters: [],
             zoom: MIN_ZOOM,
             panX: 0,
             panY: 0,
@@ -694,7 +715,12 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
     const [terrain, setTerrain] = useState({});
     const [rivers, setRivers] = useState([]);
     const [roads, setRoads] = useState([]);
-    const [pois, setPois] = useState([]);
+    const [pois, setPois] = useState([]),
+        // Placed-encounter rows (hex-crawl-travel-rework R7) — the document's
+        // authored ambush placements. The travel roll lane reads this slot;
+        // the GM write path (the builder's place-on-map lane + the fire
+        // lane's consume stamp) updates it through the whole-doc envelope.
+        [placedEncounters, setPlacedEncounters] = useState([]);
     const [marchingOrder, setMarchingOrder] = useState([]);
     const [partyPosition, setPartyPosition] = useState(null);
     const [weather, setWeather] = useState(null);
@@ -751,7 +777,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         setTravelStateRef, appendJourneyTrail, resetJourneyTrail, adoptJourneyTrailFromDoc,
     } = useJourneyTrailLane(travelStateRef, setTravelSaveVersion);
     // Resize travelState seam (plan map-resize.md): a hex resize shifts the
-    // document's travelState hex lanes (path / destination / journey trail),
+    // document's travelState hex lanes (destination / journey trail),
     // but this board's save ref still holds the PRE-resize bytes — the 1s
     // autosave settle would write them back over the resize. The route's
     // `map-resized-` frame (a SEPARATE event key — see useHexMapSSESync)
@@ -1008,7 +1034,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
 
         const ctx = {
             campaignName,
-            setMapData, setGridSize, setHexCols, setMiPerHex, setTerrain, setRivers, setRoads, setPois,
+            setMapData, setGridSize, setHexCols, setMiPerHex, setTerrain, setRivers, setRoads, setPois, setPlacedEncounters,
             setZoom, setPanX, setPanY, setWeather, setTravelInit,
             setMarchingOrder, setPartyPosition, setLoading, setHeldFitVersion,
             setJourneyTrail,
@@ -1107,6 +1133,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
             rivers,
             roads,
             pois,
+            placedEncounters,
             zoom,
             panX,
             panY,
@@ -1157,7 +1184,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         saveRetryRef.current = 0;
         setSaveRetryExhausted(false);
         armQueuedFlush(HEX_AUTOSAVE_DEBOUNCE_MS);
-    }, [campaignName, mapName, loading, terrain, rivers, roads, pois, gridSize, hexCols, miPerHex, zoom, panX, panY, marchingOrder, partyPosition, weather, travelSaveVersion, fitSaveVersion, flushSave, armQueuedFlush]);
+    }, [campaignName, mapName, loading, terrain, rivers, roads, pois, placedEncounters, gridSize, hexCols, miPerHex, zoom, panX, panY, marchingOrder, partyPosition, weather, travelSaveVersion, fitSaveVersion, flushSave, armQueuedFlush]);
 
     // Unmount: flush the last document once (SPA navigation) and stop the
     // retry ladder — a timer must never fire into a dead board. `force`
@@ -1199,6 +1226,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         rivers, setRivers,
         roads, setRoads,
         pois, setPois,
+        placedEncounters, setPlacedEncounters,
         marchingOrder, setMarchingOrder,
         partyPosition, setPartyPosition,
         weather, setWeather,
