@@ -47,6 +47,18 @@
     margin-left: 0.25rem;
 }
 
+/* Magic Item Price Badge (DMG rarity pricing guidance — roleplay buy/sell reference) */
+.wizard-step-magic-items .magic-item-price {
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    margin-right: 0.5rem;
+    background-color: var(--background-color-magic-item-price);
+    color: var(--color-text-inverse);
+    margin-left: 0.25rem;
+}
+
 /* Magic Item Attunement Badge */
 .wizard-step-magic-items .magic-item-attunement {
     padding: 0.25rem 0.5rem;
@@ -178,6 +190,7 @@
 @media (max-width: 768px) {
      .wizard-step-magic-items .magic-item-type,
      .wizard-step-magic-items .magic-item-rarity,
+     .wizard-step-magic-items .magic-item-price,
      .wizard-step-magic-items .magic-item-attunement {
          display: inline-block;
          margin-right: 0.5rem;

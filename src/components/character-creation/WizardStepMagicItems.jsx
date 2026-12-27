@@ -218,6 +218,14 @@ function WizardStepMagicItems({ stepNumber, formData, allMagicItems, classSubtyp
                         <CustomItemControls item={item} onEdit={(custom) => setCustomModal({ editing: custom })} />
                         {item.type && <span className="magic-item-type">{item.type}</span>}
                         {item.rarity && <span className="magic-item-rarity">{item.rarity}</span>}
+                        {item.price !== undefined && (
+                            <span
+                                className="magic-item-price"
+                                title="Approximate value from the DMG rarity pricing guidance — a rough buy/sell reference for roleplay"
+                            >
+                                {item.price === null ? 'Priceless' : `${item.price.toLocaleString('en-US')} gp`}
+                            </span>
+                        )}
                         {item.requiresAttunement && <span className="magic-item-attunement">requires attunement</span>}
                         <RowSelectCheckbox
                             item={item}

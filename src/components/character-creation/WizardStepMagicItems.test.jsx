@@ -13,6 +13,7 @@ const AMULET_OF_HEALTH = {
   name: 'Amulet of Health',
   type: 'Amulet',
   rarity: 'rare',
+  price: 2500,
   requiresAttunement: true,
   description:
     '<p>Wondrous item, Rare (requires attunement), 1 lb.</p><p>Your Constitution score is 19 while you wear this amulet. It has no effect on you if your Constitution is already 19 or higher without it.</p>',
@@ -22,6 +23,7 @@ const BAG_OF_HOLDING = {
   name: 'Bag of Holding',
   type: 'Wondrous Item',
   rarity: 'uncommon',
+  price: 300,
   requiresAttunement: false,
   description:
     '<p>Wondrous item, Uncommon</p><p>This bag has an interior space considerably larger than its outside dimensions.</p>',
@@ -31,6 +33,7 @@ const BOOTS_OF_SPEED = {
   name: 'Boots of Speed',
   type: 'Wondrous Item',
   rarity: 'rare',
+  price: 2500,
   requiresAttunement: true,
   description:
     "<p>Wondrous item, rare (requires attunement)</p><p>While you wear these boots, you can take a Bonus Action to click the boots' heels together.</p>",
@@ -40,6 +43,7 @@ const CLOAK_OF_PROTECTION = {
   name: 'Cloak of Protection',
   type: 'Wondrous Item',
   rarity: 'uncommon',
+  price: 300,
   requiresAttunement: true,
   description:
     '<p>Wondrous item, uncommon (requires attunement)</p><p>You gain a +1 bonus to Armor Class and saving throws while you wear this cloak.</p>',
@@ -49,6 +53,7 @@ const RING_OF_SPELL_STORING = {
   name: 'Ring of Spell Storing',
   type: 'Ring',
   rarity: 'rare',
+  price: 2500,
   requiresAttunement: true,
   description:
     'This ring stores spells cast into it, holding them until the attuned wearer uses them.',
@@ -58,6 +63,7 @@ const RING_OF_PROTECTION = {
   name: 'Ring of Protection',
   type: 'Ring',
   rarity: 'rare',
+  price: 2500,
   requiresAttunement: true,
   description:
     'You gain a +1 bonus to Armor Class and saving throws while wearing this ring.',
@@ -67,6 +73,7 @@ const WAND_OF_MAGIC_MISSILES = {
   name: 'Wand of Magic Missiles',
   type: 'Wand',
   rarity: 'uncommon',
+  price: 300,
   requiresAttunement: false,
   description:
     "This wand has 7 charges. While holding it, you can expend no more than 3 charges to cast Magic Missile from it.",
@@ -336,6 +343,59 @@ describe('WizardStepMagicItems', () => {
       );
       fireEvent.click(within(amuletRow).getByRole('button', { name: 'Show Less' }));
       expect(amuletRow.querySelector('.magic-item-description')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('price badge', () => {
+    // Catalog items carry `price` from public/data/magic-items.json (DMG p.135
+    // rarity pricing guidance). null = artifact -> "Priceless" (owner ruling:
+    // the DMG gives artifacts no gp value). Custom items have no price key at
+    // all -> no badge renders.
+    const PRICED = {
+      index: 'ring_of_prototyp',
+      name: 'Ring of Prototyp',
+      type: 'Ring',
+      rarity: 'rare',
+      price: 2500,
+      requiresAttunement: false,
+      description: 'A test ring with a numeric price.',
+    };
+    const PRICELESS = {
+      index: 'hand_of_vecna_like',
+      name: 'Hand of Vecna-like',
+      type: 'Wondrous Item',
+      rarity: 'artifact',
+      price: null,
+      requiresAttunement: true,
+      description: 'A test artifact with no gp value.',
+    };
+
+    it('renders a numeric price as a formatted gp badge', () => {
+      render(<WizardStepMagicItems {...magicItemsProps({ allItems: [PRICED] })} />);
+      const row = screen.getByText('Ring of Prototyp').closest('.magic-item');
+      expect(within(row).getByText('2,500 gp')).toHaveClass('magic-item-price');
+    });
+
+    it('renders a null price as "Priceless" (artifact)', () => {
+      render(<WizardStepMagicItems {...magicItemsProps({ allItems: [PRICELESS] })} />);
+      const row = screen.getByText('Hand of Vecna-like').closest('.magic-item');
+      expect(within(row).getByText('Priceless')).toHaveClass('magic-item-price');
+    });
+
+    it('renders no price badge for custom items, which carry no price', () => {
+      const STORMCALLER = {
+        name: 'Stormcaller Blade',
+        type: 'Weapon',
+        rarity: 'rare',
+        requiresAttunement: true,
+        description: 'A sentient longsword that hums before a storm.',
+        custom: true,
+      };
+      render(<WizardStepMagicItems {...magicItemsProps({ selected: [STORMCALLER], allItems: [PRICED] })} />);
+      const customRow = screen.getByText('Stormcaller Blade').closest('.magic-item');
+      expect(within(customRow).queryByText(/\d+ gp|Priceless/)).not.toBeInTheDocument();
+      const catalogRow = screen.getByText('Ring of Prototyp').closest('.magic-item');
+      expect(within(catalogRow).getByText('2,500 gp')).toBeInTheDocument();
     });
   });
 
