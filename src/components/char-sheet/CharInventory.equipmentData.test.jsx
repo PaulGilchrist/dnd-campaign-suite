@@ -74,7 +74,7 @@ describe('CharInventory equipment data edge cases', () => {
     // popup.test.jsx). Pre-fix the Alms box popup carried "Cost: 0 cp" yet no
     // Weight line — the asymmetry the field-presence guard now closes.
     expect(zeroArg).toContain('<b>Weight:</b> 0');
-    expect(zeroArg).toContain('<b>Cost:</b> 0 cp');
+    expect(zeroArg).toContain('<b>Cost:</b> 2 gp');
     // Absence arm: no weight field means no Weight line — symmetric with the
     // cost arm omitting an absent/null cost object (edgeCases.test.jsx).
     await helpers.clickItemByText('No Weight Field Item');

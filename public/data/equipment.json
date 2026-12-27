@@ -121,8 +121,8 @@
     "equipment_category": "Adventuring Gear",
     "gear_category": "Standard Gear",
     "cost": {
-      "quantity": 0,
-      "unit": "cp"
+      "quantity": 2,
+      "unit": "gp"
     },
     "weight": 0,
     "description": [
@@ -508,8 +508,8 @@
     "equipment_category": "Adventuring Gear",
     "gear_category": "Standard Gear",
     "cost": {
-      "quantity": 0,
-      "unit": "cp"
+      "quantity": 1,
+      "unit": "gp"
     },
     "weight": 0,
     "description": [
@@ -849,8 +849,8 @@
     "equipment_category": "Adventuring Gear",
     "gear_category": "Standard Gear",
     "cost": {
-      "quantity": 0,
-      "unit": "cp"
+      "quantity": 3,
+      "unit": "gp"
     },
     "weight": 0,
     "description": [
@@ -1394,7 +1394,7 @@
     "name": "Drop of Blood, Piece of Flesh, Pinch of Bone Dust",
     "equipment_category": "Material",
     "cost": {
-      "quantity": 0,
+      "quantity": 5,
       "unit": "gp"
     },
     "weight": 0,
@@ -2742,8 +2742,8 @@
     "equipment_category": "Adventuring Gear",
     "gear_category": "Standard Gear",
     "cost": {
-      "quantity": 0,
-      "unit": "cp"
+      "quantity": 1,
+      "unit": "sp"
     },
     "weight": 0,
     "description": [
@@ -4379,8 +4379,8 @@
     "equipment_category": "Adventuring Gear",
     "gear_category": "Standard Gear",
     "cost": {
-      "quantity": 0,
-      "unit": "cp"
+      "quantity": 5,
+      "unit": "sp"
     },
     "weight": 0,
     "description": [
@@ -4573,8 +4573,8 @@
     "equipment_category": "Adventuring Gear",
     "gear_category": "Standard Gear",
     "cost": {
-      "quantity": 0,
-      "unit": "cp"
+      "quantity": 5,
+      "unit": "sp"
     },
     "weight": 0,
     "description": [
@@ -4802,8 +4802,8 @@
     "equipment_category": "Adventuring Gear",
     "gear_category": "Standard Gear",
     "cost": {
-      "quantity": 0,
-      "unit": "cp"
+      "quantity": 8,
+      "unit": "gp"
     },
     "weight": 0,
     "description": [
