@@ -12,13 +12,13 @@
   <strong>✨ Real-time party sharing</strong> &nbsp;·&nbsp;
   <strong>🎚️ Five levels of assistance — use as much or as little as you want</strong> &nbsp;·&nbsp;
   <strong>📖 Dual ruleset support (5e &amp; 2024)</strong> &nbsp;·&nbsp;
-  <strong>🗺️ Indoor &amp; outdoor maps with fog of war</strong> &nbsp;·&nbsp;
+  <strong>🗺️ Indoor, outdoor &amp; settlement maps with fog of war</strong> &nbsp;·&nbsp;
   <strong>🧊 Real-time 3D map view</strong> &nbsp;·&nbsp;
   <strong>🎲 Encounter, dungeon, terrain, settlement &amp; loot generators</strong> &nbsp;·&nbsp;
   <strong>📜 Quest, faction, NPC, settlement &amp; session management</strong> &nbsp;·&nbsp;
   <strong>🖨️ Print-ready single-page character sheets</strong> &nbsp;·&nbsp;
   <strong>⚔️ Condition, exhaustion, economy &amp; cover tracking</strong> &nbsp;·&nbsp;
-  <strong>🌦️ Overland travel with weather &amp; random events</strong> &nbsp;·&nbsp;
+  <strong>🌦️ Hex-crawl travel — weather, pressure dice, rations &amp; ambushes</strong> &nbsp;·&nbsp;
   <strong>🧙 Metamagic, auras &amp; 600+ verified combat automations</strong> &nbsp;·&nbsp;
   <strong>🐲 2,080 interactive monster actions across 636 monsters</strong> &nbsp;·&nbsp;
   <strong>🛡️ Optional rules enforcement (off by default)</strong> &nbsp;·&nbsp;
@@ -74,7 +74,7 @@ A **complete D&D character sheet and campaign management suite** that runs on yo
 
 **As a printable sheet:** The app creates **beautiful, well-organized character sheets that fit on a single page**. All the critical stats you need during combat are front and center. Print it out, keep it at the table, and have everything you need at a glance — no flipping through rulebooks.
 
-**As a GM toolkit:** Indoor maps with fog of war and spell overlays — plus a real-time **3D map view** with extruded walls, fog volumes, portrait tokens, and torch lighting — outdoor hex maps with procedural terrain and overland travel, encounter and loot builders, a BSP dungeon generator and adjacent dungeon generator, procedural terrain and settlement generators, quest tracking, faction management, NPC management with full stat blocks, a session planner, campaign notes, a comprehensive activity log with a full audit trail, a 4-level cover system, a full metamagic engine for Sorcerers, range validation, Paladin and Druid aura systems, a combat automation engine with 600+ verified automations, transformation tracking for Polymorph and Shapechange, summoned creature lifecycle management, passive skill computation, campaign snapshots for backup and restore, one-click encounter playtest with total rollback, table-wide combat sound cues with a movable sound-screen role, WASD keyboard camera control on every map surface, random events during overland travel, campaign admin tools for clearing state and resetting — everything you need to run a campaign from one app.
+**As a GM toolkit:** Indoor maps with fog of war and spell overlays — plus a real-time **3D map view** with extruded walls, fog volumes, portrait tokens, and torch lighting — outdoor hex maps with procedural terrain and hex-crawl travel (cost-badged stepping, transport modes, rations, ambush pins, and getting lost off-route), encounter and loot builders, a BSP dungeon generator and adjacent dungeon generator, procedural terrain and settlement generators, 2D/3D settlement town boards, a dungeon ledger tying dungeons to maps, rooms, and encounters, quest tracking, faction management, NPC management with full stat blocks, a session planner, campaign notes, a comprehensive activity log with a full audit trail, a 4-level cover system, a full metamagic engine for Sorcerers, range validation, Paladin and Druid aura systems, a combat automation engine with 600+ verified automations, transformation tracking for Polymorph and Shapechange, summoned creature lifecycle management, passive skill computation, campaign snapshots for backup and restore, one-click encounter playtest with total rollback, table-wide combat sound cues with a movable sound-screen role, WASD keyboard camera control on every map surface, random events during overland travel, campaign admin tools for clearing state and resetting — everything you need to run a campaign from one app.
 
 **As an optional rules referee:** Flip one switch and the app starts enforcing the rules for you — turn order lock-down, action/bonus/reaction economy, movement budgets, line of sight, opportunity attacks, persistent zone damage, auto-encounters, and auto-rewards. Every denial, spend, and award is written to an audit trail you can read afterwards, and one button hands control straight back to a human. **Everything is off by default** — with the switches off, the app behaves exactly as the classic play aid it always was.
 
@@ -163,20 +163,22 @@ Then open **http://localhost** — that's the GM link, with every feature unlock
 | ⌨️ **Keyboard Camera Control** | WASD/arrows pan (2D) or orbit (3D), **+/-** zoom, **Shift** for speed, **R** resets — the identical key model on all four map surfaces, indoor and outdoor, 2D and 3D |
 | 🧭 **GM Copilot & In-App Help** | One-time, dismissible guidance cards and conditional "Try next" invitations point the way (they never block); a searchable Help drawer holds the full user guide, imported from the docs at build time so app and documentation can never drift |
 | 🧾 **Full Audit Trail** | Enforcement denials, economy spends, cover calls, auto-rewards, AI rulings, and manual takeovers all persist to the log — you can retrace exactly what the machine did, and why |
-| 👾 **Encounter Builder** | Monster selection, XP budgets, difficulty ratings, save/load, auto-generation by environment, loot tables |
+| 👾 **Encounter Builder** | Monster selection, XP budgets, difficulty ratings, save/load, auto-generation by environment, loot tables, **action-economy totals** (party attacks per round vs the monsters'), and **place-on-map** ambush pins for outdoor hexes |
 | 🧪 **Encounter Playtest** | One click plays any saved encounter against your real party with **zero persisted impact** — the app snapshots the campaign, stages a battle map with fresh randomized cover, drops the party and monsters onto it, and **End Playtest rolls everything back** (HP, log, XP, loot, maps, overlays) to the snapshot |
 | 🎮 **Control Delegation** | GM hands any NPC/monster to a player's device (🎮 picker on the card) — visitors run monsters, players multi-control, summons follow their caster; all rolls use the real engine lanes, every hand-off logged |
 | ⚔️ **Arena Quick-Create** | One click builds a disposable arena campaign from the campaign screen: two carved sparring halls + a saved low-CR encounter pool (real bestiary names/stats/art); pickup play, then delete the folder — nothing leaks |
 | 🌱 **Starter Campaign** | Seeded, replayable sandbox: generated village (folk, services, rumours), hex wilds with settlement + dungeon portal POIs, party marker, 3 quests naming the generated places, Dungeon Wave 1–3, chest loot, and a first-session checklist that deep-links every step; Admin → Regenerate re-rolls the whole adventure layer while the village and party stay |
 | 🤝 **Allegiance & Betrayal** | One ally-list model powers teams, PvP and defection: 🤝 Allies on any tracker card flips auras, flanking, opportunity reach and targeting immediately; arming a listed ally asks a friendly-fire confirm (logged) |
 | 🐲 **Interactive Monster Stat Blocks** | Fully clickable monster actions — **2,080 verified action rows across 636 monsters**: attacks, spellcasting, AoE save pickers, recharge gates, legendary action pools, lair actions with persistent hazard zones, reactions, summons into initiative |
-| 🗺️ **Indoor Maps** | Grid-based, fog of war, 25+ furniture types, spell overlays, ruler tool, door toggling, bulk selection |
+| 🗺️ **Indoor Maps** | Grid-based, fog of war, 25+ furniture types, spell overlays, ruler tool, door toggling, bulk selection, floor & wall styles (built/cavern), directional board resize |
 | 🧊 **3D Map View** | One-click WebGL view of any indoor map — extruded textured walls, 3D furniture models, portrait tokens, torch point lights, fog-of-war volumes, 3D spell-effect volumes, orbit/pan/zoom camera, live SSE sync |
-| 🏔️ **Outdoor Hex Maps** | Procedural terrain, rivers, roads, POIs, weather, overland travel with paces, indoor map linking — on rectangular offset-hex boards up to 150 rows |
+| 🏔️ **Outdoor Hex Maps** | Procedural terrain, rivers, roads, 19 POI types, weather with sound beds, and **hex-crawl travel** — cost-badged stepping, Walking/Horseback/Swimming/Boat transport, escalating pressure-dice encounters, rations & foraging, placed ambushes, route advisor, getting lost — on rectangular offset-hex boards up to 150 rows |
 | 🌍 **Faerûn World Atlas** | A shipped, exact-scale world atlas (462×345 hexes at 6 miles/hex) — the GM carves any of 13 named sections (Icewind Dale, Sword Coast North, Moonsea & the Dalelands…) or a custom window out of it into a real campaign map, or publishes the full overview |
 | 🏚️ **Dungeon Generator** | BSP algorithm, configurable rooms, corridors, doors, triggered from outdoor encounters |
+| 🏰 **Dungeon Ledger** | GM-only Dungeons view: describe dungeons, tie each to one or more indoor maps, author rooms anchored to map markers, link encounters, and bind POIs — the campaign's dungeon index at a glance |
 | 🗺️ **Terrain Generator** | Procedural hex terrain using fractal noise with configurable seed, grid size, and biome weights |
 | 🏘️ **Settlement Generator** | Procedural settlements with culture-based naming, services, named NPCs, rumors, government, and threats |
+| 🏘️ **Settlement Maps** | The third map surface: 2D/3D town boards with 29 building types (auto-facing to roads), painted roads, party tokens every player can drag, a seeded generator, and four link layers (outdoor POI ⇄ town ⇄ building interiors) |
 | 📝 **Campaign Notes** | Markdown-supported story notes with location tracking, private notes, timestamps, party level |
 | 🧙 **NPC Management** | Full stat blocks (abilities, saves, skills, AC, HP, actions, traits, reactions), attitudes, tags, avatars, one-click to initiative |
 | ⚡ **NPC Generator** | Instant procedural NPC generation — race-based names, traits, stat blocks, and personality at the click of a button |
@@ -186,15 +188,15 @@ Then open **http://localhost** — that's the GM link, with every feature unlock
 | 📖 **Chronicle** | The campaign log re-composed as a readable story — narrative prose, session recaps, encounter seams, loot, camps, and travel beats grouped by session and read forward in time — with one-click markdown export or print. Works with the AI fully off |
 | 🖨️ **Printable Handouts** | One-click paper sheets from live campaign data: monster and NPC stat cards, encounter sheets, a quest-board handout, and a session one-pager — each with a WYSIWYG preview that prints the sheet only |
 | 🎲 **Built-In Dice Roller** | Advantage, disadvantage, custom expressions, animated rolls, auto-crit/fumble detection, resistance notices |
-| 🎲 **Dice Tray** | Inline d4, d6, d8, d10, d12, d20, d100 dice buttons in the sidebar for quick reference rolls |
+| 🎲 **Dice Tray — 3D Dice** | Sidebar d4–d100 buttons that **throw a real 3D die**: it tumbles with clack/thud cues, settles face-up, and the logged value always equals the face shown; d100 rolls a percentile pair |
 | 🎯 **Advanced Dice Results** | Indomitable Will reroll, Fanatical Focus, Disciplined Survivor, Stroke of Luck, Lucky feat, Potent Cantrip, Glorious Defense, Shield spell immunity, graze damage, Unbreakable Majesty, Veer (Mounted Combatant), Restore Balance, Quick-roll player saves |
 | 🎯 **Multi-Target Spell Targeting** | Select multiple targets for Magic Missile, Aid, Heroes' Feast, Greater/Lesser Restoration, Remove Curse, Mage Armor, Shield of Faith, Protection from Energy, and Resistance |
 | 📥 **Character Import/Export** | Download/upload JSON files for between-session work |
 | 🎨 **Dark/Light Theme** | Toggle for late-night sessions |
 | 📖 **Dual Ruleset Support** | 5e and 2024 Essentials, even mixed within one campaign |
-| 🌦️ **Weather System** | Biome-based weather with animated overlays (rain, snow, fog, wind, lightning), travel modifiers |
+| 🌦️ **Weather System** | Biome-based weather with animated overlays (rain, snow, fog, wind, lightning), travel modifiers, and **seven per-condition ambient sound beds** with a per-client mute toggle |
 | 🗡️ **Loot Generator** | CR-tiered treasure tables — currency, gems, jewelry, equipment, and magic items by rarity |
-| 🗺️ **Map Manager** | Create, rename, activate, delete maps, indoor/outdoor type selection, markdown descriptions, dungeon/terrain generation |
+| 🗺️ **Map Manager** | Create, rename, activate, delete maps, indoor/outdoor/settlement type selection, markdown descriptions, dungeon/terrain/settlement generation, and **directional resize** (grow/shrink toward NE/SE/SW/NW) on all three map kinds |
 | 🛡️ **Cover System** | 4-level cover (none, half, three-quarter, full) computed from walls, doors, and furniture using line-of-sight ray casting |
 | ✨ **Metamagic Engine** | 8 metamagic options with SP costs, Arcane Apotheosis, Font of Magic slot conversion, pre/post-cast filtering, max-per-spell limits |
 | 💫 **Aura Systems** | Paladin Aura of Protection, plus Auras of Alacrity, Courage, Devotion, and Warding — range-aware with map positions, condition-awareness |
@@ -202,7 +204,7 @@ Then open **http://localhost** — that's the GM link, with every feature unlock
 | 🐾 **Summoned Creature Management** | Full lifecycle for spell-summoned creatures — track duration, auto-cleanup on concentration break or caster death, integrate with combat |
 | 🧭 **Passive Skills** | Auto-computed Passive Perception, Passive Investigation, and Passive Insight displayed in senses section |
 | 📸 **Campaign Snapshots** | Create backup snapshots of entire campaigns with one click, restore from any snapshot |
-| 🎲 **Random Events During Travel** | 6 event types (combat, discovery, hazard, NPC encounter, weather change, navigation) triggered during hex travel with terrain-specific tables |
+| 🎲 **Random Events During Travel** | 6 event types (combat, discovery, hazard, NPC encounter, weather change, navigation) from terrain-specific tables, rolled by **escalating pressure dice** — the chance climbs one face per quiet hex until an encounter or camp resets it |
 | 🛠️ **Campaign Admin Panel** | Clear change data (HP, conditions, spell slots, death saves, target effects), clear campaign log, full reset, rename campaign |
 | ⚙️ **Automation Engine** | Automated save prompts, auto-damage with saves, concentration checks, condition effects, critical hit dice doubling, 70+ class-specific feature modals (weapon masteries, divine interventions, elemental affinities, teleports, wild companions, and more), and **~320 automation handlers / 618 verified combat automations** covering every class feature interaction |
 | 🎯 **Range Validation** | Melee/ranged checks with disadvantage, long-range penalties, and feat-based range effects (e.g., Crossbow Expert) |
@@ -472,9 +474,9 @@ The built-in dice roller is deeply integrated throughout the app:
 - **Veer (Mounted Combatant)** — Avoid damage from your mount being hit
 - **Quick-roll player saves** — Players can quickly roll saves against DM prompts
 
-### Dice Tray
+### Dice Tray — 3D Dice Throwing
 
-The sidebar includes a **Dice Tray** with clickable d4, d6, d8, d10, d12, d20, and d100 buttons for quick reference rolls — no need to navigate to a character sheet first.
+The sidebar **Dice Tray** (d4, d6, d8, d10, d12, d20, d100) throws a **real 3D die**: click a button and a lazy-loaded three.js stage hurls the die from the tray corner — it tumbles with clack/thud/settle sound cues and lands face-up, engraved number square to the camera. The die stays until clicked, the result badge rides under it, and the campaign-log row is stamped **when the die settles** — the logged value always equals the face shown. d100 rolls a **percentile pair** (two d10s side by side; 00+0 = 100). Per-client only — zero game-state writes — with a reduced-motion snap face. No need to navigate to a character sheet first.
 
 ---
 
@@ -499,6 +501,8 @@ Turn order, round counter, NPC management, battle notes, and keyboard shortcuts 
 - **Encounter descriptions** — Markdown-supported text with preview toggle
 - **Join Encounter** — Expands selected monsters into individual initiative-ready creatures, rolls initiative for each, loads HP, computes AC, sorts by initiative, and dispatches to the tracker
 - **XP Awarding** — Post-encounter XP summary with per-character split, auto-awards XP to all characters and logs details
+- **Action Economy** — The summary carries a party-vs-monsters attacks-per-round row: your party's Attack actions + Extra Attack against the selected monsters' real Multiattack counts parsed from their stat blocks. Uncountable shapes (the Hydra's "as many Bite attacks as it has heads") render an honest "—" instead of a fabricated number, and indeterminate monsters mark the total with a †
+- **Place on Map** — Pin a saved encounter to an outdoor-map hex as an ambush (GM-only, bounded hex picker, repeat toggle): while the party walks within radius 2, the placement's proximity chance replaces the random pressure roll — see Outdoor Hex Maps
 
 #### ✨ Auto-Generate Balanced Encounters
 
@@ -560,7 +564,7 @@ Every one of the 2,080 monster action rows is covered by a verification registry
 Tactical grid-based dungeon maps with a full suite of editing tools:
 
 **Grid & Navigation:**
-- Configurable grid size (5–100, default 30×30)
+- Configurable grid size (5–150, default 30×30) — and the whole board resizes directionally toward NE/SE/SW/NW (see Map Management)
 - Zoom (0.25x–4x) with mouse wheel support, zoom buttons, and reset
 - Pan by dragging when no tool is active
 - **Keyboard camera** — WASD/arrows pan, **+/-** zoom (anchored at the viewport center), **Shift** doubles the speed, **R** resets the view — hold-to-move smoothness, no click-to-focus ritual, and the keys never fight text fields, rename editors, or dialogs
@@ -569,6 +573,8 @@ Tactical grid-based dungeon maps with a full suite of editing tools:
 **Wall & Terrain Tools:**
 - **Paint** walls by clicking or dragging
 - **Erase** walls
+- **Wall styles** — Built (straight masonry) or Cavern (rocky organic faces in 2D and 3D); rendering only — the 5-foot grid, fog, and line of sight never change
+- **Floor styles** — Stone, tile, wood, or dirt floor fill under the grid, to match the scene
 - **Select** walls and items with rectangle selection, then **bulk-move** them with live preview
 
 **Tokens & Characters:**
@@ -618,7 +624,7 @@ Tactical grid-based dungeon maps with a full suite of editing tools:
 
 One click of the **3D** button on any indoor map turns your tactical grid into a real-time WebGL scene:
 
-- **Extruded, textured walls** — every painted wall becomes a 10 ft tall stone wall with PBR rock textures
+- **Extruded, textured walls** — every painted wall becomes a 10 ft tall wall with PBR rock textures — masonry for Built style, rocky organic faces for Cavern style
 - **3D furniture models** — altars, beds, bookshelves, barrels, chests, tables, statues, fountains, stairs, trees, and more as hand-crafted GLB models; doors visibly **swing open and closed**
 - **Tokens as 3D figures** — players (blue) and NPCs (red) with circular portrait discs and floating name labels
 - **Torch & fire lighting** — glowing flame textures with warm point lights cast onto the scene, toggleable
@@ -636,7 +642,7 @@ Full overland exploration system with hex-grid mapping, terrain painting, and ov
 
 **Hex Grid:**
 - Pointy-top hex grid on rectangular boards using odd-r offset coordinates
-- Configurable grid size (30–150 rows; column count derives from rows so the board renders square)
+- Configurable grid size (5–150 rows; column count derives from rows so the board renders square)
 - Zoom (0.25x–8x) with scroll wheel and pan with bounds clamping
 - Same keyboard camera as the indoor grid: WASD/arrows pan, +/- zoom, Shift for speed, R to refit
 - Compass rose and scale legend ("1 hex = N miles" — N is the map document's stored `miPerHex`: 6 for ordinary/carved maps, 24 for the Faerûn world overview)
@@ -654,38 +660,43 @@ Full overland exploration system with hex-grid mapping, terrain painting, and ov
 - Roads auto-recalculate when connected POIs are moved
 
 **Points of Interest (POI)s:**
-- **9 POI types** with hand-crafted SVG icons: Camp, City, Dungeon, Hazard, Landmark, Lore Site, Natural Wonder, Settlement, Tower
+- **19 POI types** with hand-crafted icons: Bridge, Camp, Cavern, City, Dungeon, Farm, Hazard, Hermit, Lair, Landmark, Lore Site, Monolith, Natural Wonder, Outpost, Portal, Ruins, Settlement, Shipwreck, Tower
 - Drag-and-drop from panel to map; drag to reposition on map
 - **Rename** with inline text input, **hide/show** (DM-only), **remove roads**, **delete**
-- **Indoor map linking** — Link any POI to an existing indoor map; when the party is adjacent, a golden "Enter" badge appears; click to seamlessly transition from overland to dungeon view
+- **Map linking** — City and Settlement POIs link to **settlement town boards**; every other type links to an **indoor map**. When the party is adjacent, a golden "Enter" badge appears; click to seamlessly transition from overland to the linked map
+- **Dungeon bindings** — a POI can carry a dungeon binding from the GM-only Dungeons ledger (see below), so the world map points into your dungeon index
 
-**Party & Travel:**
-- **Party marker** (gold "P" with dashed outline) showing current position, draggable to any hex
+**Party & Travel — hex-crawl travel mode:**
+- **Party marker** (gold "P" with dashed outline) showing current position; a **Center-on-party** toolbar button snaps the camera to it
+- **Step-based travel** — with travel mode active, every adjacent hex rings the party with a **cost badge** (red when it's over the day's remaining budget) and hovering reads `Step to <Terrain> — cost X · Yh` with a loud exceeds warning; clicking an adjacent hex steps the party one hex, a far click opens the route advisor, and closing the panel ends the trip without arriving. Day state (hours accrued, budget, exhaustion) persists across panel close and reload until you Camp
 - **Three travel paces** (D&D standard):
   - **Slow**: 1 hex per 3 hours, +5 perception, stealth advantage, -2 encounter modifier
   - **Normal**: 1 hex per 2 hours, no modifiers
   - **Fast**: 1 hex per 1.5 hours, -5 perception, +2 encounter modifier
-- **Horseback toggle** — Doubles travel speed
-- **Terrain move costs**: Plains (0.75), Hills/Forest/Desert/Beach (1), Swamp/Tundra (1.5), Mountains (2), Water (4) — further modified by pace, weather, roads, and exhaustion
-- **Daily travel budget** (8 hours/day) with progress bar
-- **Hex-by-hex advancement** with one-click "Advance One Hex"
+- **Terrain-contextual transport** — the panel offers what the ground allows: land shows **[Walking | Horseback]**, water shows **[Swimming | Boat]**; an invalid option never renders. Stepping into water dismounts, landing beaches the boat (both logged); Boat drops water cost to a flat 1.0
+- **Terrain move costs**: Plains (1.0), Hills/Forest/Desert/Beach (1.25), Swamp/Tundra (1.75), Mountains (3.0), Water (4.0) — **roads are a flat 1.0 everywhere** (a road over water is a bridge), every step has a one-hex floor, and pace, weather, and exhaustion modify further
+- **Daily travel budget** (8 hours/day) with progress bar; when exhausted, choose to Camp or **Forced March** (adds 1 exhaustion level per 6 hours to ALL party members, reduces speed and budget, max level 6 = death)
+- **Route advisor** — A\* route planning with three candidate routes (direct, wary, alternative) biased by route archetypes and the party's route knowledge; commit a route and the bias reaches the travel rolls
+- **Getting lost** — believed position vs actual: the marker rings BELIEVED while survival rolls can drift the party off-route; the GM alone sees the ghost of the true position. Roads and rivers exempt, drift is seeded
+- **Rations** — the party pool consolidates what players actually carry (counted from each character's inventory when the campaign first arms) and drains 1 per PC at camp; days-remaining banners warn at ≤3 and at 0, and an empty pool enforces a GM-adjudicated **forage challenge** — success refills the party and sheds exhaustion, failure charges it
 - **Travel path visualization** — Golden dashed polyline showing ahead (bright gold with destination "D" marker) and behind (faded)
-- **Forced March** — When budget exhausted, choose to Camp or Forced March (adds 1 exhaustion level per 6 hours to ALL party members, reduces speed and budget, max level 6 = death)
-- **A\* pathfinding** for automatic route planning considering terrain costs and roads
 
 **Weather System:**
 - **Biome-based weather tables** — 5 biomes (Temperate, Arid, Cold, Wet, Coastal) with weighted rolls
 - **9 weather conditions** — Clear, Cloudy, Rain, Storm, Fog, Mist, Snow, Wind, Extreme
 - **Animated overlays** — Rain (300 drops), Snow (150 flakes with drift), Wind (60 lines), Fog/Mist (12 drifting patches), Cloudy (5 cloud shadows), Storm (rain + lightning flashes)
 - **Travel modifiers** per condition: movement cost multiplier, budget modifier, encounter chance adjustment, visibility hex limits (Storm=3, Fog=1, Mist=2, Extreme=0 = blocked)
+- **Weather sounds** — seven seamless condition beds (birds, soft wind, rain, storm, snow, wind, extreme) play under hex travel; the ear lane is decoupled from the eye lane (clear skies hear birdsong with no overlay painted), and every device has its own mute toggle (default on)
 - Re-runnable weather rolls via dice button
 
-**Random Encounters:**
-- Triggered after each hex advancement with configurable frequency (None 0%, Sparse 5%, Normal 12%, Frequent 25%) + terrain and weather modifiers
+**Random Encounters — pressure dice:**
+- The frequency setting picks the **die** (None, Sparse d8, Normal d6, Frequent d4); the chance climbs **one face per quiet hex** — 1-in-N, 2-in-N… up to certain — and resets on any fired encounter or camp. Real dice only, never invented fractions
+- Pace sets the climb rate: Fast burns 2 faces per hex, Normal 1, Slow holds the opening face — the GM's **Provoke Event** button forces one when the table needs the tension valve; terrain, weather, and route modifiers ride additively in a breakdown that always matches the roll
 - **6 event types**: Combat, Discovery, Hazard, NPC, Weather Change, Navigation
 - **Terrain-specific tables** — Each of 8 terrain types has ~8 themed events with unique titles and descriptions
 - Combat events include real monster suggestions filtered by terrain-appropriate environments and player levels
 - **Event dialog** with Accept, Skip, and **Re-roll** buttons (3 re-rolls per day, reset on camp)
+- **Placed encounters (ambush pins)** — the GM pins a saved encounter to a hex from the Encounter Builder; while the party walks within radius 2, the placement's proximity chance **replaces** the random pressure roll (highest wins), one-shot by default or repeatable to keep an ambush zone alive
 - Right-click party marker → "Start Encounter" to generate an indoor combat map at the party's hex with **biome-appropriate procedural obstacles** (trees, boulders, bushes placed via seeded random, keeping center clear)
 - Encounter maps created as child indoor maps with `parentTerrain` and `parentHex` metadata
 
@@ -713,6 +724,16 @@ Generate random dungeon maps using a **BSP (Binary Space Partitioning) algorithm
 - Accessible from the Maps Manager via "Generate Dungeon" button
 - Perfect for inspiration or when you need a map in minutes
 
+### 🏰 Dungeon Ledger
+
+Generated or hand-authored, every dungeon gets a home in the GM-only **Dungeons** view:
+
+- **Describe dungeons** with markdown, then **tie them to indoor maps** — N maps to 1 dungeon (the approach, the commons, the deeper levels)
+- **Author rooms anchored to map markers** — each room names the marker it lives on; open any linked map straight from the ledger
+- **Link encounters** to a dungeon and its rooms from the Encounter Builder
+- **Bind POIs** — outdoor map markers can carry a dungeon binding, so the world map points into the dungeon index
+- List changes merge live across GM tabs; the lane is GM-only (players never see it)
+
 ### 🗺️ Procedural Terrain Generator
 
 Generate random hex terrain maps:
@@ -722,13 +743,14 @@ Generate random hex terrain maps:
 
 ### 🗂️ Map Management
 
-- **Create** maps with custom names; choose indoor or outdoor type
+- **Create** maps with custom names; choose indoor, outdoor, or settlement type
 - **Activate** a map (players see the active map when clicking Maps in the sidebar)
 - **Rename** and **delete** maps (with confirmation and permanent delete warning)
 - **Edit descriptions** with full markdown support and preview
 - **Type badges** display whether a map is Indoor or Outdoor
+- **Resize directionally** — grow or shrink any indoor, hex, or settlement board toward NE/SE/SW/NW from one modal: hex growth generates seam-blended terrain that continues the coastline exactly one ring (old hexes never change), shrink prunes out-of-bounds content behind a named confirmation, and spell overlays shift with indoor boards. Faerûn-derived atlas maps are resize-locked by their world stamp
 - SSE sync — map list and active map update across all clients
-- "Generate Dungeon" for indoor maps, "Generate Terrain" for outdoor maps
+- "Generate Dungeon" for indoor maps, "Generate Terrain" for outdoor maps, "Generate Settlement" for settlement boards
 
 ### 📝 Campaign Notes
 
@@ -804,6 +826,17 @@ Create and manage the towns, cities, and villages your party visits — or gener
   - **Atmosphere, government, features, and threats** — Everything you need to bring a settlement to life
 - **Search** by settlement name
 - **Markdown descriptions** with preview for custom details
+
+**Settlement Maps — the third map surface:**
+
+Every settlement record can carry a **2D/3D town board**:
+
+- **Paint roads**, then place **29 building types** — inn, blacksmith, temple, bank, library, arena, fountain, well, and more — with real footprints; buildings **auto-face the nearest road** as it changes
+- **Party tokens** — every player drags their own token on the shared board; the GM authors the town
+- **Four link layers** — outdoor city/settlement POI ⇄ settlement map ⇄ building interiors, settlement record ⇄ board, and quest/NPC/faction bindings
+- **3D view** of the whole town with the same camera model as every other surface
+- **Seeded generator** — one click lays out a complete town board (same seed = same board), with a regenerate mode to re-roll
+- **Directional resize** (grid 20–120) like every other board; on shrink, buildings whose footprint leaves the board are removed — never overlapped
 
 ### 📋 Campaign Activity Log
 
@@ -1018,7 +1051,7 @@ Paladin and party auras that compute bonuses based on actual map positions:
 
 ## ⚙️ Combat Automation Engine
 
-A comprehensive automation system with **~320 handlers**, **618 verified combat automations**, and **92 per-spell and feature services** handles the mechanical heavy lifting during combat:
+A comprehensive automation system with **~320 handlers**, **618 verified combat automations**, and **94 per-spell and feature services** handles the mechanical heavy lifting during combat:
 
 - **Automated save prompts** — When a spell or effect requires a save, the target receives an SSE-pushed prompt with DC, damage, and type
 - **Auto-damage with saves** — Dealing damage to a target automatically prompts saving throws when applicable
@@ -1075,7 +1108,7 @@ This app supports **both** the classic 5th Edition rules and the new 2024 Essent
 | Races | 10 races with fixed ability bonuses | Same 10 races, updated; ability scores move to Backgrounds |
 | Spells | 341 spells | 394 spells (updated list) |
 | Feats | 42 feats | 71 feats |
-| Magic Items & Equipment | 415 magic items, 290 equipment rows (shared between both rulesets) | Same shared catalogue |
+| Magic Items & Equipment | 419 magic items, 290 equipment rows (shared between both rulesets) | Same shared catalogue |
 | Backgrounds | Not selectable (no 5e background data set — add the benefits as custom features) | Full background system (16 backgrounds, incl. racial ability bonuses) |
 | Weapon Mastery | Not included | Full mastery system (Push, Cleave, Graze, Nick, Vex, and more) |
 | Maneuvers | Defined inline in the class data | A dedicated 2024 maneuvers data set (20 maneuvers) |
@@ -1133,7 +1166,7 @@ Want to level up, buy gear, or prepare spells between sessions?
 
 **No More Rules Confusion** — The app validates your character against the rules and shows warnings if something doesn't match.
 
-**No More Boring Maps** — Interactive indoor maps with fog of war and spell overlays, a real-time 3D map view with torch-lit walls and portrait tokens, outdoor hex maps with overland travel, a BSP dungeon generator, and encounter-map transitions make your table feel alive.
+**No More Boring Maps** — Interactive indoor maps with fog of war and spell overlays, a real-time 3D map view with torch-lit walls and portrait tokens, outdoor hex maps with hex-crawl travel (pressure dice, rations, ambush pins, getting lost), 2D/3D settlement town boards, a BSP dungeon generator with a dungeon ledger, and encounter-map transitions make your table feel alive.
 
 **No More Read-Only Monster Stat Blocks** — 2,080 monster actions across 636 monsters are fully playable from the stat block itself: click an attack to roll it, pick an AoE shape for a breath weapon, spend legendary action points, trigger lair hazards that persist on the map, or drop a summon straight into initiative.
 
@@ -1143,7 +1176,7 @@ Want to level up, buy gear, or prepare spells between sessions?
 
 **No More "Who Has Cover?" Arguments** — The cover system automatically determines cover levels from walls, doors, and furniture using line-of-sight ray casting. It's fair, consistent, and logged.
 
-**No More Dice Hunt** — Roll ability checks, saving throws, attacks, damage, and resting hit dice right from your character sheet. Built-in dice roller supports advantage, disadvantage, and custom expressions with auto-crit/fumble detection. The sidebar dice tray gives you quick access to all die types at a glance.
+**No More Dice Hunt** — Roll ability checks, saving throws, attacks, damage, and resting hit dice right from your character sheet. Built-in dice roller supports advantage, disadvantage, and custom expressions with auto-crit/fumble detection. The sidebar dice tray throws **real 3D dice** that tumble, settle face-up, and log the value they show.
 
 **No More Forgotten Multi-Target Spells** — Select multiple targets for Magic Missile, Aid, Heroes' Feast, Greater/Lesser Restoration, Remove Curse, Mage Armor, Shield of Faith, Protection from Energy, and Resistance directly from the spell casting flow.
 
@@ -1196,11 +1229,11 @@ And it meets you where you are: bring it as a **prep bench** and keep paper at t
 | **Backend** | Express 5 — serves the API, the built SPA, and the SSE stream from one process |
 | **Real-time** | Server-Sent Events over exactly one shared connection per campaign |
 | **Persistence** | Flat JSON files per campaign folder — no database, no ORM, human-readable and git-friendly |
-| **Rules data** | ~7 MB of authored 5e + 2024 JSON: 12 classes per ruleset, 636 monsters, 341 + 394 spells, 42 + 71 feats, 415 magic items, 290 equipment rows, plus races, backgrounds, conditions and world-generation tables — and a 3 MB exact-scale Faerûn world atlas |
+| **Rules data** | ~7 MB of authored 5e + 2024 JSON: 12 classes per ruleset, 636 monsters, 344 + 394 spells, 42 + 71 feats, 419 magic items, 290 equipment rows, plus races, backgrounds, conditions and world-generation tables — and a 3 MB exact-scale Faerûn world atlas |
 | **Combat engine** | An event-chain pipeline (20+ ordered steps per attack) with pluggable feature riders and modals that can pause and resume mid-roll |
 | **Automation** | ~320 handlers and 618 verified combat automations, driven by declarative metadata inside the rules JSON |
 | **Enforcement & AI** | Server-side validators on every enforcement-relevant write; AI confined to a local provider funnel with schema-validated, fail-closed output; narration and TTS lanes are ephemeral and local-only |
-| **Tests** | 3,836 co-located Vitest files — roughly 38,800 unit/integration tests, plus verification registries that track every one of the 2,080 monster action rows and all 618 combat automations back to its source |
+| **Tests** | 4,113 co-located Vitest files — `npm run test:count` enumerates 27,700+ individual unit/integration tests, plus verification registries that track every one of the 2,080 monster action rows and all 618 combat automations back to its source |
 | **Quality gates** | Zero-warning ESLint with a **custom plugin that enforces the server-first architecture mechanically**, plus a guard script that fails the build if any timer touches game state |
 
 **Repo layout:** `src/` React app · `server/` Express routes and utils · `public/data/` 5e rules JSON · `public/data/2024/` 2024 Essentials JSON · `public/campaigns/<name>/` your runtime campaign data · `docs/` architecture, user guide, and verification registries.
@@ -1245,7 +1278,7 @@ The app validates your character against the rules and shows warnings if somethi
 Yes — and you don't even need to leave the table's server. **Add Character** and **Edit** are open on every device, so levelling up, re-choosing prepared spells, and recording purchases happen right on the shared sheet. You can also download your character as a JSON file, work on it at home, and upload it back.
 
 **What campaign tools are available?**
-Quite a lot — here's the honest list. **Combat:** initiative tracker with keyboard shortcuts and TV presentation mode, table-wide combat sound cues with a movable sound-screen role, encounter builder with XP budgets, auto-generation by environment and loot tables, and one-click **encounter playtest** that stages a randomized-cover battlefield and rolls the entire campaign back when you end the test. Monster stat blocks are fully interactive (2,080 verified clickable action rows across 636 monsters — attacks, AoE save pickers, recharge gates, legendary actions, lair hazards, reactions, summons into initiative), control delegation so players can run monsters, one ally-list model behind teams/PvP/betrayal, a 4-level cover system, range validation, Paladin/Druid/Cleric auras with combo effects, and a combat automation engine (~320 handlers, 618 verified automations, 92 per-spell and feature services) covering save prompts, concentration checks, auto-damage, condition propagation, healing pools, buffs, reactions, and 70+ class-specific feature modals. **Maps:** indoor tactical grids with fog of war, 25+ furniture types, doors, rulers and server-synced spell overlays; a real-time 3D WebGL view of any indoor map; outdoor hex maps with procedural terrain, rivers, A\* roads, POIs, weather, overland travel and random events; a shipped **Faerûn world atlas** you carve regional maps from — all four surfaces with a WASD/arrow keyboard camera. **Generation:** BSP dungeon generator, adjacent dungeon generator, fractal terrain generator, settlement generator, NPC generator, auto-balanced encounters, CR-tiered loot. **World management:** quests, factions, NPCs with full stat blocks, settlements, sessions planner, markdown notes, shared party inventory, campaign log with a full audit trail, the **Chronicle** (the log re-composed as a readable, exportable story), and **printable handouts** (monster/NPC stat cards, encounter sheets, quest board, session one-pagers). **Safety & admin:** campaign snapshots, download/upload, scoped clears, rename and typed-delete, transformation tracking (Polymorph/Shapechange/Animal Shapes/True Polymorph), summoned-creature lifecycle management, and passive skill computation. **Optional (all off by default):** ten rules-enforcement switches with server validation and a claimable referee, and a local AI suite — rules referee, NPC director, world keeper (with the campaign log as its hierarchical "Story so far" memory), campaign designer with a drafts-approval queue, map dressing, and entity refinement.
+Quite a lot — here's the honest list. **Combat:** initiative tracker with keyboard shortcuts and TV presentation mode, table-wide combat sound cues with a movable sound-screen role, encounter builder with XP budgets, auto-generation by environment and loot tables, action-economy totals, place-on-map ambush pins, and one-click **encounter playtest** that stages a randomized-cover battlefield and rolls the entire campaign back when you end the test. Monster stat blocks are fully interactive (2,080 verified clickable action rows across 636 monsters — attacks, AoE save pickers, recharge gates, legendary actions, lair hazards, reactions, summons into initiative), control delegation so players can run monsters, one ally-list model behind teams/PvP/betrayal, a 4-level cover system, range validation, Paladin/Druid/Cleric auras with combo effects, and a combat automation engine (~320 handlers, 618 verified automations, 94 per-spell and feature services) covering save prompts, concentration checks, auto-damage, condition propagation, healing pools, buffs, reactions, and 70+ class-specific feature modals. **Maps:** indoor tactical grids with fog of war, 25+ furniture types, doors, rulers and server-synced spell overlays; a real-time 3D WebGL view of any indoor map; outdoor hex maps with procedural terrain, rivers, A\* roads, 19 POI types, weather with sound beds, and hex-crawl travel with pressure dice, rations, and placed ambushes; 2D/3D settlement town boards; a shipped **Faerûn world atlas** you carve regional maps from; directional board resize on all three map kinds — with a WASD/arrow keyboard camera across the indoor and outdoor surfaces, 2D and 3D. **Generation:** BSP dungeon generator, adjacent dungeon generator, fractal terrain generator, settlement generator, NPC generator, auto-balanced encounters, CR-tiered loot. **World management:** quests, factions, NPCs with full stat blocks, settlements, a dungeon ledger (dungeons tied to maps, rooms, and encounters), sessions planner, markdown notes, shared party inventory, campaign log with a full audit trail, the **Chronicle** (the log re-composed as a readable, exportable story), and **printable handouts** (monster/NPC stat cards, encounter sheets, quest board, session one-pagers). **Safety & admin:** campaign snapshots, download/upload, scoped clears, rename and typed-delete, transformation tracking (Polymorph/Shapechange/Animal Shapes/True Polymorph), summoned-creature lifecycle management, and passive skill computation. **Optional (all off by default):** ten rules-enforcement switches with server validation and a claimable referee, and a local AI suite — rules referee, NPC director, world keeper (with the campaign log as its hierarchical "Story so far" memory), campaign designer with a drafts-approval queue, map dressing, and entity refinement.
 
 **Is the AI going to send my campaign to OpenAI?**
 No — it can't. The app refuses to configure a remote endpoint: only a **local** model server (any OpenAI-compatible server on `localhost`, or Ollama) is accepted. If you don't configure one, no AI code runs at all. An optional API key is stored server-side only, never in campaign data, never sent to players. And the AI is a **proposer, never a decision-maker** — it can't roll dice, can't write state, and everything it proposes needs your click (or falls back to `needs_human` and waits for you).
@@ -1266,7 +1299,7 @@ Yes! The project is MIT licensed. Feel free to fork it, customize it, or contrib
 Spells like Magic Missile, Aid, Heroes' Feast, Greater Restoration, Lesser Restoration, Remove Curse, Mage Armor, Shield of Faith, Protection from Energy, and Resistance let you select multiple targets directly from the spell casting flow. You don't need to cast the spell multiple times.
 
 **What's the dice tray?**
-The sidebar includes clickable d4, d6, d8, d10, d12, d20, and d100 buttons for quick reference rolls without navigating to a character sheet.
+The sidebar includes clickable d4, d6, d8, d10, d12, d20, and d100 buttons for quick reference rolls without navigating to a character sheet — each one throws a real 3D die that tumbles, settles face-up, and logs the value it shows (d100 rolls a percentile pair).
 
 **What are reaction features?**
 When your character has active buffs that grant reactions (like Haste's extra action, Revivification, Stand from Power Word Heal, Inspiring Movement, Arcane Ward Restore, Bastion of Law, or Bend Luck), they automatically appear in the reactions section.
