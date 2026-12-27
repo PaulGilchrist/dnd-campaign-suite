@@ -1,17 +1,33 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-30
-// CharAbilities roll-chip ACCESSIBLE-NAME lane (improvement backlog 2026-11-30 run C):
-// the Bonus/Save columns rendered as bare-text `+N` `.clickable` cells, identical by
-// accessible name to the Attacks-table hit chips — every name-scoped locator had to
-// fall back to DOM scoping (a live mis-press landed an INT save). The chips now carry
-// "<Ability> ability check" / "<Ability> saving throw" aria-labels (house precedent:
-// CreatureCard input labels "<Name> <field>"). Owned here:
-//   census: every row's check + save chip carries its exact label (name-only reachable)
-//   label press routes to the RIGHT roll fn/ability (Wisdom save vs Strength check control)
-//   chip text stays the sign-formatted `+N` (visual render unchanged)
-//   AUTO FAIL save face keeps its label stable while its text flips
-// NOT owned here: roll-context building (conditionEffects/reliableTalent lanes),
-//   skill/tool chip text formatting (display-save), popup wiring (clickHandlers).
+// @maintained-by-ai 2026-12-26 20:09:53
+/**
+ * CharAbilities roll-chip ACCESSIBLE-NAME lane (improvement backlog 2026-11-30
+ * run C; trimmed 2026-12-26): the Bonus/Save columns rendered as bare-text `+N`
+ * `.clickable` cells, identical by accessible name to the Attacks-table hit
+ * chips — every name-scoped locator had to fall back to DOM scoping (a live
+ * mis-press landed an INT save). The chips now carry "<Ability> ability check" /
+ * "<Ability> saving throw" aria-labels (house precedent: CreatureCard input
+ * labels "<Name> <field>").
+ *
+ * Owned here:
+ *   census: every row's check + save chip carries its exact label and its
+ *     sign-formatted `+N` text on the SAME cell. The parameterized
+ *     getByLabelText IS the census — a missing label fails not-found, a
+ *     duplicated label fails multiple-match — so the former structural
+ *     "no bare-text chip" scan (row.children[2]/[3] index walk) was redundant
+ *     with it and stays removed.
+ *   label press routes to the RIGHT roll fn/ability: the penalty-0 rest-state
+ *     baselines (Wisdom save / Strength check) with times(1) + cross-type
+ *     negatives — delegated here by clickHandlers, which owns penalized and
+ *     context-stamped presses instead.
+ *   AUTO FAIL save face keeps its label stable while its text flips and never
+ *     rolls (the no-roll guard on the failed cell itself; saveBonus owns the
+ *     scoped-flip interaction and the surviving save's roll).
+ *
+ * NOT owned here: roll-context building (conditionEffects/reliableTalent lanes),
+ *   skill/tool chip text formatting (display-save), popup wiring (clickHandlers),
+ *   baseline column text by position (rendering).
+ */
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharAbilities from './CharAbilities';
@@ -115,7 +131,8 @@ describe('CharAbilities roll-chip accessible names', () => {
 
       const checkChip = screen.getByLabelText(`${name} ability check`);
       const saveChip = screen.getByLabelText(`${name} saving throw`);
-      // Visual contract: the labels ride the same sign-formatted `+N` cells.
+      // Visual contract: each label rides the SAME sign-formatted `+N` cell —
+      // a label swapped onto the neighbor cell fails these pairings.
       expect(checkChip).toHaveTextContent(bonusText);
       expect(saveChip).toHaveTextContent(saveText);
       expect(checkChip).toHaveClass('clickable');
@@ -123,40 +140,27 @@ describe('CharAbilities roll-chip accessible names', () => {
     },
   );
 
-  it('every Bonus/Save-column chip in the table is name-reachable (no bare-text chip remains)', () => {
-    const { container } = render(<CharAbilities {...defaultProps} />);
-    const chips = Array.from(container.querySelectorAll('.abilities')).flatMap(row => [
-      row.children[2], // Bonus column
-      row.children[3], // Save column
-    ]);
-    expect(chips).toHaveLength(ABILITY_ROWS.length * 2);
-    chips.forEach(chip => expect(chip.getAttribute('aria-label')).toBeTruthy());
-    // Unique accessible names across the census.
-    const labels = chips.map(chip => chip.getAttribute('aria-label'));
-    expect(new Set(labels).size).toBe(labels.length);
-  });
-
-  it('name-scoped press of the Wisdom save chip rolls the Wisdom save (not a neighbor ability)', () => {
+  it('name-scoped presses route each chip to its own roll fn and ability (penalty-0 baselines)', () => {
     render(<CharAbilities {...defaultProps} />);
+
+    // Save chip: the Wisdom SAVE rolls — identical bare-text names once made a
+    // name-scoped press land a different ability's roll.
     fireEvent.click(screen.getByLabelText('Wisdom saving throw'));
-
     expect(rollSavingThrow).toHaveBeenCalledTimes(1);
-    expect(rollSavingThrow).toHaveBeenCalledWith('Wisdom', 1, { forcedMode: undefined, autoFail: undefined });
+    expect(rollSavingThrow).toHaveBeenCalledWith('Wisdom', 1, {});
     expect(rollAbilityCheck).not.toHaveBeenCalled();
-  });
 
-  it('name-scoped press of the Strength check chip rolls the Strength check', () => {
-    render(<CharAbilities {...defaultProps} />);
+    // Check chip: the Strength CHECK rolls; the earlier save press was not re-fired.
     fireEvent.click(screen.getByLabelText('Strength ability check'));
-
     expect(rollAbilityCheck).toHaveBeenCalledTimes(1);
     expect(rollAbilityCheck).toHaveBeenCalledWith('Strength', 4, {});
-    expect(rollSavingThrow).not.toHaveBeenCalled();
+    expect(rollSavingThrow).toHaveBeenCalledTimes(1);
   });
 
-  it('AUTO FAIL save face keeps the label stable while the text flips', () => {
+  it('AUTO FAIL save face keeps the label stable while the text flips and never rolls', () => {
     render(<CharAbilities {...defaultProps} conditionEffects={{ autoFailSaves: ['wis'] }} />);
 
+    // The label survives the face flip — a name-scoped locator still finds the cell.
     const saveChip = screen.getByLabelText('Wisdom saving throw');
     expect(saveChip).toHaveTextContent('AUTO FAIL');
     fireEvent.click(saveChip);

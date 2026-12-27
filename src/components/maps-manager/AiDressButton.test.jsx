@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-26 22:38:03
 // Campaign-authoring residual item 2 — the AI Dress row affordance: instruction
 // → validated op PREVIEW (nothing saved), GM Apply → the pre-validated merged
 // document goes through the normal map save lane and logs the applied dressing.
@@ -66,15 +66,22 @@ describe('AiDressButton', () => {
         expect(saveMapData).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole('button', { name: /apply to map/i }));
-        await waitFor(() => expect(saveMapData).toHaveBeenCalledWith('test-campaign', 'battle-arena', PROPOSAL.updated));
-        // Applied dressing lands in the campaign log (automation-logging rule):
-        // human `description`, singular op count reads "1 op".
-        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            type: 'ai_dress', action: 'applied', map: 'battle-arena', ops: 1,
-            description: 'AI dressed "battle-arena" with 1 op (applied)',
-        }));
-        // Applied → collapsed again, ready for the next pass.
-        expect(screen.getByRole('button', { name: /dress "battle arena" with ai/i })).toBeTruthy();
+        // Apply's chain is save → log → collapse: a waitFor that only watches
+        // saveMapData's INVOCATION resolves while the save mock's continuations
+        // (the addEntry call, close()) are still queued microtasks — under
+        // full-suite load that raced the collapse assertion (boundary #458's
+        // only failure). Poll all three observable outcomes until it settles.
+        await waitFor(() => {
+            expect(saveMapData).toHaveBeenCalledWith('test-campaign', 'battle-arena', PROPOSAL.updated);
+            // Applied dressing lands in the campaign log (automation-logging rule):
+            // human `description`, singular op count reads "1 op".
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'ai_dress', action: 'applied', map: 'battle-arena', ops: 1,
+                description: 'AI dressed "battle-arena" with 1 op (applied)',
+            }));
+            // Applied → collapsed again, ready for the next pass.
+            expect(screen.getByRole('button', { name: /dress "battle arena" with ai/i })).toBeInTheDocument();
+        });
     });
 
     it('dress errors surface inline and never reach the save lane', async () => {
@@ -294,11 +301,16 @@ describe('AiDressButton', () => {
             fireEvent.click(screen.getByRole('button', { name: /dress map/i }));
             await waitFor(() => expect(screen.getByText('add chest at 12,8')).toBeInTheDocument());
             fireEvent.click(screen.getByRole('button', { name: /apply to map/i }));
-            await waitFor(() => expect(saveMapData).toHaveBeenCalled());
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'ai_dress', action: 'applied', ops: 4,
-                description: 'AI dressed "battle-arena" with 4 ops (applied)',
-            }));
+            // Same settle-the-whole-chain rule as the flagship test: poll the
+            // plural log row together with the save so the addEntry microtask
+            // can't race the synchronous assertion.
+            await waitFor(() => {
+                expect(saveMapData).toHaveBeenCalled();
+                expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                    type: 'ai_dress', action: 'applied', ops: 4,
+                    description: 'AI dressed "battle-arena" with 4 ops (applied)',
+                }));
+            });
         });
     });
 

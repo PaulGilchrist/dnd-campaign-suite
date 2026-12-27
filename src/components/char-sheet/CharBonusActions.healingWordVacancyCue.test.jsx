@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-26 22:57:11
 //
 // ── CharBonusActions — Healing Word picker live-HP + vacancy-cue lane ──
 // Run BK census: the spell-table host (TargetSpellPopups) armed the AO
@@ -7,15 +7,17 @@
 // the heal pickers, but the BONUS-ACTION host's Healing Word mount — the
 // live cast path for a bonus-action spell — stayed bare `Select <Name>`
 // radios, so players could not see vacancy without closing the picker.
-// This host now mirrors the Aura of Vitality pattern. Faces locked here:
-//   1. every candidate row renders its live bucket HP (`7/11 HP (64%)`
-//      chip + `N of M HP` aria segment), re-anchored at open + echoed live;
-//   2. a full-HP candidate gains the informs-only `At full HP` cue and its
-//      row stays SELECTABLE — commit still routes the chosen name to the
-//      handler with the { targetName } shape;
-//   3. a dead board candidate stays GATED (cb7d50729 face preserved): the
-//      re-anchor stamps dead:true → `Dead` cue + disabled radio that never
-//      selects (the cue-informs-only law never softens the dead gate).
+// This host now mirrors the Aura of Vitality pattern. The MODAL's own faces
+// (chip text, cue classes/titles, dead-row chrome) are pinned in the
+// SecondaryTargetModal sibling tests; THIS file pins the host's prop
+// plumbing onto the real modal — observable through the radios it mounts:
+//   1. liveHp: every candidate radio carries its live bucket HP aria segment
+//      (`7 of 11 HP`), and a full-HP candidate gains the `At full HP` cue
+//      while its row stays SELECTABLE — commit still routes the chosen name
+//      to the handler with the { targetName } shape;
+//   2. re-anchor: a dead board candidate stays GATED (cb7d50729 face
+//      preserved) — disabled radio that never selects, so a dead target can
+//      never be committed through this host.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharBonusActions from './CharBonusActions.jsx';
@@ -203,47 +205,31 @@ describe('CharBonusActions - Healing Word picker live HP + At full HP cue', () =
     ];
   });
 
-  it('renders each candidate row with its live HP readout (bucket-first, same shape as the AoV lane)', () => {
-    renderHealingWordPicker();
-
-    const wounded = screen.getByRole('radio', { name: 'Select WoundedAlly, 7 of 11 HP' });
-    expect(wounded).toBeEnabled();
-    expect(screen.getByText('7/11 HP (64%)')).toBeInTheDocument();
-    // The wounded row carries no vacancy cue.
-    expect(document.querySelectorAll('.secondary-target-full-hp')).toHaveLength(1);
-  });
-
-  it('cues a full-HP candidate `At full HP` and keeps the row selectable — commit still routes the pick', () => {
+  it('plumbs liveHp + fullHpCue onto the picker: live HP on every radio, and the full-HP row stays selectable and commits', () => {
     const flow = renderHealingWordPicker();
 
-    const full = screen.getByRole('radio', { name: 'Select FullAlly, 11 of 11 HP, At full HP' });
-    const cue = screen.getByText('At full HP');
-    expect(cue).toHaveClass('secondary-target-full-hp');
-    expect(cue.getAttribute('title')).toContain('already at full HP');
+    // liveHp plumbing: the wounded row's radio carries its live bucket HP.
+    expect(screen.getByRole('radio', { name: 'Select WoundedAlly, 7 of 11 HP' })).toBeEnabled();
 
-    // Cue informs only: the row selects and the confirm commits with the
-    // host's { targetName } payload shape.
-    const confirmBtn = screen.getByRole('button', { name: /Cast Healing Word/ });
-    expect(confirmBtn).toBeDisabled();
+    // fullHpCue plumbing: the full-HP candidate's radio names the cue, and
+    // the cue informs only — the row selects and commit routes the pick.
+    const full = screen.getByRole('radio', { name: 'Select FullAlly, 11 of 11 HP, At full HP' });
+    expect(screen.getByRole('button', { name: /Cast Healing Word/ })).toBeDisabled();
     fireEvent.click(full);
     fireEvent.click(screen.getByRole('button', { name: /Cast Healing Word/ }));
     expect(flow.handleHealingWordConfirm).toHaveBeenCalledWith({ targetName: 'FullAlly' });
     expect(flow.handleHealingWordSkip).not.toHaveBeenCalled();
   });
 
-  it('keeps the cb7d50729 dead-row gate intact on this host: dead rows are stamped, cued, and never selectable', () => {
+  it('keeps the cb7d50729 dead-row gate intact on this host: dead radios are disabled and never committable', () => {
     const flow = renderHealingWordPicker();
 
     const dead = screen.getByRole('radio', { name: 'Select Goblin, 0 of 7 HP, Dead' });
     expect(dead).toBeDisabled();
-    const cue = screen.getByText('Dead');
-    expect(cue).toHaveClass('secondary-target-dead');
-    const row = cue.closest('.secondary-target-row');
-    expect(row).toHaveClass('secondary-target-disabled');
 
-    // Neither the row click nor the radio selects — the confirm stays
-    // disabled, so a dead target can never be committed through this host.
-    fireEvent.click(row);
+    // Neither the row nor the radio selects — the confirm stays disabled, so
+    // a dead target can never be committed through this host.
+    fireEvent.click(dead.closest('.secondary-target-row'));
     fireEvent.click(dead);
     expect(screen.getByRole('button', { name: /Cast Healing Word/ })).toBeDisabled();
     expect(flow.handleHealingWordConfirm).not.toHaveBeenCalled();

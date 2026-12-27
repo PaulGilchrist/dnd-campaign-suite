@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:15:36
 // Single console line per failed FACTION DELETE (planner delete-lane
 // console-convergence family, fixpass#75 follow-on): the whole chain —
 // Factions.jsx catch → useEntityManagement funnel → factionsService — logs
@@ -18,6 +18,11 @@
 // delete catch now raises the panel's banner (it used to be console-only —
 // "this catch never raised a banner"), so this census additionally pins the
 // EXACT banner copy the transport leg renders.
+// FACES: transport rejection → plain-copy banner; server 500 → the server's
+// OWN message verbatim (the non-transport byte-identity leg — the transport-
+// only plainDeleteError swap must NOT fire there). The delete lane has NO
+// 409 concurrent-edit class (save-only; see the funnel's comment) — the
+// save-side twin's 409 pin has no delete-side counterpart here.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Factions from './Factions.jsx';
@@ -68,6 +73,15 @@ const renderFactions = async () => {
   await screen.findByText('The Iron Consortium');
 };
 
+// Shared delete-confirm sequence: open the editor, arm the footer Delete,
+// confirm through the shared dialog (the only writer of the DELETE leg).
+const openEditorAndConfirmDelete = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Edit faction: The Iron Consortium' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete Faction' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
+};
+
 describe('Factions delete-failure console census (one line per failure, lane-honest)', () => {
   beforeEach(() => {
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -85,10 +99,7 @@ describe('Factions delete-failure console census (one line per failure, lane-hon
     errorSpy.mockClear();
     warnSpy.mockClear();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit faction: The Iron Consortium' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Delete Faction' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
+    await openEditorAndConfirmDelete();
 
     // Honest failure face: the confirm dialog closes, the editor stays open
     // with its draft, the row survives, and Delete is re-armed.
@@ -107,14 +118,45 @@ describe('Factions delete-failure console census (one line per failure, lane-hon
     expect(document.body.textContent).not.toContain('Failed to fetch');
 
     // Exactly ONE red line, lane-honest faction wording — the service site
-    // ('Error deleting Faction:') is the canon survivor; the funnel
-    // ("Failed to delete factions:") and the component's former "Failed to
-    // delete faction:" duplicate stay silent.
+    // ('Error deleting Faction:') is the canon survivor. The count check IS
+    // the tripwire: any re-added funnel ("Failed to delete factions:") or
+    // component ("Failed to delete faction:") duplicate makes it 2.
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(errorSpy).toHaveBeenCalledWith('Error deleting Faction:', expect.any(TypeError));
-    const allRed = errorSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
-    expect(allRed).not.toMatch(/Failed to delete faction:/);
-    expect(allRed).not.toMatch(/Failed to delete factions:/);
     expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('a server 500 renders its OWN message verbatim in the banner — the transport-only plain-copy swap must NOT fire', async () => {
+    const serverMessage = 'Faction archive is locked by the steward';
+    stubFetch(() =>
+      Promise.resolve({
+        ok: false,
+        status: 500,
+        statusText: 'Internal Server Error',
+        json: () => Promise.resolve({ error: serverMessage }),
+      })
+    );
+    await renderFactions();
+    errorSpy.mockClear();
+    warnSpy.mockClear();
+
+    await openEditorAndConfirmDelete();
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    // Non-transport byte-identity: the server's own copy IS the banner —
+    // plainDeleteError's predicate is transport-only, so DELETE_FAILED_COPY
+    // must never surface on this leg.
+    const banner = await screen.findByText(serverMessage);
+    expect(banner.closest('.factions-form-error')).not.toBeNull();
+    expect(screen.queryByText(DELETE_FAILED_COPY)).not.toBeInTheDocument();
+
+    // Still exactly ONE red line — the service site, carrying the original
+    // server Error (the same one the funnel rethrew verbatim).
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Error deleting Faction:',
+      expect.objectContaining({ message: serverMessage })
+    );
   });
 });

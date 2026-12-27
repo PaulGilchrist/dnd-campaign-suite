@@ -1,3 +1,5 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-26 19:34:12
 // EncounterActionEconomy lane: the strip's render contract — party side fed
 // by the (mocked) usePartyAttacks hook, monster side driven through the REAL
 // totalMonsterAttacks service over small stat-block fixtures (the service and
@@ -40,9 +42,11 @@ describe('EncounterActionEconomy', () => {
     expect(usePartyAttacks).toHaveBeenCalledWith([{ name: 'Thorin', level: 5 }]);
     expect(screen.getByTestId('summary-action-economy')).toBeInTheDocument();
     expect(screen.getByText('Action Economy')).toBeInTheDocument();
-    // 2 goblins × 1 + archmage × 4 = 6 monsters vs party 6.
+    // 2 goblins × 1 + archmage × 4 = 6 monsters vs party 6 — resolved rows
+    // carry no dagger.
     expect(screen.getByTestId('action-economy-party')).toHaveTextContent('6');
     expect(screen.getByTestId('action-economy-monsters')).toHaveTextContent('6');
+    expect(screen.getByTestId('action-economy-monsters')).not.toHaveTextContent('†');
   });
 
   it('shows the em-dash party face while the class tables are unresolved (null)', () => {
@@ -51,22 +55,17 @@ describe('EncounterActionEconomy', () => {
     expect(screen.getByTestId('action-economy-party')).toHaveTextContent('—');
   });
 
-  it('marks the monster total with a dagger and a singular note for one unknown row', () => {
+  it.each([
+    // One unknown row (Hydra's variable Multiattack) and several unknown rows
+    // (Hydra + unresolvable stub ref) are honest unknowns — excluded from the
+    // total, disclosed through the dagger + title, with singular/plural grammar.
+    { label: 'one unknown row', monsters: [{ ...HYDRA, qty: 1 }], title: '1 selected monster has no determinate attack count' },
+    { label: 'several unknown rows', monsters: [{ ...HYDRA, qty: 1 }, { index: 'gone', name: 'Gone', qty: 2 }], title: '2 selected monsters have no determinate attack count' },
+  ])('marks the monster total with a dagger and a $label note', ({ monsters, title }) => {
     usePartyAttacks.mockReturnValue(3);
-    renderStrip({ selectedMonsters: [{ ...HYDRA, qty: 1 }] });
-    // The Hydra's variable Multiattack is an honest unknown — excluded from
-    // the total, disclosed through the dagger + title.
+    renderStrip({ selectedMonsters: monsters });
     expect(screen.getByTestId('action-economy-monsters')).toHaveTextContent('0†');
-    expect(screen.getByText('Monsters').closest('.action-economy-side'))
-      .toHaveAttribute('title', '1 selected monster has no determinate attack count');
-  });
-
-  it('uses the plural dagger note for several unknown rows', () => {
-    usePartyAttacks.mockReturnValue(3);
-    renderStrip({ selectedMonsters: [{ ...HYDRA, qty: 1 }, { index: 'gone', name: 'Gone', qty: 2 }] });
-    expect(screen.getByTestId('action-economy-monsters')).toHaveTextContent('0†');
-    expect(screen.getByText('Monsters').closest('.action-economy-side'))
-      .toHaveAttribute('title', '2 selected monsters have no determinate attack count');
+    expect(screen.getByText('Monsters').closest('.action-economy-side')).toHaveAttribute('title', title);
   });
 
   it('renders the honest zero for an empty selection (no dagger, default title)', () => {

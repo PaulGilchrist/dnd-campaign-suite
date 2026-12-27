@@ -1,14 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-26 22:05:49
 // Regression pin (bug-resourcepoolmodal-stale-dwell-commit-revives-full-slot-burn):
 // the 97ba96385 vacancy gate policed only the render that produced the button.
 // An external writer (rest seam, other tab) that refills the slot while the
 // modal dwells must NOT let a press burn a Wild Shape use + the once-per-Long-
 // Rest latch for a zero-gain slot or log a false "regain" row. Two lanes pinned:
-// (1) live adoption — a bucket echo re-anchors the face without any click;
+// (1) live adoption — a bucket echo re-anchors the face without any click; the
+//     face-discriminating assertions pin the blocked copy AND the disappearance
+//     of the vacancy button, so the pin fails if the re-anchor never happened;
 // (2) the commit-time re-read — a press whose live predicate has lapsed refuses
-// with zero writes / zero log rows (gateMonkHealCommit refuse-before-spend),
-// and a press that still passes commits from the LIVE values (stomp guard).
+//     with zero writes / zero log rows (gateMonkHealCommit refuse-before-spend),
+//     and a press that still passes commits from the LIVE values (stomp guard).
+// Refusal branches are table-driven: every guard branch in handleReverse /
+// handleForward / handleArchdruidConvert gets its own mid-dwell case.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import * as useRuntimeState from '../../../hooks/runtime/useRuntimeState.js';
@@ -104,8 +108,10 @@ beforeEach(() => {
 // ── Reverse conversion: mid-dwell slot refill ──
 
 describe('ResourcePoolModal stale-dwell reverse commit', () => {
-  it('live-adopts the echo: an open vacancy-ENABLED modal re-anchors to the blocked copy with zero writes', () => {
-    // Vacancy render (run-AC step 3 face): the button starts ENABLED.
+  it('live-adopts the echo: an open vacancy modal re-anchors to the blocked face with zero writes', () => {
+    // Vacancy render: the convert button is present. The reverse section
+    // renders the button OR blocked copy — never both — so the button-
+    // disappearance assertion below is the face-discriminating pin.
     mutateRuntime({ wildShapeUses: 2, spell_slots_level_1: 3 });
     const { handleClose } = renderModal(REV);
     expect(getConvertButton()).toBeInTheDocument();
@@ -125,48 +131,28 @@ describe('ResourcePoolModal stale-dwell reverse commit', () => {
     expect(handleClose).not.toHaveBeenCalled();
   });
 
-  it('commit re-read refuses the press on a refilled slot: zero writes, zero log rows, modal stays open on the honest copy', () => {
+  it.each([
+    // [mid-dwell external write, honest blocked copy the refusal re-anchors to]
+    ['the slot refilled to max', { spell_slots_level_1: 4 }, 'Your level 1 spell slots are already full.'],
+    ['the once-per-Long-Rest latch was armed', { wildResurgenceReversedThisRest: true }, 'Already used this conversion this Long Rest.'],
+    ['the uses were drained to zero', { wildShapeUses: 0 }, 'You have no Wild Shape uses remaining.'],
+  ])('commit re-read refuses the press when %s mid-dwell: zero writes, honest copy', (_label, patch, blockedCopy) => {
     // Stale-render lane: the mirror bytes flipped (the commit-time re-read
     // sees them) before the face re-rendered — the exact press the bug lived.
     mutateRuntime({ wildShapeUses: 2, spell_slots_level_1: 3 });
     const { handleClose } = renderModal(REV);
-    mutateRuntime({ spell_slots_level_1: 4 });
+    mutateRuntime(patch);
 
     fireEvent.click(getConvertButton());
 
-    // Pre-fix this burned uses 2->1 + the once-per-Long-Rest latch, kept the
-    // slot clamped at 4, and logged a false "regain" row.
+    // Pre-fix this burned a Wild Shape use + the once-per-Long-Rest latch and
+    // logged a false "regain" row; nothing may be written or logged here.
     expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
     expect(handleClose).not.toHaveBeenCalled();
-    // The refusal flips the section to the honest blocked copy.
-    expect(screen.getByText('Your level 1 spell slots are already full.')).toBeInTheDocument();
-  });
-
-  it('commit re-read refuses when the latch was externally armed mid-dwell', () => {
-    mutateRuntime({ wildShapeUses: 2, spell_slots_level_1: 3 });
-    const { handleClose } = renderModal(REV);
-    mutateRuntime({ wildResurgenceReversedThisRest: true });
-
-    fireEvent.click(getConvertButton());
-
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(handleClose).not.toHaveBeenCalled();
-    expect(screen.getByText('Already used this conversion this Long Rest.')).toBeInTheDocument();
-  });
-
-  it('commit re-read refuses when the uses were externally drained mid-dwell', () => {
-    mutateRuntime({ wildShapeUses: 2, spell_slots_level_1: 3 });
-    const { handleClose } = renderModal(REV);
-    mutateRuntime({ wildShapeUses: 0 });
-
-    fireEvent.click(getConvertButton());
-
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(handleClose).not.toHaveBeenCalled();
-    expect(screen.getByText('You have no Wild Shape uses remaining.')).toBeInTheDocument();
+    // The refusal re-anchors to the honest blocked copy (which the vacancy
+    // face never renders — the pin fails if the re-read never refused).
+    expect(screen.getByText(blockedCopy)).toBeInTheDocument();
   });
 
   it('commits from the LIVE bucket values, never the stale render closure', () => {
@@ -195,45 +181,33 @@ describe('ResourcePoolModal stale-dwell reverse commit', () => {
 // ── Forward conversion: stale-uses / stale-slot / stale-round refusals ──
 
 describe('ResourcePoolModal stale-dwell forward commit', () => {
-  it('refuses when a long rest refilled the uses mid-dwell: zero writes, honest re-anchored copy', () => {
+  it.each([
+    // [mid-dwell external write, live combat round, honest post-refusal face]
+    ['a long rest refilled the pool', { wildShapeUses: 2 }, 1, { blockedCopy: /You have 2 Wild Shape uses remaining\. Use must be 0 to convert/ }],
+    ['a cast elsewhere drained the selected slot', { spell_slots_level_1: 0 }, 1, { disabledButton: /Expend Level 1 Slot/ }],
+    ['another tab stamped the once-per-round key', { wildResurgenceFwdUsedRound: 2 }, 2, { blockedCopy: /Already used this conversion this round/ }],
+  ])('commit re-read refuses the press when %s mid-dwell: zero writes, honest face', (_label, patch, round, face) => {
+    combatData.getCurrentCombatRound.mockReturnValue(round);
     mutateRuntime({ wildShapeUses: 0, spell_slots_level_1: 2 });
     const { handleClose } = renderModal(FWD);
-    mutateRuntime({ wildShapeUses: 2 }); // rest seam restored the pool
+    mutateRuntime(patch);
 
     fireEvent.click(screen.getByRole('button', { name: /Expend Level 1 Slot/i }));
 
+    // The stale press must refuse before spend — never go negative, never
+    // stomp the fresher bucket, never log a false regain row.
     expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
     expect(handleClose).not.toHaveBeenCalled();
-    expect(screen.getByText(/You have 2 Wild Shape uses remaining\. Use must be 0 to convert/i)).toBeInTheDocument();
-  });
-
-  it('refuses when a stale click would stomp a freshly gained use count upward past the gate', () => {
-    // Stale forward press with live uses 0 but the selected slot drained to 0
-    // by a cast in another tab — the expend must refuse, not go negative.
-    mutateRuntime({ wildShapeUses: 0, spell_slots_level_1: 2 });
-    const { handleClose } = renderModal(FWD);
-    mutateRuntime({ spell_slots_level_1: 0 });
-
-    fireEvent.click(screen.getByRole('button', { name: /Expend Level 1 Slot/i }));
-
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(handleClose).not.toHaveBeenCalled();
-  });
-
-  it('refuses when another tab stamped the once-per-round key on the live round mid-dwell', () => {
-    combatData.getCurrentCombatRound.mockReturnValue(2);
-    mutateRuntime({ wildShapeUses: 0, spell_slots_level_1: 2 });
-    const { handleClose } = renderModal(FWD);
-    mutateRuntime({ wildResurgenceFwdUsedRound: 2 });
-
-    fireEvent.click(screen.getByRole('button', { name: /Expend Level 1 Slot/i }));
-
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(handleClose).not.toHaveBeenCalled();
-    expect(screen.getByText(/Already used this conversion this round/i)).toBeInTheDocument();
+    if (face.blockedCopy) {
+      // The refusal re-anchors to the honest blocked copy (the stale vacancy
+      // face rendered the table + button — the pin fails without the re-read).
+      expect(screen.getByText(face.blockedCopy)).toBeInTheDocument();
+    } else {
+      // Slot-drained face: the table stays but the expend button is disabled
+      // (it was ENABLED on the stale render the press came from).
+      expect(screen.getByRole('button', { name: face.disabledButton })).toBeDisabled();
+    }
   });
 
   it('commits from the LIVE slot value when it moved down mid-dwell', () => {
@@ -260,32 +234,30 @@ describe('ResourcePoolModal stale-dwell forward commit', () => {
 // ── Archdruid Nature Magician: stale vacancy / stale uses refusals ──
 
 describe('ResourcePoolModal stale-dwell archdruid commit', () => {
-  it('refuses when the target level was externally refilled mid-dwell: zero writes', () => {
+  it.each([
+    // [mid-dwell external write, honest post-refusal face]
+    ['the target level was externally refilled', { spell_slots_level_2: 3 }, { dimsRow: true }],
+    ['the pool was drained below the selected count', { wildShapeUses: 0 }, { blockedCopy: 'You have no Wild Shape uses remaining.' }],
+  ])('commit re-read refuses the archdruid press when %s mid-dwell: zero writes', (_label, patch, face) => {
     mutateRuntime({ wildShapeUses: 2, spell_slots_level_2: 1 });
     const { handleClose } = renderModal(ARCH);
-    mutateRuntime({ spell_slots_level_2: 3 }); // level 2 (max 3) now full
+    mutateRuntime(patch);
 
     fireEvent.click(screen.getByRole('button', { name: /Convert 1 Wild Shape.*Level 2 Slot/i }));
 
+    // The stale press must refuse before spend — never write wildShapeUses: -1
+    // and never fill a clamped no-op slot.
     expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
     expect(handleClose).not.toHaveBeenCalled();
-    // The re-render dims the now-full row and disables the button.
-    const radio = document.querySelectorAll('.resource-pool-table tbody tr')[0].querySelector('input[type="radio"]');
-    expect(radio.disabled).toBe(true);
-  });
-
-  it('refuses when the uses were externally drained below the selected count mid-dwell', () => {
-    mutateRuntime({ wildShapeUses: 2, spell_slots_level_2: 1 });
-    const { handleClose } = renderModal(ARCH);
-    // The default selection is 1 use; a sibling lane drains the pool to 0
-    // mid-dwell — the press must refuse, never write wildShapeUses: -1.
-    mutateRuntime({ wildShapeUses: 0 });
-
-    fireEvent.click(screen.getByRole('button', { name: /Convert 1 Wild Shape.*Level 2 Slot/i }));
-
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(handleClose).not.toHaveBeenCalled();
+    if (face.blockedCopy) {
+      // Uses drained: the section re-anchors to the honest no-uses copy.
+      expect(screen.getByText(face.blockedCopy)).toBeInTheDocument();
+    } else {
+      // Level refilled: the refused tick re-renders the now-full row dimmed
+      // with its radio disabled (it was ENABLED on the stale render).
+      const radio = document.querySelectorAll('.resource-pool-table tbody tr')[0].querySelector('input[type="radio"]');
+      expect(radio.disabled).toBe(true);
+    }
   });
 });

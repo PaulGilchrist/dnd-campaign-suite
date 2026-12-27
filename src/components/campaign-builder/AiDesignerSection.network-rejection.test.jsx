@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:25:40
 // fixpass#96 follow-on family regression faces, END-TO-END: the real aiClient
 // transport is under test here (the sibling AiDesignerSection.test.jsx mocks
 // the whole client, so it cannot exercise the degraded shape), with a
@@ -75,6 +75,7 @@ describe('AiDesignerSection — network rejection (fixpass#96 follow-on family)'
         fireEvent.change(screen.getByPlaceholderText('What are we building?'), { target: { value: 'A frost cult, really' } });
         fireEvent.click(screen.getByRole('button', { name: /send/i }));
         await screen.findByText(/public face/);
+        expect(screen.queryByRole('alert')).toBeNull(); // the failed attempt's error strip cleared on recovery
         expect(calls['/ai/designer/chat']).toBe(2);
     });
 
@@ -91,6 +92,7 @@ describe('AiDesignerSection — network rejection (fixpass#96 follow-on family)'
 
         fireEvent.click(screen.getByRole('button', { name: /propose build plan/i }));
         await screen.findByText('Review the build plan');
+        expect(screen.queryByRole('alert')).toBeNull(); // the failed attempt's error strip cleared on recovery
     });
 
     it('generate: a rejected generate fetch surfaces the error and releases busy — the retry lands the drafts', async () => {
@@ -115,6 +117,7 @@ describe('AiDesignerSection — network rejection (fixpass#96 follow-on family)'
 
         fireEvent.click(screen.getByRole('button', { name: /generate drafts/i }));
         await screen.findByText(/restore point/);
+        expect(screen.queryByRole('alert')).toBeNull(); // the failed attempt's error strip cleared on recovery
         expect(onGenerated).toHaveBeenCalledTimes(1);
         expect(calls['/ai/designer/generate']).toBe(2);
     });
@@ -140,6 +143,7 @@ describe('AiDesignerSection — network rejection (fixpass#96 follow-on family)'
         fireEvent.click(screen.getByRole('button', { name: /clear designer conversation/i }));
         fireEvent.click(await screen.findByRole('button', { name: /yes, clear/i }));
         await screen.findByText(/tell the AI your story ideas/i);
+        expect(screen.queryByRole('alert')).toBeNull(); // the failed attempt's error strip cleared on recovery
         expect(screen.queryByText('What are we building?')).toBeNull();
         expect(calls['/ai/designer/clear-conversation']).toBe(2);
     });

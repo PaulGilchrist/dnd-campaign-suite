@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:17:06
 // CLA-023 (owner ruling 2026-12-14 — option C): the GM-declared magical-weapon
 // surface on CreatureCard — the MagicalWeaponBadge display/removal lane (idiom
 // twin of WrathOfTheSeaBadge, MINUS the player-type gate: any row can wield a
@@ -181,20 +181,21 @@ describe('CreatureCard - CLA-023 magical-weapon declaration surface', () => {
         expect(screen.queryByRole('button', { name: /revoke the magical-weapon declaration/i })).toBeNull();
     });
 
-    it('the GM declare door sets the flag true (flag absent)', () => {
+    it('the GM declare door toggles the flag both ways and carries the active face when set', () => {
+        // Flag absent ⇒ DECLARE face; the click writes true.
         setState({ runtime: {} });
-        render(<CreatureCard {...props} />);
+        const { unmount } = render(<CreatureCard {...props} />);
 
         fireEvent.click(declareBtn());
 
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Alice', 'magicalWeaponAttacks', true, CAMPAIGN);
-    });
+        unmount();
 
-    it('the declare door toggles OFF when the flag is set, and carries the active-face modifier class', () => {
+        // Flag set ⇒ the door's accessible name flips to the REVOKE face +
+        // active modifier; the click writes false (mirrors badge × removal).
         setState({ runtime: { 'Alice.magicalWeaponAttacks': true } });
         render(<CreatureCard {...props} />);
 
-        // Flag set ⇒ the door's accessible name flips to the REVOKE face.
         const btn = screen.getByRole('button', { name: /revoke the magical-weapon declaration for Alice/i });
         expect(btn.className).toContain('magic-weapon-toggle-btn-active');
         fireEvent.click(btn);

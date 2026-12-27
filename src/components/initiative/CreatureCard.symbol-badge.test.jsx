@@ -1,9 +1,10 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:20:44
 // THEME 3 (owner ruling 2026-12-21 — Symbol build) — the armed/active glyph
 // badge face on the caster's initiative card (SymbolGlyphBadges, the
 // StarryFormBadge/WrathOfTheSeaBadge idiom). Owned here:
-//   - the badge renders per standing symbol record (armed vs active label),
+//   - the badge renders per standing symbol record (armed vs active label)
+//     and ONLY for effect==='symbol' records,
 //   - the GM (isLocalhost) click opens the trigger surface with the record,
 //   - the × dispels through dispelSymbolGlyph (the class-5 GM-manual ender),
 //   - the visitor face carries NO trigger onClick and NO remove affordance.
@@ -155,10 +156,11 @@ beforeEach(() => {
 });
 
 describe('CreatureCard — SymbolGlyphBadges (THEME 3)', () => {
-    it('renders no symbol badge when the caster stands no symbol record', () => {
+    it('renders no symbol badge for non-symbol buffs — the effect===\'symbol\' filter gates the lane', () => {
+        withBuffs([{ name: "Hunter's Mark", effect: "hunter's_mark", label: "Hunter's Mark" }]);
         render(<CreatureCard {...props} />);
 
-        expect(screen.queryByText(/Symbol: Death/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Symbol:/)).not.toBeInTheDocument();
         expect(screen.queryByTestId('symbol-trigger-stub')).not.toBeInTheDocument();
     });
 
@@ -181,7 +183,7 @@ describe('CreatureCard — SymbolGlyphBadges (THEME 3)', () => {
         expect(badge.closest('.creature-badge').getAttribute('title')).toMatch(/10-minute duration is running/);
     });
 
-    it('the GM click opens the trigger surface carrying the standing record', () => {
+    it('the GM click opens the trigger surface carrying the standing record; close unmounts it', () => {
         withBuffs([ARMED_RECORD]);
         render(<CreatureCard {...props} />);
 
@@ -189,6 +191,9 @@ describe('CreatureCard — SymbolGlyphBadges (THEME 3)', () => {
 
         expect(screen.getByTestId('symbol-trigger-stub')).toBeInTheDocument();
         expect(screen.getByTestId('symbol-trigger-record')).toHaveTextContent('Symbol (Death)');
+
+        fireEvent.click(screen.getByTestId('symbol-trigger-close'));
+        expect(screen.queryByTestId('symbol-trigger-stub')).not.toBeInTheDocument();
     });
 
     it('the × dispels through dispelSymbolGlyph with the record bytes', () => {

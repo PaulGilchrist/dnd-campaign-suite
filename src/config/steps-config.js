@@ -252,11 +252,6 @@ export const WIZARD_STEPS = [
 ];
 
 /**
- * Get the total number of wizard steps.
- */
-export const getTotalSteps = () => WIZARD_STEPS.length;
-
-/**
  * Get the steps actually walked for a given flow, numbered consecutively.
  * Single source of truth for both the sidebar indicator and the content
  * headings: `displayNumber` is 1-based over visible steps only.

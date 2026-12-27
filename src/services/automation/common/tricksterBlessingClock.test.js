@@ -1,17 +1,20 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:36:29
 // W-MONK #44 — the Trickery Blessing confirm-leg duration clock
 // (tricksterBlessingClock.js). The expirations barrel is mocked (the
 // addExpiration spy is the observable), while the canonical parser
 // (clauseDurationClock ← zoneDurationClock ← durationLadder) runs REAL —
 // the derivation under test is the owner duration law's, not a mock's.
 // The mock set mirrors buffHandler.basic-effects.test.js (the suite that
-// proves this module graph loads side-effect-free under it).
+// proves this module graph loads side-effect-free under it). Caller wiring
+// (which leg the confirm modal calls, and its copy) is owned by
+// useCharActionsModalHandlers.buffs.test.js — it mocks THIS module, so
+// nothing here duplicates it.
 // Owner ruling 6.6(2) (#931 residual, 2026-12-21): the RE-GRANT leg
-// refreshes the live clock (single row, duration reset) instead of
-// stacking a twin — refreshTricksterBlessingClock rewrites the ONE live
-// entry's appliedRound anchor; the family below pins it (the arm family
-// is unchanged).
+// refreshes the live clock (single row, anchor reset) instead of stacking
+// a twin — addExpiration APPENDS (no per-target/buff dedupe), so a second
+// arm would leave the ORIGINAL earlier-firing entry as the effective ender
+// (stale early removal + duplicate row).
 //
 // Disk anchors (public/data/classes.json + public/data/2024/classes.json):
 // the 5e Trickery row's authored '1 hour' arms the canonical FINITE 600-
@@ -22,6 +25,21 @@
 // Both rows share the 'advantage_on_stealth' effect key — the one
 // EFFECT_DELEGATES (buffHandler.js) fingerprint that opens the shared
 // target-picker modal.
+//
+// 2026-12-27 IMPROVE-AND-TRIM pass — 12 → 10 runs, no weakening:
+//  • '1_hour' underscore-idiom row REMOVED — the module passes durationText
+//    straight to clauseDurationClock (zero transform), and the parser's
+//    underscore tolerance is owned by the census in
+//    concentrationBackstopDrainMatrix.test.js (its '1_minute' row).
+//  • the two disk-anchor tests CONSOLIDATED into one (same fixture helpers,
+//    one story: the disk rows drive the clock ruleset-neutrally).
+//  • the same-round byte-identical refresh row REMOVED — subsumed by the
+//    reset row's full-list toEqual (any corrupted field fails there); what
+//    it pinned was the spread's bytes, not a contract.
+//  • the two no-clock-to-refresh rows CONSOLIDATED into one it.each and
+//    GAINED a malformed-entry row (the effects-array guard: a malformed
+//    store entry is honestly refused — false + zero writes, never a crash
+//    or a fabricated clock — no-fallback law).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 
@@ -97,11 +115,6 @@ describe('armTricksterBlessingClock', () => {
         expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
-    it("accepts the fleet's underscore disk idiom ('1_hour' parses identically)", () => {
-        expect(arm({ durationText: '1_hour' })).toEqual({ rounds: 600, until: 'rest' });
-        expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 600, until: 'rest' }));
-    });
-
     describe('disk anchors (both ruleset rows)', () => {
         const classes5e = JSON.parse(readFileSync('public/data/classes.json', 'utf8'));
         const classes2024 = JSON.parse(readFileSync('public/data/2024/classes.json', 'utf8'));
@@ -118,11 +131,14 @@ describe('armTricksterBlessingClock', () => {
             return trickery.features.find(f => f.name === BUFF);
         };
 
-        it('the 5e row carries the W-MONK #44 automation (2014 PHB: action, Touch, other than yourself, 1 hour)', () => {
-            const feature = trickery5e();
-
-            expect(feature).toBeDefined();
-            expect(feature.automation).toEqual({
+        it('the disk rows drive the clock ruleset-neutrally: the 5e row carries the W-MONK #44 book automation (2014 PHB: action, Touch, other than yourself, 1 hour) and its authored duration arms the canonical {600, \'rest\'} clock; the 2024 row\'s duration arms NO clock', () => {
+            const feature5e = trickery5e();
+            expect(feature5e).toBeDefined();
+            // The no-self restriction is book text on the row description
+            // (2014 PHB p.62) + enforced by the picker's is2024 self-refusal
+            // gate (SecondaryTargetModals.jsx, owner ruling W4(A)) — the
+            // target token itself is the fleet's 'willing_creature' vocabulary.
+            expect(feature5e.automation).toEqual({
                 type: 'temp_buff',
                 effect: 'advantage_on_stealth',
                 action: 'action',
@@ -131,40 +147,32 @@ describe('armTricksterBlessingClock', () => {
                 duration: '1 hour',
                 casting_time: '1 action',
             });
-            // The no-self restriction is book text on the row description
-            // (2014 PHB p.62) + enforced by the picker's is2024 self-refusal
-            // gate (SecondaryTargetModals.jsx, owner ruling W4(A)) — the
-            // target token itself is the fleet's 'willing_creature' vocabulary.
-            expect(feature.description).toContain('other than yourself');
-        });
-
-        it('the disk duration bytes drive the clock ruleset-neutrally: 5e arms, 2024 does not', () => {
-            const auto5e = trickery5e().automation;
-            const auto2024 = trickery2024().automation;
+            expect(feature5e.description).toContain('other than yourself');
 
             // Both rows ride the ONE effect fingerprint → the shared
             // EFFECT_DELEGATES.advantage_on_stealth picker lane.
-            expect(auto5e.effect).toBe('advantage_on_stealth');
-            expect(auto2024.effect).toBe('advantage_on_stealth');
+            const feature2024 = trickery2024();
+            expect(feature2024).toBeDefined();
+            expect(feature2024.automation.effect).toBe('advantage_on_stealth');
 
-            arm({ durationText: auto5e.duration });
+            // The disk duration BYTES drive the clock: 5e arms, 2024 does not.
+            arm({ durationText: feature5e.automation.duration });
             expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
             expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 600, until: 'rest' }));
 
             vi.clearAllMocks();
-            arm({ durationText: auto2024.duration });
+            arm({ durationText: feature2024.automation.duration });
             expect(expirations.addExpiration).not.toHaveBeenCalled();
         });
     });
 });
 
 // Owner ruling 6.6(2) (#931 residual, 2026-12-21) — the re-grant leg
-// REFRESHES the live clock instead of stacking a twin: addExpiration
-// APPENDS (no per-target/buff dedupe), so a second arm would leave the
-// ORIGINAL earlier-firing entry as the effective ender (stale early
-// removal + duplicate row). The refresh rewrites the ONE live entry's
-// appliedRound anchor — the finite count + sweep marker ride untouched,
-// maturity stays at the round seam (owner duration law).
+// REFRESHES the live clock instead of stacking a twin: the refresh
+// rewrites the ONE live entry's appliedRound anchor — the finite count +
+// sweep marker ride untouched, maturity stays at the round seam (owner
+// duration law). The 2024 row arms NO clock ('long_rest' parses to no
+// clock), so its re-grant finds nothing to refresh: false, ZERO writes.
 describe('refreshTricksterBlessingClock', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -210,30 +218,20 @@ describe('refreshTricksterBlessingClock', () => {
         expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
-    it('no live entry for the (target, buff) pair → false, ZERO writes (the 2024 long_rest shape: no clock ever armed)', () => {
-        getRuntimeValue.mockReturnValue([
+    it.each([
+        ['no live entry for the (target, buff) pair (the 2024 long_rest shape: no clock ever armed)', [
             liveEntry({ target: 'SomeoneElse' }),
             liveEntry({ effects: [{ type: 'remove_active_buff', buffName: 'Other Blessing' }] }),
-        ]);
+        ]],
+        ['malformed entry — effects not an array (the guard refuses it: no crash, no fabrication)', [
+            { target: TARGET, effects: 'not-an-array', appliedRound: 10 },
+        ]],
+        ['missing/non-array store list', null],
+    ])('nothing to refresh (%s) → false, ZERO writes', (_label, storeList) => {
+        getRuntimeValue.mockReturnValue(storeList);
 
         expect(refresh()).toBe(false);
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
-    });
-
-    it('missing/non-array store list → false, ZERO writes (never fabricate a clock)', () => {
-        getRuntimeValue.mockReturnValue(null);
-
-        expect(refresh()).toBe(false);
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-    });
-
-    it('same-round re-grant → true with a byte-identical list (the store valuesEqual skip absorbs it — honest byte-parity, no redundant disk write)', () => {
-        getRuntimeValue.mockReturnValue([liveEntry()]);
-        getCurrentCombatRound.mockReturnValue(10); // already the anchor round
-
-        expect(refresh()).toBe(true);
-        expect(setRuntimeValue).toHaveBeenCalledWith(CASTER, 'pendingExpirations', [liveEntry()], CAMPAIGN);
     });
 });

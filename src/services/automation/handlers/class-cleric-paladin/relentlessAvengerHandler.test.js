@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21: 2026-12-21
+// @maintained-by-ai 2026-12-27 06:11:29
 // Unit lane for the Relentless Avenger handler (paladin Oath of Vengeance reaction).
 // Pins the full contract of handle(): the ability_use log entry stamped ONLY on the
 // committed face (exact ' used against <target>' description — #925/#1017 log-honesty
@@ -8,7 +8,8 @@
 // passthrough vs 'until_end_of_current_turn' default, preserved ordering of stored
 // effects), the target's activeConditions stamp of 'speed_zero' and its already-applied
 // guard (no second write when speed_zero is live), and the automation_info popup
-// payload for both branches.
+// payload for both branches, and that a FAILED ability_use row write is loud
+// (console.error) without blocking the effect commit.
 // The automationInfoBuilder display defaults and collector typing registrations for this
 // automation type are covered in their own suites (core-handlers.test.js,
 // automationCollector.types.test.js) — canonical there, not duplicated here.
@@ -18,6 +19,8 @@ import { handle } from './relentlessAvengerHandler.js';
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(async () => {}),
+    // Imported by the real targetEffectsBucket writer the handler commits through.
+    deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -188,6 +191,23 @@ describe('relentlessAvengerHandler', () => {
             expect(targetEffectWrites()).toEqual([
                 ['campaign', 'targetEffects', [previous, SPEED_ZERO_EFFECT], CAMPAIGN_NAME],
             ]);
+        });
+
+        it('commits the effect and logs loudly when the ability_use row write fails', async () => {
+            mockRuntime();
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            addEntry.mockRejectedValueOnce(new Error('log offline'));
+
+            const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
+
+            // Class-A/D honesty: a log failure must NOT swallow the effect commit
+            // and must never pass silently — the guard tag names the lane.
+            expect(errorSpy).toHaveBeenCalledWith('[relentlessAvengerHandler:log-error]', expect.any(Error));
+            expect(targetEffectWrites()).toEqual([
+                ['campaign', 'targetEffects', [SPEED_ZERO_EFFECT], CAMPAIGN_NAME],
+            ]);
+            expect(result.type).toBe('popup');
+            errorSpy.mockRestore();
         });
     });
 });

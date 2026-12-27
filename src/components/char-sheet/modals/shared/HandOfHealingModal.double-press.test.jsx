@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-27 02:54:39
 // Regression pin (fixpass#549 A3, HOST-SHAPE TRACE → AWAIT-WHILE-MOUNTED):
 // HandOfHealingModal runHeal awaits the host-injected confirmHeal
 // (healingHandler picker commit — Focus spend + HP write + log row) with the
@@ -26,7 +26,23 @@
 // error stage — .cla159.test.jsx; dialog tier per stage — .dialog-semantics
 // .test.jsx. Raw-dispatchEvent double-press shape (#511/#521 mutant-
 // discriminating discipline, #548 harness template).
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+// 2026-12-27 (audit trim): the refusal leg's note-CLASS probe cut — the
+// .healing-restriction-note placement is refusal-note's law (pinned there via
+// BOTH doors); this lane gates on note PRESENCE only. What no sibling pins
+// stays here: the release is FULL (host ref AND state — a state-only release
+// re-renders the picker but the stuck ref still stands the retry down) and
+// the retry carries the NEWLY picked target (confirmHeal last-called-with —
+// the mocked-payload heading is name-independent, so only the argument catches
+// a stale-door retry). Latch-division of labor: the CTA door's single-dispatch
+// leg is defense-in-depth (SecondaryTargetModal's own handleConfirm ref #550
+// also stands the second press down) — this lane's discriminating power there
+// is the committed-face SWAP (only the host latch REMOVES every picker face;
+// the internal committed face merely disables the footer). The SELF-door
+// double-press is the host latch's SOLE coverage: the shared skip face has no
+// ref guard (state-only `disabled`, which jsdom dispatchEvent — #528 — and
+// real re-clicks both bypass), so without dispatchedRef the second press
+// re-dispatches.
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import HandOfHealingModal from './HandOfHealingModal.jsx';
 
@@ -160,7 +176,7 @@ describe('HandOfHealingModal same-tick double-press (committed latch)', () => {
     expect(confirmHeal).toHaveBeenCalledTimes(1);
   });
 
-  it('a zero-spend refusal releases the latch — the picker re-arms and the retry swaps in the honest result', async () => {
+  it('a zero-spend refusal releases the latch — the picker re-arms and the retry commits the newly picked target once more', async () => {
     const confirmHeal = vi.fn()
       .mockResolvedValueOnce({ refusal: 'Disciplined_Monk is already at full HP. No focus spent.' })
       .mockResolvedValueOnce(healResultPayload);
@@ -168,16 +184,18 @@ describe('HandOfHealingModal same-tick double-press (committed latch)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Heal self' }));
 
-    // Refusal: zero spend committed — the latch releases and the picker
-    // re-arms with the inline note (the refusal-note lane's "another target
-    // can still be chosen" contract).
-    await waitFor(() => {
-      expect(screen.getByText('Disciplined_Monk is already at full HP. No focus spent.')).toHaveClass('healing-restriction-note');
-    });
+    // Refusal: zero spend committed — the release must be FULL (host ref AND
+    // state). The inline note's class/placement is refusal-note's law (pinned
+    // there via both doors); presence gates the release here.
+    await screen.findByText('Disciplined_Monk is already at full HP. No focus spent.');
+    // Re-armed commit faces — a state-only release (stuck ref) re-renders the
+    // picker but stands every retry down; these doors are pressable again.
     expect(screen.getByRole('button', { name: 'Heal' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Heal self' })).toBeInTheDocument();
 
-    // Retry: pick the wounded target + Heal commits once more.
+    // Retry: pick the wounded target + Heal commits once more — and carries
+    // the NEWLY picked name (a stale refusal-door name would still render the
+    // mocked-payload heading, only the argument exposes it).
     fireEvent.click(screen.getByText('Bandit 1'));
     fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
     expect(await screen.findByText('Healing—Bandit 1 (11 / 11 HP)')).toBeInTheDocument();

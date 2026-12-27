@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:33:58
 // DeathSavePromptModal — reload-replay adopt lane behind the run-N clear
 // fence. Mirrors ConcentrationPromptModal.adopt-fence.test.jsx: the enter-seam
 // snapshot stays mocked (this pins the ADOPT seam) but
@@ -7,15 +7,22 @@
 // `GET /api/campaigns/:c/:key`:
 //  • ghost fenced: a stale snapshot replayed across an Admin clear carries a
 //    deathSavePrompt-* key the store no longer has (`{ value: null }`) ⇒ NO
-//    `.dsp-overlay`, one scoped GET, zero writes;
+//    `.dsp-overlay`, exactly ONE scoped GET, zero writes;
 //  • SAME-KEY RE-ARM (bug-adopt-fence-key-existence-admits-stale-replaced-
 //    prompt): the target-wide deathSavePrompt-<Target> key is REPLACE-shaped —
 //    the stale snapshot claims a d1 payload while the store holds a d2 arm
 //    under the SAME key. Existence alone must not mount the dead payload: the
 //    overlay mounts with the LIVE d2 value and a Roll adjudicates d2 — a POST
-//    naming d1 is impossible from this tab;
-//  • legitimate replay (stored value === snapshot value) mounts byte-
-//    identically through the same lane (the 56d2db595 face).
+//    naming d1 is impossible from this tab. (This is the DSP-unique face: the
+//    fence's own return-value contract lives in changeDataSnapshot.
+//    adopt-fence.test.js; the modal must CONSUME the replaced value.)
+//
+// The legit-replay face (stored value === snapshot value ⇒ unchanged adopt, no
+// warning) is NOT repeated here: the fence's pass-through contract is pinned in
+// changeDataSnapshot.adopt-fence.test.js, the consumer mount face by
+// DeathSavePromptModal.reload-replay.test.jsx + ConcentrationPromptModal.
+// adopt-fence.test.jsx (real fence), and the "Roll sends the adopted value"
+// wire by the re-ARM test below.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import DeathSavePromptModal from './DeathSavePromptModal.jsx';
@@ -106,7 +113,7 @@ describe('DeathSavePromptModal adopt lane behind the clear fence', () => {
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     await drain();
 
-    expect(fetchMock.mock.calls[0][0]).toBe(`/api/campaigns/${CAMPAIGN}/${CHANGE_KEY}`);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`/api/campaigns/${CAMPAIGN}/${CHANGE_KEY}`]);
     expect(document.querySelector('.dsp-overlay')).toBeNull();
     expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
     expect(warnSpy).not.toHaveBeenCalled();
@@ -134,21 +141,5 @@ describe('DeathSavePromptModal adopt lane behind the clear fence', () => {
     expect(payload.promptId).toBe('qa-fence-d2');
     // The dead promptId can never appear on the wire from this tab.
     expect(JSON.stringify(payload)).not.toContain('qa-fence-d1');
-  });
-
-  it('a legit replay whose stored value equals the snapshot mounts byte-identically with no warning', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ [CHANGE_KEY]: STALE }) }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    render(<DeathSavePromptModal campaignName={CAMPAIGN} characters={[]} />);
-    await screen.findByText(/must make a/i);
-    expect(document.querySelector('.dsp-overlay')).not.toBeNull();
-    expect(screen.getByText('QAProbe')).toBeInTheDocument();
-    expect(warnSpy).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Roll Death Save' }));
-    await vi.waitFor(() => expect(sendDeathSaveResult).toHaveBeenCalledTimes(1));
-    expect(sendDeathSaveResult.mock.calls[0][2].promptId).toBe('qa-fence-d1');
   });
 });

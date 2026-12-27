@@ -1,9 +1,12 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-26 19:35:45
 // ResizeMapModal.test.jsx — modal-WIRING pins for the directional resize form
 // (plan .opencode/plans/map-resize.md). The transform + every validation live in
-// the pure module (mapResize.test.js) and the route (maps.resize.test.js); this
-// file pins only the FORM faces: the live size preview, the hex even-step early
-// block, the grow submit payload, and the shrink confirm tier (the shared
-// DeleteConfirmModal a11y idiom).
+// the pure module (mapResize.test.js) and the route (maps.resize.test.js); the
+// confirm dialog itself is pinned in DeleteConfirmModal.test.jsx. This file
+// pins only the FORM faces: the live size preview, the hex even-step early
+// block, the grow submit payload + result hand-off, and the shrink confirm
+// tier wiring (stage → write, and cancel → nothing).
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ResizeMapModal from './ResizeMapModal.jsx';
@@ -41,26 +44,17 @@ describe('ResizeMapModal', () => {
         vi.clearAllMocks();
     });
 
-    it('renders the grow/shrink toggle, the four-corner compass, and the amount field', () => {
-        renderModal();
-        expect(screen.getByRole('button', { name: 'Grow' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Shrink' })).toBeInTheDocument();
-        for (const dir of ['NW', 'NE', 'SW', 'SE']) {
-            expect(screen.getByRole('button', { name: dir })).toBeInTheDocument();
-        }
-        expect(amountInput()).toBeInTheDocument();
-    });
-
-    it('computes the live hex preview from the current board + amount', () => {
-        renderModal();
-        // NE grow by the default 10: 26×30 → 36×40 hexes.
-        expect(screen.getByText(/26×30 → 36×40 hexes/)).toBeInTheDocument();
-    });
-
-    it('computes the live square-board preview for an indoor map', () => {
-        renderModal({ ...HEX_PROPS, mapType: 'indoor', hexCols: undefined, gridSize: 30 });
-        // 30×30 → 40×40 cells (the hexCols prop is irrelevant to indoor).
-        expect(screen.getByText(/30×30 → 40×40 cells/)).toBeInTheDocument();
+    it.each([
+        { name: 'hex board grows 26×30 → 36×40 hexes', expected: /26×30 → 36×40 hexes/ },
+        {
+            name: 'indoor board grows 30×30 → 40×40 cells (hexCols ignored)',
+            overrides: { mapType: 'indoor', hexCols: undefined },
+            expected: /30×30 → 40×40 cells/,
+        },
+    ])('live size preview: $name', ({ overrides = {}, expected }) => {
+        renderModal(overrides);
+        // Default NE grow by 10 from the 30-grid board.
+        expect(screen.getByText(expected)).toBeInTheDocument();
     });
 
     it('blocks an ODD hex amount in place — no service call (the 2-row lattice law)', async () => {
@@ -87,7 +81,9 @@ describe('ResizeMapModal', () => {
                 mode: 'grow',
             });
         });
-        expect(props.onResized).toHaveBeenCalled();
+        // The host's toast lane consumes the service result — the hand-off must
+        // forward it, not merely fire.
+        expect(props.onResized).toHaveBeenCalledWith({ message: 'Map grown successfully', gridSize: 40, hexCols: 35 });
         expect(props.onClose).toHaveBeenCalled();
     });
 
@@ -124,6 +120,8 @@ describe('ResizeMapModal', () => {
         await waitFor(() => {
             expect(screen.queryByText('Shrink Map')).not.toBeInTheDocument();
         });
+        // The resize modal itself stays open — cancel dismisses only the confirm.
+        expect(screen.getByRole('dialog', { name: 'Resize map' })).toBeInTheDocument();
         expect(mapsServiceMocks.resizeMap).not.toHaveBeenCalled();
         expect(props.onClose).not.toHaveBeenCalled();
     });

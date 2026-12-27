@@ -113,7 +113,7 @@ export function buildSummonSpawnLog({ monsterName, action, summonedNames, countR
     summonName: names,
     summonCount: summonedNames.length,
     countRoll,
-    description: `${monsterName} summons ${countDetail}${names} via ${action.name} — ${plural ? 'allies' : 'ally'} of ${monsterName}, ${plural ? 'appear' : 'appears'} within ${action.automation.range_ft ?? 60} ft${sep}${tail}`,
+    description: `${monsterName} summons ${countDetail}${names} via ${action.name} — ${plural ? 'allies' : 'ally'} of ${monsterName}, ${plural ? 'appear' : 'appears'} within ${action.automation.range_ft} ft${sep}${tail}`,
     summonedCreatures: summonedNames,
     timestamp: Date.now(),
   };
@@ -266,8 +266,11 @@ function getCasterInitiativeValue(combatSummary, casterName) {
 // priestess/dust-mephit spawns stay byte-identical.
 function buildSummonedCreature({ monster, name, casterName, initiativeValue, summonMods = {} }) {
   const irv = resolveMonsterIRV(monster);
-  const ac = typeof monster.armor_class === 'number' ? monster.armor_class : 10;
-  const hp = monster.hit_points || 10;
+  // Class A run2#5423 (no-fallback law): AC/HP are validated validate-first
+  // by resolveSummonSpawn's monster-block guard — read the block's own
+  // values; a data hole refuses there, never fabricates AC 10 / HP 10 here.
+  const ac = monster.armor_class;
+  const hp = monster.hit_points;
   return {
     name,
     type: 'npc',
@@ -437,9 +440,37 @@ export async function resolveMonsterSummonRow({ action, monsterName, campaignNam
 function resolveSummonCount({ action, deps }) {
   const raw = action.automation.count;
   if (typeof raw === 'number') return { count: raw, countRoll: null, unparsable: false };
-  if (typeof raw !== 'string') return { count: 1, countRoll: null, unparsable: false };
+  // MA-0664 PINNED contract (excluded from the no-fallback conversion): a row
+  // WITHOUT count spawns exactly one copy — absence is authored, never
+  // fabricated, so the explicit 1 below is the contract itself.
+  if (raw == null) return { count: 1, countRoll: null, unparsable: false };
+  // Class A run2#5423 (no-fallback law): any other non-dice count type is a
+  // data hole — refuse through the existing unparsable contract (caller: loud
+  // console.error + fail popup + resolved:false 'count-unparsable', zero
+  // writes), never fabricate a count of 1.
+  if (typeof raw !== 'string') return { count: null, countRoll: null, unparsable: true };
   const countRoll = (deps.rollExpression || rollExpression)(raw);
   return countRoll ? { count: countRoll.total, countRoll, unparsable: false } : { count: 1, countRoll: null, unparsable: true };
+}
+
+// Class A run2#5423 (no-fallback law): validate-first data-hole guards for
+// the spawn — the monster block must carry numeric armor_class/hit_points and
+// the row must carry numeric range_ft, or the summon refuses (the
+// monster-not-found shape: loud console.error + fail popup + resolved:false,
+// zero cs/te writes). Returns the refusal reason, or null when the data is
+// sound. Hoisted for the complexity cap (the summonPopupStay precedent).
+function summonSpawnDataHole({ action, monster, monsterName, verdict, remaining, setPopupHtml }) {
+  if (typeof monster.armor_class !== 'number' || typeof monster.hit_points !== 'number') {
+    console.error(`[monsterSummon] Monster "${monster.index}" block data hole — armor_class ${JSON.stringify(monster.armor_class)}, hit_points ${JSON.stringify(monster.hit_points)} (need numbers); summon refused, no fabricated AC/HP`);
+    setPopupHtml(buildSummonPopup({ monsterName, summonedNames: [], verdict, remaining }));
+    return 'monster-block-invalid';
+  }
+  if (typeof action.automation.range_ft !== 'number') {
+    console.error(`[monsterSummon] action "${action.name}" on ${monsterName} data hole — range_ft ${JSON.stringify(action.automation.range_ft)} (need number); summon refused, no fabricated range`);
+    setPopupHtml(buildSummonPopup({ monsterName, summonedNames: [], verdict, remaining }));
+    return 'range-unauthored';
+  }
+  return null;
 }
 
 async function resolveSummonSpawn({ action, monsterName, campaignName, setPopupHtml, verdict, remaining, deps }) {
@@ -451,6 +482,8 @@ async function resolveSummonSpawn({ action, monsterName, campaignName, setPopupH
     setPopupHtml(buildSummonPopup({ monsterName, summonedNames: [], verdict, remaining }));
     return { resolved: false, reason: 'monster-not-found' };
   }
+  const hole = summonSpawnDataHole({ action, monster, monsterName, verdict, remaining, setPopupHtml });
+  if (hole) return { resolved: false, reason: hole };
 
   const { count, countRoll, unparsable } = resolveSummonCount({ action, deps });
   if (unparsable) {

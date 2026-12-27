@@ -1,19 +1,22 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
-// LANE: ONE-ROW-PER-USE campaign-log invariant for the Cunning Action chooser
-// (backlog 2026-12-02 run AB). One bonus-action commit used to write THREE
-// near-duplicate ability_use rows ("Disengage selected" from
-// applyBonusActionChoice, the grant-detail row from grantDisengage, and the
-// modal's "Disengage selected — No Opportunity Attacks until the end of the
-// turn"). Fix: the handler + grants log NOTHING; the modal confirm row is the
-// sole producer. This lane runs the REAL BonusActionChoiceModal against the
-// REAL bonusActionChoiceHandler over mocked leaf services and pins the TOTAL
-// addEntry call count at exactly 1 per commit for Dash/Disengage/Hide — the
-// cross-lane sum neither single-lane file can see. Grant side effects stay
-// live here too (te row, speed_boost buff, expiry clock) — AC: dedup the log,
-// never silence the automation. Selection-gating / economy-charge / popup-copy
-// faces are owned by BonusActionChoiceModal.test.jsx and
-// BonusActionChoiceModal.economy-charge.test.jsx + bonusActionChoiceHandler.test.js.
+// @maintained-by-ai 2026-12-26 20:50:00
+// LANE: cross-lane ONE-ROW-PER-USE campaign-log invariant for the Cunning Action
+// chooser (backlog 2026-12-02 run AB): the REAL BonusActionChoiceModal over the
+// REAL bonusActionChoiceHandler with mocked leaf services — the ONE commit seam
+// neither single-lane file can see (bonusActionChoiceHandler.test.js pins the
+// handler's ZERO rows; BonusActionChoiceModal.test.jsx mocks the handler). A
+// bonus-action commit once wrote THREE near-duplicate ability_use rows; this lane
+// pins the TOTAL addEntry count at exactly 1 with the exact "<Option> selected —
+// <effect + duration>" row for Dash/Disengage/Hide (per-option suffix copy is
+// owned here — the modal UI lane pins only the Fast Hands + generic-fallback
+// suffixes).
+// Trim 2026-12-26: three per-option tests consolidated into one it.each (same
+// execution path); the exact grant-shape pins (te row / speed_boost buff /
+// addExpiration args) removed as redundant with bonusActionChoiceHandler.test.js
+// — replaced by a light addExpiration liveness pin per the lane AC "dedup the
+// log, never silence the automation"; Done→onClose removed (owned by the modal
+// UI lane's close-path tests); the dropped-row negative checks removed
+// (logically subsumed by count===1 + exact payload).
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -56,7 +59,6 @@ vi.mock('../../../../services/combat/chargeEconomy.js', () => ({
 
 import BonusActionChoiceModal from './BonusActionChoiceModal.jsx';
 import * as logService from '../../../../services/ui/logService.js';
-import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../../services/rules/effects/expirations.js';
 
 // ── Fixture ─────────────────────────────────────────────────────
@@ -78,79 +80,50 @@ const playerStats = { name: 'TestRogue', level: 3, speed: 30 };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  logService.addEntry.mockResolvedValue(undefined);
-  useRuntimeState.getRuntimeValue.mockReturnValue(null);
-  useRuntimeState.setRuntimeValue.mockResolvedValue(undefined);
 });
-
-async function commitOption(index, expectedRow) {
-  const onClose = vi.fn();
-  render(
-    <BonusActionChoiceModal
-      action={cunningAction}
-      playerStats={playerStats}
-      campaignName="test-campaign"
-      onClose={onClose}
-    />
-  );
-  fireEvent.click(document.querySelectorAll('input[type="radio"]')[index]);
-  fireEvent.click(screen.getByRole('button', { name: /Use Bonus Action/ }));
-  await waitFor(() => {
-    expect(logService.addEntry).toHaveBeenCalled();
-  });
-  // ONE ability_use row for the whole commit — across BOTH lanes (modal +
-  // real handler + real grants), not just the modal's own writer.
-  expect(logService.addEntry).toHaveBeenCalledTimes(1);
-  expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
-    type: 'ability_use',
-    characterName: 'TestRogue',
-    abilityName: 'Cunning Action',
-    description: expectedRow,
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-  expect(onClose).toHaveBeenCalledTimes(1);
-}
 
 describe('Cunning Action chooser — one ability_use row per bonus-action use', () => {
 
-  it('Disengage commit logs exactly the effect+duration row', async () => {
-    await commitOption(1, 'Disengage selected — No Opportunity Attacks until the end of the turn');
-
-    // The dropped rows never reappear anywhere in the payload set.
-    const logged = logService.addEntry.mock.calls.map(([, entry]) => entry.description);
-    expect(logged).not.toContain('Disengage selected');
-    expect(logged.some(d => d.startsWith('Disengage: movement'))).toBe(false);
-    // AC4: the mechanical grant still lands — no_opportunity_attacks te row +
-    // the end-of-turn remove_target_effect clock.
-    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'campaign', 'targetEffects',
-      [{ target: 'TestRogue', source: 'Cunning Action', effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' }],
-      'test-campaign',
+  it.each([
+    { index: 0, option: 'Dash', row: 'Dash selected — Speed doubled until the end of the turn', grantLands: true },
+    { index: 1, option: 'Disengage', row: 'Disengage selected — No Opportunity Attacks until the end of the turn', grantLands: true },
+    // Hide's grant may or may not land through the internal-skill-check leg
+    // (lastAttack null → the check fails; no write is guaranteed), so no grant
+    // liveness pin for this option — the log invariant is the pin here.
+    { index: 2, option: 'Hide', row: 'Hide selected — Dexterity (Stealth) check initiated', grantLands: false },
+  ])('$option commit writes exactly ONE ability_use row across BOTH lanes', async ({ index, row, grantLands }) => {
+    render(
+      <BonusActionChoiceModal
+        action={cunningAction}
+        playerStats={playerStats}
+        campaignName="test-campaign"
+        onClose={vi.fn()}
+      />
     );
-    expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-    expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-      effects: [{ type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: 'Cunning Action', target: 'TestRogue' }],
-      expireOnCreatureName: 'TestRogue',
-    }));
-  });
+    fireEvent.click(document.querySelectorAll('input[type="radio"]')[index]);
+    fireEvent.click(screen.getByRole('button', { name: /Use Bonus Action/ }));
+    await waitFor(() => {
+      expect(logService.addEntry).toHaveBeenCalled();
+    });
 
-  it('Dash commit logs exactly one row (no "Dash selected" + speed-detail pair)', async () => {
-    await commitOption(0, 'Dash selected — Speed doubled until the end of the turn');
-
-    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'TestRogue', 'activeBuffs',
-      [{ name: 'Cunning Action', effect: 'speed_boost', speedBonus: 30, duration: 'until_end_of_turn' }],
-      'test-campaign',
-    );
-    expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-  });
-
-  it('Hide commit logs exactly one row (no roll-detail duplicate row)', async () => {
-    await commitOption(2, 'Hide selected — Dexterity (Stealth) check initiated');
-
-    // The stealth roll still dispatches through the internal-skill-check lane.
-    // Grants may or may not land (mocked lastAttack → failure leg); the log
-    // invariant is the pin here.
+    // ONE row for the whole commit — across BOTH lanes (modal + real handler +
+    // real grants), not just the modal's own writer. A resurrected duplicate
+    // ("Disengage selected" handler row, grant-detail row) fails the count, and
+    // the exact-payload assert rules out a rewritten or missing row — no
+    // separate negative "dropped rows never reappear" checks needed.
     expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
+      type: 'ability_use',
+      characterName: 'TestRogue',
+      abilityName: 'Cunning Action',
+      description: row,
+    });
+
+    // AC "never silence the automation": the real handler's grant still fires
+    // end-to-end (liveness only — the exact te row / speed_boost buff /
+    // addExpiration argument shapes are pinned in bonusActionChoiceHandler.test.js).
+    if (grantLands) {
+      expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+    }
   });
 });

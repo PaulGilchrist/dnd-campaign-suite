@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:28:37
 // Transport-failure lane of the shared useEntityManagement DELETE funnel
 // (plainSaveError asymmetry — fixpass#75 adjacent observation promoted by
 // fixpass#95, dispatch #101): the save funnel codified its transform
@@ -14,8 +14,22 @@
 // canonical delete copy BEFORE the rethrow (console.error still carries the
 // ORIGINAL error), and the swap rides OUTSIDE the logError gate exactly as
 // the save funnel's does. Server errors keep their verbatim messages on
-// every leg (non-transport byte-identity). Same all-mocks deterministic rig
-// as the template.
+// every leg (non-transport byte-identity). Trimmed 2026-12-27 improve pass
+// to the faces this layer uniquely owns: the swap+cause and console-
+// original halves consolidated into ONE parameterized test over both
+// transport predicate faces (mirroring the save sibling's 2026-12-26
+// trim), and the server-4xx verbatim test removed as redundant with the
+// sibling useEntityManagement.test.js "rethrows without reloading when the
+// delete fails" (same non-transport pass-through branch, plus the
+// no-reload pin). The surviving faces have NO unit-level sibling because
+// plainDeleteError is module-private: the AbortError predicate face
+// (parameterized below), the non-Error pass-through, and the
+// logError:false swap-outside-gate (the Factions e2e single-log rig is a
+// different lane — there the SERVICE owns one console line; this pins the
+// FUNNEL logs zero while still swapping). The 'Failed to delete factions:'
+// console template is delegated to this suite by the sibling
+// useEntityManagement.test.js log-message census, so it is pinned here.
+// Same all-mocks deterministic rig as the template.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useEntityManagement } from './useEntityManagement.js';
@@ -49,8 +63,14 @@ describe('useEntityManagement deleteItem transport-failure funnel', () => {
     vi.restoreAllMocks();
   });
 
-  it('rethrows the plain copy instead of the raw "Failed to fetch" string', async () => {
-    const raw = new TypeError('Failed to fetch');
+  // Both transport faces of plainDeleteError's predicate (fetch TypeError /
+  // AbortError) must swap identically. The banner renders err.message
+  // verbatim, so the exact-copy assertion subsumes "no raw transport text
+  // escapes": that copy is the only string the banner can show.
+  it.each([
+    ['fetch TypeError', new TypeError('Failed to fetch')],
+    ['AbortError', Object.assign(new Error('The user aborted a request.'), { name: 'AbortError' })],
+  ])('a transport rejection (%s) is swapped for the plain delete copy — original preserved on cause and logged console-side', async (_label, raw) => {
     const { result } = render(vi.fn().mockRejectedValue(raw));
 
     const rethrown = await act(async () => {
@@ -62,45 +82,9 @@ describe('useEntityManagement deleteItem transport-failure funnel', () => {
       }
     });
 
-    expect(rethrown).not.toBe(raw);
     expect(rethrown.message).toBe(DELETE_FAILED_COPY);
-    expect(rethrown.message).not.toMatch(/Failed to fetch/);
     expect(rethrown.cause).toBe(raw);
-  });
-
-  it('logs the ORIGINAL transport error console-side before the swap', async () => {
-    const raw = new TypeError('Failed to fetch');
-    const { result } = render(vi.fn().mockRejectedValue(raw));
-
-    await act(async () => {
-      await result.current.deleteItem('f1').catch(() => {});
-    });
-
     expect(consoleError).toHaveBeenCalledWith('Failed to delete factions:', raw);
-  });
-
-  it('an aborted delete (AbortError) gets the same plain copy', async () => {
-    const aborted = Object.assign(new Error('The user aborted a request.'), {
-      name: 'AbortError',
-    });
-    const { result } = render(vi.fn().mockRejectedValue(aborted));
-
-    await expect(
-      act(async () => {
-        await result.current.deleteItem('f1');
-      })
-    ).rejects.toThrow(DELETE_FAILED_COPY);
-  });
-
-  it('a server 4xx Error keeps its verbatim message (no swap — non-transport byte-identity)', async () => {
-    const server = new Error('The note could not be found');
-    const { result } = render(vi.fn().mockRejectedValue(server));
-
-    await expect(
-      act(async () => {
-        await result.current.deleteItem('f1');
-      })
-    ).rejects.toThrow('The note could not be found');
   });
 
   it('a non-Error rejection passes through untouched (the predicate is narrow: transport face only)', async () => {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:39:54
 // Deterministic unit contract for useCharacterManagement (file upload/download,
 // active-character selection). Stable leaf hook — see note in useCharacterManagement.js:
 // intentionally NOT refactored onto useEntityManagement, so these tests ride along with
@@ -9,6 +9,15 @@
 // through the wizard's lanes — existing name → updateCharacter with the
 // roster-loaded updatedAt echo, new name → createCharacter + disk refresh — and
 // a malformed/nameless pick is a named fail-closed refusal with zero writes.
+// Stable-node deselect law (improve run BR 2026-12-07): App.jsx mounts ONE
+// permanent input (no key={Date.now()} remount), so EVERY processed pick —
+// success, each fail-closed refusal, and the conflict branch — must clear
+// `event.target.value`, or re-picking the SAME file fires no change event.
+// Pinned inline on each branch's own test via the tracked event's
+// `assignments`; the refusal leg covers both rejection reasons.
+// Dialog faces: DeleteConfirmModal's a11y/button contract lives in
+// components/common/DeleteConfirmModal.test.jsx; the lanes here own only
+// WHICH face each upload-notice kind mounts and how its buttons close.
 // Delete-lane splits (do not re-add here): the create===delete filename recipe is
 // pinned for every name shape in useCharacterManagement.delete-filename.test.js
 // (incl. "no campaign → throw, API untouched") and the failed-delete error state
@@ -40,15 +49,6 @@ vi.mock('../../services/campaign/campaignService.js', () => ({
 }));
 
 describe('useCharacterManagement', () => {
-  describe('initial state', () => {
-    it('defaults to characters=[], activeCharacter=null, unattached inputRef', () => {
-      const { result } = renderHook(() => useCharacterManagement(undefined));
-      expect(result.current.characters).toEqual([]);
-      expect(result.current.activeCharacter).toBeNull();
-      expect(result.current.inputRef.current).toBeNull();
-    });
-  });
-
   describe('handleCharacterClick', () => {
     it('sets activeCharacter to a deep clone of the clicked character', () => {
       const original = { name: 'Gandalf', class: { name: 'Wizard', level: 5 } };
@@ -129,8 +129,17 @@ describe('useCharacterManagement', () => {
       return new File([content], name, { type: 'application/json' });
     }
 
+    // Tracked target: `value` records every assignment, so the stable-node
+    // deselect law (header) can be asserted per branch — the handler MUST
+    // clear it in its finally after every processed pick.
     function createMockEvent(files) {
-      return { target: { files } };
+      const target = { files, assignments: [] };
+      Object.defineProperty(target, 'value', {
+        set(value) { target.assignments.push(value); },
+        get() { return ''; },
+        configurable: true,
+      });
+      return { target };
     }
 
     class MockFileReader {
@@ -181,8 +190,9 @@ describe('useCharacterManagement', () => {
         result.current.setActiveCharacter({ name: 'Pippin', level: 2, updatedAt: 111 });
       });
 
+      const event = createMockEvent([createMockFile('Pippin.json', JSON.stringify(uploaded))]);
       await act(async () => {
-        result.current.handleUploadChange(createMockEvent([createMockFile('Pippin.json', JSON.stringify(uploaded))]));
+        result.current.handleUploadChange(event);
       });
 
       // The PUT carries the roster-loaded stamp (111), never an invented one.
@@ -196,6 +206,8 @@ describe('useCharacterManagement', () => {
       // Success face names the persisted import.
       expect(result.current.uploadDialog?.props.title).toBe('Upload Complete');
       expect(result.current.uploadDialog?.props.children).toBe('Imported "Pippin". The character is saved to the campaign.');
+      // Deselect law: the processed pick cleared the input (re-pickable).
+      expect(event.target.assignments).toEqual(['']);
     });
 
     it('creates a new-name upload through createCharacter and refreshes the roster from disk', async () => {
@@ -252,8 +264,9 @@ describe('useCharacterManagement', () => {
         result.current.setActiveCharacter({ name: 'Merry', level: 1, updatedAt: 111 });
       });
 
+      const event = createMockEvent([createMockFile('Merry.json', JSON.stringify({ name: 'Merry', level: 9 }))]);
       await act(async () => {
-        result.current.handleUploadChange(createMockEvent([createMockFile('Merry.json', JSON.stringify({ name: 'Merry', level: 9 }))]));
+        result.current.handleUploadChange(event);
       });
 
       expect(updateCharacter).toHaveBeenCalledTimes(1);
@@ -264,55 +277,57 @@ describe('useCharacterManagement', () => {
       // Fail-CLOSED: the uploaded bytes never merged — the roster re-adopted
       // disk truth (level 1, stamp 333) instead of the refused upload.
       expect(result.current.characters).toEqual([{ name: 'Merry', level: 1, updatedAt: 333 }]);
+      // Deselect law: the conflict branch must not strand the pick either.
+      expect(event.target.assignments).toEqual(['']);
     });
 
-    it('refuses a malformed pick with a named dialog and zero writes (the whole batch)', async () => {
+    // Fail-closed pre-flight: ONE bad file rejects the WHOLE batch before any
+    // write fires, with a named, visible refusal — the good file in the batch
+    // is refused WITH the bad one. Both rejection reasons ride the one lane:
+    // unparseable JSON, and parseable-but-not-a-character (missing name).
+    // Regression lock: the pre-fix handler hung forever on a bad pick (JSON.parse
+    // threw inside reader.onload, resolve skipped) — this await settling at
+    // all is part of the assertion.
+    it.each([
+      { fileName: 'bad.json', content: 'this is not json {{{', refusal: '"bad.json" is not valid JSON' },
+      { fileName: 'x.json', content: JSON.stringify({ level: 3 }), refusal: '"x.json" is not a character file (missing a character name)' },
+    ])('refuses a whole batch containing $fileName with a named dialog and zero writes', async ({ fileName, content, refusal }) => {
       const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
 
       const { result } = renderHook(() => useCharacterManagement('test-campaign'));
-      // Regression lock: the pre-fix handler hung forever here (JSON.parse
-      // threw inside reader.onload, resolve skipped) — this await settling at
-      // all is part of the assertion.
+      const event = createMockEvent([
+        createMockFile('Pippin.json', JSON.stringify({ name: 'Pippin', level: 4 })),
+        createMockFile(fileName, content),
+      ]);
       await act(async () => {
-        result.current.handleUploadChange(createMockEvent([
-          createMockFile('Merry.json', JSON.stringify({ name: 'Merry', level: 3 })),
-          createMockFile('bad.json', 'this is not json {{{'),
-        ]));
+        result.current.handleUploadChange(event);
       });
 
       expect(updateCharacter).not.toHaveBeenCalled();
       expect(createCharacter).not.toHaveBeenCalled();
       expect(result.current.uploadDialog?.props.title).toBe('Upload Failed');
-      expect(result.current.uploadDialog?.props.children).toBe('"bad.json" is not valid JSON — nothing was imported.');
+      expect(result.current.uploadDialog?.props.children).toBe(`${refusal} — nothing was imported.`);
       expect(result.current.characters).toEqual([]);
       expect(result.current.activeCharacter).toBeNull();
-    });
-
-    it('refuses a nameless character file by name with zero writes', async () => {
-      const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
-
-      const { result } = renderHook(() => useCharacterManagement('test-campaign'));
-      await act(async () => {
-        result.current.handleUploadChange(createMockEvent([createMockFile('x.json', JSON.stringify({ level: 3 }))]));
-      });
-
-      expect(updateCharacter).not.toHaveBeenCalled();
-      expect(createCharacter).not.toHaveBeenCalled();
-      expect(result.current.uploadDialog?.props.children).toBe('"x.json" is not a character file (missing a character name) — nothing was imported.');
+      // Deselect law: a refused bad file must be re-pickable and re-show its notice.
+      expect(event.target.assignments).toEqual(['']);
     });
 
     it('refuses with a named error when no campaign is selected', async () => {
       const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
 
       const { result } = renderHook(() => useCharacterManagement());
+      const event = createMockEvent([createMockFile('Pippin.json', JSON.stringify({ name: 'Pippin' }))]);
       await act(async () => {
-        result.current.handleUploadChange(createMockEvent([createMockFile('Pippin.json', JSON.stringify({ name: 'Pippin' }))]));
+        result.current.handleUploadChange(event);
       });
 
       expect(updateCharacter).not.toHaveBeenCalled();
       expect(createCharacter).not.toHaveBeenCalled();
       expect(result.current.uploadDialog?.props.title).toBe('Upload Failed');
       expect(result.current.uploadDialog?.props.children).toBe('No campaign selected — nothing was imported.');
+      // Deselect law: the refusal branch clears the input too.
+      expect(event.target.assignments).toEqual(['']);
     });
 
     it('leaves characters and active selection untouched when no files are provided', async () => {
@@ -333,103 +348,46 @@ describe('useCharacterManagement', () => {
       expect(result.current.uploadDialog).toBeNull();
     });
 
-    // Stable-node contract (improve run BR 2026-12-07): App.jsx mounts ONE
-    // permanent input (no more key={Date.now()} remount), so the ONLY thing
-    // that lets a later pick of the SAME file fire a change event is the
-    // handler deselecting it — pinned here as `event.target.value = ''` on
-    // every processed pick, including the refusal branches (a bad file must
-    // be re-pickable and re-show its notice).
-    describe('deselects the input after every processed pick', () => {
-      function createTrackedEvent(files) {
-        const target = { files, assignments: [] };
-        Object.defineProperty(target, 'value', {
-          set(value) { target.assignments.push(value); },
-          get() { return ''; },
-          configurable: true,
-        });
-        return { target };
-      }
-
-      it('clears value after a successful persisting upload', async () => {
-        const { result } = renderHook(() => useCharacterManagement('test-campaign'));
-        act(() => {
-          result.current.setCharacters([{ name: 'Pippin', updatedAt: 111 }]);
-        });
-        const event = createTrackedEvent([createMockFile('Pippin.json', JSON.stringify({ name: 'Pippin', level: 5 }))]);
-
-        await act(async () => {
-          result.current.handleUploadChange(event);
-        });
-
-        expect(event.target.assignments).toEqual(['']);
-      });
-
-      it('clears value after a malformed-pick refusal so the same bad file re-fires change', async () => {
-        const { result } = renderHook(() => useCharacterManagement('test-campaign'));
-        const event = createTrackedEvent([createMockFile('bad.json', 'this is not json {{{')]);
-
-        await act(async () => {
-          result.current.handleUploadChange(event);
-        });
-
-        expect(result.current.uploadDialog?.props.title).toBe('Upload Failed');
-        expect(event.target.assignments).toEqual(['']);
-      });
-
-      it('clears value after a server 409 conflict (the save branch must not strand the pick)', async () => {
-        const { updateCharacter } = await import('../../services/campaign/campaignService.js');
-        const conflict = new Error('Character "Merry" was modified in another tab or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.');
-        conflict.conflict = true;
-        updateCharacter.mockRejectedValueOnce(conflict);
-        stubRosterFetch([{ name: 'Merry', level: 1, updatedAt: 333 }]);
-
-        const { result } = renderHook(() => useCharacterManagement('test-campaign'));
-        act(() => {
-          result.current.setCharacters([{ name: 'Merry', level: 1, updatedAt: 111 }]);
-        });
-        const event = createTrackedEvent([createMockFile('Merry.json', JSON.stringify({ name: 'Merry', level: 9 }))]);
-
-        await act(async () => {
-          result.current.handleUploadChange(event);
-        });
-
-        expect(result.current.uploadDialog?.props.title).toBe('Save Conflict');
-        expect(event.target.assignments).toEqual(['']);
-      });
-
-      it('clears value even when no campaign is selected', async () => {
-        const { result } = renderHook(() => useCharacterManagement());
-        const event = createTrackedEvent([createMockFile('Pippin.json', JSON.stringify({ name: 'Pippin' }))]);
-
-        await act(async () => {
-          result.current.handleUploadChange(event);
-        });
-
-        expect(result.current.uploadDialog?.props.title).toBe('Upload Failed');
-        expect(event.target.assignments).toEqual(['']);
-      });
-    });
-
-    // Notice-vs-conflict button kinds (improve 2026-12-07 run BR): the
-    // success/error faces are single-CTA notices — the mounted dialog carries
-    // exactly ONE button (no Cancel in the DOM, nothing implying an undo).
-    // Only the conflict face keeps two genuinely different branches.
     describe('upload dialog button kinds', () => {
-      it('mounts the success notice as a single-CTA dialog whose OK closes with no extra writes', async () => {
+      // The success/error faces are single-CTA notices — the mounted dialog
+      // carries exactly ONE button (no Cancel in the DOM, nothing implying an
+      // undo that does not exist), and OK just closes it. The DOM/button
+      // mechanics are DeleteConfirmModal's contract; what the hook owns is
+      // WHICH face each kind mounts and that closing pays nothing extra.
+      it.each([
+        {
+          title: 'Upload Complete',
+          expectedPuts: 1,
+          produce: async (result) => {
+            act(() => {
+              result.current.setCharacters([{ name: 'Pippin', updatedAt: 111 }]);
+            });
+            await act(async () => {
+              result.current.handleUploadChange(createMockEvent([
+                createMockFile('Pippin.json', JSON.stringify({ name: 'Pippin', level: 5 })),
+              ]));
+            });
+          },
+        },
+        {
+          title: 'Upload Failed',
+          expectedPuts: 0,
+          produce: async (result) => {
+            await act(async () => {
+              result.current.handleUploadChange(createMockEvent([
+                createMockFile('bad.json', '{oops'),
+              ]));
+            });
+          },
+        },
+      ])('mounts the $title notice as a single-CTA dialog that closes on OK with no extra writes', async ({ title, expectedPuts, produce }) => {
         const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
 
         const { result } = renderHook(() => useCharacterManagement('test-campaign'));
-        act(() => {
-          result.current.setCharacters([{ name: 'Pippin', updatedAt: 111 }]);
-        });
-        await act(async () => {
-          result.current.handleUploadChange(createMockEvent([
-            createMockFile('Pippin.json', JSON.stringify({ name: 'Pippin', level: 5 })),
-          ]));
-        });
+        await produce(result);
 
         const { container } = render(result.current.uploadDialog);
-        expect(screen.getByRole('dialog', { name: 'Upload Complete' })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
         const buttons = container.querySelectorAll('.modal-shell-actions button');
         expect(buttons).toHaveLength(1);
@@ -437,40 +395,24 @@ describe('useCharacterManagement', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'OK' }));
         expect(result.current.uploadDialog).toBeNull();
-        // Closing pays nothing beyond the upload's own PUT.
-        expect(updateCharacter).toHaveBeenCalledTimes(1);
+        // Closing pays nothing beyond the notice's own lane (success: the
+        // upload's single PUT; failure: no writes at all).
+        expect(updateCharacter).toHaveBeenCalledTimes(expectedPuts);
         expect(createCharacter).not.toHaveBeenCalled();
       });
 
-      it('mounts the upload-failed notice as a single-CTA dialog that closes on OK', async () => {
-        const { result } = renderHook(() => useCharacterManagement('test-campaign'));
-        await act(async () => {
-          result.current.handleUploadChange(createMockEvent([
-            createMockFile('bad.json', '{oops'),
-          ]));
-        });
-
-        const { container } = render(result.current.uploadDialog);
-        expect(screen.getByRole('dialog', { name: 'Upload Failed' })).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-        const buttons = container.querySelectorAll('.modal-shell-actions button');
-        expect(buttons).toHaveLength(1);
-        expect(buttons[0]).toHaveTextContent('OK');
-
-        fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-        expect(result.current.uploadDialog).toBeNull();
-      });
-
-      it('mounts the save-conflict face with BOTH branches: Cancel closes, Reload list re-fetches', async () => {
+      it('conflict face: Cancel closes without re-fetching; Reload list re-adopts disk truth for roster AND open sheet', async () => {
         const { updateCharacter } = await import('../../services/campaign/campaignService.js');
         const conflict = new Error('Character "Merry" was modified in another tab or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.');
         conflict.conflict = true;
         updateCharacter.mockRejectedValueOnce(conflict);
-        const fetchMock = stubRosterFetch([{ name: 'Merry', level: 1, updatedAt: 333 }]);
+        const roster = [{ name: 'Merry', level: 1, updatedAt: 333 }];
+        const fetchMock = stubRosterFetch(roster);
 
         const { result } = renderHook(() => useCharacterManagement('test-campaign'));
         act(() => {
           result.current.setCharacters([{ name: 'Merry', level: 1, updatedAt: 111 }]);
+          result.current.setActiveCharacter({ name: 'Merry', level: 1, updatedAt: 111 });
         });
         await act(async () => {
           result.current.handleUploadChange(createMockEvent([
@@ -478,9 +420,9 @@ describe('useCharacterManagement', () => {
           ]));
         });
 
-        const { container } = render(result.current.uploadDialog);
+        const first = render(result.current.uploadDialog);
         expect(screen.getByRole('dialog', { name: 'Save Conflict' })).toBeInTheDocument();
-        const buttons = container.querySelectorAll('.modal-shell-actions button');
+        const buttons = first.container.querySelectorAll('.modal-shell-actions button');
         expect(buttons).toHaveLength(2);
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Reload list' })).toBeInTheDocument();
@@ -490,6 +432,31 @@ describe('useCharacterManagement', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
         expect(result.current.uploadDialog).toBeNull();
         expect(fetchMock).toHaveBeenCalledTimes(fetchesBeforeCancel);
+        first.unmount();
+
+        // "Reload list" recovery leg: disk moved on while the face sat open —
+        // a fresh 409 re-arms it; the confirm closes the dialog, re-fetches,
+        // and re-adopts the SAVED row for both the roster and the open sheet.
+        const saved = { name: 'Merry', level: 2, updatedAt: 444 };
+        roster[0] = saved;
+        updateCharacter.mockRejectedValueOnce(conflict);
+        await act(async () => {
+          result.current.handleUploadChange(createMockEvent([
+            createMockFile('Merry.json', JSON.stringify({ name: 'Merry', level: 9 })),
+          ]));
+        });
+        render(result.current.uploadDialog);
+        const fetchesBeforeReload = fetchMock.mock.calls.length;
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
+        });
+
+        expect(result.current.uploadDialog).toBeNull();
+        expect(fetchMock.mock.calls.length).toBeGreaterThan(fetchesBeforeReload);
+        expect(result.current.characters).toEqual([saved]);
+        // The open sheet re-adopts the saved row too (an independent clone).
+        expect(result.current.activeCharacter).toEqual(saved);
+        expect(result.current.activeCharacter).not.toBe(saved);
       });
     });
   });

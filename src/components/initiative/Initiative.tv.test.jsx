@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:29:31
 // Phase 1 TV-mode lane (Initiative CONTAINER): proves the presentation toggle
 // (per-client localStorage display setting + the app-shell sidebar-gate
 // broadcast), the wired up-next strip, the HP-diff floater events (emit on
@@ -218,6 +218,7 @@ describe('Initiative TV mode', () => {
         // Toggle back off — the display setting, not game state, must follow.
         fireEvent.click(button);
         expect(document.querySelector('.initiative').className).not.toContain('initiative--tv');
+        expect(button).toHaveAttribute('aria-pressed', 'false');
         expect(localStorage.getItem('initiative-tv')).toBe('0');
         expect(getTvModeActive()).toBe(false);
     });

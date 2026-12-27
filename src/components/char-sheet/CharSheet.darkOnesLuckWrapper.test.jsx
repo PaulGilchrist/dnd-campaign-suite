@@ -1,19 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20 — B6-5 wrapper contract (owner ruling:
-// "add the `return`"): CharSheet's popupHandlers.onDarkOnesLuck
-// (handleDarkOnesLuckWrapped) must FORWARD the executor's resolved value —
-// the #814 zero-uses refusal payload included — so the #828 DRL guard
-// (DiceRollResult.handlers.js: `const refusal = onDarkOnesLuck ? await
-// onDarkOnesLuck(dieValue) : undefined; if (refusal) return;`) can consume
-// it. Pre-fix the wrapper awaited WITHOUT `return`: the refusal payload was
-// dropped at the wrapper in production (mitigated by #828's live offer-gate,
-// but the caller-chain-consumes-return contract wasn't fully honest).
-// Seam unique to this file: the CharSheet.jsx wrapper itself — the executor
-// body is pinned in CharSheet.handlers4.test.jsx (#814) +
-// CharSheet.featureRiders.test.jsx (spend lane), and the DRL consumer side
-// in DiceRollResult.handlers.test.js + DiceRollResult.darkOnesLuck.test.jsx
-// (#828). renderPopup is mocked here ONLY to CAPTURE popupHandlers — the
-// CharSheet.modals.jsx wiring has its own lane files (CharSheet.modals.*).
+// @maintained-by-ai 2026-12-27 05:47:42
+// Seam unique to this file: the CharSheet.jsx wrapper itself
+// (handleDarkOnesLuckWrapped — B6-5 "add the `return`" family). The executor
+// body is pinned in CharSheet.handlers4.test.jsx (#814 refusal payload shape +
+// zero-writes + NaN gate) and CharSheet.featureRiders.test.jsx (spend lane +
+// log facts); the DRL consumer side in DiceRollResult.handlers.test.js +
+// DiceRollResult.darkOnesLuck.test.jsx (#828 offer-gate + guard). renderPopup
+// is mocked here ONLY to CAPTURE popupHandlers — the CharSheet.modals.jsx
+// wiring has its own lane files (CharSheet.modals.*).
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -86,6 +80,22 @@ vi.mock('./CharSheet.modals.jsx', () => ({
   renderPopup: vi.fn(() => null),
   ShieldOfFaithTargetSelectionModal: vi.fn(() => null),
 }));
+
+// The executor under the wrapper: importOriginal keeps every other handler
+// real; ONLY handleDarkOnesLuck is overridden so the wrapper's FORWARD can be
+// pinned on BOTH legs — the refusal leg's identity check catches a dropped
+// `return` or any wrapper mutation of the payload, the accept leg's
+// toBeUndefined() catches a fabricated truthy forward. The executor's own
+// contracts (refusal payload shape + zero-writes + NaN gate in handlers4,
+// spend + log facts in featureRiders) are pinned in their own lanes, so a
+// mocked executor here removes duplication without losing coverage.
+vi.mock('./CharSheet.handlers.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    handleDarkOnesLuck: vi.fn(),
+  };
+});
 
 // ---------------------------------------------------------------------------
 // Mocks — services
@@ -212,7 +222,6 @@ vi.mock('../../services/rules/rulesFactory.js', () => ({
 // ---------------------------------------------------------------------------
 
 const CAMPAIGN = 'test-campaign';
-const CHARACTER = 'Test Character';
 
 let stats;
 let props;
@@ -238,53 +247,77 @@ beforeEach(() => {
   stats = createMockPlayerStats();
   vi.mocked(rulesFactory.getPlayerStats).mockImplementation(() => Promise.resolve(stats));
   props = createDefaultProps();
+  // Seed the open check popup — the wrapper's spread must carry its fields
+  // alongside the wrapper-supplied darkOnesLuckValue die face.
+  sharedPopupReturnValue.popupHtml = { name: 'Persuasion Check', rolls: [12], bonus: 3 };
 });
 
 // ---------------------------------------------------------------------------
 // Tests — the wrapper forwards the executor's resolved value
 // ---------------------------------------------------------------------------
 
-describe("handleDarkOnesLuckWrapped — wrapper contract (B6-5)", () => {
+describe("handleDarkOnesLuckWrapped — wrapper contract (B6-5, twin of the C4 tacticalMind wrapper)", () => {
   // The production defect: the wrapper awaited without `return`, so the #814
-  // refusal payload never reached the #828 guard — its `if (refusal) return;`
-  // leg was dead through this lane. Mutation face: dropping the `return`
-  // fails exactly this pin (the accept path is undefined-shaped either way).
-  it('forwards the #814 zero-uses refusal payload verbatim', async () => {
-    mockStore.set(`${CHARACTER}:darkOnesLuckUses`, 0);
+  // refusal payload never reached the #828 DRL guard's `if (refusal) return;`
+  // leg through this lane. Mutation faces: dropping the `return` fails the
+  // refusal leg's identity check (the accept path is undefined-shaped either
+  // way); fabricating a truthy forward fails the accept leg's toBeUndefined().
+  it('forwards the executor resolved refusal payload verbatim through the wrapper', async () => {
+    // The #814 infoPopup contract shape the real executor returns on its
+    // zero-uses leg. The REAL payload copy is pinned field-for-field in
+    // CharSheet.handlers4.test.jsx (both rest economies) — this lane only
+    // needs a referenceable payload to pin the wrapper's FORWARD by identity.
+    const refusalPayload = {
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: "Dark One's Own Luck",
+        description: "Dark One's Own Luck has no uses remaining. Recharges on a Short or Long Rest.",
+      },
+    };
+    const { handleDarkOnesLuck } = await import('./CharSheet.handlers.js');
+    vi.mocked(handleDarkOnesLuck).mockResolvedValue(refusalPayload);
+
     await renderSheet();
     const handlers = await latestPopupHandlers();
 
     const result = await handlers.onDarkOnesLuck(7);
 
-    // The executor's refusal payload verbatim — the #814 contract shape
-    // (CharSheet.handlers4.test.jsx's zero-uses pin, 5e rest economy).
-    expect(result.type).toBe('popup');
-    expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.name).toBe("Dark One's Own Luck");
-    expect(result.payload.description).toBe("Dark One's Own Luck has no uses remaining. Recharges on a Short or Long Rest.");
-    // The refusal face spends nothing — the zero-write contract rides through
-    // the wrapper unchanged.
-    expect(mockStore.get(`${CHARACTER}:darkOnesLuckUses`)).toBe(0);
+    // Verbatim identity — the SAME object reference the executor resolved
+    // with (stronger than field-for-field: a dropped `return` or any wrapper
+    // mutation of the payload fails here).
+    expect(result).toBe(refusalPayload);
+
+    // The wrapper's plumbing into the executor: the open check popup's own
+    // fields ride the spread alongside the wrapper-supplied darkOnesLuckValue
+    // die face, and nothing else — the executor takes exactly three args.
+    expect(handleDarkOnesLuck).toHaveBeenCalledWith(
+      stats,
+      CAMPAIGN,
+      { name: 'Persuasion Check', rolls: [12], bonus: 3, darkOnesLuckValue: 7 },
+    );
   });
 
   it('forwards undefined on the accept path (a truthy forward would eat every successful click)', async () => {
-    mockStore.set(`${CHARACTER}:darkOnesLuckUses`, 1);
+    const { handleDarkOnesLuck } = await import('./CharSheet.handlers.js');
+    vi.mocked(handleDarkOnesLuck).mockResolvedValue(undefined);
+
     await renderSheet();
     const handlers = await latestPopupHandlers();
 
     const result = await handlers.onDarkOnesLuck(7);
 
     // The accept path resolves with nothing — the #828 guard's `if (refusal)`
-    // must NOT see a payload here (the spend lane proceeds untouched).
+    // must NOT see a payload here (the spend lane proceeds untouched). The
+    // executor's accept-leg facts (use spent, log row) are pinned in
+    // CharSheet.featureRiders.test.jsx.
     expect(result).toBeUndefined();
-    // The spend landed, and the wrapper's darkOnesLuckValue plumbing reached
-    // the executor (the log row names the forwarded die face).
-    expect(mockStore.get(`${CHARACTER}:darkOnesLuckUses`)).toBe(0);
-    const { addEntry } = await import('../../services/ui/logService.js');
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      type: 'ability_use',
-      abilityName: "Dark One's Own Luck",
-      description: expect.stringContaining('+1d10(7)'),
-    }));
+    // Same plumbing pin as the refusal leg — the wrapper's forward is the
+    // ONLY thing that differs between the two legs.
+    expect(handleDarkOnesLuck).toHaveBeenCalledWith(
+      stats,
+      CAMPAIGN,
+      { name: 'Persuasion Check', rolls: [12], bonus: 3, darkOnesLuckValue: 7 },
+    );
   });
 });

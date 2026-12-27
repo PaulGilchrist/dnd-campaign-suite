@@ -1,20 +1,23 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03
-// Ward-cue wiring (protection-blind pickers, backlog 2026-12-03 run AI): only
-// the three ward-family candidate pickers (Globe of Invulnerability /
-// Antimagic Field / Forcecage) arm CreatureSelectionModal's wardCue — their
-// rows badge creatures already carrying the ward te. Every other picker
-// renderer passes no wardCue, so its free-roster face stays byte-identical
-// (the row-level cue render itself is owned by
+// @maintained-by-ai 2026-12-26 21:35:54
+// Ward-cue wiring (protection-blind pickers, backlog 2026-12-03 run AI):
+// exactly the three ward-family candidate pickers (Globe of Invulnerability /
+// Antimagic Field / Forcecage) arm CreatureSelectionModal's wardCue prop,
+// which the modal turns into per-row ward badges for creatures already
+// carrying the ward te. This file pins ONLY the consumer wiring — all three
+// ward lanes armed alongside a non-ward lane in ONE render: the ward faces
+// carry the cue, the non-ward face stays cue-free (selectivity + lane
+// independence). Division of labor: the row-level cue render and the
+// blind-consumer byte-identity are owned by
 // CreatureSelectionModal.ward-cue.test.jsx; the gate mirror copy by
-// blockChecks.protection-cues.test.js).
+// blockChecks.protection-cues.test.js.
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import CreatureTargetPopups from './CreatureTargetPopups.jsx';
 
 vi.mock('../modals/shared/CreatureSelectionModal.jsx', () => ({
     default: function CreatureSelectionModalStub({ title, wardCue }) {
-        return <div data-testid="creature-modal" data-title={title} data-wardcue={String(wardCue)} />;
+        return <div data-testid="creature-modal" data-title={title} data-wardcue={wardCue ? 'true' : 'false'} />;
     },
 }));
 vi.mock('../modals/PolymorphSelectionModal.jsx', () => ({ default: () => null }));
@@ -59,19 +62,16 @@ function renderPopups(props = {}) {
 }
 
 describe('wardCue consumer wiring', () => {
-    it('the three ward-family pickers arm the cue', () => {
+    it('exactly the three ward-family pickers arm the cue; a non-ward picker armed in the same render stays cue-free', () => {
         renderPopups({
             pendingGlobe: pending('Globe of Invulnerability', 6),
             pendingAntimagicField: pending('Antimagic Field', 8),
             pendingForcecage: pending('Forcecage', 7),
+            pendingBane: pending('Bane', 1),
         });
         for (const title of ['Globe of Invulnerability', 'Antimagic Field', 'Forcecage']) {
             expect(modalFor(title).dataset.wardcue).toBe('true');
         }
-    });
-
-    it('a non-ward picker renderer passes no wardCue (face byte-identical)', () => {
-        renderPopups({ pendingBane: pending('Bane', 1) });
-        expect(modalFor('Bane').dataset.wardcue).toBe('undefined');
+        expect(modalFor('Bane').dataset.wardcue).toBe('false');
     });
 });

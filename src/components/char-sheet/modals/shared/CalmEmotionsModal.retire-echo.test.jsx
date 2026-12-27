@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 05:39:36
 // CalmEmotionsModal — B4-9 external-stranding-census-gap adoption of the
 // fixpass#871 (:1127 BATCH-4 fleet) retire-echo honest-exit idiom per the
 // #875 four-lane adoption template (per-modal detector + modal-owned terminal
@@ -279,5 +279,14 @@ describe('CalmEmotionsModal — external-clear retire-echo honest exit (B4-9, fi
         const perPromptRows = refusedRows().filter(e => e.automationDetail === 'save_refused');
         expect(perPromptRows).toHaveLength(2);
         expect(registerCalmEmotionsExpiration).toHaveBeenCalledTimes(1);
+
+        // The refuse-DRAIN falsifier: a refused prompt LEFT the queue, so a
+        // re-echo of an already-refused key is inert — no duplicate per-prompt
+        // row. Without the queue drain, a re-delivered echo would double the
+        // refusal record (the drain is the half of the honest exit that a
+        // second echo can expose).
+        await dispatchRetireEcho(prompts[0]);
+        expect(refusedRows()).toHaveLength(3);
+        expect(screen.getByTestId('external-clear-refusal')).toBeInTheDocument();
     });
 });

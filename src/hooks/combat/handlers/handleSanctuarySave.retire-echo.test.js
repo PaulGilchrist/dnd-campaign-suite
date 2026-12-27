@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 06:02:44
 // fixpass#871 (:1127 BATCH-4 fleet — fixpass#816 retire-echo honest-exit
 // adoption on the DAMAGE-path Sanctuary gate). The admin-clear / campaign-
 // DELETE lanes null-echo every live savePrompt-* key BEFORE the wipe
@@ -69,7 +69,7 @@ vi.mock('../../../services/ui/sseClient.js', () => ({
 }));
 
 import { getRuntimeValue, setRuntimeValue } from '../../runtime/useRuntimeState.js';
-import { setSavePromptBucket, logSaveRefusedExternally } from '../../../services/automation/common/savePrompt.js';
+import { setSavePromptBucket, logSaveRefusedExternally, logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { handleSanctuarySave } from './handleSanctuarySave.js';
 
@@ -172,6 +172,10 @@ describe('handleSanctuarySave (damage path) — external-clear retire-echo hones
         expect(setSavePromptBucket).not.toHaveBeenCalled();
         const verdictRows = addEntry.mock.calls.map((c) => c[1]).filter((e) => e?.type === 'save_result');
         expect(verdictRows).toHaveLength(0);
+        // The refusal record is save_refused ONLY — the dismiss lane's row is
+        // branch-exclusive and never rides a refuse exit (a cross-write would
+        // double the refusal record with the wrong trace).
+        expect(logSaveDismissed).not.toHaveBeenCalled();
         // Honest refusal row via the shared helper, never a fabricated verdict.
         expect(logSaveRefusedExternally).toHaveBeenCalledTimes(1);
         expect(logSaveRefusedExternally).toHaveBeenCalledWith('test-campaign', expect.objectContaining({

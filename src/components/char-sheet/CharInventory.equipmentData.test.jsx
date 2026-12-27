@@ -1,25 +1,19 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-27
-// CharInventory equipment-data guards in the popup builder (seam unique to this file):
+// @maintained-by-ai 2026-12-26 19:48:53
+// CharInventory equipment-data guards in the popup builder (seams unique to this
+// file; family seam map in CharInventory.edgeCases.test.jsx):
 //   - desc as a non-array string is dropped by the Array.isArray guard in
-//     buildItemPopupHtml (CharInventory.jsx) — the popup still renders the item
-//     cleanly via the guard branch, not the catch branch.
-//   - weight: 0 renders "Weight: 0" in buildPropertyLines (CharInventory.jsx):
-//     the field-presence guard (`item.weight != null`) mirrors the cost arm's
-//     zero-honesty — public/data/equipment.json ships real weight:0 rows
-//     (Alms box :127, Antitoxin (vial) :167, Bell :467) just as a zero-quantity
-//     cost object renders "Cost: 0 gp" (edgeCases.test.jsx). Absent/null weight
-//     stays hidden, symmetric with the cost arm's absent/null omission.
-//
-// Not duplicated here (covered by siblings):
-//   popup.test.jsx — cost/weight/category and ability/utilize/craft when truthy,
-//     desc array joining, "not found", and load-error handling.
-//   edgeCases.test.jsx — cost null vs zero-quantity object; blank array elements.
-//
-// Consolidated: the synthetic weight:0 item test and the verbatim-disk Alms box
-//   test exercised the identical present-zero branch — the disk row now carries
-//   the positive leg alone (anti-drift pin retained); truthy weight/cost/category
-//   neighbours are owned by popup.test.jsx, zero-quantity cost by edgeCases.
+//     buildItemPopupHtml — the popup still renders the found item cleanly, with
+//     neither the raw string nor the catch-branch error.
+//   - weight: 0 renders "Weight: 0" in buildPropertyLines: the `!= null` presence
+//     guard mirrors the cost arm's zero-honesty (public/data/equipment.json ships
+//     real weight:0 rows); absent weight stays hidden. The positive leg uses the
+//     verbatim Alms box disk row as an anti-drift pin — if its weight ever changes
+//     on disk this test fails loudly and the fixture must move to another genuine
+//     weight:0 row.
+// Siblings own: truthy cost/weight/category + desc-array join + not-found +
+// load-error (popup.test.jsx); cost null vs zero-quantity (edgeCases.test.jsx);
+// meta desc precedence (itemMeta.test.jsx).
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRenderComponent } from './charInventory.test-utils.jsx';
 import realEquipment from '../../../public/data/equipment.json';
@@ -45,6 +39,9 @@ describe('CharInventory equipment data edge cases', () => {
     // Proves the guard branch handled it — without Array.isArray, .map on a
     // string would throw and the catch-branch error popup would appear instead.
     expect(callArg).not.toContain('Error loading item details');
+    // The found branch, not a lookup regression: the not-found branch echoes the
+    // same title and omits both desc and error text, so it would pass without this.
+    expect(callArg).not.toContain('not found in database');
   });
 
   it('renders the Weight line for a present weight of 0 while an absent weight stays hidden', async () => {

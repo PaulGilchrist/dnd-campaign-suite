@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:18:50
 // Deterministic contract tests for the Fast Hands bonus-action handler's
 // handle lane: popup/modal shapes and exact '_FastHands_usedRound' latch
 // delegation through the oncePerTurn seam (latch internals are pinned in
@@ -123,6 +123,9 @@ describe('fastHandsHandler', () => {
             const result = await handle(action, makePlayerStats(), 'test-campaign');
 
             expect(getRuntimeValue).toHaveBeenCalledWith('TestRogue', '_FastHands_usedRound');
+            // Campaign wiring through the checkOncePerTurn seam: a dropped
+            // campaignName would silently read the wrong campaign's context.
+            expect(getCombatContext).toHaveBeenCalledWith('test-campaign');
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.name).toBe('Fast Hands');

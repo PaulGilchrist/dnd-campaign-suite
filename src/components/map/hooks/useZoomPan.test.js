@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-08
+// @maintained-by-ai 2026-12-26 23:33:27
 // useZoomPan — square-map transform lane. Distinct from hex-map zoom lane (#807):
 // this hook mirrors zoomValueRef/panValueRefs via effects AND restates them
 // synchronously inside handleWheel, so rapid wheel events compound — feed
@@ -16,6 +16,15 @@
 // model — plain wheel, continuous exponential of deltaY (WHEEL_ZOOM_RATE),
 // deltaMode-1 ×33 line normalization. The metaKey-inert and ±20 px accumulator-
 // threshold pins are retired with the gate and accumulator they pinned.
+// 2026-12-26 trim pass (25 -> 21): dropped the resetView-after-pan test (pan
+// bytes pinned by the full-gesture test; resetView→home pinned by the commit-
+// lane test's (1,0,0) leg), the gesture-to-button parity arithmetic (tautology
+// over the test-local WHEEL_ZOOM_RATE — never exercised the hook), the fit-
+// fallback mount test (a {} doc resolving to the default is indistinguishable
+// from no-op at the hook level; the {} → default law is pinned directly on
+// resolveIndoorStoredView), and folded mount-never-commits into the adoption
+// test. The plain-wheel leg of the no-SVG wheel test duplicated the anchor
+// test; only its unique preventDefault-before-bail leg remains.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import useZoomPan, { resolveIndoorStoredView } from './useZoomPan.js';
@@ -101,24 +110,6 @@ describe('useZoomPan', () => {
     expect(result.current.zoom).toBe(MIN_ZOOM);
     act(() => { result.current.zoomOut(); });
     expect(result.current.zoom).toBe(MIN_ZOOM);
-  });
-
-  it('resetView restores zoom 1 and pan 0,0 after zooming and panning', () => {
-    const svgRef = { current: makeSvg() };
-    const { result } = renderHook(() => useZoomPan(svgRef));
-    act(() => {
-      result.current.handlePanStart({ button: 0, pointerId: 1, clientX: 100, clientY: 100, preventDefault: vi.fn() }, 0, 0);
-    });
-    act(() => {
-      result.current.handlePanMove({ clientX: 120, clientY: 140, preventDefault: vi.fn() });
-    });
-    act(() => { result.current.zoomIn(); });
-    expect(result.current.panX).toBe(-40);
-    expect(result.current.panY).toBe(-80);
-    act(() => { result.current.resetView(); });
-    expect(result.current.zoom).toBe(1);
-    expect(result.current.panX).toBe(0);
-    expect(result.current.panY).toBe(0);
   });
 
   it('gridCenter maps grid indices to cell centers (cell size 40) exactly, including negatives', () => {
@@ -234,22 +225,14 @@ describe('useZoomPan', () => {
     expect(fresh.result.current.panning).toBeNull();
   });
 
-  it('plain (unmodified) wheel zooms and prevents default; a direct call with no SVG prevents default but does not zoom', () => {
-    const svgRef = { current: makeSvg() };
-    const { result } = renderHook(() => useZoomPan(svgRef));
-    // Run BW (owner ruling 2026-12-08): the metaKey gate is gone — the gesture
-    // parity leg of the hex twin's law. preventDefault runs before the SVG
-    // projection bail, so every wheel reaching the zoom lane is suppressed.
-    const plain = wheelEvent(-30);
-    act(() => { result.current.handleWheel(plain); });
-    expect(plain.preventDefault).toHaveBeenCalledTimes(1);
-    expect(result.current.zoom).toBeCloseTo(Math.exp(30 * WHEEL_ZOOM_RATE), 10);
-
-    const nullRef = renderHook(() => useZoomPan({ current: null }));
+  it('handleWheel with no SVG still prevents default but cannot zoom', () => {
+    const { result } = renderHook(() => useZoomPan({ current: null }));
+    // preventDefault runs before the SVG projection bail, so every wheel
+    // reaching the zoom lane is suppressed even when no board exists yet.
     const noSvg = wheelEvent(-30);
-    act(() => { nullRef.result.current.handleWheel(noSvg); });
+    act(() => { result.current.handleWheel(noSvg); });
     expect(noSvg.preventDefault).toHaveBeenCalledTimes(1);
-    expect(nullRef.result.current.zoom).toBe(1);
+    expect(result.current.zoom).toBe(1);
   });
 
   // Run BW: the ±20 px accumulator + fixed ×1.05/0.95 step model is REPLACED
@@ -284,13 +267,6 @@ describe('useZoomPan', () => {
       twin.result.current.handleWheel(wheelEvent(-100));
     });
     expect(twin.result.current.zoom).toBeCloseTo(Math.exp(2 * 100 * WHEEL_ZOOM_RATE), 10);
-  });
-
-  // Criterion 5: gesture-to-button parity on both surfaces — one ≈100 px notch
-  // must land within 5% of the toolbar zoomIn/zoomOut factors (1.25 / 0.8).
-  it('gesture-to-button parity: a ~100 px notch is within 5% of each toolbar step factor', () => {
-    expect(Math.abs(Math.exp(100 * WHEEL_ZOOM_RATE) / 1.25 - 1)).toBeLessThan(0.05);
-    expect(Math.abs(Math.exp(-100 * WHEEL_ZOOM_RATE) / 0.8 - 1)).toBeLessThan(0.05);
   });
 
   it('wheel zoom anchors the cursor with exact zoom and pan bytes in each direction', () => {
@@ -419,8 +395,8 @@ describe('useZoomPan keyboard lane', () => {
 // camera once per map; committed gestures flow out through onViewCommit (the
 // caller wires it to setMapData → the existing debounced whole-doc PUT).
 // Mount-without-gesture never commits (authored-key law). resolveIndoorStoredView
-// is pinned both directly and through the hook for the four acceptance legs:
-// adopt, fit-fallback, clamp, persist-on-gesture.
+// is pinned directly for all four acceptance legs (adopt, fit-fallback, clamp,
+// persist-on-gesture); the hook-level legs pin adopt / churn-ignore / map-switch.
 describe('useZoomPan stored-view lane', () => {
   it('resolveIndoorStoredView: verbatim adoption, fit fallback for absent/invalid, MIN/MAX clamp', () => {
     // Battle-arena baseline trio rides through byte-verbatim.
@@ -443,8 +419,10 @@ describe('useZoomPan stored-view lane', () => {
   });
 
   it('adopts the doc trio on mount (battle-arena bytes) and re-adopts only on a map switch', () => {
+    const onViewCommit = vi.fn();
     const { result, rerender } = renderHook(
-      ({ storedView, viewKey }) => useZoomPan({ current: null }, { storedView, viewKey }),
+      ({ storedView, viewKey }) => useZoomPan({ current: null },
+        { storedView, viewKey, onViewCommit }),
       { initialProps: { storedView: null, viewKey: 'battle-arena' } },
     );
     // Loading: no doc yet — the default view stands until the bytes land.
@@ -462,25 +440,9 @@ describe('useZoomPan stored-view lane', () => {
     expect(result.current.zoom).toBe(1.5);
     expect(result.current.panX).toBe(-20);
     expect(result.current.panY).toBe(-30);
-  });
-
-  it('fit fallback: a doc without the trio mounts at exactly the old default view', () => {
-    const { result } = renderHook(() => useZoomPan({ current: null },
-      { storedView: {}, viewKey: 'fresh-doc' }));
-    expect(result.current.zoom).toBe(1);
-    expect(result.current.panX).toBe(0);
-    expect(result.current.panY).toBe(0);
-  });
-
-  it('mount never commits: adoption and doc churn drive zero onViewCommit calls', () => {
-    const onViewCommit = vi.fn();
-    const { rerender } = renderHook(
-      ({ storedView }) => useZoomPan({ current: null },
-        { storedView, viewKey: 'battle-arena', onViewCommit }),
-      { initialProps: { storedView: { zoom: 2, panX: 0, panY: 0 } } },
-    );
-    rerender({ storedView: { zoom: 2, panX: 0, panY: 0 } });
-    rerender({ storedView: { zoom: 4, panX: 10, panY: 10 } });
+    // Mount-never-writes law (authored-key): adoption and doc churn drive
+    // ZERO commits — a doc without the trio would mount at the same default
+    // view, so the {} → default leg is pinned by resolveIndoorStoredView above.
     expect(onViewCommit).not.toHaveBeenCalled();
   });
 

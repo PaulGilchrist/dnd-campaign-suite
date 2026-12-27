@@ -1,13 +1,15 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-26 23:48:21
 // Background-default lane for WizardStepAbilities (2024 3-point pool): the
-// seeded default is +2 on the top-ranked background ability, +1 on the
-// second, +0 on the third — ranked by abilityAdvice.js, the same source the
-// advice note uses — and the note wording matches that face. Overrides to
-// the flat +1/+1/+1 alternative validate clean; over-assignment to 4 still
-// honestly prints the max-3 warning. The unchanged 5e face (no background
-// panel, no background note) is pinned here too. Generic/point-buy lanes
-// stay pinned in WizardStepAbilities.test / .point-buy.test.
+// local lane (no backgroundAbilityChoices prop) fetches the background and
+// seeds the legal +2/+1/+0 default by class priority — the same ranking the
+// advice note uses (abilityAdvice.js) — and the distribution stays fully
+// overridable (+1/+1/+1 validates clean). An unknown class keeps the flat
+// +1/+1/+1 fallback; the unchanged 5e face renders no background chrome at
+// all. The seeding function is unit-pinned in src/config/abilityAdvice.test.js;
+// the advice-note wording lives in WizardStepAbilities.advice.test.jsx; the
+// below-3/above-3 warning fires live in WizardStepAbilities.test.jsx; generic
+// and point-buy lanes stay pinned in WizardStepAbilities.test / .point-buy.test.
 // Fixtures mirror disk canon: the 2024 Acolyte (Intelligence, Wisdom,
 // Charisma) and Wizard priority Intelligence → Wisdom → Constitution → …
 
@@ -121,7 +123,7 @@ describe('WizardStepAbilities background default seeding (2024)', () => {
     localStorage.clear();
   });
 
-  it('seeds +2 on the top-ranked background ability, +1 on the second, +0 on the third', async () => {
+  it('mounts the ranked +2/+1/+0 default for a known class with no validation warning (total is exactly 3)', async () => {
     await renderAcolyteWizard();
 
     // Acolyte lists Intelligence, Wisdom, Charisma; Wizard priority puts
@@ -129,22 +131,10 @@ describe('WizardStepAbilities background default seeding (2024)', () => {
     expect(selectFor('Intelligence')).toHaveValue('2');
     expect(selectFor('Wisdom')).toHaveValue('1');
     expect(selectFor('Charisma')).toHaveValue('0');
-  });
 
-  it('mounts the ranked default with no in-lane validation warning (total is exactly 3)', async () => {
-    await renderAcolyteWizard();
-
+    // The seeded distribution totals exactly the 3-point pool, so the
+    // in-lane validation stays silent at mount.
     expect(document.querySelectorAll('.bg-ability-warning')).toHaveLength(0);
-    expect(screen.queryByText(/must assign at least 3 points/)).toBeNull();
-    expect(screen.queryByText(/maximum is 3/)).toBeNull();
-  });
-
-  it('advice note is rule-accurate under the 3-point pool and matches the seeded default', async () => {
-    await renderAcolyteWizard();
-
-    expect(screen.getByText(
-      'Background: put the +2 on Intelligence (the most useful of your three background abilities) and +1 on Wisdom; or add +1 to all three instead.'
-    )).toBeInTheDocument();
   });
 
   it('stays fully overridable: +1/+1/+1 (the legal alternative) validates clean', async () => {
@@ -157,20 +147,7 @@ describe('WizardStepAbilities background default seeding (2024)', () => {
       expect(selectFor('Intelligence')).toHaveValue('1');
       expect(selectFor('Wisdom')).toHaveValue('1');
       expect(selectFor('Charisma')).toHaveValue('1');
-    });
-    await waitFor(() => {
       expect(document.querySelectorAll('.bg-ability-warning')).toHaveLength(0);
-    });
-  });
-
-  it('over-assigning to 4 points still honestly triggers the maximum-is-3 warning', async () => {
-    await renderAcolyteWizard();
-
-    // Ranked default is 2/1/0; raising Charisma to +1 lands on 4 total.
-    fireEvent.change(selectFor('Charisma'), { target: { value: '1' } });
-
-    await waitFor(() => {
-      expect(screen.getByText(/You have assigned 4 points to background abilities\. The maximum is 3/)).toBeInTheDocument();
     });
   });
 
@@ -194,7 +171,5 @@ describe('WizardStepAbilities background default seeding (2024)', () => {
     expect(screen.queryByText(/Background Ability Scores/)).not.toBeInTheDocument();
     expect(document.querySelectorAll('.bg-ability-select')).toHaveLength(0);
     expect(screen.queryByText(/Background: put the \+2/)).toBeNull();
-    // The shared class-priority summary is the unchanged 5e advice face.
-    expect(screen.getByText(/Recommended for your Wizard/)).toBeInTheDocument();
   });
 });

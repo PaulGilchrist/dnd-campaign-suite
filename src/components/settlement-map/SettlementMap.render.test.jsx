@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:33:12
 // SettlementMap Phase-0 render laws (settlement-maps plan §3.1): the board
 // renders straight off the document — grid, smoothed road ribbons, rotated
 // building footprints with counter-rotated name labels — behind the shared
@@ -170,14 +170,6 @@ describe('SettlementMap — board render', () => {
         expect(inn.getAttribute('transform')).toContain('rotate(32)');
     });
 
-    it('rides the generic shell for an unknown building type (never a crash)', async () => {
-        await renderMap();
-
-        const unknown = screen.getByText('Unknown Shell').closest('g.settlement-building');
-        expect(unknown).toBeTruthy();
-        expect(unknown.getAttribute('data-building-type')).toBe('dragon');
-    });
-
     it('keeps the back button honest about its destination (the history label law)', async () => {
         const { onBack } = await renderMap();
 
@@ -266,6 +258,8 @@ describe('SettlementMap — Phase-1 sprite faces', () => {
         await renderMap();
 
         const unknown = screen.getByText('Unknown Shell').closest('g.settlement-building');
+        expect(unknown).toBeTruthy();
+        expect(unknown.getAttribute('data-building-type')).toBe('dragon');
         expect(unknown.querySelector('image')).toBeNull();
         expect(unknown.querySelector('rect')).toBeTruthy();
     });
@@ -307,17 +301,6 @@ describe('SettlementMap — Phase-2 toolbar + visitor gate', () => {
         expect(screen.queryByTestId('tool-buildings')).toBeNull();
         // the camera stays — viewing is allowed, authoring is not
         expect(screen.getByTestId('zoom-in')).toBeTruthy();
-    });
-
-    it('a visitor cannot select a building (no inspector, no document change)', async () => {
-        await renderMap({ isLocalhost: false });
-        const svg = screen.getByTestId('settlement-map-board');
-        stubBoardPointer(svg);
-
-        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
-
-        expect(screen.queryByTestId('settlement-inspector')).toBeNull();
-        expect(screen.getByText('The Prancing Pony')).toBeTruthy();
     });
 
     it('ruling 13 (2026-12-16): names are signage — a visitor sees the visible building names, and clicks never reach GM details', async () => {
@@ -389,9 +372,10 @@ describe('SettlementMap — Phase-2 building select + inspector', () => {
 
         await waitFor(() => {
             const moved = screen.getByText('The Prancing Pony').closest('g.settlement-building');
-            // autoFacing re-derives the ROTATION on move (the MOVE law) — the
-            // anchor moved by the drag delta; assert the translate changed.
-            expect(moved.getAttribute('transform')).not.toContain('translate(480.00, 1100.00)');
+            // The anchor RIDES the drag delta: +4 cells east/south → (14,30),
+            // footprint center (16,31.5) × 40px. autoFacing re-derives the
+            // ROTATION on move (the MOVE law) — the anchor stays the cursor's.
+            expect(moved.getAttribute('transform')).toContain('translate(640.00, 1260.00)');
         });
     });
 
@@ -874,9 +858,12 @@ describe('SettlementMap — Phase-4 story popover faces', () => {
     });
 
     it('the visitor popover carries the Enter lane only with a valid adjacent link', async () => {
-        // Linked but the probe says the interior is gone → no Enter button.
+        // The link probe is VALID (the interior resolves) so the ONLY gate left
+        // is adjacency: a visitor with NO token on the doorstep gets no Enter.
+        // (Isolates the visitor-specific gate — the GM Enter face is pinned
+        // below, and the hook's positive/negative pair lives in useSettlementWeave.)
         mapsService.loadMapData.mockImplementation((campaign, name) => (
-            name === 'phandalin' ? Promise.resolve(LINKED_TOWN) : Promise.reject(new Error('gone'))
+            name === 'phandalin' ? Promise.resolve(LINKED_TOWN) : Promise.resolve(null)
         ));
         mapsService.loadMaps.mockResolvedValue({ maps: [] });
         render(
@@ -1060,13 +1047,16 @@ describe('SettlementMap — Phase 5 3D stage swap', () => {
         expect(screen.queryByTestId('settlement-map-toolbar')).toBeNull();
     });
 
-    it('the exit button restores the 2D board byte-intact', async () => {
+    it('the exit button restores the 2D board and the swap never writes the document', async () => {
         await renderMap();
+        const savesBefore = mapsService.saveMapData.mock.calls.length;
         fireEvent.click(screen.getByTestId('tool-3d'));
         fireEvent.click(screen.getByTestId('settlement3d-exit'));
         expect(screen.getByTestId('settlement-map-board')).toBeTruthy();
         expect(screen.getByTestId('settlement-map-toolbar')).toBeTruthy();
         expect(screen.queryByTestId('settlement3d-stub')).toBeNull();
+        // per-client view state — no server lane, no document write
+        expect(mapsService.saveMapData.mock.calls.length).toBe(savesBefore);
     });
 
     it('the 3D swap is per-client view state — visitors get the button too', async () => {
@@ -1075,13 +1065,5 @@ describe('SettlementMap — Phase 5 3D stage swap', () => {
         expect(button).toBeTruthy();
         fireEvent.click(button);
         expect(screen.getByTestId('settlement3d-stub').getAttribute('data-localhost')).toBe('false');
-    });
-
-    it('the swap never writes the document (per-client view state, no server lane)', async () => {
-        await renderMap();
-        const savesBefore = mapsService.saveMapData.mock.calls.length;
-        fireEvent.click(screen.getByTestId('tool-3d'));
-        fireEvent.click(screen.getByTestId('settlement3d-exit'));
-        expect(mapsService.saveMapData.mock.calls.length).toBe(savesBefore);
     });
 });

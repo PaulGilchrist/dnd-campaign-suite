@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:36:15
 // SavePromptModal — replayed-prompt header re-derives on roster hydration
 // (bug-replayed-save-prompt-header-shows-zero-modifier).
 //
@@ -9,15 +9,14 @@
 // the Roll seam adjudicated at the true bonus (+4 with the aura) — the modal
 // displayed a materially different probability than it resolved. The fix adds
 // roster-hydration freshness keys (charactersCount + resolved target bonus) to
-// usePreRollSaveBreakdown's effect. This file pins the face:
+// usePreRollSaveBreakdown's effect. This file pins the one un-owned seam:
 //  • replay-adopt with an EMPTY roster renders the zero-default breakdown;
 //  • once the target's stats hydrate the header RE-DERIVES to the base + aura
-//    sum, byte-identical to the same prompt armed LIVE against a mounted
-//    roster.
+//    sum. (The live-arm face itself is owned by .live-breakdown/.pre-roll-bonus,
+//    so this lane exercises only the replay path.)
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import SavePromptModal from './SavePromptModal.jsx';
 import { rollD20 } from '../../services/dice/diceRoller.js';
 import { computeAuraBonus } from '../../services/combat/auras/auraOfProtection.js';
@@ -89,22 +88,11 @@ vi.mock('../../services/ui/storage.js', () => ({
   },
 }));
 
-// Live-echo feeder for the control leg only; the replay leg mounts with zero
-// SSE events (enter-seam snapshot adoption).
-vi.mock('./Subscriber.jsx', () => {
-  function MockSubscriber({ handleEvent, campaignName }) {
-    return React.createElement('div', { 'data-testid': 'subscriber' },
-      React.createElement('button', {
-        'data-testid': 'subscriber-trigger',
-        onClick: () => handleEvent({
-          key: `change-${campaignName}-savePrompt-FeyRanger-qa-hydrate-1`,
-          data: ARMED,
-        }),
-      }),
-    );
-  }
-  return { default: MockSubscriber };
-});
+// The replay leg mounts with zero SSE events (enter-seam snapshot adoption),
+// so the subscriber feed is inert here.
+vi.mock('./Subscriber.jsx', () => ({
+  default: () => null,
+}));
 
 // ── Fixtures ──
 
@@ -144,17 +132,6 @@ describe('SavePromptModal — replayed header re-derives on roster hydration', (
 
   afterEach(cleanupDefaults);
 
-  it('arms live with a mounted roster: header reads CHA -1 +5 (Aura of Protection) = +4', async () => {
-    const { container } = render(
-      <SavePromptModal campaignName="test-campaign" characters={[FEY_RANGER]} activeMapName={null} />
-    );
-    fireEvent.click(screen.getByTestId('subscriber-trigger'));
-    await waitFor(() => {
-      expect(breakdownText()).toBe('CHA -1 +5 (Aura of Protection)= +4');
-    });
-    expect(container.querySelector('.sp-overlay')).toBeInTheDocument();
-  });
-
   it('replay-adopts before hydration, then re-derives to the live-arm header once stats mount', async () => {
     readCampaignChangeData.mockResolvedValue({
       combatSummary: { round: 1, creatures: [] },
@@ -174,7 +151,7 @@ describe('SavePromptModal — replayed header re-derives on roster hydration', (
     });
 
     // Roster hydrates (App's computedCharacters lands) — the header must
-    // re-derive to EXACTLY the live-arm text pinned by the control test.
+    // re-derive to the true base + aura sum the live-arm path renders.
     rerender(
       <SavePromptModal campaignName="test-campaign" characters={[FEY_RANGER]} activeMapName={null} />
     );

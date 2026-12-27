@@ -1,13 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:16:48
 // THEME 3 (owner ruling 2026-12-21 — Symbol build) — SymbolGlyphModal pins:
-// the cast-lane glyph chooser. The edition split rides the handler payload
-// (8 glyphs / 4 save types for 2014, 6 / 2 for 2024 — the tables are the
-// rows' own verified glyph data); the commit calls armSymbolGlyph with the
-// exact payload bytes; a refusal keeps the chooser open with the honest note
-// (the service logged the refusal row — no-fallback law). The arm/trigger
-// service internals are owned by symbolHandler.test.js; this file pins the
-// chooser face + the commit wiring.
+// the cast-lane glyph chooser FACE. The glyph tables themselves (8 glyphs /
+// 4 save types for 2014, 6 / 2 for 2024) and every arm/trigger service
+// internal are owned by symbolHandler.test.js — this file pins only what the
+// chooser does with them: it renders EXACTLY the table it was handed (the
+// edition split rides the payload, never a modal-side lookup); a click arms
+// with the exact payload bytes and closes; a refusal keeps the chooser open
+// with the honest note (the service logged the refusal row — no-fallback
+// law); the arming latch stands a same-tick double press down (family
+// double-press idiom — jsdom dispatchEvent fires the handler even on the
+// disabled button, so the JS guard is the real defense); Cancel closes
+// without arming.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import SymbolGlyphModal from './SymbolGlyphModal.jsx';
@@ -43,27 +47,27 @@ describe('SymbolGlyphModal — the cast-lane glyph chooser', () => {
         vi.clearAllMocks();
     });
 
-    it('renders the 2014 table: 8 glyph buttons (Death…Stunning) with their save clauses', () => {
-        render(<SymbolGlyphModal {...makeProps()} />);
+    it.each([
+        ['5e', 8, []],
+        ['2024', 6, ['Hopelessness', 'Insanity']],
+    ])('renders exactly the passed %s glyph table (%i glyphs) — every label + chooser clause, nothing extra', (edition, glyphCount, absent) => {
+        const glyphs = getSymbolGlyphs(edition);
+        render(<SymbolGlyphModal {...makeProps({ edition, glyphs })} />);
 
         expect(screen.getByText('Symbol')).toBeInTheDocument();
-        for (const glyph of getSymbolGlyphs('5e')) {
+        expect(screen.getByText(/DC 17/)).toBeInTheDocument();
+        for (const glyph of glyphs) {
             expect(screen.getByText(glyph.label)).toBeInTheDocument();
             expect(screen.getByText(glyph.chooserText)).toBeInTheDocument();
         }
-        expect(screen.getByText('Death')).toBeInTheDocument();
-        expect(screen.getByText('Hopelessness')).toBeInTheDocument();
-        expect(screen.getByText('Insanity')).toBeInTheDocument();
-    });
-
-    it('renders the 2024 table: 6 glyph buttons — Hopelessness/Insanity absent (the 2024 rule cut them)', () => {
-        render(<SymbolGlyphModal {...makeProps({ edition: '2024', glyphs: getSymbolGlyphs('2024') })} />);
-
-        expect(screen.getByText('Death')).toBeInTheDocument();
-        expect(screen.getByText('Discord')).toBeInTheDocument();
-        expect(screen.getByText('Stunning')).toBeInTheDocument();
-        expect(screen.queryByText('Hopelessness')).not.toBeInTheDocument();
-        expect(screen.queryByText('Insanity')).not.toBeInTheDocument();
+        // Exact row count — glyph buttons + the single Cancel: the modal
+        // renders the table it was HANDDED, never a modal-side lookup or a
+        // fabricated extra row (the 2024 cut glyphs can only be absent if
+        // the count is exact).
+        expect(screen.getAllByRole('button')).toHaveLength(glyphCount + 1);
+        for (const name of absent) {
+            expect(screen.queryByText(name)).not.toBeInTheDocument();
+        }
     });
 
     it('clicking a glyph arms it with the exact payload bytes and closes', async () => {
@@ -83,6 +87,33 @@ describe('SymbolGlyphModal — the cast-lane glyph chooser', () => {
             edition: '5e',
             deathDamageExpression: '10d10',
             campaignName: CAMPAIGN,
+        });
+        expect(props.onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('the arming latch stands a same-tick double press down — one arm dispatch, one close', async () => {
+        let resolveArm;
+        armSymbolGlyph.mockReturnValue(new Promise(resolve => { resolveArm = resolve; }));
+        const props = makeProps();
+        render(<SymbolGlyphModal {...props} />);
+
+        const deathButton = screen.getByText('Death').closest('button');
+        await act(async () => {
+            fireEvent.click(deathButton);
+        });
+        // The arm is still in flight — nothing has closed yet.
+        expect(props.onClose).not.toHaveBeenCalled();
+
+        // Raw-dispatchEvent shape: jsdom dispatchEvent fires the handler even
+        // on the disabled button, so only the JS arming guard can stand this
+        // second press down (family double-press discipline #511/#521).
+        await act(async () => {
+            fireEvent.click(deathButton);
+        });
+        expect(armSymbolGlyph).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+            resolveArm({ armed: true });
         });
         expect(props.onClose).toHaveBeenCalledTimes(1);
     });

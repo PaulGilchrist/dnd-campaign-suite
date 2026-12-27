@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-27 00:07:00
 // WizardStepAbilities advice lane: the class-priority summary, the per-card
 // Maximize / Least-useful badges, the 5e race-ASI interaction notes and the
 // 2024 background +2 recommendation. Advisory chrome only — the point-buy and
@@ -123,23 +123,19 @@ describe('WizardStepAbilities ability advice', () => {
     expect(within(cardFor('Dexterity')).queryByText('Least useful')).toBeNull();
   });
 
-  it('notes when the 5e race ASI reinforces the class priority', async () => {
+  it('notes the 5e race ASI against the class priority: reinforces / least useful / silent on a middle rank', async () => {
     setupFetchMock('5e');
-    computeRaceBuffsMock.mockReturnValue({ abilityScoreIncreases: [{ name: 'Intelligence', amount: 2 }] });
-    await renderWizard(createProps({
-      formData: { race: { name: 'Half-Elf', subrace: { name: '' } } },
-      racesData: [{ name: 'Half-Elf' }],
-    }));
-
-    expect(screen.getByText(/Your race's \+2 Intelligence reinforces your priority/)).toBeInTheDocument();
-  });
-
-  it('notes when the 5e race ASI lands on the least useful score', async () => {
-    setupFetchMock('5e');
-    computeRaceBuffsMock.mockReturnValue({ abilityScoreIncreases: [{ name: 'Strength', amount: 2 }] });
+    computeRaceBuffsMock.mockReturnValue({ abilityScoreIncreases: [
+      { name: 'Intelligence', amount: 2 },
+      { name: 'Strength', amount: 2 },
+      { name: 'Dexterity', amount: 2 },
+    ] });
     await renderWizard(createProps());
 
+    expect(screen.getByText(/Your race's \+2 Intelligence reinforces your priority/)).toBeInTheDocument();
     expect(screen.getByText(/Your race's \+2 Strength lands on your least useful score/)).toBeInTheDocument();
+    // A middle-rank ASI carries no note at all.
+    expect(screen.queryByText(/Your race's \+2 Dexterity/)).toBeNull();
   });
 
   it('2024: recommends the +2 background target (most useful of the three)', async () => {
@@ -149,7 +145,11 @@ describe('WizardStepAbilities ability advice', () => {
       backgroundAbilityChoices: ['Intelligence', 'Wisdom', 'Charisma'],
     }));
 
+    // The +2 target is the most useful of the three (Intelligence) and the
+    // +1 fallback names the second-ranked ability (Wisdom) — the note and
+    // the bg-default seeding lane rank by the same helper.
     expect(screen.getByText(/put the \+2 on Intelligence/)).toBeInTheDocument();
+    expect(screen.getByText(/\+1 on Wisdom/)).toBeInTheDocument();
   });
 
   it('renders no summary when no class is chosen yet', async () => {

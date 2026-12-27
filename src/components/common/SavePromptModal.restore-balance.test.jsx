@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-27 05:32:38
 // SavePromptModal — Restore Balance (CLA-295, owner ruling 2026-12-19 Q2):
 // the manual save-prompt lane consults consumeArmedRestoreBalance exactly like
 // the attack lane's maybeCancelForcedMode seam (useLoggedDiceRollAttack.restore-
@@ -12,15 +12,17 @@
 //   mode label, and the consult carries the save-honest argument shape (live
 //   combat summary, roller, source name, rollType 'save'). The pre-roll badge
 //   stays as an honest input — the #453 offset doctrine's badge/net split.
-// - Consume miss: two dice, min kept, mode label stands — the reaction stays
-//   armed (armed/range/blinded are the service's internal decision).
 // - Both explicit flags (RAW offset, fixpass#453): the roll is ALREADY a plain
 //   d20 — an unaffected roll never spends the reaction (the attack lane's
 //   normal-mode pin, extended).
 // - Plain prompt: never consulted.
-// Owned ELSEWHERE: the consume's campaign-log row + arming/range/blinded
-// internals (restoreBalanceState.test.js); the quick-roll twin
-// (useLoggedDiceRollSaves.restore-balance.test.js).
+// Owned ELSEWHERE: the no-consume two-dice-min-kept face (.rolling.test.jsx —
+// the same disadvantaged prompt rolled with the service returning null keeps
+// the lower die and the (Disadvantage) label; this lane mocks the service, so
+// it pins only what a mock can show — the consult IS made and a CONSUMING
+// return folds the save). The consume's campaign-log row +
+// arming/range/blinded internals (restoreBalanceState.test.js); the quick-roll
+// twin (useLoggedDiceRollSaves.restore-balance.test.js).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -199,21 +201,6 @@ describe('SavePromptModal — Restore Balance (CLA-295, Q2)', () => {
     // Net face: single die, NO mode label (the pre-roll badge stays as an
     // honest input — the #453 offset doctrine's badge/net split).
     expect(screen.getByText('d20 (18) + 0')).toBeInTheDocument();
-  });
-
-  it('keeps the disadvantaged face when no armed holder consumes — two dice, min kept, reaction stays armed', async () => {
-    rollD20.mockReturnValueOnce(18).mockReturnValueOnce(5);
-
-    renderModal();
-    await openPrompt('sp-rb-disadvantage');
-    await rollSave();
-
-    expect(consumeArmedRestoreBalance).toHaveBeenCalled();
-    expect(rollD20).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('SAVE FAILURE')).toBeInTheDocument();
-    expect(screen.queryByText('SAVE SUCCESS')).not.toBeInTheDocument();
-    expectTotalLine(5, 14);
-    expect(screen.getByText('d20 (18, 5) + 0 (Disadvantage)')).toBeInTheDocument();
   });
 
   it('never consults Restore Balance when both explicit flags already offset to a plain d20 — an unaffected roll never spends the reaction', async () => {

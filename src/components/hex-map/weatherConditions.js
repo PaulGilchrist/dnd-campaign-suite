@@ -23,11 +23,6 @@ export const OVERLAY_CONFIG = {
   extreme: { className: 'weather-extreme', particles: 'extreme' },
 };
 
-/** Shared "does this condition paint an overlay" law — the visual lane. */
-export function hasWeatherOverlay(condition) {
-  return !!OVERLAY_CONFIG[condition];
-}
-
 // Condition → audioCues bed key. Every condition in WEATHER_EFFECTS
 // (weatherService.js) has exactly one bed; cloudy/fog/mist share the soft
 // wind bed. Returns null for unknown/missing conditions (silent, honest).

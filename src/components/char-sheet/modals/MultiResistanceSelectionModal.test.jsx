@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-27 02:51:33
 // Latch lane: the committed-latch regression below is fixpass#534 B5 (the
 // ShieldBash #481 family idiom; resistance-family twin of fixpass#528 B4's
 // SingleResistanceSelectionModal latch) — same-tick double-press confirms
@@ -98,7 +98,7 @@ describe('MultiResistanceSelectionModal', () => {
     }
   });
 
-  it('preselects existing types and marks deselected ones "(current)"', () => {
+  it('preselects existing types, marks deselected ones "(current)", and disables Change when none remain selected', () => {
     render(<MultiResistanceSelectionModal {...makeProps({ existingTypes: ['Fire', 'Cold'] })} />);
     expect(screen.getByText(/Change resistance types \(currently Fire, Cold\):/)).toBeInTheDocument();
     expect(screen.getByLabelText('Fire')).toBeChecked();
@@ -115,12 +115,10 @@ describe('MultiResistanceSelectionModal', () => {
     fireEvent.click(screen.getByLabelText(/Fire/));
     expect(screen.getByLabelText(/Fire/)).toBeChecked();
     expect(screen.getByLabelText(/Fire/).closest('label').textContent).not.toContain('(current)');
-  });
 
-  it('disables the Change button when all existing types are deselected', () => {
-    render(<MultiResistanceSelectionModal {...makeProps({ existingTypes: ['Fire'] })} />);
-    expect(screen.getByRole('button', { name: 'Change Resistances' })).toBeEnabled();
-    fireEvent.click(screen.getByLabelText('Fire'));
+    // Deselecting everything empties the selection — Change goes inert again.
+    fireEvent.click(screen.getByLabelText(/Fire/));
+    fireEvent.click(screen.getByLabelText('Cold'));
     expect(screen.getByRole('button', { name: 'Change Resistances' })).toBeDisabled();
   });
 

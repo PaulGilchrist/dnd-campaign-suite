@@ -1,9 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-09
-// Lane: the flagstone floor (map-visual-polish Phase 2 item 13) — pure pixel
-// bytes + the floor material / depth-fog branches. REAL three.js, headless
-// (no WebGLRenderer), same posture as the census twin: jsdom has no 2D
-// context and the floor lane never needs one (DataTexture, not canvas).
+// @maintained-by-ai 2026-12-26 23:47:51
+// Lane: the flagstone floor (map-visual-polish Phase 2 item 13 + styles item
+// 15) — pure pixel bytes + the floor material / depth-fog / bgFill-outranks-
+// floorStyle precedence branches. REAL three.js, headless (no WebGLRenderer),
+// same posture as the census twin: jsdom has no 2D context and the floor lane
+// never needs one (DataTexture, not canvas). Sibling lanes (no overlap):
+// map3dScene.census.test.js only counts the floor/grid buckets; Map3D.test.jsx
+// mocks Map3DScene — this file solely owns floor material behavior.
 import * as THREE from 'three';
 import { describe, it, expect } from 'vitest';
 import { Map3DScene, flagstonePixels, FLOOR_TILE_CELLS } from './map3dScene.js';
@@ -30,29 +33,28 @@ const floorMesh = (scene) => scene.mapGroup.children.find((o) => o.userData.cens
 
 describe('flagstonePixels', () => {
     it('tiles cell-aligned stones over a mortar bed (byte law)', () => {
-        const { width, height, data } = flagstonePixels();
-        expect(width).toBe(FLOOR_TILE_CELLS * 32);
-        expect(height).toBe(width);
-        const px = (x, y) => {
-            const i = (y * width + x) * 4;
-            return [data[i], data[i + 1], data[i + 2], data[i + 3]];
-        };
+        const t = flagstonePixels();
+        expect(t.width).toBe(FLOOR_TILE_CELLS * 32);
+        expect(t.height).toBe(t.width);
         // (0,0) is the mortar seam (stones inset 2px per side).
-        expect(px(0, 0)).toEqual([0x45, 0x45, 0x4D, 255]);
+        expect(pxAt(t, 0, 0)).toEqual([0x45, 0x45, 0x4D]);
         // Cell (0,0) stone centre: tone A; the checker flips on (1,0).
-        expect(px(16, 16)).toEqual([0x6E, 0x6E, 0x7A, 255]);
-        expect(px(48, 16)).toEqual([0x61, 0x61, 0x6C, 255]);
+        expect(pxAt(t, 16, 16)).toEqual([0x6E, 0x6E, 0x7A]);
+        expect(pxAt(t, 48, 16)).toEqual([0x61, 0x61, 0x6C]);
         // Every pixel is opaque (no transparent seams for the mortar pass to hit).
-        for (let i = 3; i < data.length; i += 4) expect(data[i]).toBe(255);
+        for (let i = 3; i < t.data.length; i += 4) expect(t.data[i]).toBe(255);
     });
 });
 
 describe('flagstonePixels styles (item 15)', () => {
-    it('wood: seam row at each half-cell band edge, plank tones alternate', () => {
+    it('wood: seam row at each half-cell band edge, plank tones alternate, grain dash inside the band', () => {
         const t = flagstonePixels('wood');
         expect(pxAt(t, 0, 15)).toEqual([0x5D, 0x4A, 0x36]); // band seam
         expect(pxAt(t, 0, 8)).toEqual([0x8A, 0x6F, 0x52]); // plankA band
         expect(pxAt(t, 0, 24)).toEqual([0x7D, 0x64, 0x49]); // plankB band
+        // Grain row (inBand 6) carries a deterministic dash: (x + band*7) % 24 < 10.
+        expect(pxAt(t, 2, 6)).toEqual([0x6B, 0x57, 0x41]); // inside the dash
+        expect(pxAt(t, 12, 6)).toEqual([0x8A, 0x6F, 0x52]); // past the dash: plain plank
     });
 
     it('tile: grout at cell seams, sheen on the top inset row, face inside', () => {
@@ -96,7 +98,8 @@ describe('_buildFloorAndGrid (item 13)', () => {
         const floor = floorMesh(scene);
         expect(floor.material.map).toBeNull();
         expect(floor.material.color.getHexString()).toBe('332211');
-        expect(scene.scene.fog).not.toBeNull();
+        // The depth fog rides the board's own tone — authored bgFill included.
+        expect(scene.scene.fog.color.getHexString()).toBe('332211');
     });
 
     it('an authored floorStyle textures the floor; bgFill still outranks it', () => {

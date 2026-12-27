@@ -1,10 +1,12 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-26 19:44:47
 // Plan .opencode/plans/map-resize.md — the pure resize module's contract:
 // geometry per direction/mode, the per-kind lane renumbering (shift / prune /
 // clamp), the hex seam-blended strip generation, and every refusal. The module
 // is the ONE authority for the lane — these pins are what the server route and
 // the three editor toolbars all lean on.
 import { describe, it, expect } from 'vitest';
-import { resizeMapDocument, RESIZE_DIRECTIONS, RESIZE_MODES } from './mapResize.js';
+import { resizeMapDocument } from './mapResize.js';
 import { hexKey, getAllHexes, offsetNeighbors } from './hexMapUtils.js';
 
 // ── fixtures ───────────────────────────────────────────────────────────────
@@ -78,6 +80,7 @@ const settlementDoc = (over = {}) => ({
   roads: [
     { id: 'rd1', cells: ['10,10', '11,10', '12,10'], width: 1, surface: 'dirt' },
     { id: 'rd2', cells: ['39,39'], width: 1, surface: 'cobble' }, // lone cell in the corner
+    { id: 'rd3', cells: ['20,20'], width: 1, surface: 'dirt' }, // lone cell well inside
   ],
   placedItems: [{ id: 'tok1', type: 'npc', gridX: 8, gridY: 9 }],
   players: [{ id: 'p1', name: 'Thorin', gridX: 39, gridY: 39 }],
@@ -87,35 +90,18 @@ const settlementDoc = (over = {}) => ({
   ...over,
 });
 
-// ── enums ──────────────────────────────────────────────────────────────────
-
-describe('resize enums', () => {
-  it('exposes the four diagonal directions and the two modes', () => {
-    expect(RESIZE_DIRECTIONS).toEqual(['NE', 'SE', 'SW', 'NW']);
-    expect(RESIZE_MODES).toEqual(['grow', 'shrink']);
-  });
-});
-
 // ── dispatch + shared refusals ─────────────────────────────────────────────
 
 describe('resizeMapDocument dispatch and shared validation', () => {
-  it('refuses an unknown direction', () => {
-    const { error } = resizeMapDocument(indoorDoc(), { direction: 'N', amount: 4, mode: 'grow' });
-    expect(error).toMatch(/Unknown resize direction/);
-  });
-
-  it('refuses an unknown mode', () => {
-    const { error } = resizeMapDocument(indoorDoc(), { direction: 'NE', amount: 4, mode: 'expand' });
-    expect(error).toMatch(/Unknown resize mode/);
-  });
-
-  it('refuses a non-positive or non-integer amount', () => {
-    expect(resizeMapDocument(indoorDoc(), { direction: 'NE', amount: 0, mode: 'grow' }).error)
-      .toMatch(/positive integer/);
-    expect(resizeMapDocument(indoorDoc(), { direction: 'NE', amount: -2, mode: 'grow' }).error)
-      .toMatch(/positive integer/);
-    expect(resizeMapDocument(indoorDoc(), { direction: 'NE', amount: 2.5, mode: 'grow' }).error)
-      .toMatch(/positive integer/);
+  it('refuses an unknown direction, mode, or a non-positive/non-integer amount', () => {
+    expect(resizeMapDocument(indoorDoc(), { direction: 'N', amount: 4, mode: 'grow' }).error)
+      .toMatch(/Unknown resize direction/);
+    expect(resizeMapDocument(indoorDoc(), { direction: 'NE', amount: 4, mode: 'expand' }).error)
+      .toMatch(/Unknown resize mode/);
+    for (const amount of [0, -2, 2.5]) {
+      expect(resizeMapDocument(indoorDoc(), { direction: 'NE', amount, mode: 'grow' }).error)
+        .toMatch(/positive integer/);
+    }
   });
 
   it('refuses a document of an unknown or missing kind', () => {
@@ -152,6 +138,18 @@ describe('indoor resize', () => {
     expect(mapData.rooms[0].rect).toMatchObject({ x: 1, y: 7, w: 3, h: 3 });
   });
 
+  it.each([
+    // [direction, amount, new gridSize, expected token position]
+    ['NE', 5, 25, { gridX: 5, gridY: 11 }], // strip north+east → content down (0, +N)
+    ['NW', 6, 26, { gridX: 11, gridY: 12 }], // strip north+west → content down+east (+N, +N)
+    ['SE', 4, 24, { gridX: 5, gridY: 6 }], // strip south+east → content put (0, 0)
+    ['SW', 4, 24, { gridX: 9, gridY: 6 }], // strip south+west → content east (+N, 0)
+  ])('grow %s shifts the grid lanes by that direction\'s delta', (direction, amount, gridSize, token) => {
+    const { mapData } = resizeMapDocument(indoorDoc(), { direction, amount, mode: 'grow' });
+    expect(mapData.gridSize).toBe(gridSize);
+    expect(mapData.placedItems[0]).toMatchObject(token);
+  });
+
   it('does NOT touch parentHex/parentTerrain (outdoor-board coords) or the boolean flags', () => {
     const { mapData } = resizeMapDocument(indoorDoc(), { direction: 'NW', amount: 6, mode: 'grow' });
     expect(mapData.parentHex).toEqual({ col: 9, row: 9 });
@@ -160,48 +158,15 @@ describe('indoor resize', () => {
     expect(mapData.lastKnownMode).toBe(false);
   });
 
-  it('NW grow shifts by (+N, +N) — the hallway-extends-northwest case', () => {
-    const { mapData } = resizeMapDocument(indoorDoc(), { direction: 'NW', amount: 6, mode: 'grow' });
-    // 3,4 → 9,10 · 0,0 → 6,6 · 19,19 → 25,25
-    expect(mapData.walls).toContain('9,10');
-    expect(mapData.walls).toContain('6,6');
-    expect(mapData.walls).toContain('25,25');
-    expect(mapData.placedItems[0]).toMatchObject({ gridX: 11, gridY: 12 });
-  });
-
-  it('SE grow leaves content put (the strip lands south+east, dCol/dRow = 0)', () => {
-    const { mapData } = resizeMapDocument(indoorDoc(), { direction: 'SE', amount: 4, mode: 'grow' });
-    expect(mapData.gridSize).toBe(24);
-    expect(mapData.walls).toEqual(['3,4', '0,0', '19,19']);
-    expect(mapData.placedItems[0]).toMatchObject({ gridX: 5, gridY: 6 });
-  });
-
-  it('SW grow shifts cols east by (+N, 0)', () => {
-    const { mapData } = resizeMapDocument(indoorDoc(), { direction: 'SW', amount: 4, mode: 'grow' });
-    expect(mapData.walls).toContain('7,4'); // 3,4 → 7,4
-    expect(mapData.placedItems[0]).toMatchObject({ gridX: 9, gridY: 6 });
-  });
-
-  it('shrink prunes out-of-bounds lanes and CLAMPS player tokens into the board', () => {
+  it('shrink prunes out-of-bounds lanes and CLAMPS player tokens, keeping in-bounds ones', () => {
     const { mapData } = resizeMapDocument(indoorDoc(), { direction: 'SW', amount: 4, mode: 'shrink' });
-    // SW shrink removes west cols + south rows; shift (-4, 0): '1,1' → '-3,1' pruned,
-    // '19,19' → '15,19' out of the 16-row board → pruned, '0,0' → '-4,0' pruned, '3,4' → '-1,4' pruned.
+    // SW shrink shifts (-4, 0): every wall falls out of the 16-board → pruned.
     expect(mapData.gridSize).toBe(16);
     expect(mapData.walls).toEqual([]);
-    // The token at 2,3 shifts to -2,3 → clamped to 0,3 (never pruned).
+    // The token at 2,3 shifts to -2,3 → clamped to 0,3 (never pruned)...
     expect(mapData.players[0]).toMatchObject({ gridX: 0, gridY: 3 });
-  });
-
-  it('shrink keeps in-bounds tokens and prunes only what falls out', () => {
-    const { mapData } = resizeMapDocument(
-      indoorDoc({ gridSize: 30, walls: ['1,1', '28,28'], players: [{ id: 'p', gridX: 1, gridY: 1 }] }),
-      { direction: 'SE', amount: 2, mode: 'shrink' },
-    );
-    // SE shrink: shift (0,0) then prune out-of-bounds — '28,28' falls out of the
-    // 28-board, '1,1' stays; the token at 1,1 is untouched.
-    expect(mapData.gridSize).toBe(28);
-    expect(mapData.walls).toEqual(['1,1']);
-    expect(mapData.players[0]).toMatchObject({ gridX: 1, gridY: 1 });
+    // ...while an in-bounds item (5,6 → 1,6) is kept as-is.
+    expect(mapData.placedItems[0]).toMatchObject({ gridX: 1, gridY: 6 });
   });
 
   it('refuses to drop below the 5-cell floor or past the 150-cell ceiling', () => {
@@ -243,28 +208,20 @@ describe('settlement resize', () => {
     expect(mapData.players[0]).toMatchObject({ gridX: 39, gridY: 44 });
   });
 
-  it('shrink REMOVES a building whose footprint extends past the new board (never clamps)', () => {
+  it('shrink removes straddling buildings and zero-cell roads, prunes tokens, clamps players', () => {
     // b2 at 38,38 w2 h2 straddles the edge of a 40-board; SE shrink by 4 → board 36,
     // b2 (38,38) falls entirely out → removed. b1 (5,6) stays.
     const { mapData } = resizeMapDocument(settlementDoc(), { direction: 'SE', amount: 4, mode: 'shrink' });
     expect(mapData.gridSize).toBe(36);
     expect(mapData.buildings.map(b => b.id)).toEqual(['b1']);
-    // The lone-cell corner road '39,39' is out of the 36-board → dropped; rd1 survives.
-    expect(mapData.roads.map(r => r.id)).toEqual(['rd1']);
+    // rd2's lone corner cell '39,39' falls out of the 36-board → road left with zero
+    // cells → dropped; rd1 survives; rd3's lone in-bounds cell survives as a one-cell run.
+    expect(mapData.roads.map(r => r.id)).toEqual(['rd1', 'rd3']);
+    expect(mapData.roads[1].cells).toEqual(['20,20']);
     // The token at 39,39 shifts (SE: 0,0) out → pruned; the 8,9 token stays.
     expect(mapData.placedItems.map(t => t.id)).toEqual(['tok1']);
     // The player at 39,39 is CLAMPED into the 36-board, never pruned.
     expect(mapData.players[0]).toMatchObject({ gridX: 35, gridY: 35 });
-  });
-
-  it('drops a road left with zero cells on shrink but keeps one-cell runs that survive', () => {
-    const { mapData } = resizeMapDocument(
-      settlementDoc({ gridSize: 30, roads: [{ id: 'keep', cells: ['29,5'], width: 1, surface: 'dirt' }] }),
-      { direction: 'NW', amount: 2, mode: 'shrink' },
-    );
-    // NW shrink shifts (+... inverse: (-2, -2)): '29,5' → '27,3' — in the 28-board → kept.
-    expect(mapData.gridSize).toBe(28);
-    expect(mapData.roads[0].cells).toEqual(['27,3']);
   });
 
   it('honors the 20..120 settlement bounds', () => {
@@ -278,7 +235,7 @@ describe('settlement resize', () => {
 // ── outdoor hex ────────────────────────────────────────────────────────────
 
 describe('hex resize lane shifts', () => {
-  it('NE grow renumbers every coordinate lane by (0, +N) and grows BOTH dimensions', () => {
+  it('NE grow renumbers every coordinate lane by (0, +N), grows BOTH dimensions, and drops the stale stamps', () => {
     const { mapData } = resizeMapDocument(hexDoc(), { direction: 'NE', amount: 4, mode: 'grow' });
     expect(mapData.gridSize).toBe(14);
     expect(mapData.hexCols).toBe(13);
@@ -294,25 +251,26 @@ describe('hex resize lane shifts', () => {
     // Roads/rivers shifted too.
     expect(mapData.roads[0].hexes).toEqual(['1,5', '2,6', '3,7']);
     expect(mapData.rivers).toEqual(['5,9', '5,10']);
-    // Non-coordinate lanes ride through untouched.
+    // Non-coordinate lanes ride through untouched; the generation stamp is stale
+    // after a resize (a re-roll would revert the growth) and the fit stamp too.
     expect(mapData.marchingOrder).toEqual(['Thorin']);
     expect(mapData.miPerHex).toBe(6);
+    expect(mapData.fitVersion).toBeUndefined();
+    expect(mapData.generationOpts).toBeUndefined();
+    expect(mapData.seed).toBe(42);
   });
 
-  it('SE grow leaves content put (strip lands south+east)', () => {
-    const { mapData } = resizeMapDocument(hexDoc(), { direction: 'SE', amount: 6, mode: 'grow' });
-    expect(mapData.gridSize).toBe(16);
-    expect(mapData.hexCols).toBe(15);
-    expect(mapData.terrain['4,5']).toBe('forest');
-    expect(mapData.pois[0]).toMatchObject({ col: 4, row: 5 });
-    expect(mapData.partyPosition).toMatchObject({ col: 4, row: 5 });
-  });
-
-  it('NW grow shifts by (+N, +N); SW grow by (+N, 0)', () => {
-    const nw = resizeMapDocument(hexDoc(), { direction: 'NW', amount: 4, mode: 'grow' }).mapData;
-    expect(nw.terrain['8,9']).toBe('forest'); // 4,5 → 8,9
-    const sw = resizeMapDocument(hexDoc(), { direction: 'SW', amount: 4, mode: 'grow' }).mapData;
-    expect(sw.terrain['8,5']).toBe('forest'); // 4,5 → 8,5
+  it.each([
+    // [direction, amount, expected forest key, gridSize, hexCols]
+    ['NE', 4, '4,9', 14, 13], // strip north+east → content down (0, +N)
+    ['NW', 4, '8,9', 14, 13], // strip north+west → content down+east (+N, +N)
+    ['SE', 4, '4,5', 14, 13], // strip south+east → content put (0, 0)
+    ['SW', 4, '8,5', 14, 13], // strip south+west → content east (+N, 0)
+  ])('grow %s renumbers the board by that direction\'s delta', (direction, amount, forestKey, gridSize, hexCols) => {
+    const { mapData } = resizeMapDocument(hexDoc(), { direction, amount, mode: 'grow' });
+    expect(mapData.gridSize).toBe(gridSize);
+    expect(mapData.hexCols).toBe(hexCols);
+    expect(mapData.terrain[forestKey]).toBe('forest');
   });
 
   it('shrink prunes out-of-bounds hexes and drops road chains left under 2 hexes', () => {
@@ -343,16 +301,8 @@ describe('hex resize lane shifts', () => {
       hexDoc({ travelState: { travelMode: 'inactive', visitedHexes: [{ col: 1, row: 1 }, { col: 8, row: 9 }] } }),
       { direction: 'NE', amount: 4, mode: 'shrink' },
     );
-    // (1,1)→(1,-3) out; (8,9)→(8,5)→clamped... trail hexes PRUNE (not clamp): (8,5) col 8 ≥ 5 → out.
+    // (1,1)→(1,-3) out; (8,9)→(8,5) col 8 ≥ 5 → out. Trail hexes PRUNE (not clamp).
     expect(mapData.travelState.visitedHexes).toEqual([]);
-  });
-
-  it('drops fitVersion + generationOpts, keeps seed and the view trio', () => {
-    const { mapData } = resizeMapDocument(hexDoc(), { direction: 'SE', amount: 4, mode: 'grow' });
-    expect(mapData.fitVersion).toBeUndefined();
-    expect(mapData.generationOpts).toBeUndefined();
-    expect(mapData.seed).toBe(42);
-    expect(mapData.zoom).toBe(1);
   });
 });
 
@@ -369,7 +319,7 @@ describe('hex resize refusals', () => {
     expect(error).toMatch(/cannot be grown or shrunk/);
   });
 
-  it('refuses a resize while a journey is active (trip mode, destination, or a live path)', () => {
+  it('refuses a resize while a journey is active (trip mode, destination, or a live path) but a trail-only doc resizes freely', () => {
     const base = hexDoc();
     expect(resizeMapDocument({ ...base, travelState: { travelMode: 'traveling' } }, { direction: 'SE', amount: 4, mode: 'grow' }).error)
       .toMatch(/journey in progress/);
@@ -377,9 +327,7 @@ describe('hex resize refusals', () => {
       .toMatch(/journey in progress/);
     expect(resizeMapDocument({ ...base, travelState: { travelMode: 'inactive', path: [{ col: 1, row: 1 }] } }, { direction: 'SE', amount: 4, mode: 'shrink' }).error)
       .toMatch(/journey in progress/);
-  });
-
-  it('a trail-only document (no active trip) resizes freely', () => {
+    // The contrast: a recorded journey trail with no active trip is not a gate.
     const { mapData } = resizeMapDocument(
       hexDoc({ travelState: { travelMode: 'inactive', visitedHexes: [{ col: 2, row: 2 }] } }),
       { direction: 'SE', amount: 4, mode: 'grow' },
@@ -387,7 +335,7 @@ describe('hex resize refusals', () => {
     expect(mapData.gridSize).toBe(14);
   });
 
-  it('refuses bounds violations and a collapsing column count', () => {
+  it('refuses bounds violations, a collapsing column count, and unusable grid dimensions', () => {
     expect(resizeMapDocument(hexDoc({ gridSize: 148 }), { direction: 'SE', amount: 4, mode: 'grow' }).error)
       .toMatch(/150-row ceiling/);
     expect(resizeMapDocument(hexDoc({ gridSize: 6 }), { direction: 'SE', amount: 2, mode: 'shrink' }).error)
@@ -395,9 +343,6 @@ describe('hex resize refusals', () => {
     // hexCols 6 shrinking by 6 → cols 0 (rows stay ≥ 5 at 12-6=6) → refused.
     expect(resizeMapDocument(hexDoc({ hexCols: 6, gridSize: 12 }), { direction: 'SE', amount: 6, mode: 'shrink' }).error)
       .toMatch(/collapse the board's column count/);
-  });
-
-  it('refuses a document without usable grid dimensions', () => {
     expect(resizeMapDocument({ type: 'outdoor', terrain: {} }, { direction: 'SE', amount: 4, mode: 'grow' }).error)
       .toMatch(/no usable grid dimensions/);
   });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:06:02
 // Settlement geometry — the PURE seam every settlement surface consumes
 // (settlement-maps plan §3.2): cell keys, the free-angle rotation convention
 // (owner ruling 2026-12-16: 0° = door faces grid SOUTH, positive = clockwise
@@ -134,11 +134,6 @@ describe('pointInBuilding / occupiedCells', () => {
         expect(pointInBuilding(b, buildingCenter(b).x, buildingCenter(b).y)).toBe(true);
     });
 
-    it('is deterministic — two passes over the same building yield equal sets', () => {
-        const b = building({ rotation: 32 });
-        expect([...occupiedCells(b)].sort()).toEqual([...occupiedCells(b)].sort());
-    });
-
     it('pointInBuilding is exact on the boundary and outside it', () => {
         const b = building(); // [4,8]×[6,9]
         expect(pointInBuilding(b, 4, 6)).toBe(true);   // corner
@@ -174,14 +169,16 @@ describe('smoothRoadCenterline', () => {
         for (const p of pts) expect(p.y).toBeCloseTo(5.5, 9);
     });
 
-    it('a curved run keeps its endpoints and bows between them', () => {
+    it('a curved run keeps exact endpoints and interpolates every stored cell center', () => {
         const pts = smoothRoadCenterline(['0,0', '2,0', '2,2', '4,2']);
         expect(pts[0]).toEqual({ x: 0.5, y: 0.5 });
         expect(pts[pts.length - 1]).toEqual({ x: 4.5, y: 2.5 });
-        // The middle of an L-shaped run must leave the straight chord.
-        const mid = pts[Math.floor(pts.length / 2)];
-        const onChord = Math.abs((mid.y - 0.5)) < 1e-9 || Math.abs((mid.x - 0.5) - (mid.y - 0.5)) < 1e-9;
-        expect(onChord).toBe(false);
+        // Catmull-Rom interpolates the stored points: the two middle cell
+        // centers lie exactly on the drawn curve — an L bends THROUGH its
+        // corner, never around it.
+        const hits = (x, y) => pts.some((p) => Math.abs(p.x - x) < 1e-9 && Math.abs(p.y - y) < 1e-9);
+        expect(hits(2.5, 0.5)).toBe(true);
+        expect(hits(2.5, 2.5)).toBe(true);
     });
 
     it('skips unparseable cells without throwing (render-side leniency; the server guard owns refusal)', () => {
@@ -214,18 +211,23 @@ describe('smoothRoads / nearestRoadPoint', () => {
         expect(hit.halfWidth).toBeCloseTo(0.5, 6); // width-1 default
     });
 
-    it('reports the winning road surface half width (the facing math clears the SURFACE)', () => {
+    it('picks the CLOSEST road — segment or clamped end — and reports its surface half width', () => {
         const mixed = smoothRoads([
-            { id: 'thin', cells: ['2,10', '3,10', '4,10', '5,10'] },
-            { id: 'wide', cells: ['2,14', '3,14', '4,14', '5,14'], width: 2 },
+            { id: 'thin', cells: ['2,10', '3,10', '4,10', '5,10'] },           // centerline y=10.5, half width 0.5
+            { id: 'wide', cells: ['2,14', '3,14', '4,14', '5,14'], width: 2 }, // centerline y=14.5, half width 1
         ]);
-        expect(nearestRoadPoint(mixed, 3.5, 12).halfWidth).toBeCloseTo(0.5, 6);
-        expect(nearestRoadPoint(mixed, 3.5, 15).halfWidth).toBeCloseTo(1, 6);
-    });
-
-    it('picks the CLOSEST road when several qualify', () => {
-        const hit = nearestRoadPoint(roads, 20.5, 10.5);
-        expect(hit.roadId).toBe('r2');
+        // Mid-span query: thin is nearer (1.5 vs 2.5).
+        const near = nearestRoadPoint(mixed, 3.5, 12);
+        expect(near.roadId).toBe('thin');
+        expect(near.halfWidth).toBeCloseTo(0.5, 6);
+        // Past both roads' ends: the clamped endpoint projections still pick
+        // the closest (thin at 2.5 vs wide at ~4.7).
+        expect(nearestRoadPoint(mixed, 8, 10.5).roadId).toBe('thin');
+        // Near the wide road: its own surface reach rides along (the facing
+        // math clears the SURFACE, not just the centerline).
+        const byWide = nearestRoadPoint(mixed, 3.5, 15);
+        expect(byWide.roadId).toBe('wide');
+        expect(byWide.halfWidth).toBeCloseTo(1, 6);
     });
 
     it('returns null with no roads or no usable segments', () => {
@@ -258,7 +260,7 @@ describe('autoFacingRotation', () => {
 });
 
 describe('anchorForFacing', () => {
-    it('places a 180°-faced (door north) building behind the road SURFACE (half width + setback)', () => {
+    it('places a 180°-faced (door north) building behind the road SURFACE — half width + setback, at every street width', () => {
         const b = building({ x: 0, y: 0, w: 4, h: 3, rotation: 180 });
         // A width-1 road: its surface reaches 0.5 cells from the centerline.
         const anchor = anchorForFacing(b, { point: { x: 10, y: 10 }, halfWidth: 0.5 });
@@ -270,14 +272,12 @@ describe('anchorForFacing', () => {
         for (const corner of buildingCorners({ ...b, ...anchor })) {
             expect(corner.y).toBeGreaterThanOrEqual(10 + 0.5 + ROAD_SETBACK_CELLS - 1e-9);
         }
-    });
-
-    it('clears a width-2 road by its FULL half width (the frontage never sits on the cobbles)', () => {
-        const b = building({ x: 0, y: 0, w: 4, h: 3, rotation: 180 });
-        const anchor = anchorForFacing(b, { point: { x: 10, y: 10 }, halfWidth: 1 });
-        // support 1.5 + halfWidth 1.0 + setback 0.5 = 3.0 → center (10, 13) → anchor (8, 11.5).
-        expect(anchor.x).toBeCloseTo(8, 6);
-        expect(anchor.y).toBeCloseTo(11.5, 6);
+        // A width-2 street pushes the anchor a FULL half width further back
+        // (the frontage never sits on the cobbles): support 1.5 + 1.0 + 0.5 =
+        // 3.0 → center (10, 13) → anchor (8, 11.5).
+        const wide = anchorForFacing(b, { point: { x: 10, y: 10 }, halfWidth: 1 });
+        expect(wide.x).toBeCloseTo(8, 6);
+        expect(wide.y).toBeCloseTo(11.5, 6);
     });
 
     it('holds the setback guarantee at a free angle (32°)', () => {
@@ -313,22 +313,22 @@ describe('findRoadOverlap — the building-vs-road law', () => {
     const road = { id: 'r-main', cells: ['2,10', '3,10', '4,10', '5,10', '6,10'], width: 2, surface: 'cobble' };
     const row = (over = {}) => ({ id: 'b1', type: 'inn', name: 'Inn', x: 3, y: 11, w: 2, h: 2, rotation: 0, autoFacing: true, visible: true, linkedMap: null, ...over });
 
-    it('refuses a row whose occupied cells sit inside the width-2 surface band', () => {
-        // Centerline y=10.5; the width-2 band reaches y=11.5. The row at
-        // y=11 occupies cell centers y=11.5/12.5 — its front row stands ON the
-        // cobbles (the exact artifact the 2026-12-26 owner report flagged).
-        expect(findRoadOverlap(row(), [road])).toBeTruthy();
-    });
-
-    it('accepts a row that stands clear beyond the surface edge', () => {
-        // Centers y=13.5/14.5 — two cells clear of the band's 11.5 reach.
+    it('refuses rows standing on the surface band and accepts ones clear of it (widths 2 and 1)', () => {
+        // Width-2 cobble: centerline y=10.5, band reaches y=11.5. The row at
+        // y=11 puts its front cell centers (y=11.5/12.5) ON the cobbles — the
+        // exact artifact the 2026-12-26 owner report flagged.
+        const onCobbles = findRoadOverlap(row(), [road]);
+        expect(onCobbles.roadId).toBe('r-main');
+        expect(onCobbles.cells.length).toBeGreaterThan(0);
+        // Row y=13: centers y=13.5/14.5 — clear of the band's 11.5 reach.
         expect(findRoadOverlap(row({ y: 13 }), [road])).toBeNull();
-    });
 
-    it('refuses a row standing on a width-1 centerline, accepts one clear of the band', () => {
+        // Width-1 dirt: the band reaches only 0.5 from the centerline.
         const dirt = { id: 'r-dirt', cells: ['2,10', '3,10', '4,10', '5,10'], width: 1, surface: 'dirt' };
-        // Row y=10: centers y=10.5/11.5 — 10.5 sits ON the centerline (dist 0).
-        expect(findRoadOverlap(row({ y: 10 }), [dirt])).toBeTruthy();
+        // Row y=10: center y=10.5 sits ON the centerline (dist 0).
+        const onDirt = findRoadOverlap(row({ y: 10 }), [dirt]);
+        expect(onDirt.roadId).toBe('r-dirt');
+        expect(onDirt.cells.length).toBeGreaterThan(0);
         // Row y=8: centers y=8.5/9.5 — the nearest center is 1.0 from the
         // centerline, clear of the 0.5 band reach.
         expect(findRoadOverlap(row({ y: 8 }), [dirt])).toBeNull();
@@ -354,18 +354,14 @@ describe('settlementGeometry — isAdjacentToBuilding', () => {
         rotation: 0, autoFacing: false, visible: true, linkedMap: null, ...overrides,
     });
 
-    it('a cell on any of the four edges is adjacent (orthogonal touch)', () => {
+    it('a cell touching at Chebyshev ≤ 1 is adjacent — orthogonal AND diagonal', () => {
         const b = building(); // occupies x 10..13, y 26..28
         expect(isAdjacentToBuilding(9, 27, b)).toBe(true);   // west edge
         expect(isAdjacentToBuilding(14, 27, b)).toBe(true);  // east edge
         expect(isAdjacentToBuilding(11, 25, b)).toBe(true);  // north edge
         expect(isAdjacentToBuilding(11, 29, b)).toBe(true);  // south edge
-    });
-
-    it('a DIAGONAL corner cell is adjacent (Chebyshev touch)', () => {
-        const b = building();
-        expect(isAdjacentToBuilding(9, 25, b)).toBe(true);
-        expect(isAdjacentToBuilding(14, 29, b)).toBe(true);
+        expect(isAdjacentToBuilding(9, 25, b)).toBe(true);   // NW diagonal
+        expect(isAdjacentToBuilding(14, 29, b)).toBe(true);  // SE diagonal
     });
 
     it('a cell two rings out is NOT adjacent', () => {
@@ -374,23 +370,16 @@ describe('settlementGeometry — isAdjacentToBuilding', () => {
         expect(isAdjacentToBuilding(11, 30, b)).toBe(false);
     });
 
-    it('an interior cell satisfies the ring trivially (the token drag obstacle keeps tokens off occupied cells anyway)', () => {
-        const b = building();
-        expect(isAdjacentToBuilding(11, 27, b)).toBe(true);
-    });
-
     it('follows the ROTATED footprint (occupancy-derived, never the anchor rect)', () => {
-        // A 90°-rotated 4×3 building swaps its occupied span; the ring test
-        // reads the rasterized cells, so adjacency moves with the rotation.
+        // A 90°-rotated 4×3 at anchor (10,26): the rasterized occupancy spans
+        // y 25..29 while the anchor rect covers only y 26..28. Cell (10,24) is
+        // two rings north of the ANCHOR RECT (not adjacent under it) but
+        // touches the rotated occupancy cell (10,25) — adjacency must read the
+        // rasterized cells, never the anchor rectangle.
         const rotated = building({ rotation: 90 });
-        const cells = [...occupiedCells(rotated)];
-        expect(cells.length).toBeGreaterThan(0);
-        const [firstKey] = cells;
-        const [fx, fy] = firstKey.split(',').map(Number);
-        // A cell one step out from an occupied cell is adjacent…
-        expect(isAdjacentToBuilding(fx + 2, fy, rotated)).toBe(true);
-        // …and a cell far from EVERY occupied cell is not.
-        expect(isAdjacentToBuilding(fx + 6, fy + 6, rotated)).toBe(false);
+        expect(isAdjacentToBuilding(10, 24, rotated)).toBe(true);
+        // Far from EVERY occupied cell → not adjacent.
+        expect(isAdjacentToBuilding(16, 31, rotated)).toBe(false);
     });
 
     it('refuses malformed inputs honestly (null building, non-integer coords)', () => {

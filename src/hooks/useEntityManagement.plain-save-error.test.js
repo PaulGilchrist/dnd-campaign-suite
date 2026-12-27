@@ -1,12 +1,21 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-26 22:52:14
 // Transport-failure lane of the shared useEntityManagement save funnel
-// (improve 2026-12-05 run AR): the planner banners render err.message
-// verbatim, so saveItems must swap an aborted/failed fetch for the
-// plain-English SAVE_FAILED_COPY BEFORE rethrowing, while console.error
-// still carries the ORIGINAL raw error. Server copy and flagged 409
-// conflicts pass through untouched (behavior pinned in the sibling
-// useEntityManagement.test.js suite). Same all-mocks deterministic rig.
+// (trimmed 2026-12-26 improve pass to the one face only this layer owns):
+// the planner banners render err.message verbatim, so saveItems must swap an
+// aborted/failed fetch for the plain-English SAVE_FAILED_COPY BEFORE
+// rethrowing, while console.error still carries the ORIGINAL raw error under
+// the lane-honest template. One consolidated test pins both halves of that
+// single behavior. Faces removed as redundant, with their surviving pins:
+// the plainSaveError predicate branches (AbortError / "Load failed" swap;
+// server-Error, flagged-conflict and non-Error pass-through) in
+// services/ui/saveErrorCopy.test.js; the hook-level verbatim rethrow of a
+// non-transport Error + no-reload and the handled-409 silence in the sibling
+// useEntityManagement.test.js; the production logError:false face (swap rides
+// OUTSIDE the log gate, raw string out of the DOM, exactly one service-owned
+// console line) end-to-end over the REAL hook + REAL service in
+// components/factions/Factions.save-error-single-log.test.jsx. Same all-mocks
+// deterministic rig.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useEntityManagement } from './useEntityManagement.js';
@@ -35,7 +44,7 @@ describe('useEntityManagement saveItems transport-failure funnel', () => {
     vi.restoreAllMocks();
   });
 
-  it('rethrows the plain copy instead of the raw "Failed to fetch" string', async () => {
+  it('a transport-failed save logs the ORIGINAL error console-side and rethrows the plain copy with the raw error on cause', async () => {
     const raw = new TypeError('Failed to fetch');
     const { result } = render(vi.fn().mockRejectedValue(raw));
 
@@ -48,64 +57,15 @@ describe('useEntityManagement saveItems transport-failure funnel', () => {
       }
     });
 
+    // The banner renders err.message verbatim: the plain copy must escape,
+    // never the raw transport string, and the original rides on cause.
     expect(rethrown).not.toBe(raw);
     expect(rethrown.message).toBe(SAVE_FAILED_COPY);
     expect(rethrown.message).not.toMatch(/Failed to fetch/);
     expect(rethrown.cause).toBe(raw);
-  });
-
-  it('logs the ORIGINAL transport error console-side before the swap', async () => {
-    const raw = new TypeError('Failed to fetch');
-    const { result } = render(vi.fn().mockRejectedValue(raw));
-
-    await act(async () => {
-      await result.current.saveItems([]).catch(() => {});
-    });
-
+    // Console side keeps the ORIGINAL error under the responseKey template
+    // (the save+responseKey log lane delegated to this suite by the sibling
+    // useEntityManagement.test.js census).
     expect(consoleError).toHaveBeenCalledWith('Failed to save factions:', raw);
-  });
-
-  it('an aborted save (AbortError) gets the same plain copy', async () => {
-    const aborted = Object.assign(new Error('The user aborted a request.'), {
-      name: 'AbortError',
-    });
-    const { result } = render(vi.fn().mockRejectedValue(aborted));
-
-    await expect(
-      act(async () => {
-        await result.current.saveItems([]);
-      })
-    ).rejects.toThrow(SAVE_FAILED_COPY);
-  });
-
-  it('a server 4xx Error keeps its verbatim message (no swap)', async () => {
-    const server = new Error('A faction with that name already exists');
-    const { result } = render(vi.fn().mockRejectedValue(server));
-
-    await expect(
-      act(async () => {
-        await result.current.saveItems([]);
-      })
-    ).rejects.toThrow('A faction with that name already exists');
-  });
-
-  it('a flagged 409 conflict rethrows the SAME object with conflict intact', async () => {
-    const conflict = Object.assign(
-      new Error('changed elsewhere — it was NOT saved.'),
-      { conflict: true }
-    );
-    const { result } = render(vi.fn().mockRejectedValue(conflict));
-
-    const rethrown = await act(async () => {
-      try {
-        await result.current.saveItems([]);
-        return null;
-      } catch (error) {
-        return error;
-      }
-    });
-
-    expect(rethrown).toBe(conflict);
-    expect(rethrown.conflict).toBe(true);
   });
 });

@@ -1,16 +1,21 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
-// Run-Z backlog improvement — spent-grant disclosure. Pre-change face: once the
-// per-spell free-cast grant (FT-070 free_spell perSpellTracking / CLA-252
-// Phantasmal Creatures twin) is consumed for the day, the `.spell-detail-free-cast`
-// line silently VANISHES and the selector re-anchors to the paid row with no
-// explanation. The popup now renders a spent-state line in the same slot naming
-// the feature, the Long Rest re-arm, and the honest slot payment. These tests pin:
-//   - spent latch (0) → spent line, live free lines ABSENT, selector/payment faces
-//     byte-unchanged from the run-Z consumed-latch census (baseFreeCastAuthorized
-//     false → default jumps to the first payable row, cast payload pays);
-//   - available latch (null / >=1) → the run-Z-verified live lines render verbatim,
-//     spent line ABSENT (no regression to the available-state faces).
+// @maintained-by-ai 2026-12-26 21:08:04
+// SpellDetailPopup — spent per-spell free-cast grant disclosure (mount-time faces).
+// Run-Z pre-change face: once the per-spell free-cast grant (FT-070 perSpellTracking
+// entry / CLA-252 Phantasmal Creatures twin) is consumed for the day, the
+// .spell-detail-free-cast line silently VANISHED and the selector re-anchored to the
+// paid row with no explanation. The popup now renders a spent-state line in the same
+// slot naming the feature, the Long Rest re-arm, and the honest slot payment.
+// Ownership map — channel probe + latch key: spellPreparationService.
+// spentFreeCastDisclosure.test.js; live flips while OPEN: .freeCastLiveAdoption;
+// shared-pool twin: .sharedFreeCastDisclosure; base-level default + free payload:
+// .featFreeCastBaseLevel. Pinned HERE — the mount-time faces of both per-spell lanes:
+//   - spent latch (0) → spent line rides the free-cast slot, live lines ABSENT,
+//     selector collapses to the payable row, cast payload pays, zero runtime writes;
+//   - available latch (fresh null / count >= 1) → live lines verbatim, spent line
+//     ABSENT (no regression to the available-state faces);
+//   - CLA-252 twin: the passive grant's spent line, and the spectral free line gated
+//     on authorization (present only while the grant is live).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SpellDetailPopup from './SpellDetailPopup.jsx';
@@ -156,34 +161,18 @@ describe('SpellDetailPopup — spent per-spell free-cast grant discloses its spe
     seedRuntime();
   });
 
-  it('consumed perSpellTracking latch (0): spent line renders, live free lines absent', () => {
+  it('consumed perSpellTracking latch (0): spent-face census — spent line in the free-cast slot, live lines absent, selector collapses to the payable row, cast pays', () => {
     seedRuntime({ '_Shadow_Magic_False_Life_freeCastCount': 0 });
-    renderPopup(FALSE_LIFE, makeWarlockStats(), healLadderLevels());
+    const onCast = renderPopup(FALSE_LIFE, makeWarlockStats(), healLadderLevels());
 
     expect(screen.getByText(SPENT_TEXT)).toBeInTheDocument();
     expect(screen.queryByText(FREE_CAST_TEXT)).not.toBeInTheDocument();
-  });
-
-  it('spent line rides the SAME .spell-detail-free-cast slot', () => {
-    seedRuntime({ '_Shadow_Magic_False_Life_freeCastCount': 0 });
-    const { container } = render(
-      <SpellDetailPopup
-        spell={FALSE_LIFE}
-        playerStats={makeWarlockStats()}
-        campaignName={CAMPAIGN}
-        onClose={vi.fn()}
-        onCast={vi.fn()}
-        upcastLevels={healLadderLevels()}
-      />
-    );
-    const lines = [...container.querySelectorAll('.spell-detail-free-cast')];
-    expect(lines.length).toBe(1);
+    // The disclosure rides the SAME .spell-detail-free-cast slot — exactly one
+    // line (the pre-change face left the slot empty; False Life renders no other
+    // free-cast-slot divs, so the count proves replacement, not addition).
+    const lines = [...document.querySelectorAll('.spell-detail-free-cast')];
+    expect(lines).toHaveLength(1);
     expect(lines[0].textContent).toContain('spent until your next Long Rest');
-  });
-
-  it('spent latch: selector default and payment face unchanged (run-Z consumed census)', () => {
-    seedRuntime({ '_Shadow_Magic_False_Life_freeCastCount': 0 });
-    const onCast = renderPopup(FALSE_LIFE, makeWarlockStats(), healLadderLevels());
 
     // baseFreeCastAuthorized stays false → run-Z collapse: the selector shows ONLY
     // the payable Pact-level row (the zero-slot base row is filtered out).
@@ -191,7 +180,9 @@ describe('SpellDetailPopup — spent per-spell free-cast grant discloses its spe
     expect(screen.getByRole('radio', { name: /Level 5/ })).toBeChecked();
     expect(screen.queryByRole('radio', { name: /Level 1/ })).not.toBeInTheDocument();
 
+    // The cast pays honestly at the Pact tier.
     fireEvent.click(screen.getByRole('button', { name: /Cast Spell/ }));
+    expect(onCast).toHaveBeenCalledTimes(1);
     const payload = onCast.mock.calls[0][0];
     expect(payload.freeCastAuthorized).toBe(false);
     expect(payload.isUpcast).toBe(true);
@@ -200,23 +191,18 @@ describe('SpellDetailPopup — spent per-spell free-cast grant discloses its spe
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('available grant (fresh null latch): live lines verbatim, spent line absent', () => {
-    renderPopup(FALSE_LIFE, makeWarlockStats(), healLadderLevels());
-
-    expect(screen.getByText(FREE_CAST_TEXT)).toBeInTheDocument();
-    expect(screen.queryByText(SPENT_TEXT)).not.toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /Level 1/ })).toBeChecked();
-  });
-
-  it('available grant (count >= 1): live lines verbatim, spent line absent', () => {
-    seedRuntime({ '_Shadow_Magic_False_Life_freeCastCount': 1 });
+  it.each([
+    { label: 'fresh null latch', latch: null },
+    { label: 'count >= 1 (partially available)', latch: 1 },
+  ])('available grant ($label): live lines verbatim, spent line absent', ({ latch }) => {
+    seedRuntime({ '_Shadow_Magic_False_Life_freeCastCount': latch });
     renderPopup(FALSE_LIFE, makeWarlockStats(), healLadderLevels());
 
     expect(screen.getByText(FREE_CAST_TEXT)).toBeInTheDocument();
     expect(screen.queryByText(SPENT_TEXT)).not.toBeInTheDocument();
   });
 
-  it('CLA-252 twin: consumed Phantasmal counter discloses the spent line, spectral free lines absent', () => {
+  it('CLA-252 twin: consumed Phantasmal counter discloses the spent line, spectral free line absent', () => {
     seedRuntime({ '_Phantasmal_Creatures_Summon_Beast_freeCastCount': 0 });
     renderPopup(SUMMON_BEAST, makeDivinationStats(), summonLadderLevels());
 

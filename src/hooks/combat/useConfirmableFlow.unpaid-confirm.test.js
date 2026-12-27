@@ -1,21 +1,25 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03: 2026-12-03
+// @maintained-by-ai 2026-12-26 21:32:52
 // SP-005 unpaid-commit gate on the SHARED gated-chooser confirm seam
 // (bug-complexspell-sibling-confirms-missing-unpaid-slot-gate, 2026-12-03):
 // every createConfirmHandler lane pays at CONFIRM, so a concurrent tab draining
 // the slot while the picker dwells used to still COMMIT the cast UNPAID — live
 // reproduced on the Animal Friendship lane (full charm chain + spell row with
-// spell_slots_level_1 frozen at 0). createConfirmHandler now mirrors the shipped
-// MM dart seam (347b25058) + summon leaf: an honest slotConsumed:false from the
-// REAL prepareSpellCast (store-backed useRuntimeState mock, the
-// useComplexSpellHandlers.magicMissile-unpaid.test.js template) REFUSES — the
+// spell_slots_level_1 frozen at 0). The REAL prepareSpellCast (store-backed
+// useRuntimeState mock, the useComplexSpellHandlers.magicMissile-unpaid.test.js
+// template) honestly reports slotConsumed:false and the lane REFUSES: the
 // runner never fires, one automation refusal row lands, zero slot bytes are
-// written and pending stays ARMED so the picker remains open (the refusal string
-// is returned for the picker's sp-note face). Controls: the paid twin spends
-// exactly one slot, stamps the canonical spell row, runs the runner + rider and
-// clears pending; a mid-dwell refill re-opens the lane (the refusal → refill →
-// re-press-pays law from the ResourcePoolModal stale-dwell fix); an upcast
-// refuses at the UPCAST level.
+// written and pending stays ARMED so the picker remains open (the refusal
+// string is returned for the picker's sp-note face).
+// Owned here: the refuse census, the paid twin's slot bytes + canonical spell
+// row, the mid-dwell refill re-open (ResourcePoolModal stale-dwell law), and
+// the upcast-level refusal copy.
+// Owned elsewhere — do not duplicate here: the confirm-lane rider seam
+// (useConfirmableFlow.cla033-rider.test.js); the unpaid-skip zero-write law
+// and the slotConsumed producer (useConfirmableFlow.skip-paid-gate.test.js);
+// the same gate on the MM dart / action-metamagic lanes
+// (useComplexSpellHandlers.magicMissile-unpaid.test.js,
+// useActionSpellMetamagic.confirm.test.js).
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useConfirmableFlow } from './useConfirmableFlow.js'
@@ -152,22 +156,17 @@ describe('createConfirmHandler — SP-005 refuse-on-unpaid gate (mid-dwell drain
       name: 'Animal Friendship',
       description: `${CASTER} — No spell slot available at level 1 — Animal Friendship refused.`,
     }))
-    // Picker stays OPEN: pending is NOT cleared and stays UNPAID, so a Skip on
-    // the refused chooser is zero-write (the unpaid-skip law).
+    // Picker stays OPEN: pending is NOT cleared and stays UNPAID — the
+    // unpaid-skip zero-write law reads this flag (pinned exhaustively in
+    // useConfirmableFlow.skip-paid-gate.test.js).
     expect(result.current.getPending('animalFriendship')).toBeTruthy()
     expect(pending.slotConsumed).toBeUndefined()
+    // The charm lane NEVER fires on a refused press.
     expect(triggerPostCastRiderSaves).not.toHaveBeenCalled()
     expect(triggerBewitchingMagic).not.toHaveBeenCalled()
-
-    const skip = result.current.createSkipHandler('animalFriendship', () => [TARGET])
-    addEntry.mockClear()
-    await act(async () => { skip() })
-    expect(addEntry).not.toHaveBeenCalled()
-    expect(slotWrites()).toHaveLength(0)
-    expect(store.spell_slots_level_1).toBe(0)
   })
 
-  it('paid twin: one lv1 slot spent (4→3, single −1 write), spell row + runner + rider land, pending cleared, no refusal row', async () => {
+  it('paid twin: one lv1 slot spent (4→3, single −1 write), spell row + runner land, pending cleared, no refusal row', async () => {
     const { result, pending, applyFn } = renderAF()
     arm(result, pending)
     const confirm = buildConfirm(result, applyFn)
@@ -192,9 +191,6 @@ describe('createConfirmHandler — SP-005 refuse-on-unpaid gate (mid-dwell drain
       targets: [TARGET],
     }))
     expect(result.current.getPending('animalFriendship')).toBeNull()
-    // The confirm-lane rider seam fires on the PAID cast only.
-    expect(triggerPostCastRiderSaves).toHaveBeenCalledTimes(1)
-    expect(triggerBewitchingMagic).toHaveBeenCalledTimes(1)
   })
 
   it('mid-dwell refill re-opens the lane: refusal at 0, re-press at 2 pays 2→1 and runs', async () => {
@@ -237,9 +233,11 @@ describe('createConfirmHandler — SP-005 refuse-on-unpaid gate (mid-dwell drain
     expect(refusal).toBe('No spell slot available at level 2 — Animal Friendship refused.')
     expect(applyFn).not.toHaveBeenCalled()
     expect(slotWrites()).toHaveLength(0)
+    // The upcast refusal audits too (row SHAPE is the shared
+    // addUnpaidCastRefusalRow code — pinned exhaustively by the base census).
+    expect(addEntry).toHaveBeenCalledTimes(1)
+    // The refusal resolves at the UPCAST tier — the base tier is never touched.
     expect(store.spell_slots_level_1).toBe(4)
     expect(store.spell_slots_level_2).toBe(0)
-    expect(addEntry).toHaveBeenCalledTimes(1)
-    expect(addEntry.mock.calls[0][1]).toEqual(expect.objectContaining({ automationType: 'animal_friendship_refused' }))
   })
 })

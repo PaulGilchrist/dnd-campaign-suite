@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-26 23:39:00
 // Lane: POILayer sprite presence + the overview tier wrapper (map-visual-polish
 // Phase 3). Regression oracle: the tier wrapper's un-scaled branch once
 // rendered the contact shadow WITHOUT the icon (every POI invisible at zoom
@@ -17,26 +17,27 @@ const renderLayer = (pois, zoom) => render(
 );
 
 describe('POILayer sprite presence', () => {
-    it('renders the sprite icon at/above the overview threshold (no wrapper)', () => {
-        const { container } = renderLayer([POI('tower', 'p1')], 2);
+    it('at the overview threshold: shadow + sprite render together, un-wrapped', () => {
+        // zoom 1 == POI_OVERVIEW_ZOOM boundary — the tierScale === 1 branch.
+        // Regression oracle: this branch once rendered the contact shadow
+        // WITHOUT the icon (every POI invisible at zoom >= 1).
+        const { container } = renderLayer([POI('camp', 'p1')], 1);
+        expect(container.querySelector('ellipse[fill="url(#poi-contact-shadow)"]')).not.toBeNull();
         const sprite = container.querySelector('image.poi-sprite');
         expect(sprite).not.toBeNull();
-        expect(sprite.getAttribute('href')).toBe('/images/pois/tower.png');
+        expect(sprite.getAttribute('href')).toBe('/images/pois/camp.png');
         expect(container.querySelector('g[transform*="scale"]')).toBeNull();
     });
 
-    it('renders shadow + icon together at/above the threshold for un-tiered types', () => {
-        const { container } = renderLayer([POI('camp', 'p1')], 1);
-        expect(container.querySelector('ellipse[fill="url(#poi-contact-shadow)"]')).not.toBeNull();
-        expect(container.querySelector('image.poi-sprite')).not.toBeNull();
-    });
-
-    it('wraps shadow + icon in the tier scale group below the threshold', () => {
+    it('below the threshold, the tier scale group wraps the TIERED type only', () => {
         const { container } = renderLayer([POI('city', 'p1'), POI('tower', 'p2')], 0.5);
         const wrapper = container.querySelector('g[transform*="scale"]');
         expect(wrapper).not.toBeNull();
-        // The wrapper carries the city (1.6×) but not the un-tiered tower.
-        expect(wrapper.querySelectorAll('image.poi-sprite')).toHaveLength(1);
+        // The wrapper carries exactly one sprite — the city's, not the
+        // un-tiered tower's — and both POIs still render their sprites.
+        const wrapped = wrapper.querySelectorAll('image.poi-sprite');
+        expect(wrapped).toHaveLength(1);
+        expect(wrapped[0].getAttribute('href')).toBe('/images/pois/city.png');
         expect(container.querySelectorAll('image.poi-sprite')).toHaveLength(2);
     });
 

@@ -1,11 +1,19 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-27 05:27:18
 // Registry lane #1998 (CLA-384 successor) — Warping Implosion type routing:
 // the 2024 Aberrant Sorcery lv18 capstone row in public/data/2024/classes.json
 // declares type 'warping_implosion' (owner ruling 2026-12-19 — the data row
 // honestly names the feature; the row's old generic 'save_attack' type plus the
 // CLA-384 sorcery_points+restoreCost fingerprint branch in resolveHandler are
 // RETIRED together — no-legacy, no dead dual-path left behind).
+//
+// 2026-12-27 trim 4→3: the synthetic bare-row face (warping_implosion type
+// with NO sorcery-point keys) is REMOVED as low value — same HANDLER_MAP
+// dispatch path as the verbatim-row test, resolveHandler reads only `type`
+// for this key, and the mutation it alone could kill (a shape-conditional
+// dispatch entry demanding sorcery-point keys) is contrived; the only
+// production row carries the keys. The type-not-fingerprint law stays
+// pinned from the inverted face (retired-branch census) below.
 //
 // This lane owns EXCLUSIVELY:
 //   • Disk-truth pins (data authority): the verbatim Aberrant Sorcery row
@@ -15,11 +23,9 @@
 //   • Type routing: the disk row routes end-to-end to the dedicated
 //     warpingImplosionHandler via HANDLER_MAP['warping_implosion'] — full
 //     5-arg forward + modal result pass-through.
-//   • Type-driven census (mutation kills): a synthetic 'warping_implosion'
-//     row with NO sorcery-point keys routes the same (routing keys on the
-//     TYPE, not on a fingerprint), and a synthetic save_attack row carrying
-//     the OLD fingerprint falls through to the generic save_attack handler —
-//     re-adding the CLA-384 dual-path branch reddens the inverted face.
+//   • Retired-branch census (mutation kill): a save_attack row carrying the
+//     OLD fingerprint falls through to the generic save_attack handler —
+//     re-adding the CLA-384 dual-path branch reddens this pin.
 //
 // Shed elsewhere: generic save_attack table mechanics, null early-outs, error
 // popup → index.test.js (#1997); auto_effect→effect route → #1996; misty
@@ -127,15 +133,6 @@ describe('executeHandler — warping_implosion type routing (CLA-384 successor, 
         expect(handleWarpingImplosion).toHaveBeenCalledWith(action, playerStats, 'test-campaign', 'battlemap', characters);
         expect(handleSaveAttack).not.toHaveBeenCalled();
         expect(result).toEqual({ type: 'modal', modalName: 'warpingImplosion', payload: { teleportRange: 120, restoreCost: 5 } });
-    });
-
-    it('routing is type-driven, not fingerprint-driven: a synthetic warping_implosion row with NO sorcery-point keys routes the same', async () => {
-        const synthetic = { name: 'Warping Implosion', automation: { type: 'warping_implosion', casting_time: '1 action' } };
-        const result = await executeHandler(synthetic, playerStats, 'test-campaign', null);
-
-        expect(handleWarpingImplosion).toHaveBeenCalledTimes(1);
-        expect(handleSaveAttack).not.toHaveBeenCalled();
-        expect(result.modalName).toBe('warpingImplosion');
     });
 
     it('retired-fingerprint census (inverted dead-row face): a save_attack row carrying the OLD fingerprint falls through to generic save_attack — re-adding the CLA-384 dual-path branch reddens this pin', async () => {

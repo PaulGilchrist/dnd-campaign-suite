@@ -1,16 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-27 00:07:55
 /*
- * TravelPanel — stale zero-budget FM refusal gate (improve 2026-12-09 run CI).
- * The forced-march refusal sentence ("Cannot forced march — the day's travel
- * budget is already spent to zero.") rides travel-lastMessage, but the
+ * TravelPanel — stale zero-budget FM refusal gate (improve 2026-12-09 run CI;
+ * trimmed 2026-12-27: 6 tests → 3, same behavioral coverage).
+ *
+ * The forced-march refusal sentence rides travel-lastMessage, but the
  * condition that produced it is the travel-dailyBudget BYTE. Under the
  * 7ae51b5bb pace-change re-bake law a chip press re-bakes the budget off the
  * stored stacks WITHOUT touching lastMessage — so the refusal row could linger
  * beside an ENABLED, now-affordable Forced March button. The panel gates it
  * render-side, exactly like the stale-arrival prose gate: suppress the ROW,
- * never rewrite the stored byte. A LIVE refusal (budget still 0) renders
- * verbatim; a re-bake that legitimately lands at 0 keeps the honest sentence.
+ * never rewrite the stored byte. Keying is "budget no longer zero": a re-bake
+ * that legitimately lands back at 0 (extreme weather) keeps the honest
+ * sentence; a LIVE refusal (press FM at budget 0) renders verbatim.
  *
  * Leaf-lane rig: real child render, vi.fn callbacks, zero module mocks
  * (TravelPanel.proposed-by.test.jsx precedent).
@@ -25,6 +27,7 @@ const PATH = [
   { col: 1, row: 0 },
 ];
 
+const FM_ZERO_BUDGET_REFUSAL = 'Cannot forced march — the day\'s travel budget is already spent to zero.';
 const FM_MAX_REFUSAL = 'Cannot forced march — a party member has reached maximum exhaustion.';
 
 const makeProps = (overrides = {}) => ({
@@ -60,33 +63,24 @@ const makeProps = (overrides = {}) => ({
 const messageRow = () => document.querySelector('.travel-panel-message');
 
 describe('TravelPanel — stale zero-budget FM refusal gate', () => {
-  it('renders a LIVE refusal verbatim while the budget is still 0', () => {
+  it('renders the refusal verbatim while the budget is still zero — live press or a re-bake that legitimately lands back at 0', () => {
+    // The causing condition still holds, so the honest sentence stays.
+    // Also pins the shared producer/consumer byte (travelSession.js
+    // FM_ZERO_BUDGET_MESSAGE) to its exact literal.
     render(<TravelPanel {...makeProps({ lastMessage: FM_ZERO_BUDGET_MESSAGE })} />);
-    expect(messageRow()).toHaveTextContent(
-      'Cannot forced march — the day\'s travel budget is already spent to zero.'
-    );
+    expect(messageRow()).toHaveTextContent(FM_ZERO_BUDGET_REFUSAL);
   });
 
-  it('suppresses the stored refusal once a pace re-bake lifts the budget above 0', () => {
+  it.each([
+    ['literal budget', 2],
+    ['parked lazy-getter budget', () => 3],
+  ])('suppresses the stale refusal once a re-bake lifts the budget above 0 (%s)', (_label, dailyBudget) => {
     // The run-CI face: refusal bytes survive in travel-lastMessage while a
-    // chip press re-bakes travel-dailyBudget to 2 — stale prose must not ride
-    // the message row next to an affordable Forced March button.
-    render(<TravelPanel {...makeProps({ lastMessage: FM_ZERO_BUDGET_MESSAGE, dailyBudget: 2 })} />);
-    expect(messageRow()).toBeNull();
-  });
-
-  it('keeps the refusal when a re-bake legitimately lands back at 0 (extreme weather)', () => {
-    // Honest posture: the causing condition still holds — do not force-clear.
-    render(<TravelPanel {...makeProps({ lastMessage: FM_ZERO_BUDGET_MESSAGE, dailyBudget: 0 })} />);
-    expect(messageRow()).toHaveTextContent(FM_ZERO_BUDGET_MESSAGE);
-  });
-
-  it('resolves the parked lazy-getter budget byte before gating', () => {
-    // resolveInitialTravelState can park the lazy getter in the synced value.
-    render(<TravelPanel {...makeProps({
-      lastMessage: FM_ZERO_BUDGET_MESSAGE,
-      dailyBudget: () => 3,
-    })} />);
+    // chip press re-bakes travel-dailyBudget above 0 — stale prose must not
+    // ride the message row next to an affordable Forced March button. The
+    // lazy-getter case covers resolveInitialTravelState parking a getter in
+    // the synced value; the gate must resolve it before comparing.
+    render(<TravelPanel {...makeProps({ lastMessage: FM_ZERO_BUDGET_MESSAGE, dailyBudget })} />);
     expect(messageRow()).toBeNull();
   });
 
@@ -105,13 +99,5 @@ describe('TravelPanel — stale zero-budget FM refusal gate', () => {
       expect(messageRow()).toHaveTextContent(text);
       unmount();
     });
-  });
-
-  it('the shared refusal byte agrees with the hook producer constant', () => {
-    // Producer (useTravelManagement forcedMarch) and consumer (this gate)
-    // read the SAME travelSession.js byte — pin the exact shape once.
-    expect(FM_ZERO_BUDGET_MESSAGE).toBe(
-      'Cannot forced march — the day\'s travel budget is already spent to zero.'
-    );
   });
 });

@@ -1,14 +1,15 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-27 00:49:00
 // useTravelRoutePlanning (travel-route-choices plan §3): the destination-click
 // branching contract — feature OFF → today's single A* commit; visitor origin
 // → named refusal toast + one advisory audit row (owner ruling: route choice
 // is GM-only); GM → generate, then 0 candidates → today's commit / 1 →
 // auto-commit (today's behavior, route identity attached) / 2–3 → the picker.
-// Plus the commit leg (batch write + route_committed row + picker clear), the
-// knowledge-roll legs (pre-commit candidate stamp / post-commit synced write,
-// each with its knowledge_check audit row, one roll per hook), and the
-// trip-death clear (cancel/arrival flip travel inactive → candidates die).
+// Plus the commit leg (write + route_committed row + picker clear; a refused
+// commit leaves the picker open), the trip-death clear (travel inactive →
+// candidates die), the knowledge-roll legs (pre-commit candidate stamp /
+// post-commit synced write, each with its knowledge_check audit row, one roll
+// per hook), and the mount warm-up of both content pools.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import useTravelRoutePlanning from './useTravelRoutePlanning.js';
@@ -65,7 +66,7 @@ function setup({ journeyChoices = true, isLocalhost = true, tmOverrides = {} } =
   const travelMgmt = makeTravelMgmt(tmOverrides);
   const addEntry = vi.fn();
   const showMapToast = vi.fn();
-  const { result } = renderHook(() => useTravelRoutePlanning({
+  const { result, rerender } = renderHook(() => useTravelRoutePlanning({
     campaignName: 'test-campaign',
     mapName: 'test-map',
     isLocalhost,
@@ -73,7 +74,7 @@ function setup({ journeyChoices = true, isLocalhost = true, tmOverrides = {} } =
     hexCols: 30, hexRows: 30, terrain: {}, pois: [], weather: null,
     travelMgmt, addEntry, showMapToast,
   }));
-  return { result, travelMgmt, addEntry, showMapToast };
+  return { result, rerender, travelMgmt, addEntry, showMapToast };
 }
 
 beforeEach(() => {
@@ -107,7 +108,6 @@ describe('planRouteChoice — the branching contract', () => {
   });
 
   it('GM + zero candidates: falls back to today\'s commit (the feature declines the board)', async () => {
-    generateRouteCandidates.mockReturnValue([]);
     const { result, travelMgmt } = setup();
     await act(async () => { await result.current.planRouteChoice(DEST); });
     expect(travelMgmt.setDestinationAndPath).toHaveBeenCalledWith(DEST);
@@ -150,6 +150,8 @@ describe('planRouteChoice — the branching contract', () => {
       boardId: 'test-map',
       pace: 'fast',
       horseback: true,
+      terrain: {},
+      pois: [],
     }));
   });
 });
@@ -170,19 +172,15 @@ describe('commitRoute + picker lifecycle', () => {
     expect(row[0].routeName).toBe('Route wary');
   });
 
-  it('a refused commit (hook returns false) leaves the picker open and logs nothing', async () => {
+  it('a refused commit (travelMgmt returns false) leaves the picker open and logs nothing', async () => {
     const candidates = [makeCandidate('direct'), makeCandidate('wary')];
     generateRouteCandidates.mockReturnValue(candidates);
-    const refused = makeTravelMgmt({ commitRoute: vi.fn(() => false) });
-    useJourneyChoices.mockReturnValue({ journeyChoices: true, saveJourneyChoices: vi.fn() });
-    const addEntry = vi.fn();
-    const { result } = renderHook(() => useTravelRoutePlanning({
-      campaignName: 'test-campaign', mapName: 'test-map', isLocalhost: true,
-      partyPosition: PARTY, hexCols: 30, hexRows: 30, terrain: {}, pois: [], weather: null,
-      travelMgmt: refused, addEntry, showMapToast: vi.fn(),
-    }));
+    const { result, travelMgmt, addEntry } = setup({
+      tmOverrides: { commitRoute: vi.fn(() => false) },
+    });
     await act(async () => { await result.current.planRouteChoice(DEST); });
     act(() => { result.current.commitRoute(candidates[0]); });
+    expect(travelMgmt.commitRoute).toHaveBeenCalledWith(candidates[0]);
     expect(result.current.routeCandidates).toHaveLength(2);
     expect(addEntry).not.toHaveBeenCalled();
   });
@@ -190,63 +188,47 @@ describe('commitRoute + picker lifecycle', () => {
   it('the picker dies with the trip (travel inactive clears the candidates)', async () => {
     const candidates = [makeCandidate('direct'), makeCandidate('wary')];
     generateRouteCandidates.mockReturnValue(candidates);
-    // Mutable travelMgmt holder: the hook's clear effect keys off
-    // travelMgmt.isTravelActive, so flipping the flag + rerendering drives
-    // the cancel/arrival face (the panel unmounts with the trip anyway).
-    let currentMgmt = makeTravelMgmt();
-    useJourneyChoices.mockReturnValue({ journeyChoices: true, saveJourneyChoices: vi.fn() });
-    const { result, rerender } = renderHook(() => useTravelRoutePlanning({
-      campaignName: 'test-campaign', mapName: 'test-map', isLocalhost: true,
-      partyPosition: PARTY, hexCols: 30, hexRows: 30, terrain: {}, pois: [], weather: null,
-      travelMgmt: currentMgmt, addEntry: vi.fn(), showMapToast: vi.fn(),
-    }));
+    const { result, travelMgmt, rerender } = setup();
     await act(async () => { await result.current.planRouteChoice(DEST); });
     expect(result.current.routeCandidates).toHaveLength(2);
 
-    currentMgmt = makeTravelMgmt({ isTravelActive: false });
+    // Cancel/arrival flip travelMgmt.isTravelActive (the panel unmounts with
+    // the trip anyway); the rerender drives the hook's clear effect.
+    travelMgmt.isTravelActive = false;
     rerender();
     expect(result.current.routeCandidates).toEqual([]);
   });
 });
 
 describe('knowledge rolls', () => {
-  it('pre-commit: stamps the candidate hook (d20 ≥ dc) + logs the group check', async () => {
-    const candidates = [makeCandidate('direct'), makeCandidate('wary')];
+  it.each([
+    { ability: 'History', roll: 15, dc: 13, success: true },
+    { ability: 'Arcana', roll: 4, dc: 16, success: false },
+  ])('pre-commit: stamps the $ability hook honestly and logs the group check ($success)', async ({ ability, roll, dc, success }) => {
+    rollD20.mockReturnValue(roll);
+    const candidates = [
+      makeCandidate('direct', {
+        knowledge: [{ id: 'k1', ability, dc, revelation: 'Lore.', roll: null, success: null }],
+      }),
+      makeCandidate('wary'),
+    ];
     generateRouteCandidates.mockReturnValue(candidates);
-    rollD20.mockReturnValue(15);
     const { result, addEntry } = setup();
     await act(async () => { await result.current.planRouteChoice(DEST); });
 
     act(() => { result.current.rollCandidateKnowledge('direct', 0); });
     const stamped = result.current.routeCandidates.find(c => c.id === 'direct').knowledge[0];
-    expect(stamped.roll).toBe(15);
-    expect(stamped.success).toBe(true); // 15 ≥ 13
+    expect(stamped.roll).toBe(roll);
+    expect(stamped.success).toBe(success);
     // The untouched candidate keeps its hook unrolled.
     expect(result.current.routeCandidates.find(c => c.id === 'wary').knowledge[0].roll).toBeNull();
     const row = addEntry.mock.calls.find(([entry]) => entry.action === 'knowledge_check');
-    expect(row[0].ability).toBe('History');
-    expect(row[0].dc).toBe(13);
-    expect(row[0].roll).toBe(15);
-    expect(row[0].success).toBe(true);
+    expect(row[0].ability).toBe(ability);
+    expect(row[0].dc).toBe(dc);
+    expect(row[0].roll).toBe(roll);
+    expect(row[0].success).toBe(success);
     expect(row[0].routeName).toBe('Route direct');
-    expect(row[0].message).toContain('success');
-  });
-
-  it('a failure stamps honestly (nothing surfaces)', async () => {
-    const candidates = [makeCandidate('direct', {
-      knowledge: [{ id: 'k1', ability: 'Arcana', dc: 16, revelation: 'Deep lore.', roll: null, success: null }],
-    }), makeCandidate('wary')];
-    generateRouteCandidates.mockReturnValue(candidates);
-    rollD20.mockReturnValue(4);
-    const { result, addEntry } = setup();
-    await act(async () => { await result.current.planRouteChoice(DEST); });
-
-    act(() => { result.current.rollCandidateKnowledge('direct', 0); });
-    const stamped = result.current.routeCandidates.find(c => c.id === 'direct').knowledge[0];
-    expect(stamped.roll).toBe(4);
-    expect(stamped.success).toBe(false);
-    const row = addEntry.mock.calls.find(([entry]) => entry.action === 'knowledge_check');
-    expect(row[0].message).toContain('failure');
+    expect(row[0].message).toContain(success ? 'success' : 'failure');
   });
 
   it('one roll per hook: a second press on a rolled hook changes nothing', async () => {
@@ -269,14 +251,9 @@ describe('knowledge rolls', () => {
       knowledge: [hook], journeyChallenge: null,
     };
     const rolled = { hook, roll: 9, success: false };
-    const travelMgmt = makeTravelMgmt({ travelRoute, rollRouteKnowledge: vi.fn(() => rolled) });
-    useJourneyChoices.mockReturnValue({ journeyChoices: true, saveJourneyChoices: vi.fn() });
-    const addEntry = vi.fn();
-    const { result } = renderHook(() => useTravelRoutePlanning({
-      campaignName: 'test-campaign', mapName: 'test-map', isLocalhost: true,
-      partyPosition: PARTY, hexCols: 30, hexRows: 30, terrain: {}, pois: [], weather: null,
-      travelMgmt, addEntry, showMapToast: vi.fn(),
-    }));
+    const { result, travelMgmt, addEntry } = setup({
+      tmOverrides: { travelRoute, rollRouteKnowledge: vi.fn(() => rolled) },
+    });
 
     act(() => { result.current.rollCommittedKnowledge(0); });
     expect(travelMgmt.rollRouteKnowledge).toHaveBeenCalledWith(0);
@@ -287,7 +264,7 @@ describe('knowledge rolls', () => {
     expect(row.routeName).toBe('Route direct');
   });
 
-  it('post-commit with nothing to roll (no route / already rolled) logs nothing', async () => {
+  it('post-commit with nothing to roll (travelMgmt declines) logs nothing', async () => {
     const { result, addEntry } = setup(); // rollRouteKnowledge → null
     act(() => { result.current.rollCommittedKnowledge(0); });
     expect(addEntry).not.toHaveBeenCalled();
@@ -298,7 +275,9 @@ describe('mount warm-up', () => {
   it('preloads both content pools so the first click pays no fetch', async () => {
     const { loadTravelRouteArchetypes, loadTravelRouteKnowledge } = await import('../../../services/ui/dataLoader.js');
     setup();
-    await waitFor(() => expect(loadTravelRouteArchetypes).toHaveBeenCalled());
-    expect(loadTravelRouteKnowledge).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(loadTravelRouteArchetypes).toHaveBeenCalled();
+      expect(loadTravelRouteKnowledge).toHaveBeenCalled();
+    });
   });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:56:27
 /**
  * Lane: the distinct effect TYPES dispatched by the EXPIRATION_HANDLERS table
  * in clearExpirationEffects.js that no other lane pins. Tested at the unit
@@ -11,8 +11,11 @@
  *     dominated→charmed mapping) and the merged one-write strip law:
  *     clearExpirationEffects.condition-expiry-log.test.js; charmed strip
  *     preservation: clearExpirationEffects.producer-types.test.js
- *   - main queue types (condition, stunned, speed_zero, remove_active_buff,
- *     feign death, haste, bardic/maneuver flags, etc.): clearExpirationEffects.test.js
+ *   - main queue types (condition, stunned, remove_active_buff, feign death,
+ *     haste, bardic/maneuver flags, etc.): clearExpirationEffects.test.js
+ *     (speed_zero is NOT pinned there — its 2026-12-25 audit trim delegated
+ *     the end-to-end pin to producer-types.test.js, same clearConditionEverywhere
+ *     path as the charmed/condition legs)
  *   - outgoing/incoming queue wiring + Infinity purge seam:
  *     clearAllExpirationEffects_additional.test.js
  *   - rest-scene cleanup (Otto, Flesh to Stone, Prismatic Spray, 8h preserve):
@@ -20,7 +23,8 @@
  *   - aura_of_life_hp_protection_end:
  *     clearExpirationEffects.aura-of-life.test.js (SP-008, stronger merged-write pin)
  *   - hurl_through_hell_return / calm_emotions_end / fly_speed_equals_walk_speed /
- *     dragon_wings / frightful_presence_immunity_grant / weakening_breath_auto_success:
+ *     dragon_wings / frightful_presence_immunity_grant / weakening_breath_auto_success /
+ *     aura_of_purity / holy_aura:
  *     their per-spell clearExpirationEffects.*.test.js files
  *   - Holy Nimbus damage: auraDamageService.test.js + expirations_applyAuraDamage.test.js
  *
@@ -115,25 +119,26 @@ const writesTo = (name, key) =>
 describe('clearExpirationEffects — shape-family types', () => {
   beforeEach(resetMocks);
 
-  it('routes polymorph, animal_shapes, true_polymorph and shapechange to their own revert services', () => {
-    clearExpirationEffects(
-      [
-        { type: 'polymorph' },
-        { type: 'animal_shapes' },
-        { type: 'true_polymorph' },
-        { type: 'shapechange' },
-      ],
-      'Orc', 'Caster', CAMPAIGN,
-    );
+  // Per-type isolation: every handler is called with identical arguments
+  // (targetName, campaignName), so a single merged dispatch could not catch a
+  // pairwise cross-wire (polymorph→revertAnimalShapes still satisfies
+  // times(1)+calledWith). One type per run pins the mapping exactly.
+  const shapeFamily = [
+    { type: 'polymorph', revert: revertPolymorph },
+    { type: 'animal_shapes', revert: revertAnimalShapes },
+    { type: 'true_polymorph', revert: revertTruePolymorph },
+    { type: 'shapechange', revert: revertShapechange },
+  ];
 
-    // Each type dispatches to exactly its own service, exactly once —
-    // a mis-wired handler breaks the times(1) or the not-called pair.
-    expect(revertPolymorph).toHaveBeenCalledTimes(1);
-    expect(revertAnimalShapes).toHaveBeenCalledTimes(1);
-    expect(revertTruePolymorph).toHaveBeenCalledTimes(1);
-    expect(revertShapechange).toHaveBeenCalledTimes(1);
-    for (const revert of [revertPolymorph, revertAnimalShapes, revertTruePolymorph, revertShapechange]) {
-      expect(revert).toHaveBeenCalledWith('Orc', CAMPAIGN);
+  it.each(shapeFamily)('$type routes to its own revert service exactly once — every other revert stays untouched', ({ type, revert }) => {
+    clearExpirationEffects([{ type }], 'Orc', 'Caster', CAMPAIGN);
+
+    expect(revert).toHaveBeenCalledTimes(1);
+    expect(revert).toHaveBeenCalledWith('Orc', CAMPAIGN);
+    for (const other of shapeFamily) {
+      if (other.revert !== revert) {
+        expect(other.revert).not.toHaveBeenCalled();
+      }
     }
   });
 });

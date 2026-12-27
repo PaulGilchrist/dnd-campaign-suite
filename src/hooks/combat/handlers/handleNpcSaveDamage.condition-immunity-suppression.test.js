@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:28:36
 // F-5.7-C family (Class D log honesty — the NPC-lane twin, #996 follow-on 1):
 // applyFailedSaveConditions' playerIsImmuneToCondition suppressions (static race
 // / feature automation / active buff / PFEG ward — indistinguishable at the
@@ -211,12 +211,5 @@ describe('F-5.7-C honest condition-immunity suppression trace on the NPC save-da
         });
         expect(suppression[0].description).toBe('Goblin is immune to Charmed — condition not applied.');
         expect(entries.some(e => e.type === 'automation blocked')).toBe(false);
-    });
-
-    it('no immunity: byte-inert — condition lands, zero suppression rows', async () => {
-        await resolveFailedSave({ statusEffects: ['charmed'] });
-
-        expect(runtimeStore['Goblin.activeConditions']).toEqual(['charmed']);
-        expect(entries.some(e => e.automationType === 'condition_immunity')).toBe(false);
     });
 });

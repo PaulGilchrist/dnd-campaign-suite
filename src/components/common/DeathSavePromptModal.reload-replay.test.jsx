@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:33:56
 // DeathSavePromptModal — reload-replay snapshot hydration
 // (bug-deathsave-concentration-prompts-never-remount-after-reload).
 //
@@ -29,7 +29,7 @@ import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import DeathSavePromptModal from './DeathSavePromptModal.jsx';
 import { readCampaignChangeData } from '../../services/campaign/changeDataSnapshot.js';
-import { clearDeathSavePrompt } from '../../services/combat/conditions/savePromptService.js';
+import { clearDeathSavePrompt, sendDeathSaveResult } from '../../services/combat/conditions/savePromptService.js';
 
 // ── Mocks ──
 
@@ -97,7 +97,10 @@ function emitLivePrompt() {
   });
 }
 
-async function drainMicrotasks() {
+// Drains the adopt lane's promise chain (snapshot read → fence → setPrompts):
+// two macrotask ticks, the same shape as the adopt-fence suite's drain().
+async function drainAdoptLane() {
+  await new Promise(resolve => setTimeout(resolve, 0));
   await new Promise(resolve => setTimeout(resolve, 0));
 }
 
@@ -125,7 +128,9 @@ describe('DeathSavePromptModal — reload-replay snapshot hydration', () => {
     // mirror-gated clear on the prompt's target, no roll, no result POST.
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(clearDeathSavePrompt).toHaveBeenCalledWith(CAMPAIGN, 'QAProbe');
-    await vi.waitFor(() => expect(document.querySelector('.dsp-overlay')).toBeNull());
+    expect(sendDeathSaveResult).not.toHaveBeenCalled();
+    // The advance is synchronous inside fireEvent's act — the overlay is gone.
+    expect(document.querySelector('.dsp-overlay')).toBeNull();
   });
 
   it('seeds nothing from non-prompt keys or cleared (null) prompt entries', async () => {
@@ -136,8 +141,7 @@ describe('DeathSavePromptModal — reload-replay snapshot hydration', () => {
     });
     renderModal();
 
-    await drainMicrotasks();
-    await drainMicrotasks();
+    await drainAdoptLane();
     expect(document.querySelector('.dsp-overlay')).toBeNull();
     expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
   });
@@ -153,12 +157,16 @@ describe('DeathSavePromptModal — reload-replay snapshot hydration', () => {
 
     // THEN the snapshot bytes land carrying the SAME prompt — the
     // appendDeathSavePrompt identity gate must drop it (no queue twin).
-    resolveSnapshot({ 'deathSavePrompt-QAProbe': ARMED });
-    await drainMicrotasks();
-    await drainMicrotasks();
+    await act(async () => {
+      resolveSnapshot({ 'deathSavePrompt-QAProbe': ARMED });
+    });
 
-    expect(document.querySelectorAll('.dsp-overlay')).toHaveLength(1);
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
+    // The live prompt is still the head; a queue twin would render the
+    // " (1 remaining)" counter (promptQueueCounterText) — the modal renders
+    // exactly ONE overlay for the head regardless, so the counter is the
+    // only observable twin signal here.
+    expect(screen.getByText('QAProbe')).toBeInTheDocument();
+    expect(screen.queryByText(/\(\d+ remaining\)/)).not.toBeInTheDocument();
   });
 
   it('a rejected snapshot read stays silent (live SSE lane remains)', async () => {
@@ -166,8 +174,7 @@ describe('DeathSavePromptModal — reload-replay snapshot hydration', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderModal();
 
-    await drainMicrotasks();
-    await drainMicrotasks();
+    await drainAdoptLane();
     expect(document.querySelector('.dsp-overlay')).toBeNull();
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();

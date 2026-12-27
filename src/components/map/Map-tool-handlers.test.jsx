@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:48:08
 // ─── Lane: Map container composite event-handler ROUTING (dispatch bytes) ───
 // OWNED here: Map.jsx's SVG + toolbar dispatchers. Click tool button →
 // active-tool byte → EXACTLY ONE tool handler receives the pointerdown with
@@ -43,6 +43,18 @@
 //   TypeErrored on e.pointerId mid-item-drag; the mid-stroke matrix also
 //   gained the third witness leg (item drag), the OR-gate term no other
 //   row exercised. 13 blocks / 20 cases.
+//
+// 2026-12-27 pass: 13 blocks / 21 cases.
+//   Marker-armed intercept added as its own routing test — the TOOL_MARKER
+//     lane (Map.jsx handleToolPanStart) is the one tool row that receives
+//     NO handler: it drops a labeled landmark through setMapData and
+//     disarms; the toolbar toggle's dispatch bytes stay MapToolbar's.
+//     Previously uncovered on disk (no sibling test drives the intercept).
+//   SSE row gained the ONE-EventSource-per-campaign pin alongside the
+//     exact-payload dispatch (single-shared-connection law).
+//   Dropped the spell matrix row's setRulerMode-not-called assertion —
+//     arm-direction interlock bytes are Map.tool-interlock.test.jsx's and
+//     the row's ruler-off state made it a trivial pin here.
 
 import { render, fireEvent, act, screen, createEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -388,8 +400,6 @@ describe('Map container - tool routing on pointerdown', () => {
         }
         if (spell) {
             fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
-            // The wand must not disturb the ruler lane's arming state
-            expect(handlers.setRulerMode).not.toHaveBeenCalled();
         }
         const svg = container.querySelector('svg');
         fireEvent.pointerDown(svg, { button: 0 });
@@ -413,6 +423,36 @@ describe('Map container - tool routing on pointerdown', () => {
             rulerMode: !!rulerModeOn, rulerStart: null, rulerEnd: null,
             getGridFromEvent: handlers.getGrid,
         }));
+    });
+
+    // Manual-marker intercept (dungeons-lane plan Phase 3): the TOOL_MARKER
+    // tool is the ONE tool lane that receives NO handler — the click is
+    // intercepted inside handleToolPanStart BEFORE the pan/tool lanes and
+    // drops a labeled landmark through the setMapData chokepoint, then
+    // disarms. The toolbar toggle's own dispatch bytes are MapToolbar's.
+    it('marker-armed click drops a landmark at the clicked cell via setMapData, never pans or paints, then disarms', async () => {
+        const { container } = await act(async () => renderMap());
+        fireEvent.click(screen.getByRole('button', { name: /add marker/i }));
+        const svg = container.querySelector('svg');
+        fireEvent.pointerDown(svg, { button: 0 });
+
+        // Intercepted before every tool lane — no handler sees the event.
+        expect(handlers.panStart).not.toHaveBeenCalled();
+        expect(handlers.gridPointerDown).not.toHaveBeenCalled();
+        expect(handlers.selectPointerDown).not.toHaveBeenCalled();
+        // The landmark rides the ONE setMapData chokepoint at the clicked
+        // cell (the mocked getGrid reports gridX/gridY 5).
+        expect(handlers.setMapData).toHaveBeenCalledTimes(1);
+        const next = handlers.setMapData.mock.calls[0][0](createMockMapData());
+        expect(next.pois).toHaveLength(1);
+        expect(next.pois[0]).toEqual(expect.objectContaining({
+            type: 'landmark', label: 'Marker', visible: true, gridX: 5, gridY: 5,
+        }));
+
+        // Placement disarms immediately: the next canvas click is a plain pan.
+        fireEvent.pointerDown(svg, { button: 0 });
+        expect(handlers.panStart).toHaveBeenCalledTimes(1);
+        expect(handlers.setMapData).toHaveBeenCalledTimes(1);
     });
 
     it('active spell drag suppresses ALL tool routing while spell/ruler lanes pass through', async () => {
@@ -551,6 +591,9 @@ describe('Map container - tool routing on pointerdown', () => {
 
     it('combined SSE handler dispatches the exact payload to map and spell-overlay handlers once each', async () => {
         await act(async () => renderMap());
+        // ONE shared connection per campaign (pool-exhaustion law): the
+        // container mounts exactly one Subscriber/EventSource.
+        expect(MockEventSource.instances).toHaveLength(1);
         const eventSource = MockEventSource.instances[0];
         expect(eventSource).toBeTruthy();
         const payload = { type: 'map-data', value: { players: [] } };

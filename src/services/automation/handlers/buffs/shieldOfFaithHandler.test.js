@@ -1,7 +1,7 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 07:13:08
 // Shield of Faith handler contract: target-selection popup shape, +2 AC buff
-// registration into activeBuffs (fresh / already-shielded skip / null &
+// registration into activeBuffs (fresh / already-shielded skip / append onto
 // pre-existing lists), per-target expiration + log, and the pure activeBuffs
 // predicates (isShieldOfFaithActive / getShieldOfFaithBonus, including the
 // acBonus||2 falsy fallback). Class A #1078 (the #1062 duration sibling): the
@@ -116,10 +116,11 @@ describe('shieldOfFaithHandler.handle', () => {
     // row would be a FALSE claim, #1119/#1157/#1163 doctrine), and the
     // fabricated duration never reaches the picker. Strongest form: addEntry
     // NOT called.
+    // Two cases cover the two guard branches: absent spell (normalized to {}
+    // by `action.spell || {}`) and a blank-string duration. Null/empty spell
+    // objects normalize to the identical path and were trimmed as redundant.
     it.each([
         { label: 'spell object is absent', action: { name: 'Shield of Faith' } },
-        { label: 'spell object is null', action: { name: 'Shield of Faith', spell: null } },
-        { label: 'spell object is empty', action: { name: 'Shield of Faith', spell: {} } },
         { label: 'duration is blank', action: { name: 'Shield of Faith', spell: { range: '60 feet', duration: '   ' } } },
     ])('refuses with zero writes when the $label', async ({ action }) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -237,18 +238,15 @@ describe('shieldOfFaithHandler.applyShieldOfFaith', () => {
         ]);
     });
 
-    it('appends to null or pre-existing activeBuffs, carrying the disk-authored duration', async () => {
-        const cases = [
-            [null, [SOF_BUFF]],
-            [[{ name: 'Bless', effect: 'bless' }], [{ name: 'Bless', effect: 'bless' }, SOF_BUFF]],
-        ];
-        for (const [stored, expected] of cases) {
-            runtimeState.getRuntimeValue.mockReturnValue(stored);
-            // The action carries the disk row (duration authored on BOTH
-            // rulesets) — the buff stamp carries it verbatim.
-            await applyShieldOfFaith(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', expected, CAMPAIGN_NAME);
-        }
+    // The null-stored case was trimmed: it writes the identical [SOF_BUFF]
+    // registration the fresh-single-target test above already pins exactly.
+    it('appends to pre-existing activeBuffs, preserving the stored rows and the disk-authored duration', async () => {
+        runtimeState.getRuntimeValue.mockReturnValue([{ name: 'Bless', effect: 'bless' }]);
+        // The action carries the disk row (duration authored on BOTH
+        // rulesets) — the buff stamp carries it verbatim.
+        await applyShieldOfFaith(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+            'Ally1', 'activeBuffs', [{ name: 'Bless', effect: 'bless' }, SOF_BUFF], CAMPAIGN_NAME);
     });
 
     // Class A #1078 → S98/#1163 (FLIPPED pin — the retired fabrication launders

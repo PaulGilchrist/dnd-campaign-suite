@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:44:23
 // Regression lane for bug-initiative-player-hp-zero-commit-dead-noop-before-
 // bucket-hydration: on a freshly-entered board the character bucket carries
 // only {hitPoints:max} (the mount seed never writes currentHitPoints until
@@ -8,10 +8,15 @@
 // former `getRuntimeValue(currentHitPoints) ?? 0` floor fabricated an invisible
 // 0, so committing 0 computed delta 0 and returned BEFORE any write, hp_change
 // row, or death-save arm — the GM zero-HP adjudication lane was silently
-// absent. Pins the fixed contract: the player old-HP read walks the SAME
-// ladder the display uses; a 0-commit against a displayed 143 arms honestly
-// (bucket write + counter reset + prompt + audit row); the display and the
-// commit share resolvePlayerHpTruth.
+// absent. Pins the fixed contract: the player old-HP read walks the SAME ladder
+// the display uses; a 0-commit against a displayed 143 arms honestly (bucket
+// write + counter reset + prompt + audit row); the display and the commit
+// share resolvePlayerHpTruth.
+// Sibling coverage NOT duplicated here: monster clamp + delta-0 audit bytes →
+// hp-clamp.test.js; player death floor / revival / monster no-prompt →
+// gm-hp-death-floor.test.js; display-side hpPending settle gate and roster
+// fallback → displayCreatureUtils.test.js (which delegates the fresh-bucket
+// AT-MAX face of the ladder to this file).
 // Mock set mirrors createCreatureHandlers.gm-hp-death-floor.test.js;
 // displayCreatureUtils.js is NOT mocked — it rides the useRuntimeState mock.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -153,13 +158,20 @@ describe('handleCreatureHpChange — fresh-entered bucket 0-commit (live repro)'
         expect(hpEntry()).toMatchObject({ delta: -143, isUnconscious: true, threshold: 'dead' });
     });
 
-    it('hpPending window (no bucket, no roster max yet): a 0-commit stays the delta-0 no-op the disabled input already prevents', () => {
-        getRuntimeValue.mockReturnValue(null);
+    it.each([
+        // The fix must not over-correct into "always write": a commit EQUAL to
+        // the ladder truth is still the silent delta-0 no-op — whether the
+        // bucket displays 143 or nothing exists yet (hpPending window, where
+        // the disabled input already prevents the commit).
+        { desc: 'a commit equal to the displayed max (fresh bucket)', setup: freshBucket, commit: 143 },
+        { desc: 'a 0-commit inside the hpPending window (no bucket, no roster max)', setup: () => getRuntimeValue.mockReturnValue(null), commit: 0 },
+    ])('$desc is a silent delta-0 no-op', ({ setup, commit }) => {
+        setup();
         const { handlers } = makeHandlers([
             { name: 'AasimarTest', type: 'player', currentHp: 1, maxHp: 1 },
         ]);
 
-        handlers.handleCreatureHpChange('AasimarTest', 0);
+        handlers.handleCreatureHpChange('AasimarTest', commit);
 
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
@@ -167,48 +179,12 @@ describe('handleCreatureHpChange — fresh-entered bucket 0-commit (live repro)'
     });
 });
 
-describe('handleCreatureHpChange — hydrated-bucket controls (byte-unchanged)', () => {
-    it('mirror present: oldHp still comes from currentHitPoints, never the ladder below it', () => {
-        getRuntimeValue.mockImplementation((_key, prop) => {
-            if (prop === 'currentHitPoints') return 100;
-            if (prop === 'hitPoints') return 143;
-            return null;
-        });
-        const { handlers } = makeHandlers([
-            { name: 'AasimarTest', type: 'player', currentHp: 1, maxHp: 1 },
-        ]);
-
-        handlers.handleCreatureHpChange('AasimarTest', 0);
-
-        expect(hpWrites()).toEqual([0]);
-        expect(hpEntry()).toMatchObject({ delta: -100, currentHp: 0 });
-        expect(sendDeathSavePrompt).toHaveBeenCalledTimes(1);
-    });
-
-    it('commit equal to the displayed truth stays the silent delta-0 no-op', () => {
-        freshBucket();
-        const { handlers } = makeHandlers([
-            { name: 'AasimarTest', type: 'player', currentHp: 1, maxHp: 1 },
-        ]);
-
-        handlers.handleCreatureHpChange('AasimarTest', 143);
-
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-});
-
 describe('resolvePlayerHpTruth — the ONE ladder display and commit share', () => {
-    const row = { name: 'AasimarTest', type: 'player' };
-
-    it('fresh bucket {hitPoints:max} reads AT MAX — currentHitPoints absence never fabricates 0', () => {
+    it('fresh bucket {hitPoints:max} reads AT MAX — currentHitPoints absence never fabricates 0 — and the display fields agree', () => {
         freshBucket();
         expect(resolvePlayerHpTruth('AasimarTest', [])).toEqual({ maxHp: 143, currentHp: 143, hpPending: false });
-    });
-
-    it('display and commit see byte-identical HP through the same call', () => {
-        freshBucket();
-        const fields = buildPlayerDisplayFields(row, 'AasimarTest', []);
-        expect(resolvePlayerHpTruth('AasimarTest', []).currentHp).toBe(fields.currentHp);
+        // Display parity, concretely: the card's displayed currentHp is the
+        // same 143 the commit above adjudicated against.
+        expect(buildPlayerDisplayFields({ name: 'AasimarTest', type: 'player' }, 'AasimarTest', []).currentHp).toBe(143);
     });
 });

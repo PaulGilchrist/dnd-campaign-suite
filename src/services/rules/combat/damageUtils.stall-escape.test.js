@@ -1,7 +1,7 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:25:18
 /**
- * Console-LEVEL lane for getCombatContext change-data failures
+ * Console-LEVEL law for getCombatContext change-data failures
  * (backlog 2026-12-01 run O: stall-escape leveling):
  *
  *  - the bounded enter stall escape (App's CAMPAIGN_ENTER_TIMEOUT_MS clock →
@@ -11,11 +11,13 @@
  *    rethrow still reaches the caller with the flagged reason;
  *  - genuine transport faults keep their historical error level: a not-ok
  *    response (carrying changeDataStatus) and a network failure both stay
- *    console.error.
+ *    console.error — neither may ever demote to the stall-escape warn.
  *
- * Envelope handling / activeCreatureName precedence live in
- * damageUtils.test.js and damageUtils.live-active-boundary.test.js —
- * deliberately not re-driven here.
+ * Sibling lanes, deliberately not re-driven here:
+ *  - snapshot mechanics (single-flight slot, joiner fan-out, slot release):
+ *    changeDataSnapshot.test.js;
+ *  - envelope handling / activeCreatureName precedence / null contracts:
+ *    damageUtils.test.js and damageUtils.live-active-boundary.test.js.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
@@ -35,11 +37,9 @@ afterEach(() => {
 
 /** Fetch that hangs until its abort signal fires (a captive proxy). */
 function stubHangingFetch() {
-  const fetchMock = vi.fn((url, opts = {}) => new Promise((_resolve, reject) => {
+  vi.stubGlobal('fetch', vi.fn((url, opts = {}) => new Promise((_resolve, reject) => {
     opts.signal?.addEventListener('abort', () => reject(opts.signal.reason));
-  }));
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
+  })));
 }
 
 describe('getCombatContext stall-escape leveling (run O 2026-12-01)', () => {
@@ -73,32 +73,31 @@ describe('getCombatContext stall-escape leveling (run O 2026-12-01)', () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  it('a fast 500 on the change-data GET still logs at error (fault level unchanged)', async () => {
+  it('genuine transport faults keep error level — a 500 and a network failure never demote to warn', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+
+    // Not-ok response: error carries status + statusText + campaign name,
+    // and strict still rethrows the fetch failure.
+    const fetchMock = vi.fn().mockResolvedValue(
       { ok: false, status: 500, statusText: 'Server Error', json: async () => ({}) }
-    ));
+    );
+    vi.stubGlobal('fetch', fetchMock);
 
     await expect(getCombatContext('fast500-campaign', { strict: true }))
       .rejects.toThrow('change-data fetch failed (500) for fast500-campaign');
-
     expect(errorSpy).toHaveBeenCalledWith(
       '[getCombatContext] Failed to fetch change-data:', 500, 'Server Error', 'for', 'fast500-campaign',
     );
-    expect(warnSpy).not.toHaveBeenCalled();
-  });
 
-  it('a network failure on the change-data GET still logs at error (fault level unchanged)', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
-
+    // Network failure: error carries the thrown message; lenient reads null.
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
     expect(await getCombatContext('offline-campaign')).toBeNull();
-
     expect(errorSpy).toHaveBeenCalledWith(
       '[getCombatContext] Error fetching change-data:', 'offline',
     );
+
+    // Neither genuine fault may ever drop to the stall-escape warn level.
     expect(warnSpy).not.toHaveBeenCalled();
   });
 });

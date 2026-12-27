@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 01:04:42
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import GridAndWalls from './GridAndWalls.jsx';
@@ -13,19 +13,22 @@ import { FLOOR_STYLES } from '../../config/floorStyles.js';
 //   - fog shape rectangles ........................... FogOverlay.test.jsx
 //   - placed items hidden under fog .................. PlacedItems-fog.test.jsx
 //   - floorStyles known/junk config logic ............ config/floorStyles.test.js
+//   - wallStyles known/junk config logic ............. config/wallStyles.test.js
+//   - cavern contour MATH (union silhouette, room holes,
+//     topology survival, determinism) ............... services/maps/cavernContours.test.js
 // Coverage map: fill priority (bgFill > known floorStyle > theme face) -> test 1;
-// pattern defs -> test 2; verbatim geometry -> test 3; linear scaling -> test 4;
-// wall verbatim -> test 5; non-string row survival (the ONLY isWallRow coverage —
-// effectiveWalls.test.js does not unit it) -> test 6; fog filter -> test 7 (it.each);
-// data-cell IDs -> test 8. The component is a pure props->DOM function with no
-// state or memo, so re-render freshness is implied by the verbatim oracles.
-// Decorative pattern internals (stone/grain rect coordinates) are NOT pinned —
-// the behavioral contract is def existence + cell-aligned tile size.
+// pattern defs -> test 2; verbatim geometry + data-cell hitbox ids -> test 3;
+// linear scaling -> test 4; wall verbatim + wall data-cell ids -> test 5;
+// non-string row survival (the ONLY isWallRow coverage — effectiveWalls.test.js
+// does not unit it) -> test 6; fog filter -> test 7 (it.each). The component is
+// a pure props->DOM function with no state or memo, so re-render freshness is
+// implied by the verbatim oracles. Decorative pattern internals (stone/grain
+// rect coordinates) are NOT pinned — the behavioral contract is def existence +
+// cell-aligned tile size.
 // Cavern wall style (owner 2026-12-26): the built face is byte-identical
 // (rect.wall-cell oracles above stay the contract); the cavern lane pins the
 // RENDER face (one silhouette fill + rim path, fog over the traced set, junk
-// fallback) -> cavern tests below. The contour MATH (union silhouette, room
-// holes, determinism) is owned by services/maps/cavernContours.test.js.
+// fallback) -> cavern tests below.
 
 const gridElement = (props) => (
     <svg>
@@ -53,11 +56,15 @@ const lineFacts = (container) => Array.from(container.querySelectorAll('line.gri
 }));
 
 const wallFacts = (container) => Array.from(container.querySelectorAll('rect.wall-cell')).map((rect) => ({
+    cell: rect.getAttribute('data-cell'),
     x: Number(rect.getAttribute('x')),
     y: Number(rect.getAttribute('y')),
     width: Number(rect.getAttribute('width')),
     height: Number(rect.getAttribute('height')),
 }));
+
+// Closed subpaths in a contour path — the `d` carries one `Z` per loop.
+const subpathCount = (d) => d.split('Z').length - 1;
 
 describe('GridAndWalls', () => {
     // Fill priority law (Item 7 F4 theme + owner ruling 2026-12-09 floor
@@ -116,7 +123,19 @@ describe('GridAndWalls', () => {
             { x1: 0, y1: 40, x2: 80, y2: 40 },
             { x1: 0, y1: 80, x2: 80, y2: 80 },
         ]);
-        expect(container.querySelectorAll('rect.grid-cell[data-cell]')).toHaveLength(4);
+        // data-cell="gx,gy" is the machine-readable cell contract automation
+        // uses to locate cells by id instead of measuring grid-bg viewBox
+        // math: row-major ids (a transposed sweep reads differently), each
+        // matching its geometry exactly.
+        const cells = Array.from(container.querySelectorAll('rect.grid-cell[data-cell]'));
+        expect(cells.map((r) => r.getAttribute('data-cell'))).toEqual(['0,0', '1,0', '0,1', '1,1']);
+        const cell = container.querySelector('rect.grid-cell[data-cell="1,1"]');
+        expect(cell).toHaveAttribute('x', '40');
+        expect(cell).toHaveAttribute('y', '40');
+        expect(cell).toHaveAttribute('width', '40');
+        expect(cell).toHaveAttribute('height', '40');
+        // The empty walls set (helper default) paints no wall rects.
+        expect(container.querySelectorAll('rect.wall-cell')).toHaveLength(0);
     });
 
     // Scaling law: a second data point pins linearity at the board extreme —
@@ -130,15 +149,18 @@ describe('GridAndWalls', () => {
         expect(container.querySelectorAll('rect.grid-cell[data-cell]')).toHaveLength(400);
     });
 
-    it('renders wall cells verbatim from "gx,gy" keys', () => {
+    it('renders wall cells verbatim from "gx,gy" keys, with data-cell ids', () => {
         const walls = new Set(['0,0', '2,1', '0,3']);
         const { container } = renderComponent({ gridSize: 4, walls });
 
         expect(wallFacts(container)).toEqual([
-            { x: 0, y: 0, width: 40, height: 40 },
-            { x: 80, y: 40, width: 40, height: 40 },
-            { x: 0, y: 120, width: 40, height: 40 },
+            { cell: '0,0', x: 0, y: 0, width: 40, height: 40 },
+            { cell: '2,1', x: 80, y: 40, width: 40, height: 40 },
+            { cell: '0,3', x: 0, y: 120, width: 40, height: 40 },
         ]);
+        // A walled cell carries its id in ADDITION to (not instead of) the
+        // background hitbox beneath it — both rects share data-cell="0,0".
+        expect(container.querySelectorAll('rect[data-cell="0,0"]')).toHaveLength(2);
     });
 
     // bug-map-walls-unvalidated-nonstring-row-bricks-map-view: a document
@@ -153,7 +175,7 @@ describe('GridAndWalls', () => {
         const walls = new Set(['1,1', 5, null, { a: 1 }]);
         const { container } = renderComponent({ gridSize: 4, walls });
 
-        expect(wallFacts(container)).toEqual([{ x: 40, y: 40, width: 40, height: 40 }]);
+        expect(wallFacts(container)).toEqual([{ cell: '1,1', x: 40, y: 40, width: 40, height: 40 }]);
         expect(container.querySelectorAll('line.grid-line')).toHaveLength(10);
     });
 
@@ -161,9 +183,9 @@ describe('GridAndWalls', () => {
     // hides walls inside fog; a map with no fog data renders everything (the
     // `fog?.has` optional chain is the only path the undefined-fog case walks).
     it.each([
-        { isLocalhost: true, fog: ['0,0'], expected: ['0,0', '80,0'] },
-        { isLocalhost: false, fog: ['0,0'], expected: ['80,0'] },
-        { isLocalhost: false, fog: undefined, expected: ['0,0', '80,0'] },
+        { isLocalhost: true, fog: ['0,0'], expected: ['0,0', '2,0'] },
+        { isLocalhost: false, fog: ['0,0'], expected: ['2,0'] },
+        { isLocalhost: false, fog: undefined, expected: ['0,0', '2,0'] },
     ])('applies fog filter for isLocalhost=$isLocalhost', ({ isLocalhost, fog, expected }) => {
         const { container } = renderComponent({
             gridSize: 3,
@@ -172,38 +194,7 @@ describe('GridAndWalls', () => {
             fog: fog ? new Set(fog) : fog,
         });
 
-        expect(wallFacts(container).map((r) => `${r.x},${r.y}`)).toEqual(expected);
-    });
-
-    // data-cell="gx,gy" is the machine-readable cell contract automation uses
-    // to locate cells by id instead of measuring grid-bg viewBox math.
-    it('stamps data-cell IDs on background and wall cells', () => {
-        const { container } = renderComponent({ gridSize: 3 });
-        const cells = Array.from(container.querySelectorAll('rect.grid-cell[data-cell]'));
-
-        // Row-major sweep, ids match geometry exactly.
-        expect(cells.map((r) => r.getAttribute('data-cell'))).toEqual([
-            '0,0', '1,0', '2,0',
-            '0,1', '1,1', '2,1',
-            '0,2', '1,2', '2,2',
-        ]);
-        const cell = container.querySelector('rect.grid-cell[data-cell="2,1"]');
-        expect(cell).toHaveAttribute('x', '80');
-        expect(cell).toHaveAttribute('y', '40');
-        expect(cell).toHaveAttribute('width', '40');
-        expect(cell).toHaveAttribute('height', '40');
-        // An empty walls set (the helper default) paints no wall rects.
-        expect(container.querySelectorAll('rect.wall-cell')).toHaveLength(0);
-
-        // Walls carry ids in addition to (not instead of) the background cells.
-        const walled = renderComponent({ gridSize: 8, walls: new Set(['2,3', '7,0']) });
-        const wall = walled.container.querySelector('rect.wall-cell[data-cell="2,3"]');
-        expect(wall).toBeInTheDocument();
-        expect(wall).toHaveAttribute('x', '80');
-        expect(wall).toHaveAttribute('y', '120');
-        expect(walled.container.querySelector('rect.wall-cell[data-cell="7,0"]')).toBeInTheDocument();
-        expect(walled.container.querySelector('rect.wall-cell[data-cell="0,7"]')).toBeNull();
-        expect(walled.container.querySelectorAll('rect[data-cell="2,3"]')).toHaveLength(2);
+        expect(wallFacts(container).map((r) => r.cell)).toEqual(expected);
     });
 });
 
@@ -226,10 +217,9 @@ describe('GridAndWalls — cavern wall style', () => {
         expect(fills[0]).toHaveAttribute('fill', 'url(#map-wall-cavern)');
         const d = fills[0].getAttribute('d');
         expect(d).not.toBeNull();
-        expect(d).toContain('Z');
         // The room inside the ring is a hole loop — the silhouette carries
         // more than one closed subpath (outer + hole).
-        expect(d.split('Z').length - 1).toBeGreaterThanOrEqual(2);
+        expect(subpathCount(d)).toBeGreaterThanOrEqual(2);
         expect(rims[0]).toHaveAttribute('d', d);
         // The built rect face is absent in cavern mode.
         expect(container.querySelectorAll('rect.wall-cell')).toHaveLength(0);
@@ -257,7 +247,7 @@ describe('GridAndWalls — cavern wall style', () => {
         // one fewer closed subpath (GM: run + boulder = 2; player: run = 1),
         // and the strings differ.
         expect(playerD).not.toBe(gmD);
-        expect(playerD.split('Z').length - 1).toBe(gmD.split('Z').length - 2);
+        expect(subpathCount(playerD)).toBe(subpathCount(gmD) - 1);
     });
 
     it('carries the rock pattern def only in cavern mode', () => {

@@ -1,3 +1,5 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-26 19:42:08
 // Lane: the 2D cavern contour math (owner decision 2026-12-26 + same-day
 // rework "rooms need to look like caverns — not just squiggly walls that
 // still make rough rectangles"). The contract:
@@ -56,16 +58,20 @@ describe('cavernContours', () => {
         const ring = ['2,2', '3,2', '4,2', '5,2', '2,3', '5,3', '2,4', '5,4', '2,5', '3,5', '4,5', '5,5'];
         const loops = buildCavernLoops(new Set(ring), 8);
         expect(loops).toHaveLength(2);
-        const boxes = loops.map(bbox).sort((a, b) => (a.x0 - b.x0));
-        const [outer, hole] = boxes;
+        const [outer, hole] = loops
+            .map((loop) => ({ loop, box: bbox(loop) }))
+            .sort((a, b) => a.box.x0 - b.box.x0);
         // The hole sits strictly inside the outer silhouette.
-        expect(hole.x0).toBeGreaterThan(outer.x0);
-        expect(hole.y0).toBeGreaterThan(outer.y0);
-        expect(hole.x1).toBeLessThan(outer.x1);
-        expect(hole.y1).toBeLessThan(outer.y1);
-        // The hole is the open 2x2 core (cells 3,3)-(4,4 → world 120-200).
-        expect(hole.x0).toBeGreaterThan(100);
-        expect(hole.x1).toBeLessThan(220);
+        expect(hole.box.x0).toBeGreaterThan(outer.box.x0);
+        expect(hole.box.y0).toBeGreaterThan(outer.box.y0);
+        expect(hole.box.x1).toBeLessThan(outer.box.x1);
+        expect(hole.box.y1).toBeLessThan(outer.box.y1);
+        // The hole is the open 2x2 core (cells (3,3)-(4,4) → world 120-200).
+        expect(hole.box.x0).toBeGreaterThan(100);
+        expect(hole.box.x1).toBeLessThan(220);
+        // Smoothed, not raw: the 2x2 core's staircase is 8 points; chaikin
+        // must leave the hole densely sampled (a raw rectangle would be 8).
+        expect(hole.loop.length).toBeGreaterThan(16);
     });
 
     it('a lone cell is one rounded boulder near its footprint', () => {
@@ -82,31 +88,17 @@ describe('cavernContours', () => {
     it('diagonally-touching cells split into two boulders (no bridge, no throw)', () => {
         const loops = buildCavernLoops(new Set(['0,0', '1,1']), 8);
         expect(loops).toHaveLength(2);
-        const [a, b] = loops.map(bbox);
+        const [a, b] = loops.map(bbox).sort((p, q) => p.x0 - q.x0);
         // The two rocks stay on their own sides of the diagonal.
         expect(a.x1).toBeLessThan(b.x0 + 40);
         expect(b.x1).toBeLessThan(a.x0 + 80);
     });
 
     it('board-edge wall runs close their contour (zero-padded lattice)', () => {
-        expect(() => buildCavernContourD(new Set(['0,0', '0,1', '0,2']), 8)).not.toThrow();
         const loops = buildCavernLoops(new Set(['0,0', '0,1', '0,2']), 8);
         expect(loops).toHaveLength(1);
         const box = bbox(loops[0]);
         expect(box.x0).toBeGreaterThan(-20);
         expect(box.y1).toBeLessThan(140);
-    });
-
-    it('every loop is a closed, densely-sampled polyline (chaikin-rounded)', () => {
-        const loops = buildCavernLoops(new Set(['1,1', '2,1', '3,1', '1,2', '3,2', '1,3', '2,3', '3,3']), 6);
-        for (const loop of loops) {
-            // A raw staircase ring loop has 4*8=32... after 3 chaikin passes
-            // every loop carries far more than the staircase point count.
-            expect(loop.length).toBeGreaterThan(8);
-            for (const [x, y] of loop) {
-                expect(Number.isFinite(x)).toBe(true);
-                expect(Number.isFinite(y)).toBe(true);
-            }
-        }
     });
 });

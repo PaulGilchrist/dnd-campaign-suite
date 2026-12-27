@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 06:03:31
 // fixpass#871 (:1127 BATCH-4 fleet — fixpass#816 retire-echo honest-exit
 // adoption on the Death Strike save lane). The admin-clear / campaign-DELETE
 // lanes null-echo every live savePrompt-* key BEFORE the wipe
@@ -22,6 +22,12 @@
 // The falsifier (the #816 law): a NORMAL resolved save is never mistaken for
 // a clear — the window dispatch precedes the modal's clearPrompt DELETE, so
 // the cleared-key echo can only arrive AFTER the listeners detached.
+// The queue-drain falsifier (the modal family's re-echo pin) does NOT apply
+// here — this waiter is the ONE-flush variant: membership is a static
+// single-element closure and the real sseClient unsubscribe synchronously
+// deletes the handler, so a re-echo can never reach a detached listener;
+// the refusal-row count is resolve-once protected (the caller crosses the
+// single await exactly once). The TERMINAL block below pins that detach.
 // Harness mirrors handlePlainDamage.save-dismissed.test.js (same entry:
 // createLogDamageAndShow) + the modal family's sseClient handler-capture
 // idiom (vi.hoisted-tracked unsubscribe spies).
@@ -190,7 +196,7 @@ describe('Death Strike waitForSaveResult — external-clear retire-echo honest e
     };
 
     beforeEach(() => {
-        getRuntimeValue.mockReset().mockReturnValue(null);
+        getRuntimeValue.mockReset();
         loadCombatSummary.mockReset().mockResolvedValue({
             creatures: [{ name: 'Goblin', type: 'npc', ac: 12, currentHp: 10, maxHp: 10 }],
         });

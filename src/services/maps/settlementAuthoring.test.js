@@ -1,10 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:40:54
 // settlementAuthoring — the pure transform laws behind every GM editing lane
 // (settlement-maps plan §9.4): the place law (registry defaults + name +
 // autoFacing + road snap), the facing laws (road edits re-anchor, moves
 // re-rotate only, manual rotation disarms), the road stroke commit/erase
-// register (consecutive-dedupe, run splitting, id churn) and the delete lane.
+// register (consecutive-dedupe, run splitting, id churn), the delete lane,
+// the unflushed-players merge (snapshot adoption that spares local
+// moves/deletes) and the chip-drop placement lane (kebab id, name dedupe,
+// occupied-cell snap).
 import { describe, it, expect } from 'vitest';
 import {
     createBuildingRow,
@@ -29,7 +32,6 @@ import {
     commitRoadStroke,
     eraseCellFromRoads,
 } from './settlementAuthoring.js';
-import { smoothRoads } from './settlementGeometry.js';
 
 // A road running east along y=10 from x=10 to x=20 (cell centers y=10.5).
 const ROAD = {
@@ -201,11 +203,14 @@ describe('rename / retype / visibility / resize', () => {
         expect(toggleBuildingVisible({ ...row, visible: false }).visible).toBe(true);
     });
 
-    it('resize is cell-stepped, keeps the anchor, and honors the board + cap', () => {
+    it('resize keeps the anchor, clamps to a 1-cell minimum, and honors the board + cell cap', () => {
         expect(resizeBuilding(row, 5, 4, 60)).toMatchObject({ w: 5, h: 4, x: 10, y: 26 });
         expect(resizeBuilding(row, 0, 0, 60)).toMatchObject({ w: 1, h: 1 });
         // board clamp: x=10 on a 12-grid may not exceed 2 cells wide
         expect(resizeBuilding(row, 9, 1, 12).w).toBe(2);
+        // cell cap (SETTLEMENT_MAX_BUILDING_CELLS = 400): 25×25 is refused,
+        // the row comes back unchanged (the server's verdict is the row).
+        expect(resizeBuilding(row, 25, 25, 60)).toEqual(row);
     });
 });
 
@@ -225,8 +230,8 @@ describe('updateBuilding / delete lane', () => {
         expect(next.buildings[1].name).toBe('Renamed');
     });
 
-    it('deleteBuilding / deleteRoad remove by id', () => {
-        expect(deleteBuilding(doc, 'b1').buildings).toHaveLength(1);
+    it('deleteBuilding / deleteRoad remove exactly the named row', () => {
+        expect(deleteBuilding(doc, 'b1').buildings.map((b) => b.id)).toEqual(['b2']);
         expect(deleteRoad(doc, 'r-main').roads).toHaveLength(0);
     });
 });
@@ -285,14 +290,6 @@ describe('eraseCellFromRoads — the erase register', () => {
     });
 });
 
-describe('the geometry contract the transforms ride', () => {
-    it('smoothRoads feeds the facing math the smoothed centerline (sanity pin)', () => {
-        const smoothed = smoothRoads([ROAD]);
-        expect(smoothed[0].id).toBe('r-main');
-        expect(smoothed[0].points.length).toBeGreaterThan(11); // sampled, not just cells
-    });
-});
-
 describe('mergePlayerTokens — the unflushed-players law (indoor bdbdb850d twin)', () => {
     const tok = (id, gridX, extra = {}) => ({ id, name: id, gridX, gridY: 4, ...extra });
 
@@ -301,14 +298,7 @@ describe('mergePlayerTokens — the unflushed-players law (indoor bdbdb850d twin
         expect(mergePlayerTokens([tok('a', 9)], base, base)).toEqual([tok('a', 9)]);
     });
 
-    it('a locally-moved token wins over the snapshot row', () => {
-        const base = [tok('a', 1), tok('b', 2)];
-        const local = [tok('a', 7), tok('b', 2)];
-        const snap = [tok('a', 5), tok('b', 2)];
-        expect(mergePlayerTokens(snap, local, base)).toEqual([tok('a', 7), tok('b', 2)]);
-    });
-
-    it('an untouched token adopts the SNAPSHOT version (server truth)', () => {
+    it('a locally-moved token wins over the snapshot; an untouched token adopts the SNAPSHOT version (server truth)', () => {
         const base = [tok('a', 1), tok('b', 2)];
         const local = [tok('a', 7), tok('b', 2)];
         const snap = [tok('a', 5), tok('b', 2, { name: 'Bee' })];
@@ -352,8 +342,10 @@ describe('placeCharacterToken / createCreatureTokenRow — the chip-drop lane', 
     it('snaps OFF a building-occupied cell to the nearest free one', () => {
         // b1 occupies (20..23, 20..23); the drop inside it moves outward.
         const row = placeCharacterToken(DOC, 'Gimli', 21, 21, 60);
-        const distance = Math.abs(row.gridX - 21) + Math.abs(row.gridY - 21);
-        expect(distance).toBeGreaterThan(0);
+        const occupied = new Set();
+        for (let x = 20; x <= 23; x += 1) for (let y = 20; y <= 23; y += 1) occupied.add(`${x},${y}`);
+        expect(occupied.has(`${row.gridX},${row.gridY}`)).toBe(false);
+        expect(Math.abs(row.gridX - 21) + Math.abs(row.gridY - 21)).toBeGreaterThan(0);
     });
 
     it('dedupes by name and refuses blank names', () => {

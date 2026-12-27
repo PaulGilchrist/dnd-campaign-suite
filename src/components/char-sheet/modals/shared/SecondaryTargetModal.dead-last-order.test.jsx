@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-07
+// @maintained-by-ai 2026-12-26 23:24:42
 //
 // ── SecondaryTargetModal — dead rows sort below the living (run BL heal-picker improve) ──
 // Candidates arrive in board order, so a dead creature rolled first parked a
@@ -7,11 +7,25 @@
 // every heal pick. The shared candidate-list source now applies a STABLE
 // partition — all living rows first (board order preserved), all dead rows
 // last (board order preserved); no wounded-vs-full tiering, no other
-// reordering. Faces are placement-locked elsewhere (dead-cue.test.jsx): the
-// gate here is ORDER only — the dead row keeps its exact shipped face
-// (disabled radio, `Select <Name>, 0 of N HP, Dead` aria,
-// span.secondary-target-dead) wherever it lands.
-import { render, screen, fireEvent } from '@testing-library/react';
+// reordering.
+// Division of labor (do NOT re-add duplicates here):
+//   • ORDER only lives here: the exact partitioned row list + radio aria
+//     order on a fully interleaved roster (the first aria entry also pins the
+//     original bug's regression spec — a dead row rolled first never occupies
+//     radio index 0), plus the all-dead identity branch of partitionDeadLast
+//     (dead.length === targets.length early return — covered nowhere else;
+//     the zero-dead branch is covered by the base spec + dead-cue test 2).
+//   • FACE ownership is dead-cue.test.jsx: its test-1 roster ([dead Goblin,
+//     Wolf]) rides the SAME relocation (Goblin sinks below Wolf), so the
+//     relocated dead row keeping its exact shipped gated face (disabled radio,
+//     cue/row chrome classes, `Select <Name>, 0 of N HP, Dead` aria) is
+//     exercised and locked THERE — this file never re-asserts chrome.
+//   • COMMIT ownership is dead-cue test 1's living-commit leg: same roster,
+//     position-independent getByRole click, confirm disabled/enabled
+//     transitions, and onTargetSelected('Wolf') — selection commits by NAME
+//     (handleSelect(targetName)), so relocation adds no distinct commit
+//     observable here.
+import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const mockGetTargetMapStatuses = vi.fn();
@@ -79,7 +93,9 @@ describe('SecondaryTargetModal - dead rows sort below the living', () => {
         renderPicker([DEAD_GOBBLIN, WOUNDED_WOLF, DEAD_ZOMBIE, WOUNDED_OGRE, FULL_CLERIC]);
 
         // Living first in board order (Wolf, Ogre, Cleric — no wounded-vs-full
-        // tiering), then dead in board order (Goblin, Zombie).
+        // tiering), then dead in board order (Goblin, Zombie). The exact
+        // ariaOrder array also pins the original bug's spec: the dead row
+        // rolled FIRST never occupies radio index 0 (index 0 is Wolf's aria).
         expect(rowNames()).toEqual(['Wolf', 'Ogre', 'Cleric', 'Goblin', 'Zombie']);
         expect(ariaOrder()).toEqual([
             'Select Wolf, 3 of 11 HP',
@@ -90,60 +106,8 @@ describe('SecondaryTargetModal - dead rows sort below the living', () => {
         ]);
     });
 
-    it('keeps the shipped dead-row gate face on the relocated row (placement only)', () => {
-        renderPicker([DEAD_GOBBLIN, WOUNDED_WOLF]);
-
-        const radio = screen.getByRole('radio', { name: 'Select Goblin, 0 of 7 HP, Dead' });
-        expect(radio).toBeDisabled();
-        const cue = screen.getByText('Dead');
-        expect(cue).toHaveClass('secondary-target-dead');
-        const goblinRow = screen.getByText('Goblin').closest('.secondary-target-row');
-        expect(goblinRow).toHaveClass('secondary-target-disabled');
-        // …and it now sits AFTER the living row.
-        expect(rowNames()).toEqual(['Wolf', 'Goblin']);
-    });
-
-    it('a dead row first in board order never occupies radio index 0', () => {
-        renderPicker([DEAD_GOBBLIN, WOUNDED_WOLF]);
-        expect(document.querySelector('input[name="secondaryTarget"]').getAttribute('aria-label'))
-            .toBe('Select Wolf, 3 of 11 HP');
-    });
-
-    it('all-dead and all-living lists render unchanged (identity partition)', () => {
-        const { rerender } = render(<div />);
-        rerender(
-            <SecondaryTargetModal
-                title="Aura of Vitality"
-                targets={[DEAD_ZOMBIE, DEAD_GOBBLIN]}
-                onTargetSelected={vi.fn()}
-                onSkip={vi.fn()}
-                campaignName="test-campaign"
-                liveHp={true}
-                fullHpCue={true}
-            />
-        );
+    it('an all-dead roster renders unchanged (identity partition — no living row to hoist)', () => {
+        renderPicker([DEAD_ZOMBIE, DEAD_GOBBLIN]);
         expect(rowNames()).toEqual(['Zombie', 'Goblin']);
-
-        rerender(
-            <SecondaryTargetModal
-                title="Aura of Vitality"
-                targets={[FULL_CLERIC, DEAD_GOBBLIN, WOUNDED_WOLF]}
-                onTargetSelected={vi.fn()}
-                onSkip={vi.fn()}
-                campaignName="test-campaign"
-                liveHp={true}
-                fullHpCue={true}
-            />
-        );
-        expect(rowNames()).toEqual(['Cleric', 'Wolf', 'Goblin']);
-    });
-
-    it('selection + confirm still commit the relocated living rows correctly', () => {
-        const { onTargetSelected } = renderPicker([DEAD_GOBBLIN, WOUNDED_WOLF]);
-
-        const living = screen.getByRole('radio', { name: 'Select Wolf, 3 of 11 HP' });
-        fireEvent.click(living);
-        fireEvent.click(screen.getByRole('button', { name: /Cast Aura of Vitality/ }));
-        expect(onTargetSelected).toHaveBeenCalledWith('Wolf');
     });
 });

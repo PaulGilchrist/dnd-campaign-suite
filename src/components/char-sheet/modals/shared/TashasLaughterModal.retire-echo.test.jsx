@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 05:38:30
 // TashasLaughterModal — B4-9 external-stranding-census-gap adoption of the
 // fixpass#871 (:1127 BATCH-4 fleet) retire-echo honest-exit idiom per the
 // #875 four-lane adoption template (per-modal detector + modal-owned terminal
@@ -254,5 +254,8 @@ describe('TashasLaughterModal — external-clear retire-echo honest exit (B4-9, 
         expect(aggregateRows).toHaveLength(1);
         const perPromptRows = refusedRows().filter(e => e.automationDetail === 'save_refused');
         expect(perPromptRows).toHaveLength(2);
+        // Each echo refused the prompt IT named — in dispatch order. A membership
+        // miss that re-refused the first orphan twice would pass a count-only check.
+        expect(perPromptRows.map(e => e.targetName)).toEqual(['PlayerAlly', 'PlayerTwo']);
     });
 });

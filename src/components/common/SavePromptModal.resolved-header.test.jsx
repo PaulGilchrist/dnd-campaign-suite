@@ -1,15 +1,22 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:41:05
 // SavePromptModal — header honesty across faces (backlog QE 2026-11-19,
-// re-baseline re-shape backlog 2026-12-01 run J). The ARMED face
-// (Roll Save/Dismiss) keeps the "Saving Throw Required" copy; both faces now
-// show ONE pending-count-only counter — "(N remaining)" counting ONLY
-// still-pending heads behind the current one, nothing at all once this is the
-// last outstanding prompt. The old armed "(x of N)" denominator indexed the
-// live array and re-baselined as heads drained ("(1 of 3)" → "(1 of 2)"),
-// hiding whether a prompt was lost or consumed.
-// Face plumbing (queue dedupe, submission hygiene, roll math) is owned by the
-// sibling suites — not re-tested here.
+// re-baseline re-shape backlog 2026-12-01 run J; trimmed 2026-12-26). The
+// ARMED face (Roll Save/Dismiss) keeps the "Saving Throw Required" copy; the
+// resolved face drops "Required". Both faces show ONE pending-count-only
+// counter — "(N remaining)" counting ONLY still-pending heads behind the
+// current one, nothing at all once this is the last outstanding prompt. The
+// old armed "(x of N)" denominator indexed the live array and re-baselined as
+// heads drained ("(1 of 3)" → "(1 of 2)"), hiding whether a prompt was lost
+// or consumed.
+//
+// Census: the counter math is unit-pinned in savePromptUtils.test.js; the
+// armed SINGLE-prompt no-counter face is pinned in .rendering.test.jsx
+// (exact header text + null .sp-queue-info) — not re-tested here. The
+// full-string header pins ('Saving Throw Required (1 remaining)',
+// 'Saving Throw (1 remaining)', and the no-counter faces) live here, per the
+// .rendering.test.jsx census note. Face plumbing (queue dedupe, submission
+// hygiene, roll math) is owned by the sibling suites — not re-tested here.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -132,32 +139,7 @@ describe('SavePromptModal — resolved-face header honesty', () => {
   beforeEach(() => setupDefaults(rollD20, computeAuraBonus, getRuntimeValue));
   afterEach(cleanupDefaults);
 
-  // ── Criterion 1: armed face unchanged ──
-
-  it('armed single-head face keeps "Saving Throw Required" with no counter', async () => {
-    renderModal();
-    await openPrompt();
-
-    expect(headerText()).toBe('Saving Throw Required');
-    expect(screen.queryByText(/\(\d+ (of|remaining)\)/)).not.toBeInTheDocument();
-  });
-
-  it('armed multi-head face reads "Saving Throw Required (1 remaining)" — no "of" denominator', async () => {
-    // Backlog 2026-12-01 run J: the armed face used to show "(1 of 2)", which
-    // re-baselined against the live array as heads drained. Pending-count-only
-    // copy shares the resolved face's shape.
-    renderModal();
-    await openPrompt();
-    fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
-
-    await waitFor(() => {
-      expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
-    });
-    expect(headerText()).toBe('Saving Throw Required (1 remaining)');
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
-  });
-
-  // ── Criterion 2: resolved face drops "Required" and the stale counter ──
+  // ── Resolved single-head face ──
 
   it('resolved single-head face drops "Required" and renders no counter', async () => {
     renderModal();
@@ -170,39 +152,38 @@ describe('SavePromptModal — resolved-face header honesty', () => {
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
   });
 
-  // ── Criterion 3: multi-head counter decrements honestly ──
+  // ── Queue-drain lifecycle: every header face on one walk ──
 
-  it('resolved face of a queued head keeps "(1 remaining)" — never an "of" face on either stage', async () => {
+  it('queue drain keeps the header honest — armed "(1 remaining)" survives the first resolve, Next Save re-arms the last head with no counter, its resolve drops "Required" again', async () => {
     renderModal();
     await openPrompt();
+
+    // Armed multi-head face: pending-count-only "(1 remaining)" — never the
+    // old "(1 of 2)" denominator that re-baselined against the live array as
+    // heads drained (backlog 2026-12-01 run J).
     fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
     await waitFor(() => {
       expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     });
+    expect(headerText()).toBe('Saving Throw Required (1 remaining)');
+    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
 
+    // Resolved face of a queued head: "Required" drops, the honest pending
+    // count behind the resolved head stays, Next Save advances.
     await rollHeadAndWaitForResult();
-
     expect(headerText()).toBe('Saving Throw (1 remaining)');
     expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Next Save' })).toBeInTheDocument();
-  });
 
-  it('after Next Save the revealed head re-arms "Saving Throw Required" and its own resolve drops the copy again', async () => {
-    renderModal();
-    await openPrompt();
-    fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
-    await waitFor(() => {
-      expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
-    });
-    await rollHeadAndWaitForResult();
-
+    // Next Save reveals head 2 — now the ONLY outstanding prompt: armed copy
+    // restored, no counter at all.
     fireEvent.click(screen.getByRole('button', { name: 'Next Save' }));
     await waitFor(() => {
       expect(screen.getByText('testTarget2')).toBeInTheDocument();
     });
-    // Head 2 is now the only pending prompt: armed copy restored, no counter.
     expect(headerText()).toBe('Saving Throw Required');
 
+    // Its own resolve drops the copy again, with Done closing the queue.
     await rollHeadAndWaitForResult();
     expect(headerText()).toBe('Saving Throw');
     expect(screen.queryByText(/\(\d+ (of|remaining)\)/)).not.toBeInTheDocument();

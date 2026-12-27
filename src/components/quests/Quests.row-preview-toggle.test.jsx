@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
+// @maintained-by-ai 2026-12-26 21:14:20
 // QA backlog 2026-12-02 run T: GM planner rows hard-truncated descriptions
 // at 100 chars with a bare '...' and NO Show-more affordance (the Edit modal
 // was the only way to read the rest). Rows over the 100-char threshold now
@@ -168,11 +168,18 @@ describe('Quests planner row Show more / Show less toggle', () => {
       .toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('toggle clicks never open the editor; row clicks still do (actions unchanged)', () => {
+  it('toggle clicks and keydowns never open the editor; row clicks still do (actions unchanged)', () => {
     renderWithQuests([quest('Long One', longDescription('ONE'))]);
 
     const row = rowFor('Long One');
-    fireEvent.click(within(row).getByRole('button', { name: 'Show more' }));
+    const toggle = within(row).getByRole('button', { name: 'Show more' });
+    fireEvent.click(toggle);
+    expect(screen.queryByText('Edit Quest')).not.toBeInTheDocument();
+
+    // Keyboard parity: Enter/Space pressed while the toggle has focus must
+    // stay on the toggle — the row's open-editor keydown never fires.
+    fireEvent.keyDown(within(row).getByRole('button', { name: 'Show less' }), { key: 'Enter' });
+    fireEvent.keyDown(within(row).getByRole('button', { name: 'Show less' }), { key: ' ' });
     expect(screen.queryByText('Edit Quest')).not.toBeInTheDocument();
 
     fireEvent.click(within(row).getByRole('button', { name: 'Show less' }));

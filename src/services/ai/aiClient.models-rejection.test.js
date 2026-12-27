@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:42:53
 // fixpass#96 follow-on family transport contract: fetchAiModels NEVER rejects
 // — a network rejection (server down, hiccup) degrades to the same
 // { ok: false, error } shape the server path produces (this export's JSDoc
@@ -12,30 +12,32 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { fetchAiModels } from './aiClient.js';
 
-const MODELS_ARGS = { endpoint: 'http://localhost:11434', provider: 'ollama' };
-
 afterEach(() => {
-    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
 });
 
-describe('fetchAiModels — network rejection degrades to ok:false', () => {
-    it('a rejected fetch RESOLVES { ok: false, error } — never a rejection', async () => {
-        global.fetch = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
-        await expect(fetchAiModels(MODELS_ARGS)).resolves.toEqual({
-            ok: false, error: 'Failed to fetch',
-        });
-    });
+// One row per export, one law per row: a rejected fetch RESOLVES the degraded
+// shape (never rejects) AND the request it issued keeps its server contract —
+// models URL + POST + body. Both were previously split across two tests that
+// exercised the same rejected-fetch path; the body shape is pinned NOWHERE
+// else (the component-level stubs mock the aiClient module itself, so the
+// real fetch's URL/method/body are never inspected there).
+const FACES = [
+    {
+        name: 'fetchAiModels',
+        call: () => fetchAiModels({ endpoint: 'http://localhost:11434', provider: 'ollama' }),
+        url: '/api/ai/models',
+        init: { method: 'POST', body: JSON.stringify({ endpoint: 'http://localhost:11434', provider: 'ollama' }) },
+        degraded: { ok: false, error: 'Failed to fetch' },
+    },
+];
 
-    it('the degraded path keeps the request shape (models URL + POST + body)', async () => {
-        const fetchStub = vi.fn(() => Promise.reject(new Error('socket hang up')));
-        global.fetch = fetchStub;
-        await fetchAiModels(MODELS_ARGS);
-        expect(fetchStub).toHaveBeenCalledWith(
-            '/api/ai/models',
-            expect.objectContaining({
-                method: 'POST',
-                body: JSON.stringify({ endpoint: 'http://localhost:11434', provider: 'ollama' }),
-            }),
-        );
+describe('fetchAiModels — network rejection degrades to ok:false, never rejects', () => {
+    it.each(FACES)('$name: a rejected fetch resolves the degraded shape and keeps the request contract', async ({ call, url, init, degraded }) => {
+        const fetchStub = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+        vi.stubGlobal('fetch', fetchStub);
+
+        await expect(call()).resolves.toEqual(degraded);
+        expect(fetchStub).toHaveBeenCalledWith(url, expect.objectContaining(init));
     });
 });

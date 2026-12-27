@@ -293,8 +293,15 @@ function SummonLink({ action, spellUsesUsed, attackerCannotAct, onSummonRow, rec
   const spentClass = (gate && gate.remaining === 0) || rechargeOut ? ' mc-dice-link-spell-spent' : '';
   const clickable = !attackerCannotAct && !!onSummonRow;
   const durationText = action.automation.duration_minutes != null ? `${action.automation.duration_minutes} min` : 'GM-adjudicated';
+  // Class A no-fallback (batch #466 family, monsterSummon.js shape): render
+  // the authored range_ft verbatim; a data-hole row (missing/non-numeric)
+  // omits the range clause — never a fabricated "60 ft". The loud
+  // single-fire guard lives at the press seam (monsterSummon.js validate-
+  // first refusal); the render path has no single-fire seam, so no
+  // per-render console.error here.
+  const rangeText = typeof action.automation.range_ft === 'number' ? `${action.automation.range_ft} ft, ` : '';
   return (
-    <span className={`mc-dice-link mc-dice-link-summon${spentClass}`} data-kind="summon" onClick={clickable ? () => onSummonRow(action) : undefined} role="button" tabIndex={0} title={`Summon ${action.automation.options.map(o => `${o.monster}${o.chance != null ? ` (${Math.round(o.chance * 100)}%)` : ''}`).join(' or ')} — ${action.automation.count != null ? `count ${action.automation.count}, ` : ''}${action.automation.range_ft || 60} ft, ${durationText}`}>
+    <span className={`mc-dice-link mc-dice-link-summon${spentClass}`} data-kind="summon" onClick={clickable ? () => onSummonRow(action) : undefined} role="button" tabIndex={0} title={`Summon ${action.automation.options.map(o => `${o.monster}${o.chance != null ? ` (${Math.round(o.chance * 100)}%)` : ''}`).join(' or ')} — ${action.automation.count != null ? `count ${action.automation.count}, ` : ''}${rangeText}${durationText}`}>
       <i className="fa-solid fa-hat-wizard" /> Summon{usesNote}
     </span>
   );
@@ -337,8 +344,12 @@ function GrantReactionLink({ action, attackerCannotAct, rechargeState, onGrantRe
   const rechargeOut = rechargeSpent(monsterRechargeGate(action, rechargeState));
   const spentClass = rechargeOut ? ' mc-dice-link-spell-spent' : '';
   const clickable = !attackerCannotAct && !!onGrantReactionRow;
+  // Class A no-fallback (batch #466 family): render the authored range_ft
+  // verbatim; a data-hole row (missing/non-numeric) omits the "within N ft"
+  // clause — never a fabricated "60 ft".
+  const rangeText = typeof action.automation.range_ft === 'number' ? `within ${action.automation.range_ft} ft, ` : '';
   return (
-    <span className={`mc-dice-link mc-dice-link-grantreaction${spentClass}`} data-kind="grantreaction" onClick={clickable ? () => onGrantReactionRow(action) : undefined} role="button" tabIndex={0} title={`Grant Reaction — ${action.name}: te ${action.automation.effect} on an armed target within ${action.automation.range_ft || 60} ft, Recharge ${action.recharge || '5-6'} (Rampage prerequisite GM-adjudicated)`}>
+    <span className={`mc-dice-link mc-dice-link-grantreaction${spentClass}`} data-kind="grantreaction" onClick={clickable ? () => onGrantReactionRow(action) : undefined} role="button" tabIndex={0} title={`Grant Reaction — ${action.name}: te ${action.automation.effect} on an armed target${rangeText}Recharge ${action.recharge || '5-6'} (Rampage prerequisite GM-adjudicated)`}>
       <i className="fa-solid fa-fire" /> Incite
     </span>
   );

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 01:03:45
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import MapToolbar from './MapToolbar.jsx';
@@ -97,12 +97,11 @@ describe('MapToolbar — wall style picker', () => {
         expect(Array.from(select.options).map((o) => o.value)).toEqual(['built', 'cavern']);
         fireEvent.change(select, { target: { value: 'built' } });
         expect(onWallStyleChange).toHaveBeenCalledWith('built');
-    });
-
-    it('absent wallStyle reads the Built option (the canonical default shape)', () => {
-        const { container } = renderMapToolbar({ onWallStyleChange: vi.fn() });
-        const select = container.querySelector('select[aria-label="Wall style"]');
-        expect(select.value).toBe('built');
+        // Absent authored field reads the canonical Built default shape.
+        const { container: bare } = renderMapToolbar({ onWallStyleChange: vi.fn() });
+        const bareSelect = bare.querySelector('select[aria-label="Wall style"]');
+        expect(bareSelect).not.toBeNull();
+        expect(bareSelect.value).toBe('built');
     });
 
     it('renders no picker without a handler (visitor/outdoor lanes untouched)', () => {
@@ -221,15 +220,20 @@ describe('MapToolbar', () => {
     });
 
     describe('binary toggles — press dispatches exact args, active + aria-pressed mirror both directions', () => {
-        // Paint-family (#786/#744 dispatch census + 2026-11-24 QF a11y parity):
-        // click arms with the exact tool arg, re-click (double-click) disarms to
-        // 'none'; .active and aria-pressed flip together via the parent's re-render,
-        // and the sibling tools stay false/inactive. Ruler interlock dispatch
+        // Paint-family (#786/#744 dispatch census + 2026-11-24 QF a11y parity)
+        // + the Marker toggle (dungeons-lane plan Phase 3): click arms with the
+        // exact tool arg, re-click (double-click) disarms to 'none'; .active and
+        // aria-pressed flip together via the parent's re-render, and the sibling
+        // tools stay false/inactive. Ruler interlock dispatch
         // (setRulerMode(false)) is owned by Map.tool-interlock.test.jsx.
         it.each([
             ['paint', 'Paint'],
             ['erase', 'Erase'],
             ['select', 'Select'],
+            // MarkerPlacementToggle: same binary idiom and dispatch bytes
+            // (TOOL_MARKER === 'marker'), the only canvas-arming toggle whose
+            // button carries no ruler interlock — do not pin interlock here.
+            ['marker', 'Add marker'],
         ])('%s: arm/disarm dispatch with mirrored pressed+active bytes', (tool, label) => {
             const setTool = vi.fn();
             const { rerender, getByRole } = renderMapToolbar({ tool: 'none', setTool });
@@ -244,8 +248,8 @@ describe('MapToolbar', () => {
             const armed = getByRole('button', { name: label });
             expect(armed).toHaveClass('active');
             expect(armed).toHaveAttribute('aria-pressed', 'true');
-            // The other two paint buttons report false while this one is armed.
-            for (const other of ['Paint', 'Erase', 'Select'].filter(l => l !== label)) {
+            // The other paint buttons report false while this one is armed.
+            for (const other of ['Paint', 'Erase', 'Select', 'Add marker'].filter(l => l !== label)) {
                 expect(getByRole('button', { name: other })).toHaveAttribute('aria-pressed', 'false');
                 expect(getByRole('button', { name: other })).not.toHaveClass('active');
             }

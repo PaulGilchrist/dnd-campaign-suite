@@ -1,23 +1,28 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-15 — item-7 benefit-1 EXECUTION lane (owner ruling
-// "i new disk row", SESSION 10 2026-12-15). The 5e Healer feat's kit-stabilize
-// automation lane: registry type `kit_stabilize` → this handler. Rules text
-// (owner-quoted verbatim, gated-ruling-package item 7): "Stabilize and heal:
-// When you use a healer's kit to stabilize a dying creature, that creature also
-// regains 1 hit point."
+// @maintained-by-ai 2026-12-27 01:53:07
+//
+// The 5e Healer feat's kit-stabilize automation lane: registry type
+// `kit_stabilize` → this handler. Rules text (owner-quoted verbatim,
+// gated-ruling-package item 7): "Stabilize and heal: When you use a healer's
+// kit to stabilize a dying creature, that creature also regains 1 hit point."
 //
 // This lane runs the REAL predicates through the handler (isSpareTheDyingTarget
-// — #109 follow-up 4's '0 HP, not dead, living' gate; healTargetIsDead — the
-// app's canonical dead-to-healing verdict; evaluateAutoExpression — the house
-// resolver, per the bareLaneDiskRows precedent) and OWNS: the Spare-the-Dying-
-// verbatim stabilize stamp (deathSaves [true,true,true] + preserved
-// deathFailures, SP-110), the +1 HP heal idiom (applyHealingDirectly — the
-// tend-lane bucket choke; mocked here exactly as healingHandler.healerKit
-// mocks it, with the exact call args pinned), the campaign-log rows (every-
-// automation-logs: ability_use act row + hp_change audit via logHealingToSSE;
-// W13=A logFeatureRefusal rows on every player-facing refusal), and the popup
-// envelopes. The disk-row census + registry-dispatch pins live in the sibling
-// kitStabilizeHandler.diskRows.test.js (disk-import precedent).
+// — the SP-110 '0 HP, not dead, living' gate; healTargetIsDead — the app's
+// canonical dead-to-healing verdict; evaluateAutoExpression — the house
+// resolver) and OWNS: the Spare-the-Dying-verbatim stabilize stamp
+// (deathSaves [true,true,true] + preserved deathFailures, SP-110), the +1 HP
+// heal idiom (applyHealingDirectly — the tend-lane bucket choke; mocked here
+// exactly as healingHandler.healerKit mocks it, with the exact call args
+// pinned), the campaign-log rows (every-automation-logs: ability_use act row +
+// hp_change audit via logHealingToSSE; W13=A logFeatureRefusal rows on every
+// player-facing refusal), and the popup envelopes.
+//
+// Lane boundaries: the isSpareTheDyingTarget predicate FACES (healthy /
+// isDead / already-Stable) are owned by the SP-110 predicate lane
+// (src/hooks/combat/spellGates.spareTheDying.test.js) — this file pins only
+// the handler wiring on one refusal face. The disk-row census + registry-
+// dispatch + click-payload joint live in the sibling
+// kitStabilizeHandler.diskRows.test.js.
 //
 // SURFACING STATUS: the 5e display lane dedupes feat rows by name, so this
 // row's press surface is pending an owner ruling (dispatch STOP-REPORT) — the
@@ -211,13 +216,14 @@ describe('kitStabilizeHandler', () => {
             expect(result.payload.description).toBe("Healer requires a Healer's Kit.")
         })
 
-        it.each([
-            ['a healthy PC at 45 HP', { currentHitPoints: 45 }],
-            ['an already-Stable PC', { deathSaves: [true, true, true] }],
-            ['a terminal-dead PC', { isDead: 1 }],
-        ])('refuses %s: W13=A refusal row + console.error, zero writes', async (_label, allyOverrides) => {
+        it('refuses an invalid target (a healthy PC at 45 HP): W13=A refusal row + console.error, zero writes', async () => {
+            // The predicate FACES (healthy / isDead / already-Stable) are owned
+            // by the SP-110 predicate lane — spellGates.spareTheDying.test.js
+            // runs the REAL isSpareTheDyingTarget over all of them. This lane
+            // pins only the handler WIRING on one refusal face: loud refusal
+            // row + console.error + popup, before ANY write.
             getCombatContext.mockResolvedValue(dyingCs)
-            seedDyingAlly(allyOverrides)
+            seedDyingAlly({ currentHitPoints: 45 })
             resolveTarget.mockResolvedValue({ target: { name: 'Ally1' } })
             const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 

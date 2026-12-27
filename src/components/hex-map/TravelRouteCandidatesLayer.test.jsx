@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-27 00:45:52
 // TravelRouteCandidatesLayer (travel-route-choices plan §3): the pre-commit
 // candidate lines — one dashed polyline + name label + wide invisible
 // hit-stroke per candidate, click-to-commit with propagation stopped (a line
@@ -40,13 +40,21 @@ describe('TravelRouteCandidatesLayer', () => {
         expect(lines).toHaveLength(2);
         expect(lines[0]).toHaveAttribute('data-testid', 'travel-route-line-direct');
         expect(lines[1]).toHaveAttribute('data-testid', 'travel-route-line-wary');
-        // Visible dashed stroke + hit stroke per candidate.
+        // Visible stroke + wide hit stroke per candidate.
         expect(lines[0].querySelectorAll('polyline')).toHaveLength(2);
         // The name rides the label.
         expect(lines[0].querySelector('text')).toHaveTextContent('Bleak Expanse');
-        // Hues come from the shared palette (distinct from gold).
-        const strokes = [...lines[0].querySelectorAll('polyline')].map(p => p.getAttribute('stroke'));
-        expect(strokes).toContain(ROUTE_CANDIDATE_COLORS[0]);
+        expect(lines[1].querySelector('text')).toHaveTextContent('Open Verge');
+        // The visible stroke is dashed and takes its hue from the shared
+        // palette — each candidate its OWN slot, so no two lines share a
+        // color (distinct from the gold committed path).
+        const visibleStroke = line => [...line.querySelectorAll('polyline')]
+            .find(p => p.getAttribute('stroke') !== 'transparent');
+        expect(visibleStroke(lines[0])).toHaveAttribute('stroke', ROUTE_CANDIDATE_COLORS[0]);
+        expect(visibleStroke(lines[1])).toHaveAttribute('stroke', ROUTE_CANDIDATE_COLORS[1]);
+        expect(visibleStroke(lines[0]).getAttribute('stroke'))
+            .not.toBe(visibleStroke(lines[1]).getAttribute('stroke'));
+        expect(visibleStroke(lines[0])).toHaveAttribute('stroke-dasharray');
     });
 
     it('clicking the hit-stroke commits that candidate and stops propagation (no destination-click underneath)', () => {

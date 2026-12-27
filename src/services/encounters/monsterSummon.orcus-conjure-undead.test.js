@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 03:45:24
 // MA-1957 lane: Orcus "Conjure Undead (1/Day)" (actions[4]) — monster_summon with
 // a 25% wight attempt, chance-less skeleton fallback (zombie is a third, never-
 // picked option — the resolver takes the FIRST chance-less option), count dice
@@ -51,6 +51,18 @@
 //                                          chance+count stack no sibling resolves
 //                                          (drow mage: fallback no count; mephit:
 //                                          count no fallback) — skeletons spawn.
+//
+// 2026-12-27 pass (improve-and-trim): test 1's weak zombie assertion REMOVED
+// (toBeGreaterThan(0) gave no real confidence — zombie is inert data: test 3
+// proves the resolver takes skeleton, the FIRST chance-less option, so zombie's
+// block affects no behavior; the options toEqual already pins the row's
+// reference). Reviewed and deliberately NOT re-pinned here: the count-formula
+// wiring (rollExpression called with automation.count) and the count-after-flip
+// order are canon mephit-press generics — this table cites them, and the
+// scoping rule forbids duplicating covered behavior. Test count unchanged: all
+// 4 tests are lane-unique (row bytes / success+count press / the one
+// chance+fallback+count stack / the suffixed-useKey precedent the wukong lane
+// cites as "#1154 orcus precedent").
 import { describe, it, expect, vi } from 'vitest';
 import {
   isMonsterSummonRow,
@@ -103,7 +115,6 @@ describe('MA-1957 disk data shape', () => {
     expect(SUMMON_ROW.automation.advisory).toContain('destroyed or dismissed');
     expect({ ac: wight.armor_class, hp: wight.hit_points }).toEqual({ ac: 14, hp: 82 });
     expect({ ac: skeleton.armor_class, hp: skeleton.hit_points }).toEqual({ ac: 14, hp: 13 });
-    expect(zombie.hit_points).toBeGreaterThan(0);
   });
 });
 

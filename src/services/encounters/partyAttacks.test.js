@@ -1,10 +1,18 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-26 19:40:44
 // Party attack total lane — the Extra Attack resolution rides the CANONICAL
-// table reader (services/character/extraAttacks.js), so these pins mirror the
-// real class tables' shapes: 5e nests extra_attacks under class_specific
-// (Fighter rows only; Barbarian/Monk/Paladin/Ranger take the flat lv5 rule),
-// 2024 carries it top-level. loadClassData is mocked — the shared cache's own
-// fetch/caching contract is pinned in dataLoader.test.js.
-import { describe, it, expect, vi, afterEach } from 'vitest';
+// table reader (services/character/extraAttacks.js), and the reader's ladder
+// VALUES (Fighter 1/2/3 at lv5/11/20, the flat lv5 rule, the 2024 top-level
+// column) are pinned against the REAL disk tables in
+// src/services/character/extraAttacks.test.js — this file pins only the
+// PARTY-level contract: Σ(1 base + Extra Attack), one table load per ruleset
+// present, silent base-1 for name/level stubs, and loud refusal (console.error
+// + base-1, never a guessed extra) for unresolvable rules/class/table data.
+// The fixtures below mirror the real tables' SHAPES: 5e nests extra_attacks
+// under class_specific (Fighter rows only; Barbarian/Monk/Paladin/Ranger take
+// the flat lv5 rule), 2024 carries it top-level. loadClassData is mocked —
+// the shared cache's own fetch/caching contract is pinned in dataLoader.test.js.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { getPartyAttackTotal } from './partyAttacks.js';
 import { loadClassData } from '../ui/dataLoader.js';
 
@@ -47,38 +55,34 @@ afterEach(() => {
 });
 
 describe('getPartyAttackTotal', () => {
+  // One representative per partyAttacks resolution path — the ladder values
+  // themselves live in extraAttacks.test.js against the real disk tables.
   it.each([
-    ['a 5e Fighter 6 (table extra_attacks 1)', { name: 'T', level: 6, rules: '5e', class: { name: 'Fighter' } }, 2],
-    ['a 5e Fighter 4 (below the threshold)', { name: 'T', level: 4, rules: '5e', class: { name: 'Fighter' } }, 1],
-    ['a 5e Fighter 11 (table extra_attacks 2)', { name: 'T', level: 11, rules: '5e', class: { name: 'Fighter' } }, 3],
-    ['a 5e Fighter 20 (table extra_attacks 3)', { name: 'T', level: 20, rules: '5e', class: { name: 'Fighter' } }, 4],
-    ['a 5e Paladin 5 (no table column — flat lv5 rule)', { name: 'P', level: 5, rules: '5e', class: { name: 'Paladin' } }, 2],
-    ['a 5e Paladin 4 (flat rule not yet)', { name: 'P', level: 4, rules: '5e', class: { name: 'Paladin' } }, 1],
+    ['a 5e Fighter 6 (class_specific table column + base 1)', { name: 'T', level: 6, rules: '5e', class: { name: 'Fighter' } }, 2],
+    ['a 2024 Fighter 5 (top-level column — the 2024 table is the one read)', { name: 'F', level: 5, rules: '2024', class: { name: 'Fighter' } }, 2],
     // The 2024 Paladin table stops at 19 — the missing level row falls
     // through to the flat rule, exactly like the canonical reader.
     ['a 2024 Paladin 20 (table stops at 19 — flat rule)', { name: 'P', level: 20, rules: '2024', class: { name: 'Paladin' } }, 2],
-    ['a 2024 Fighter 5 (top-level extra_attacks)', { name: 'F', level: 5, rules: '2024', class: { name: 'Fighter' } }, 2],
-    ['a 2024 Wizard 5 (no Extra Attack anywhere)', { name: 'W', level: 5, rules: '2024', class: { name: 'Wizard' } }, 1],
+    ['a 2024 Wizard 5 (no Extra Attack anywhere — honest base only)', { name: 'W', level: 5, rules: '2024', class: { name: 'Wizard' } }, 1],
   ])('counts %s', (_name, character, expected) => {
     return expect(getPartyAttackTotal([character])).resolves.toBe(expected);
   });
 
-  it('sums a mixed-ruleset party and loads exactly the tables present', async () => {
-    const total = await getPartyAttackTotal([
+  it.each([
+    ['a mixed-ruleset party', 5, ['5e', '2024'], [
       { name: 'F', level: 6, rules: '5e', class: { name: 'Fighter' } },    // 2
       { name: 'W', level: 5, rules: '2024', class: { name: 'Wizard' } },   // 1
       { name: 'P', level: 5, rules: '5e', class: { name: 'Paladin' } },    // 2
-    ]);
-    expect(total).toBe(5);
-    expect(loadClassData).toHaveBeenCalledWith('5e');
-    expect(loadClassData).toHaveBeenCalledWith('2024');
-    expect(loadClassData).toHaveBeenCalledTimes(2);
-  });
-
-  it('loads no table for an all-5e party', async () => {
-    await getPartyAttackTotal([{ name: 'F', level: 6, rules: '5e', class: { name: 'Fighter' } }]);
-    expect(loadClassData).toHaveBeenCalledTimes(1);
-    expect(loadClassData).toHaveBeenCalledWith('5e');
+    ]],
+    ['an all-5e party loads no 2024 table', 2, ['5e'], [
+      { name: 'F', level: 6, rules: '5e', class: { name: 'Fighter' } },
+    ]],
+  ])('%s: total %i, loads exactly %j', async (_label, expected, expectedLoads, party) => {
+    expect(await getPartyAttackTotal(party)).toBe(expected);
+    for (const rules of expectedLoads) {
+      expect(loadClassData).toHaveBeenCalledWith(rules);
+    }
+    expect(loadClassData).toHaveBeenCalledTimes(expectedLoads.length);
   });
 
   it('counts a name/level stub silently at the universal base (nothing to resolve)', async () => {

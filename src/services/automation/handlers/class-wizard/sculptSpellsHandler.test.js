@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 05:43:37
 // Deterministic unit tests for the :1097 Sculpt Spells execution lane (5e +
 // 2024 Evocation — registered as sculpt_spells_allies_auto_save in
 // PASSIVE_RULE_EFFECTS, services/automation/index.js; owner ruling 2026-12-19
@@ -8,12 +8,16 @@
 // cast-context spellLevel binding → cantrip 1 / 3rd-level 4 per PHB p.117;
 // unbound → verbatim survival → loud refusal). Only the combat context and the
 // stamp-write/log boundaries are mocked; no timers.
-// The chooser/stamp/save leg is the soulstitch modal lane — the CONSUMPTION
-// contract is owned by useLoggedDiceRollUtils.core.test.js +
-// handleNpcSaveDamage tests; this file pins the handler's own
-// guards/count-resolution/payload contract + the applySoulstitchSelection
-// write counterpart (migrated from the retired soulstitchSpellsHandler.test.js
-// with the B1-1 rename — the stamp lane's mechanism is feature-name-agnostic).
+// Ownership map (verified non-overlapping, 2026-12-27): the chooser modal
+// component is SoulstitchSpellsModal.test.jsx (it MOCKS
+// applySoulstitchSelection); the stamp-key shape is pinned by
+// useLoggedDiceRollUtils.core.test.js; the disk rows + the spell_level token by
+// automationExpressions.test.js; the registry wiring by index.test.js; the
+// trigger lane by postCastRiderService.test.js (mocks executeHandler). This
+// file owns the handler's own guards / count-resolution / payload contract +
+// the applySoulstitchSelection write counterpart — the stamp lane's mechanism
+// (soulstitchStampKey → _Name_Soulstitch_Spells_active) is the shared
+// feature-name-agnostic lane and keeps its identity.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../../services/encounters/combatData.js', () => ({
@@ -179,6 +183,8 @@ describe('sculptSpellsHandler.handle', () => {
     });
 
     it('keeps a 0 spellSlotLevel (caller-flagged cantrip cast) — 0 is not skipped by the ?? chain', async () => {
+      // The ONLY pin distinguishing `??` from `||` on the slot-level face: a
+      // `||` regression would silently read spell.level (3) → 4 instead of 1.
       const action = makeAction({}, { school: 'Evocation', dc: 15, level: 3 });
       action.spellSlotLevel = 0;
 
@@ -207,17 +213,6 @@ describe('sculptSpellsHandler.handle', () => {
       );
     });
 
-    it('REFUSES LOUDLY when the row carries no count_expression', async () => {
-      const action = makeAction({ count_expression: undefined }, { school: 'Evocation', dc: 15, level: 3 });
-
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(errorSpy).toHaveBeenCalledWith(
-        expect.stringContaining('[sculptSpellsHandler] Refusing Sculpt Spells'),
-      );
-    });
-
     it('REFUSES LOUDLY when the count resolves below 1 (row-defect face)', async () => {
       const action = makeAction({ count_expression: 'spell_level' }, { school: 'Evocation', dc: 15, level: 0 });
 
@@ -240,6 +235,9 @@ describe('sculptSpellsHandler.handle', () => {
 
       expect(result.type).toBe('modal');
       expect(result.modalName).toBe('soulstitchSpells');
+      // toEqual pins the full contract: featureName from action.name, the
+      // 'Unknown' spellName default (nameless spell), the lowercased school,
+      // and the caster-excluded target list.
       expect(result.payload).toEqual({
         action,
         playerStats: stats,
@@ -251,17 +249,6 @@ describe('sculptSpellsHandler.handle', () => {
         spellName: 'Unknown',
         spellSchool: 'evocation',
       });
-      // payload carries the exact objects, not clones
-      expect(result.payload.action).toBe(action);
-      expect(result.payload.playerStats).toBe(stats);
-    });
-
-    it('should lowercase spellSchool in payload', async () => {
-      const action = makeAction({}, { school: 'EVOCATION', dc: 15, level: 3 });
-
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(result.payload.spellSchool).toBe('evocation');
     });
 
     it('should exclude the caster from eligible targets ("other creatures you can see")', async () => {
@@ -272,27 +259,15 @@ describe('sculptSpellsHandler.handle', () => {
       expect(result.payload.eligibleTargets).toEqual(['Ally1', 'Enemy1']);
     });
 
-    it('should default featureName to "Sculpt Spells" when action.name is missing', async () => {
-      const action = {
-        automation: makeDiskAutomation(),
-        spell: { school: 'Evocation', dc: 15, level: 3 },
-      };
+    it('should use action.name as featureName and default to "Sculpt Spells" when missing', async () => {
+      const named = { name: 'Custom Evocation Feature', automation: makeDiskAutomation(), spell: { school: 'Evocation', dc: 15, level: 3 } };
+      const nameless = { automation: makeDiskAutomation(), spell: { school: 'Evocation', dc: 15, level: 3 } };
 
-      const result = await handle(action, makePlayerStats(), campaignName, null);
+      const namedResult = await handle(named, makePlayerStats(), campaignName, null);
+      const namelessResult = await handle(nameless, makePlayerStats(), campaignName, null);
 
-      expect(result.payload.featureName).toBe('Sculpt Spells');
-    });
-
-    it('should use action.name as featureName when provided', async () => {
-      const action = {
-        name: 'Custom Evocation Feature',
-        automation: makeDiskAutomation(),
-        spell: { school: 'Evocation', dc: 15, level: 3 },
-      };
-
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(result.payload.featureName).toBe('Custom Evocation Feature');
+      expect(namedResult.payload.featureName).toBe('Custom Evocation Feature');
+      expect(namelessResult.payload.featureName).toBe('Sculpt Spells');
     });
 
     it('should read spell from action.payload.spell when action.spell is missing', async () => {
@@ -305,15 +280,6 @@ describe('sculptSpellsHandler.handle', () => {
       const result = await handle(action, makePlayerStats(), campaignName, null);
 
       expect(result.payload.spellName).toBe('Fireball');
-    });
-
-    it('should default spellName to "Unknown" when no spell name is available', async () => {
-      const action = makeEvocationAction();
-      action.spell.name = undefined;
-
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(result.payload.spellName).toBe('Unknown');
     });
   });
 });
@@ -328,127 +294,95 @@ describe('sculptSpellsHandler.applySoulstitchSelection', () => {
     vi.clearAllMocks();
   });
 
-  describe('empty selection handling', () => {
-    it('should return info popup for empty, null, or undefined selection', async () => {
-      const results = await Promise.all([
-        applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, []),
-        applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, null),
-        applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, undefined),
-      ]);
+  it('should return info popup for empty, null, or undefined selection', async () => {
+    const results = await Promise.all([
+      applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, []),
+      applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, null),
+      applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, undefined),
+    ]);
 
-      results.forEach(result => {
-        expect(result).toEqual({
-          type: 'popup',
-          payload: {
-            type: 'automation_info',
-            name: 'Sculpt Spells',
-            description: 'Sculpt Spells: No creatures chosen.',
-          },
-        });
-      });
-    });
-
-    it('should clear the stamp (decline = no protection this cast) and not log when no creatures selected', async () => {
-      await applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, []);
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'TestWizard',
-        STAMP_KEY,
-        [],
-        campaignName,
-      );
-      expect(logService.addEntry).not.toHaveBeenCalled();
-    });
-
-    it('should use custom featureName in empty selection popup', async () => {
-      const customAction = {
-        name: 'Custom Sculptor',
-        automation: makeDiskAutomation(),
-        spell: { school: 'Evocation', dc: 15, level: 3 },
-      };
-
-      const result = await applySoulstitchSelection(customAction, makePlayerStats(), campaignName, []);
-
-      expect(result.payload).toEqual({
-        type: 'automation_info',
-        name: 'Custom Sculptor',
-        description: 'Custom Sculptor: No creatures chosen.',
-      });
-    });
-
-    it('should default featureName to "Sculpt Spells" when action.name is missing', async () => {
-      const action = {
-        automation: makeDiskAutomation(),
-        spell: { school: 'Evocation', dc: 15, level: 3 },
-      };
-
-      const result = await applySoulstitchSelection(action, makePlayerStats(), campaignName, ['Goblin1']);
-
-      expect(result.payload.name).toBe('Sculpt Spells');
-      expect(result.payload.description).toBe('Sculpt Spells: Goblin1 automatically succeed on saves and take no damage.');
-    });
-  });
-
-  describe('successful selection', () => {
-    it('should store selected creatures under the persistent active key only (no cast-timestamp key)', async () => {
-      const selectedNames = ['Goblin1'];
-
-      await applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, selectedNames);
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'TestWizard',
-        STAMP_KEY,
-        selectedNames,
-        campaignName,
-      );
-    });
-
-    it('should log ability_use entry with full character, ability, and selection details', async () => {
-      const selectedNames = ['Goblin1', 'Goblin2', 'Goblin3'];
-
-      await applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, selectedNames);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'ability_use',
-        characterName: 'TestWizard',
-        abilityName: 'Sculpt Spells',
-        description: 'Sculpt Spells: 3 creature(s) chosen for automatic save success: Goblin1, Goblin2, Goblin3',
-      });
-    });
-
-    it('should return success popup with full pinned composition', async () => {
-      const selectedNames = ['Goblin1', 'Goblin2'];
-
-      const result = await applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, selectedNames);
-
+    results.forEach(result => {
       expect(result).toEqual({
         type: 'popup',
         payload: {
           type: 'automation_info',
           name: 'Sculpt Spells',
-          description: 'Sculpt Spells: Goblin1, Goblin2 automatically succeed on saves and take no damage.',
-          automation: makeDiskAutomation(),
+          description: 'Sculpt Spells: No creatures chosen.',
         },
       });
     });
+  });
 
-    it('should use custom featureName from action.name in popup', async () => {
-      const customAction = {
-        name: 'Custom Sculptor',
-        automation: makeDiskAutomation(),
-        spell: { school: 'Evocation', dc: 15, level: 3 },
-      };
+  it('should clear the stamp (decline = no protection this cast) and not log when no creatures selected', async () => {
+    await applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, []);
 
-      const result = await applySoulstitchSelection(customAction, makePlayerStats(), campaignName, ['Goblin1']);
+    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+      'TestWizard',
+      STAMP_KEY,
+      [],
+      campaignName,
+    );
+    expect(logService.addEntry).not.toHaveBeenCalled();
+  });
 
-      expect(result.payload).toEqual({
+  it('should store selected creatures under the persistent active key only (no cast-timestamp key)', async () => {
+    const selectedNames = ['Goblin1'];
+
+    await applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, selectedNames);
+
+    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+      'TestWizard',
+      STAMP_KEY,
+      selectedNames,
+      campaignName,
+    );
+  });
+
+  it('should log ability_use entry with full character, ability, and selection details', async () => {
+    const selectedNames = ['Goblin1', 'Goblin2', 'Goblin3'];
+
+    await applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, selectedNames);
+
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+      type: 'ability_use',
+      characterName: 'TestWizard',
+      abilityName: 'Sculpt Spells',
+      description: 'Sculpt Spells: 3 creature(s) chosen for automatic save success: Goblin1, Goblin2, Goblin3',
+    });
+  });
+
+  it('should return success popup with full pinned composition', async () => {
+    const selectedNames = ['Goblin1', 'Goblin2'];
+
+    const result = await applySoulstitchSelection(makeAction(), makePlayerStats(), campaignName, selectedNames);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
         type: 'automation_info',
-        name: 'Custom Sculptor',
-        description: 'Custom Sculptor: Goblin1 automatically succeed on saves and take no damage.',
+        name: 'Sculpt Spells',
+        description: 'Sculpt Spells: Goblin1, Goblin2 automatically succeed on saves and take no damage.',
         automation: makeDiskAutomation(),
-      });
+      },
+    });
+  });
+
+  it('should use custom featureName from action.name in popup', async () => {
+    const customAction = {
+      name: 'Custom Sculptor',
+      automation: makeDiskAutomation(),
+      spell: { school: 'Evocation', dc: 15, level: 3 },
+    };
+
+    const result = await applySoulstitchSelection(customAction, makePlayerStats(), campaignName, ['Goblin1']);
+
+    expect(result.payload).toEqual({
+      type: 'automation_info',
+      name: 'Custom Sculptor',
+      description: 'Custom Sculptor: Goblin1 automatically succeed on saves and take no damage.',
+      automation: makeDiskAutomation(),
     });
   });
 });

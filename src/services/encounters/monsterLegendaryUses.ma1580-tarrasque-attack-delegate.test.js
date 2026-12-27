@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:50:48
 // MA-1580 lane: Tarrasque legendary_actions "Attack" was plain text with zero
 // affordance — the claw-or-tail choice was never consumable (post-MA-1579 the
 // row was the MA-0510 silent-burn shape: Expend chip armed, click spends,
@@ -24,15 +24,25 @@
 // the base file's 'MA-0021 expend gate — canonical truth-table' describe
 // (CANON #1082).
 //
-// old->new map (this pass, 9→3):
-//   header bytes old:46-52        → deleted (sole uses-lane owner ma1579:39-67;
-//                                    delegate-spend test below proves max:3 arming — #1102 rec, #1038 verified)
+// old->new map (2026-12-18 pass, 9→3; sibling line-cites converted to
+// describe-name pointers per the 2026-12-27 anti-rot pass, verified live):
+//   header bytes old:46-52        → deleted (sole uses-lane owner ma1579
+//                                    'MA-1579 data lock + counter arm' describe;
+//                                    delegate-spend test below proves max:3
+//                                    arming — #1102 rec, #1038 verified)
 //   siblings old:54-70            → deleted (Move byte @ma1581 disk-lock describe, Chomp byte
-//                                    + name-list @ma1582 disk-bytes describe — transitive dups)
+//                                    + name-list @ma1582 'MA-1582 monsters.json disk bytes'
+//                                    describe — transitive dups)
 //   label old:84-88               → folded into spend regex (production log line)
-//   no-delegate old:90-95        → deleted (generic :191-196; Chomp→Bite @ma1582:64-73)
-//   own-turn old:126-134         → deleted (generic :93-97 + ma1579 own-turn leg)
-//   exhausted old:136-143        → deleted (generic :99-103 + ma1579 exhausted leg)
+//   no-delegate old:90-95        → deleted (generic 'MA-0022 delegates_to
+//                                    resolution (Lash → Tentacle)' null-ladder
+//                                    test; Chomp→Bite @ma1582 disk-bytes describe)
+//   own-turn old:126-134         → deleted (generic 'MA-0021 expend / refuse /
+//                                    regain lifecycle' same-turn refusal test +
+//                                    ma1579 own-turn leg)
+//   exhausted old:136-143        → deleted (generic 'MA-0021 expend / refuse /
+//                                    regain lifecycle' exhausted-press test +
+//                                    ma1579 exhausted leg)
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,8 +65,8 @@ const claw = tarrasque.actions.find(a => a.name === 'Claw');
 describe('MA-1580 disk bytes: legendary "Attack" delegates_to Claw, exact-once (§225 hijack-dead)', () => {
   it('fix byte exact-once on disk; child template carries no own numerics; Tail decoy stays prose-only', () => {
     // Raw-file anchor (#1086): the tarrasque fix byte appears exactly once in
-    // monsters.json (10 other monsters delegate "Claw" — the name+delegates_to
-    // pair is what makes this row unique).
+    // monsters.json (several other monsters delegate "Claw" — the name+
+    // delegates_to pair "Attack"+"Claw" is what makes this row unique).
     const raw = fs.readFileSync(path.resolve(__dirname, '../../../public/data/monsters.json'), 'utf8');
     expect(raw.split('"name": "Attack",\n        "delegates_to": "Claw",').length - 1).toBe(1);
 
@@ -90,7 +100,8 @@ describe('MA-1580 resolver-through-production: the delegate lands the REAL Claw 
     expect(claw.damage_dice_primary).toBe('4d8 + 10');
     expect(claw.damage_type_primary).toBe('slashing'); // lowercase disk byte (MA-1262 passthrough family)
     // self-delegation guard on the real row: the master never delegates onward
-    // (unknown-name/no-delegate refusal vocabulary: generic :191-196).
+    // (generic 'MA-0022 delegates_to resolution (Lash → Tentacle)' null-ladder
+    // test owns the unknown-name/no-delegate refusal vocabulary).
     expect(legendaryDelegateAction(tarrasque, claw)).toBeNull();
   });
 });

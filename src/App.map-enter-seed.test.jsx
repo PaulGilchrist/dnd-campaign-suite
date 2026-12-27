@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-26 23:00:43
 /**
  * App-level contract for the active-map authority (owner ruling 2026-12-06,
  * run BI): the change-data '__map__' pointer is CANONICAL for "the table's
@@ -8,19 +8,21 @@
  * PUT …/activate. Pre-fix, the enter seed and the mount lane followed
  * isActive alone, so a visitor fresh-entering a campaign whose GM had merely
  * OPENED board B (with board A still isActive) mounted the board no table
- * lane tracked, and the "View the new map" advisory could never fire (mount
- * self-matched the isActive seed).
+ * lane tracked.
+ *
+ * Both lanes resolve through the SAME authority (resolveTableMap): the pointer
+ * wins when it names a map the campaign's list actually carries; an absent
+ * pointer — or one naming a deleted/foreign map — falls back to isActive,
+ * never a blank board.
  *
  * Pinning seams:
- *  - enter seed precedence: the armed map context (surfaced via MockInitiative's
- *    init-map-name testid) comes from the ENTER SNAPSHOT's '__map__', not from
- *    the isActive flag (the store mirror is mocked null, so only the snapshot
- *    read can produce the B seed — zero-extra-GET law: the read joins the
- *    enter seam's single change-data GET);
- *  - both fallback legs: '__map__' absent → isActive; '__map__' naming a map
- *    the campaign's list does not carry → isActive (no crash, no blank board);
- *  - mount precedence: the Map-click / Check-Again mount lane follows the live
- *    SSE-mirrored '__map__' store over isActive, and a pointer naming a
+ *  - enter seed (parameterized table): the armed roller context (MockInitiative's
+ *    init-map-name testid) follows the ENTER SNAPSHOT's '__map__' over isActive,
+ *    and both fallback legs (absent pointer, stale pointer) land on the isActive
+ *    board. The store mirror is mocked null, so only the snapshot read can seed
+ *    (the read joins the enter seam's single change-data GET — zero-extra-GET);
+ *  - mount: the Map-click lane follows the LIVE SSE-mirrored '__map__' store
+ *    over isActive AND over the tab's armed seed, and a pointer naming a
  *    missing map falls back to the isActive board instead of blanking.
  *
  * Advisory + never-hijack lanes: App.map-deactivated-advisory.test.jsx;
@@ -291,45 +293,43 @@ describe('App - enter seed + mount follow the canonical __map__ pointer', () => 
     setHostname('localhost');
   });
 
-  it('enter seed: snapshot __map__ beats the isActive flag (GM open-only scenario)', async () => {
-    // isActive names board A; the enter snapshot's __map__ names board B.
-    await enterAsVisitor({ __map__: { activeMapName: 'board-b' } });
-    // The armed context follows the snapshot, not the isActive list flag —
-    // the store mirror is mocked null, so ONLY the snapshot read seeds B.
-    await expectSeededContext('board-b');
-    expect(window.alert).not.toHaveBeenCalled();
+  // The enter-seed lane arms the roller context (Initiative's mapName prop)
+  // from the ENTER SNAPSHOT's '__map__', resolved through the same
+  // resolveTableMap authority as the mount lane: the pointer wins when it
+  // names a map the campaign carries; both fallback legs (absent pointer,
+  // stale name for a deleted/foreign map) land on the isActive board.
+  it.each([
+    ['the snapshot __map__ beats the isActive flag (GM open-only scenario)', { __map__: { activeMapName: 'board-b' } }, 'board-b'],
+    ['an absent __map__ falls back to the isActive map', null, 'board-a'],
+    ['a __map__ naming a map the campaign does not carry falls back to isActive', { __map__: { activeMapName: 'ghost-map' } }, 'board-a'],
+    ['a pointer carrying the .json suffix resolves to the same board (slug normalization)', { __map__: { activeMapName: 'board-b.json' } }, 'board-b'],
+  ])('enter seed: %s', async (_case, snapshot, expected) => {
+    await enterAsVisitor(snapshot);
+    await expectSeededContext(expected);
   });
 
-  it('mount: the live SSE-mirrored __map__ wins over the isActive list flag', async () => {
-    await enterAsVisitor({ __map__: { activeMapName: 'board-b' } });
+  it('mount: the live SSE-mirrored __map__ wins over isActive AND the armed enter seed', async () => {
+    // The enter seed armed board-a (isActive, snapshot carries no pointer);
+    // the live mirror now names board-b. The Map click must mount board-b —
+    // the armed seed is deliberately NOT a tier on this lane, so the live
+    // '__map__' store read is the only read that can produce board-b.
+    await enterAsVisitor(null);
     getRuntimeValue.mockImplementation((entity, key) =>
       entity === '__map__' && key === 'activeMapName' ? 'board-b' : null,
     );
-    // The Map click mounts board B — the board the fog/overlay/POI lanes
-    // follow — with no advisory (the mount is already the table's map).
+    // No advisory: the mount is already the table's map.
     await expectMounted('board-b');
   });
 
-  it('fallback leg 1: no __map__ in the snapshot (and no live mirror) seeds + mounts the isActive map', async () => {
-    await enterAsVisitor(null);
-    await expectSeededContext('board-a');
-    await expectMounted('board-a');
-  });
-
-  it('fallback leg 2: __map__ naming a map the campaign does not carry falls back to isActive, no crash', async () => {
+  it('mount: a stale __map__ pointer (map not in the list) falls back to isActive — never a blank board', async () => {
     await enterAsVisitor({ __map__: { activeMapName: 'ghost-map' } });
-    await expectSeededContext('board-a');
     // The live mirror carries the same stale pointer — the mount lane must
-    // still land on a REAL board (never a blank one), via the isActive fallback.
+    // still land on a REAL board (never the waiting placeholder, never an
+    // alert), via the isActive fallback.
     getRuntimeValue.mockImplementation((entity, key) =>
       entity === '__map__' && key === 'activeMapName' ? 'ghost-map' : null,
     );
     await expectMounted('board-a');
     expect(window.alert).not.toHaveBeenCalled();
-  });
-
-  it('pointer with a .json suffix resolves to the same board (slug normalization)', async () => {
-    await enterAsVisitor({ __map__: { activeMapName: 'board-b.json' } });
-    await expectSeededContext('board-b');
   });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:26:05
 // Single console line per failed FACTION SAVE (planner delete-lane
 // console-convergence family, fixpass#95 follow-on — the save-leg mirror of
 // Factions.delete-error-single-log.test.jsx): the whole chain — Factions.jsx
@@ -11,10 +11,14 @@
 // factionsService over a stubbed fetch (unlike the service-mocked siblings
 // Factions.test.jsx, Factions.save-transport-error.test.jsx, and
 // Factions.conflict-reload.test.jsx, which only pin their own layer's
-// silence) — the end-to-end save census lives here. TRIPWIRE: this census
-// FAILS if the component's former "Failed to save faction:" line (shipped
-// until this fix — one failed save emitted TWO red lines) or the funnel's
-// "Failed to save factions:" line is ever re-added.
+// silence) — the end-to-end save census lives here. TRIPWIRE: the
+// toHaveBeenCalledTimes(1) check IS the tripwire (same idiom as the delete
+// twin) — any re-added component "Failed to save faction:" line (shipped
+// until fixpass#95 — one failed save emitted TWO red lines) or funnel
+// "Failed to save factions:" line makes it 2. Trimmed 2026-12-27: the
+// redundant allRed regex block removed (strictly subsumed by the count +
+// exact-copy checks); both surviving tests are faces the siblings' trimmed
+// headers delegate here.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Factions from './Factions.jsx';
@@ -98,14 +102,13 @@ describe('Factions save-failure console census (one line per failure, lane-hones
     expect(screen.getByRole('button', { name: /^save/i })).toBeEnabled();
 
     // Exactly ONE red line, lane-honest faction wording — the service site
-    // ('Error saving Factions:') is the canon survivor; the funnel
-    // ("Failed to save factions:") stays silenced via logError:false and the
-    // component's former "Failed to save faction:" duplicate stays removed.
+    // ('Error saving Factions:') is the canon survivor. The count check IS
+    // the tripwire (same idiom as the delete twin): any re-added funnel
+    // ("Failed to save factions:") or component ("Failed to save faction:")
+    // duplicate makes it 2. A genuine failure must also never ride the
+    // benign-conflict amber channel.
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(errorSpy).toHaveBeenCalledWith('Error saving Factions:', expect.any(TypeError));
-    const allRed = errorSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
-    expect(allRed).not.toMatch(/Failed to save faction:/);
-    expect(allRed).not.toMatch(/Failed to save factions:/);
     expect(warnSpy).not.toHaveBeenCalled();
   });
 

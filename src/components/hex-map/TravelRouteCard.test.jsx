@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-27 00:47:19
 // TravelRouteCard (travel-route-choices plan §3): the picker-option face and
 // the committed read-only face — stable testids (travel-route-option-<id> /
 // travel-route-card / travel-knowledge-hook-<ability>), danger stars on the
@@ -116,19 +116,17 @@ describe('TravelRouteCard — committed face', () => {
         expect(document.querySelector('.travel-route-swatch')).toBeNull();
     });
 
-    it('a failed roll reads honestly (nothing surfaces)', () => {
-        render(
+    it('committed hook faces: a failed roll reads honestly; a locked hook offers the GM the roll', () => {
+        const onRoll = vi.fn();
+        const { rerender } = render(
             <TravelRouteCard
                 route={makeRoute({ hexes: undefined, knowledge: [HOOK_FAILED] })}
-                mode="committed" isLocalhost onRollKnowledge={vi.fn()}
+                mode="committed" isLocalhost onRollKnowledge={onRoll}
             />,
         );
         expect(screen.getByTestId('travel-knowledge-hook-History')).toHaveTextContent('Rolled 4 vs DC 13 — nothing surfaces.');
-    });
 
-    it('an unrolled committed hook offers the GM the roll (post-commit lane)', () => {
-        const onRoll = vi.fn();
-        render(
+        rerender(
             <TravelRouteCard
                 route={makeRoute({ hexes: undefined, knowledge: [HOOK_LOCKED] })}
                 mode="committed" isLocalhost onRollKnowledge={onRoll}

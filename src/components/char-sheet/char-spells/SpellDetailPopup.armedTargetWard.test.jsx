@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-04
+// @maintained-by-ai 2026-12-26 22:26:15
 // Improvement 2026-12-04 run AJ backlog — MM ward warning on the DETAIL popup,
 // one seam EARLIER than the distribute picker's pre-commit role=alert. The
 // picker (MagicMissileTargetPopup) only mounts AFTER the slot is paid
@@ -10,14 +10,14 @@
 // blockChecks.protection-cues.test.js):
 //  (a) gated armed target → role=alert warning with the gate's verbatim
 //      description, dispatch bytes = spell effective level, caster, armed
-//      target, ruleset;
+//      target, ruleset; INFORMS ONLY — the Cast Spell button stays enabled
+//      and still commits (pinned in the same face);
 //  (b) control face silent (leaf null — no ward / ungated cast);
 //  (c) lv6 rung honest-threshold face: the selector's effective level re-drives
 //      the leaf (lv1 gated → lv6 silent, threshold law lives in the leaf);
 //  (d) no armed target → leaf never read;
 //  (e) MM-only scope (spellGates dispatch key): other spells never read it;
-//  (f) INFORMS ONLY — the Cast Spell button stays enabled and still commits;
-//  (g) ward removal while OPEN (targetEffects echo) drops the warning.
+//  (f) ward removal while OPEN (targetEffects echo) drops the warning.
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -139,9 +139,9 @@ beforeEach(() => {
 });
 
 describe('SpellDetailPopup — pre-pay MM ward warning on the armed (Current) target', () => {
-  it('surfaces the gate reason against the armed target before any commit, dispatched with the cast bytes', async () => {
+  it('surfaces the gate reason against the armed target with the cast bytes — INFORMS ONLY: Cast Spell stays enabled and still commits', async () => {
     mockGetCastBlockReason.mockResolvedValue(GLOBE_REASON);
-    renderPopup();
+    const { onCast } = renderPopup();
 
     const warning = await screen.findByTestId('mm-armed-target-blocked');
     expect(warning).toHaveAttribute('role', 'alert');
@@ -156,6 +156,12 @@ describe('SpellDetailPopup — pre-pay MM ward warning on the armed (Current) ta
       WARDED,
       '2024',
     );
+
+    // INFORMS ONLY — the warning must never block the commit itself.
+    const cast = screen.getByRole('button', { name: /Cast Spell/ });
+    expect(cast).toBeEnabled();
+    await userEvent.click(cast);
+    expect(onCast).toHaveBeenCalled();
   });
 
   it('control face: an ungated armed-target cast renders nothing', async () => {
@@ -199,19 +205,6 @@ describe('SpellDetailPopup — pre-pay MM ward warning on the armed (Current) ta
     await waitFor(() => expect(screen.getByRole('button', { name: /Cast Spell/ })).toBeEnabled());
     expect(mockGetCastBlockReason).not.toHaveBeenCalled();
     expect(screen.queryByTestId('mm-armed-target-blocked')).not.toBeInTheDocument();
-  });
-
-  it('informs only — the gated face keeps Cast Spell enabled and still commits', async () => {
-    mockGetCastBlockReason.mockResolvedValue(GLOBE_REASON);
-    const { onCast } = renderPopup();
-
-    const warning = await screen.findByTestId('mm-armed-target-blocked');
-    expect(warning).toBeInTheDocument();
-
-    const cast = screen.getByRole('button', { name: /Cast Spell/ });
-    expect(cast).toBeEnabled();
-    await userEvent.click(cast);
-    expect(onCast).toHaveBeenCalled();
   });
 
   it('a ward removed while OPEN (targetEffects echo) drops the warning', async () => {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-27 05:14:29
 // SavePromptModal — LIVE mid-prompt save-bonus breakdown (DG 2026-11-06 header lie).
 // A mid-prompt activeBuffs change (e.g. stamping a warding_bond saveBonus on the
 // victim's runtime bucket) used to be read only at roll time while the header
@@ -151,14 +151,9 @@ describe('SavePromptModal — live mid-prompt bonus breakdown', () => {
     clearRuntimeState('FeyRanger');
   });
 
-  it('stable case (no mid-prompt change): prompt-open breakdown renders as before', async () => {
-    renderModal();
-    const breakdown = await openBreakdown();
-    expect(breakdown.getByText('DEX +2')).toBeInTheDocument();
-    expect(breakdown.getByText('+5 (Aura of Protection)')).toBeInTheDocument();
-    expect(breakdown.getByText('= +7')).toBeInTheDocument();
-    expect(breakdown.queryByText(/Warding Bond/)).not.toBeInTheDocument();
-  });
+  // The prompt-open base+aura face ("= +7" with DEX +2 / +5 aura) is pinned in
+  // detail by .pre-roll-bonus; the pre-stamp assertion below is the control
+  // this lane needs — no separate stable-case test here.
 
   it('mid-prompt warding_bond saveBonus:-19 stamp re-renders the header BEFORE rolling', async () => {
     renderModal();
@@ -251,88 +246,72 @@ describe('SavePromptModal — live mid-prompt bonus breakdown', () => {
     expect(breakdown.queryByText(/Warding Bond/)).not.toBeInTheDocument();
   });
 
-  // fixpass#620: two-buff display-twin regression. wardingBondHandler's
-  // recast-dedupe (the :95 target-store filter) keeps the handler the only
-  // in-app warding_bond writer, so the shape is defense-only — but when a
-  // store ever holds a saveBonus-less bond BEFORE a bonded stamp, the
-  // display must skip the saveBonus-less row (the truthy gate lives inside
-  // the MAX scan — owner ruling 2026-12-18, fixpass#739) and show the
-  // FOLDED stamp's chip, not hide it (the bare find showed no chip while
-  // the roll folded +5).
-  it('two-buff warding_bond shape: the chip shows the folded stamp the roll applies (no display/roll divergence)', async () => {
+  // Multi-bond warding_bond display twin (fixpass#620, fixpass#739; owner
+  // ruling 2026-12-18, gated addendum 11, verbatim): "They do not sum or take
+  // first. The highest AC is used from any single warding bond." The display
+  // fold (savePromptBreakdown takeMaxSingleBond) and the roll seam
+  // (SavePromptModal.jsx) are SEPARATE MAX scans that could diverge — each
+  // scenario pins that the chip shows the SAME single bond the roll folds.
+  // (Defense-only shapes: wardingBondHandler's recast-dedupe keeps the handler
+  // the only in-app warding_bond writer; the acBonus-side three-bond
+  // discrimination lives in loggedDiceRollUtils.warding-bond.test.js.)
+  it.each([
+    {
+      name: 'a saveBonus-less row is skipped and the folded stamp chip shows',
+      buffs: [
+        { effect: 'warding_bond', name: 'Warding Bond' },
+        { effect: 'warding_bond', saveBonus: 5, name: 'Warding Bond' },
+      ],
+      total: '= +12',
+      chip: '+5 (Warding Bond)',
+      debuff: false,
+      rollLine: 'd20 (15) + 12 (+5 aura from ElderPaladin) +5 [Warding Bond]',
+    },
+    {
+      // first=+3, sum=+9, last=+1 — a first/sum/last reader shows those
+      // instead of the ruling's +5.
+      name: 'the middle bond wins — not first, not sum, not last',
+      buffs: [
+        { effect: 'warding_bond', saveBonus: 3, name: 'Warding Bond' },
+        { effect: 'warding_bond', saveBonus: 5, name: 'Warding Bond' },
+        { effect: 'warding_bond', saveBonus: 1, name: 'Warding Bond' },
+      ],
+      total: '= +12',
+      chip: '+5 (Warding Bond)',
+      debuff: false,
+      rollLine: 'd20 (15) + 12 (+5 aura from ElderPaladin) +5 [Warding Bond]',
+    },
+    {
+      // A "most negative wins" or first-wins reader folds -5/-2 instead.
+      name: 'negative bonds compare honestly — MAX of {-2, -5} is -2, never the most negative',
+      buffs: [
+        { effect: 'warding_bond', saveBonus: -2, name: 'Warding Bond' },
+        { effect: 'warding_bond', saveBonus: -5, name: 'Warding Bond' },
+      ],
+      total: '= +5',
+      chip: '-2 (Warding Bond)',
+      debuff: true,
+      rollLine: 'd20 (15) + 5 (+5 aura from ElderPaladin) -2 [Warding Bond]',
+    },
+  ])('multi-bond warding_bond display twin — $name', async ({ buffs, total, chip, debuff, rollLine }) => {
     getCombatSummary.mockReturnValue({ creatures: [] });
     renderModal();
     const breakdown = await openBreakdown();
     expect(breakdown.getByText('= +7')).toBeInTheDocument();
 
-    stampTargetBuffs([
-      { effect: 'warding_bond', name: 'Warding Bond' },
-      { effect: 'warding_bond', saveBonus: 5, name: 'Warding Bond' },
-    ]);
-    // Display: the saveBonus-less first row is SKIPPED by the MAX scan's
-    // truthy gate, the second row's +5 folds — 2 base + 5 aura + 5 = +12.
-    await waitFor(() => expect(breakdown.getByText('= +12')).toBeInTheDocument());
-    expect(breakdown.getByText('+5 (Warding Bond)')).toBeInTheDocument();
+    stampTargetBuffs(buffs);
+    // Display: the MAX single bond folds — 2 base + 5 aura + the winner.
+    await waitFor(() => expect(breakdown.getByText(total)).toBeInTheDocument());
+    const chipEl = breakdown.getByText(chip);
+    if (debuff) {
+      expect(chipEl.closest('.creature-badge')).toHaveClass('effect-debuff');
+    }
 
-    // Roll: the same MAX scan picks the same row — 15 + 12 = 27 ≥ DC 12.
+    // Roll: the same MAX scan folds the same row — no display/roll divergence
+    // (15 + shown sum ≥ DC 12 in every scenario → success).
     fireEvent.click(screen.getByRole('button', { name: /Roll Save/ }));
     const modal = breakdownModal();
     await waitFor(() => expect(modal.getByText('SAVE SUCCESS')).toBeInTheDocument());
-    expect(modal.getByText('d20 (15) + 12 (+5 aura from ElderPaladin) +5 [Warding Bond]')).toBeInTheDocument();
-  });
-
-  // fixpass#739 display-twin MAX parity (owner ruling 2026-12-18, gated
-  // addendum 11, verbatim): "They do not sum or take first. The highest AC
-  // is used from any single warding bond." The display fold must show the
-  // SAME MAX single bond the roll seam folds — was: first-truthy .find,
-  // which diverged from the MAX roll readers whenever a store held more
-  // than one bonded stamp (defense-only shape: wardingBondHandler's
-  // recast-dedupe keeps it the only in-app writer).
-  it('three-bond warding_bond shape: the display chip shows the MAX single bond the roll folds (middle wins — not first, not sum, not last)', async () => {
-    getCombatSummary.mockReturnValue({ creatures: [] });
-    renderModal();
-    const breakdown = await openBreakdown();
-    expect(breakdown.getByText('= +7')).toBeInTheDocument();
-
-    // Three bonded stamps with the max in the MIDDLE: first=+3, sum=+9,
-    // last=+1 — a first/sum/last reader shows those instead of the ruling's
-    // +5 (the roll lane's three-bond discrimination lives in
-    // loggedDiceRollUtils.warding-bond.test.js; this pins the display twin).
-    stampTargetBuffs([
-      { effect: 'warding_bond', saveBonus: 3, name: 'Warding Bond' },
-      { effect: 'warding_bond', saveBonus: 5, name: 'Warding Bond' },
-      { effect: 'warding_bond', saveBonus: 1, name: 'Warding Bond' },
-    ]);
-    // Display: the MAX single bond (+5) folds — 2 base + 5 aura + 5 = +12.
-    await waitFor(() => expect(breakdown.getByText('= +12')).toBeInTheDocument());
-    expect(breakdown.getByText('+5 (Warding Bond)')).toBeInTheDocument();
-
-    // Roll: the same MAX scan folds the same +5 — 15 + 12 = 27 ≥ DC 12.
-    fireEvent.click(screen.getByRole('button', { name: /Roll Save/ }));
-    const modal = breakdownModal();
-    await waitFor(() => expect(modal.getByText('SAVE SUCCESS')).toBeInTheDocument());
-    expect(modal.getByText('d20 (15) + 12 (+5 aura from ElderPaladin) +5 [Warding Bond]')).toBeInTheDocument();
-  });
-
-  it('negative multi-bond warding_bond shape: the chip shows the honest MAX (-2 of {-2, -5}), never the most negative', async () => {
-    getCombatSummary.mockReturnValue({ creatures: [] });
-    renderModal();
-    const breakdown = await openBreakdown();
-
-    // Negative bonds compare honestly: the highest of {-2, -5} is -2 (a
-    // "most negative wins" or first-wins reader folds -5/-2 instead).
-    stampTargetBuffs([
-      { effect: 'warding_bond', saveBonus: -2, name: 'Warding Bond' },
-      { effect: 'warding_bond', saveBonus: -5, name: 'Warding Bond' },
-    ]);
-    // Display: -2 folds — 2 base + 5 aura − 2 = +5, debuff class.
-    await waitFor(() => expect(breakdown.getByText('= +5')).toBeInTheDocument());
-    expect(breakdown.getByText('-2 (Warding Bond)').closest('.creature-badge')).toHaveClass('effect-debuff');
-
-    // Roll: the same honest MAX folds -2 — 15 + 5 = 20 ≥ DC 12.
-    fireEvent.click(screen.getByRole('button', { name: /Roll Save/ }));
-    const modal = breakdownModal();
-    await waitFor(() => expect(modal.getByText('SAVE SUCCESS')).toBeInTheDocument());
-    expect(modal.getByText('d20 (15) + 5 (+5 aura from ElderPaladin) -2 [Warding Bond]')).toBeInTheDocument();
+    expect(modal.getByText(rollLine)).toBeInTheDocument();
   });
 });

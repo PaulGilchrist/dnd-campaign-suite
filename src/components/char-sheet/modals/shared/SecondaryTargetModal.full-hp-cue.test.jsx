@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-04
+// @maintained-by-ai 2026-12-26 22:21:10
 //
 // ── SecondaryTargetModal — heal-lane full-HP vacancy cue (run AO improve) ──
 // The Cure Wounds/Heal/Healing Word/AoV pickers used to list full-HP candidates
@@ -10,11 +10,19 @@
 // Faces locked here:
 //   1. full-HP candidate + fullHpCue → cue renders, row still selectable, commit
 //      forwards unchanged (cue, not gate);
-//   2. wounded candidate → NO cue (the cue reflects the resolved HP pair);
-//   3. mid-dwell bucket echo refills a liveHp candidate to full → cue appears
-//      without a reopen (live board HP, not a static label);
-//   4. consumers that omit fullHpCue, or carry no resolvable HP pair, render the
-//      unchanged bare-name face (opt-in per lane, criterion 4).
+//   2. mixed roster → ONLY the full rows are cued (chip + aria); the wounded row
+//      keeps its cue-free face — the cue reflects the resolved HP pair PER ROW;
+//   3. consumers that omit fullHpCue render the unchanged bare-name face
+//      (opt-in per lane);
+//   4. no resolvable HP pair → bare face, no fabricated cue (name-only roster);
+//   5. mid-dwell bucket echo refills a liveHp candidate to full → cue appears
+//      without a reopen (live board HP, not a static label), zero store writes.
+// Coverage map (do NOT re-add duplicates here): the wounded-row negative and the
+// liveHp pair-suppression controls are pinned in the siblings (inverted-hp /
+// interleaved-hp-pair / dead-last-order); the host-arming decisions live in the
+// consumer lanes (CharBonusActions.healingWordVacancyCue, MassCureWoundsModal,
+// HealingPoolModal.full-hp-cue). This suite owns the chip/aria COMPOSITION on
+// the cue-armed lane.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -29,7 +37,7 @@ vi.mock('../../../../services/maps/spellOverlayService.js', async (importOrigina
 });
 
 import SecondaryTargetModal from './SecondaryTargetModal.jsx';
-import { setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
+import { setRuntimeObject, clearRuntimeState } from '../../../../hooks/runtime/useRuntimeState.js';
 
 const CAMPAIGN = 'test-campaign';
 const WOLF = 'Wolf';
@@ -65,6 +73,7 @@ describe('SecondaryTargetModal - fullHpCue vacancy disclosure', () => {
         vi.stubGlobal('fetch', fetchMock);
         fetchMock.mockClear();
         mockGetTargetMapStatuses.mockReset().mockResolvedValue(null);
+        clearRuntimeState(CLESTIC); // live-echo lane seed — deterministic start per test
     });
 
     afterEach(() => {
@@ -89,25 +98,25 @@ describe('SecondaryTargetModal - fullHpCue vacancy disclosure', () => {
         expect(onTargetSelected).toHaveBeenCalledWith(WOLF);
     });
 
-    it('shows NO cue for a wounded candidate (3/11 board wolf)', () => {
-        renderPicker([
-            { name: WOLF, type: 'creature', currentHp: 3, maxHp: 11 },
-        ]);
-
-        expect(screen.queryByText('At full HP')).not.toBeInTheDocument();
-        expect(screen.getByRole('radio', { name: `Select ${WOLF}, 3 of 11 HP` })).toBeInTheDocument();
-    });
-
-    it('marks ONLY the full rows on a mixed roster', () => {
+    // The wounded-row negative rides the mixed roster: a per-row discrimination
+    // test bites BOTH directions (an always-cue mutant fails the Goblin leg, a
+    // never-cue mutant fails the Wolf leg) — strictly stronger than a standalone
+    // wounded-only render of the same code path.
+    it('marks ONLY the full rows on a mixed roster — wounded rows keep their cue-free chip AND aria face', () => {
         renderPicker([
             { name: WOLF, type: 'creature', currentHp: 11, maxHp: 11 },
             { name: 'Goblin', type: 'creature', currentHp: 3, maxHp: 11 },
         ]);
 
+        // One cue on the roster: the full-HP row only, chip and row-scoped.
         expect(screen.getAllByText('At full HP')).toHaveLength(1);
         const wolfRow = screen.getByText(WOLF).closest('.secondary-target-row');
         expect(wolfRow).toHaveTextContent('At full HP');
-        expect(screen.getByText('Goblin').closest('.secondary-target-row')).not.toHaveTextContent('At full HP');
+        const goblinRow = screen.getByText('Goblin').closest('.secondary-target-row');
+        expect(goblinRow).not.toHaveTextContent('At full HP');
+        // The wounded row's aria keeps its cue-free segment too — the cue is
+        // per-row (the resolved HP pair), never a roster-wide flag.
+        expect(screen.getByRole('radio', { name: `Select Goblin, 3 of 11 HP` })).toBeInTheDocument();
     });
 
     it('renders byte-identical faces for consumers that omit fullHpCue (opt-in per lane)', () => {

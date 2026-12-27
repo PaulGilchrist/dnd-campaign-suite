@@ -1,12 +1,15 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-27 00:32:57
 // randomEventService × route archetype bias (travel-route-choices plan §4):
-// the committed route's archetype shifts the roll exactly like the
-// terrain/weather mods — eventChanceBreakdown gains the routeMod leg (the
-// TravelPanel Events row attributes it), shouldTriggerEvent reads the same
-// total, and generateRandomEvent's type weights multiply by the archetype's
-// eventWeights (the table stays the one content source — biases reshape,
-// never add). No archetype = byte-identical pre-feature behavior.
+// this file owns the SERVICE side of the routeMod leg — the committed
+// route's archetype eventChanceBias rides eventChanceBreakdown exactly like
+// terrain/weather (the TravelPanel Events row attributes it) and
+// shouldTriggerEvent's roll reads the SAME biased total. The modShift leg
+// (travel-events-expansion plan §1) also lives here. Display-side
+// attribution is pinned in TravelPanel.route-picker.test.jsx, the
+// archetype eventWeights pick bias in travelEventPool.test.js, and the
+// none/invalid no-roll lane in randomEventService.effective-event-chance
+// .test.js — none of those are duplicated here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   eventChanceBreakdown,
@@ -18,32 +21,23 @@ const INFILTRATION = {
   id: 'infiltration', label: 'Enemy Territory',
   eventChanceBias: 0.03, eventWeights: { combat: 1.8, npc: 1.4 },
 };
-const WILDERNESS = {
-  id: 'wilderness', label: 'Wilderness',
-  eventChanceBias: 0, eventWeights: { navigation: 2 },
-};
+const RAIN = { condition: 'rain', label: 'Rain', encounterMod: 10 };
 
 describe('eventChanceBreakdown — the routeMod leg', () => {
   it('adds the archetype bias on top of base + terrain + weather', () => {
-    expect(eventChanceBreakdown('plains', null, 'normal', INFILTRATION)).toEqual({
-      base: 0.12, terrainMod: 0, weatherMod: 0, routeMod: 0.03, modShift: 0, total: expect.closeTo(0.15, 10),
+    // swamp (+0.08) + rain (+0.10) + infiltration (+0.03) on a 0.12 base:
+    // every leg lands in its own field and sums into the total.
+    expect(eventChanceBreakdown('swamp', RAIN, 'normal', INFILTRATION)).toEqual({
+      base: 0.12, terrainMod: 0.08, weatherMod: 0.1, routeMod: 0.03, modShift: 0,
+      total: expect.closeTo(0.33, 10),
     });
   });
 
-  it('no archetype (or a malformed one) → routeMod 0, byte-identical totals', () => {
+  it('no archetype (or a non-numeric bias) → routeMod 0, byte-identical totals', () => {
     const without = eventChanceBreakdown('swamp', null, 'normal');
     expect(without.routeMod).toBe(0);
     expect(eventChanceBreakdown('swamp', null, 'normal', null)).toEqual(without);
-    expect(eventChanceBreakdown('swamp', null, 'normal', {})).toEqual(without);
     expect(eventChanceBreakdown('swamp', null, 'normal', { eventChanceBias: 'high' })).toEqual(without);
-    // A real archetype with a zero bias (wilderness) also rides routeMod 0.
-    expect(eventChanceBreakdown('swamp', null, 'normal', WILDERNESS)).toEqual(without);
-  });
-
-  it('a zero-frequency roll stays all-zero — the bias never resurrects a none roll', () => {
-    expect(eventChanceBreakdown('plains', null, 'none', INFILTRATION)).toEqual({
-      base: 0, terrainMod: 0, weatherMod: 0, routeMod: 0, modShift: 0, total: 0,
-    });
   });
 
   it('the eventModShift leg rides the SAME breakdown (travel-events-expansion plan §1)', () => {
@@ -67,8 +61,8 @@ describe('shouldTriggerEvent — the roll reads the biased total', () => {
     randomSpy.mockReturnValue(0.13);
     expect(shouldTriggerEvent('plains', null, 'normal')).toBe(false);
     expect(shouldTriggerEvent('plains', null, 'normal', INFILTRATION)).toBe(true);
-    const biased = effectiveEventChance('plains', null, 'normal', INFILTRATION);
-    randomSpy.mockReturnValue(biased);
+    // The biased total itself is the strict-< boundary (shared-formula proof).
+    randomSpy.mockReturnValue(effectiveEventChance('plains', null, 'normal', INFILTRATION));
     expect(shouldTriggerEvent('plains', null, 'normal', INFILTRATION)).toBe(false);
   });
 });

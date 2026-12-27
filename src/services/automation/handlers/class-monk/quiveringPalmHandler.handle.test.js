@@ -1,12 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 03:45:19
 // handle() edge-case lane for quiveringPalmHandler: resource/cost RESOLUTION defaults —
 // `auto.cost?.amount || 3`, `auto.cost?.resource || 'kiPoints'`, `?? maxResource` fallback,
 // resourceLabel ternary, and monkFocusPointMax's optional-chain crash guard.
 // Seam map for the cluster: happy path + lastAttack-precondition refusals + modal path →
 // quiveringPalmHandler.test.js; null-combat-context route to the '!targetName' refusal →
 // nullContext.test.js; addEntry rejection-injection catches → catchCoverage.test.js.
-// This file owns the no-target refusal (live context, no selected target) and every
+// This file owns the no-target refusal (live context, no selected target — the
+// cs non-null ternary arm, with getTargetFromAttacker positively pinned as the
+// resolution route; the cs=null arm lives in nullContext.test.js) and every
 // insufficient-resource refusal variant (label + zero-max), each pinned full-string with
 // no-side-effect guards so refusals are proven inert (no ki spent, no vibrations set).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -117,9 +119,8 @@ describe('quiveringPalmHandler.handle — refusals', () => {
     const ps = makePlayerStats();
     const action = makeAction();
 
-    getCombatContext.mockResolvedValue({
-      creatures: [{ name: 'Goblin', type: 'monster' }],
-    });
+    const cs = { creatures: [{ name: 'Goblin', type: 'monster' }] };
+    getCombatContext.mockResolvedValue(cs);
     getTargetFromAttacker.mockReturnValue(null);
     getRuntimeValue.mockImplementation(okRuntime({ resource: 'kiPoints', value: 5 }));
 
@@ -128,6 +129,10 @@ describe('quiveringPalmHandler.handle — refusals', () => {
     expect(result.type).toBe('popup');
     expect(result.payload.type).toBe('automation_info');
     expect(result.payload.description).toBe('Quivering Palm — No target selected.');
+    // This test's ternary arm: cs non-null, so target resolution MUST go through
+    // getTargetFromAttacker(cs, playerName) — the mirror of nullContext.test.js's
+    // not-called guard on the cs-null route.
+    expect(getTargetFromAttacker).toHaveBeenCalledWith(cs, 'TestMonk');
     // Refusal must be inert: no ki deducted, no vibrations set.
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });

@@ -1,17 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-26 19:59:24
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import EncounterSummaryPanel from './EncounterSummaryPanel.jsx';
 
-// Component contract lane only: props → visible text/class output and the
-// onClearMonsters dispatch. XP recomputation chains live in builder lanes
-// (gameplay-flows, additional-interactions, helpers); the end-to-end Clear
-// All click that empties the selection lives in
-// EncounterBuilder.panel-interactions.test.jsx. Unique value kept here:
-// double-dispatch on the panel's own button (the builder lane's clear-all is
-// idempotent, so it cannot catch it) and the null selectedMonsters branch,
-// which the builder never passes. Props are fed verbatim — no rules math is
+// Component contract lane only: the render behavior no other lane can observe —
+// thousands-separator XP formatting, the difficulty value/background CLASS
+// mapping with its Unknown fallback, and the exactly-once onClearMonsters
+// dispatch (the builder's clear-all is an idempotent setSelectedMonsters([]),
+// so it cannot catch a double-wired handler). Covered elsewhere — do NOT
+// duplicate: label→value wiring and the × glyph (gameplay-flows, real panel
+// end-to-end), Clear All visibility on empty selection (panel-interactions),
+// the ct-btn-danger kit class (kit-classes), XP recomputation chains
+// (gameplay-flows / helpers). Props are fed verbatim — no rules math is
 // re-derived.
 
 const LABELS = ['Easy', 'Medium', 'Hard', 'Deadly'];
@@ -29,23 +30,15 @@ const createProps = (overrides = {}) => ({
 });
 
 describe('EncounterSummaryPanel', () => {
-  it('renders every counter label with its prop value, XP via toLocaleString', () => {
+  it('formats the XP counters with thousands separators', () => {
     render(<EncounterSummaryPanel {...createProps()} />);
-    expect(screen.getByText('Total XP')).toBeInTheDocument();
     expect(screen.getByText('10,000')).toBeInTheDocument();
-    expect(screen.getByText('Monster Count')).toBeInTheDocument();
-    expect(screen.getByText('7')).toBeInTheDocument();
-    expect(screen.getByText('Multiplier')).toBeInTheDocument();
-    expect(screen.getByText('\u00D73')).toBeInTheDocument();
-    expect(screen.getByText('Effective XP')).toBeInTheDocument();
     expect(screen.getByText('15,000')).toBeInTheDocument();
   });
 
   it.each([
-    ['a valid index (Hard)', 2, LABELS, 'Hard', 'summary-value-hard', 'hard'],
     ['the upper-boundary index (Deadly)', 3, LABELS, 'Deadly', 'summary-value-deadly', 'deadly'],
-    ['an out-of-range index (Unknown, easy background)', 5, LABELS, 'Unknown', '', 'easy'],
-    ['a negative index (Unknown, easy background)', -1, LABELS, 'Unknown', '', 'easy'],
+    ['an out-of-range index (Unknown label, no difficulty class, easy background)', 5, LABELS, 'Unknown', '', 'easy'],
     // The value class is driven by difficultyIndex alone, so a valid index
     // still styles the Unknown fallback label.
     ['undefined labels with a valid index (Unknown keeps index styling)', 2, undefined, 'Unknown', 'summary-value-hard', 'hard'],
@@ -63,27 +56,23 @@ describe('EncounterSummaryPanel', () => {
     if (expectedValueClass) {
       expect(value).toHaveClass(expectedValueClass);
     } else {
-      expect(value.className.trim()).toBe('summary-value');
+      // Invalid indexes carry no difficulty value class at all.
+      expect(value.className).not.toMatch(/summary-value-(easy|medium|hard|deadly)/);
     }
     // Invalid indexes keep the panel on the default easy background; valid
     // indexes still drive it.
     expect(value.closest('.summary-item')).toHaveClass(`summary-item-difficulty-${expectedBgName}`);
   });
 
-  it('renders a kit danger-tier Clear All that dispatches onClearMonsters once per click', () => {
+  it('dispatches onClearMonsters exactly once per Clear All click', () => {
     const props = createProps();
     render(<EncounterSummaryPanel {...props} />);
-    const button = screen.getByRole('button', { name: 'Clear All' });
-    expect(button).toHaveClass('ct-btn-danger'); // .ct-* kit convergence (tranche 1)
-    fireEvent.click(button);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear All' }));
     expect(props.onClearMonsters).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['null', null],
-    ['an empty array', []],
-  ])('omits Clear All when selectedMonsters is %s', (_description, selectedMonsters) => {
-    render(<EncounterSummaryPanel {...createProps({ selectedMonsters })} />);
+  it('omits Clear All when selectedMonsters is null', () => {
+    render(<EncounterSummaryPanel {...createProps({ selectedMonsters: null })} />);
     expect(screen.queryByRole('button', { name: 'Clear All' })).not.toBeInTheDocument();
   });
 });

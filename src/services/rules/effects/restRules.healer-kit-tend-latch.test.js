@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:21:30
 // Healer-feat tend latch re-arm — the SP-091 Prayer-of-Healing twin
 // (restRules-longRest.sp091-prayer-latch.test.js), but the 5e feats.json
 // benefit-2 disk text names BOTH rest seams ("The creature can't regain hit

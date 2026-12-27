@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 06:09:12
 // W10(a) SPEND ON CONFIRM gate unit lane (owner ruling 2026-12-19 BATCH 5 —
 // #821 fleet-audit remainder item 7): spendSuperiorityDieOnConfirm — the ONE
 // spend leg at confirm for the rallyChoice/commanderStrikeChoice pickers (the
@@ -12,8 +12,11 @@
 // writes, NO W13=A row — a corrupt store is NOT a dice-exhausted row), the
 // numeric-string coercion face (finiteness, not typeof — no over-refusal),
 // and the CLA-286 Relentless free-roll face (expendedDie=false → ZERO pool
-// reads/writes — the displayed free roll owes no die). The confirm-leg wiring
-// (popup surfacing + modal clear + service-not-called) is pinned in
+// reads/writes — the displayed free roll owes no die). Refusal-row slug
+// derivation (featureSlug, incl. the apostrophe law) is pinned canonically in
+// src/services/automation/common/refusalLog.test.js — do NOT re-pin it here.
+// The confirm-leg wiring (popup surfacing + modal clear + service-not-called,
+// incl. the drain face end-to-end through all four picker hosts) is pinned in
 // useCharActionsModalHandlers.combatSuperiority.test.js; the open legs'
 // zero-spend faces in executeActionManeuvers.rally /
 // combatSuperiorityGrantAttack.mn003 / combatSuperiorityHandlerManeuver-modals.
@@ -138,22 +141,12 @@ describe('spendSuperiorityDieOnConfirm — W10(a) confirm-leg die spend', () => 
         }));
     });
 
-    it('the apostrophe slug law: "Commander\'s Strike" refuses as commanders_strike_refused', async () => {
-        getRuntimeValue.mockImplementation((_name, key) => (key === 'superiorityDice' ? 0 : null));
-
-        const result = await spendSuperiorityDieOnConfirm(makePlayerStats(), 'test-campaign', true, "Commander's Strike");
-
-        expect(result.ok).toBe(false);
-        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            automationType: 'commanders_strike_refused',
-            reason: 'no_dice_remaining',
-        }));
-    });
-
     it.each([
+        // Two faces of the ONE guard: a non-numeric value coerces to NaN via
+        // Number(), and a finite-TYPED but non-finite number is refused too
+        // (finiteness, not typeof). Objects/literal-NaN inputs ride the same
+        // NaN-coercion branch as the string — no separate face.
         ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
         ['an infinite number', Infinity],
     ])('corrupt stored bucket (%s): refuses loudly with zero writes and NO W13=A row', async (_label, stored) => {
         getRuntimeValue.mockImplementation((_name, key) => (key === 'superiorityDice' ? stored : null));

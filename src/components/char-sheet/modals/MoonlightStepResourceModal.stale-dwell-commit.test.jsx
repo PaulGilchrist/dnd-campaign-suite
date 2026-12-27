@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-26 22:05:08
 // Regression pin (bug-resourcepool-siblings-stale-dwell-commit-revives-spend-
 // hazards): the sibling port of the 12decd2f8 ResourcePoolModal stale-dwell
 // fix. All Moonlight Step pool/slot reads were render-closure getRuntimeValue
@@ -8,11 +8,14 @@
 // resurrected to stale N-1 while the conversion still claimed the spend and
 // restored a use. Two lanes pinned (mirror
 // ResourcePoolModal.stale-dwell-commit.test.jsx): (1) live adoption — a
-// bucket echo re-anchors the face without any click; (2) the commit-time
-// re-read — a press whose live predicate has lapsed refuses with zero writes /
-// zero log rows (gateMonkHealCommit refuse-before-spend), and a press that
-// still passes commits from the LIVE values (stomp guard on both the slot and
-// the uses count).
+// bucket echo re-anchors the face without any click (the slot-drain echo;
+// the uses-FILL echo re-anchor lane is pinned with stronger blocked-face
+// assertions in MoonlightStepResourceModal.full-pool-refusal.test.jsx —
+// do not duplicate it here); (2) the commit-time re-read — a press whose
+// live predicate has lapsed refuses with zero writes / zero log rows
+// (gateMonkHealCommit refuse-before-spend), and a press that still passes
+// commits from the LIVE values (stomp guard on both the slot and the uses
+// count).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import * as useRuntimeState from '../../../hooks/runtime/useRuntimeState.js';
@@ -125,22 +128,6 @@ describe('MoonlightStepResourceModal stale-dwell live adoption', () => {
     expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
     expect(handleClose).not.toHaveBeenCalled();
-  });
-
-  it('echo restoring uses re-anchors the Current uses hint', () => {
-    mutateRuntime({ spell_slots_level_2: 2, moonlightStepUses: 0 });
-    renderModal();
-    expect(screen.getByText('Current uses: 0/2')).toBeInTheDocument();
-
-    const listener = getStoredListener();
-    act(() => {
-      mutateRuntime({ moonlightStepUses: 2 }); // rest seam restored the pool
-      listener();
-    });
-
-    expect(screen.getByText('Current uses: 2/2')).toBeInTheDocument();
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
   });
 });
 

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
+// @maintained-by-ai 2026-12-26 21:29:34
 // Generate-settlement behavior only: the generator's output lands in the new-
 // settlement modal as a fully prefilled draft, failures are logged without
 // opening the modal, and no confirm toll ever gates the button. The old
@@ -117,9 +117,8 @@ describe('Settlements - generate settlement', () => {
     expect(screen.getByDisplayValue('The Rusty Anchor')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Mayor Aldric')).toBeInTheDocument();
     expect(screen.getByTestId('preview-toggle-settlement-rumor-0')).toHaveValue('A dragon sleeps in the hills');
-
-    // Generated output is a draft for a new settlement, not an edit in place.
-    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    // (Delete-button absence in new mode is modalActions.test.jsx's pin; the
+    // 'New Settlement' heading above already proves generate opened new mode.)
   });
 
   it('generates with zero friction — no confirm toll ever gates the button', async () => {
@@ -128,12 +127,11 @@ describe('Settlements - generate settlement', () => {
     });
     renderAndGenerate();
 
-    // The retired replace toll must not exist on any tier (the editor itself
-    // is not a role="dialog").
+    // The retired replace toll must not exist: no native confirm on the
+    // generate path (the spy throws if it fires), and no write.
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'New Settlement' })).toBeInTheDocument();
     });
-    expect(screen.queryByRole('dialog', { name: 'Generate Settlement' })).toBeNull();
     expect(confirmSpy).not.toHaveBeenCalled();
     // Generating is a draft-only action — no save without the Save button.
     expect(mockSaveSettlement).not.toHaveBeenCalled();

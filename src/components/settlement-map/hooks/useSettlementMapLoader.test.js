@@ -1,10 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:40:59
 // Settlement loader persistence laws (settlement-maps plan §3.3): the zero-edit
 // open writes NOTHING (stored bytes ARE the dirty baseline), the GM edit rides
-// ONE debounced whole-doc PUT, visitors never write from this lane, the SSE
+// ONE debounced whole-doc PUT, visitors never write from that lane, the SSE
 // frame adopts AND re-baselines (no echo re-PUT), and a failed PUT keeps the
-// document queued behind the MapSaveStatus Retry chokepoint.
+// document queued behind the MapSaveStatus Retry chokepoint. Players[] is the
+// all-tab token lane (ruling 8): ONE updatePlayers seam — GM edits ride the
+// whole-doc lane, visitors a narrow {...baseline, players} flush that rebases
+// onto a stashed GM frame when refused, and the owed PUT survives pagehide and
+// SPA unmount.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as mapsService from '../../../services/maps/mapsService.js';
@@ -44,7 +48,7 @@ afterEach(() => {
 });
 
 describe('useSettlementMapLoader — load', () => {
-    it('adopts the stored document as state AND as the dirty baseline', async () => {
+    it('adopts the stored document as state AND baseline — a zero-edit open writes NOTHING', async () => {
         const { result } = setup();
         expect(result.current.loading).toBe(true);
         await flush();
@@ -52,14 +56,10 @@ describe('useSettlementMapLoader — load', () => {
         expect(result.current.loading).toBe(false);
         expect(result.current.mapData).toEqual(TOWN);
         expect(result.current.loadError).toBeNull();
-    });
 
-    it('a zero-edit open writes NOTHING (the settled-compare law)', async () => {
-        setup();
-        await flush();
+        // The settled-compare law: with no edit there is nothing dirty to write.
         act(() => { vi.advanceTimersByTime(5000); });
         await flush();
-
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });
 
@@ -75,7 +75,7 @@ describe('useSettlementMapLoader — load', () => {
 });
 
 describe('useSettlementMapLoader — GM save lane', () => {
-    it('an edit rides ONE debounced whole-doc PUT and claims the baseline', async () => {
+    it('an edit rides ONE debounced whole-doc PUT; the claimed baseline keeps equal rewrites quiet', async () => {
         const { result } = setup();
         await flush();
 
@@ -88,21 +88,12 @@ describe('useSettlementMapLoader — GM save lane', () => {
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
         expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, { ...TOWN, panX: 12 });
 
-        // The claimed baseline keeps the settled document quiet.
+        // The claimed baseline keeps the settled document quiet — even a
+        // redundant deep-equal rewrite never re-PUTs (the equality law).
+        act(() => { result.current.setMapData({ ...TOWN, panX: 12 }); });
         act(() => { vi.advanceTimersByTime(5000); });
         await flush();
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-    });
-
-    it('a deep-equal edit is a no-op (the equality guard)', async () => {
-        const { result } = setup();
-        await flush();
-
-        act(() => { result.current.setMapData({ ...TOWN }); });
-        act(() => { vi.advanceTimersByTime(5000); });
-        await flush();
-
-        expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });
 
     it('a failed PUT lights the strip, keeps the document queued, and Retry re-runs the chokepoint', async () => {
@@ -137,9 +128,15 @@ describe('useSettlementMapLoader — GM save lane', () => {
 });
 
 describe('useSettlementMapLoader — SSE adoption', () => {
-    it('adopts the map-data frame as state AND baseline (no echo re-PUT)', async () => {
+    it('adopts the matching frame as state AND baseline (no echo re-PUT) and ignores foreign keys', async () => {
         const { result } = setup();
         await flush();
+
+        // A foreign campaign/map frame never touches this document.
+        act(() => {
+            result.current.handleSSEEvent({ key: 'map-data-other-campaign-phandalin', data: { ...TOWN, panX: 99 } });
+        });
+        expect(result.current.mapData).toEqual(TOWN);
 
         const adopted = { ...TOWN, buildings: [{ id: 'b1', type: 'inn', name: 'The Prancing Pony', x: 10, y: 28, w: 4, h: 3, rotation: 0, autoFacing: true, visible: true, linkedMap: null }] };
         act(() => {
@@ -151,24 +148,16 @@ describe('useSettlementMapLoader — SSE adoption', () => {
         expect(result.current.mapData).toEqual(adopted);
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });
-
-    it('ignores foreign keys', async () => {
-        const { result } = setup();
-        await flush();
-
-        act(() => {
-            result.current.handleSSEEvent({ key: 'map-data-other-campaign-phandalin', data: { ...TOWN, panX: 99 } });
-        });
-
-        expect(result.current.mapData).toEqual(TOWN);
-    });
 });
 
 describe('useSettlementMapLoader — players[] all-tab lane (ruling 8)', () => {
     const tok = (id, gridX) => ({ id, name: id, gridX, gridY: 4 });
 
-    it('a visitor move rides ONE debounced narrow PUT {...baseline, players}', async () => {
-        const { result } = setup({ isLocalhost: false });
+    it.each([
+        { isLocalhost: true, lane: 'GM whole-doc' },
+        { isLocalhost: false, lane: 'visitor narrow' },
+    ])('a players move rides ONE debounced PUT {...baseline, players} on the $lane lane, then stays quiet', async ({ isLocalhost }) => {
+        const { result } = setup({ isLocalhost });
         await flush();
 
         act(() => { result.current.updatePlayers([tok('a', 3)]); });
@@ -185,20 +174,6 @@ describe('useSettlementMapLoader — players[] all-tab lane (ruling 8)', () => {
         act(() => { vi.advanceTimersByTime(5000); });
         await flush();
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-    });
-
-    it('a GM move rides the whole-doc lane (players delta included)', async () => {
-        const { result } = setup();
-        await flush();
-
-        act(() => { result.current.updatePlayers([tok('a', 3)]); });
-        act(() => { vi.advanceTimersByTime(1000); });
-        await flush();
-
-        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, {
-            ...TOWN, players: [tok('a', 3)],
-        });
     });
 
     it('a refused narrow flush rebases onto the stashed frame and replays the live players', async () => {
@@ -260,6 +235,18 @@ describe('useSettlementMapLoader — players[] all-tab lane (ruling 8)', () => {
         act(() => { window.dispatchEvent(new Event('pagehide')); });
 
         expect(mapsService.saveMapDataKeepalive).toHaveBeenCalledWith(CAMPAIGN, MAP, {
+            ...TOWN, players: [tok('a', 3)],
+        });
+    });
+
+    it('unmounting with a queued narrow flush fires the owed PUT (the SPA-navigation law)', async () => {
+        const { result, unmount } = setup({ isLocalhost: false });
+        await flush();
+
+        act(() => { result.current.updatePlayers([tok('a', 3)]); });
+        unmount();
+
+        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, {
             ...TOWN, players: [tok('a', 3)],
         });
     });

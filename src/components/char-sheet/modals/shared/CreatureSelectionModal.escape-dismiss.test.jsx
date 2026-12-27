@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-30
+// @maintained-by-ai 2026-12-26 20:24:25
 // Escape-cancel law for the gated .sp-overlay creature chooser (owner-sanctioned
 // 2026-11-30, mirroring the QuickMonsterSpawn/EffectAdder lane and the wizard
 // Escape law 474683176): Escape is a FULL equivalent of the explicit Skip
@@ -39,16 +39,14 @@ function mount(overrides = {}) {
 
 describe('CreatureSelectionModal Escape dismissal (zero-write Skip lane)', () => {
     it('Escape routes to onSkip exactly once — the same lane as the explicit Skip — with zero confirm', () => {
-        const { props } = mount();
-        fireEvent.keyDown(document, { key: 'Escape' });
-        expect(props.onSkip).toHaveBeenCalledTimes(1);
-        expect(props.onConfirm).not.toHaveBeenCalled();
-    });
-
-    it('Escape reaches the lane from inside the modal subtree (focus pulled in on open)', () => {
         const { props, view } = mount();
-        const row = document.querySelector('.secondary-target-row');
-        fireEvent.keyDown(row ?? view.container.firstChild, { key: 'Escape' });
+        // Dispatch from INSIDE the modal subtree: the entrance-focus hook
+        // places the real keypress target there, and the event must bubble up
+        // the document path to the WINDOW listener (strictly deeper than a
+        // document-level dispatch — covers both the lane and its bubbling).
+        const row = view.container.querySelector('.secondary-target-row');
+        expect(row).not.toBeNull();
+        fireEvent.keyDown(row, { key: 'Escape' });
         expect(props.onSkip).toHaveBeenCalledTimes(1);
         expect(props.onConfirm).not.toHaveBeenCalled();
     });
@@ -61,11 +59,12 @@ describe('CreatureSelectionModal Escape dismissal (zero-write Skip lane)', () =>
         expect(props.onConfirm).not.toHaveBeenCalled();
     });
 
-    it('non-Escape keys are inert', () => {
+    it('non-Escape keys are inert — no skip, no confirm', () => {
         const { props } = mount();
         fireEvent.keyDown(document, { key: 'Enter' });
         fireEvent.keyDown(document, { key: 'a' });
         expect(props.onSkip).not.toHaveBeenCalled();
+        expect(props.onConfirm).not.toHaveBeenCalled();
     });
 
     it('stands down while a host document lane owns the press (defaultPrevented suppression)', () => {

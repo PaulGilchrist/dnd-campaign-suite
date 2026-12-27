@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-30
+// @maintained-by-ai 2026-12-26 20:11:50
 /**
  * CreatureTargetPopups — ASLAN-1 idle-render regression (filed 2026-11-30
  * bug-creaturetargetpopups-animal-shapes-idle-console-error).
@@ -15,6 +15,14 @@
  * The lock: description is LAZY (function-of-guard, same pattern as
  * targets/maxTargets), so the loud refusal fires ONLY when a genuinely armed
  * flow carries a cast row with no authored string duration.
+ *
+ * Coverage map (no duplicates elsewhere):
+ * - the pure copy contract (per-ruleset duration face + data-hole refusal
+ *   bytes, disk-anchored) is pinned in CreatureTargetPopups.animal-shapes-
+ *   copy.test.js — not re-pinned here;
+ * - this file pins ONLY the component-level lazy wiring: idle render is
+ *   silent, and an armed corrupt row refuses exactly once with the real
+ *   spellName while the fallthrough copy still renders.
  */
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -60,7 +68,7 @@ describe('CreatureTargetPopups — Animal Shapes description is lazy (no idle-fi
         expect(queryByTestId('creature-modal')).toBeNull();
     });
 
-    it('armed flow with a genuinely bad cast row (no duration byte): the loud refusal still fires exactly once with the real spellName', () => {
+    it('armed flow with a corrupt cast row (no authored string duration): the loud refusal fires exactly once with the real spellName + the fallthrough copy renders without the duration sentence', () => {
         const flow = {
             creatureTargets: [],
             spell: { name: 'Animal Shapes' },
@@ -70,21 +78,8 @@ describe('CreatureTargetPopups — Animal Shapes description is lazy (no idle-fi
         );
         expect(errSpy).toHaveBeenCalledTimes(1);
         expect(errSpy).toHaveBeenCalledWith(ASLAN_1_MESSAGE, expect.objectContaining({ spellName: 'Animal Shapes' }));
-        // Fallthrough copy still renders without the duration sentence.
         const modal = getByTestId('creature-modal');
         expect(modal.textContent).toContain('Choose any number of willing creatures');
         expect(modal.textContent).not.toMatch(/hours|Concentration/i);
-    });
-
-    it('armed flow with a good 5e cast row: duration copy renders, zero console.error', () => {
-        const flow = {
-            creatureTargets: [],
-            spell: { name: 'Animal Shapes', concentration: true, duration: 'Up to 24 hours' },
-        };
-        const { getByTestId } = render(
-            <CreatureTargetPopups {...baseProps()} flowAnimalShapes={flow} />
-        );
-        expect(errSpy).not.toHaveBeenCalled();
-        expect(getByTestId('creature-modal').textContent).toContain('Concentration, up to 24 hours.');
     });
 });

@@ -1,19 +1,26 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-04
-// Improvement pin (2026-12-04 backlog, HoH result stage): the roll breakdown
-// line must reconcile with its total.
-//   AC1 (clamped): when raw roll total > missing HP, the line shows the raw
-//     rolled total AND an explicit clamp disclosure naming the target's
-//     pre-heal HP — `1d12 + 7 + 2: 9 + 9 = 18 rolled — capped at 5 HP restored
-//     (Goblin was at 2/7 HP)` — and the printed operands sum to the disclosed
-//     raw number.
-//   AC2 (unclamped): die formula, rolled values and bonus sum exactly to the
-//     HP restored, no opaque mismatch.
-// Honesty laws inherited from .restored-hp-honesty.test.jsx (the raw number is
-// labeled "rolled", never "restored"; the single <strong> is actualHeal) stay
-// pinned there. Display-only: spend, clamp math and ledger bytes belong to the
-// healingHandler lanes.
-// Mock set mirrors HandOfHealingModal.cla159.test.jsx.
+// @maintained-by-ai 2026-12-26 22:14:13
+// Roll-line arithmetic charter (delegated from HandOfHealingModal.test.jsx):
+// the result-stage breakdown line must RECONCILE — the printed operands and
+// the disclosed total tell one coherent story.
+//   AC1 (clamped, raw roll total > missing HP): the line names the raw operand
+//     sum as "rolled" beside the cap disclosure with the target's pre-heal HP
+//     (`2d6 + 3: 6 + 2 + 3 = 11 rolled — capped at 9 HP restored (Goblin was
+//     at 4/13 HP)`); the applied number is the single <strong> of the line.
+//   AC2 (unclamped): formula, dice and bonus sum exactly to the HP restored
+//     with no cap/rolled copy — whether the heal lands below maximum or
+//     exactly on it (raw === applied is NOT clamped; hitting max alone never
+//     triggers the disclosure).
+// 2026-12-26 trim (audit): four tests consolidated into two — the single-die
+// clamped face folded into the multi-die clamped pin (its operand-join leg is
+// pinned by HandOfHealingModal.test.jsx's span rows and AC2 row 1, its
+// total-span leg by .restored-hp-honesty.test.jsx), and the two unclamped
+// faces merged into one parameterized row pair. The operand-sum reduce/
+// startsWith self-checks were dropped as subsumed by the exact full-line pin.
+// Honesty laws (the raw number is labeled "rolled", never "restored"; the
+// Already-at-full-HP annotation at zero) live in .restored-hp-honesty.test.jsx.
+// Display-only: spend, clamp math and ledger bytes belong to the healingHandler
+// lanes. Mock set mirrors HandOfHealingModal.cla159.test.jsx.
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import HandOfHealingModal from './HandOfHealingModal.jsx';
@@ -36,8 +43,9 @@ vi.mock('../../../../services/encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(() => ({ creatures: [] })),
 }));
 
-// The live repro face (2026-12-04 backlog): 1d12 + 7 (WIS) + 2 (Disciplined
-// Mind), dice 9 → raw 18 on a 2/7 Goblin — clamped to 5 (2 → 7).
+// Result-stage payload face, matching the real healingHandler.performMonkHeal
+// payload shape (healAmount always equals sum(rolls) + bonus; HealingRollLine
+// derives the raw roll from the printed operands, never from healAmount).
 function makeResolvedProps(overrides = {}) {
   return {
     healName: 'Hand of Healing',
@@ -71,20 +79,9 @@ describe('HandOfHealingModal clamped-roll disclosure', () => {
     vi.clearAllMocks();
   });
 
-  it('AC1: a clamped heal names the raw rolled total and the cap with the target\'s pre-heal HP', () => {
-    render(<HandOfHealingModal {...makeResolvedProps()} />);
-
-    expect(rollDetailsText()).toBe(
-      '1d12 + 7 + 2: 9 + 9 = 18 rolled \u2014 capped at 5 HP restored (Goblin was at 2/7 HP)'
-    );
-    // The applied (ledger) number stays the single strong of the line.
-    expect(document.querySelectorAll('.healing-total strong')).toHaveLength(1);
-    expect(document.querySelector('.healing-total strong').textContent).toBe('5');
-  });
-
-  it('AC1: the printed operands reconcile with the disclosed raw total and the cap lands on missing HP', () => {
-    // Multi-die face: dice 6 + 2 with the +3 bonus rolls 11 raw on a 4/13
-    // target (missing 9) → 9 applied, 13/13 after.
+  it('AC1: a clamped heal prints one reconciling line — operands sum to the raw roll, the cap discloses the pre-heal HP, and the applied number is the single strong', () => {
+    // Multi-die face (the live repro family): dice 6 + 2 with the +3 bonus
+    // roll 11 raw on a 4/13 target (missing 9) → 9 applied, 13/13 after.
     render(<HandOfHealingModal {...makeResolvedProps({
       formula: '2d6 + 3',
       rolls: [6, 2],
@@ -95,54 +92,27 @@ describe('HandOfHealingModal clamped-roll disclosure', () => {
       targetMaxHp: 13,
     })} />);
 
-    expect(totalText()).toBe(
-      ' = 11 rolled \u2014 capped at 9 HP restored (Goblin was at 4/13 HP)'
+    expect(rollDetailsText()).toBe(
+      '2d6 + 3: 6 + 2 + 3 = 11 rolled \u2014 capped at 9 HP restored (Goblin was at 4/13 HP)'
     );
-    // Arithmetic self-check: the operands between ": " and " =" sum to the
-    // disclosed raw number, and the applied (strong) number equals exactly the
-    // missing HP named in the disclosure.
-    const [formula, line] = rollDetailsText().split(': ');
-    const [operands, tail] = line.split(' = ');
-    expect(formula).toBe('2d6 + 3');
-    expect(operands).toBe('6 + 2 + 3');
-    const operandSum = operands.split(' + ').reduce((s, v) => s + Number(v), 0);
-    expect(operandSum).toBe(11);
-    expect(line.startsWith('6 + 2 + 3 = 11 rolled')).toBe(true); // raw named
-    const applied = Number(document.querySelector('.healing-total strong').textContent);
-    const [pre, max] = tail.match(/was at (\d+)\/(\d+) HP/).slice(1).map(Number);
-    expect(applied).toBe(max - pre); // applied = the missing HP (raw exceeds it → cap bites)
-    expect(pre + applied).toBe(max); // post-heal lands on maximum
-    expect(tail).toContain('capped at 9 HP restored');
+    // The applied (ledger) number is the ONLY <strong> of the line.
+    const strongs = document.querySelectorAll('.healing-total strong');
+    expect(strongs).toHaveLength(1);
+    expect(strongs[0].textContent).toBe('9');
   });
 
-  it('AC2: an unclamped heal reconciles plainly — operands sum to the HP restored, no cap copy', () => {
-    // dice 4 + bonus 9 = 13 restored onto 20/47 → 33/47.
-    render(<HandOfHealingModal {...makeResolvedProps({
-      rolls: [4],
-      actualHeal: 13,
-      healAmount: 13,
-      targetCurrentHp: 33,
-      targetMaxHp: 47,
-    })} />);
+  it.each([
+    ['lands below maximum',
+      { rolls: [4], healAmount: 13, actualHeal: 13, targetCurrentHp: 33, targetMaxHp: 47 },
+      '1d12 + 7 + 2: 4 + 9 = 13 HP restored'],
+    ['lands EXACTLY on maximum (raw equals applied — not clamped)',
+      { formula: '1d12 + 3', rolls: [2], bonus: 3, healAmount: 5, actualHeal: 5, targetCurrentHp: 7, targetMaxHp: 7 },
+      '1d12 + 3: 2 + 3 = 5 HP restored'],
+  ])('AC2: an unclamped heal reconciles plainly — %s', (_label, overrides, expectedText) => {
+    render(<HandOfHealingModal {...makeResolvedProps(overrides)} />);
 
-    expect(rollDetailsText()).toBe('1d12 + 7 + 2: 4 + 9 = 13 HP restored');
+    expect(rollDetailsText()).toBe(expectedText);
     expect(totalText()).not.toContain('capped');
     expect(totalText()).not.toContain('rolled');
-    expect(document.querySelector('.healing-total strong').textContent).toBe('13');
-  });
-
-  it('AC2 boundary: a heal that lands EXACTLY on maximum is not treated as clamped', () => {
-    render(<HandOfHealingModal {...makeResolvedProps({
-      formula: '1d12 + 3',
-      rolls: [2],
-      bonus: 3,
-      actualHeal: 5,
-      healAmount: 5,
-      targetCurrentHp: 7,
-      targetMaxHp: 7,
-    })} />);
-
-    expect(rollDetailsText()).toBe('1d12 + 3: 2 + 3 = 5 HP restored');
-    expect(totalText()).not.toContain('capped');
   });
 });

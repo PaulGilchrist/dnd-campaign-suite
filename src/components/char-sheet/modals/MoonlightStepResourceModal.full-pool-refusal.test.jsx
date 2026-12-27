@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-26 21:55:44
 // Regression pin (bug-moonlightstep-restore-at-full-pool-wastes-slot-fakes-
 // regain-row): the 97ba96385 Wild Resurgence vacancy law ported to this
 // sibling. A regain-direction conversion that would regain NOTHING (uses pool
@@ -94,31 +94,24 @@ beforeEach(() => {
 // ── Full-pool refusal: render-time gate ──
 
 describe('MoonlightStepResourceModal restore at a full uses pool', () => {
-  it('refuses the click face: explicit full-pool values show blocked copy, no ladder, no CTA, zero writes', () => {
-    // Vacant slots, FULL uses pool — the exact repro state (a spent level-2
-    // slot lures the press; nothing may be spent).
-    mutateRuntime({ spell_slots_level_2: 2, moonlightStepUses: 2 });
+  it('refuses at a full uses pool: fresh bucket (runtime null) defaults uses to max → blocked copy, no ladder, no CTA, zero writes', () => {
+    // Live repro 2026-12-03: pool 2/2 = absent bucket defaulting to max,
+    // with a funded level-2 slot luring the press. Pre-fix the CTA was
+    // ENABLED on the full pool; the press spent the slot (level_2 2 -> 1),
+    // the Math.min clamp ate the regain, and the row lied "(2/2)". Nothing
+    // may be written or logged here.
+    // (test-maintain 2026-12-26: merged the explicit stored-max seed variant
+    // into this one — same usesPoolFull gate, and the null-bucket seed
+    // strictly dominates: it also pins computeCurrentMoonlightUses'
+    // null-defaults-to-max branch. The stored branch is pinned by the
+    // main file's over-max clamp test.)
+    mutateRuntime({ spell_slots_level_2: 2 });
     const { handleClose } = renderModal();
 
     expect(screen.getByText('Current uses: 2/2')).toBeInTheDocument();
     expect(screen.getByText('Your Moonlight Step uses are already full.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Expend Level \d+ Slot/i })).not.toBeInTheDocument();
     expect(document.querySelector('.resource-pool-table')).toBeNull();
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(handleClose).not.toHaveBeenCalled();
-  });
-
-  it('refuses the live repro face: fresh bucket (runtime null) defaults uses to max, so the CTA never renders', () => {
-    // Live repro 2026-12-03: pool 3/3 = absent bucket defaulting to max.
-    // Pre-fix the CTA was ENABLED on the full pool; the press spent the slot
-    // (spell_slots_level_2 -> 2), the clamp ate the regain, and the row lied
-    // "(3/3)". Nothing may be written or logged here.
-    mutateRuntime({ spell_slots_level_2: 2 });
-    const { handleClose } = renderModal();
-
-    expect(screen.getByText('Your Moonlight Step uses are already full.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Expend Level \d+ Slot/i })).not.toBeInTheDocument();
     expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
     expect(handleClose).not.toHaveBeenCalled();

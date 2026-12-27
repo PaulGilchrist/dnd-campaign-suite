@@ -1,29 +1,29 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-29
-// LANE 6 FACET 4 (2026-11-29): saveVariantTransportStamp PRODUCER honesty.
-// The MA-1878 pruned stamp ferries the GM-picked save-variant (MA-1436
-// chooser lane) onto the inline block-save context for the fail-face
-// consumer saveProcessing.grantSaveVariantClause. Per-key adjudication:
-//   - key/label: chooser gate (MonsterCardHelpers parseSaveVariantChooser)
-//     guarantees them — honest pass-through.
-//   - te: absence is shape-valid (disk: beguiling/hypnotic/Satyr variants
-//     are conditions-only) — `?? null` normalization stays.
-//   - conditions: absence is shape-valid (disk: confusing is te-only) —
-//     `?? []` normalization stays.
-//   - rounds: absence is a PRODUCER BUG, never a shape (all five disk
-//     variants author a finite rounds byte; fix#26's consumer refuses
-//     non-finite). The lenient `?? null` laundering is REPLACED by a LOUD
-//     guard: console.error + throw, so a broken variant never enters the
-//     save at all. Consumer-side sibling guard stays for the picker lane.
-// Monster-staging transports (sleep/paralysis/weakening/petrify,
-// fix#23/#27/#29/#33 shapes) are NOT this lane's domain — the chooserless
-// byte-inert control below is the witness that this stamp stays null for
-// every non-variant row.
+// @maintained-by-ai 2026-12-26 20:02:33
+// MA-1878/MA-1436 PRODUCER honesty: saveVariantTransportStamp (via
+// buildAbilitySaveRollContext) ferries the GM-picked save variant onto the
+// inline block-save context without laundering broken bytes. Real disk rows,
+// zero mocks except the console.error spy. Pinned here:
+//   • disk-verbatim: te-bearing / conditions-only / both-bearing variants
+//     stamp every authored byte; absent te → null and absent conditions → []
+//     are the ONLY normalizations; rounds passes through untouched.
+//   • chooserless rows (no saveVariant) stamp null — monster-staging
+//     transports (sleep/paralysis/weakening/petrify) stay byte-inert.
+//   • a non-finite or absent rounds byte is a PRODUCER BUG (all disk variants
+//     author a finite rounds): loud console.error + throw, never a lenient
+//     stamp into transport. Infinity is the discriminating row — the retired
+//     `?? null` laundering would have passed it straight through.
+// Coverage NOT duplicated here: chooser parse gate
+// (MonsterCardHelpers.save-variant-chooser.test.js), chooser modal UI
+// (SaveVariantChooserModal.test.jsx), shape lane
+// (MonsterCardModal.save-variant-shape.test.jsx), consumer
+// saveProcessing.grantSaveVariantClause
+// (saveProcessing.ma1878-demogorgon-gaze.test.js).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { buildAbilitySaveRollContext } from './MonsterCardModal.jsx';
 import monstersData from '../../../public/data/monsters.json';
 
-const GAZE = monstersData.find(m => m.index === 'demogorgon').actions[2];
+const GAZE = monstersData.find(m => m.index === 'demogorgon').actions.find(a => a.name === 'Gaze');
 const FEY = monstersData.find(m => m.index === 'satyr-revelmaster').actions.find(a => a.name === 'Fey Melody');
 const byKey = Object.fromEntries(GAZE.variants.map(v => [v.key, v]));
 const feyByKey = Object.fromEntries(FEY.variants.map(v => [v.key, v]));
@@ -53,8 +53,8 @@ afterEach(() => {
     consoleSpy = undefined;
 });
 
-describe('lane 6 facet 4: saveVariantTransportStamp per-key honesty', () => {
-    it('disk-verbatim legs: te-bearing, conditions-only and te-only variants stamp EVERY authored byte honestly (null te / [] conditions stay normalization, rounds passes through)', () => {
+describe('saveVariantTransportStamp producer honesty', () => {
+    it('disk-verbatim legs: te-bearing, conditions-only and both-bearing variants stamp EVERY authored byte honestly (null te / [] conditions stay normalization, rounds passes through)', () => {
         expect(stampOf(byKey.beguiling)).toEqual({
             key: 'beguiling', label: byKey.beguiling.label, te: null, conditions: ['stunned'], rounds: 2,
         });
@@ -74,7 +74,8 @@ describe('lane 6 facet 4: saveVariantTransportStamp per-key honesty', () => {
 
     it.each([
         ['absent rounds byte', (v) => Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'rounds'))],
-        ['null rounds byte (the retired `?? null` laundering byte + Infinity serialization residue)', (v) => ({ ...v, rounds: null })],
+        ['null rounds byte (the retired `?? null` laundering residue)', (v) => ({ ...v, rounds: null })],
+        ['Infinity rounds byte (the retired `?? null` would have laundered it through)', (v) => ({ ...v, rounds: Infinity })],
         ['non-numeric rounds byte', (v) => ({ ...v, rounds: '2' })],
     ])('producer refuses LOUD: %s — console.error + throw, never a lenient stamp into transport', (_label, breakRounds) => {
         const broken = breakRounds(byKey.confusing);

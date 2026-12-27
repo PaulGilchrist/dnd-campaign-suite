@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-27 03:12:40
 import { describe, it, expect } from 'vitest';
 import {
   TERRAIN_MOVE_COST,
@@ -106,14 +106,11 @@ describe('travelService', () => {
   });
 
   describe('getHexTravelTime', () => {
-    it('should return null for invalid pace and for unknown terrain (nullish guard refuses the table undefined miss)', () => {
-      expect(getHexTravelTime('plains', 'invalid')).toBeNull();
+    it('should refuse invalid pace and unknown terrain as null, and compute hoursPerHex x terrain cost halved for horseback', () => {
       // fixpass#444 FLIP (run2#1925 pinned this as NaN, "source quirk"): the
-      // undefined miss is refused as null, never multiplied into a NaN ETA.
+      // undefined table miss is refused as null, never multiplied into a NaN ETA.
+      expect(getHexTravelTime('plains', 'invalid')).toBeNull();
       expect(getHexTravelTime('unknown', 'normal')).toBeNull();
-    });
-
-    it('should compute pace hoursPerHex x terrain cost and halve for horseback', () => {
       expect(getHexTravelTime('plains', 'normal')).toBe(1.5);   // 2 x 0.75
       expect(getHexTravelTime('mountains', 'slow')).toBe(6);     // 3 x 2
       expect(getHexTravelTime('forest', 'fast')).toBe(1.5);      // 1.5 x 1
@@ -126,7 +123,8 @@ describe('travelService', () => {
     // isHexOnRoad is a module-private helper; its branches are exercised
     // here through this consumer: road hit, road miss, null roads, and a
     // road entry missing its `hexes` array (`road.hexes &&` short-circuit).
-    it('should return the base cost off-road, with null roads, and when a road entry lacks hexes', () => {
+    it('should return base cost off-road (incl. null/malformed roads), the floor-1 roaded discount, and null for unknown terrain', () => {
+      // off-road / degenerate-roads branches: base terrain cost
       expect(getHexMoveCostWithRoad('plains', 1, 2, [{ hexes: ['5,6'] }])).toBe(0.75);
       expect(getHexMoveCostWithRoad('plains', 1, 2, null)).toBe(0.75);
       expect(getHexMoveCostWithRoad('plains', 1, 2, [{}, { hexes: ['5,6'] }])).toBe(0.75);
@@ -135,11 +133,9 @@ describe('travelService', () => {
       // quirk"): on-road returned NaN, off-road returned undefined.
       expect(getHexMoveCostWithRoad('unknown', 1, 2, [{ hexes: ['1,2'] }])).toBeNull();
       expect(getHexMoveCostWithRoad('unknown', 5, 6, null)).toBeNull();
-    });
-
-    it('should cut on-road cost by 0.5 but never below the floor of 1', () => {
+      // on-road: cut by 0.5 but never below the floor of 1. Quirk: the floor
+      // makes roads on cheap terrain (plains 0.75) SLOWER off-road.
       const roads = [{ hexes: ['1,2'] }];
-      // quirk: floor of 1 makes roads on cheap terrain (plains 0.75) SLOWER off-road
       expect(getHexMoveCostWithRoad('plains', 1, 2, roads)).toBe(1);   // floor lift from 0.25
       expect(getHexMoveCostWithRoad('hills', 1, 2, roads)).toBe(1);    // floor lift from 0.5
       expect(getHexMoveCostWithRoad('swamp', 1, 2, roads)).toBe(1);    // 1.5 - 0.5
@@ -158,11 +154,13 @@ describe('travelService', () => {
   });
 
   describe('calculatePath', () => {
-    it('should return empty array for null inputs or same start/end', () => {
+    it('should return empty array for null inputs, same start/end, or an unreachable destination', () => {
       const grid = { hexCols: 10, hexRows: 10, terrain: {}, roads: [] };
       expect(calculatePath(null, { col: 1, row: 1 }, grid)).toEqual([]);
       expect(calculatePath({ col: 0, row: 0 }, null, grid)).toEqual([]);
       expect(calculatePath({ col: 0, row: 0 }, { col: 0, row: 0 }, grid)).toEqual([]);
+      // A* exhausts the open set: the goal sits outside any 2x2 grid's reach.
+      expect(calculatePath({ col: 0, row: 0 }, { col: 5, row: 5 }, { hexCols: 2, hexRows: 2, terrain: {}, roads: [] })).toEqual([]);
     });
 
     it('should return the unique two-step path including start and end hexes', () => {
@@ -260,11 +258,6 @@ describe('travelService', () => {
         { col: 4, row: 1 },
         { col: 5, row: 0 },
       ]);
-    });
-
-    it('should return empty array when destination is unreachable', () => {
-      const result = calculatePath({ col: 0, row: 0 }, { col: 5, row: 5 }, { hexCols: 2, hexRows: 2, terrain: {}, roads: [] });
-      expect(result).toEqual([]);
     });
 
     it('should treat unknown-terrain hexes as impassable and never NaN-poison the search (fixpass#444)', () => {

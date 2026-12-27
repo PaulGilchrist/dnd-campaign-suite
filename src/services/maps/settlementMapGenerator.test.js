@@ -1,20 +1,32 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:06:15
 // Lane: the settlement MAP generator (settlement-maps plan Phase 6). Pins:
-//   • SEED REPRODUCIBILITY — the same seed + options produce a byte-identical
-//     document (ids included via the injectable factories), stable across
-//     fresh module instances (the adjacentDungeonGenerator test idiom);
-//   • the §9.15 LAWS inherited from day one — disjoint occupied cells across
-//     every building pair (the overlap predicate), and branch alleys merging
-//     UNDER the spine (roadMergeOrder puts every width-1 branch before the
-//     width-2 main road);
-//   • size-class distribution — the metropolis-only types never appear in a
-//     village, the thieves_hideout ships hidden, exactly one market square;
-//   • the naming law — pool names consumed without replacement, exhaustion
-//     falls back to the registry name.
+//   • SEED DETERMINISM — the same seed + options produce a byte-identical
+//     document (ids included via the injectable factories), a different seed
+//     produces a different town, the output is stable across fresh module
+//     instances (the seeded-shuffle re-import idiom), and an absent seed
+//     resolves ONCE and is reported back as the effective seed;
+//   • the §9.15 LAWS — disjoint occupied cells across every building pair
+//     (the overlap predicate), the junction law (every branch alley STARTS on
+//     a spine cell, so roadMergeOrder — unit-tested in settlementGeometry.test.js —
+//     paints it UNDER the main road from the first render), and on-board rows
+//     with valid shapes;
+//   • the owner-report laws (2026-12-26) — the spine crosses the board CENTRE,
+//     no building stands on a road surface, and the town spills into its
+//     alleys instead of hugging one band;
+//   • size classes + naming — the metropolis cap stays reachable (median over
+//     a seed set), metropolis-only types never appear in a village, the
+//     thieves_hideout ships hidden, exactly one market square near the board
+//     centre, and every building name is a pool name or the registry name —
+//     never empty (the fixture's blank temple pool falls back to the registry
+//     name; the server guard's non-empty law);
+//   • the entry contract — an unknown size class throws (no silent fallback),
+//     and the SYNC core refuses without injected shopNames (no silent fetch in
+//     a sync context — the regenerate lane primes the cache, then dispatches
+//     synchronously).
 import { describe, it, expect } from 'vitest';
-import { generateSettlementMap } from './settlementMapGenerator.js';
-import { findBuildingOverlap, findRoadOverlap, roadMergeOrder, smoothRoads, nearestRoadPoint } from './settlementGeometry.js';
+import { generateSettlementMap, generateSettlementMapSync } from './settlementMapGenerator.js';
+import { findBuildingOverlap, findRoadOverlap, smoothRoads, nearestRoadPoint } from './settlementGeometry.js';
 import { getBuildingTypeDef } from '../../config/settlementConfig.js';
 
 const SHOP_NAMES = {
@@ -49,16 +61,10 @@ const gen = async (opts = {}) => generateSettlementMap({
 });
 
 describe('settlementMapGenerator — determinism', () => {
-    it('the same seed produces a byte-identical document (ids included)', async () => {
+    it('the seed drives the whole stream: same seed byte-identical, different seed differs', async () => {
         const a = await gen();
-        const b = await gen();
-        expect(b).toEqual(a);
-    });
-
-    it('a different seed produces a different town', async () => {
-        const a = await gen();
-        const b = await gen({ seed: 43 });
-        expect(b).not.toEqual(a);
+        expect(await gen()).toEqual(a);
+        expect(await gen({ seed: 43 })).not.toEqual(a);
     });
 
     it('stable across fresh module instances (the re-import law)', async () => {
@@ -80,9 +86,19 @@ describe('settlementMapGenerator — determinism', () => {
         // The stamped opts carry the reproducibility keys verbatim.
         expect(result.generationOpts).toMatchObject({ mode: 'settlement', sizeClass: 'village', gridSize: 40 });
     });
+});
 
+describe('settlementMapGenerator — the entry contract', () => {
     it('an unknown size class throws (no silent fallback)', async () => {
         await expect(gen({ sizeClass: 'kingdom' })).rejects.toThrow(/unknown size class/);
+    });
+
+    it('the sync core refuses without shopNames (no silent fetch in a sync context)', () => {
+        // The regenerate lane dispatches SYNCHRONOUSLY with the primed cache
+        // (regenerateMap.js); an unprimed lane must fail loudly, never fire a
+        // fetch a sync context cannot await (the no-fallback law).
+        expect(() => generateSettlementMapSync({ gridSize: 40, seed: 1, sizeClass: 'village' }))
+            .toThrow(/shopNames required/);
     });
 });
 
@@ -101,14 +117,21 @@ describe('settlementMapGenerator — the §9.15 laws', () => {
         }
     });
 
-    it('branch alleys merge UNDER the spine (every width-1 road paints first)', async () => {
+    it('the road network rides the junction law (one spine, alleys start ON it)', async () => {
+        // The alleys START on a spine cell (the merger end), so roadMergeOrder
+        // — unit-tested in settlementGeometry.test.js — paints them UNDER the
+        // main road from the first render. The generator-side pin is the
+        // junction itself: the spine leads at width 1.5, every branch is
+        // width 1, and every branch is rooted on a spine cell.
         const { roads } = await gen({ seed: 7 });
-        const ordered = roadMergeOrder(roads);
-        const firstSpine = ordered.findIndex((r) => r.width === 1.5);
-        expect(firstSpine).toBeGreaterThanOrEqual(0);
-        ordered.forEach((road, i) => {
-            if (road.width === 1) expect(i).toBeLessThan(firstSpine);
-        });
+        const [spine, ...alleys] = roads;
+        expect(spine.width).toBe(1.5);
+        expect(alleys.length).toBeGreaterThan(0);
+        const spineCells = new Set(spine.cells);
+        for (const alley of alleys) {
+            expect(alley.width).toBe(1);
+            expect(spineCells.has(alley.cells[0]), `alley ${alley.id} does not start on the spine`).toBe(true);
+        }
     });
 
     it('rows stay on the board with valid shapes (the server-guard domain)', async () => {
@@ -211,11 +234,13 @@ describe('settlementMapGenerator — size classes + naming', () => {
     });
 
     it('a village never ships the metropolis-only types', async () => {
-        const { buildings } = await gen({ seed: 11, sizeClass: 'village' });
-        const types = new Set(buildings.map((b) => b.type));
-        expect(types.has('guildhall')).toBe(false);
-        expect(types.has('noble_estate')).toBe(false);
-        expect(types.has('thieves_hideout')).toBe(false);
+        for (const seed of [1, 5, 11]) {
+            const { buildings } = await gen({ seed, sizeClass: 'village' });
+            const types = new Set(buildings.map((b) => b.type));
+            expect(types.has('guildhall'), `seed ${seed}`).toBe(false);
+            expect(types.has('noble_estate'), `seed ${seed}`).toBe(false);
+            expect(types.has('thieves_hideout'), `seed ${seed}`).toBe(false);
+        }
     });
 
     it('the metropolis pool can reach the hidden hideout — and ships it HIDDEN', async () => {
@@ -240,27 +265,45 @@ describe('settlementMapGenerator — size classes + naming', () => {
         const plazas = buildings.filter((b) => b.type === 'market_square');
         expect(plazas).toHaveLength(1);
         const [p] = plazas;
-        const cx = p.x + p.w / 2;
-        const cy = p.y + p.h / 2;
-        // "Near the center": within half a board of it (the spine crosses the
-        // middle; the plaza sits one setback off the center-most cell).
-        expect(Math.abs(cx - gridSize / 2)).toBeLessThanOrEqual(gridSize / 2);
-        expect(Math.abs(cy - gridSize / 2)).toBeLessThanOrEqual(gridSize / 2);
+        // "Near the center": the plaza's CENTRE sits within a quarter-board of
+        // the board centre (the spine crosses the middle; the plaza sits one
+        // setback off the center-most spine cell — measured ~2 cells at seed
+        // 5; the old ≤ half-board box bound was vacuous — every on-board cell
+        // satisfies it).
+        const dist = Math.hypot(p.x + p.w / 2 - gridSize / 2, p.y + p.h / 2 - gridSize / 2);
+        expect(dist, `plaza centre sits ${dist.toFixed(1)} cells from the board centre`)
+            .toBeLessThanOrEqual(gridSize / 4);
     });
 
-    it('pool names are unique per town; an empty pool falls back to the registry name', async () => {
-        const { buildings } = await gen({ seed: 21, sizeClass: 'town' });
-        const inns = buildings.filter((b) => b.type === 'inn');
-        const names = inns.map((b) => b.name);
-        expect(new Set(names).size).toBe(names.length); // no duplicates
-        for (const name of names) {
-            const pool = SHOP_NAMES.inn;
-            const isPoolName = pool.includes(name);
-            expect(isPoolName || name === getBuildingTypeDef('inn').name).toBe(true);
+    it('every name is a pool name or the registry name — never empty; a blank pool falls back', async () => {
+        // The server guard's non-empty law: no building ever ships a blank
+        // name. The fixture's temple pool is blank-by-fixture — the temple
+        // must carry the registry name. The seed set is scanned so BOTH name
+        // lanes fire across the towns (pool stamps for the shop family, a
+        // temple for the blank-pool fallback). Per-town uniqueness is NOT
+        // pinned: each type is attempted at most once per town (the shuffled
+        // pool order is consumed sequentially), so duplicate types are a
+        // structural impossibility — the law worth pinning is the name SOURCE.
+        const allPoolNames = new Set(Object.values(SHOP_NAMES).flat().filter((n) => n.length > 0));
+        let poolStamps = 0;
+        let templeSeen = false;
+        for (const seed of [1, 2, 3, 21]) {
+            const { buildings } = await gen({ seed, sizeClass: 'town' });
+            for (const b of buildings) {
+                expect(b.name.length, `seed ${seed}: "${b.type}" ships an empty name`).toBeGreaterThan(0);
+                const def = getBuildingTypeDef(b.type);
+                expect(
+                    b.name === def.name || allPoolNames.has(b.name),
+                    `seed ${seed}: "${b.name}" on "${b.type}" is neither its registry name nor a pool name`,
+                ).toBe(true);
+                if (b.name !== def.name) poolStamps += 1;
+                if (b.type === 'temple') {
+                    expect(b.name, 'the blank-pool temple falls back to the registry name').toBe(def.name);
+                    templeSeen = true;
+                }
+            }
         }
-        // The temple's pool is blank-by-fixture — it must carry the registry
-        // name, never an empty string (the server guard's non-empty law).
-        const temple = buildings.find((b) => b.type === 'temple');
-        if (temple) expect(temple.name).toBe(getBuildingTypeDef('temple').name);
+        expect(poolStamps, 'the pool lane fires across the seed set').toBeGreaterThan(0);
+        expect(templeSeen, 'a temple lands in the seed set (blank-pool fallback exercised)').toBe(true);
     });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-26 23:00:22
 // Lane: EB join → board loot-ledger name stamp (backlog 2026-12-06 BK).
 //
 // The Encounter Builder's join of a SAVED encounter passes the display name
@@ -58,17 +58,16 @@ describe('EB join loot-ledger name stamp', () => {
     expect(writtenBoard().encounterName).toBe('Crag Mole Lair');
   });
 
+  // The joined ROW's own encounterName ('Quick spawn') must never leak onto
+  // the board — the stamp comes ONLY from joinOptions.savedEncounterName.
+  // (The no-log-row anonymous shape rides the same falsy branch; the joined
+  // row below is the strictly stronger variant — pinned once, here.)
   it('a quick-spawn join (no saved name, generic joined row) writes no encounterName key at all', async () => {
     await addMonstersToInitiative([GOBLIN], [], 'TestCampaign', JOINED('Quick spawn'));
     expect('encounterName' in writtenBoard()).toBe(false);
   });
 
-  it('an anonymous join with no log row at all writes no encounterName key', async () => {
-    await addMonstersToInitiative([GOBLIN], [], 'TestCampaign');
-    expect('encounterName' in writtenBoard()).toBe(false);
-  });
-
-  it('a stamped board keeps its stamp when a later join clones it, and a named join re-stamps', async () => {
+  it('a stamped board keeps its stamp when a later unnamed join clones it, and a named join overwrites it', async () => {
     loadCombatSummary.mockResolvedValue({
       round: 1, creatures: [{ name: 'Goblin 1', type: 'npc' }], encounterName: 'Crag Mole Lair',
     });

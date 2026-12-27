@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-26 22:46:25
 // Regression lock for the 2026-12-05 planner-dismiss backlog: the Sessions
 // planner .ct-modal editor answers Escape AND a pure backdrop click as PURE
 // ALIASES of the × lane via the shared useModalDismiss three-listener lane —
@@ -106,8 +106,9 @@ const dragFromPanelToBackdrop = () => {
   fireEvent.click(overlay());
 };
 
-const openNew = () => {
+const openNew = async () => {
   fireEvent.click(screen.getByRole('button', { name: /new session/i }));
+  await screen.findByRole('heading', { name: 'New Session' });
 };
 
 const openEdit = async () => {
@@ -144,28 +145,20 @@ describe('Sessions planner Escape + backdrop dismiss (pure aliases of the × lan
     vi.restoreAllMocks();
   });
 
-  it('clean draft: panel-targeted Escape closes silently — no toll, zero writes', async () => {
+  it.each([
+    ['panel-targeted (focus in the editor)', openEdit, pressEscapeInEditor],
+    ['body-targeted (stranded focus)', openNew, pressEscapeOnBody],
+  ])('clean draft: Escape %s closes silently — no toll, zero writes', async (_face, open, pressEscape) => {
     renderSessions();
-    await openEdit();
+    await open();
 
-    pressEscapeInEditor();
+    pressEscape();
 
     await editorGone();
     expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
     expect(saveCallCount).toBe(0);
     // No missed broadcast on the clean path: close never refetches the list.
     expect(loadCallCount).toBe(1);
-  });
-
-  it('clean draft: body-targeted Escape (stranded focus) closes silently too', async () => {
-    renderSessions();
-    await openNew();
-    expect(screen.getByRole('heading', { name: 'New Session' })).toBeInTheDocument();
-
-    pressEscapeOnBody();
-
-    await editorGone();
-    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
   });
 
   it('clean draft: a pure backdrop mousedown+click closes silently — no toll, zero writes', async () => {

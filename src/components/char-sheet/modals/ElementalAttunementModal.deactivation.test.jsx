@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 07:18:03
 /**
  * ElementalAttunementModal — ACTIVATION COMMIT lane (deactivation payload; fixpass#1058
  * flip: the seam moved from the fabricated results-face Close to the book-true Activate).
@@ -12,12 +12,13 @@
  * elementalAttunementElement stamp is gone (the book commits to no element at activation —
  * Elemental Strikes choose the damage type per hit), and with it its clear-list row.
  *
- * This lane owns: the activation commit — the exact live-store writes (the 1-FP spend +
- * the active flag), the ONE merged CLA-113 expiration payload (§39 — sequential clocks
- * race; a single addExpiration carries every epitome/stride key), spend/flag-before-clock
- * write ORDER through the live store, the single expiration log entry, backdrop inertness
- * of the activation face, and the exactly-once double-tap contract (the FIXED double-fire
- * defect discipline carries over from the retired results-face).
+ * This lane owns the activation commit's EXACT-PAYLOAD pins: the ONE merged CLA-113
+ * expiration payload (§39 — sequential clocks race; a single addExpiration carries every
+ * epitome/stride key, in ordered byte shape) and the spend/flag-before-clock write ORDER
+ * through the live store — plus backdrop inertness of the activation face.
+ * Sibling-owned, NOT re-walked here: the exactly-once double-tap contract (.phase-flow),
+ * the exact ability_use log bytes (.summary), mount purity + Cancel (.test.jsx), the
+ * refusal family (.error-handling), clock derivation + release firing (.duration-clock).
  *
  * Round-seam semantics (owner duration law, 2026-11-29 Q1 ruling): the arm is a
  * FINITE 100-round clock (10 minutes at 1 round = 6 seconds) carrying the
@@ -30,8 +31,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import ElementalAttunementModal from './ElementalAttunementModal.jsx';
 
 // ── Live runtime store (anti-vacuous): writes land, reads reflect, so the
-//    spend→flag→arm ordering and the inertness contracts are checked against
-//    state that actually exists, not static null-returning mocks. ──
+//    spend→flag→arm ordering is checked against state that actually exists,
+//    not static null-returning mocks. ──
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
     const cells = new Map();
@@ -63,7 +64,6 @@ vi.mock('../../../services/ui/logService.js', () => ({
 
 import * as runtime from '../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../services/rules/effects/expirations.js';
-import * as logService from '../../../services/ui/logService.js';
 
 const { cells } = runtime;
 const { arms } = expirations;
@@ -115,7 +115,6 @@ afterEach(() => {
     runtime.getRuntimeValue.mockReset().mockImplementation((key, prop) => cells.get(`${key}|${prop}`) ?? null);
     runtime.setRuntimeValue.mockReset().mockImplementation((key, prop, value) => { cells.set(`${key}|${prop}`, value); return Promise.resolve(); });
     expirations.addExpiration.mockReset().mockImplementation(arm => { arms.push(arm); });
-    logService.addEntry.mockReset().mockResolvedValue(undefined);
 });
 
 // ── Tests ──
@@ -139,7 +138,7 @@ describe('ElementalAttunementModal — activation commit (Activate)', () => {
             rounds: 100,
             until: 'combat',
             // Ordered clear-list: the active-flag clear + Stride buff, then the
-            // CLA-113 epitome/stride leak closures. Exact depth AND byte shape —
+            // CLA-113 epitome/stride leak closures. Exact depth AND order —
             // nothing extra, nothing reordered. The book-true attunement stamps NO
             // element, so there is NO elementalAttunementElement clear (one canonical
             // shape — the no-legacy law).
@@ -158,35 +157,20 @@ describe('ElementalAttunementModal — activation commit (Activate)', () => {
         });
     });
 
-    it('the spend + flag go live in the store BEFORE the clock is armed, and exactly ONE expiration log rides the commit', () => {
+    it('the spend + flag go live in the store BEFORE the clock is armed — exactly TWO writes ride the commit (§39 order)', () => {
         activateSeeded();
 
-        // Exact full four-arg writes through the store: the 1-FP spend (5 → 4) and
-        // the active flag. The DEAD element stamp is NEVER written (the retired lane
-        // wrote elementalAttunementElement 'Fire' — the book commits to no element).
+        // Exactly two store writes: the 1-FP spend (5 → 4) and the active flag.
+        // (The dead-element-stamp negative is .phase-flow's; the exact ability_use
+        // log bytes are .summary's — not re-walked here.)
+        expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(2);
         expect(runtime.setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'focusPoints', 4, CAMPAIGN);
         expect(runtime.setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'elementalAttunementActive', true, CAMPAIGN);
-        expect(runtime.setRuntimeValue).not.toHaveBeenCalledWith(PLAYER, 'elementalAttunementElement', expect.anything(), CAMPAIGN);
-        expect(cells.get(`${PLAYER}|focusPoints`)).toBe(4);
-        expect(cells.get(`${PLAYER}|elementalAttunementActive`)).toBe(true);
-        expect(cells.has(`${PLAYER}|elementalAttunementElement`)).toBe(false);
 
         // §39 ordering through the live store: both writes precede the arm, so the
         // clock never expires against state that was never set.
         const writeOrders = runtime.setRuntimeValue.mock.invocationCallOrder;
-        expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(2);
         expect(expirations.addExpiration.mock.invocationCallOrder[0]).toBeGreaterThan(Math.max(...writeOrders));
-
-        // Expiration log: exactly ONE ability_use entry, full payload exact (text
-        // VARIANTS per custom action names → owned by .summary.test.jsx). The element
-        // suffix is GONE (the retired face printed "Elemental Attunement (Fire)").
-        const expirationLogs = logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use');
-        expect(expirationLogs).toEqual([[CAMPAIGN, {
-            type: 'ability_use',
-            characterName: PLAYER,
-            abilityName: 'Elemental Attunement',
-            description: 'Monk1\'s <strong>Elemental Attunement</strong> lasts 10 minutes.',
-        }]]);
     });
 
     it('the activation face has no backdrop dismissal — a backdrop click commits nothing; Activate is the only commit exit', () => {
@@ -202,45 +186,5 @@ describe('ElementalAttunementModal — activation commit (Activate)', () => {
         expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
         expect(arms).toEqual([]);
         expect(screen.getByRole('button', { name: 'Activate' })).toBeInTheDocument();
-    });
-
-    it('Activate is EXACTLY-ONCE: a stale double-tap commits ONE spend, ONE flag, ONE expiration, ONE log — the store never double-charges', () => {
-        cells.set(`${PLAYER}|focusPoints`, 5);
-        const props = makeProps();
-        render(<ElementalAttunementModal {...props} />);
-        const activateBtn = screen.getByRole('button', { name: 'Activate' });
-
-        fireEvent.click(activateBtn);
-
-        // First tap commits the full payload exactly once — and the STORE shows it:
-        // 5 − 1 = 4 (a double-spend would read 3).
-        expect(arms).toHaveLength(1);
-        expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(2);
-        expect(cells.get(`${PLAYER}|focusPoints`)).toBe(4);
-        expect(props.onClose).toHaveBeenCalledTimes(1);
-
-        // Double-tap contract: the committedRef self-guard makes the stale second tap
-        // inert — ONE expiration, ONE spend (the store still reads 4), ONE flag, ONE
-        // log, ONE onClose.
-        fireEvent.click(activateBtn);
-        expect(arms).toHaveLength(1);
-        expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(2);
-        expect(cells.get(`${PLAYER}|focusPoints`)).toBe(4);
-        expect(cells.get(`${PLAYER}|elementalAttunementActive`)).toBe(true);
-        expect(logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use')).toHaveLength(1);
-        expect(props.onClose).toHaveBeenCalledTimes(1);
-    });
-
-    it('unmounting without activating never commits — no spend, no flags, no armed clock', () => {
-        cells.set(`${PLAYER}|focusPoints`, 5);
-        const mounted = render(<ElementalAttunementModal {...makeProps()} />);
-        // Unmount before any Activate (the Cancel path funnels through onClose →
-        // the host's state flip → unmount; nothing on the face commits by itself).
-        mounted.unmount();
-
-        expect(arms).toEqual([]);
-        expect(cells.has(`${PLAYER}|elementalAttunementActive`)).toBe(false);
-        expect(cells.get(`${PLAYER}|focusPoints`)).toBe(5); // untouched — no spend
-        expect(logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use')).toEqual([]);
     });
 });

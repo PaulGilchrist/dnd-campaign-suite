@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:22:34
 // Owns: unit canon for mergeDeduplicated in buffApplier.js (case-insensitive
 // dedupe, append-not-replace, create-key-on-missing) — the module's sole export.
 // Delegated here by consumers: raceBuffService.test.js and useWizardFeatBuffs.test.js
@@ -29,7 +29,7 @@ describe('mergeDeduplicated', () => {
     const target = { languages: ['Common', 'elvish'] };
     const arrRef = target.languages;
     const result = mergeDeduplicated(target, 'languages', [
-      'Common',   // dup of existing, differing casing -> skipped (existing casing wins)
+      'COMMON',   // dup of existing, differing casing -> skipped (existing casing wins)
       'Elvish',   // dup of lowercase existing -> skipped
       'Dwarvish', // new -> appended
       'ELVISH',   // dup within newItems vs 'Elvish' above -> skipped (kills missing toLowerCase)

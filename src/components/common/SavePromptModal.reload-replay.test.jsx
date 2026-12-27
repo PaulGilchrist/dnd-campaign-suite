@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:38:10
 // SavePromptModal — reload-replay snapshot hydration
 // (bug-armed-save-prompt-never-remounts-after-reload).
 //
@@ -17,11 +17,18 @@
 //  • non-prompt keys and null (cleared) snapshot entries seed nothing;
 //  • a prompt that already mounted live is NOT doubled by the later adopt
 //    (appendSavePrompt identity gate — no queue twin);
-//  • a rejected snapshot read stays silent (the live SSE lane remains).
+//  • a rejected snapshot read stays silent AND the live SSE lane still works.
+// The negative legs first prove the adopt lane RAN (readCampaignChangeData
+// called) so they cannot pass vacuously if the effect never fires.
+// Owned elsewhere, not re-pinned here: the fence's gone-key physics
+// (changeDataSnapshot.adopt-fence.test.js), Dismiss/Done payload + arrival-key
+// hygiene on SSE-armed prompts (.consumerless-rescue / .dismiss-hygiene),
+// SSE-vs-SSE identity dedupe (.duplicate-mount), adopt-mount header hydration
+// (.replay-header-hydration).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import SavePromptModal from './SavePromptModal.jsx';
 import { rollD20 } from '../../services/dice/diceRoller.js';
 import { computeAuraBonus } from '../../services/combat/auras/auraOfProtection.js';
@@ -107,8 +114,9 @@ const ARMED = {
   sourceName: 'Shield Bash',
 };
 
-// Live-echo feeder for the no-double-mount lane; snapshot-only lanes never
-// click it (the overlay must mount with zero SSE events).
+// Live-echo feeder for the no-double-mount and post-rejection legs;
+// snapshot-only lanes never click it (the overlay must mount with zero SSE
+// events).
 vi.mock('./Subscriber.jsx', () => {
   function MockSubscriber({ handleEvent, campaignName }) {
     return React.createElement('div', { 'data-testid': 'subscriber' },
@@ -132,8 +140,21 @@ function renderModal() {
   );
 }
 
-async function drainMicrotasks() {
+// Drains the adopt lane's promise chain (snapshot read → fence → setPrompts):
+// two macrotask ticks, the same shape as the sibling reload-replay suites'
+// drain. Only used AFTER the lane is proven to have run (waitFor on
+// readCampaignChangeData) — never as the sole synchronizer of a negative.
+async function drainAdoptLane() {
   await new Promise(resolve => setTimeout(resolve, 0));
+  await new Promise(resolve => setTimeout(resolve, 0));
+}
+
+// Proof the adopt lane fired for this campaign — the anti-vacuity anchor for
+// the negative legs (a broken/never-running effect must FAIL, not pass).
+async function expectAdoptLaneRan() {
+  await waitFor(() => {
+    expect(readCampaignChangeData).toHaveBeenCalledWith('test-campaign');
+  });
 }
 
 // ── Suite ──
@@ -158,7 +179,8 @@ describe('SavePromptModal — reload-replay snapshot hydration', () => {
     });
     expect(readCampaignChangeData).toHaveBeenCalledWith('test-campaign');
     // The seeded row is answerable through the normal chain: Dismiss routes
-    // the consumerless rescue and clears EXACTLY the arrival key.
+    // the consumerless rescue and clears EXACTLY the arrival key the snapshot
+    // key encoded (appendSavePrompt derived promptKeySuffix from it).
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(resolveConsumerlessSavePrompt).toHaveBeenCalledTimes(1);
     expect(resolveConsumerlessSavePrompt.mock.calls[0][1]).toMatchObject({
@@ -181,9 +203,10 @@ describe('SavePromptModal — reload-replay snapshot hydration', () => {
     });
     renderModal();
 
-    await drainMicrotasks();
-    await drainMicrotasks();
+    await expectAdoptLaneRan();
+    await drainAdoptLane();
     expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
+    expect(document.querySelector('.sp-overlay')).toBeNull();
   });
 
   it('a prompt already mounted live via the SSE echo is NOT doubled by the later adopt', async () => {
@@ -198,24 +221,35 @@ describe('SavePromptModal — reload-replay snapshot hydration', () => {
     });
 
     // THEN the snapshot bytes land carrying the SAME prompt — the
-    // appendSavePrompt identity gate must drop it (no queue twin).
-    resolveSnapshot({ 'savePrompt-Goblin-qa-reload-1': ARMED });
-    await drainMicrotasks();
-    await drainMicrotasks();
+    // appendSavePrompt identity gate must drop it (no queue twin). The async
+    // act flushes the whole adopt chain (read → fence → setPrompts) before
+    // the assertions, so "one overlay" cannot pass on an unprocessed chain.
+    await act(async () => {
+      resolveSnapshot({ 'savePrompt-Goblin-qa-reload-1': ARMED });
+    });
 
     expect(document.querySelectorAll('.sp-overlay')).toHaveLength(1);
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
+    // A queue twin is observable ONLY through the counter: promptQueueCounterText
+    // renders " (N remaining)" for prompts behind the head — the retired
+    // "(x of N)" face never renders, so assert the live copy.
+    expect(screen.queryByText(/\(\d+ remaining\)/)).not.toBeInTheDocument();
   });
 
-  it('a rejected snapshot read stays silent (live SSE lane remains)', async () => {
+  it('a rejected snapshot read stays silent and the live SSE lane still mounts future arms', async () => {
     readCampaignChangeData.mockRejectedValue(new Error('change-data fetch failed (500)'));
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderModal();
 
-    await drainMicrotasks();
-    await drainMicrotasks();
+    await expectAdoptLaneRan();
+    await drainAdoptLane();
     expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+
+    // The live echo lane still mounts future arms after the failed adopt.
+    fireEvent.click(screen.getByTestId('subscriber-trigger'));
+    await waitFor(() => {
+      expect(screen.getByText(/must make a/i)).toBeInTheDocument();
+    });
   });
 });

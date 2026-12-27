@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:38:33
 // THEME 3 (owner ruling 2026-12-21 — Symbol build) — the contextBuilder-sync
 // glyph consumers. Canonical owner of:
 //   symbol_discord  — the holder's attack rolls at Disadvantage (the exact
@@ -19,6 +19,10 @@
 // Harness twin: contextBuilder-sync.stunning-strike.test.js (same mock set —
 // the remaining contextBuilder-sync edges load clean under the mocked
 // runtime store).
+// Removed as duplicate (2026-12-27): a pesky_swarm-only negative control —
+// the symbol_insanity wrong-target test strictly subsumes it (same no-block
+// face, but exercising the real symbol predicate), and the pesky_swarm
+// positive lane is owned by contextBuilder-sync.stunning-strike.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildAttackContextSync } from './contextBuilder-sync.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
@@ -188,15 +192,6 @@ describe('contextBuilder-sync: Symbol glyph consumers (THEME 3)', () => {
 
     it('does not block when the denial te targets a different creature (holder-side only)', async () => {
       withTargetEffects([{ effect: 'symbol_insanity', target: 'Orc', source: 'Wizard1' }]);
-
-      const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
-
-      expect(result.isAutoMiss).toBeUndefined();
-      expect(result.forcedMode).toBeUndefined();
-    });
-
-    it('no symbol te → the byte-identical generic face (negative control)', async () => {
-      withTargetEffects([{ effect: 'pesky_swarm', target: 'Orc', source: 'LairActions' }]);
 
       const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
 

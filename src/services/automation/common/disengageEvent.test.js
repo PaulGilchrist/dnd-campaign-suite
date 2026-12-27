@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-27 05:24:25
 // PP173/#402 Wave 19 — the Disengage-action event source
 // (common/disengageEvent.js): the stamp helper's record shape (the #398
 // lastSpellCast mirror — {creatureName, sourceName, round, timestamp}), the
@@ -41,6 +41,11 @@ describe('stampDisengageActionEvent (PP173/#402 Disengage-action event source)',
 
         stampDisengageActionEvent({ creatureName: 'TestRogue', sourceName: 'Cunning Action', campaignName: 'test-campaign' });
 
+        // The round must come from THIS campaign's cached board — not a bare
+        // getCombatSummary() call that would read whatever campaign is active.
+        expect(getCombatSummary).toHaveBeenCalledWith('test-campaign');
+        // Exactly one campaign write per stamp — no accidental double-stamp.
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', {
             creatureName: 'TestRogue',
             sourceName: 'Cunning Action',

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-26 22:35:06
 // Pins for the ONE shared fail-fast decision both map-doc loaders consult
 // (components/map/hooks/useMapLoader.js + hex twin). A deterministic 4xx
 // refusal (server-validator copy naming rejected fields) must fail fast and
@@ -13,10 +13,12 @@ const refusal = (status) =>
     Object.assign(new Error('Map save rejected: unknown map field(s): bogusField'), { status });
 
 describe('mapSaveFailure — shared 4xx fail-fast decision', () => {
-    it('every 4xx status is a deterministic rejection; 5xx and status-less transport rejects are not', () => {
+    it('every 4xx status is a deterministic rejection; 3xx, 5xx and status-less transport rejects are not', () => {
         expect(isDeterministicSaveRejection(refusal(400))).toBe(true);
         expect(isDeterministicSaveRejection(refusal(403))).toBe(true);
         expect(isDeterministicSaveRejection(refusal(499))).toBe(true);
+        // Boundary guards: one below the 4xx floor and one above its ceiling.
+        expect(isDeterministicSaveRejection(refusal(399))).toBe(false);
         expect(isDeterministicSaveRejection(refusal(500))).toBe(false);
         expect(isDeterministicSaveRejection(new TypeError('Failed to fetch'))).toBe(false);
         expect(isDeterministicSaveRejection(undefined)).toBe(false);

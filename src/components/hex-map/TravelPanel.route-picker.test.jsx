@@ -1,13 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-27 00:49:36
 // TravelPanel × journey route choices (travel-route-choices plan §3): the
-// GM-only picker section (travel-route-picker + one card per candidate), the
-// committed route card (every origin, read-only for visitors), the commit
-// dispatch, both knowledge-roll dispatches (candidate-id + index pre-commit /
-// bare index post-commit), and the Events-row route attribution (the
-// archetype's chance bias rides eventChanceBreakdown exactly like the
-// terrain/weather mods). Pre-feature faces stay byte-identical: no
-// candidates + no committed route paints nothing new.
+// panel-level WIRING the card/component files cannot see — the GM-only picker
+// section (travel-route-picker + one card per candidate, each paired with its
+// own candidate), the committed route card on every origin (read-only for
+// visitors), the commit dispatch, and BOTH knowledge-roll dispatch signatures
+// (candidate-id + index pre-commit / bare index post-commit). The Events-row
+// route attribution lives here (TravelPanel.effective-event-chance.test.jsx
+// names this file its owner): the archetype's chance bias rides
+// eventChanceBreakdown exactly like the terrain/weather mods. Card-internal
+// faces (testids, stars, hook faces, roll-button gating) are owned by
+// TravelRouteCard.test.jsx; the no-route base event readout is owned by
+// TravelPanel.test.jsx ("active event-frequency readout").
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import TravelPanel from './TravelPanel.jsx';
@@ -75,16 +79,18 @@ describe('TravelPanel — route picker (GM only)', () => {
         expect(screen.queryByTestId('travel-route-card')).not.toBeInTheDocument();
     });
 
-    it('the GM sees one card per candidate with the picker testid', () => {
+    it('the GM sees one card per candidate inside the picker, each paired with its own route', () => {
         render(<TravelPanel {...makeProps({
             isLocalhost: true,
             routeCandidates: [makeCandidate('direct', 'Bleak Expanse'), makeCandidate('wary', 'Open Verge')],
         })} />);
-        expect(screen.getByTestId('travel-route-picker')).toBeInTheDocument();
-        expect(screen.getByTestId('travel-route-option-direct')).toBeInTheDocument();
-        expect(screen.getByTestId('travel-route-option-wary')).toBeInTheDocument();
-        expect(screen.getByText('Bleak Expanse')).toBeInTheDocument();
-        expect(screen.getByText('Open Verge')).toBeInTheDocument();
+        const picker = screen.getByTestId('travel-route-picker');
+        const direct = screen.getByTestId('travel-route-option-direct');
+        const wary = screen.getByTestId('travel-route-option-wary');
+        expect(picker).toContainElement(direct);
+        expect(picker).toContainElement(wary);
+        expect(direct).toHaveTextContent('Bleak Expanse');
+        expect(wary).toHaveTextContent('Open Verge');
     });
 
     it('a visitor NEVER sees the picker (candidates are GM-local by construction)', () => {
@@ -121,15 +127,19 @@ describe('TravelPanel — route picker (GM only)', () => {
 });
 
 describe('TravelPanel — committed route card (every origin)', () => {
-    it('renders the read-only card for the GM with the post-commit roll lane', () => {
+    it('renders the read-only card for the GM; its post-commit roll dispatches the BARE hook index', () => {
         const onRoll = vi.fn();
         render(<TravelPanel {...makeProps({
             isLocalhost: true,
             travelRoute: makeCommitted(),
             onRollCommittedKnowledge: onRoll,
         })} />);
+        // The committed card renders for the GM (testid + identity are the
+        // card's own face, owned by TravelRouteCard.test.jsx); the panel's job
+        // is the travelRoute→card wiring and the post-commit roll lane.
         expect(screen.getByTestId('travel-route-card')).toBeInTheDocument();
-        expect(screen.getByText('Bleak Expanse')).toBeInTheDocument();
+        // Post-commit signature is the BARE index (no candidate id) — contrast
+        // with the pre-commit lane's (id, index) above.
         fireEvent.click(screen.getByRole('button', { name: /Roll/i }));
         expect(onRoll).toHaveBeenCalledWith(0);
     });
@@ -158,10 +168,5 @@ describe('TravelPanel — Events-row route attribution', () => {
         // Normal 12% + plains 0 + infiltration +3 → 15% with the route named.
         expect(eventsDesc()).toContain('15% chance per hex');
         expect(eventsDesc()).toContain('+3 enemy territory');
-    });
-
-    it('no committed route → the readout is byte-identical to the pre-feature face', () => {
-        render(<TravelPanel {...makeProps()} />);
-        expect(eventsDesc()).toBe('12% chance per hex');
     });
 });

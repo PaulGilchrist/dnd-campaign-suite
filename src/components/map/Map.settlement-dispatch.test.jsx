@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:40:03
 // ─── Lane: Map CONTAINER — settlement dispatch (settlement-maps plan §3.1) ──
 // Proves the THIRD-kind branch: a `type: 'settlement'` document routes to
 // SettlementMap (never the indoor chrome), with the doc's authored displayName
@@ -178,8 +178,10 @@ const settlementDoc = (name) => ({
     placedItems: [],
 });
 
-const renderMap = (mapName, ui) =>
-    render(<Map
+// One element factory so renders AND rerenders carry the identical prop
+// surface (a rerender that silently drops props proves less than it claims).
+const mapElement = (mapName, ui) => (
+    <Map
         campaignName={CAMPAIGN}
         characters={CHARS}
         isLocalhost
@@ -194,7 +196,10 @@ const renderMap = (mapName, ui) =>
         onPoiEntered={vi.fn()}
         onOpenSettlements={vi.fn()}
         {...ui}
-    />);
+    />
+);
+
+const renderMap = (mapName, ui) => render(mapElement(mapName, ui));
 
 beforeEach(() => {
     H.settlementMounts = [];
@@ -215,37 +220,20 @@ describe('Map — settlement dispatch', () => {
         });
     });
 
-    it('a settlement→settlement flip REMOUNTS (the #798 key law) — census of two, not one', () => {
+    it('the #798 key law: a stable mapName re-renders in place, a settlement→settlement flip REMOUNTS', () => {
         const { rerender } = renderMap('phandalin');
+
+        // Prop churn on the SAME board is a re-render, not a new board: one mount.
+        rerender(mapElement('phandalin'));
+        expect(H.settlementMounts).toEqual(['phandalin']);
+
+        // A flip to a different settlement MUST remount (census of two, not one):
+        // without the key={mapName} the loader's never-reset guard would carry
+        // the old map's document (roads/buildings) into the new board.
         H.mapDoc = settlementDoc('trecari');
-        rerender(<Map
-            campaignName={CAMPAIGN}
-            characters={CHARS}
-            isLocalhost
-            mapName="trecari"
-            mapDisplayName="trecari"
-            mapIsActive
-            onBack={vi.fn()}
-            backMapTarget={null}
-        />);
+        rerender(mapElement('trecari'));
 
         expect(H.settlementMounts).toEqual(['phandalin', 'trecari']);
         expect(screen.getByTestId('settlement-map-stub').textContent).toBe('trecari');
-    });
-
-    it('a stable mapName never remounts (re-renders are prop churn, not a new board)', () => {
-        const { rerender } = renderMap('phandalin');
-        rerender(<Map
-            campaignName={CAMPAIGN}
-            characters={CHARS}
-            isLocalhost
-            mapName="phandalin"
-            mapDisplayName="phandalin"
-            mapIsActive
-            onBack={vi.fn()}
-            backMapTarget={null}
-        />);
-
-        expect(H.settlementMounts).toEqual(['phandalin']);
     });
 });

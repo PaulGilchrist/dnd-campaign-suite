@@ -1,22 +1,25 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
-// CLA-312 feat-lane regression: once-per-long-rest feat free casts
-// (perSpellTracking entries, uses/recharge entries, and the CLA-252/CLA-308
-// per-spell passive twins) are FIXED to the level the grant names — the entry's
-// declared "Level N Spell" annotation or the spell row's own base level. Before
-// the fix these three branches ignored spellLevel entirely, so on a warlock —
-// whose popup selector defaults to its only slot tier — Shadow Magic's False
-// Life cast FREE at level 5 (30 temp HP for zero slot cost; the spell log row
-// carried spellLevel 5 while spell_slots_level_5 stayed 4). The uses_expression
-// branch already gated on featureLevel === spellLevel (:101); the three open
-// branches now consult freeCastGrantPastBaseLevel and deny past the grant level.
+// @maintained-by-ai 2026-12-26 21:08:36
+// CLA-312 feat-lane regression: once-per-long-rest feat free casts (perSpellTracking
+// entries, uses/recharge entries, and the CLA-252/CLA-308 per-spell passive twins)
+// are FIXED to the level the grant names — the spell row's own base level on the
+// caster's list. Before the fix these branches ignored spellLevel entirely, so on a
+// warlock — whose popup selector defaults to its only slot tier — Shadow Magic's
+// False Life cast FREE at level 5 (30 temp HP for zero slot cost; the spell log row
+// carried spellLevel 5 while spell_slots_level_5 stayed 4). The open branches now
+// consult freeCastGrantPastBaseLevel and deny past the grant level, and the payment
+// seam re-queries the authorized lists at the EFFECTIVE (upcast) level — a stale
+// freeCastAuthorized:true claim past the grant is REFUTED and the cast pays a slot.
 //
 // LEDGER DISCIPLINE (sibling-cited, not re-grown):
-//   - authorization is READ-ONLY (no setRuntimeValue on this channel);
-//   - consume/restore/arity ledgers are owned by shadowTouched / shadowArts /
-//     resource-flow lanes — this file pins ONLY the level gate;
-//   - fixtures are disk-derived (spells.json rows carry `level`; the Shadow
-//     Magic entry mirrors rules.js addShadowTouchedFreeCasts output).
+//   - authorization is READ-ONLY (no setRuntimeValue on this channel) — pinned per row;
+//   - the declared "Level N Spell" annotation path (parseFeatureSpellLevel) is owned
+//     by uncovered.isFreeCastAuthorized.test.js;
+//   - spent-counter deny at base level -> isFreeCastAuthorized.test.js gate #8;
+//   - base-level free-cast consumption (latch writes, log rows) -> shadowTouched
+//     sibling; zero-slot-reads on the free payment path -> resource-flow sibling;
+//   - fixtures are disk-derived (spells.json rows carry `level`; the Shadow Magic
+//     entry mirrors rules.js addShadowTouchedFreeCasts output).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -63,7 +66,8 @@ const diskSpell = (name) => {
 const DISK_FALSE_LIFE = diskSpell('False Life');
 const DISK_INVISIBILITY = diskSpell('Invisibility');
 const DISK_BURNING_HANDS = diskSpell('Burning Hands');
-if (DISK_FALSE_LIFE.level !== 1 || DISK_INVISIBILITY.level !== 2 || DISK_BURNING_HANDS.level !== 1) {
+const DISK_DARKNESS = diskSpell('Darkness');
+if (DISK_FALSE_LIFE.level !== 1 || DISK_INVISIBILITY.level !== 2 || DISK_BURNING_HANDS.level !== 1 || DISK_DARKNESS.level !== 2) {
   throw new Error('disk drift: fixture spell base levels changed — re-read the fixtures');
 }
 
@@ -92,7 +96,8 @@ const MAGIC_INITIATE_ENTRY = {
   recharge: 'long_rest',
 };
 
-// CLA-308 Shadow Arts passive (the perSpellFreeCastAvailable twin carrier).
+// CLA-308 Shadow Arts passive (the perSpellFreeCastAvailable twin carrier; the
+// freeCastSpells census is disk-pinned by the shadowArts sibling).
 const SHADOW_ARTS_PASSIVE = {
   type: 'shadow_arts',
   name: 'Shadow Arts',
@@ -104,21 +109,21 @@ const SHADOW_ARTS_PASSIVE = {
 const CAMPAIGN = 'test-campaign';
 const PLAYER = 'HexWarlock';
 
-function makeStats({ specialActions = [], passives = [], warlock = true } = {}) {
+function makeStats({ specialActions = [], passives = [] } = {}) {
   return {
     name: PLAYER,
     rules: '2024',
     level: 20,
-    class: { name: warlock ? 'Warlock' : 'Wizard', major: { name: 'The Hex' } },
+    class: { name: 'Warlock', major: { name: 'The Hex' } },
     spellAbilities: {
-      spell_slots_level_5: warlock ? 4 : 0,
+      spell_slots_level_5: 4,
       // Feat-granted rows ride the caster's list at their DISK base level
       // (spellCalc2024 remaps grant rows onto full DB detail).
       spells: [
         { ...DISK_FALSE_LIFE, prepared: 'Always' },
         { ...DISK_INVISIBILITY, prepared: 'Always' },
         { ...DISK_BURNING_HANDS, prepared: 'Always' },
-        { ...diskSpell('Darkness'), prepared: 'Always' },
+        { ...DISK_DARKNESS, prepared: 'Always' },
       ],
     },
     automation: { actions: [], bonusActions: [], specialActions, passives },
@@ -136,41 +141,37 @@ describe('CLA-312 feat-lane level gate — daily free casts never escalate past 
     seedRuntime();
   });
 
-  it('perSpellTracking entry: fresh counters authorize at each spell row base level', () => {
-    const stats = makeStats({ specialActions: [SHADOW_MAGIC_ENTRY] });
-    expect(isFreeCastAuthorized(PLAYER, 'False Life', 1, stats, CAMPAIGN)).toBe(true);
-    expect(isFreeCastAuthorized(PLAYER, 'Invisibility', 2, stats, CAMPAIGN)).toBe(true);
-  });
-
-  it('perSpellTracking entry: the warlock face — level 5 selection is NOT free (it pays a slot)', () => {
-    const stats = makeStats({ specialActions: [SHADOW_MAGIC_ENTRY] });
-    // Pre-fix this returned true: the branch never consulted spellLevel, so the
-    // popup paired "Free Cast" with the caster's only slot tier and the cast
-    // landed 2d4+24 temp HP for nothing.
-    expect(isFreeCastAuthorized(PLAYER, 'False Life', 5, stats, CAMPAIGN)).toBe(false);
-    // Denial is per-spell by ROW level: Invisibility is a lv2 grant, so 2 is
-    // free while 5 still pays.
-    expect(isFreeCastAuthorized(PLAYER, 'Invisibility', 5, stats, CAMPAIGN)).toBe(false);
-    // The denial channel is read-only: the escalated query never consumes the latch.
+  // The three open branches of the fix, one row each: authorize AT the grant's
+  // level, DENY any escalated selection (the entry abstains and the cast falls
+  // through to slot payment), and the authorization channel stays read-only.
+  // Level 5 is the warlock's only slot tier — the exact selection the pre-fix
+  // bug paired with "Free Cast".
+  it.each([
+    {
+      label: 'perSpellTracking entry (Shadow Magic) decides per spell by ROW level',
+      build: () => makeStats({ specialActions: [SHADOW_MAGIC_ENTRY] }),
+      grants: [['False Life', 1], ['Invisibility', 2]],
+    },
+    {
+      label: 'uses/recharge entry (Magic Initiate) authorizes its lv1 grant only',
+      build: () => makeStats({ specialActions: [MAGIC_INITIATE_ENTRY] }),
+      grants: [['Burning Hands', 1]],
+    },
+    {
+      label: 'per-spell passive twin (CLA-308 Shadow Arts) gates on the spell row level',
+      build: () => makeStats({ passives: [SHADOW_ARTS_PASSIVE] }),
+      grants: [['Darkness', 2]],
+    },
+  ])('$label', ({ build, grants }) => {
+    const stats = build();
+    for (const [spellName, baseLevel] of grants) {
+      expect(isFreeCastAuthorized(PLAYER, spellName, baseLevel, stats, CAMPAIGN), `${spellName}@${baseLevel}`).toBe(true);
+      // Pre-fix this returned true: the branch never consulted spellLevel, so the
+      // popup paired "Free Cast" with the caster's only slot tier.
+      expect(isFreeCastAuthorized(PLAYER, spellName, 5, stats, CAMPAIGN), `${spellName}@5`).toBe(false);
+    }
+    // The denial channel is read-only: queries never consume the latch or a slot.
     expect(setRuntimeValue).not.toHaveBeenCalled();
-  });
-
-  it('uses/recharge entry (Magic Initiate): authorizes at the lv1 grant, denies an escalated level', () => {
-    const stats = makeStats({ specialActions: [MAGIC_INITIATE_ENTRY] });
-    expect(isFreeCastAuthorized(PLAYER, 'Burning Hands', 1, stats, CAMPAIGN)).toBe(true);
-    expect(isFreeCastAuthorized(PLAYER, 'Burning Hands', 5, stats, CAMPAIGN)).toBe(false);
-  });
-
-  it('per-spell passive twin (CLA-308 Shadow Arts): base level free, escalated level denied', () => {
-    const stats = makeStats({ passives: [SHADOW_ARTS_PASSIVE] });
-    expect(isFreeCastAuthorized(PLAYER, 'Darkness', 2, stats, CAMPAIGN)).toBe(true);
-    expect(isFreeCastAuthorized(PLAYER, 'Darkness', 5, stats, CAMPAIGN)).toBe(false);
-  });
-
-  it('a spent counter stays denied at base level (existing halt face unchanged)', () => {
-    seedRuntime({ '_Shadow_Magic_False_Life_freeCastCount': 0 });
-    const stats = makeStats({ specialActions: [SHADOW_MAGIC_ENTRY] });
-    expect(isFreeCastAuthorized(PLAYER, 'False Life', 1, stats, CAMPAIGN)).toBe(false);
   });
 
   it('an unresolvable base level (spell off the caster list, custom entry) stays unguarded', () => {
@@ -180,11 +181,14 @@ describe('CLA-312 feat-lane level gate — daily free casts never escalate past 
     // to pre-fix (no fabricated denial that could kill legitimate custom grants).
     const entry = { type: 'free_spell', spell: 'Custom Brew Spell', name: 'Custom Feature', uses: 1, recharge: 'long_rest' };
     const stats = makeStats({ specialActions: [entry] });
-    seedRuntime({ '_Custom_Feature_freeCastCount': 1 });
+    seedRuntime({ _Custom_Feature_freeCastCount: 1 });
     expect(isFreeCastAuthorized(PLAYER, 'Custom Brew Spell', 5, stats, CAMPAIGN)).toBe(true);
   });
 
   it('payment seam honors the revocation: a flagged-free lv5 cast REFUTES the flag and pays the slot', async () => {
+    // resolveFreeCastPayment re-queries the authorized lists at the EFFECTIVE
+    // (upcast) level, so the level gate also guards the payment seam: a stale or
+    // buggy freeCastAuthorized:true cannot ride an escalated cast.
     const stats = makeStats({ specialActions: [SHADOW_MAGIC_ENTRY] });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const result = await prepareSpellCast(
@@ -205,24 +209,5 @@ describe('CLA-312 feat-lane level gate — daily free casts never escalate past 
     const refuted = errSpy.mock.calls.filter(c => String(c[0]).includes('freeCastAuthorized flag REFUTED'));
     expect(refuted.length).toBe(1);
     errSpy.mockRestore();
-  });
-
-  it('free cast at the base level still lands free and consumes the feat latch only', async () => {
-    const stats = makeStats({ specialActions: [SHADOW_MAGIC_ENTRY] });
-    const result = await prepareSpellCast(
-      { ...DISK_FALSE_LIFE, prepared: 'Always' }, {},
-      {
-        playerName: PLAYER,
-        playerStats: stats,
-        campaignName: CAMPAIGN,
-        isUpcast: false,
-        freeCastAuthorized: true,
-      },
-    );
-    expect(result.freeCastUsed).toBe(true);
-    expect(result.slotConsumed).toBe(false);
-    expect(result.modifiedSpell.level).toBe(1);
-    expect(setRuntimeValue.mock.calls).toEqual([[PLAYER, '_Shadow_Magic_False_Life_freeCastCount', 0, CAMPAIGN]]);
-    expect(getRuntimeValue.mock.calls.filter(c => c[1] === 'spell_slots_level_1')).toEqual([]);
   });
 });

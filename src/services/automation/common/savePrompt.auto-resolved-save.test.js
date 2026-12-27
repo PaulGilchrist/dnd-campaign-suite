@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-04
+// @maintained-by-ai 2026-12-26 22:28:47
 // Regression home for createAutoResolvedSave — the prompt-free NPC auto-resolve
 // lane (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-after-auto-resolve).
 // Before this lane, the cast-time auto-roll family (Animal Friendship, Charm
@@ -13,14 +13,15 @@
 // its own POST echo (the per-cast 404 console line). Mirrors the shipped
 // Blindness/Deafness handleApplyOverride isNpc law: resolve synchronously, arm
 // NO prompt. Pins: nothing shared is armed, the returned lane resolves the
-// rolled detail, the generic save_result row byte-matches the live chain's,
-// outcome-row-vs-cast-row ordering holds (cast row first), and the
-// suppressOutcomeLog opt-out stays honored.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// rolled detail (bonus→saveBonus), the generic save_result row byte-matches
+// the live chain's (cast row first), the suppressOutcomeLog opt-out stays
+// honored, and the advantage/disadvantage fold renders in the row copy.
+import { describe, it, expect, vi, afterEach } from 'vitest';
 
 vi.mock('../../combat/conditions/savePromptService.js', () => ({
+  // sendSavePrompt is the ONLY mount input for SavePromptModal — savePrompt.js
+  // imports nothing else from this service, so there is no sendSaveResult to mock.
   sendSavePrompt: vi.fn(),
-  sendSaveResult: vi.fn(),
 }));
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
@@ -38,7 +39,7 @@ vi.mock('../../combat/conditions/targetEffectsBucket.js', () => ({
 }));
 
 import { createAutoResolvedSave } from './savePrompt.js';
-import { sendSavePrompt, sendSaveResult } from '../../combat/conditions/savePromptService.js';
+import { sendSavePrompt } from '../../combat/conditions/savePromptService.js';
 import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 
@@ -59,20 +60,16 @@ afterEach(() => {
 });
 
 describe('createAutoResolvedSave (prompt-free NPC lane)', () => {
-  beforeEach(() => {
-    getRuntimeValue.mockReturnValue(null);
-    addEntry.mockResolvedValue({});
-  });
-
-  it('arms NOTHING shared: no arrival key, no books, no result booking', async () => {
+  it('arms NOTHING shared: no arrival key, no books, no runtime reads', async () => {
     const { promptId, promise } = createAutoResolvedSave(CAMPAIGN, config, NPC_ROLL);
     await promise;
 
     expect(promptId).toBe(null);
-    // sendSavePrompt is the ONLY mount input for SavePromptModal — an
-    // un-armed arrival key means no prompt can mount on ANY tab.
+    // An un-armed arrival key means no SavePromptModal can mount on ANY tab.
+    // The runtime trio covers both books end to end: no arm (set), no evict
+    // (delete), no read — every shared state of a prompt is for coordinating
+    // a pending answer, and this save has none.
     expect(sendSavePrompt).not.toHaveBeenCalled();
-    expect(sendSaveResult).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(deleteRuntimeKey).not.toHaveBeenCalled();
     expect(getRuntimeValue).not.toHaveBeenCalled();
@@ -103,10 +100,12 @@ describe('createAutoResolvedSave (prompt-free NPC lane)', () => {
 
     const rows = addEntry.mock.calls.map(c => c[1]);
     expect(rows.map(r => r.type)).toEqual(['ability_use', 'save_result']);
-    expect(rows[1]).toMatchObject({
+    // Byte-identical means byte-identical (toEqual, not toMatchObject):
+    // attacker-less prompt config ⇒ the row owner is the save's OWNER (the
+    // target) — the same resolveSaveOutcome rule the live chain uses — and no
+    // extra field may ride along.
+    expect(rows[1]).toEqual({
       type: 'save_result',
-      // Attacker-less prompt config: the row owner is the save's OWNER (the
-      // target) — same resolveSaveOutcome rule the live chain uses.
       characterName: 'Wolf',
       targetName: 'Wolf',
       saveDc: 17,
@@ -115,27 +114,35 @@ describe('createAutoResolvedSave (prompt-free NPC lane)', () => {
       roll: 1,
       total: 2,
       saveBonus: 1,
-      condition: 'charmed',
       description: 'Wolf failed WIS save (DC 17, rolled 1 +1 = 2)',
+      condition: 'charmed',
     });
   });
 
-  it('honor the suppressOutcomeLog opt-out: zero generic rows, promise still resolves', async () => {
+  it('honors the suppressOutcomeLog opt-out: zero generic rows, promise still resolves', async () => {
     const { promise } = createAutoResolvedSave(CAMPAIGN, { ...config, suppressOutcomeLog: true }, NPC_ROLL);
 
     await expect(promise).resolves.toMatchObject({ success: false, total: 2 });
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('advantage/disadvantage config folds render in the row copy (live-chain parity)', async () => {
-    const { promise } = createAutoResolvedSave(
-      CAMPAIGN,
-      { ...config, disadvantage: true },
-      { success: true, roll: 20, total: 21, bonus: 1, rawRolls: [20, 4] },
-    );
-    await promise;
+  // DEFECT PIN (reported to owner 2026-12-26, savePrompt.js:690):
+  // describeSaveRoll labels the success tier by NUMERIC dcSuccess (0 → 'none',
+  // 0.5 → 'half', else 'full'), but the entire producer/consumer fleet uses the
+  // STRINGS 'none'/'half'/'full' — so every string-lane success currently
+  // renders "— full success" regardless of tier. These byte-exact expectations
+  // pin TODAY's copy; when the source is corrected they become "— none success".
+  it('folds advantage/disadvantage config into the row copy (live-chain parity)', async () => {
+    const disRoll = { success: true, roll: 4, total: 5, bonus: 1, rawRolls: [20, 4] };
+    const dis = createAutoResolvedSave(CAMPAIGN, { ...config, disadvantage: true }, disRoll);
+    await dis.promise;
+    expect(addEntry.mock.calls.at(-1)[1].description)
+      .toBe('Wolf succeeded WIS save (DC 17, rolled 4 +1 = 5 (disadvantage) — full success)');
 
-    const row = addEntry.mock.calls.at(-1)[1];
-    expect(row.description).toBe('Wolf succeeded WIS save (DC 17, rolled 20 +1 = 21 (disadvantage) — full success)');
+    const advRoll = { success: true, roll: 20, total: 21, bonus: 1, rawRolls: [20, 4] };
+    const adv = createAutoResolvedSave(CAMPAIGN, { ...config, advantage: true }, advRoll);
+    await adv.promise;
+    expect(addEntry.mock.calls.at(-1)[1].description)
+      .toBe('Wolf succeeded WIS save (DC 17, rolled 20 +1 = 21 (advantage) — full success)');
   });
 });

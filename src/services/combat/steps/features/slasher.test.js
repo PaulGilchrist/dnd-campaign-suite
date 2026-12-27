@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-29
+// @maintained-by-ai 2026-12-26 20:06:15
 /**
  * Feature-decision lane: steps/features/slasher.js (2024 Slasher feat —
  * Enhanced Critical: slashing crit rides Disadvantage on the target's
@@ -12,10 +12,11 @@
  * own re-check — the handler is gate-complete, so it stays silent even if
  * the pipeline mounted it on a non-qualifying ctx), the crit gate both
  * faces, the conditional_advantage + critical_hit_slashing find bytes,
- * the campaign-keyed targetEffects append (existing rows survive), the
- * exact te / addExpiration / addEntry bytes, every no-write refusal leg
- * (no context, no target, target without a name, missing feat row), and
- * the log-failure .catch console.error lane (writes still stand).
+ * the campaign-keyed targetEffects append (existing rows survive, absent
+ * bucket seeds [effect] only), the exact te / addExpiration / addEntry
+ * bytes, every no-write refusal leg (no context, no target, target without
+ * a name, missing feat row), and the log-failure .catch console.error lane
+ * (writes still stand).
  *
  * Return contract: the slasher step NEVER reforges prevData — both the
  * fire and every refusal leg return { data: prevData } by reference; the
@@ -134,12 +135,6 @@ describe('slasher', () => {
     vi.restoreAllMocks();
   });
 
-  it('step identity: name byte and condition/handler shapes', () => {
-    expect(slasher.name).toBe('slasher');
-    expect(typeof slasher.condition).toBe('function');
-    expect(typeof slasher.handler).toBe('function');
-  });
-
   it('disk anchor: the 2024 feats.json Slasher Enhanced Critical row still authors the bytes the step gates on', () => {
     // If this row drifts, the find bytes below are stale — this lane fails.
     expect(SLASHER_ROW.index).toBe('slasher');
@@ -166,7 +161,7 @@ describe('slasher', () => {
     expect(slasher.condition(makeCtx({ playerStats: makeStats([]) }))).toBe(true);
   });
 
-  it('slashing crit fires: te append byte (existing rows survive), expiration tuple, exact log bytes, prevData untouched by reference', async () => {
+  it('slashing crit fires: te append byte (existing rows survive, absent bucket seeds [effect] only), expiration tuple, exact log bytes, prevData untouched by reference', async () => {
     arm();
     runtimeStore['campaign:targetEffects'] = [
       { target: 'Goblin1', source: 'Hex', effect: 'hex', duration: 'until_end_of_turn' },
@@ -174,7 +169,6 @@ describe('slasher', () => {
 
     const result = await slasher.handler(makeCtx(), PREV);
 
-    expect(result).toBeInstanceOf(Object);
     expect(result.data).toBe(PREV); // the slasher step never reforges damage data
     expect(getCombatContext).toHaveBeenCalledWith(CAMPAIGN);
     expect(getTargetFromAttacker).toHaveBeenCalledWith({ creatures: [] }, 'Fighter1');
@@ -206,10 +200,12 @@ describe('slasher', () => {
       abilityName: 'Slasher Enhanced Critical',
       description: "Fighter1 scored a critical hit with slashing damage on Goblin1. Goblin1 has Disadvantage on attack rolls until the start of Fighter1's next turn.",
     });
-  });
 
-  it('empty store seeds [effect] only (the || [] byte)', async () => {
-    arm();
+    // Absent bucket: the || [] read default seeds [effect] only.
+    delete runtimeStore['campaign:targetEffects'];
+    runtimeWrites.length = 0;
+    addExpiration.mockClear();
+    addEntry.mockClear();
     await slasher.handler(makeCtx(), PREV);
     expect(writtenEffects()).toEqual([
       {
@@ -221,43 +217,36 @@ describe('slasher', () => {
     ]);
   });
 
-  it('crit gate both faces: non-crit slashing hit is fully silent (context never even read)', async () => {
+  it('handler is gate-complete: non-crit, non-slashing, and missing/off-lane passive all stay fully silent', async () => {
     arm();
-    const result = await slasher.handler(makeCtx({ isCrit: false }), PREV);
 
+    // Non-crit slashing hit: the crit gate's silent face.
+    let result = await slasher.handler(makeCtx({ isCrit: false }), PREV);
     expect(result.data).toBe(PREV);
-    expect(getCombatContext).not.toHaveBeenCalled(); // gate precedes the context read
-    expect(runtimeWrites).toEqual([]);
-    expect(addExpiration).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
 
-  it('handler is gate-complete: non-slashing ctx stays silent even when invoked directly', async () => {
-    arm();
+    // Non-slashing damage shapes: the handler re-checks the type gate itself.
     for (const attack of [
       { name: 'Warpick', damageType: 'piercing' },
       { name: 'Warhammer', damageType: 'Bludgeoning' },
       undefined,
     ]) {
-      const result = await slasher.handler(makeCtx({ attack }), PREV);
+      result = await slasher.handler(makeCtx({ attack }), PREV);
       expect(result.data).toBe(PREV);
     }
-    expect(runtimeWrites).toEqual([]);
-    expect(addEntry).not.toHaveBeenCalled();
-  });
 
-  it('missing/off-lane passive refuses before any context read: type mismatch, trigger mismatch, empty list', async () => {
-    arm();
+    // Missing / off-lane passive: the find refuses before any context read.
     for (const passives of [
       undefined,
       [],
       [{ type: 'conditional_disadvantage', trigger: 'critical_hit_slashing', name: 'Near Miss' }],
       [{ type: 'conditional_advantage', trigger: 'critical_hit_bludgeoning', name: 'Crusher Enhanced Critical' }], // Crusher's lane, never this step
     ]) {
-      const result = await slasher.handler(makeCtx({ playerStats: makeStats(passives) }), PREV);
+      result = await slasher.handler(makeCtx({ playerStats: makeStats(passives) }), PREV);
       expect(result.data).toBe(PREV);
     }
-    expect(getCombatContext).not.toHaveBeenCalled(); // find precedes the context read
+
+    // Every leg above: context never even read, zero writes, zero expiration, zero log.
+    expect(getCombatContext).not.toHaveBeenCalled();
     expect(runtimeWrites).toEqual([]);
     expect(addExpiration).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
@@ -266,7 +255,8 @@ describe('slasher', () => {
   it('unresolvable target legs stay unwritten: null context, null target, nameless target', async () => {
     // getCombatContext resolves falsy → `cs ? … : null` short-circuit.
     getCombatContext.mockResolvedValue(null);
-    await slasher.handler(makeCtx(), PREV);
+    const nullCtxResult = await slasher.handler(makeCtx(), PREV);
+    expect(nullCtxResult.data).toBe(PREV);
     expect(getTargetFromAttacker).not.toHaveBeenCalled();
     expect(runtimeWrites).toEqual([]);
 

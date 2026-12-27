@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:57:46
 // Lane: computeCover rules TABLE (items / doors / walls / geometry) — SOLE OWNER.
 // Consumer lanes cite here, never re-drive the table:
 //   services/maps/effectiveWalls.test.js .. walls Set/array/nullish coercion + secret-door
@@ -17,15 +17,18 @@
 //
 // Row families: a clear · b wall · c/s closed-vs-open door · d full outranks items ·
 // i ¾ outranks half · e–h ¾ tier set · k–p half tier set · j named-item label + extra
-// props · q nearer-of-two label wins · r reversed shot · t/u secret-door added-side/
-// deleted-side wiring · v unknown types + off-ray items ignored · w/x diagonal geometry ·
-// y/z steep-ray two-cell (rotation 90 vs default-horizontal) · aa negative coords ·
-// ab–ad endpoints exclusive (same cell / target cell / attacker's own cell).
+// props · ae whitespace-only name trims to the type-key label · q nearer-of-two label
+// wins · r reversed shot · t/u secret-door added-side/deleted-side wiring · v unknown
+// types + off-ray items ignored · w/x diagonal geometry · y/z steep-ray two-cell
+// (rotation 90 vs default-horizontal) · aa negative coords · ab–ad endpoints exclusive
+// (same cell / target cell / attacker's own cell).
 // Furniture tiers additionally pin sourceLabel (the covering item's consumer name —
-// rows e–j, q, y, z, aa); named-item row j proves the rename law. coverSourceLabel's
-// own faces pinned in the describe at the bottom.
+// rows e–j, q, y, z, aa, ae). coverSourceLabel is exercised ONLY through computeCover:
+// its export has no production caller outside this module, so its faces are consumer
+// faces here (rename law = row j, type-key labels = rows e–h/k–p/q, trim fallback =
+// row ae); its null-guard branch is unreachable from any call path (reported, not fixed).
 import { describe, it, expect } from 'vitest'
-import { computeCover, coverSourceLabel, COVER, COVER_AC_BONUS } from './coverService.js'
+import { computeCover, COVER, COVER_AC_BONUS } from './coverService.js'
 
 describe('COVER constants', () => {
   it('pins the serialized level strings and AC bonuses (wire contract with all consumers)', () => {
@@ -62,6 +65,7 @@ describe('computeCover', () => {
       { type: 'barrel', gridX: 3, gridY: 0 },
     ], { level: COVER.THREE_QUARTER, acBonus: 5, sourceLabel: 'Table' }],
     ['j: barrel with production extra props ⇒ half cover', A, T, [], [{ type: 'barrel', gridX: 2, gridY: 0, name: 'Oil Barrel', hp: 15, locked: false }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Oil Barrel' }],
+    ['ae: whitespace-only name trims to the type-key label', A, T, [], [{ type: 'barrel', gridX: 2, gridY: 0, name: '   ' }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Barrel' }],
     ['k: chair on line ⇒ half cover', A, T, [], [{ type: 'chair', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Chair' }],
     ['l: chest on line ⇒ half cover', A, T, [], [{ type: 'chest', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Chest' }],
     ['m: crate on line ⇒ half cover', A, T, [], [{ type: 'crate', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Crate' }],
@@ -99,18 +103,3 @@ describe('computeCover', () => {
   })
 })
 
-describe('coverSourceLabel', () => {
-  it('a GM rename wins over the type key', () => {
-    expect(coverSourceLabel({ id: 'b', type: 'barrel', name: 'Oil Barrel', gridX: 2, gridY: 0 }))
-      .toBe('Oil Barrel')
-  })
-  it('an unnamed item labels by its capitalized type key (no placedItemLabel cell suffix)', () => {
-    expect(coverSourceLabel({ id: 'b', type: 'barrel', gridX: 2, gridY: 0 })).toBe('Barrel')
-    expect(coverSourceLabel({ id: 't', type: 'bookshelf', gridX: 2, gridY: 0, rotation: 0 })).toBe('Bookshelf')
-  })
-  it('whitespace-only names fall back to the type key; nullish items label null', () => {
-    expect(coverSourceLabel({ id: 'b', type: 'crate', name: '   ', gridX: 2, gridY: 0 })).toBe('Crate')
-    expect(coverSourceLabel(null)).toBeNull()
-    expect(coverSourceLabel(undefined)).toBeNull()
-  })
-})

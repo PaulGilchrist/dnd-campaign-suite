@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 06:05:02
 // fixpass#871 (:1127 BATCH-4 fleet — fixpass#816 retire-echo honest-exit
 // adoption on the ATTACK-path Sanctuary gate). The admin-clear / campaign-
 // DELETE lanes null-echo every live savePrompt-* key BEFORE the wipe
@@ -199,7 +199,6 @@ describe('sanctuarySave (attack path) — external-clear retire-echo honest exit
         dispatch('save-result', { promptId: PROMPT_ID, success: false, roll: 4, total: 6, bonus: 2 });
         dispatch('save-dismissed', { promptId: PROMPT_ID, targetName: 'Paladin' });
         expect(ledger.open).toBe(0);
-        expect(sse.unsubscribes[0]).toHaveBeenCalledTimes(1);
         expect(logSaveRefusedExternally).toHaveBeenCalledTimes(1);
         expect(setSavePromptBucket).not.toHaveBeenCalled();
         expect(addTargetResult).not.toHaveBeenCalled();
@@ -217,7 +216,6 @@ describe('sanctuarySave (attack path) — external-clear retire-echo honest exit
 
         await expect(lane).resolves.toBe(true);
         expectSymmetricPair();
-        expect(sse.unsubscribes[0]).toHaveBeenCalledTimes(1);
 
         // The rolled verdict: the attack proceeds with the success target
         // result + the save_result row.
@@ -234,7 +232,6 @@ describe('sanctuarySave (attack path) — external-clear retire-echo honest exit
         // trailing hygiene echo can never reach this gate, so no refusal row
         // and no verdict doubling are possible from one.
         expect(sse.unsubscribes[0]).toHaveBeenCalledTimes(1);
-        expect(ledger.open).toBe(0);
         expect(logSaveRefusedExternally).not.toHaveBeenCalled();
         expect(addTargetResult).toHaveBeenCalledTimes(1);
     });

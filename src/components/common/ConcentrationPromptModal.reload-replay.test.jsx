@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:35:01
 // ConcentrationPromptModal — reload-replay snapshot hydration
 // (bug-deathsave-concentration-prompts-never-remount-after-reload).
 //
@@ -171,8 +171,12 @@ describe('ConcentrationPromptModal — reload-replay snapshot hydration', () => 
     await drainMicrotasks();
     await drainMicrotasks();
 
+    // A queue twin's ONLY observable is the counter — the modal renders just
+    // the head — and the family face is "(N remaining)" (the old "N of M" face
+    // never renders). Assert its absence with the queue suite's regex so a
+    // broken identity gate fails here instead of hiding behind a stale face.
     expect(document.querySelectorAll('.cnp-overlay')).toHaveLength(1);
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\d+ (of \d+|remaining)/)).not.toBeInTheDocument();
   });
 
   it('a rejected snapshot read stays silent (live SSE lane remains)', async () => {

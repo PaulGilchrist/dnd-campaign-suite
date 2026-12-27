@@ -1,16 +1,21 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-27 05:05:34
 // DiceRollResult — Dark One's Own Luck offer-gate + click-face tests
 // (:1124 DRL roll-popup follow-on, owner ruling 2026-12-19).
 //
 // Seam ownership map:
-//   - THIS file: the offer row is gated on REMAINING USES (the FeatureTriggerButtons
-//     store read of darkOnesLuckUses — the SAME truth the #814 engine gate in
-//     CharSheet.handlers.handleDarkOnesLuck consumes: the runtime bucket, falling
-//     back to the producer-computed trackedResources max) — at zero uses the row
-//     is never offered; and the click faces: a refusal payload from the executor
-//     lands NO applied-boost row (the offer stays), a successful spend lands the
-//     d10 row exactly once.
+//   - THIS file: the offer row is gated on REMAINING USES (the
+//     FeatureTriggerButtons store read of darkOnesLuckUses — the SAME truth
+//     the #814 engine gate in CharSheet.handlers.handleDarkOnesLuck consumes:
+//     the runtime bucket, falling back to the producer-computed trackedResources
+//     max) — at zero uses the row is never offered; and the click faces: a
+//     refusal payload from the executor lands NO applied-boost row (the offer
+//     stays), a successful spend lands the d10 row exactly once and retires
+//     the offer. The gate row-set mirrors the Tactical Mind lane
+//     (DiceRollResult.tacticalMind.test.jsx — the #828 template): one row per
+//     path through the SAME ?? selector chain, pinned for THIS selector. The
+//     5e/2024 producer pool math (the max(1, CHA) axis) lives in
+//     trackedResourcesAdditional.test.js — never re-derived here.
 //   - createDiceRollHandlers payload contracts (die dispatch, refusal inertness):
 //     DiceRollResult.handlers.test.js.
 //   - The engine-side zero-uses refusal face (W13 refusal row + infoPopup return,
@@ -58,12 +63,8 @@ const stats5e = () => ({
     _trackedResources: { darkOnesLuckUses: { current: 1, max: 1 } },
 });
 
-// 2024 Fiend warlock, CHA +3: the producer seeds the CHA-scaled pool.
-const stats2024Cha3 = () => ({
-    name: CHARACTER,
-    rules: '2024',
-    _trackedResources: { darkOnesLuckUses: { current: 3, max: 3 } },
-});
+// No producer pool row — an unseeded bucket has nothing to fall back to.
+const statsNoBookPool = () => ({ name: CHARACTER, rules: '5e' });
 
 describe('DiceRollResult — Dark One\'s Own Luck offer gate (remaining uses)', () => {
     beforeEach(() => {
@@ -74,40 +75,28 @@ describe('DiceRollResult — Dark One\'s Own Luck offer gate (remaining uses)', 
         clearRuntimeState(CHARACTER);
     });
 
-    it('offers the row on an unspent warlock — no bucket row falls back to the producer-computed max', () => {
-        renderLuckPopup({ playerStats: stats5e(), onDarkOnesLuck: vi.fn().mockResolvedValue(undefined) });
-        expect(screen.getByRole('button', { name: LUCK_BUTTON })).toBeInTheDocument();
-    });
-
-    it('does NOT offer the row at zero uses — the loud engine refusal is unreachable from a fresh popup', () => {
-        seedTrackedResources(CHARACTER, { darkOnesLuckUses: 0 });
-        renderLuckPopup({ playerStats: stats5e(), onDarkOnesLuck: vi.fn().mockResolvedValue(undefined) });
-        expect(screen.queryByRole('button', { name: LUCK_BUTTON })).not.toBeInTheDocument();
-    });
-
-    it('offers the row while a use remains', () => {
-        seedTrackedResources(CHARACTER, { darkOnesLuckUses: 1 });
-        renderLuckPopup({ playerStats: stats5e(), onDarkOnesLuck: vi.fn().mockResolvedValue(undefined) });
-        expect(screen.getByRole('button', { name: LUCK_BUTTON })).toBeInTheDocument();
-    });
-
+    // The gate mirrors the engine's darkOnesLuckUses selector with the SAME ??
+    // chain (DiceRollResult.jsx FeatureTriggerButtons): a SEEDED zero is a real
+    // zero — the producer max never resurrects a spent bucket — so the gate
+    // never offers what the engine would refuse (#828 UI-mirrors-engine
+    // invariant). Each row pins one path through
+    // Number(storedUses ?? producerMax ?? 0). (Tactical Mind lane twin.)
     it.each([
-        ['at zero uses', 0, false],
-        ['mid-pool at one remaining use', 1, true],
-    ])('gates the 2024 CHA-scaled pool on the producer max, not a hardcoded 1 — %s', (_label, bucket, offered) => {
-        seedTrackedResources(CHARACTER, { darkOnesLuckUses: bucket });
-        renderLuckPopup({ playerStats: stats2024Cha3(), onDarkOnesLuck: vi.fn().mockResolvedValue(undefined) });
+        ['a seeded use remains → offered', { darkOnesLuckUses: 1 }, stats5e(), true],
+        ['zero seeded uses → not offered', { darkOnesLuckUses: 0 }, statsNoBookPool(), false],
+        ['a seeded zero with the producer max standing → not offered (?? not ||)', { darkOnesLuckUses: 0 }, stats5e(), false],
+        ['an unseeded bucket with the producer max standing → offered', null, stats5e(), true],
+        ['an unseeded bucket with no producer max → not offered (fail-closed, nothing to spend)', null, statsNoBookPool(), false],
+        ['no playerStats — no uses truth → not offered', null, undefined, false],
+    ])('%s', (_label, seed, playerStats, offered) => {
+        if (seed) seedTrackedResources(CHARACTER, seed);
+        renderLuckPopup({ playerStats, onDarkOnesLuck: vi.fn().mockResolvedValue(undefined) });
         const button = screen.queryByRole('button', { name: LUCK_BUTTON });
         if (offered) {
             expect(button).toBeInTheDocument();
         } else {
             expect(button).not.toBeInTheDocument();
         }
-    });
-
-    it('does not offer the row without playerStats — no uses truth, no offer', () => {
-        renderLuckPopup({ playerStats: undefined, onDarkOnesLuck: vi.fn().mockResolvedValue(undefined) });
-        expect(screen.queryByRole('button', { name: LUCK_BUTTON })).not.toBeInTheDocument();
     });
 });
 

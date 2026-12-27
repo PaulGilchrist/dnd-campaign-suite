@@ -1,17 +1,24 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-26 22:48:14
 // Regression lock for the 2026-12-05 planner-dismiss backlog: the Quests
 // .ct-modal editor answers Escape AND a pure backdrop click as PURE ALIASES
-// of the × lane (shared useModalDismiss three-listener lane, same idiom as
-// Settlements.escape-dismiss.test.jsx, extended with the backdrop lanes the
-// quick-create/.pi-modal families already honor). Faces pinned here:
-//   1. clean draft — panel-targeted, body-targeted (rescue) and pure-backdrop
-//      dismissal close silently: no toll, zero writes;
+// of the × lane (shared useModalDismiss three-listener lane via
+// useCtModalDismiss, same idiom as the Settlements/Notes/Factions family,
+// extended with the backdrop lanes the quick-create/.pi-modal families
+// already honor). Faces pinned here:
+//   1. clean draft — panel-targeted AND body-targeted (rescue) Escape, plus a
+//      pure backdrop click, close silently: no toll, zero writes, zero
+//      refetch;
 //   2. clicks inside the panel and a drag RELEASED on the backdrop never
 //      close (the hook's panelMouseDown drag guard);
 //   3. dirty draft — Escape AND backdrop arm the SAME named discard toll
-//      ×/Cancel arm; Yes, Discard closes with zero writes, Cancel keeps the
+//      ×/Cancel arm: Yes, Discard closes with zero writes; Cancel (pinned on
+//      the backdrop trigger — the toll button is trigger-blind) keeps the
 //      editor and draft byte-intact.
+// NOT re-pinned here: the hook's lane split + stranded-focus rescue mechanics
+// (useModalDismiss.escape-body-focus.test.jsx); the toll's own Keep/Discard
+// mechanics and the clean-vs-dirty verdict (Quests.reload-discard-confirm);
+// the stacked-dialog gate (Settlements.escape-dismiss, run-Q origin).
 // Harness mirrors Quests.reload-discard-confirm.test.jsx.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -117,31 +124,22 @@ describe('Quests Escape + backdrop dismiss (pure aliases of the × lane)', () =>
     vi.restoreAllMocks();
   });
 
-  it('clean draft: panel-targeted Escape closes silently — no toll, zero writes', async () => {
+  it.each([
+    ['panel-targeted (focus in the editor)', pressEscapeInEditor],
+    ['body-targeted (stranded focus)', pressEscapeOnBody],
+  ])('clean draft: Escape %s closes silently — no toll, zero writes', async (_face, pressEscape) => {
     renderQuests();
     await screen.findByText('The Lost Artifact');
     openNew();
     expect(screen.getByRole('heading', { name: 'New Quest' })).toBeInTheDocument();
 
-    pressEscapeInEditor();
+    pressEscape();
 
     await editorGone();
     expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
     expect(saveCallCount).toBe(0);
-    // No missed broadcast on the clean path: close never refetches the list.
+    // Dismiss is fully inert: the clean close never refetches the list.
     expect(loadCallCount).toBe(1);
-  });
-
-  it('clean draft: body-targeted Escape (stranded focus) closes silently too', async () => {
-    renderQuests();
-    await screen.findByText('The Lost Artifact');
-    openNew();
-
-    pressEscapeOnBody();
-
-    await editorGone();
-    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
-    expect(saveCallCount).toBe(0);
   });
 
   it('clean draft: a pure backdrop mousedown+click closes silently — no toll, zero writes', async () => {
@@ -199,22 +197,6 @@ describe('Quests Escape + backdrop dismiss (pure aliases of the × lane)', () =>
     fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
 
     await editorGone();
-    expect(saveCallCount).toBe(0);
-  });
-
-  it('dirty draft: toll Cancel keeps the editor open with the draft intact', async () => {
-    renderQuests();
-    await screen.findByText('The Lost Artifact');
-    openEdit();
-    dirtyDraft();
-
-    pressEscapeInEditor();
-
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    fireEvent.click(within(toll).getByRole('button', { name: 'Cancel' }));
-
-    expect(overlay()).toBeInTheDocument();
-    expect(descField()).toHaveValue('my unsaved draft');
     expect(saveCallCount).toBe(0);
   });
 

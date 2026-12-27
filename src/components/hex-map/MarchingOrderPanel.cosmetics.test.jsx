@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-25
+// @maintained-by-ai 2026-12-26 19:46:20
 // ─── Lane: MarchingOrderPanel — Item 5 cosmetics on the hex 2D face ───────────
 // OWNED here: the marching-order avatar is a character's TOKEN FACE on the
 // hex surface (the board carries one shared party marker — see the component
@@ -64,10 +64,15 @@ describe('hex token face honors the canonical cosmetics row', () => {
         expect(container.querySelector('.marching-order-initial')).toHaveTextContent('B');
     });
 
-    it('conditions wear the dashed condition ring on the avatar (shared predicate)', () => {
-        setRuntimeObject('Alice', { activeConditions: ['poisoned'] }, CAMPAIGN, true);
+    it('conditions wear the dashed condition ring, composing with a stored ring color on the same avatar', () => {
+        setRuntimeObject('Alice', {
+            [TOKEN_COSMETICS_KEY]: { ringColor: 'gold', hideLabel: false },
+            activeConditions: ['prone'],
+        }, CAMPAIGN, true);
         const { container } = renderPanel();
-        expect(container.querySelector('.marching-order-avatar')).toHaveClass('token-condition-ring');
+        const avatar = container.querySelector('.marching-order-row .marching-order-avatar');
+        expect(avatar).toHaveClass('token-condition-ring');
+        expect(avatar).toHaveClass('token-ring-gold');
     });
 
     it('campaign targetEffects aimed at the character also wear the ring', () => {
@@ -78,16 +83,5 @@ describe('hex token face honors the canonical cosmetics row', () => {
         const rows = container.querySelectorAll('.marching-order-row');
         expect(rows[1].querySelector('.marching-order-avatar')).toHaveClass('token-condition-ring');
         expect(rows[0].querySelector('.marching-order-avatar')).not.toHaveClass('token-condition-ring');
-    });
-
-    it('ring color + condition ring compose on the same avatar', () => {
-        setRuntimeObject('Alice', {
-            [TOKEN_COSMETICS_KEY]: { ringColor: 'gold', hideLabel: false },
-            activeConditions: ['prone'],
-        }, CAMPAIGN, true);
-        const { container } = renderPanel();
-        const avatar = container.querySelector('.marching-order-avatar');
-        expect(avatar).toHaveClass('token-ring-gold');
-        expect(avatar).toHaveClass('token-condition-ring');
     });
 });

@@ -1,13 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:49:47
 // Accessible-name composition of the picker rows (backlog 2026-12-01 run E):
-// before the fix the label textContent concatenated name/HP/distance/area
-// chips into glued word salad ("ElderPaladinIn range · 10 ftOutside area",
-// "AasimarTestOff mapNo map token"). The checkbox now carries an explicit
-// comma-separated aria-label (SecondaryTargetModal rowAriaLabel idiom) and
-// the AreaStatusBadge keeps its honest title tooltip WITHOUT gluing it into
-// visible content. Faces pinned here: in-range+outside, off-map+no-token,
-// in-area, plus the helper-less plain-distance face.
+// before the fix the label textContent concatenated name/HP/distance/area chips
+// into glued word salad ("ElderPaladinIn range · 10 ftOutside area"). The
+// checkbox now carries an explicit comma-separated aria-label (SecondaryTargetModal
+// rowAriaLabel idiom) and the AreaStatusBadge keeps its honest title tooltip
+// WITHOUT gluing it into visible content. Pinned here: the full four-face
+// composition (area armed), the helper-less plain faces + Careful Spell segment,
+// badge-tooltip honesty, and the Heighten radio's own accessible name. Lane
+// boundaries: the main CreatureSelectionModal.test.jsx delegates row aria-labels
+// here; ward-cue aria segments live in CreatureSelectionModal.ward-cue.test.jsx;
+// heal-lane (fullHpCue/dead) segments live in MassCureWoundsModal.live-hp-vacancy-cue.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -93,6 +96,14 @@ async function pickCenter(centerName) {
     });
 }
 
+// Resolve a row exactly as an assistive technology would: the accessible name
+// must BE the composed string. Without the explicit aria-label the name falls
+// back to the label's glued textContent, so every lookup below fails on the
+// pre-fix face — no separate "not glued" negatives needed.
+function checkboxNamed(name) {
+    return screen.getByRole('checkbox', { name });
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
     mockGetCurrentOverlayTarget.mockResolvedValue(null);
@@ -102,61 +113,34 @@ beforeEach(() => {
 });
 
 describe('CreatureSelectionModal row accessible names (separating aria-label)', () => {
-    it('outside-area + distance chip row reads comma-separated, no glued words', async () => {
+    it('every row face composes one comma-separated accessible name (area armed)', async () => {
         render(<CreatureSelectionModal {...makeProps()} />);
         await waitFor(() => expect(screen.getByTestId('area-center-select')).toBeInTheDocument());
         await pickCenter('Wizard');
 
-        // Playwright-style regex resolution (criterion: getByRole('checkbox',
-        // { name: /FarFoe.*Outside area/ })) now lands with separators present.
-        const far = screen.getByRole('checkbox', { name: /FarFoe.*Outside area/ });
-        expect(far).toHaveAttribute('aria-label', 'FarFoe, Out of range · 30 ft, Outside area');
-        expect(far.getAttribute('aria-label')).not.toContain('FarFoeOut');
-        expect(far.getAttribute('aria-label')).not.toContain('ftOutside');
+        // All four faces in one composition: bare in-range row, bucket-HP row
+        // (20/40 → "50% HP" segment between name and distance), out-of-range +
+        // outside-area row, and off-map + no-token row.
+        expect(checkboxNamed('Wizard, In range · 0 ft, In area')).toBeInTheDocument();
+        expect(checkboxNamed('NearAlly, 50% HP, In range · 5 ft, In area')).toBeInTheDocument();
+        expect(checkboxNamed('FarFoe, Out of range · 30 ft, Outside area')).toBeInTheDocument();
+        expect(checkboxNamed('GhostPC, Off map, No map token')).toBeInTheDocument();
     });
 
-    it('off-map + no-token row reads comma-separated (was "AasimarTestOff mapNo map token")', async () => {
-        render(<CreatureSelectionModal {...makeProps()} />);
-        await waitFor(() => expect(screen.getByTestId('area-center-select')).toBeInTheDocument());
-        await pickCenter('Wizard');
-
-        const ghost = screen.getByRole('checkbox', { name: 'GhostPC, Off map, No map token' });
-        expect(ghost.getAttribute('aria-label')).not.toContain('GhostPCOff');
-        expect(ghost.getAttribute('aria-label')).not.toContain('Off mapNo map token');
-    });
-
-    it('in-area face participates in the same composition, HP segment included', async () => {
-        render(<CreatureSelectionModal {...makeProps()} />);
-        await waitFor(() => expect(screen.getByTestId('area-center-select')).toBeInTheDocument());
-        await pickCenter('Wizard');
-
-        // NearAlly carries the bucket HP pair 20/40 → "50% HP" segment rides
-        // the label between name and distance; Wizard (no bucket) stays bare.
-        expect(screen.getByRole('checkbox', { name: 'NearAlly, 50% HP, In range · 5 ft, In area' }))
-            .toBeInTheDocument();
-        expect(screen.getByRole('checkbox', { name: 'Wizard, In range · 0 ft, In area' }))
-            .toBeInTheDocument();
-    });
-
-    it('helper-less rows still separate the plain distance face', async () => {
-        render(<CreatureSelectionModal {...makeProps({ areaCubeFt: undefined })} />);
-        await waitFor(() =>
-            expect(screen.getByRole('checkbox', { name: 'FarFoe, Out of range · 30 ft' }))
-                .toBeInTheDocument());
-        expect(screen.getByRole('checkbox', { name: 'GhostPC, Off map' })).toBeInTheDocument();
-    });
-
-    it('Careful Spell mark rides a distinct segment instead of gluing', async () => {
+    it('helper-less rows keep the plain distance/off-map faces and give Careful Spell its own segment', async () => {
         render(<CreatureSelectionModal {...makeProps({
             areaCubeFt: undefined,
-            targets: [{ name: 'Goblin', type: 'enemy', carefulSpellProtected: true }],
+            targets: [...TARGETS, { name: 'Goblin', type: 'enemy', carefulSpellProtected: true }],
         })} />);
-        await waitFor(() => expect(screen.getByText('Goblin')).toBeInTheDocument());
-        expect(screen.getByRole('checkbox', { name: 'Goblin, Careful Spell protected' }))
-            .toBeInTheDocument();
+        // No areaCubeFt → helper never arms → no area segment on any row; the
+        // distance face still separates cleanly. waitFor rides the async
+        // map-status resolution (pre-resolution rows carry the bare name).
+        await waitFor(() => expect(checkboxNamed('FarFoe, Out of range · 30 ft')).toBeInTheDocument());
+        expect(checkboxNamed('GhostPC, Off map')).toBeInTheDocument();
+        expect(checkboxNamed('Goblin, Careful Spell protected')).toBeInTheDocument();
     });
 
-    it('badge tooltips stay honest title attributes and never glue into visible text', async () => {
+    it('area badge tooltips ride title attributes and never glue into visible text', async () => {
         render(<CreatureSelectionModal {...makeProps()} />);
         await waitFor(() => expect(screen.getByTestId('area-center-select')).toBeInTheDocument());
         await pickCenter('Wizard');
@@ -164,27 +148,33 @@ describe('CreatureSelectionModal row accessible names (separating aria-label)', 
         const list = document.querySelector('.secondary-target-list');
         // Playbook law: key badges on TEXT, never on .secondary-target-dist-*
         // classes — the plain range-distance chips share those class names.
-        const badgeByText = (text) =>
-            [...list.querySelectorAll('.secondary-target-dist')]
-                .find(span => span.textContent === text);
         for (const text of ['In area', 'Outside area', 'No map token']) {
-            const badge = badgeByText(text);
-            expect(badge).toBeTruthy();
-            expect(badge.getAttribute('title')).toContain('cube');
+            const badge = [...list.querySelectorAll('.secondary-target-dist')]
+                .find(span => span.textContent === text);
+            expect(badge, `area badge "${text}" renders`).toBeTruthy();
+            const title = badge.getAttribute('title');
+            expect(title, `badge "${text}" carries a tooltip`).toBeTruthy();
+            // Tooltip copy is hover/AT-only: the badge's own title must never
+            // appear in the list's visible text (self-referential, so the law
+            // survives tooltip copy edits).
+            expect(list.textContent).not.toContain(title);
         }
-        // Tooltip copy is hover/AT-only: no row's visible text carries it.
-        expect(list.textContent).not.toContain('provably outside the centered cube');
     });
 
-    it('Heighten radio keeps its own tooltip after the row aria-label landed', async () => {
+    it('Heighten radio resolves to its own accessible name, not the row label', async () => {
         render(<CreatureSelectionModal {...makeProps({
             areaCubeFt: undefined,
+            targets: [{ name: 'Goblin', type: 'enemy' }],
             metamagicHeighten: true,
             heightenTarget: null,
             setHeightenTarget: vi.fn(),
         })} />);
-        await waitFor(() => expect(screen.getAllByText('Heighten').length).toBeGreaterThan(0));
-        const radio = screen.getAllByRole('radio')[0];
-        expect(radio).toHaveAttribute('title', 'Select this target for Heightened Spell disadvantage');
+        // The radio sits inside the row's <label>, but that label's control is
+        // the checkbox — so the radio's accessible name comes from its own
+        // title. Resolving BY NAME proves AT users get one (an attribute-only
+        // pin would pass even if the name never resolved).
+        expect(screen.getByRole('radio', {
+            name: 'Select this target for Heightened Spell disadvantage',
+        })).toBeInTheDocument();
     });
 });

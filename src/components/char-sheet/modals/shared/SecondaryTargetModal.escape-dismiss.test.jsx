@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-30
+// @maintained-by-ai 2026-12-26 20:09:08
 // Escape-cancel law for the gated .sp-overlay single-target chooser
 // (owner-sanctioned 2026-11-30, sibling of CreatureSelectionModal.escape-
 // dismiss.test.jsx): Escape routes to the DESIGNED cancel lane — the no-spend
@@ -34,14 +34,6 @@ function mount(overrides = {}) {
 describe('SecondaryTargetModal Escape dismissal (designed cancel lane)', () => {
     it('Escape routes to the unpaid Skip exactly once — never onTargetSelected', () => {
         const { props } = mount();
-        fireEvent.keyDown(document, { key: 'Escape' });
-        expect(props.onSkip).toHaveBeenCalledTimes(1);
-        expect(props.onTargetSelected).not.toHaveBeenCalled();
-    });
-
-    it('a checked radio never turns Escape into a commit', () => {
-        const { props } = mount();
-        fireEvent.click(document.querySelector('input[type="radio"]'));
         fireEvent.keyDown(document, { key: 'Escape' });
         expect(props.onSkip).toHaveBeenCalledTimes(1);
         expect(props.onTargetSelected).not.toHaveBeenCalled();

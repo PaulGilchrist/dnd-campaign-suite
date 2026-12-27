@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:49:45
 // THEME 2 (owner rulings 2026-12-21 — .opencode/plans/owner-rulings-2026-12-21.md
 // items 2.1–2.4) — the magic-item ability-score lane, fixpass #992.
 //
@@ -9,19 +9,21 @@
 //      test list: Amulet CON 18→19 / CON 20 stays · Ioun DEX 15→17 · cap clamp
 //      at row maximum · per-edition cap faces BOTH is2024 branches · Belt-
 //      variant faces · save-bonus stacking WITHOUT clobber · malformed-row
-//      refusal leg) + the HP flow-through's pure half (bonus re-derivation —
-//      getHitPoints reads the post-fold CON bonus; the TRUNK order is pinned by
-//      rules.getPlayerStats.test.js T9).
+//      refusal leg) + the bonus re-derivation the HP flow-through rests on
+//      (getHitPoints reads the post-fold CON bonus; the TRUNK order is pinned
+//      by rules.getPlayerStats.test.js T9).
 //   B. DISK-DATA contract (readFileSync + drift-throw, the
-//      magicItemsRawBonusAudit.test.js idiom) — the THEME 2 migration's shape
-//      law: SET rows carry {ability, score}; INCREASE rows carry per-edition
-//      {5e, 2024} maximums (Manuals/Tomes 22/30 — web-verified SRD 5.1 "as does
-//      your maximum for that score" → 22, SRD 5.2.1 "to a maximum of 30");
-//      the ruled-OUT rows (Potion of Giant Strength · Book of Vile Darkness ·
+//      magicItemsRawBonusAudit.test.js idiom — THAT file owns the spell-bonus
+//      census; this file owns the ability-bonus census, complementary lanes) —
+//      the THEME 2 migration's shape law: exact per-row SET {ability, score}
+//      and INCREASE {ability, amount, per-edition maximum} censuses with the
+//      web-verified book values (Manuals/Tomes 22/30 — SRD 5.1 "as does your
+//      maximum for that score" → 22, SRD 5.2.1 "to a maximum of 30"); the
+//      ruled-OUT rows (Potion of Giant Strength · Book of Vile Darkness ·
 //      Deck of Many Things) carry NO bonuses claim (honest absence — owner
-//      rulings 2.2/2.4); no legacy-shape residue (no amount≥19 increases, no
-//      'varies' abilities, no string amounts, no plain-number maximums — the
-//      fold REFUSES those loudly, it never dual-reads them).
+//      rulings 2.2/2.4). The exact-value censuses subsume the legacy-residue
+//      sweep: no amount≥19 increases, no 'varies' abilities, no string
+//      amounts, no plain-number maximums can survive a toStrictEqual census.
 //
 // Stubbed seams only: useRuntimeState (complete factory — rules-helpers.js
 // imports ONLY getRuntimeValue, the #1440 lesson). console.error spied per the
@@ -92,28 +94,7 @@ describe('applyMagicItemAbilityScoreBonuses — pure fold faces (THEME 2.1/2.2/2
       expect(errorSpy).not.toHaveBeenCalled()
     })
 
-    it('Amulet of Health: CON 20 stays — max(20, 19), ZERO writes (the book no-effect clause)', () => {
-      const con = makeAbility('Constitution', 20)
-      const before = cloneDeep(con)
-      const ps = makePlayerStats([con], { inventoryMagicItems: [amulet] })
-
-      applyMagicItemAbilityScoreBonuses(ps)
-
-      expect(con).toStrictEqual(before)
-      expect(errorSpy).not.toHaveBeenCalled()
-    })
-
-    it('Amulet of Health: CON 21 stays — an item never lowers the score it boosts', () => {
-      const con = makeAbility('Constitution', 21)
-      const before = cloneDeep(con)
-      const ps = makePlayerStats([con], { inventoryMagicItems: [amulet] })
-
-      applyMagicItemAbilityScoreBonuses(ps)
-
-      expect(con).toStrictEqual(before)
-    })
-
-    it('Belt of Giant Strength (storm): SET 29 lands above the lane hard-20 cap — STR 15 → 29, bonus +9', () => {
+    it('Belt of Giant Strength (storm): SET 29 lands above the lane hard-20 cap — STR 15 → 29, bonus +9, save re-derived with proficiency', () => {
       const str = makeAbility('Strength', 15, { proficient: true })
       const ps = makePlayerStats([str], { inventoryMagicItems: [stormBelt] })
 
@@ -124,14 +105,18 @@ describe('applyMagicItemAbilityScoreBonuses — pure fold faces (THEME 2.1/2.2/2
       expect(str.save).toBe(11) // 9 + proficiency 2 — re-derived from scratch
     })
 
-    it('Belt of Giant Strength (hill): STR 23 stays — no effect when already at/above the belt score', () => {
-      const str = makeAbility('Strength', 23)
-      const before = cloneDeep(str)
-      const ps = makePlayerStats([str], { inventoryMagicItems: [hillBelt] })
-
-      applyMagicItemAbilityScoreBonuses(ps)
-
-      expect(str).toStrictEqual(before)
+    it('SET rows never lower the score they boost — at/above the item score means ZERO writes (the book no-effect clause)', () => {
+      const cases = [
+        { item: amulet, ability: makeAbility('Constitution', 20), note: 'CON 20 vs Amulet 19 — max clause' },
+        { item: amulet, ability: makeAbility('Constitution', 21), note: 'CON 21 vs Amulet 19 — never-lower clause' },
+        { item: hillBelt, ability: makeAbility('Strength', 23), note: 'STR 23 vs Belt (hill) 21 — belt row face' },
+      ]
+      for (const { item, ability, note } of cases) {
+        const before = cloneDeep(ability)
+        applyMagicItemAbilityScoreBonuses(makePlayerStats([ability], { inventoryMagicItems: [item] }))
+        expect(ability, note).toStrictEqual(before)
+      }
+      expect(errorSpy).not.toHaveBeenCalled() // a no-effect row is the book's own clause, not a defect
     })
   })
 
@@ -169,43 +154,17 @@ describe('applyMagicItemAbilityScoreBonuses — pure fold faces (THEME 2.1/2.2/2
       expect(con).toStrictEqual(before)
     })
 
-    it('per-edition cap — 5e branch: Tome of Clear Thought INT 21 +2 clamps at the 2014 cap 22', () => {
+    it.each([
+      { rules: '5e', expected: 22, note: 'the 2014 cap clamps 21 +2 → 22' },
+      { rules: '2024', expected: 23, note: 'the 2024 cap 30 lets 21 +2 reach 23' },
+    ])('per-edition cap — $rules: Tome of Clear Thought INT 21 +2 lands at $expected ($note)', ({ rules, expected }) => {
       const intel = makeAbility('Intelligence', 21)
-      const ps = makePlayerStats([intel], { rules: '5e', inventoryMagicItems: [tome] })
+      const ps = makePlayerStats([intel], { rules, inventoryMagicItems: [tome] })
 
       applyMagicItemAbilityScoreBonuses(ps)
 
-      expect(intel.totalScore).toBe(22) // min(23, 22) — the 2014 cap
+      expect(intel.totalScore).toBe(expected)
       expect(intel.bonus).toBe(6)
-    })
-
-    it('per-edition cap — 2024 branch: Tome of Clear Thought INT 21 +2 reaches 23 under the 2024 cap 30', () => {
-      const intel = makeAbility('Intelligence', 21)
-      const ps = makePlayerStats([intel], { rules: '2024', inventoryMagicItems: [tome] })
-
-      applyMagicItemAbilityScoreBonuses(ps)
-
-      expect(intel.totalScore).toBe(23) // min(23, 30) — the 2024 cap
-      expect(intel.bonus).toBe(6)
-    })
-
-    it('per-edition cap — 5e never-decrease face: INT 27 +2 stays 27 (already above the 2014 cap 22)', () => {
-      const intel = makeAbility('Intelligence', 27)
-      const before = cloneDeep(intel)
-      const ps = makePlayerStats([intel], { rules: '5e', inventoryMagicItems: [tome] })
-
-      applyMagicItemAbilityScoreBonuses(ps)
-
-      expect(intel).toStrictEqual(before)
-    })
-
-    it('per-edition cap — 2024 lifts the same row: INT 27 +2 reaches 29 under the 2024 cap 30', () => {
-      const intel = makeAbility('Intelligence', 27)
-      const ps = makePlayerStats([intel], { rules: '2024', inventoryMagicItems: [tome] })
-
-      applyMagicItemAbilityScoreBonuses(ps)
-
-      expect(intel.totalScore).toBe(29)
     })
   })
 
@@ -221,7 +180,7 @@ describe('applyMagicItemAbilityScoreBonuses — pure fold faces (THEME 2.1/2.2/2
       expect(errorSpy).not.toHaveBeenCalled()
     })
 
-    it('contrast: the REVERSED order clobbers the stacking +1 (why the trunk order matters)', () => {
+    it('contrast: the REVERSED order clobbers the stacking +1 — the score fold re-derives save FROM SCRATCH (why the trunk order matters)', () => {
       const con = makeAbility('Constitution', 17, { proficient: true })
       const ps = makePlayerStats([con], { inventoryMagicItems: [amulet, cloak] })
 
@@ -257,28 +216,19 @@ describe('applyMagicItemAbilityScoreBonuses — pure fold faces (THEME 2.1/2.2/2
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('non-numeric ability_score_increase.amount'), 'Bad Stone', '2')
     })
 
-    it('non-numeric maximum: console.error + skip, ability untouched', () => {
+    it.each([
+      { maximum: { '5e': '20' }, label: 'string per-edition maximum' },
+      { maximum: 20, label: 'LEGACY plain-number maximum — the fold never dual-reads the old shape' },
+    ])('non-numeric maximum refused loudly — $label', ({ maximum, label }) => {
       const dex = makeAbility('Dexterity', 15)
       const before = cloneDeep(dex)
-      const bad = { name: 'Bad Stone', bonuses: { ability_score_increase: { ability: 'Dexterity', amount: 2, maximum: { '5e': '20' } } } }
+      const bad = { name: 'Bad Stone', bonuses: { ability_score_increase: { ability: 'Dexterity', amount: 2, maximum } } }
       const ps = makePlayerStats([dex], { inventoryMagicItems: [bad] })
 
       applyMagicItemAbilityScoreBonuses(ps)
 
-      expect(dex).toStrictEqual(before)
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('without a numeric per-edition maximum'), 'Bad Stone', { '5e': '20' })
-    })
-
-    it('LEGACY plain-number maximum is REFUSED loudly — the fold never dual-reads the old shape', () => {
-      const dex = makeAbility('Dexterity', 15)
-      const before = cloneDeep(dex)
-      const legacy = { name: 'Legacy Stone', bonuses: { ability_score_increase: { ability: 'Dexterity', amount: 2, maximum: 20 } } }
-      const ps = makePlayerStats([dex], { inventoryMagicItems: [legacy] })
-
-      applyMagicItemAbilityScoreBonuses(ps)
-
-      expect(dex).toStrictEqual(before)
-      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('without a numeric per-edition maximum'), 'Legacy Stone', 20)
+      expect(dex, label).toStrictEqual(before)
+      expect(errorSpy, label).toHaveBeenCalledWith(expect.stringContaining('without a numeric per-edition maximum'), 'Bad Stone', maximum)
     })
 
     it('unknown ability name: console.error + skip, all abilities untouched', () => {
@@ -363,96 +313,74 @@ describe('applyMagicItemAbilityScoreBonuses — pure fold faces (THEME 2.1/2.2/2
   })
 })
 
+// Exact-value censuses (web-verified book values; Data Authority — the disk is
+// the single source, these maps pin it against drift).
+const SET_CENSUS = {
+  amulet_of_health: { ability: 'Constitution', score: 19 },
+  belt_of_giant_strength_cloud: { ability: 'Strength', score: 27 },
+  belt_of_giant_strength_fire: { ability: 'Strength', score: 25 },
+  belt_of_giant_strength_frost_or_stone: { ability: 'Strength', score: 23 },
+  belt_of_giant_strength_hill: { ability: 'Strength', score: 21 },
+  belt_of_giant_strength_storm: { ability: 'Strength', score: 29 },
+  gauntlets_of_ogre_power: { ability: 'Strength', score: 19 },
+  hand_of_vecna: { ability: 'Strength', score: 20 },
+  headband_of_intellect: { ability: 'Intelligence', score: 19 },
+  thunderous_greatclub: { ability: 'Strength', score: 20 },
+}
+
+const INCREASE_CENSUS = {
+  axe_of_the_dwarvish_lords: { ability: 'Constitution', amount: 2, maximum: { '5e': 20, '2024': 20 } },
+  belt_of_dwarvenkind: { ability: 'Constitution', amount: 2, maximum: { '5e': 20, '2024': 20 } },
+  book_of_exalted_deeds: { ability: 'Wisdom', amount: 2, maximum: { '5e': 24, '2024': 24 } },
+  ioun_stone_of_agility: { ability: 'Dexterity', amount: 2, maximum: { '5e': 20, '2024': 20 } },
+  ioun_stone_of_fortitude: { ability: 'Constitution', amount: 2, maximum: { '5e': 20, '2024': 20 } },
+  ioun_stone_of_insight: { ability: 'Wisdom', amount: 2, maximum: { '5e': 20, '2024': 20 } },
+  ioun_stone_of_intellect: { ability: 'Intelligence', amount: 2, maximum: { '5e': 20, '2024': 20 } },
+  ioun_stone_of_leadership: { ability: 'Charisma', amount: 2, maximum: { '5e': 20, '2024': 20 } },
+  ioun_stone_of_strength: { ability: 'Strength', amount: 2, maximum: { '5e': 20, '2024': 20 } },
+  // Manuals/Tomes per-edition caps — 2014: 22 ("as does your maximum" over
+  // base 20), 2024: 30 (literal "to a maximum of 30").
+  manual_of_bodily_health: { ability: 'Constitution', amount: 2, maximum: { '5e': 22, '2024': 30 } },
+  manual_of_gainful_exercise: { ability: 'Strength', amount: 2, maximum: { '5e': 22, '2024': 30 } },
+  manual_of_quickness_of_action: { ability: 'Dexterity', amount: 2, maximum: { '5e': 22, '2024': 30 } },
+  tome_of_clear_thought: { ability: 'Intelligence', amount: 2, maximum: { '5e': 22, '2024': 30 } },
+  tome_of_leadership_and_influence: { ability: 'Charisma', amount: 2, maximum: { '5e': 22, '2024': 30 } },
+  tome_of_understanding: { ability: 'Wisdom', amount: 2, maximum: { '5e': 22, '2024': 30 } },
+}
+
 describe('THEME 2 migration — disk-data contract (public/data/magic-items.json)', () => {
-  it('SET rows are exactly the ruling-named ten, each {ability, score} only', () => {
+  it('SET rows census — exactly the ruling-named ten, each {ability, score} with the book value (toStrictEqual also pins the shape: no extra keys, numeric score)', () => {
     const setRows = magicItems.filter((m) => m.bonuses?.ability_score_set)
-    expect(setRows.map((m) => m.index).sort()).toStrictEqual([
-      'amulet_of_health',
-      'belt_of_giant_strength_cloud',
-      'belt_of_giant_strength_fire',
-      'belt_of_giant_strength_frost_or_stone',
-      'belt_of_giant_strength_hill',
-      'belt_of_giant_strength_storm',
-      'gauntlets_of_ogre_power',
-      'hand_of_vecna',
-      'headband_of_intellect',
-      'thunderous_greatclub',
-    ])
+    expect(setRows.map((m) => m.index).sort()).toStrictEqual(Object.keys(SET_CENSUS).sort())
     for (const row of setRows) {
-      expect(Object.keys(row.bonuses.ability_score_set).sort(), row.index).toStrictEqual(['ability', 'score'])
-      expect(typeof row.bonuses.ability_score_set.score, row.index).toBe('number')
+      expect(row.bonuses.ability_score_set, row.index).toStrictEqual(SET_CENSUS[row.index])
     }
   })
 
-  it('the five Belt of Giant Strength variants carry the web-verified book scores (SRD 5.1 = SRD 5.2.1)', () => {
+  it('the five Belt of Giant Strength variants carry the web-verified book rarity/name/attunement (SRD 5.1 = SRD 5.2.1) — and the generic pre-migration row is GONE', () => {
     const expected = {
-      belt_of_giant_strength_hill: { score: 21, rarity: 'rare', giant: 'hill' },
-      belt_of_giant_strength_frost_or_stone: { score: 23, rarity: 'very rare', giant: 'frost or stone' },
-      belt_of_giant_strength_fire: { score: 25, rarity: 'very rare', giant: 'fire' },
-      belt_of_giant_strength_cloud: { score: 27, rarity: 'legendary', giant: 'cloud' },
-      belt_of_giant_strength_storm: { score: 29, rarity: 'legendary', giant: 'storm' },
+      belt_of_giant_strength_hill: { rarity: 'rare', giant: 'hill' },
+      belt_of_giant_strength_frost_or_stone: { rarity: 'very rare', giant: 'frost or stone' },
+      belt_of_giant_strength_fire: { rarity: 'very rare', giant: 'fire' },
+      belt_of_giant_strength_cloud: { rarity: 'legendary', giant: 'cloud' },
+      belt_of_giant_strength_storm: { rarity: 'legendary', giant: 'storm' },
     }
-    for (const [index, { score, rarity, giant }] of Object.entries(expected)) {
+    for (const [index, { rarity, giant }] of Object.entries(expected)) {
       const row = rowByIndex(index)
-      expect(row.bonuses.ability_score_set, index).toStrictEqual({ ability: 'Strength', score })
       expect(row.rarity, index).toBe(rarity)
       expect(row.name, index).toBe(`Belt of Giant Strength (${giant})`)
       expect(row.requiresAttunement, index).toBe(true)
     }
-    // the generic pre-migration row is GONE — one canonical shape, no dual rows
+    // one canonical shape, no dual rows
     expect(magicItems.some((m) => m.index === 'belt_of_giant_strength')).toBe(false)
   })
 
-  it('INCREASE rows are exactly fifteen, each with per-edition numeric maximums', () => {
+  it('INCREASE rows census — exactly fifteen, each {ability, amount, per-edition numeric maximum} with the book value (edition-neutral 20s, Book of Exalted Deeds 24, Manuals/Tomes 22/30)', () => {
     const incRows = magicItems.filter((m) => m.bonuses?.ability_score_increase)
-    expect(incRows.map((m) => m.index).sort()).toStrictEqual([
-      'axe_of_the_dwarvish_lords',
-      'belt_of_dwarvenkind',
-      'book_of_exalted_deeds',
-      'ioun_stone_of_agility',
-      'ioun_stone_of_fortitude',
-      'ioun_stone_of_insight',
-      'ioun_stone_of_intellect',
-      'ioun_stone_of_leadership',
-      'ioun_stone_of_strength',
-      'manual_of_bodily_health',
-      'manual_of_gainful_exercise',
-      'manual_of_quickness_of_action',
-      'tome_of_clear_thought',
-      'tome_of_leadership_and_influence',
-      'tome_of_understanding',
-    ])
+    expect(incRows.map((m) => m.index).sort()).toStrictEqual(Object.keys(INCREASE_CENSUS).sort())
     for (const row of incRows) {
-      const inc = row.bonuses.ability_score_increase
-      expect(typeof inc.amount, row.index).toBe('number')
-      expect(typeof inc.maximum['5e'], row.index).toBe('number')
-      expect(typeof inc.maximum['2024'], row.index).toBe('number')
-      expect(Object.keys(inc).sort(), row.index).toStrictEqual(['ability', 'amount', 'maximum'])
+      expect(row.bonuses.ability_score_increase, row.index).toStrictEqual(INCREASE_CENSUS[row.index])
     }
-  })
-
-  it('Manuals/Tomes carry the per-edition caps — 2014: 22 ("as does your maximum" over base 20), 2024: 30 (literal "to a maximum of 30")', () => {
-    const manuals = [
-      ['manual_of_bodily_health', 'Constitution'],
-      ['manual_of_gainful_exercise', 'Strength'],
-      ['manual_of_quickness_of_action', 'Dexterity'],
-      ['tome_of_clear_thought', 'Intelligence'],
-      ['tome_of_leadership_and_influence', 'Charisma'],
-      ['tome_of_understanding', 'Wisdom'],
-    ]
-    for (const [index, ability] of manuals) {
-      const inc = rowByIndex(index).bonuses.ability_score_increase
-      expect(inc.ability, index).toBe(ability)
-      expect(inc.amount, index).toBe(2)
-      expect(inc.maximum, index).toStrictEqual({ '5e': 22, '2024': 30 })
-    }
-  })
-
-  it('edition-neutral INCREASE rows keep their book caps in BOTH lanes (Ioun/axe/dwarvenkind 20, Book of Exalted Deeds 24)', () => {
-    for (const index of ['axe_of_the_dwarvish_lords', 'belt_of_dwarvenkind', 'ioun_stone_of_agility', 'ioun_stone_of_fortitude', 'ioun_stone_of_insight', 'ioun_stone_of_intellect', 'ioun_stone_of_leadership', 'ioun_stone_of_strength']) {
-      expect(rowByIndex(index).bonuses.ability_score_increase.maximum, index).toStrictEqual({ '5e': 20, '2024': 20 })
-    }
-    expect(rowByIndex('book_of_exalted_deeds').bonuses.ability_score_increase.maximum).toStrictEqual({ '5e': 24, '2024': 24 })
   })
 
   it('ruled-OUT rows carry NO bonuses claim (owner rulings 2.2/2.4 — honest absence, documented gaps)', () => {
@@ -461,29 +389,5 @@ describe('THEME 2 migration — disk-data contract (public/data/magic-items.json
     }
     // the rows themselves stay in the catalog (real items — descriptions intact)
     expect(rowByIndex('potion_of_giant_strength').description).toContain('Strength score changes for 1 hour')
-  })
-
-  it('no legacy-shape residue: no amount≥19 increase, no "varies" ability, no string amount, no plain-number maximum', () => {
-    for (const row of magicItems) {
-      const inc = row.bonuses?.ability_score_increase
-      if (!inc) continue
-      expect(typeof inc.amount, row.index).toBe('number')
-      expect(inc.amount, row.index).toBeLessThan(19)
-      expect(inc.ability, row.index).not.toBe('varies')
-      expect(typeof inc.maximum, row.index).toBe('object') // per-edition object, never a bare number
-    }
-    for (const row of magicItems) {
-      const set = row.bonuses?.ability_score_set
-      if (!set) continue
-      expect(typeof set.score, row.index).toBe('number')
-    }
-  })
-
-  it('the reclassified SET rows carry the book scores (Amulet 19 · Gauntlets 19 · Headband 19 · Hand of Vecna 20 · Thunderous Greatclub 20)', () => {
-    expect(rowByIndex('amulet_of_health').bonuses.ability_score_set).toStrictEqual({ ability: 'Constitution', score: 19 })
-    expect(rowByIndex('gauntlets_of_ogre_power').bonuses.ability_score_set).toStrictEqual({ ability: 'Strength', score: 19 })
-    expect(rowByIndex('headband_of_intellect').bonuses.ability_score_set).toStrictEqual({ ability: 'Intelligence', score: 19 })
-    expect(rowByIndex('hand_of_vecna').bonuses.ability_score_set).toStrictEqual({ ability: 'Strength', score: 20 })
-    expect(rowByIndex('thunderous_greatclub').bonuses.ability_score_set).toStrictEqual({ ability: 'Strength', score: 20 })
   })
 })

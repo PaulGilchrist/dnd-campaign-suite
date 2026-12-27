@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 03:36:02
 // Owner file for the applyForcedSuccessSave popup APPLY-RESULT contract in
 // handlePlayerSaveDamage (fixpass#652 — the forced-success sibling of #646's
 // landed primary-leg fixes): the save is FORCED to succeed (Careful Spell /
@@ -10,13 +10,17 @@
 // resolveAppliedDamage contract + the >0 engine-processed gate + the engine's
 // own damageReduced — never the PRE-APPLY autoSuccessDamage input under a
 // constant true. The old happy-path pins masked the divergence by mocking
-// finalDamage === autoSuccessDamage; every face below drives the engine output
+// finalDamage === autoSuccessDamage; both faces below drive the engine output
 // away from the raw. Happy-path popup pins live in
-// ../useLoggedDiceRollDamage.{careful-spell,auto-save}.test.js and
-// handlePlayerSaveDamage.endInvisibility.test.js; bail-outs in
-// handlePlayerSaveDamage.early-paths.test.js.
-// Mutant-discriminating: revert the popup stamps to raw/constant → each face
-// below goes RED (the refusal face also loses the loud #613 contract).
+// ../useLoggedDiceRollDamage.{careful-spell,auto-save}.test.js; bail-outs in
+// handlePlayerSaveDamage.early-paths.test.js; the invisibility GATE on the
+// same engine rows (and the null face's loud-error silence) live in
+// handlePlayerSaveDamage.endInvisibility.test.js — the popup CLAIMS are
+// owned here.
+// Mutant-discriminating: revert the popup stamps to raw/constant → both faces
+// go RED (the refusal face also loses the loud #613 contract); revert the
+// claim read to applyResult.finalDamage → the intercept row goes RED (it
+// carries NO finalDamage key — the applied amount rides damageDealt).
 
 vi.mock('../../../services/ui/utils.js', () => ({
     default: {
@@ -171,29 +175,26 @@ describe('handlePlayerSaveDamage - forced-success popup apply-result honesty (#6
         errSpy.mockRestore();
     });
 
-    it('resistance-reduced hit: popup claims the engine applied number and the engine damageReduced — never the raw input', async () => {
-        applyDamageToTarget.mockResolvedValue({ finalDamage: 1, newHp: 19, oldHp: 20, damageReduced: true, resistanceDetails: [{ status: 'resistant' }] });
+    it.each([
+        {
+            face: 'resistance-reduced hit (engine halved the raw on finalDamage)',
+            applyResult: { finalDamage: 1, newHp: 19, oldHp: 20, damageReduced: true, resistanceDetails: [{ status: 'resistant' }] },
+        },
+        {
+            face: 'zero-HP interception (claim rides damageDealt; row carries NO finalDamage key)',
+            applyResult: { intercepted: true, newHp: 1, oldHp: 3, damageDealt: 1, interceptedFeature: 'Death Ward', damageReduced: true },
+        },
+    ])('non-raw engine output — $face: popup claims the engine applied number, never the raw input', async ({ applyResult }) => {
+        applyDamageToTarget.mockResolvedValue(applyResult);
         const deps = makeDeps();
 
         await invoke(createPlayerSaveDamageHandler(deps));
 
+        // Non-vacuity: the apply leg actually ran with the PRE-APPLY input
+        // (floor(5/2) = 2) — the popup must claim the engine's number (1),
+        // not this raw.
+        expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Ally1', 2, ['Fire'], expect.any(Object));
         const popup = deps.setPopupHtml.mock.calls[0][0];
-        // Raw autoSuccessDamage is 2 — the engine halved it; the popup must not
-        // claim the pre-resistance number or deny the reduction.
-        expect(popup.finalDamage).toBe(1);
-        expect(popup.damageApplied).toBe(true);
-        expect(popup.damageReduced).toBe(true);
-    });
-
-    it('zero-HP interception: popup claims damageDealt, not the raw input or a missing finalDamage', async () => {
-        applyDamageToTarget.mockResolvedValue({ intercepted: true, newHp: 1, oldHp: 3, damageDealt: 1, interceptedFeature: 'Death Ward', damageReduced: true });
-        const deps = makeDeps();
-
-        await invoke(createPlayerSaveDamageHandler(deps));
-
-        const popup = deps.setPopupHtml.mock.calls[0][0];
-        // Intercept rows carry damageDealt, never finalDamage — the honest read
-        // is the applied amount (1), not the raw 2.
         expect(popup.finalDamage).toBe(1);
         expect(popup.damageApplied).toBe(true);
         expect(popup.damageReduced).toBe(true);

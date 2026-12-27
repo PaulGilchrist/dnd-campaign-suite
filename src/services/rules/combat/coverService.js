@@ -36,7 +36,7 @@ function getOccupiedCells(item) {
 // a GM rename wins; otherwise the capitalized type key reads as the honest
 // label ('barrel' → 'Barrel'). Rides computeCover's `sourceLabel` so sheet-lane
 // rows can say WHY a target is behind cover (coverReason), not just the bonus.
-export function coverSourceLabel(item) {
+function coverSourceLabel(item) {
   const name = typeof item?.name === 'string' ? item.name.trim() : ''
   if (name) return name
   const type = item?.type

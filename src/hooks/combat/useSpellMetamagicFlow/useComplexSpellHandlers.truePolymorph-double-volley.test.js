@@ -1,12 +1,15 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-27 03:05:18
 // A4 double-pay claim pins (fixpass#523, A4 family — the #518 magicMissile
 // shape): handleTruePolymorphPathSelect awaits prepareSpellCast (slot payment
 // + cast prep) with the pending STILL ARMED, and cfClearPending runs only
 // AFTER that await — pre-fix, a second path-select inside that window re-
 // entered the lane and paid/applied a SECOND cast (the applyTruePolymorph
-// await after the clear re-opened the same window: cfClearPending is a React
-// state update, useConfirmableFlow.js:300 is not ref-synchronous). Entry-clear
+// await after the clear re-opened the same window: the hook takes getPending /
+// cfClearPending as INJECTED props, so its claim guard must be self-sufficient
+// without assuming the caller's clear is instantly observable by getPending —
+// post-#564 the useConfirmableFlow wiring IS ref-synchronous, but the hook's
+// contract is caller-independent). Entry-clear
 // is infeasible on this lane — the SP-005 refusal transport keeps pending
 // armed across a refused press (truePolymorph-unpaid.test.js pins it) — so the
 // host carries the #507 claim-seam idiom instead: the pending object is
@@ -88,9 +91,10 @@ function makePending() {
   }
 }
 
-// The production flush-window double: getPending keeps reporting the SAME
-// pending object (cfClearPending is a state update — the real store flips only
-// after React re-renders). rearm() swaps in a FRESH pending object the way
+// Worst-case injection-contract double: getPending keeps reporting the SAME
+// pending object even after cfClearPending — the hook receives both as props,
+// so its claim guard must not assume the caller's clear is instantly
+// observable by getPending. rearm() swaps in a FRESH pending object the way
 // the gate arms the next cast.
 function renderTP() {
   let pending = makePending()
@@ -143,18 +147,21 @@ describe('TP path-select — A4 double-pay claim (fixpass#523)', () => {
   })
 
   it('post-commit flush window: the held claim blocks a same-tick re-press even while getPending still reports the pending armed', async () => {
-    const { result } = renderTP()
+    const { result, cfClearPending } = renderTP()
 
     await act(async () => {
       await result.current.handleTruePolymorphPathSelect('object_into_creature')
-      // The double's getPending NEVER goes null (production: cfClearPending is
-      // a React state update — the flush lands after this tick). The commit
-      // path HOLDS the claim, so this second press is still a pure no-op.
+      // The double's getPending NEVER goes null (worst-case injection contract
+      // — the hook must not assume the caller's clear is instantly observable).
+      // The commit path HOLDS the claim, so this second press is still a pure
+      // no-op — it must not re-clear either (the early return runs before any
+      // work).
       await result.current.handleTruePolymorphPathSelect('object_into_creature')
     })
 
     expect(prepareSpellCast).toHaveBeenCalledTimes(1)
     expect(applyTruePolymorph).toHaveBeenCalledTimes(1)
+    expect(cfClearPending).toHaveBeenCalledTimes(1)
   })
 
   it('the next cast arms a FRESH pending: the held claim never blocks a new cast (identity-keyed, not a boolean)', async () => {

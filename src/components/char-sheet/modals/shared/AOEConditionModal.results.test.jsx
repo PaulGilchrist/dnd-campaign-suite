@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:17:14
 // Results lane for AOEConditionModal: (1) activeConditions deduplication on fail-apply,
 // (2) trap-blocking exclusion WIRING — the modal applies the SHARED trap core
 // (TRAP_BLOCKING_EFFECTS / trapEffectBlocksAttack imported from
@@ -139,9 +139,11 @@ describe('AOEConditionModal - Results & Behavior', () => {
                     call => call[0] === 'Goblin' && call[1] === 'activeConditions'
                 );
                 expect(writes.length).toBe(1);
-                const conditions = writes[0][2];
-                expect(conditions.filter(c => String(c).toLowerCase() === 'blinded')).toHaveLength(1);
+                const conditions = writes[0][2].map(c => String(c).toLowerCase());
+                expect(conditions.filter(c => c === 'blinded')).toHaveLength(1);
                 expect(conditions).toContain('restrained');
+                // Exact deduped set — nothing extra written alongside the survivors.
+                expect(conditions).toHaveLength(2);
             });
         } finally {
             vi.restoreAllMocks();

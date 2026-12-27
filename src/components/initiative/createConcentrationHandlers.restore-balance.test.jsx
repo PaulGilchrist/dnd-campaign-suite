@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:32:39
 // Owns the Restore Balance (CLA-295, owner ruling 2026-12-19 BATCH-2) seam of
 // createConcentrationHandlers.handleRollConcentrationSave: the GM concentration
 // roll is a direct d20 site, so the lane consults consumeArmedRestoreBalance
@@ -13,13 +13,15 @@
 // addEntry); this lane stamps no second one. Owned ELSEWHERE: the
 // arming/range/blinded internals (restoreBalanceState.test.js); the MA-0038 te
 // attribution face (createConcentrationHandlers.te-disadvantage.test.jsx); the
-// static-breaker/advantage census pins (createConcentrationHandlers.test.jsx).
+// static-breaker/advantage census pins (createConcentrationHandlers.test.jsx —
+// its restoreBalance mock is pinned inert; the consult gate lives HERE).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createConcentrationHandlers } from './createConcentrationHandlers.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { rollConcentrationSave } from '../../services/combat/concentration/concentrationService.js';
 import { logConcentrationSave } from '../../services/encounters/combatLoggingService.js';
 import { consumeArmedRestoreBalance } from '../../services/combat/restoreBalanceState.js';
+import { addEntry } from '../../services/ui/logService.js';
 
 vi.mock('../../services/ui/storage.js', () => ({
     default: {
@@ -55,12 +57,10 @@ vi.mock('../../services/ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve()),
 }));
 
+// Only consumeArmedRestoreBalance is imported from this module by the lane's
+// graph (same factory shape as the parent .test.jsx pin).
 vi.mock('../../services/combat/restoreBalanceState.js', () => ({
     consumeArmedRestoreBalance: vi.fn(async () => null),
-    isRestoreBalanceArmed: vi.fn(() => false),
-    armRestoreBalance: vi.fn(async () => {}),
-    RESTORE_BALANCE_ARMED_KEY: 'restoreBalanceArmed',
-    RESTORE_BALANCE_RANGE_FT: 60,
 }));
 
 describe('Restore Balance seam in handleRollConcentrationSave (CLA-295, BATCH-2)', () => {
@@ -95,7 +95,8 @@ describe('Restore Balance seam in handleRollConcentrationSave (CLA-295, BATCH-2)
             roll: 15, success: true, bonus: 2, bonusDetail: undefined,
             starryDragonFloor: false, displayRolls: [15],
         });
-        // clearAllMocks does not reset implementations — pin the no-holder default.
+        // clearAllMocks does not reset implementations — pin the no-holder (consume
+        // miss) default; the armed case overrides it.
         consumeArmedRestoreBalance.mockResolvedValue(null);
     });
 
@@ -138,25 +139,12 @@ describe('Restore Balance seam in handleRollConcentrationSave (CLA-295, BATCH-2)
             'test-campaign', combatSummary, 'Alice', 'Concentration', 'save');
     }
 
-    it('breaker disadvantage + armed holder ⇒ the WHOLE roll forces to normal (roll + mode)', async () => {
-        consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-        giveAliceConcentration();
-        armStaticBreaker();
-
-        await createHandlers().handleRollConcentrationSave('Alice');
-
-        expectConsumeArgs();
-        // All-or-nothing: both forced inputs clear — net-mode face: a plain d20.
-        expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: false, advantage: false }));
-        // The log mode resolves from the EFFECTIVE flags — a consumed save never
-        // logs 'disadvantage'.
-        expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode: 'normal' }));
-    });
-
-    // #969/6.2 flip: the sources now ride the dice, so consumption clears them
-    // too (B4-2 all-or-nothing) — a consumed save is a plain d20 and logs
-    // 'normal', never the old log-only 'advantage' presentation.
-    it('breaker + advantage sources + armed holder ⇒ consumption clears the flag AND the sources — plain d20, mode normal', async () => {
+    // #969/6.2 THE cancel face: an armed holder cancels the save's forced mode.
+    // The breaker+sources fixture is the strongest one — the single
+    // `if (cancelledBy)` branch must clear BOTH the flag and the sources (B4-2
+    // all-or-nothing), and the lane stamps no second campaign-log row (the
+    // consume owns it — restoreBalanceState.js addEntry).
+    it('forced save (breaker dis + advantage sources) + armed holder ⇒ consults and clears BOTH inputs — plain d20, mode normal, no second log row', async () => {
         consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
         giveAliceConcentration();
         armStaticBreaker();
@@ -167,47 +155,35 @@ describe('Restore Balance seam in handleRollConcentrationSave (CLA-295, BATCH-2)
         expectConsumeArgs();
         expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: false, advantage: false }));
         expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode: 'normal' }));
+        expect(addEntry).not.toHaveBeenCalled();
     });
 
-    // #969/6.2 flip: threading makes advantage a dice-forcing mode like
-    // disadvantage — an advantage-only save IS consulted, and an armed holder
-    // cancels it to a single normal d20.
-    it('advantage-only save + armed holder ⇒ consults; consumption forces the roll to a plain d20', async () => {
-        consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
+    // #969/6.2: threading makes BOTH forced modes dice-forcing, so the consult
+    // gates on either face — and a consume MISS leaves the computed mode
+    // standing (the reaction stays armed). The adv-only case is also the pin
+    // that an advantage-only save IS consulted (no breaker needed).
+    it.each([
+        {
+            name: 'breaker disadvantage',
+            setup: armStaticBreaker,
+            roll: { disadvantage: true, advantage: false },
+            mode: 'disadvantage',
+        },
+        {
+            name: 'advantage-only save',
+            setup: giveAliceAdvantageSources,
+            roll: { disadvantage: false, advantage: true },
+            mode: 'advantage',
+        },
+    ])('consume miss ⇒ $name: computed mode stands (roll + log), reaction stays armed', async ({ setup, roll, mode }) => {
         giveAliceConcentration();
-        giveAliceAdvantageSources();
+        setup();
 
         await createHandlers().handleRollConcentrationSave('Alice');
 
         expectConsumeArgs();
-        expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: false, advantage: false }));
-        expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode: 'normal' }));
-    });
-
-    // #969/6.2 THE ruling face: an unconditional source rolled from the GM
-    // tracker reaches the DICE (two dice, keep higher) and the log reflects it.
-    it('advantage-only save + consume miss ⇒ the roll CARRIES the advantage and logs mode advantage', async () => {
-        consumeArmedRestoreBalance.mockResolvedValue(null);
-        giveAliceConcentration();
-        giveAliceAdvantageSources();
-
-        await createHandlers().handleRollConcentrationSave('Alice');
-
-        expectConsumeArgs();
-        expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: false, advantage: true }));
-        expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode: 'advantage' }));
-    });
-
-    it('breaker disadvantage + consume miss ⇒ the computed mode stands (reaction stays armed)', async () => {
-        consumeArmedRestoreBalance.mockResolvedValue(null);
-        giveAliceConcentration();
-        armStaticBreaker();
-
-        await createHandlers().handleRollConcentrationSave('Alice');
-
-        expectConsumeArgs();
-        expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: true, advantage: false }));
-        expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode: 'disadvantage' }));
+        expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining(roll));
+        expect(logConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ mode }));
     });
 
     it('never consults Restore Balance for a normal save — the reaction stays armed', async () => {

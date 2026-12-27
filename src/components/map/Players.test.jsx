@@ -1,10 +1,10 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:33:01
 // ─── Lane: Players — core token face ──────────────────────────────────────────
 // Owned here: token count/geometry, portrait-vs-initial rendering, the image
 // URL law, selection + drag state chrome, the fog cull law (visitor hides,
 // GM sees all), and the per-token pointer wiring (drag opener + right-click
-// opener receive the CORRECT player).
+// opener receive the CORRECT player and the token swallows the native menu).
 // Owned in sibling files (not re-pinned here): visitor/owned opener GATE law +
 // ring color + hideLabel cosmetics → Players.cosmetics.test.jsx (its header:
 // SOLE OWNER of the gate — batch #334 deleted Players.context-menu-gate.test.jsx
@@ -70,7 +70,7 @@ describe('Players', () => {
         expect(() => renderComponent({ players: null })).toThrow();
     });
 
-    it('renders one token group with grab cursor and clipPath per player', () => {
+    it('renders one token face per player: grab-cursor group, per-id clip path, and disc + name centered on the player cell', () => {
         const players = [
             makePlayer({ id: 'p1', name: 'Thorin', gridX: 1, gridY: 1 }),
             makePlayer({ id: 'p2', name: 'Gimli', gridX: 3, gridY: 4 }),
@@ -79,27 +79,27 @@ describe('Players', () => {
         const { container } = renderComponent({}, players);
         const groups = container.querySelectorAll('g.creature-group');
         expect(groups.length).toBe(3);
-        groups.forEach((group, i) => {
-            expect(group).toHaveAttribute('style', 'cursor: grab;');
-            expect(group.querySelector(`clipPath[id="creature-clip-${players[i].id}"] circle`)).toBeInTheDocument();
+        players.forEach((player, i) => {
+            const cx = gridCenterX(player.gridX);
+            const cy = gridCenterY(player.gridY);
+            const group = groups[i];
+            expect(group, player.name).toHaveAttribute('style', 'cursor: grab;');
+            // The clip path is per-player-id and circles that player's cell.
+            const clipCircle = group.querySelector(`clipPath[id="creature-clip-${player.id}"] circle`);
+            expect(clipCircle, player.name).toBeInTheDocument();
+            expect(clipCircle).toHaveAttribute('cx', String(cx));
+            expect(clipCircle).toHaveAttribute('cy', String(cy));
+            expect(clipCircle).toHaveAttribute('r', String(RADIUS));
+            // Disc and name land on the same center (the name rides RADIUS-4 below it).
+            const disc = group.querySelector('circle.creature-circle');
+            expect(disc).toHaveAttribute('cx', String(cx));
+            expect(disc).toHaveAttribute('cy', String(cy));
+            expect(disc).toHaveAttribute('r', String(RADIUS));
+            const nameText = group.querySelector('text.creature-name');
+            expect(nameText).toHaveAttribute('x', String(cx));
+            expect(nameText).toHaveAttribute('y', String(cy + RADIUS - 4));
+            expect(nameText.textContent).toBe(player.name);
         });
-    });
-
-    it('positions circle, clip circle, and name text at the player grid center', () => {
-        const { container } = renderComponent();
-        const cx = gridCenterX(2);
-        const cy = gridCenterY(3);
-        const circle = container.querySelector('circle.creature-circle');
-        expect(circle).toHaveAttribute('cx', String(cx));
-        expect(circle).toHaveAttribute('cy', String(cy));
-        expect(circle).toHaveAttribute('r', String(RADIUS));
-        const clipCircle = container.querySelector('clipPath[id="creature-clip-player-1"] circle');
-        expect(clipCircle).toHaveAttribute('cx', String(cx));
-        expect(clipCircle).toHaveAttribute('r', String(RADIUS));
-        const nameText = container.querySelector('text.creature-name');
-        expect(nameText).toHaveAttribute('x', String(cx));
-        expect(nameText).toHaveAttribute('y', String(cy + RADIUS - 4));
-        expect(nameText.textContent).toBe('Thorin');
     });
 
     it('shows the campaign portrait matched by name, clipped to the token', () => {
@@ -138,6 +138,7 @@ describe('Players', () => {
             { label: 'no matching character', characters: [] },
             { label: 'character has no imagePath', characters: [makeCharacter({ imagePath: null })] },
             { label: 'campaignName is missing', characters: [makeCharacter()], props: { campaignName: '' } },
+            { label: 'a lowercase name uppercases the initial', characters: [], players: [makePlayer({ name: 'thorin' })], initial: 'T' },
             { label: 'player name is empty', characters: [], players: [makePlayer({ name: '' })], initial: '' },
         ];
         const cx = gridCenterX(2);
@@ -256,8 +257,12 @@ describe('Players', () => {
             setSelectedPlayer.mockClear();
             group.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
             expect(handlePointerDown).toHaveBeenCalledWith(expect.any(Object), players[i].id);
-            group.querySelector('circle.creature-circle')
-                .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+            // The opener swallows the NATIVE menu (preventDefault — the
+            // phantom-authoring face: a browser context menu on a token is
+            // the authoring lane this component replaced).
+            const menuEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+            group.querySelector('circle.creature-circle').dispatchEvent(menuEvent);
+            expect(menuEvent.defaultPrevented).toBe(true);
             expect(setSelectedPlayer).toHaveBeenCalledWith(players[i]);
         });
     });

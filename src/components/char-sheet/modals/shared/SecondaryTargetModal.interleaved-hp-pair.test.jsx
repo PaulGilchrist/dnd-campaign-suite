@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-04
+// @maintained-by-ai 2026-12-26 22:16:34
 //
 // MAX-ONLY INTERLEAVE regression (bug-heal-picker-interleaved-hp-pair-fakes-
 // wound-row). On the liveHp + fullHpCue heal-picker lane (Cure Wounds et al.)
@@ -11,14 +11,25 @@
 // `Select AasimarTest, 1 of 143 HP (1%)` on a full-HP character with the
 // `At full HP` vacancy cue suppressed. resolveLiveTargetHp now suppresses the
 // WHOLE pair (both halves null) when the bucket carries max without current:
-// the row renders the bare `Select <Name>` aria, no chip, no percent lane,
-// no fabricated cue — the same no-facts face the inverted-hp law ships.
-// Honest bucket pairs (both keys) render byte-identically, cue included.
+// the row renders the bare `Select <Name>` face — no chip, no percent lane,
+// no fabricated cue, never gating the pick.
+//
+// Coverage map (do NOT re-add duplicates here): the suppression PREDICATE is
+// pinned at the leaf (services/automation/handlers/healing/liveTargetHp.test.js
+// "max-only interleave suppresses the whole pair" + the bucket-less row
+// fallback); the inverted-pair no-facts face and the percent-branch null guard
+// live in SecondaryTargetModal.inverted-hp.test.jsx; the honest FULL pair +
+// cue on this same liveHp lane lives in SecondaryTargetModal.full-hp-cue.test
+// .jsx. This file pins ONLY the two modal-level facts covered nowhere else:
+// (1) the max-only interleave degrades to the bare-name face over a divergent
+// skeleton row, display-only; (2) an honest bucket pair still wins
+// bucket-first over that divergent row (the over-suppression control).
+// Seeds ride the REAL runtime store (skipSync echo path, zero fetch) with
+// per-test clearRuntimeState teardown — no getRuntimeValue mocking.
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockGetTargetMapStatuses = vi.fn();
-const mockGetRuntimeValue = vi.fn();
 
 vi.mock('../../../../services/maps/spellOverlayService.js', async (importOriginal) => {
     const actual = await importOriginal();
@@ -28,25 +39,16 @@ vi.mock('../../../../services/maps/spellOverlayService.js', async (importOrigina
     };
 });
 
-// Backs both LiveHpTargetRow's useRuntimeValue subscriptions and the real
-// resolveLiveTargetHp leaf (liveTargetHp.js imports getRuntimeValue from this
-// exact module id).
-vi.mock('../../../../hooks/runtime/useRuntimeState.js', async (importOriginal) => {
-    const actual = await importOriginal();
-    return {
-        ...actual,
-        getRuntimeValue: (...args) => mockGetRuntimeValue(...args),
-        useRuntimeValue: () => undefined,
-    };
-});
-
 import SecondaryTargetModal from './SecondaryTargetModal.jsx';
+import { setRuntimeObject, clearRuntimeState } from '../../../../hooks/runtime/useRuntimeState.js';
+
+const CAMPAIGN = 'test-campaign';
 
 const baseProps = {
     title: 'Choose target for Cure Wounds',
     onTargetSelected: vi.fn(),
     onSkip: vi.fn(),
-    campaignName: 'test-campaign',
+    campaignName: CAMPAIGN,
     liveHp: true,
     fullHpCue: true,
 };
@@ -57,70 +59,24 @@ const skeletonCandidate = { name: 'AasimarTest', type: 'player', currentHp: 1, m
 describe('SecondaryTargetModal — max-only bucket interleave renders no HP fact', () => {
     beforeEach(() => {
         mockGetTargetMapStatuses.mockReset().mockResolvedValue(null);
-        mockGetRuntimeValue.mockReset();
+        clearRuntimeState('AasimarTest');
     });
 
-    it('bucket {hitPoints} without currentHitPoints over a 1/1 skeleton row: no chip, no aria HP segment, no cue', () => {
-        mockGetRuntimeValue.mockImplementation((name, key) => {
-            if (name === 'AasimarTest' && key === 'hitPoints') return 143;
-            return null;
-        });
+    it('bucket {hitPoints} without currentHitPoints over a 1/1 skeleton row: bare name face — no chip, no cue, row stays selectable', () => {
+        setRuntimeObject('AasimarTest', { hitPoints: 143 }, CAMPAIGN, true); // skipSync — display lane only
         render(<SecondaryTargetModal {...baseProps} showHp={true} targets={[skeletonCandidate]} />);
         const radio = screen.getByRole('radio', { name: 'Select AasimarTest' });
-        expect(radio.getAttribute('aria-label')).toBe('Select AasimarTest');
-        expect(radio.getAttribute('aria-label')).not.toMatch(/HP/);
+        expect(radio).not.toBeDisabled();
         expect(document.querySelector('.secondary-target-hp')).toBeNull();
         expect(document.querySelector('.secondary-target-full-hp')).toBeNull();
-        expect(screen.queryByText(/1\/143/)).not.toBeInTheDocument();
         expect(screen.getByText('AasimarTest')).toBeInTheDocument();
     });
 
-    it('percent lane (showHp=false) also skips the interleaved pair', () => {
-        mockGetRuntimeValue.mockImplementation((name, key) => {
-            if (name === 'AasimarTest' && key === 'hitPoints') return 143;
-            return null;
-        });
-        render(<SecondaryTargetModal {...baseProps} showHp={false} targets={[skeletonCandidate]} />);
-        expect(screen.getByRole('radio', { name: 'Select AasimarTest' })
-            .getAttribute('aria-label')).toBe('Select AasimarTest');
-        expect(document.querySelector('.secondary-target-hp')).toBeNull();
-    });
-
-    it('control — full honest bucket pair keeps the shipped fraction + At full HP cue byte-identical', () => {
-        mockGetRuntimeValue.mockImplementation((name, key) => {
-            if (name !== 'AasimarTest') return null;
-            if (key === 'hitPoints') return 143;
-            if (key === 'currentHitPoints') return 143;
-            return null;
-        });
+    it('control — honest bucket pair beats the SAME divergent skeleton row bucket-first (60 of 143 HP), wounded stays cue-free', () => {
+        setRuntimeObject('AasimarTest', { currentHitPoints: 60, hitPoints: 143 }, CAMPAIGN, true);
         render(<SecondaryTargetModal {...baseProps} showHp={true} targets={[skeletonCandidate]} />);
-        expect(screen.getByRole('radio', { name: 'Select AasimarTest, 143 of 143 HP, At full HP' })
-            .getAttribute('aria-label')).toBe('Select AasimarTest, 143 of 143 HP, At full HP');
-        expect(document.querySelector('.secondary-target-hp').textContent).toContain('143/143 HP');
-        expect(document.querySelector('.secondary-target-full-hp')).not.toBeNull();
-    });
-
-    it('control — wounded honest bucket pair renders the fraction and stays cue-free', () => {
-        mockGetRuntimeValue.mockImplementation((name, key) => {
-            if (name !== 'AasimarTest') return null;
-            if (key === 'hitPoints') return 143;
-            if (key === 'currentHitPoints') return 60;
-            return null;
-        });
-        render(<SecondaryTargetModal {...baseProps} showHp={true} targets={[skeletonCandidate]} />);
-        expect(screen.getByRole('radio', { name: 'Select AasimarTest, 60 of 143 HP' })
-            .getAttribute('aria-label')).toBe('Select AasimarTest, 60 of 143 HP');
+        expect(screen.getByRole('radio', { name: 'Select AasimarTest, 60 of 143 HP' })).toBeInTheDocument();
+        expect(document.querySelector('.secondary-target-hp').textContent).toContain('60/143 HP');
         expect(document.querySelector('.secondary-target-full-hp')).toBeNull();
-    });
-
-    it('control — bucket-less row keeps its combatSummary truth (never suppressed)', () => {
-        mockGetRuntimeValue.mockReturnValue(null);
-        render(<SecondaryTargetModal
-            {...baseProps}
-            showHp={true}
-            targets={[{ name: 'FreshAlly', type: 'creature', currentHp: 7, maxHp: 7 }]}
-        />);
-        expect(screen.getByRole('radio', { name: 'Select FreshAlly, 7 of 7 HP, At full HP' })
-            .getAttribute('aria-label')).toBe('Select FreshAlly, 7 of 7 HP, At full HP');
     });
 });

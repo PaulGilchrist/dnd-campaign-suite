@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:21:37
 // CLA-023 lane at the DAMAGE seam: the 5e 'Avatar of Battle' resistance is
 // prose-qualified ("...from nonmagical weapons", public/data/classes.json:3676)
 // but the collection lanes emit its damageTypes UNGATED, halving ALL B/P/S.
@@ -23,6 +23,13 @@
 // (no 'Damage Resistance' log — the resistance no longer applies to the hit).
 // Pure arithmetic (floor, case-fold, immunity-beats-resistance) is owned by
 // applyDamage.helpers.test.js and is NOT re-driven here.
+//
+// This pass: the flag-ON B/P/S rows (it.each x3) collapse into one loop with
+// per-type assertions — the gate filters a Set, so they exercise one symmetric
+// branch (consolidation precedent: cla023-avatar-of-battle.test.js). The mixed
+// Bludgeoning+Fire row is dropped: an unresisted companion type never matched
+// anyway — the generic multi-type scan is owned by applyDamage.helpers.test.js
+// and the per-type suppression precision is owned by the buff co-source test.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { applyDamageToTarget } from './applyDamage.js';
@@ -193,19 +200,21 @@ describe('applyDamageToTarget — CLA-023 GM-declared magical weapons vs the 5e 
   });
 
   // FLAG ON: suppression fires — full damage, no resistant detail, SILENT log.
-  it.each([
-    ['Bludgeoning', 21],
-    ['Piercing', 20],
-    ['Slashing', 20],
-  ])('flag ON: %s damage from the declared attacker is NOT halved', async (damageType, rawDamage) => {
+  // One test, three types: the gate filters a Set of the passive's damageTypes,
+  // so the B/P/S rows exercise one symmetric branch — per-type assertions stay
+  // inside the loop (expect-message = damageType) so a single-type regression
+  // still fails loudly.
+  it('flag ON: B/P/S damage from the declared attacker is NOT halved (each type, silent log)', async () => {
     stubRuntime({ magicalFlag: true });
 
-    const result = await apply([damageType], rawDamage);
+    for (const [damageType, rawDamage] of [['Bludgeoning', 21], ['Piercing', 20], ['Slashing', 20]]) {
+      const result = await apply([damageType], rawDamage);
 
-    expect(result.finalDamage).toBe(rawDamage);
-    expect(result.damageReduced).toBe(false);
-    expect(result.resistanceDetails).toEqual([]);
-    expect(damageResistanceLogs()).toHaveLength(0);
+      expect(result.finalDamage, damageType).toBe(rawDamage);
+      expect(result.damageReduced, damageType).toBe(false);
+      expect(result.resistanceDetails, damageType).toEqual([]);
+      expect(damageResistanceLogs(), damageType).toHaveLength(0);
+    }
   });
 
   // CRITICAL HAZARD: the 2024 ungated resistance is NEVER suppressed — the
@@ -243,17 +252,6 @@ describe('applyDamageToTarget — CLA-023 GM-declared magical weapons vs the 5e 
 
     expect(result.finalDamage).toBe(10);
     expect(damageResistanceLogs()).toHaveLength(0);
-  });
-
-  // Mixed-type scan: suppression removes only the AoB types; an unresisted
-  // companion type never matched anyway — the hit resolves at full damage.
-  it('flag ON: mixed Bludgeoning+Fire resolves at full damage (B suppressed, F never resisted)', async () => {
-    stubRuntime({ magicalFlag: true });
-
-    const result = await apply(['Bludgeoning', 'Fire'], 21);
-
-    expect(result.finalDamage).toBe(21);
-    expect(result.resistanceDetails).toEqual([]);
   });
 
   // PROVENANCE-FIDELITY: a co-sourced resistance (buff-granted, merged AFTER

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-26 22:29:13
 /**
  * Regression lock for bug-map-autosave-silent-write-loss: the indoor board's
  * debounced whole-document PUT used to pop the pending doc off the queue and
@@ -129,6 +129,14 @@ describe('useMapLoader — rejected autosave retries, stays visible, single log 
     const settled = saveMapDataSpy.mock.calls.length;
     await act(async () => { vi.advanceTimersByTime(30000); });
     expect(saveMapDataSpy).toHaveBeenCalledTimes(settled);
+
+    // The failed legs above produced ZERO loader console lines — mapsService
+    // owns the single service line (planner dedupe law 7e7e872ac / 0ed1f5bb8;
+    // the old double-line face logged its own "Failed to save map data" here).
+    const loaderLines = consoleErrorSpy.mock.calls
+      .map(args => args.join(' '))
+      .filter(line => /map data/i.test(line));
+    expect(loaderLines).toEqual([]);
   });
 
   it('moves the baseline only on success — reverting a rejected edit back to the saved bytes writes nothing', async () => {
@@ -150,21 +158,6 @@ describe('useMapLoader — rejected autosave retries, stays visible, single log 
     await walkTimers(60000);
     expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
     expect(result.current.saveFailed).toBe(true);
-  });
-
-  it('logs nothing from the loader on a failed leg — mapsService owns the one console line', async () => {
-    const { result } = renderLoader();
-    await loadQuiet();
-    failNextSaves();
-
-    paint(result, '8,8');
-    await walkTimers(30000);
-
-    expect(saveMapDataSpy.mock.calls.length).toBeGreaterThan(1);
-    const loaderLines = consoleErrorSpy.mock.calls
-      .map(args => args.join(' '))
-      .filter(line => /Failed to save (initial )?map data/i.test(line));
-    expect(loaderLines).toEqual([]);
   });
 
   it('caps the ladder and lets the strip’s Retry force one more attempt through the same chokepoint', async () => {
@@ -210,21 +203,20 @@ describe('useMapLoader — rejected autosave retries, stays visible, single log 
     expect(result.current.saveRetryExhausted).toBe(false);
   });
 
-  // ─── 4xx fail-fast (backlog 2026-12-05 run BA) ────────────────────────────
+  // ─── 4xx fail-fast lifecycle (backlog 2026-12-05 run BA) ──────────────────
   // The ladder above exists for TRANSIENT legs. A deterministic 4xx validator
   // refusal (400 shape/whitelist, 403 GM-guard) can never pass on the same
   // bytes, so every rung was a wasted red "Error saving map data:" line
   // (witnessed climbing past 14). The shared decision lives in
-  // services/maps/mapSaveFailure.js; these pins lock the loader face.
+  // services/maps/mapSaveFailure.js; this pin locks the loader face end to
+  // end: fail-fast → Retry re-PUTs exactly once → the author's next edit
+  // supersedes the poisoned queue and clears the strip.
   const REJECTION_400 = 'Map save rejected: unknown map field(s): bogusField — a map document may only carry known fields.';
 
-  const rejectSavesWith4xx = () =>
-    saveMapDataSpy.mockRejectedValue(Object.assign(new Error(REJECTION_400), { status: 400 }));
-
-  it('fail-fasts a deterministic 4xx refusal: zero ladder re-knocks, strip names the server refusal', async () => {
+  it('fail-fasts a deterministic 4xx refusal, re-PUTs once on demand, and never wedges the lane', async () => {
     const { result } = renderLoader();
     await loadQuiet();
-    rejectSavesWith4xx();
+    saveMapDataSpy.mockRejectedValue(Object.assign(new Error(REJECTION_400), { status: 400 }));
 
     paint(result, '9,9');
     await act(async () => { vi.advanceTimersByTime(1000); });
@@ -238,35 +230,16 @@ describe('useMapLoader — rejected autosave retries, stays visible, single log 
     // never re-PUT on its own.
     await walkTimers(120000);
     expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-  });
 
-  it('the 4xx strip’s Retry re-PUTs exactly once and keeps the fail-fast face', async () => {
-    const { result } = renderLoader();
-    await loadQuiet();
-    rejectSavesWith4xx();
-
-    paint(result, '9,9');
-    await act(async () => { vi.advanceTimersByTime(1000); });
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-
-    result.current.retrySave();
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
-    // Still refused (same mapSaveFailureCopy face), and the refusal did NOT
+    // The strip's Retry owns recovery: exactly one more PUT through the same
+    // chokepoint, still refused on the same face, and the refusal did NOT
     // restart the ladder — walking past every rung window adds nothing.
+    await act(async () => { result.current.retrySave(); });
+    expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
     expect(result.current.saveFailed).toBe(true);
     expect(result.current.saveFailureCopy).toBe(REJECTION_400);
     await walkTimers(120000);
     expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it('a 4xx fail-fast never wedges the lane — the next real edit flushes the latest bytes and clears the strip', async () => {
-    const { result } = renderLoader();
-    await loadQuiet();
-    rejectSavesWith4xx();
-
-    paint(result, '9,9');
-    await act(async () => { vi.advanceTimersByTime(1000); });
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
 
     // Server-side refusal stands, but the AUTHOR's next stroke supersedes the
     // poisoned queue: one debounced PUT carrying the NEW bytes lands, and the
@@ -274,11 +247,11 @@ describe('useMapLoader — rejected autosave retries, stays visible, single log 
     saveMapDataSpy.mockResolvedValue({});
     paint(result, '6,6');
     await act(async () => { vi.advanceTimersByTime(1000); });
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
-    expect(saveMapDataSpy.mock.calls[1][2].walls).toEqual([...SAVED_WALLS, '9,9', '6,6']);
+    expect(saveMapDataSpy).toHaveBeenCalledTimes(3);
+    expect(saveMapDataSpy.mock.calls[2][2].walls).toEqual([...SAVED_WALLS, '9,9', '6,6']);
     expect(result.current.saveFailed).toBe(false);
     expect(result.current.saveFailureCopy).toBeNull();
     await walkTimers(30000);
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
+    expect(saveMapDataSpy).toHaveBeenCalledTimes(3);
   });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-26 22:41:09
 // Regression lock for the 2026-12-05 planner-dismiss backlog: the Factions
 // .ct-modal editor (rendered INLINE in the persistent host) answers Escape
 // AND a pure backdrop click as PURE ALIASES of the × lane via the shared
@@ -102,28 +102,20 @@ describe('Factions Escape + backdrop dismiss (pure aliases of the × lane)', () 
     vi.restoreAllMocks();
   });
 
-  it('clean draft: panel-targeted Escape closes silently — no toll, zero writes', async () => {
+  it.each([
+    ['panel-targeted (focus in the editor)', pressEscapeInEditor],
+    ['body-targeted (stranded focus)', pressEscapeOnBody],
+  ])('clean draft: Escape %s closes silently — no toll, zero writes', async (_face, pressEscape) => {
     renderFactions();
     await screen.findByText('The Iron Consortium');
     openNew();
     expect(screen.getByRole('heading', { name: 'New Faction' })).toBeInTheDocument();
 
-    pressEscapeInEditor();
+    pressEscape();
 
     await editorGone();
     expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
     expect(saveCallCount).toBe(0);
-  });
-
-  it('clean draft: body-targeted Escape (stranded focus) closes silently too', async () => {
-    renderFactions();
-    await screen.findByText('The Iron Consortium');
-    openNew();
-
-    pressEscapeOnBody();
-
-    await editorGone();
-    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
   });
 
   it('the modal-closed host is Escape-inert: a body-targeted Escape with no editor open never touches the list or a toll', async () => {

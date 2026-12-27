@@ -1,16 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-26 21:53:40
 // Regression lock for bug-setconditionmodal-saves-logged-as-caster-damage-rolls:
 // a condition-only SetConditionModal save (Celestial Revelation → Necrotic
 // Shroud, Abjure Foes, Nature's Wrath …) rolls NO damage, yet every resolution
 // used to write a `type:'roll'` row with rollType 'save-damage' under the
 // CASTER's name carrying the TARGET's save total and save formula — the
 // chronicle claimed "AasimarTest rolls Necrotic Shroud damage: 21 (1d20+10)".
-// Locks on both save legs and both lanes (NPC auto-roll + player prompt):
+// The full 2×2 lock — both save legs (failure/success) × both lanes (NPC
+// auto-roll + player prompt), one test per lane:
 //  • the resolution row is rollType 'save', attributed to the creature MAKING
-//    the save (describeSaveRoll lane; caster rides attackerName),
+//    the save (describeSaveRoll lane; caster rides attackerName), on BOTH legs,
+//  • the arming seam logs NOTHING — the resolve seam owns the row,
 //  • ZERO rows carry a damage-class rollType (or damage totals/formulas),
-//  • the honest `condition` row still lands on the failure leg.
+//  • the honest `condition` row lands on the failure leg ONLY.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SetConditionModal from './SetConditionModal.jsx';
@@ -126,15 +128,17 @@ describe('SetConditionModal - save log honesty', () => {
     vi.restoreAllMocks();
   });
 
-  it('NPC failed save: one honest save row attributed to the target, no damage claim, condition row lands', () => {
-    diceRoller.rollD20.mockReturnValue(5); // 5 + 2 = 7 < DC 14 → fails, frightened lands
+  it('NPC auto-roll lane: the save row is attributed to the saving target on BOTH legs, zero damage claims, the condition row lands on the failure leg only', () => {
+    // Failure leg: Goblin B (wis +2) rolls 5 → 7 < DC 14 — the save row lands
+    // under GOBLIN B's name (not the caster's) and frightened lands.
+    diceRoller.rollD20.mockReturnValue(5);
 
-    render(<SetConditionModal {...makeProps()} />);
-    selectAndConfirm(1); // Goblin B (wis +2)
+    const view = render(<SetConditionModal {...makeProps()} />);
+    selectAndConfirm(1); // Goblin B
 
-    const rolls = rollRows();
-    expect(rolls).toHaveLength(1);
-    expect(rolls[0]).toEqual(expect.objectContaining({
+    const failureRolls = rollRows();
+    expect(failureRolls).toHaveLength(1);
+    expect(failureRolls[0]).toEqual(expect.objectContaining({
       type: 'roll',
       rollType: 'save',
       name: 'Necrotic Shroud',
@@ -148,7 +152,7 @@ describe('SetConditionModal - save log honesty', () => {
       rolls: [5],
       bonus: 2,
     }));
-    expect(rolls[0]).not.toHaveProperty('formula');
+    expect(failureRolls[0]).not.toHaveProperty('formula');
     assertNoDamageClaimRows();
 
     const conditionLogs = entriesOf('condition');
@@ -160,46 +164,52 @@ describe('SetConditionModal - save log honesty', () => {
       dc: 14,
       sourceName: 'Attacker',
     }));
-  });
+    view.unmount();
 
-  it('NPC successful save: the save row is still attributed to the target and nothing claims a damage roll', () => {
-    diceRoller.rollD20.mockReturnValue(15); // 15 + 2 = 17 ≥ DC 14 → saves
-
+    // Success leg (15 + 2 = 17 ≥ DC 14): the save row STILL lands — attributed
+    // to the target with the success mapping — while nothing claims a damage
+    // roll and no condition is applied or logged.
+    vi.clearAllMocks();
+    diceRoller.rollD20.mockReturnValue(15);
     render(<SetConditionModal {...makeProps()} />);
     selectAndConfirm(1); // Goblin B
 
-    const rolls = rollRows();
-    expect(rolls).toHaveLength(1);
-    expect(rolls[0]).toEqual(expect.objectContaining({
+    const successRolls = rollRows();
+    expect(successRolls).toHaveLength(1);
+    expect(successRolls[0]).toEqual(expect.objectContaining({
+      type: 'roll',
       rollType: 'save',
       characterName: 'Goblin B',
       attackerName: 'Attacker',
       saveResult: 'success',
       total: 17,
+      rolls: [15],
       bonus: 2,
     }));
+    expect(successRolls[0]).not.toHaveProperty('formula');
     assertNoDamageClaimRows();
     expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
     expect(entriesOf('condition')).toHaveLength(0);
   });
 
-  it('player prompt resolution: save row attributed to the saving player, no damage claim, condition row lands', async () => {
+  it('player prompt lane: arming logs nothing; the resolved save row is attributed to the saving player on BOTH legs, zero damage claims', async () => {
+    // Failure leg: the prompt arm rolls NO dice and logs NO row — the resolve
+    // seam owns the row.
     render(<SetConditionModal {...makeProps()} />);
     selectAndConfirm(2); // Player Ally rides the savePrompt lane — no auto-roll
 
     expect(diceRoller.rollD20).not.toHaveBeenCalled();
-    // Arm time logs nothing on this lane (the resolve seam owns the row).
     expect(rollRows()).toHaveLength(0);
 
-    const promptId = savePromptService.sendSavePrompt.mock.calls[0][1].promptId;
+    const failedPromptId = savePromptService.sendSavePrompt.mock.calls[0][1].promptId;
     window.dispatchEvent(new CustomEvent('save-result', {
-      detail: { promptId, targetName: 'Player Ally', success: false, total: 10, roll: 8, saveBonus: 2 },
+      detail: { promptId: failedPromptId, targetName: 'Player Ally', success: false, total: 10, roll: 8, saveBonus: 2 },
     }));
 
     await waitFor(() => expect(entriesOf('condition')).toHaveLength(1));
-    const rolls = rollRows();
-    expect(rolls).toHaveLength(1);
-    expect(rolls[0]).toEqual(expect.objectContaining({
+    const failureRolls = rollRows();
+    expect(failureRolls).toHaveLength(1);
+    expect(failureRolls[0]).toEqual(expect.objectContaining({
       type: 'roll',
       rollType: 'save',
       name: 'Necrotic Shroud',
@@ -211,7 +221,35 @@ describe('SetConditionModal - save log honesty', () => {
       rolls: [8],
       bonus: 2,
     }));
-    expect(rolls[0]).not.toHaveProperty('formula');
+    expect(failureRolls[0]).not.toHaveProperty('formula');
+    assertNoDamageClaimRows();
+
+    // Success leg: same lane, successful save → the save row still lands under
+    // the player's name; no condition is applied or logged.
+    vi.clearAllMocks();
+    render(<SetConditionModal {...makeProps()} />);
+    selectAndConfirm(2); // Player Ally
+
+    const savedPromptId = savePromptService.sendSavePrompt.mock.calls[0][1].promptId;
+    window.dispatchEvent(new CustomEvent('save-result', {
+      detail: { promptId: savedPromptId, targetName: 'Player Ally', success: true, total: 16, roll: 14, saveBonus: 2 },
+    }));
+
+    await waitFor(() => expect(rollRows()).toHaveLength(1));
+    const successRolls = rollRows();
+    expect(successRolls).toHaveLength(1);
+    expect(successRolls[0]).toEqual(expect.objectContaining({
+      type: 'roll',
+      rollType: 'save',
+      characterName: 'Player Ally',
+      attackerName: 'Attacker',
+      saveResult: 'success',
+      total: 16,
+      rolls: [14],
+      bonus: 2,
+    }));
+    expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
+    expect(entriesOf('condition')).toHaveLength(0);
     assertNoDamageClaimRows();
   });
 });

@@ -1,9 +1,10 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-27 00:23:37
 // Scope: TravelChallengeModal's OWN internals (content, tally, approach rows,
 // roll gating + the once-per-character face, attempt history, roller identity,
-// GM adjudicate row, outcome banner, testids). Whether HexMap MOUNTS the modal
-// and what Roll/Resolve do to the lanes is owned by the HexMap wiring test.
+// GM adjudicate row, outcome banner + effects preview, testids). Whether
+// HexMap MOUNTS the modal and what Roll/Resolve do to the lanes is owned by
+// the HexMap wiring test (HexMap.travel-challenge.test.jsx).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TravelChallengeModal from './TravelChallengeModal.jsx';
@@ -103,13 +104,17 @@ describe('TravelChallengeModal', () => {
         expect(screen.getByText('Thorn')).toBeInTheDocument();
     });
 
-    it('offers a roster pick when the device character is not in the roster', () => {
+    it('offers a roster pick when the device character is not in the roster — rolls stay gated until a pick is made', () => {
         renderModal(baseChallenge, { localCharacterName: 'Nobody' });
+        // Until a character is picked, no roll may fire as an undefined roller.
+        const roll0 = screen.getByTestId('travel-challenge-roll-0');
+        expect(roll0).toBeDisabled();
+        expect(roll0).toHaveAttribute('title', 'Choose your character first.');
+        // Picking a character re-renders the roller identity and opens the rolls.
         const select = screen.getByLabelText('Choose your character');
-        expect(select).toBeInTheDocument();
-        // Picking a character re-renders the roller identity.
         fireEvent.change(select, { target: { value: 'Bryn' } });
         expect(screen.getByText(/Rolling as/)).toBeInTheDocument();
+        expect(screen.getByTestId('travel-challenge-roll-0')).toBeEnabled();
         fireEvent.click(screen.getByTestId('travel-challenge-roll-1'));
         expect(onRoll).toHaveBeenCalledWith(1, 'Bryn');
     });
@@ -127,29 +132,29 @@ describe('TravelChallengeModal', () => {
         expect(screen.getByTestId('travel-challenge-roll-1')).toBeEnabled();
     });
 
-    it('renders the attempt history (character, math, result, outcome text)', () => {
+    it('renders the attempt history with roll math (plus or minus), result, and outcome text', () => {
         const tried = {
             ...baseChallenge,
-            attempts: [{ character: 'Thorn', approachIndex: 0, roll: 12, modifier: 3, total: 15, success: true, ability: 'Strength', dc: 13 }],
+            attempts: [
+                { character: 'Thorn', approachIndex: 0, roll: 12, modifier: 3, total: 15, success: true, ability: 'Strength', dc: 13 },
+                { character: 'Bryn', approachIndex: 0, roll: 5, modifier: -1, total: 4, success: false, ability: 'Strength', dc: 13 },
+            ],
         };
         renderModal(tried);
         const row = screen.getByTestId('travel-challenge-approach-0');
+        // Positive modifier: "roll + modifier = total", success line + success text.
         expect(row).toHaveTextContent('Thorn');
         expect(row).toHaveTextContent('12 + 3 = 15');
         expect(row).toHaveTextContent('success (DC 13)');
         expect(row).toHaveTextContent('The axle pops loose.');
+        // Negative modifier renders with a minus sign (never "+ -1"), failure line + failure text.
+        expect(row).toHaveTextContent('Bryn');
+        expect(row).toHaveTextContent('5 - 1 = 4');
+        expect(row).toHaveTextContent('failure (DC 13)');
+        expect(row).toHaveTextContent('The lever slips.');
     });
 
-    it('renders a negative modifier with the minus sign', () => {
-        const tried = {
-            ...baseChallenge,
-            attempts: [{ character: 'Thorn', approachIndex: 0, roll: 5, modifier: -1, total: 4, success: false, ability: 'Strength', dc: 13 }],
-        };
-        renderModal(tried);
-        expect(screen.getByTestId('travel-challenge-approach-0')).toHaveTextContent('5 - 1 = 4');
-    });
-
-    it('the GM adjudicate row renders three outcome buttons only for localhost', () => {
+    it('the adjudicate row is GM-only, offers the three outcomes, and dispatches the chosen one', () => {
         const { unmount } = renderModal(baseChallenge);
         expect(screen.queryByTestId('travel-challenge-resolve-success')).not.toBeInTheDocument();
         unmount();
@@ -158,16 +163,12 @@ describe('TravelChallengeModal', () => {
         expect(screen.getByTestId('travel-challenge-resolve-partial')).toBeInTheDocument();
         expect(screen.getByTestId('travel-challenge-resolve-fail')).toBeInTheDocument();
         expect(screen.getByText('Adjudicate:')).toBeInTheDocument();
-    });
-
-    it('clicking an adjudicate button dispatches onResolve with the outcome', () => {
-        renderModal(baseChallenge, { isLocalhost: true });
         fireEvent.click(screen.getByTestId('travel-challenge-resolve-fail'));
         expect(onResolve).toHaveBeenCalledWith('fail');
         expect(onResolve).toHaveBeenCalledTimes(1);
     });
 
-    it('a determined outcome shows the banner + highlights the ready button', () => {
+    it('a determined success shows the banner + effects preview, highlights the ready button, and locks the rolls', () => {
         const determined = {
             ...baseChallenge,
             successes: 2,
@@ -175,6 +176,8 @@ describe('TravelChallengeModal', () => {
         };
         renderModal(determined, { isLocalhost: true });
         expect(screen.getByText(/Outcome determined: Success/)).toBeInTheDocument();
+        // The banner previews the SUCCESS leg's effects (empty here → "no cost").
+        expect(screen.getByText('no cost')).toBeInTheDocument();
         const ready = screen.getByTestId('travel-challenge-resolve-success');
         expect(ready).toHaveClass('ready');
         expect(ready).toHaveAttribute('title', expect.stringContaining('confirm'));
@@ -183,9 +186,19 @@ describe('TravelChallengeModal', () => {
         expect(screen.getByTestId('travel-challenge-roll-0')).toHaveAttribute('title', 'The outcome is already determined.');
     });
 
-    it('a visitor sees the determined-outcome waiting line, not the adjudicate row', () => {
+    it('a partial outcome shows its own banner label, effects preview, and ready button', () => {
+        renderModal({ ...baseChallenge, successes: 1, failures: 1, outcome: 'partial' }, { isLocalhost: true });
+        expect(screen.getByText(/Outcome determined: Partial Success/)).toBeInTheDocument();
+        // The banner previews the PARTIAL leg's effects (timeLoss 1).
+        expect(screen.getByText('1 hex of travel lost')).toBeInTheDocument();
+        expect(screen.getByTestId('travel-challenge-resolve-partial')).toHaveClass('ready');
+    });
+
+    it('a visitor sees the determined-outcome waiting line + effects, not the adjudicate row', () => {
         renderModal({ ...baseChallenge, outcome: 'fail', failures: 2 });
         expect(screen.getByText(/Outcome determined: Failure/)).toBeInTheDocument();
+        // The banner previews the FAIL leg's effects (4 hp damage).
+        expect(screen.getByText('4 damage each')).toBeInTheDocument();
         expect(screen.getByText(/The GM will confirm/)).toBeInTheDocument();
         expect(screen.queryByTestId('travel-challenge-resolve-success')).not.toBeInTheDocument();
     });

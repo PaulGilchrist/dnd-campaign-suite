@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 05:44:33
 // SavePromptModal — B1-3 (owner ruling 2026-12-20, resistance-ruleset-aware):
 // the 2014/5e Resistance d4-to-one-save at the save-prompt roll seam.
 //
@@ -9,10 +9,11 @@
 //   effect-die idiom) — and the once-then-ends lifecycle fires at the SAME
 //   seam: the te row is stripped, the caster's Resistance concentration ends,
 //   the honest end row lands.
-// - The consume gate is (target, effect)-keyed: a foreign target's armed row
-//   and the 2024 lane's 'resistance_damage_reduction' te on the SAME target
-//   fold NOTHING and write NOTHING (the 2024 damage-reduction lane never arms
-//   this te — byte-inert by design).
+// - The consume gate is (target, effect)-keyed — BOTH miss dimensions armed
+//   at the SAME seam: a foreign target's armed row AND the 2024 lane's
+//   'resistance_damage_reduction' te on the SAME target fold NOTHING and write
+//   NOTHING (the 2024 damage-reduction lane never arms this te — byte-inert
+//   by design).
 //
 // Covered ELSEWHERE — do not re-add here:
 // - The apply-side contract (te registration + concentration + backstop clock)
@@ -201,29 +202,17 @@ describe('SavePromptModal — B1-3 Resistance d4-to-one-save (2014/5e lane)', ()
     });
   });
 
-  it('a FOREIGN target\'s armed te folds nothing and writes nothing (target-keyed gate)', async () => {
+  it('a FOREIGN target\'s armed row AND the 2024 lane\'s row on the SAME target both fold nothing (target+effect-keyed gate)', async () => {
+    // The gate is ONE conjunction — the armed row must match BOTH the target
+    // AND the effect key (resistanceHandler consume). Arming both miss
+    // dimensions at the same seam: the foreign-target row exercises the
+    // target key, the 2024 'resistance_damage_reduction' row exercises the
+    // effect key (defect class B1-3 — the two lanes' te keys are disjoint, so
+    // a damage-reduction te must NEVER fire the 2014 d4). Any single gate
+    // breaking alone arms a fold, caught by the roll/write silence below.
     mockStore({
       'campaign.targetEffects': [
         { target: 'Orc', effect: 'resistance_save_bonus', source: 'Cleric', duration: 'concentration' },
-      ],
-    });
-
-    renderModal();
-    const result = await triggerAndRoll();
-
-    // Base +3 only — no d4 token, no roll, no te write, no end row.
-    expect(result.total).toBe('18');
-    expect(result.breakdown).toBe('d20 (15) + 3');
-    expect(rollExpression).not.toHaveBeenCalled();
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('the 2024 lane\'s resistance_damage_reduction te on the SAME target folds nothing (effect-keyed gate)', async () => {
-    // The defect class B1-3 fixes: the 2024 damage-reduction te must NEVER
-    // fire the 2014 d4 — the two lanes' te keys are disjoint.
-    mockStore({
-      'campaign.targetEffects': [
         { target: 'testTarget', effect: 'resistance_damage_reduction', source: 'Cleric', duration: 'concentration', chosenType: 'Fire' },
       ],
     });
@@ -231,6 +220,7 @@ describe('SavePromptModal — B1-3 Resistance d4-to-one-save (2014/5e lane)', ()
     renderModal();
     const result = await triggerAndRoll();
 
+    // Base +3 only — no d4 token, no roll, no te write, no end row.
     expect(result.total).toBe('18');
     expect(result.breakdown).toBe('d20 (15) + 3');
     expect(rollExpression).not.toHaveBeenCalled();

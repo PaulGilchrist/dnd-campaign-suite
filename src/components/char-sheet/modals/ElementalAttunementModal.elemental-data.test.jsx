@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 07:27:20
 /**
  * ElementalAttunementModal — FEATURE-FACE CONTENT lane (fixpass#1058 flip).
  *
@@ -16,10 +16,14 @@
  * — the row data is trusted content, but the render path stays the fleet's sanitizeHtml).
  *
  * Ownership map (siblings, do not duplicate):
- * - .test.jsx              — mount contract/purity, backdrop inertness, Cancel.
- * - .phase-flow.test.jsx   — the Activate commit lane.
- * - .summary.test.jsx      — expiration log row bytes.
+ * - .test.jsx                — mount contract/purity, Cancel.
+ * - .phase-flow.test.jsx     — the Activate commit lane + double-tap exactly-once.
+ * - .deactivation.test.jsx   — the exact CLA-113 arm payload + write ORDER + backdrop inertness.
+ * - .summary.test.jsx        — expiration log row bytes.
  * - .error-handling.test.jsx — the refusal family.
+ * - .npc-save.test.jsx / .player-save.test.jsx / .save-dismissed.test.jsx — the dead
+ *   save/damage lanes (no NPC writes, no prompts, no listeners).
+ * - .duration-clock.test.jsx — disk-anchored duration parsing + release-clock drain matrix.
  */
 import { render, screen, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -51,7 +55,18 @@ const BOOK_DESCRIPTION = 'At the start of your turn, you can expend 1 Focus Poin
 const baseAction = Object.freeze({
     name: 'Elemental Attunement',
     description: BOOK_DESCRIPTION,
-    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', saveDc: 'ability', saveAbility: 'WIS' }),
+    // Disk-true automation (public/data/2024/classes.json, Warrior of the Elements
+    // features) — INERT on this content lane (the component reads only name/
+    // description while rendering; the commit payload is sibling-owned), kept
+    // row-shaped so the fixture can never drift from the disk row.
+    automation: Object.freeze({
+        type: 'elemental_attunement',
+        cost: Object.freeze({ resource: 'focus_points', amount: 1 }),
+        saveType: 'STR',
+        saveDc: 'ability',
+        saveAbility: 'WIS',
+        duration: '10_minutes',
+    }),
 });
 const basePlayerStats = Object.freeze({
     name: PLAYER,
@@ -110,18 +125,25 @@ describe('ElementalAttunementModal — book-true feature-face content', () => {
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     });
 
-    it('sanitizes the description sink — script/img payloads never render (XSS)', () => {
+    it('sanitizes the description sink — script/img nodes and event-handler attributes never render (XSS)', () => {
         const maliciousAction = Object.freeze({
             ...baseAction,
-            description: '<b>Safe.</b><script>window.__pwned = true;</script><img src=x onerror="window.__pwned = true;">',
+            description: '<b onmouseover="window.__pwned = true;">Safe.</b><script>window.__pwned = true;</script><img src=x onerror="window.__pwned = true;">',
         });
         const { container } = render(<ElementalAttunementModal {...makeProps({ action: maliciousAction })} />);
         // The allowed formatting survives...
         expect(container.textContent).toContain('Safe.');
-        expect(container.querySelector('b')).not.toBeNull();
-        // The dangerous nodes are stripped by the fleet sanitizeHtml sink.
+        const bold = container.querySelector('b');
+        expect(bold).not.toBeNull();
+        // ...while the fleet sanitizeHtml sink strips BOTH the disallowed NODES
+        // (script, img — with the script's payload text, which must not leak as
+        // visible text) AND event-handler attributes on ALLOWED tags (onmouseover
+        // is not in the sink's ALLOWED_ATTR list). Node/attribute probes are the
+        // honest checks here: jsdom never executes innerHTML-inserted scripts, so
+        // a window-flag probe could never fail in this environment.
         expect(container.querySelector('script')).toBeNull();
         expect(container.querySelector('img')).toBeNull();
-        expect(globalThis.__pwned).toBeUndefined();
+        expect(container.textContent).not.toContain('__pwned');
+        expect(bold.hasAttribute('onmouseover')).toBe(false);
     });
 });

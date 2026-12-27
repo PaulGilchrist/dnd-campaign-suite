@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:43:37
 // F20 (fixpass#965, Class A — no-fallback law B5-13): the 5e fallback
 // unarmed lane's Strength read. The former bare `strength?.bonus || 0`
 // (getAttacks, attacks.length === 0 lane) fabricated a plausible +0 row on
@@ -7,7 +7,7 @@
 // junk string all flowed into buildFallbackUnarmedAttacks as 0 or passed
 // junk through (`1d4abc` + a string hitBonus). The landed guard validates
 // the bonus BEFORE building the row: the honest contract is an ability row
-// carrying a FINITE NUMERIC bonus (abilityCalc.js:18 producer contract:
+// carrying a FINITE NUMERIC bonus (abilityCalc.js:22 producer contract:
 // Math.floor((totalScore - 10) / 2) — always number), checked with the
 // NON-COERCING Number.isFinite — Number()/`|| 0` would launder
 // null/''/[]/false to 0, the exact silent-fallback hole this face exists to
@@ -28,16 +28,19 @@
 // exactly the guard's own). Mirrors attackCalc-5e-martial-arts-gate.test.js
 // 's zero-mock surface.
 //
-// 2024 twin state (report-only): attackCalc2024.js:747-748 keeps the SAME
+// 2024 twin state (report-only): attackCalc2024.js:805-808 keeps the SAME
 // unguarded `str?.bonus || 0` shape in its fallback lane — family-extension
 // candidate, out of fixpass#965's fence (reported, not fixed here).
 import { describe, it, expect, vi } from 'vitest';
 import { getAttacks } from './attackCalc.js';
 
-// Producer-contract rows (abilityCalc.js:18 — bonus is always a number).
-const STR = { name: 'Strength', bonus: 3 };
+// Producer-contract rows (abilityCalc.js:22 — bonus is always a number).
 const DEX = { name: 'Dexterity', bonus: 2 };
 const WIS = { name: 'Wisdom', bonus: 1 };
+
+// Weapon catalog for the mirror-face test only (fixture shape copied from
+// the sibling lane owner, attackCalc-5e-martial-arts-gate.test.js).
+const CLUB = { name: 'Club', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d4', damage_type: 'Bludgeoning' }, range: { normal: 5 }, properties: ['Light', 'Monk'] };
 
 // No weapons equipped → the attacks.length === 0 fallback lane is the only
 // row builder that runs. Fighter: the MA gate never opens (canUseMartialArts
@@ -143,7 +146,10 @@ describe('F20 fallback Strength guard — absent/corrupt faces refuse loudly (Cl
 // Regression — valid Strength rows build byte-intact through the guard
 // (behavior-neutral), and a LEGITIMATE +0 is real data, not corruption: the
 // guard checks FINITE, never truthy (the falsifier a naive `!bonus` guard
-// would fail — `0 || 0` was already fine under the old shape).
+// would fail — `0 || 0` was already fine under the old shape). Plus the
+// MIRROR face: corrupt STR with a weapon equipped must never reach the
+// guard at all — the refusal fires ONLY when the fallback lane is about to
+// consume the Strength row, never on a healthy weapon lane.
 // ---------------------------------------------------------------------------
 
 describe('F20 fallback Strength guard — valid rows byte-intact (behavior-neutral)', () => {
@@ -169,15 +175,18 @@ describe('F20 fallback Strength guard — valid rows byte-intact (behavior-neutr
         errSpy.mockRestore();
     });
 
-    it('STR +3 fixture row matches the base-lane fallback pins (attackCalc.test.js)', () => {
+    it('corrupt STR never reaches the guard when the lane is unreachable — Club equipped, zero console.error', () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const result = getAttacks([], [], char([STR, DEX]));
+        // Mirror face of the lane-scope contract: the guard lives inside the
+        // attacks.length === 0 lane. A hoisted or getter-level validation
+        // regression would log F20 here for a healthy weapon-lane character;
+        // the refusal belongs ONLY to the fallback lane that consumes STR.
+        const result = getAttacks([CLUB], [], char([{ name: 'Strength', bonus: 'abc' }, DEX], {
+            inventory: { equipped: ['Club'] },
+        }));
 
         expect(result).toHaveLength(1);
-        expect(result[0].name).toBe('Unarmed Strike');
-        expect(result[0].damage).toBe('1d4+3');
-        expect(result[0].hitBonus).toBe(6);
-        expect(result[0].weaponType).toBe('unarmed');
+        expect(result[0].name).toBe('Club');
         expect(errSpy).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });

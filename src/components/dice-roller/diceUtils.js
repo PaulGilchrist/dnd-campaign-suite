@@ -30,8 +30,8 @@ export function faceMappingUrl() {
 // The overlay camera looks straight down -Z, so a settled die shows its result
 // when the face normal points at the camera (+Z) and the number's "up" points
 // to screen-up (+Y).
-export const CAMERA_NORMAL = new Vector3(0, 0, 1);
-export const SCREEN_UP = new Vector3(0, 1, 0);
+const CAMERA_NORMAL = new Vector3(0, 0, 1);
+const SCREEN_UP = new Vector3(0, 1, 0);
 
 // A d10 face engraved "0" is read as 10, like a printed d10. Single-d10 rolls
 // ONLY — the percentile pair uses raw face values (see percentileValue).

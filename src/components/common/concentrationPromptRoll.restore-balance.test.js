@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 06:09:17
 // Owns the Restore Balance (CLA-295, owner ruling 2026-12-20 B4-2) seam of
 // concentrationPromptRoll.resolveConcentrationRoll: the player concentration
 // PROMPT (ConcentrationPromptModal — a distinct lane from the generic extended
@@ -12,21 +12,24 @@
 // d20, so an unaffected roll NEVER spends the reaction. All-or-nothing: both
 // flags clear on consumption and ride EVERYTHING downstream — the dice, the
 // mode, the single-die rawRolls, and the source attribution (a consumed save
-// never logs advantage/disadvantage). A consume miss leaves the computed mode
-// standing (the reaction stays armed); the Starry Form dragon floor is a
-// minimum-roll mechanic, never consumed (its pins stay in
-// concentrationPromptRoll.te-disadvantage.test.js). The consume owns the
-// campaign-log row (restoreBalanceState.test.js) — this lane stamps NO second
-// row. Owned ELSEWHERE: the te-disadvantage math + Starry floor + RAW-offset
-// attribution canon (concentrationPromptRoll.te-disadvantage.test.js); the
-// modal queue/submission contract (ConcentrationPromptModal.test.jsx); the
-// generic save-prompt twin (SavePromptModal.restore-balance.test.jsx).
+// never logs advantage/disadvantage). These are the family's ONLY armed pins
+// — the never-consult gate is untestable through the real service (its store
+// stub never arms a holder). Owned ELSEWHERE: the consume-MISS face (the
+// computed mode stands, the reaction stays armed — te-disadvantage's
+// real-service pins ARE the miss bytes) + the te-disadvantage math + the
+// Starry Form dragon floor (a minimum-roll mechanic, never consumed) + the
+// RAW-offset attribution canon (all in concentrationPromptRoll.te-
+// disadvantage.test.js); the modal queue/submission contract
+// (ConcentrationPromptModal.test.jsx); the generic save-prompt twin
+// (SavePromptModal.restore-balance.test.jsx). The consume owns the campaign-
+// log row (restoreBalanceState.test.js) — this lane stamps NO second row.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Te data lives in the campaign runtime store — the single source of truth the
-// real selectors read through (the te-disadvantage test's boundary shape). The
-// armed-flag read rides the SAME stub: null for every key but targetEffects,
-// so the real isRestoreBalanceArmed never sees a holder here.
+// real selectors read through (getActiveTargetEffect, getHolyAuraSaveAdvantage,
+// getAbilitySaveBonus — the te-disadvantage test's boundary shape). The RB
+// service is mocked at its seam below: its internals (arming, range, blinded,
+// the campaign-log row) are restoreBalanceState.test.js's.
 let targetEffects = [];
 let diceQueue = [];
 
@@ -93,7 +96,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   targetEffects = [];
   diceQueue = [];
-  // clearAllMocks does not reset implementations — pin the no-holder default.
+  // clearAllMocks does not reset implementations — re-pin the no-holder
+  // default so one test's armed mock can never leak into the next.
   consumeArmedRestoreBalance.mockResolvedValue(null);
 });
 
@@ -119,43 +123,6 @@ describe('Restore Balance seam in resolveConcentrationRoll (CLA-295, B4-2)', () 
     expect(r.disadvantageSource).toBeNull();
   });
 
-  it('disadvantaged check + consume miss ⇒ two dice, min kept, attribution stands (reaction stays armed)', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue(null);
-    targetEffects = [TE_DISADVANTAGE];
-    diceQueue = [17, 4];
-
-    const r = await runRoll();
-
-    expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...EXPECTED_CONSUME_ARGS);
-    expect(rollD20).toHaveBeenCalledTimes(2);
-    expect(r.roll).toBe(4);
-    expect(r.total).toBe(7);
-    expect(r.success).toBe(false);
-    expect(r.mode).toBe('disadvantage');
-    expect(r.disadvantageSource).toBe('Cloud of Insects');
-  });
-
-  // The gate doctrine (the SavePromptModal twin's offset pin, extended): both
-  // flags already offset to a plain d20 — an unaffected roll never spends the
-  // reaction.
-  it('holy_aura advantage + te disadvantage ⇒ never consults — the RAW offset is already a plain d20', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-    targetEffects = [TE_DISADVANTAGE, TE_HOLY_AURA];
-    diceQueue = [16];
-
-    const r = await runRoll();
-
-    expect(consumeArmedRestoreBalance).not.toHaveBeenCalled();
-    expect(rollD20).toHaveBeenCalledTimes(1);
-    expect(r.roll).toBe(16);
-    expect(r.total).toBe(19);
-    expect(r.success).toBe(true);
-    expect(r.mode).toBe('normal');
-    // The RAW-offset attribution canon survives untouched (no consumption).
-    expect(r.advantageSources).toEqual(['Holy Aura']);
-    expect(r.disadvantageSource).toBe('Cloud of Insects');
-  });
-
   it('advantage-only check + armed holder ⇒ the consult fires; consumption clears the flag AND the source attribution', async () => {
     // Dice discriminate the fold: standing advantage keeps max(5, 16) = 16 →
     // total 19 SUCCESS; the consumed face rolls ONE die (5) → total 8 FAILURE.
@@ -174,6 +141,27 @@ describe('Restore Balance seam in resolveConcentrationRoll (CLA-295, B4-2)', () 
     expect(r.rawRolls).toEqual([5]);
     expect(r.advantageSources).toEqual([]);
     expect(r.disadvantageSource).toBeNull();
+  });
+
+  // The gate doctrine (the SavePromptModal twin's offset pin, extended): both
+  // flags already offset to a plain d20 — an unaffected roll never spends the
+  // reaction, even with a holder armed.
+  it('holy_aura advantage + te disadvantage ⇒ never consults — the RAW offset is already a plain d20', async () => {
+    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
+    targetEffects = [TE_DISADVANTAGE, TE_HOLY_AURA];
+    diceQueue = [16];
+
+    const r = await runRoll();
+
+    expect(consumeArmedRestoreBalance).not.toHaveBeenCalled();
+    expect(rollD20).toHaveBeenCalledTimes(1);
+    expect(r.roll).toBe(16);
+    expect(r.total).toBe(19);
+    expect(r.success).toBe(true);
+    expect(r.mode).toBe('normal');
+    // The RAW-offset attribution canon survives untouched (no consumption).
+    expect(r.advantageSources).toEqual(['Holy Aura']);
+    expect(r.disadvantageSource).toBe('Cloud of Insects');
   });
 
   it('plain check ⇒ never consults Restore Balance — the reaction stays armed', async () => {

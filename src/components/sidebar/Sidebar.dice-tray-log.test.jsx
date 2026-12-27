@@ -1,12 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12: 2026-12-12
+// @maintained-by-ai 2026-12-27 00:57:52
 /* Lane: sidebar dice tray → 3D stage wiring + campaign log.
  * The stage is mocked at its module (the real DiceScene needs WebGL); the
  * stub records its props so tests drive the settle callback directly. The log
  * row is stamped WHEN THE DIE SETTLES (the scene reports the face value), so
  * the logged value is always the face the table saw — this file locks that
- * contract plus the retired auto-hide: the die stays until dismissed (the old
- * DicePopup auto-hide lane is gone; a re-roll swaps the die in place).
+ * contract for every die label (d20 + d100 share the one wiring path; the
+ * d100 pair-sum math itself is owned by dice-roller/diceUtils.test.js), plus
+ * the retired auto-hide: the die stays until dismissed (the old DicePopup
+ * auto-hide lane is gone; a re-roll swaps the die in place).
  * React.lazy mounts the stub a microtask after the click — every mount
  * assertion goes through findByTestId. */
 import { render, screen, fireEvent, act } from '@testing-library/react';
@@ -71,34 +73,24 @@ describe('Sidebar dice tray → campaign log', () => {
     expect(mockAddEntry).not.toHaveBeenCalled();
   });
 
-  it('appends a GM roll entry stamped with the SETTLED face value', async () => {
+  it.each([
+    ['d20', 17],
+    ['d100', 37],
+  ])('appends a GM roll entry stamped with the SETTLED face value (%s → %i)', async (die, value) => {
     renderSidebar();
-    fireEvent.click(screen.getByTitle('Roll d20'));
-    await screen.findByTestId('dice-stage-stub');
-    fireResult(17);
+    fireEvent.click(screen.getByTitle(`Roll ${die}`));
+    expect(await screen.findByTestId('dice-stage-stub')).toHaveAttribute('data-die-type', die);
+    fireResult(value);
     expect(mockAddEntry).toHaveBeenCalledTimes(1);
     expect(mockAddEntry).toHaveBeenCalledWith('test-campaign', {
       type: 'roll',
       rollType: 'dice',
       characterName: 'GM',
-      name: 'Dice Tray d20',
-      rolls: [17],
-      total: 17,
-      formula: 'd20',
+      name: `Dice Tray ${die}`,
+      rolls: [value],
+      total: value,
+      formula: die,
     });
-  });
-
-  it('the d100 pair rolls one combined value under the d100 label', async () => {
-    renderSidebar();
-    fireEvent.click(screen.getByTitle('Roll d100'));
-    expect(await screen.findByTestId('dice-stage-stub')).toHaveAttribute('data-die-type', 'd100');
-    fireResult(37);
-    expect(mockAddEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-      name: 'Dice Tray d100',
-      rolls: [37],
-      total: 37,
-      formula: 'd100',
-    }));
   });
 
   it('a re-roll swaps the die in place and logs one row per settle', async () => {

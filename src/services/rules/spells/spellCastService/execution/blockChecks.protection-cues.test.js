@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-26 21:39:21
 // Protection-blind picker leaves (backlog 2026-12-03 run AI): the side-effect-
 // free mirrors of the Globe/Forcecage/AMF gates that pre-commit picker faces
 // read — getWardEffectKeys (candidate-row ward cues) and getCastBlockReason
@@ -26,9 +26,11 @@ vi.mock('../../../../ui/dataLoader.js', () => ({
 
 vi.mock('../../../../automation/handlers/spells/forcecageHandler.js', () => ({
   isForcecageBlocked: vi.fn(() => false),
-  gateForcecageTeleportAttempt: vi.fn(async () => null),
 }));
 
+// Demiplane handlers + Wind Walk: blockChecks.js imports these at module load
+// but the picker leaves under test never call them — stub to keep the import
+// graph hermetic.
 vi.mock('../../../../automation/handlers/spells/mazeHandler.js', () => ({
   isMazeBlocked: vi.fn(() => false),
 }));
@@ -43,15 +45,7 @@ vi.mock('../../../../automation/handlers/spells/imprisonmentHandler.js', () => (
 
 vi.mock('../../../../automation/handlers/spells/windWalkService.js', () => ({
   isWindWalkReverting: vi.fn(() => false),
-}));
-
-vi.mock('../../../../automation/common/refusalLog.js', () => ({
-  logFeatureRefusal: vi.fn(),
-  featureSlug: vi.fn((name) => String(name || 'action')),
-}));
-
-vi.mock('../../../../combat/buffs/buffService.js', () => ({
-  getActiveBuffs: vi.fn(() => []),
+  readWindWalkForm: vi.fn(() => null),
 }));
 
 const { getRuntimeValue } = await import('../../../../../hooks/runtime/useRuntimeState.js');
@@ -80,7 +74,7 @@ beforeEach(() => {
 });
 
 describe('getWardEffectKeys — candidate-row ward cue read', () => {
-  it('returns the ward keys a creature carries, deduped, in registry order', () => {
+  it('returns the ward keys a creature carries, deduped, in registry order — from the campaign targetEffects bucket only, never logging', () => {
     store([
       { effect: 'forcecage', target: TARGET, source: CASTER },
       { effect: 'globe_barrier', target: TARGET, source: TARGET },
@@ -88,6 +82,8 @@ describe('getWardEffectKeys — candidate-row ward cue read', () => {
     ]);
     expect(getWardEffectKeys(TARGET)).toEqual(['globe_barrier', 'forcecage']);
     expect(WARD_EFFECT_KEYS).toEqual(['globe_barrier', 'antimagic_field', 'forcecage']);
+    expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects');
+    expect(addEntry).not.toHaveBeenCalled();
   });
 
   it('never leaks other creatures\' wards or non-ward effects', () => {
@@ -103,13 +99,6 @@ describe('getWardEffectKeys — candidate-row ward cue read', () => {
     expect(getWardEffectKeys(null)).toEqual([]);
     getRuntimeValue.mockReturnValue({});
     expect(getWardEffectKeys(TARGET)).toEqual([]);
-  });
-
-  it('reads the campaign targetEffects bucket only (same lane the gates read)', () => {
-    store([{ effect: 'antimagic_field', target: TARGET, source: CASTER }]);
-    expect(getWardEffectKeys(TARGET)).toEqual(['antimagic_field']);
-    expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects');
-    expect(addEntry).not.toHaveBeenCalled();
   });
 });
 
@@ -133,17 +122,9 @@ describe('getCastBlockReason — pre-commit gate mirror', () => {
     // The threshold is the DISK read, consulted on the block branch only.
     expect(loadSpells).toHaveBeenCalledTimes(1);
     expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('Globe: lv6 upcast passes (threshold rung), and a caster inside a globe passes', async () => {
-    store([{ effect: 'globe_barrier', target: TARGET, source: TARGET }]);
-    const upcastMM = { name: 'Magic Missile', level: 1, upcastLevel: 6 };
-    expect(await getCastBlockReason(upcastMM, CASTER, TARGET)).toBeNull();
-    store([
-      { effect: 'globe_barrier', target: TARGET, source: TARGET },
-      { effect: 'globe_barrier', target: CASTER, source: CASTER },
-    ]);
-    expect(await getCastBlockReason(MM, CASTER, TARGET)).toBeNull();
+    // ruleset routing: the picker's rulesVersion rides through to the disk read.
+    await getCastBlockReason(MM, CASTER, TARGET, '2024');
+    expect(loadSpells).toHaveBeenLastCalledWith('2024');
   });
 
   it('Forcecage: opposite sides own the branch with the gate sentence bytes', async () => {
@@ -157,7 +138,7 @@ describe('getCastBlockReason — pre-commit gate mirror', () => {
     expect(isForcecageBlocked).toHaveBeenCalledWith(CASTER, TARGET);
   });
 
-  it('Globe branches before Forcecage before AMF (runCastBlockChecks order)', async () => {
+  it('branch order Globe → Forcecage → AMF, with both Globe allow arms (upcast past the threshold rung, caster standing inside)', async () => {
     store([
       { effect: 'globe_barrier', target: TARGET, source: TARGET },
       { effect: 'forcecage', target: TARGET, source: TARGET },
@@ -170,6 +151,12 @@ describe('getCastBlockReason — pre-commit gate mirror', () => {
     expect((await getCastBlockReason(upcastMM, CASTER, TARGET)).effect).toBe('forcecage');
     isForcecageBlocked.mockReturnValue(false);
     expect((await getCastBlockReason(upcastMM, CASTER, TARGET)).effect).toBe('antimagic_field');
+    // Allow arm: a caster standing inside a globe passes the Globe branch.
+    store([
+      { effect: 'globe_barrier', target: TARGET, source: TARGET },
+      { effect: 'globe_barrier', target: CASTER, source: CASTER },
+    ]);
+    expect(await getCastBlockReason(MM, CASTER, TARGET)).toBeNull();
   });
 
   it('AMF: caster-side reads affecting-<caster>, target-side reads protecting-<target>', async () => {

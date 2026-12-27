@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-26 21:44:30
 // Regression lane for bug-replayed-save-prompt-resolves-with-zero-consequences.
 // A condition-AoE stacker (Blindness/Deafness) arms player saves via a DIRECT
 // sendSavePrompt; the consequence (addCondition + attacker-owned expiry clock +
@@ -11,14 +11,27 @@
 // so it survives the reload) and the SavePromptModal resolve seam applies it
 // through this module. Locks:
 //  • failed replayed save → the FULL mounted-consumer commit: addCondition
-//    (exact service-lane args, immunity-aware), attacker-owned 10-round
+//    (exact service-lane args incl. the FOUND target's playerStats — the
+//    mounted-lane twin in BlindnessDeafnessModal.saveResult.test.jsx only
+//    pins the playerStats-undefined face), attacker-owned 10-round
 //    until:'combat' clock, the `condition applied` row, then the honest
-//    `roll`/save row — same order the modal wrote them;
+//    `roll`/save row — same order the modal wrote them. The contract builder's
+//    whole output is pinned through this lane: every field it emits is
+//    strictly consumed below (kind gates the applier; condition/label →
+//    conditionDef + applied row; dc/ability → addCondition + save row;
+//    attackerName → clock + rows; expiryRounds → clock; featureName → row
+//    name), so no separate serialization test is needed;
+//  • sub-minute clocks carry NO sweep marker (durationLadder law — no
+//    dedicated durationLadder test file exists; this is the lane's only
+//    coverage of that branch);
 //  • successful replayed save → the save row only, no condition writes;
 //  • un-rolled Dismiss of a replayed contract prompt → the honest
 //    save_dismissed refusal row, zero outcome writes;
 //  • registry suppression: a live same-page consumer (registerLiveSaveListener)
-//    makes the lane byte-inert — mounted stackers never double-apply;
+//    makes the lane byte-inert — mounted stackers never double-apply (the
+//    registration MECHANICS are pinned by
+//    AreaEffectTargetModalBase.live-consumer-registration.test.jsx; this is
+//    the apply-side gating complement);
 //  • prompts without a contract (the entire non-stacker save fleet) short-
 //    circuit with zero writes.
 // Sibling convention (savePrompt.test.js family): the REAL savePrompt.js module
@@ -86,60 +99,7 @@ beforeEach(() => {
     vi.clearAllMocks();
 });
 
-describe('buildConditionConsequence', () => {
-    it('serializes the plain-data outcome contract that rides the arrival key', () => {
-        expect(consequenceOf()).toEqual({
-            kind: 'condition',
-            featureName: 'Blindness/Deafness',
-            condition: 'blinded',
-            conditionLabel: 'Blinded',
-            dc: 19,
-            ability: 'CON',
-            attackerName: 'Witch1',
-            expiryRounds: 10,
-        });
-    });
-});
-
 describe('applyConditionConsequence — shared commit', () => {
-    it('writes addCondition + the attacker-owned ladder clock + the applied row', () => {
-        applyConditionConsequence(CAMPAIGN, {
-            consequence: consequenceOf(),
-            conditionDef: { key: 'blinded', label: 'Blinded', condition: 'blinded' },
-            targetName: 'Elf Mage',
-            characters,
-            combatSummary,
-        });
-
-        expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({
-            combatSummary,
-            creatureName: 'Elf Mage',
-            conditionDef: { key: 'blinded', label: 'Blinded', condition: 'blinded' },
-            dc: 19,
-            ability: 'CON',
-            campaignName: CAMPAIGN,
-            playerStats: { con: 2 },
-        }));
-        // Owner duration ladder: FINITE 10 rounds ⇒ 'combat' sweep class.
-        expect(addExpiration).toHaveBeenCalledWith({
-            attackerName: 'Witch1',
-            targetName: 'Elf Mage',
-            effects: [{ type: 'condition', condition: 'blinded' }],
-            campaignName: CAMPAIGN,
-            rounds: 10,
-            until: 'combat',
-        });
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            type: 'condition',
-            action: 'applied',
-            characterName: 'Elf Mage',
-            condition: 'Blinded',
-            dc: 19,
-            ability: 'CON',
-            sourceName: 'Witch1',
-        }));
-    });
-
     it('sub-minute clocks carry NO sweep marker (durationLadder law)', () => {
         applyConditionConsequence(CAMPAIGN, {
             consequence: consequenceOf({ expiryRounds: 2 }),
@@ -163,17 +123,40 @@ describe('applyReplayedSaveConsequence — the reload-replayed stacker resolve',
             { characters, combatSummary }
         );
 
+        // The shared condition commit, exact service-lane args: the target's
+        // computedStats are found by name (the immunity-aware lane needs them).
         expect(addCondition).toHaveBeenCalledTimes(1);
-        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+        expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({
+            combatSummary,
+            creatureName: 'Elf Mage',
+            conditionDef: { key: 'blinded', label: 'Blinded', condition: 'blinded' },
+            dc: 19,
+            ability: 'CON',
+            campaignName: CAMPAIGN,
+            playerStats: { con: 2 },
+        }));
+        // Owner duration ladder: FINITE 10 rounds ⇒ 'combat' sweep class.
+        expect(addExpiration).toHaveBeenCalledWith({
             attackerName: 'Witch1',
             targetName: 'Elf Mage',
+            effects: [{ type: 'condition', condition: 'blinded' }],
+            campaignName: CAMPAIGN,
             rounds: 10,
             until: 'combat',
-        }));
+        });
 
         const rows = addEntry.mock.calls.map(([, e]) => e);
         // Mounted-consumer order: the condition row lands before the save row.
         expect(rows.map(e => e.type)).toEqual(['condition', 'roll']);
+        expect(rows[0]).toEqual(expect.objectContaining({
+            type: 'condition',
+            action: 'applied',
+            characterName: 'Elf Mage',
+            condition: 'Blinded',
+            dc: 19,
+            ability: 'CON',
+            sourceName: 'Witch1',
+        }));
         expect(rows[1]).toEqual(expect.objectContaining({
             type: 'roll',
             name: 'Blindness/Deafness',

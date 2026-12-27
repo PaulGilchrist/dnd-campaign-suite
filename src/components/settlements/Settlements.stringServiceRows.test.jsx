@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
+// @maintained-by-ai 2026-12-26 21:22:09
 /**
  * THE settlement editor's string-`services` face (bug-settlements-editor-
  * corrupts-string-services-rows, twin of Settlements.stringNotableNpcRows.
@@ -14,17 +14,22 @@
  * Owner ruling (Paul 2026-12-02): a bare string is a service TYPE — the editor
  * shows it in the type select, never as a business name.
  *
- * This lane locks the USER-VISIBLE contract, end to end: a real
- * `useEntityManagement` + real `settlementsService` ride a stubbed fetch, so
- * the convergence seam is exercised rather than mocked away. Types are visible
- * on the face (including an out-of-vocabulary string rendered verbatim so the
- * select never lies); the PUT ships clean objects; no React controlled-input
- * error.
+ * This lane locks the USER-VISIBLE contract as ONE end-to-end journey over a
+ * real `useEntityManagement` + real `settlementsService` riding a stubbed
+ * fetch (the convergence seam is exercised, not mocked away): the legacy row
+ * opens with its TYPES visible — an out-of-vocabulary string verbatim so the
+ * select never lies — the name/description fields own empty (never undefined)
+ * values, the first keystroke fires no React controlled-input error, and Save
+ * ships converged clean objects to the original-name rename target — never a
+ * character-indexed row.
  *
- * Sibling lanes deliberately NOT duplicated here: row binding/add/remove on
- * object rows -> Settlements.serviceNPCRumor.test.jsx; save/rename payloads ->
- * Settlements.saveDelete.test.jsx; the pure shape-unit + both read/write seams
- * -> settlementsService.serviceShape.test.js; the notableNPCs twin ->
+ * Sibling lanes deliberately NOT duplicated here: the pure shape-unit + both
+ * read/write seams, INCLUDING canonical object rows surviving untouched
+ * (identity-pinned) -> settlementsService.serviceShape.test.js; object-row
+ * face prefill binding -> Settlements.generate.test.jsx (same
+ * `getDefaultFormData` seed + render); row binding/add/remove on object rows
+ * -> Settlements.serviceNPCRumor.test.jsx; generic save/rename payloads ->
+ * Settlements.saveDelete.test.jsx; the notableNPCs twin ->
  * Settlements.stringNotableNpcRows.test.jsx.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -67,8 +72,6 @@ const legacyRow = () => ({
   updatedAt: 1796224219105,
 });
 
-const charKeys = (row) => Object.keys(row || {}).filter(k => /^\d+$/.test(k));
-
 // One fetch stub for the whole face: the list GET feeds the real service, the
 // PUT captures what the editor persists, descriptions answers the mount fetch.
 const stubFetch = (settlements) => {
@@ -98,67 +101,45 @@ describe('Settlements - string-shape services rows (legacy AI drafts)', () => {
     vi.restoreAllMocks();
   });
 
-  const openEditor = async (row = legacyRow()) => {
-    const puts = stubFetch([row]);
+  it('opens a legacy string row with its TYPES visible, types cleanly, and saves converged clean objects to the original-name target', async () => {
+    const puts = stubFetch([legacyRow()]);
     const { container } = render(<Settlements campaignName="test-campaign" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit settlement: RunS StrSvc' }));
-    return { puts, container };
-  };
 
-  const selectValues = (container) =>
-    Array.from(container.querySelectorAll('.settlements-svc-type')).map(el => el.value);
+    // DISPLAY — the pre-fix face: both selects silently defaulted to the first
+    // option ('inn') and the strings were invisible. The converged types must
+    // show verbatim; 'innkeep' is out-of-vocabulary, and in jsdom a select can
+    // only hold a value that matches one of its options — so this assertion
+    // also proves the verbatim option exists (the select never lies).
+    const typeSelects = Array.from(container.querySelectorAll('.settlements-svc-type'));
+    expect(typeSelects.map(el => el.value)).toEqual(['blacksmith', 'innkeep']);
 
-  it('shows the stored TYPES in the select (string = TYPE, owner ruling) instead of a blank defaulted row, with no React controlled-input error', async () => {
-    const { container } = await openEditor();
-
-    // The pre-fix face: both selects silently defaulted to the first option
-    // ('inn') and the strings were invisible.
-    expect(selectValues(container)).toEqual(['blacksmith', 'innkeep']);
-    // An out-of-vocabulary type renders verbatim — the select never lies.
-    const innkeepSelect = container.querySelectorAll('.settlements-svc-type')[1];
-    expect(Array.from(innkeepSelect.options).map(o => o.value)).toContain('innkeep');
     // The converged row owns empty (never undefined) name/description fields —
     // undefined here is what flipped React's uncontrolled→controlled error.
     expect(screen.getAllByPlaceholderText('Business name').map(el => el.value)).toEqual(['', '']);
     expect(screen.getAllByPlaceholderText('Description…').map(el => el.value)).toEqual(['', '']);
-    // Console-timing law: census AFTER typing, the error fires on keystroke one.
-    fireEvent.change(screen.getAllByPlaceholderText('Business name')[0], { target: { value: 'Iron' } });
-    expect(consoleErrorSpy.mock.calls.flat().join(' ')).not.toMatch(/uncontrolled input/);
-  });
 
-  it('saves an edited name as a clean object and converges the untouched string row — never a character-indexed row', async () => {
-    const { puts } = await openEditor();
-
+    // EDIT + SAVE — the first keystroke is where the pre-fix React error
+    // fired, and keystroke + Save is where the string spread into
+    // character-indexed keys.
     fireEvent.change(screen.getAllByPlaceholderText('Business name')[0], { target: { value: 'Iron Anvil' } });
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
 
     await waitFor(() => expect(puts).toHaveLength(1));
+    // The edited row keeps its type and gains the name; the untouched string
+    // row converges to the canonical object. The exact-shape toEqual also
+    // forbids any character-indexed spread keys ({0:'b',1:'l',…}).
     expect(puts[0].services).toEqual([
       { type: 'blacksmith', name: 'Iron Anvil', description: '' },
       { type: 'innkeep', name: '', description: '' },
     ]);
-    puts[0].services.forEach(svc => expect(charKeys(svc)).toEqual([]));
     // The name-keyed rename target is the ORIGINAL row name.
     expect(fetch).toHaveBeenCalledWith(
       '/api/campaigns/test-campaign/settlements/RunS%20StrSvc',
       expect.objectContaining({ method: 'PUT' })
     );
+    // Console-timing law: the pre-fix error fired on keystroke one — census
+    // AFTER typing + saving.
     expect(consoleErrorSpy.mock.calls.flat().join(' ')).not.toMatch(/uncontrolled input/);
-  });
-
-  it('edits an object-shape row exactly as cleanly (the canonical shape still round-trips)', async () => {
-    const row = {
-      ...legacyRow(),
-      services: [{ type: 'inn', name: 'The Rusty Anchor', description: 'A fine inn' }],
-    };
-    const { puts, container } = await openEditor(row);
-
-    expect(selectValues(container)).toEqual(['inn']);
-    expect(screen.getByPlaceholderText('Business name')).toHaveValue('The Rusty Anchor');
-    fireEvent.change(screen.getByPlaceholderText('Description…'), { target: { value: 'A great inn' } });
-    fireEvent.click(screen.getByRole('button', { name: /save/i }));
-
-    await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0].services).toEqual([{ type: 'inn', name: 'The Rusty Anchor', description: 'A great inn' }]);
   });
 });

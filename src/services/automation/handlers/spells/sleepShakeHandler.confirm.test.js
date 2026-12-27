@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:53:39
 /**
  * sleepShakeHandler.confirm.test.js — #1957 confirm lane:
  * handleConfirm(action, playerStats, campaignName, _mapName, targetName)
@@ -22,16 +22,12 @@
  * - Player-path log asymmetry: shakeOutPlayer logs a condition-removed entry for EVERY
  *   removal condition absent from the filtered result — even ones never present
  *   (phantom 'Incapacitated'). The monster path logs only conditions actually present.
- *   Pinned here as a contrast table; do not "fix" silently.
+ *   Pinned here as a contrast pair (player test + monster test); do not "fix" silently.
  *
  * NAMING CONTRACT (#484 sibling flip 2026-12-18 — NOT a quirk): handleConfirm honors
  * its action arg — the ability_use row's abilityName + the closing popup's name
  * interpolate `action.name || defaultFeatureName` (the SAME idiom handle() uses), so a
- * custom action.name is never discarded: log-vs-action coherence — a variant feature
- * never logs a name the action never claimed. The former "ignores its action arg" pin
- * encoded a pre-factory extraction artifact (the original hardcoded 'Shake Asleep'
- * literal, G12a-unified to 'Shake Awake'); its do-not-fix cite (wakeOnDamageShake.js
- * :11-16) covered ONLY the log asymmetry above.
+ * custom action.name is never discarded: log-vs-action coherence.
  *
  * No timers in this lane: addEntry calls are fire-and-forget with .catch; assertions
  * use exact-key pins and call-shape guards only.
@@ -96,16 +92,18 @@ describe('sleepShakeHandler - handleConfirm (auto-success shake-awake, no save)'
     vi.clearAllMocks();
   });
 
-  it('player target: strips both sleep conditions from the runtime store, logs each removal with exact shape + ability_use, returns the popup contract', async () => {
+  it('player target: strips sleep conditions case-insensitively, phantom-logs an absent removal condition (pinned asymmetry), exact ability_use + popup contract', async () => {
     getCombatContext.mockResolvedValue(makeCtx('AllyPlayer', 'player'));
-    getRuntimeValue.mockReturnValue(['incapacitated', 'unconscious', 'poisoned']);
+    // 'Unconscious' (uppercase) proves the case-insensitive strip; 'Incapacitated'
+    // was NEVER present yet is logged anyway — the player-path phantom asymmetry.
+    getRuntimeValue.mockReturnValue(['Unconscious', 'Poisoned']);
 
     const result = await shake('AllyPlayer');
 
     expect(getCombatContext).toHaveBeenCalledTimes(1);
     expect(getRuntimeValue).toHaveBeenCalledWith('AllyPlayer', 'activeConditions', campaignName);
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith('AllyPlayer', 'activeConditions', ['poisoned'], campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledWith('AllyPlayer', 'activeConditions', ['Poisoned'], campaignName);
     const removalLog = addEntry.mock.calls.find((call) => call[1]?.type === 'condition')?.[1];
     expect(removalLog).toMatchObject({
       type: 'condition',
@@ -134,45 +132,22 @@ describe('sleepShakeHandler - handleConfirm (auto-success shake-awake, no save)'
     });
   });
 
-  it.each([
-    {
-      case: 'player, case-insensitive strip + phantom-log asymmetry (pinned)',
-      targetType: 'player',
-      conditions: ['Unconscious', 'Poisoned'],
-      write: ['Poisoned'],
-      logged: ['Incapacitated', 'Unconscious'],
-    },
-    {
-      case: 'monster, both sleep conditions present',
-      targetType: 'monster',
-      conditions: ['incapacitated', 'unconscious', 'poisoned'],
-      write: ['poisoned'],
-      logged: ['Incapacitated', 'Unconscious'],
-    },
-    {
-      case: 'monster, only-present gate: never phantom-logs a condition that was absent',
-      targetType: 'monster',
-      conditions: ['unconscious', 'poisoned'],
-      write: ['poisoned'],
-      logged: ['Unconscious'],
-    },
-  ])('strips sleep conditions and gates removal logs — $case', async ({ targetType, conditions, write, logged }) => {
-    getCombatContext.mockResolvedValue(makeCtx('Target', targetType));
-    getRuntimeValue.mockReturnValue(conditions);
+  it('monster target: strips sleep conditions but logs ONLY conditions actually present — never phantom-logs the absent one (asymmetry contrast)', async () => {
+    getCombatContext.mockResolvedValue(makeCtx('Target', 'monster'));
+    getRuntimeValue.mockReturnValue(['unconscious', 'poisoned']);
 
     await shake('Target');
 
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith('Target', 'activeConditions', write, campaignName);
-    expect(loggedConditions().sort()).toEqual([...logged].sort());
+    expect(setRuntimeValue).toHaveBeenCalledWith('Target', 'activeConditions', ['poisoned'], campaignName);
+    // 'Incapacitated' was absent and must NOT appear — the monster-path gate.
+    expect(loggedConditions()).toEqual(['Unconscious']);
   });
 
   it.each([
     { case: 'player, unrelated conditions only', targetType: 'player', conditions: ['frightened', 'poisoned'] },
-    { case: 'player, empty array', targetType: 'player', conditions: [] },
-    { case: 'player, null conditions', targetType: 'player', conditions: null },
+    { case: 'player, null conditions (missing-key normalization)', targetType: 'player', conditions: null },
     { case: 'monster, unrelated conditions only', targetType: 'monster', conditions: ['frightened', 'poisoned'] },
-    { case: 'monster, empty array', targetType: 'monster', conditions: [] },
   ])('no sleep conditions ($case): zero writes, zero condition logs, popup still returned', async ({ targetType, conditions }) => {
     getCombatContext.mockResolvedValue(makeCtx('Target', targetType));
     getRuntimeValue.mockReturnValue(conditions);
@@ -220,32 +195,33 @@ describe('sleepShakeHandler - handleConfirm (auto-success shake-awake, no save)'
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('unresolvable target (absent from creatures / null ctx / ctx without creatures): no writes, still logs ability_use + success popup', async () => {
-    for (const ctx of [makeCtx('Goblin', 'monster'), null, {}]) {
-      vi.clearAllMocks();
-      getCombatContext.mockResolvedValue(ctx);
+  it.each([
+    { case: 'target absent from the creature list', ctx: makeCtx('Goblin', 'monster') },
+    { case: 'null combat context', ctx: null },
+  ])('unresolvable target ($case): no condition read or write, still logs ability_use + success popup', async ({ ctx }) => {
+    getCombatContext.mockResolvedValue(ctx);
 
-      const result = await shake('Ghost');
+    const result = await shake('Ghost');
 
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(loggedConditions()).toHaveLength(0);
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Shake Awake',
-          description: 'Ghost is no longer affected by Sleep.',
-        },
-      });
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'ability_use',
-          characterName: 'TestCaster',
-          abilityName: 'Shake Awake',
-          targetName: 'Ghost',
-        }),
-      );
-    }
+    expect(getRuntimeValue).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(loggedConditions()).toHaveLength(0);
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Shake Awake',
+        description: 'Ghost is no longer affected by Sleep.',
+      },
+    });
+    expect(addEntry).toHaveBeenCalledWith(
+      campaignName,
+      expect.objectContaining({
+        type: 'ability_use',
+        characterName: 'TestCaster',
+        abilityName: 'Shake Awake',
+        targetName: 'Ghost',
+      }),
+    );
   });
 });

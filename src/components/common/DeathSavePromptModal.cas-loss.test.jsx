@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:40:03
 // Regression: bug-two-tab-simultaneous-roll-race-double-adjudicates-one-prompt
 // (death-save family leg) — two mounted tabs clicking Roll Death Save ~3 ms
 // apart both spent a save for ONE down event: two contradictory death_save
@@ -11,7 +11,11 @@
 // window event (the page-singleton roll-row logger), no setRuntimeBatch
 // ladder/HP write, no finality row, no result face, no prompt-key DELETE.
 // Queue/null-echo lanes live in DeathSavePromptModal.cross-tab.test.jsx —
-// not repeated here.
+// not repeated here. The accepted receipt's full payload/face/server lanes
+// are pinned stronger by the main suite (DeathSavePromptModal.test.jsx) and
+// the merged-batch wire on the REAL store by .roll-single-write.test.jsx —
+// the accepted-path commit assertions live only inside the double-click
+// test below, as this file's contrast against the void.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import DeathSavePromptModal from './DeathSavePromptModal.jsx';
@@ -113,23 +117,11 @@ describe('DeathSavePromptModal server-CAS loss (simultaneous two-tab roll)', () 
     expect(sendDeathSaveResult).toHaveBeenCalledTimes(1);
   });
 
-  it('control: an accepted receipt commits the normal trio — one event, one merged batch, one prompt clear, face shown', async () => {
-    openPrompt();
-    await screen.findByText(/must make a/i);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Roll Death Save' }));
-    await screen.findByText('DEATH SAVE FAILURE');
-
-    expect(dispatchedDetails).toHaveLength(1);
-    expect(dispatchedDetails[0]).toMatchObject({ promptId: PROMPT_ID, targetName: ROLLER, roll: 8 });
-    expect(setRuntimeBatch).toHaveBeenCalledWith(ROLLER, {
-      deathSaves: [false, false, false],
-      deathFailures: [true, false, false],
-    }, CAMPAIGN);
-    expect(clearDeathSavePrompt).toHaveBeenCalledWith(CAMPAIGN, ROLLER);
-  });
-
-  it('a same-tick double click while the receipt is in flight spends exactly one save', async () => {
+  it('an accepted receipt commits exactly once: a same-tick double click while the receipt is in flight spends one save', async () => {
+    // Contrast to the void above: the in-flight lock must let the FIRST click
+    // commit the full trio (event, merged batch, prompt clear) and the second
+    // click spend nothing. The payload/face/server-lane detail is owned by the
+    // main suite; here only the exactly-once commit is pinned.
     let resolveReceipt;
     sendDeathSaveResult.mockImplementationOnce(() => new Promise((res) => { resolveReceipt = res; }));
     openPrompt();
@@ -143,5 +135,10 @@ describe('DeathSavePromptModal server-CAS loss (simultaneous two-tab roll)', () 
     await screen.findByText('DEATH SAVE FAILURE');
     expect(sendDeathSaveResult).toHaveBeenCalledTimes(1);
     expect(dispatchedDetails).toHaveLength(1);
+    expect(setRuntimeBatch).toHaveBeenCalledWith(ROLLER, {
+      deathSaves: [false, false, false],
+      deathFailures: [true, false, false],
+    }, CAMPAIGN);
+    expect(clearDeathSavePrompt).toHaveBeenCalledWith(CAMPAIGN, ROLLER);
   });
 });

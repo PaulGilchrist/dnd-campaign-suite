@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 03:36:26
 // fixpass#655 lane: the THIRD saveDc 0 transport face in useAttackDamageResolution.js
 // — mergeDamagePipelineCtx's saveDc leg (the map-aware buildCtx/buildCtxSync branch
 // of proceedWithDamage, routed through the pipelineCtxValue helper). An authored
@@ -10,9 +10,11 @@
 // pinned by useAttackDamageResolution.saveDc0.test.js) preserve with ?? null
 // (#495/#629 idiom). The helper's sibling legs (saveType/dcSuccess/secondary/
 // tavernBrawlerRerolls) stay on `||` — the twins' adjudicated per-field shapes —
-// so this lane pins ONLY the saveDc leg. The byte-exact merged-ctx null-shape for
-// the no-override case lives in useAttackDamageResolution.test.jsx's
-// BASE_DAMAGE_CTX; the control row below pins the saveDc leg specifically.
+// so this lane pins ONLY the saveDc leg. The absent-saveDc → honest-null leg is
+// NOT re-pinned here: useAttackDamageResolution.test.jsx's byte-exact
+// BASE_DAMAGE_CTX (saveDc: null inside the full merged payload, asserted twice)
+// owns it; this file's weaker control-row duplicate was pruned in the 2026-12-27
+// tidy — do not re-add it here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/combat/steps/index.js', () => ({
@@ -72,15 +74,6 @@ describe('mergeDamagePipelineCtx saveDc transport (fixpass#655)', () => {
             expect(rollDamage.mock.calls[0][0].context.saveDc).toBe(0);
         },
     );
-
-    it('absent saveDc renders the honest null at the rollDamage seam — control', async () => {
-        const rollDamage = vi.fn();
-
-        await RunMerge({ pipelineCtx: {}, ctxOverrides: { targetName: 'Bandit 1' } }, rollDamage);
-
-        expect(rollDamage).toHaveBeenCalledTimes(1);
-        expect(rollDamage.mock.calls[0][0].context.saveDc).toBeNull();
-    });
 
     // CONTRACT guard (not a mutant discriminator — the old || helper and the ??
     // chain agree on truthy values): the fix inlines a three-source ?? chain, so

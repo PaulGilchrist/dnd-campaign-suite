@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-27 00:12:02
 //
 // ── MassCureWoundsModal — picker live-HP + vacancy-cue + dead-gate lane ──
 // Backlog 2026-12-09 run CL: the MCW host rendered bare-name rows while the
@@ -114,6 +114,9 @@ describe('MassCureWoundsModal - picker live HP + At full HP cue + dead gate', ()
     expect(dead).toBeDisabled();
     const cue = screen.getByText('Dead');
     expect(cue).toHaveClass('secondary-target-dead');
+    // The gate's honest disclosure rides the tooltip — this component's OWN
+    // copy constant (the SecondaryTargetModal wording is pinned by dead-cue).
+    expect(cue.getAttribute('title')).toContain('healing does not revive the dead');
     const row = cue.closest('.secondary-target-row');
     expect(row).toHaveClass('secondary-target-disabled');
 

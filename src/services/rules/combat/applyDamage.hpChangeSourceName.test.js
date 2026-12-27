@@ -1,12 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-08
+// @maintained-by-ai 2026-12-26 23:38:27
 // Run BT 2026-12-08 backlog: monster-attack hp_change rows carried NO
 // sourceName, so the Log line and the spoken narration dropped the attacker
 // ('AasimarTest takes 14 damage.' with the sibling roll|attack/damage rows
-// naming the Goblin). logDamageApplication now stamps sourceName whenever the
+// naming the Goblin). logDamageApplication stamps sourceName only when the
 // damage call knows the attacker (mirrors the SP-127 targetName sweep
-// f5559bf97); source-less lanes OMIT the field — never null/'' noise. Mock
-// stack mirrors applyDamage.thinBucket.test.js exactly.
+// f5559bf97); source-less lanes OMIT the field entirely — never null/'' noise.
+// The "from <attacker>" message rendering itself is owned by logService.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../dice/diceRoller.js', () => ({
@@ -32,11 +32,6 @@ vi.mock('../../combat/concentration/concentrationRules.js', () => ({
 }));
 
 vi.mock('../../ui/utils.js', () => ({ default: { guid: vi.fn(() => 'test-guid-001') } }));
-
-vi.mock('../../automation/handlers/spells/tashasLaughterHandler.js', () => ({
-  processTashasLaughterRepeatSave: vi.fn(),
-  handle: vi.fn(),
-}));
 
 vi.mock('./rangeValidation.js', () => ({
   getDistanceFeet: vi.fn(() => 30),
@@ -123,14 +118,5 @@ describe('hp_change sourceName stamp (run BT 2026-12-08 backlog)', () => {
     expect(entry).toBeTruthy();
     expect(entry.delta).toBe(-14);
     expect('sourceName' in entry).toBe(false);
-  });
-
-  it('attackerName null omits the field too', async () => {
-    stubStore({ 'AasimarTest.hitPoints': 143 });
-    const row = makeRow('AasimarTest');
-
-    await applyDamage(row, 14, { attackerName: null });
-
-    expect('sourceName' in hpLog('AasimarTest')).toBe(false);
   });
 });

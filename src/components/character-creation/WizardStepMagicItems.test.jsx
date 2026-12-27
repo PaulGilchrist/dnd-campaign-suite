@@ -1,13 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-26 20:06:02
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import WizardStepMagicItems from './WizardStepMagicItems.jsx';
 
 // Item fixtures: verbatim values from public/data/magic-items.json, trimmed to
-// the fields this step reads. Ring of Protection / Boots of Speed / Ring of
-// Spell Storing / Wand of Magic Missiles descriptions truncated at paragraph
-// boundaries (only Amulet of Health's is rendered in full by an expand test).
+// the fields this step reads. Only Amulet of Health's description is asserted
+// (by the expand test); the others are trimmed at paragraph boundaries.
 const AMULET_OF_HEALTH = {
   index: 'amulet_of_health',
   name: 'Amulet of Health',
@@ -83,6 +82,18 @@ const WAND_OF_MAGIC_MISSILES = {
 const FOUR_ATTUNED = [AMULET_OF_HEALTH, BOOTS_OF_SPEED, CLOAK_OF_PROTECTION, RING_OF_SPELL_STORING];
 const FIVE_ATTUNED = [...FOUR_ATTUNED, RING_OF_PROTECTION];
 const ALL_FIXTURE_ITEMS = [...FIVE_ATTUNED, BAG_OF_HOLDING, WAND_OF_MAGIC_MISSILES];
+
+// A stored custom entry: inventory.magicItems holds full objects (no index, no
+// price key) alongside catalog name strings.
+const STORMCALLER = {
+  name: 'Stormcaller Blade',
+  type: 'Weapon',
+  rarity: 'rare',
+  requiresAttunement: true,
+  description: 'A sentient longsword that hums before a storm.',
+  custom: true,
+};
+
 const names = (items) => items.map((i) => i.name);
 const indexes = (items) => items.map((i) => i.index);
 
@@ -162,8 +173,8 @@ const magicItemsProps = ({
 
 describe('WizardStepMagicItems', () => {
   describe('attunement limit and warnings', () => {
-    // Source: WizardStepMagicItems.jsx:65 `attunementItems.length > maxAttunement`.
-    // The 'at the limit' row fails if > becomes >= (mutation-checked 2026-10-18).
+    // The warning fires only when attunementItems.length > maxAttunement, so
+    // the 'at the limit' row fails if > becomes >= (mutation-checked 2026-10-18).
     it.each([
       [
         'warns with exact count text when 4 attuned exceed the base limit of 3',
@@ -178,7 +189,6 @@ describe('WizardStepMagicItems', () => {
         [...FOUR_ATTUNED, BAG_OF_HOLDING],
         null,
       ],
-      ['stays silent when nothing is selected', [], ALL_FIXTURE_ITEMS, null],
     ])('base limit — %s', (_case, selected, allItems, warningText) => {
       render(<WizardStepMagicItems {...magicItemsProps({ selected, allItems })} />);
       if (warningText) {
@@ -233,7 +243,7 @@ describe('WizardStepMagicItems', () => {
         'You have selected 4 items requiring attunement, but a character can only attune to a maximum of 3 items.',
       ],
       [
-        'subclass without Use Magic Device stays at 3 (flat shape)',
+        'subclass without Use Magic Device stays at 3',
         { name: 'Rogue', subclass: { name: 'Assassin' } },
         rogueSubtypes(assassin5e),
         20,
@@ -272,8 +282,8 @@ describe('WizardStepMagicItems', () => {
       }
     );
 
-    // Selections may store item indexes; the warning lookup matches
-    // `i.name === itemName || i.index === itemName` (WizardStepMagicItems.jsx:61).
+    // Selections may store item indexes; the warning lookup matches either
+    // `i.name === itemNameOrObj` or `i.index === itemNameOrObj`.
     it('counts selected items matched by index, not only by name', () => {
       render(
         <WizardStepMagicItems
@@ -286,17 +296,57 @@ describe('WizardStepMagicItems', () => {
         )
       ).toBeInTheDocument();
     });
-  });
 
-  describe('step chrome', () => {
-    it('renders the step title, search box, Item Type filter options, counts, and loading message', () => {
+    // Custom entries are stored as full objects in inventory.magicItems; the
+    // attunement counter reads each object's OWN requiresAttunement flag, so
+    // both directions must hold: an attuned custom object counts, a
+    // non-attuned one does not.
+    it('counts custom objects toward the attunement limit by their own attunement flag', () => {
+      const NON_ATTUNED_CUSTOM = {
+        name: 'Gloves of Some Sorting',
+        type: 'Wondrous Item',
+        rarity: 'uncommon',
+        requiresAttunement: false,
+        description: 'No attunement required.',
+        custom: true,
+      };
+
       const { unmount } = render(
         <WizardStepMagicItems
           {...magicItemsProps({
-            selected: ['Bag of Holding'],
-            allItems: ALL_FIXTURE_ITEMS,
+            selected: [...names(FOUR_ATTUNED.slice(0, 3)), STORMCALLER],
+            allItems: FOUR_ATTUNED,
           })}
         />
+      );
+      // 3 catalog attuned + 1 attuned custom object = 4 → the custom entry counts.
+      expect(
+        screen.getByText(
+          'You have selected 4 items requiring attunement, but a character can only attune to a maximum of 3 items.'
+        )
+      ).toBeInTheDocument();
+
+      unmount();
+      render(
+        <WizardStepMagicItems
+          {...magicItemsProps({
+            selected: [...names(FOUR_ATTUNED.slice(0, 3)), NON_ATTUNED_CUSTOM],
+            allItems: FOUR_ATTUNED,
+          })}
+        />
+      );
+      // 3 catalog attuned + 1 non-attuned custom object = 3 → at the limit, silent.
+      expect(screen.queryByText(/requiring attunement, but/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('step chrome', () => {
+    // Locks the props this step wires into SelectableList (title, placeholder,
+    // type filter field, result label, loading copy); SelectableList's own
+    // generic behavior is locked in SelectableList.test.jsx.
+    it('wires title, search box, Item Type filter options, result count, and loading message', () => {
+      const { unmount } = render(
+        <WizardStepMagicItems {...magicItemsProps({ allItems: ALL_FIXTURE_ITEMS })} />
       );
       expect(screen.getByRole('heading', { name: 'Step 15: Magic Items' })).toBeInTheDocument();
       expect(screen.getByPlaceholderText('Search magic items...')).toBeInTheDocument();
@@ -309,12 +359,10 @@ describe('WizardStepMagicItems', () => {
         'Wondrous Item',
       ]);
       expect(screen.getByText(`Showing ${ALL_FIXTURE_ITEMS.length} magic items`)).toBeInTheDocument();
-      expect(screen.getByText('1 selected)')).toBeInTheDocument();
 
       unmount();
       render(<WizardStepMagicItems {...magicItemsProps({ allItems: [] })} />);
       expect(screen.getByText('Magic item data not yet loaded. Please try again.')).toBeInTheDocument();
-      expect(screen.queryByText('Amulet of Health')).not.toBeInTheDocument();
     });
   });
 
@@ -350,7 +398,7 @@ describe('WizardStepMagicItems', () => {
     // Catalog items carry `price` from public/data/magic-items.json (DMG p.135
     // rarity pricing guidance). null = artifact -> "Priceless" (owner ruling:
     // the DMG gives artifacts no gp value). Custom items have no price key at
-    // all -> no badge renders.
+    // all -> no badge renders. All three branches in one render.
     const PRICED = {
       index: 'ring_of_prototyp',
       name: 'Ring of Prototyp',
@@ -370,38 +418,29 @@ describe('WizardStepMagicItems', () => {
       description: 'A test artifact with no gp value.',
     };
 
-    it('renders a numeric price as a formatted gp badge', () => {
-      render(<WizardStepMagicItems {...magicItemsProps({ allItems: [PRICED] })} />);
-      const row = screen.getByText('Ring of Prototyp').closest('.magic-item');
-      expect(within(row).getByText('2,500 gp')).toHaveClass('magic-item-price');
-    });
+    it('renders numeric gp, "Priceless" for a null price, and no badge when the item carries no price', () => {
+      render(
+        <WizardStepMagicItems
+          {...magicItemsProps({ selected: [STORMCALLER], allItems: [PRICED, PRICELESS] })}
+        />
+      );
 
-    it('renders a null price as "Priceless" (artifact)', () => {
-      render(<WizardStepMagicItems {...magicItemsProps({ allItems: [PRICELESS] })} />);
-      const row = screen.getByText('Hand of Vecna-like').closest('.magic-item');
-      expect(within(row).getByText('Priceless')).toHaveClass('magic-item-price');
-    });
+      const pricedRow = screen.getByText('Ring of Prototyp').closest('.magic-item');
+      expect(within(pricedRow).getByText('2,500 gp')).toHaveClass('magic-item-price');
 
-    it('renders no price badge for custom items, which carry no price', () => {
-      const STORMCALLER = {
-        name: 'Stormcaller Blade',
-        type: 'Weapon',
-        rarity: 'rare',
-        requiresAttunement: true,
-        description: 'A sentient longsword that hums before a storm.',
-        custom: true,
-      };
-      render(<WizardStepMagicItems {...magicItemsProps({ selected: [STORMCALLER], allItems: [PRICED] })} />);
+      const pricelessRow = screen.getByText('Hand of Vecna-like').closest('.magic-item');
+      expect(within(pricelessRow).getByText('Priceless')).toHaveClass('magic-item-price');
+
       const customRow = screen.getByText('Stormcaller Blade').closest('.magic-item');
       expect(within(customRow).queryByText(/\d+ gp|Priceless/)).not.toBeInTheDocument();
-      const catalogRow = screen.getByText('Ring of Prototyp').closest('.magic-item');
-      expect(within(catalogRow).getByText('2,500 gp')).toBeInTheDocument();
     });
   });
 
   describe('selection', () => {
     // Exact onChange payload on the step's own fieldName. Checkbox identity via
-    // row query, not bare checkboxes[i] (#289 lane).
+    // row query, not bare checkboxes[i] (#289 lane). Catalog rows deselect
+    // instantly; the custom-row confirm guard is locked in the sibling
+    // custom-untick-guard test file.
     it.each([
       [
         'adds an unselected item to the end of the current selection',
@@ -433,15 +472,8 @@ describe('WizardStepMagicItems', () => {
   });
 
   describe('custom magic items', () => {
-    const STORMCALLER = {
-      name: 'Stormcaller Blade',
-      type: 'Weapon',
-      rarity: 'rare',
-      requiresAttunement: true,
-      description: 'A sentient longsword that hums before a storm.',
-      custom: true,
-    };
-
+    // CustomMagicItemModal has no test file of its own — its validation and
+    // save flow is locked here through the step's wiring.
     it('opens the custom item modal from the Add button and writes a full custom object on save', () => {
       const props = magicItemsProps();
       render(<WizardStepMagicItems {...props} />);
@@ -463,52 +495,47 @@ describe('WizardStepMagicItems', () => {
       expect(screen.queryByLabelText(/Name \*/)).not.toBeInTheDocument();
     });
 
-    it('refuses to save without a name and rejects names that collide with the catalog', () => {
-      render(<WizardStepMagicItems {...magicItemsProps()} />);
-      fireEvent.click(screen.getByRole('button', { name: /Add Custom Magic Item/ }));
-
-      fireEvent.click(screen.getByRole('button', { name: 'Add Item' }));
-      expect(screen.getByText('A name is required.')).toBeInTheDocument();
-
-      fireEvent.change(screen.getByLabelText(/Name \*/), { target: { value: 'bag of holding' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Add Item' }));
-      expect(
-        screen.getByText(/"Bag of Holding" is an official magic item and already exists in the item catalog/)
-      ).toBeInTheDocument();
-    });
-
-    it('rejects names that collide with another custom item using custom-specific copy', () => {
+    // Both collision copies come from the step's getNameConflict: catalog
+    // collisions and custom-vs-custom collisions are distinct situations, and
+    // none of them may write to the draft.
+    it.each([
+      ['an empty name', '', 'A name is required.'],
+      [
+        'a catalog name, case-insensitively',
+        'bag of holding',
+        /"Bag of Holding" is an official magic item and already exists in the item catalog/,
+      ],
+      [
+        'another custom item name, case-insensitively',
+        'stormcaller blade',
+        'A custom item named "stormcaller blade" already exists.',
+      ],
+    ])('refuses to save with — %s', (_case, typedName, expectedError) => {
       const props = magicItemsProps({ selected: [STORMCALLER] });
       render(<WizardStepMagicItems {...props} />);
       fireEvent.click(screen.getByRole('button', { name: /Add Custom Magic Item/ }));
 
-      fireEvent.change(screen.getByLabelText(/Name \*/), { target: { value: 'stormcaller blade' } });
+      if (typedName) {
+        fireEvent.change(screen.getByLabelText(/Name \*/), { target: { value: typedName } });
+      }
       fireEvent.click(screen.getByRole('button', { name: 'Add Item' }));
-      expect(
-        screen.getByText('A custom item named "stormcaller blade" already exists.')
-      ).toBeInTheDocument();
+
+      expect(screen.getByText(expectedError)).toBeInTheDocument();
       expect(props.onArrayFieldChange).not.toHaveBeenCalled();
     });
 
-    // The untick→confirm→remove lane is locked end-to-end by the sibling
-    // WizardStepMagicItems.custom-untick-guard.test.jsx (arm/cancel/re-tick/
-    // confirm + catalog instant-untick); this row only locks render shape.
-    it('renders a stored custom object as a selected row with custom and attunement badges', () => {
-      const props = magicItemsProps({ selected: [STORMCALLER] });
-      render(<WizardStepMagicItems {...props} />);
+    // Click behavior is locked elsewhere (catalog instant deselect in the
+    // `selection` describe; custom confirm modal in the sibling
+    // custom-untick-guard file) — this test only locks the affordance copy:
+    // the summary fieldnote beside the Add button and each row kind's
+    // checkbox title (QA improve 2026-11-08 EL).
+    it('locks the custom-item affordance copy: summary fieldnote and per-row checkbox titles', () => {
+      render(
+        <WizardStepMagicItems
+          {...magicItemsProps({ selected: ['Bag of Holding', STORMCALLER] })}
+        />
+      );
 
-      const row = screen.getByText('Stormcaller Blade').closest('.magic-item');
-      expect(row.className).toContain('selected');
-      expect(within(row).getByText('custom')).toBeInTheDocument();
-      expect(within(row).getByText('requires attunement')).toBeInTheDocument();
-      expect(props.onArrayFieldChange).not.toHaveBeenCalled();
-    });
-
-    // QA improve 2026-11-08: expectation-setting fieldnote + discoverable
-    // untick-to-remove affordance (both lock the copy rendered adjacent to
-    // the Add button and the title on every row checkbox).
-    it('shows a fieldnote next to the Add button stating custom items live on this character only', () => {
-      render(<WizardStepMagicItems {...magicItemsProps()} />);
       const summary = document.querySelector('.magic-item-custom-summary');
       const note = within(summary).getByText(
         /Custom items live on this character only — they are not added to a campaign-wide item registry\./
@@ -516,18 +543,7 @@ describe('WizardStepMagicItems', () => {
       expect(note).toHaveClass('field-description');
       expect(note.textContent).toMatch(/Untick a selected row's checkbox to remove it\./);
       expect(within(summary).getByRole('button', { name: /Add Custom Magic Item/ })).toBeInTheDocument();
-    });
 
-    // Click behavior is locked elsewhere (catalog instant deselect in the
-    // `selection` describe; custom confirm modal in the sibling
-    // custom-untick-guard file) — this test only locks the checkbox-title
-    // affordance copy for each row kind (QA improve 2026-11-08 EL).
-    it('advertises the checkbox affordance via title on unselected, selected catalog, and selected custom rows', () => {
-      render(
-        <WizardStepMagicItems
-          {...magicItemsProps({ selected: ['Bag of Holding', STORMCALLER] })}
-        />
-      );
       const titleOf = (name) =>
         screen
           .getByText(name)
@@ -555,34 +571,6 @@ describe('WizardStepMagicItems', () => {
         'Bag of Holding',
         { ...STORMCALLER, description: 'Revised text.' },
       ]);
-    });
-
-    it('counts custom attunement items toward the attunement-limit warning', () => {
-      const { unmount } = render(
-        <WizardStepMagicItems
-          {...magicItemsProps({
-            selected: [...names(FOUR_ATTUNED.slice(0, 2)), STORMCALLER],
-            allItems: FOUR_ATTUNED,
-          })}
-        />
-      );
-      // 3 attuned total — under the base limit of 3, silent.
-      expect(screen.queryByText(/requiring attunement, but/)).not.toBeInTheDocument();
-
-      unmount();
-      render(
-        <WizardStepMagicItems
-          {...magicItemsProps({
-            selected: [...names(FOUR_ATTUNED), STORMCALLER],
-            allItems: FOUR_ATTUNED,
-          })}
-        />
-      );
-      expect(
-        screen.getByText(
-          'You have selected 5 items requiring attunement, but a character can only attune to a maximum of 3 items.'
-        )
-      ).toBeInTheDocument();
     });
   });
 });

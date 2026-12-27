@@ -1,17 +1,19 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
-// Improvement 2026-12-02 run Y — warlock "Cast at Level" selector collapse.
+// @maintained-by-ai 2026-12-26 21:04:32
+// Improvement 2026-12-26 run — warlock "Cast at Level" selector COLLAPSE.
 // A Pact Magic warlock is a NO-CHOICE caster: every slot sits at one Pact
-// level, so the popup must render ONLY the payable Pact row — the never-payable
-// ladder rows are GONE, not merely disabled. Faces pinned here:
+// level, so the popup must render ONLY the payable rows — never-payable ladder
+// rows are GONE, not merely disabled. Faces pinned here (the collapse itself):
 //  (a) warlock ladder spell: one row (the Pact tier), pre-selected, paid cast;
-//  (b) level-fixed free-cast grant (Shadow Magic False Life): BOTH the base
-//      row (selected, enabled at zero slots, Free Cast line) and the Pact row
-//      render — no regression of the resolved bug-feat-daily-free-cast fix
-//      (its own suite is SpellDetailPopup.featFreeCastBaseLevel.test.jsx);
-//  (c) non-warlock multi-tier caster: every ladder row renders, unchanged;
-//  (d) spent warlock (no payable row, no grant): full disabled ladder fallback
-//      — the selector never renders empty, the no-slots face still shows.
+//  (b) level-fixed free-cast grant (Shadow Magic False Life): the base row AND
+//      the Pact row render — the free-cast JOURNEY (default, escalation,
+//      payload) is owned by SpellDetailPopup.featFreeCastBaseLevel.test.jsx;
+//  (c) non-warlock multi-tier caster: every ladder row renders, unchanged —
+//      the collapse must never leak to other casters;
+//  (d) runtime-spent warlock (max 4, live counter 0): the full disabled ladder
+//      fallback — the selector never renders empty. The no-slots face
+//      (disabled cast + notice) is pinned in SpellDetailPopup.warlockSlots.
+//      test.jsx.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SpellDetailPopup from './SpellDetailPopup.jsx';
@@ -29,7 +31,6 @@ vi.mock('../../../services/ui/sanitize.js', () => ({
 
 const CAMPAIGN = 'test-campaign';
 const freeCastText = 'Free Cast — no spell slot consumed';
-const NO_SLOTS_TEXT = 'No spell slots available for this level.';
 
 // Disk-shaped Hex row (level 1, damage ladder 1-9).
 const HEX = {
@@ -151,7 +152,7 @@ describe('SpellDetailPopup — warlock Cast-at-Level selector collapse', () => {
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('level-fixed free-cast grant: base row (selected, enabled, Free Cast line) AND Pact row both render', () => {
+  it('level-fixed free-cast grant: the collapse keeps BOTH the base row and the Pact row', () => {
     const warlock = makeWarlockStats({
       spellAbilities: {
         ...makeWarlockStats().spellAbilities,
@@ -169,23 +170,15 @@ describe('SpellDetailPopup — warlock Cast-at-Level selector collapse', () => {
         }],
       },
     });
-    const onCast = renderPopup(FALSE_LIFE, warlock, ladderRows(FALSE_LIFE, { 5: 4 }));
+    renderPopup(FALSE_LIFE, warlock, ladderRows(FALSE_LIFE, { 5: 4 }));
 
-    // Collapsed to exactly the two honest rows — base + Pact tier.
+    // Collapsed to exactly the two honest rows — base + Pact tier; the seven
+    // never-payable rungs are gone. The base row stays selected and enabled at
+    // zero slots (the grant makes it payable) with its Free Cast line.
     expect(radioValues()).toEqual(['1', '5']);
-    // Resolved bug-fix semantics: base level default, enabled at zero slots.
     expect(screen.getByRole('radio', { name: /Level 1/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /Level 1/ })).toBeEnabled();
     expect(screen.getByText(freeCastText)).toBeInTheDocument();
-
-    // Manual escalation to the Pact row revokes the free line and pays.
-    fireEvent.click(screen.getByRole('radio', { name: /Level 5/ }));
-    expect(screen.queryByText(freeCastText)).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Cast Spell/ }));
-    const payload = onCast.mock.calls[0][0];
-    expect(payload.freeCastAuthorized).toBe(false);
-    expect(payload.upcastLevel).toBe(5);
   });
 
   it('non-warlock multi-tier caster: every ladder row still renders, unchanged', () => {
@@ -197,17 +190,18 @@ describe('SpellDetailPopup — warlock Cast-at-Level selector collapse', () => {
     expect(screen.getByRole('radio', { name: /Level 6/ })).toBeDisabled();
   });
 
-  it('spent warlock with no grant: falls back to the full disabled ladder — never an empty selector', () => {
+  it('runtime-spent warlock (max 4, counter 0): falls back to the full ladder — never an empty selector', () => {
+    // The live runtime counter (not the spellAbilities max) decides payability:
+    // max stays 4 at level 5 but the counter reads 0, so nothing is payable
+    // and the collapse must fall back to the full ladder instead of rendering
+    // nothing at all.
     vi.mocked(getRuntimeValue).mockImplementation((_name, key) =>
       (key === 'spell_slots_level_5' ? 0 : null));
-    const spent = makeWarlockStats();
-    spent.spellAbilities.spell_slots_level_5 = 0;
 
-    renderPopup(HEX, spent, ladderRows(HEX, {}));
+    renderPopup(HEX, makeWarlockStats(), ladderRows(HEX, {}));
 
     expect(radioValues()).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
     expect(screen.getAllByRole('radio').every(r => r.disabled)).toBe(true);
     expect(screen.getByRole('button', { name: /Cast Spell/ })).toBeDisabled();
-    expect(screen.getByText(NO_SLOTS_TEXT)).toBeInTheDocument();
   });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 03:57:23
 // #27 warding-bond AC display-hiding (DiceRollResult consumer face of the
 // #477 family): computeEffectiveAc folds ANY truthy wardingBondAcBonus into
 // the recomputed AC (hitResolution + the popup fold agree), so the "vs AC"
@@ -30,24 +30,16 @@ function renderPopup(props = {}) {
 }
 
 describe('DiceRollResult — Warding Bond "vs AC" label (#477 AC face)', () => {
-    it('renders a NEGATIVE bond label honestly — (-2 Warding Bond) folded into the effective AC', () => {
-        const { container } = renderPopup({ wardingBondAcBonus: -2, hit: true });
-        // total 12 vs effective AC 10 (12 - 2): the fold AND the label must
-        // both carry the negative bond.
-        expect(container.querySelector('.dice-roll-hit-miss').textContent.trim())
-            .toBe('✓ HIT (12 vs AC 10 (-2 Warding Bond))');
-    });
-
-    it('keeps the positive label byte-exact — (+1 Warding Bond)', () => {
-        const { container } = renderPopup({ wardingBondAcBonus: 1, hit: false });
-        expect(container.querySelector('.dice-roll-hit-miss').textContent.trim())
-            .toBe('✗ MISS (12 vs AC 13 (+1 Warding Bond))');
-    });
-
-    it('hides a zero bond — no label (the fold adds nothing)', () => {
-        const { container } = renderPopup({ wardingBondAcBonus: 0, hit: true });
-        expect(container.querySelector('.dice-roll-hit-miss').textContent.trim())
-            .toBe('✓ HIT (12 vs AC 12)');
-        expect(container.textContent).not.toContain('Warding Bond');
+    // Consolidated sign table (CharSummary-BadgesAndAC precedent): total 12 vs
+    // effective AC folded with the bond — the fold AND the label must both
+    // carry the signed value; zero hides (the fold adds nothing).
+    it.each([
+        { bond: -2, hit: true, line: '✓ HIT (12 vs AC 10 (-2 Warding Bond))' },
+        { bond: 1, hit: false, line: '✗ MISS (12 vs AC 13 (+1 Warding Bond))' },
+        { bond: 0, hit: true, line: '✓ HIT (12 vs AC 12)' },
+    ])('bond $bond renders $line', ({ bond, hit, line }) => {
+        const { container } = renderPopup({ wardingBondAcBonus: bond, hit });
+        expect(container.querySelector('.dice-roll-hit-miss').textContent.trim()).toBe(line);
+        if (bond === 0) expect(container.textContent).not.toContain('Warding Bond');
     });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 07:10:22
 // Handler lane for Protection from Evil and Good (SP-094): deterministic contract
 // tests over mocked collaborators. Pins the popup payload, the single merged
 // store writes (activeBuffs + warded types), targetEffects stale-row replacement
@@ -14,7 +14,9 @@
 // disk row and dedicated refusal pins cover the corrupt face.
 // Class A #1151 (S67): the retired `casting_time || '1 action'` buff-row tail is
 // DELETED (INERT census — zero consumers of a buff row's castingTime); the buff
-// row carries buffToggle's honest castingTime: '' (see the flipped pins).
+// row carries buffToggle's honest castingTime: '' — pinned as a deletion
+// falsifier INSIDE the activation test (the fixture row carries casting_time
+// '1 bonus action' and it still does not ride).
 // The buff-entry shape itself is owned by buffToggle.test.js; consumer seams
 // (contextBuilder-sync.pfeg, automationImmunities, badges, registry) mock this
 // handler and live in their own lanes.
@@ -172,13 +174,12 @@ describe('protectionFromEvilAndGoodHandler', () => {
       expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
     });
 
-    it('uses spell.range and spell.duration over defaults', async () => {
+    it('passes the row range through rangeToFeet and carries the row range/duration verbatim', async () => {
       const action = {
         name: SPELL_NAME,
         spell: { range: '30ft', duration: 'Up to 1 hour' },
         automation: { type: 'protection_from_evil_and_good' },
       };
-      rangeValidation.rangeToFeet.mockReturnValue(30);
 
       const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
 
@@ -263,7 +264,7 @@ describe('protectionFromEvilAndGoodHandler', () => {
   });
 
   describe('applyProtectionFromEvilAndGood', () => {
-    it('activates on a new target: single merged ward write, stale target effect replaced, concentration + expiration + log registered', async () => {
+    it('activates on a new target: single merged ward write, stale target effect replaced, concentration + expiration + log registered; the row casting_time does not ride the buff row (#1151)', async () => {
       const combatSummary = { creatures: [{ name: PLAYER_NAME, type: 'player' }] };
       combatData.getCombatSummary.mockReturnValue(combatSummary);
       // A stale pfeag row for this target (e.g. left by an older caster) plus an
@@ -273,8 +274,19 @@ describe('protectionFromEvilAndGoodHandler', () => {
       );
       const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
 
+      // Class A #1151 (S67): the fixture row KEEPS casting_time '1 bonus action'
+      // so the castingTime: '' pin below is a deletion falsifier — the value
+      // exists on the row and still does not ride the buff row (the retired
+      // `casting_time || '1 action'` tail is gone; the buff row carries
+      // buffToggle's honest castingTime: '' mapping for the absent field).
+      const action = {
+        name: SPELL_NAME,
+        spell: { range: 'Touch', duration: DEFAULT_DURATION, casting_time: '1 bonus action' },
+        automation: { type: 'protection_from_evil_and_good' },
+      };
+
       const result = await applyProtectionFromEvilAndGood(
-        makeAction(),
+        action,
         makePlayerStats(),
         CAMPAIGN_NAME,
         null,
@@ -284,11 +296,6 @@ describe('protectionFromEvilAndGoodHandler', () => {
       // SP-094: activeBuffs + warded types land in ONE merged store write
       // (no racing per-key toggleBuff POST — the setRuntimeObject shape below
       // is the pin; the handler never routes through buffToggle.toggleBuff).
-      // Class A #1151 (S67): the retired `casting_time || '1 action'` buff-row
-      // tail is DELETED (INERT census — zero consumers of a buff row's
-      // castingTime); the fixture row carries NO casting_time, so the old pin
-      // blessed the fabrication. The buff row now carries buffToggle's honest
-      // castingTime: '' mapping.
       expect(runtimeState.setRuntimeObject).toHaveBeenCalledWith(
         TARGET_NAME,
         {
@@ -522,46 +529,6 @@ describe('protectionFromEvilAndGoodHandler', () => {
       expect(expirations.addExpiration).toHaveBeenCalled();
       expect(logService.addEntry).toHaveBeenCalled();
       expect(result.payload.description).toContain(`cast on ${TARGET_NAME}`);
-    });
-
-    // Class A #1151 (S67): the casting_time half of this face is RETIRED — the
-    // retired `spell.casting_time || '1 action'` buff-row tail no longer
-    // launders the row's casting_time onto the buff row (INERT census). The
-    // fixture KEEPS casting_time '1 bonus action' so the castingTime: '' pin
-    // is a deletion falsifier: the value exists on the row and still does not
-    // ride. The duration pass-through half stays pinned.
-    it('uses spell.duration from action.spell; casting_time no longer rides the buff row (#1151 retire)', async () => {
-      const action = {
-        name: SPELL_NAME,
-        // Class A #1110 fixture migration: the disk row authors range 'Touch' —
-        // the apply guard validates-first (the retired `|| 'Touch'` buff-row
-        // tail is DELETED), so the fixture carries the disk shape.
-        spell: { range: 'Touch', duration: 'Up to 1 hour', casting_time: '1 bonus action' },
-        automation: { type: 'protection_from_evil_and_good' },
-      };
-
-      await applyProtectionFromEvilAndGood(
-        action,
-        makePlayerStats(),
-        CAMPAIGN_NAME,
-        null,
-        TARGET_NAME
-      );
-
-      expect(runtimeState.setRuntimeObject).toHaveBeenCalledWith(
-        TARGET_NAME,
-        expect.objectContaining({
-          activeBuffs: [
-            expect.objectContaining({
-              name: SPELL_NAME,
-              effect: 'protection_from_evil_and_good',
-              duration: 'Up to 1 hour',
-              castingTime: '',
-            }),
-          ],
-        }),
-        CAMPAIGN_NAME
-      );
     });
 
     // Class A #1078 → S98/#1163 (the #1062 duration sibling): the apply face

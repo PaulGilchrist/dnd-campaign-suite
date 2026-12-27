@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-27 00:17:30
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -16,8 +16,12 @@ import PartyMarkerLayer from './PartyMarkerLayer.jsx';
 // the capture seam never fires and React's onContextMenu on the path lands.
 // jsdom does not retarget contextmenu events, so this file locks the
 // CONTRACT the fix relies on: right-presses on the marker never reach the svg
-// root's pointerdown/capture seam, and the full gesture mounts the menu
-// through HexMap's own contextMenuOpen wiring.
+// root's pointerdown/capture seam, the full gesture mounts the menu through
+// HexMap's own contextMenuOpen wiring, and the mounted menu's actions fire.
+//
+// NOT duplicated here (owned elsewhere): menu-visibility per travelMode and
+// the Start Encounter click (PartyMarkerLayer.test.jsx), right-button pan at
+// the svg root (HexMap.test.jsx "routes map pointer events by active tool").
 
 const POSITION = { col: 4, row: 5 };
 
@@ -99,7 +103,7 @@ describe('PartyMarkerLayer — right-click menu vs svg pointer capture', () => {
         );
     }
 
-    it('a trusted right-press while a trip is active never reaches the svg capture seam and mounts Advance/Cancel', async () => {
+    it('a trusted right-press while a trip is active bypasses the svg capture seam, mounts Advance/Cancel, and both actions fire', async () => {
         const props = makeProps({ travelMode: 'planning' });
         const { container } = renderInHexMapShell(props);
         const path = container.querySelector('g.party-marker-layer path');
@@ -117,48 +121,16 @@ describe('PartyMarkerLayer — right-click menu vs svg pointer capture', () => {
         // Native dispatch lands outside act() — wait for the parent's
         // contextMenuOpen re-render to mount the menu.
         await waitFor(() => expect(container.querySelectorAll('.party-menu-hit')).toHaveLength(2));
-        expect(container.querySelector('.party-context-menu').textContent).toContain('Advance One Hex');
-        expect(container.querySelector('.party-context-menu').textContent).toContain('Cancel Travel');
-    });
+        const menu = container.querySelector('.party-context-menu');
+        expect(menu.textContent).toContain('Advance One Hex');
+        expect(menu.textContent).toContain('Cancel Travel');
 
-    it('a trusted right-press while idle mounts the Start Encounter menu', async () => {
-        const props = makeProps({ travelMode: 'inactive' });
-        const { container } = renderInHexMapShell(props);
-        const path = container.querySelector('g.party-marker-layer path');
-
-        realRightPress(path);
-
-        expect(rootDown).not.toHaveBeenCalled();
-        expect(captureSpy).not.toHaveBeenCalled();
-        expect(props.onContextMenu).toHaveBeenCalledWith(POSITION.col, POSITION.row);
-        await waitFor(() => expect(container.querySelectorAll('.party-menu-hit')).toHaveLength(1));
-        expect(container.querySelector('.party-context-menu').textContent).toContain('Start Encounter');
-    });
-
-    it('the menu actions still fire after the gesture-mounted menu opens', async () => {
-        const props = makeProps({ travelMode: 'planning' });
-        const { container } = renderInHexMapShell(props);
-        realRightPress(container.querySelector('g.party-marker-layer path'));
-
-        await waitFor(() => expect(container.querySelectorAll('.party-menu-hit')).toHaveLength(2));
+        // The gesture-mounted menu is live: both trip actions fire.
         const hits = container.querySelectorAll('.party-menu-hit');
         fireEvent.click(hits[0]);
         expect(props.onAdvance).toHaveBeenCalledTimes(1);
         fireEvent.click(hits[1]);
         expect(props.onCancelTravel).toHaveBeenCalledTimes(1);
-    });
-
-    it('right-presses on the canvas beneath still route to the svg root and capture (right-drag pan preserved)', () => {
-        const props = makeProps();
-        const { container } = renderInHexMapShell(props);
-        const svg = container.querySelector('[data-testid="hex-svg"]');
-
-        svg.dispatchEvent(
-            new PointerEvent('pointerdown', { pointerId: 1, button: 2, bubbles: true, cancelable: true, clientX: 300, clientY: 300 })
-        );
-
-        expect(rootDown).toHaveBeenCalledTimes(1);
-        expect(captureSpy).toHaveBeenCalledWith(1);
     });
 
     it('left-press on the marker keeps owning its own drag lane (never reaches the svg capture seam)', () => {

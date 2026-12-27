@@ -1,17 +1,19 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-27 00:14:09
 // Regression pins for bug-wizard-next-silently-blocks-invalid-step: an
 // invalid step used to block Next with ZERO feedback — the effect collapsed
 // the computed stepErrors into a boolean and navigateNext returned a bare
 // false, discarding the validator's message. Now the block is
 // self-explanatory twice over:
 //  - nextDisabledTitle carries the current step's error messages for the
-//    disabled Next button's cause-naming title (sidebar-steps/Save idiom);
-//  - navigateNext hands its computed errors back so handleNext can surface
-//    them inline during the revalidation window.
+//    disabled Next button's cause-naming title (WizardFooter.test.jsx owns
+//    the button-renders-it half);
+//  - navigateNext hands its computed errors back with the refusal so
+//    handleNext can surface them inline during the revalidation window.
 // validateStep is mocked at the same module boundary as
 // useWizardNavigation.test.js (validator business logic lives in
-// src/config/utils.test.js).
+// src/config/utils.test.js); that sibling owns the success-path navigateNext
+// and explicitly delegates this feedback lane here.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useWizardNavigation from './useWizardNavigation.js';
@@ -22,6 +24,8 @@ vi.mock('../../config/utils.js', () => {
   return { validateStep };
 });
 
+// All mocked validateStep promises settle within a couple of microtasks,
+// so flushing leaves every derived flag in its final state.
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
 const formDataWith = (overrides = {}) => ({
@@ -45,12 +49,12 @@ describe('useWizardNavigation - blocked step feedback', () => {
     return renderHook(
       ({ step: s, formData: f, rl }) =>
         useWizardNavigation(s, f, mockRacesData, { classSubtypes: mockClassSubtypes, ruleset: rl }),
-      { initialProps: { step, formData, ruleset } }
+      { initialProps: { step, formData, rl: ruleset } }
     );
   }
 
   it('nextDisabledTitle names the blocking message while Next is gated and clears once the step is fixed', async () => {
-    // The exact filed face: 2024 Background step with no background picked.
+    // The exact filed face: 2024 Background step (5) with no background picked.
     validateStep.mockImplementation((step, formData) =>
       Promise.resolve(step === 5 && !formData.background ? { background: 'Background is required' } : {})
     );
@@ -59,7 +63,7 @@ describe('useWizardNavigation - blocked step feedback', () => {
     expect(result.current.isNextDisabled).toBe(true);
     expect(result.current.nextDisabledTitle).toBe('Background is required');
 
-    rerender({ step: 5, formData: formDataWith({ background: 'Soldier' }), ruleset: '2024' });
+    rerender({ step: 5, formData: formDataWith({ background: 'Soldier' }), rl: '2024' });
     await flush();
     expect(result.current.isNextDisabled).toBe(false);
     expect(result.current.nextDisabledTitle).toBeUndefined();
@@ -75,14 +79,7 @@ describe('useWizardNavigation - blocked step feedback', () => {
     expect(result.current.nextDisabledTitle).toBe('Background is required\nSomething else is required');
   });
 
-  it('leaves an unblocked step titleless (an enabled Next never carries a stale cause)', async () => {
-    const { result } = renderWizard(5, formDataWith({ background: 'Soldier' }));
-    await flush();
-    expect(result.current.isNextDisabled).toBe(false);
-    expect(result.current.nextDisabledTitle).toBeUndefined();
-  });
-
-  it('navigateNext hands the failing validateStep result back with the refusal', async () => {
+  it('navigateNext hands the failing validateStep result back with the refusal and holds the step', async () => {
     validateStep.mockResolvedValue({ background: 'Background is required' });
     const { result } = renderWizard(5);
 

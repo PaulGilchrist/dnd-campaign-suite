@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-27 02:50:41
 // GnomishLineageModal isolated lane (fixpass#544 A1 lineage-confirm twins):
 // the chooser's option/cancel faces and the committed latch during the host
 // confirm. The host (CharSpecialActions.jsx useLineageConfirms) awaits
@@ -56,8 +56,11 @@ const optionButton = (name) => screen.getByRole('button', { name });
 const cancelButton = () => screen.getByRole('button', { name: 'Cancel' });
 
 describe('GnomishLineageModal', () => {
-  it('renders one button per dispatched option plus Cancel, with no committed note before dispatch', () => {
+  it('renders the dispatched description, one button per option plus Cancel, and no committed note before dispatch', () => {
     renderModal();
+    // The payload's description actually renders — the content-binding leg
+    // (sanitizeHtml path) the sheet-seam test does not assert.
+    expect(screen.getByText('Choose your gnomish lineage.')).toBeInTheDocument();
     expect(optionButton('Forest Gnome')).toBeInTheDocument();
     expect(optionButton('Rock Gnome')).toBeInTheDocument();
     expect(cancelButton()).toBeInTheDocument();

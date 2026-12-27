@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-27 00:12:23
 /**
  * Regression lane for bug-wizard-next-silently-blocks-invalid-step: a step
  * that fails validation used to block Next with zero feedback anywhere in

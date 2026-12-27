@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:34:11
 // resolveAppliedDamage (damageHandlerUtils.js) — the fleet consumption contract
 // (fixpass#463 fleet idiom; HurlThroughHellModal.jsx landed the same shape):
 // intercepted → damageDealt (stamped on EVERY intercept row, applyDamage.js:852),
@@ -51,8 +51,9 @@ describe('resolveAppliedDamage (fleet consumption contract)', () => {
         expect(errSpy).not.toHaveBeenCalled();
     });
 
-    it('returns honest null + a loud console.error when applyResult is null (engine refusal) — never a fabricated 0', () => {
+    it('returns honest null + a loud console.error for a null OR absent applyResult (engine refusal) — never a fabricated 0', () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const refusal = '[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.';
 
         // The real caller shape: isIntercepted derives from applyResult?.intercepted,
         // so it is undefined on a null result.
@@ -60,17 +61,10 @@ describe('resolveAppliedDamage (fleet consumption contract)', () => {
         // Totality: the early refusal also shields the intercepted leg, whose old
         // unguarded `applyResult.damageDealt ?? 0` read would have thrown (TypeError).
         expect(resolveAppliedDamage(null, true)).toBeNull();
-
-        expect(errSpy).toHaveBeenCalledTimes(2);
-        expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
-    });
-
-    it('returns honest null + a loud console.error for an absent (undefined) applyResult', () => {
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
+        // An absent (undefined) applyResult trips the same `== null` guard.
         expect(resolveAppliedDamage(undefined, false)).toBeNull();
 
-        expect(errSpy).toHaveBeenCalledTimes(1);
-        expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+        expect(errSpy).toHaveBeenCalledTimes(3);
+        expect(errSpy).toHaveBeenCalledWith(refusal);
     });
 });

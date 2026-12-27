@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-26 23:12:44
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Map3D from './Map3D.jsx';
@@ -107,28 +107,30 @@ describe('Map3D dev census handle (globalThis.__map3d)', () => {
         expect(getCensusMock).toHaveBeenCalledTimes(1);
     });
 
-    it('a superseded/disposed build (resolves false) never attaches the handle', async () => {
-        render(<Map3D {...map3dProps()} />);
-        await act(async () => {
-            initDeferred.resolve();
-        });
-        await act(async () => {
-            buildDeferred.resolve(false);
-        });
-        expect(globalThis.__map3d).toBeUndefined();
-    });
-
-    it('a rejected build never attaches the handle and logs honestly', async () => {
+    // Consolidated pair (superseded false vs rejected build) — the reject-log
+    // face STAYS here: no indoor sibling owns it (Map3D.test.jsx's buildMap
+    // mock always resolves true; its error test covers only INIT rejection).
+    it.each([
+        { face: 'resolves false (superseded)', settle: (d) => d.resolve(false), logs: false },
+        { face: 'rejects', settle: (d) => d.reject(new Error('WebGL boom')), logs: true },
+    ])('a build that $face never attaches the handle', async ({ settle, logs }) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         render(<Map3D {...map3dProps()} />);
         await act(async () => {
             initDeferred.resolve();
         });
         await act(async () => {
-            buildDeferred.reject(new Error('WebGL boom'));
+            settle(buildDeferred);
         });
         expect(globalThis.__map3d).toBeUndefined();
-        expect(errSpy).toHaveBeenCalled();
+        if (logs) {
+            // Honest failure: the error is logged with the component prefix,
+            // never swallowed into a silent success.
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[Map3D]'), expect.any(Error));
+        } else {
+            // Supersession is a normal quiet path — a false build must NOT cry error.
+            expect(errSpy).not.toHaveBeenCalled();
+        }
     });
 
     it('is LIVE: reads after a scene-side change return fresh counts with no remount', async () => {

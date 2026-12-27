@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-08
+// @maintained-by-ai 2026-12-26 23:37:01
 // LANE — thin-bucket player damage anchor (bug-thin-bucket-player-damage-silently-lost).
 // A player combatSummary row hit by a monster while its runtime bucket carries NO
 // `currentHitPoints` — the max-only `{hitPoints}` shape the enter seam bakes for the
@@ -102,40 +102,28 @@ describe('applyPlayerHpDamage thin-bucket fallback (bug-thin-bucket-player-damag
     global.fetch.mockImplementation(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }));
   });
 
-  it('thin max-only bucket: damage anchors on the combatSummary row currentHp, commits the hp_change row, and seeds the bucket', async () => {
+  it('thin max-only bucket: the first hit anchors on the row currentHp, commits the hp_change row and seeds the bucket; the second hit rides the seeded bucket with no fallback', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       // The app-documented fresh-boot mount shape: {hitPoints} ONLY, no currentHitPoints.
       const store = stubStore({ 'AasimarTest.hitPoints': 143 });
       const row = makeRow('AasimarTest');
 
-      const result = await applyDamage(row, 14);
+      const first = await applyDamage(row, 14);
 
-      expect(result).toMatchObject({ oldHp: 143, newHp: 129, finalDamage: 14 });
+      expect(first).toMatchObject({ oldHp: 143, newHp: 129, finalDamage: 14 });
       // The bucket is seeded by the normal damage write — one canonical shape.
       expect(store.get('AasimarTest.currentHitPoints')).toBe(129);
       // The Done-press trio truth: the hp_change row commits (it never did pre-fix).
       expect(hpLog('AasimarTest')).toEqual(expect.objectContaining({
         type: 'hp_change', delta: -14, currentHp: 129, maxHp: 143, isHealing: false, isPlayer: true,
       }));
-      expect(errSpy).not.toHaveBeenCalledWith(expect.stringContaining('currentHitPoints not found'));
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('the combatSummary row currentHp (143 HP)'));
-    } finally {
-      warnSpy.mockRestore();
-      errSpy.mockRestore();
-    }
-  });
 
-  it('a second hit rides the normal bucket lane — the seeded currentHitPoints wins, no fallback belt', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const store = stubStore({ 'AasimarTest.hitPoints': 143 });
-      const row = makeRow('AasimarTest');
-
-      await applyDamage(row, 14); // fallback leg seeds 129
+      // The seed left the bucket canonical — the second hit must ride the normal
+      // lane: bucket value wins, no fallback warn fires again.
       warnSpy.mockClear();
-      const second = await applyDamage(row, 5); // normal leg reads the seed
+      const second = await applyDamage(row, 5);
 
       expect(second).toMatchObject({ oldHp: 129, newHp: 124 });
       expect(store.get('AasimarTest.currentHitPoints')).toBe(124);
@@ -145,32 +133,53 @@ describe('applyPlayerHpDamage thin-bucket fallback (bug-thin-bucket-player-damag
     }
   });
 
-  it('row currentHp missing falls to the bucket hitPoints max read at full HP', async () => {
+  // The anchor ladder: row currentHp → bucket hitPoints → row maxHp, each leg
+  // proven by a source carrying NO data in the legs above it. The throw path for
+  // a TRUE data hole (every leg empty) is pinned in applyDamage.test.js.
+  const ladderCases = [
+    {
+      who: 'LadderWarlock',
+      title: 'row currentHp null → the bucket hitPoints max anchors at full HP',
+      store: { 'LadderWarlock.hitPoints': 103 },
+      row: { currentHp: null, maxHp: 103 },
+      damage: 20,
+      oldHp: 103,
+      newHp: 83,
+      warn: 'the bucket hitPoints max (103 HP)',
+    },
+    {
+      who: 'Fingerprint',
+      title: "''-fingerprint bucket currentHitPoints is no-data → the row currentHp wins the ladder",
+      store: { 'Fingerprint.hitPoints': 143, 'Fingerprint.currentHitPoints': '' },
+      row: { currentHp: 100 },
+      damage: 30,
+      oldHp: 100,
+      newHp: 70,
+      warn: 'the combatSummary row currentHp (100 HP)',
+    },
+    {
+      who: 'LastResort',
+      title: 'no bucket data at all → the row maxHp anchors at full HP',
+      store: {},
+      row: { currentHp: null, maxHp: 89 },
+      damage: 20,
+      oldHp: 89,
+      newHp: 69,
+      warn: 'the combatSummary row maxHp (89 HP)',
+    },
+  ];
+
+  it.each(ladderCases)('anchor ladder: $title', async ({ who, store: storeShape, row: rowOver, damage, oldHp, newHp, warn }) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      const store = stubStore({ 'HexWarlock.hitPoints': 103 });
-      const row = makeRow('HexWarlock', { currentHp: null, maxHp: 103 });
+      const store = stubStore(storeShape);
+      const row = makeRow(who, rowOver);
 
-      const result = await applyDamage(row, 20);
+      const result = await applyDamage(row, damage);
 
-      expect(result).toMatchObject({ oldHp: 103, newHp: 83 });
-      expect(store.get('HexWarlock.currentHitPoints')).toBe(83);
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('the bucket hitPoints max (103 HP)'));
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
-
-  it("''-fingerprint bucket currentHitPoints is no-data and falls back, never NaN-writes", async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const store = stubStore({ 'AasimarTest.currentHitPoints': '', 'AasimarTest.hitPoints': 143 });
-      const row = makeRow('AasimarTest', { currentHp: 100 });
-
-      const result = await applyDamage(row, 30);
-
-      expect(result).toMatchObject({ oldHp: 100, newHp: 70 });
-      expect(store.get('AasimarTest.currentHitPoints')).toBe(70);
+      expect(result).toMatchObject({ oldHp, newHp });
+      expect(store.get(`${who}.currentHitPoints`)).toBe(newHp);
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(warn));
     } finally {
       warnSpy.mockRestore();
     }

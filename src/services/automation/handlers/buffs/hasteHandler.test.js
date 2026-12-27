@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 07:07:02
 //
 // Unit tests for the Haste automation handler (./hasteHandler.js).
 // Fully deterministic: the runtime store, combat summary, log service,
@@ -125,17 +125,19 @@ describe('hasteHandler.handle', () => {
         expect(resolveMapPositions).not.toHaveBeenCalled();
     });
 
-    it('returns an empty creature list when no creatures are available', async () => {
+    // The null-summary face is the only branch with a guard behind it
+    // (combatSummary?.creatures || []); an empty creatures array maps to []
+    // trivially and needs no pin of its own.
+    it('returns an empty creature list when no combat summary is available', async () => {
         getCombatSummary.mockReturnValue(null);
-        let result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null, []);
-        expect(result.payload.creatureTargets).toEqual([]);
-
-        getCombatSummary.mockReturnValue({ creatures: [] });
-        result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null, []);
+        const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null, []);
         expect(result.payload.creatureTargets).toEqual([]);
     });
 
-    it('resolves attacker position only when a map name is provided', async () => {
+    // The map-name-null face (resolver never called) is pinned in the
+    // full-payload test above; this test pins the resolver call + the
+    // `positions?.attackerPos || null` fallback when it returns no position.
+    it('resolves attacker position from the map and falls back to null when none is returned', async () => {
         getCombatSummary.mockReturnValue({ creatures: [{ name: 'Enemy1' }] });
         resolveMapPositions.mockResolvedValue({ attackerPos: { gridX: 1, gridY: 2 } });
 
@@ -529,10 +531,6 @@ describe('hasteHandler.isHasteActive', () => {
 // no-op (idempotent). The buff-ALIVE re-cast no-effect face (no drop, no arm)
 // is pinned by the pre-existing "re-application" test above.
 describe('hasteHandler S73 clock-replace-on-stamp', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
     it('re-grant after early consumption: the lingering (buff, target) clock is dropped BEFORE the fresh arm — ONE live clock, sibling-target + foreign-buff clocks survive byte-identical', async () => {
         // Early-consumed state: the buff row is GONE (manual removal), but the
         // first cast's backstop clock still rides the caster's store.

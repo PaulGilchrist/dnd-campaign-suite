@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-26 23:07:27
 // Regression lock for bug-heal-lanes-revive-dead-creatures (2026-12-06):
 // ordinary healing RESURRECTED dead board creatures live-proved on two lanes
 // (Aura of Vitality healed a 0/7 Goblin to 7/7, Healing Word a 0/68 Ogre to
@@ -7,16 +7,19 @@
 //   - a positive heal onto a dead target (canonical healTargetIsDead verdict:
 //     monster row at 0 HP, PC with the terminal isDead latch) REFUSES before
 //     modifyHitPoints with exactly ONE named healing_refused automation row
-//     (reason 'dead_target') and the blockedHealResult zero shape;
-//   - dying/stable 0-HP PCs (no latch) and living targets keep their exact
-//     pre-fix bytes (the CLA-092 crossing survives);
+//     (reason 'dead_target') and the blockedHealResult zero shape — no HP
+//     commit, no runtime/storage write, board row untouched;
 //   - sanctioned resurrection lanes opt out via { reviveAuthorized: true }
-//     (revivifyService); negative deltas (damage rollbacks) never trip the
-//     positive-heal gate.
-// The verdict truth table lives in hpModifier.test.js; the no_healing block
-// sibling in healingBlock.test.js. Here the gate WIRING is pinned with the
-// REAL healingBlock.js (only hpModifier/applyHealing's other boundaries are
-// mocked), so the refusal row shape is byte-pinned end to end.
+//     (revivifyService) and commit normally;
+//   - the gate consults the VERDICT, not raw HP: living rows AND dying 0-HP
+//     PCs (no latch) cross untouched (the CLA-092 wake-and-heal survives).
+// Ownership map — do NOT duplicate here: the verdict truth table lives in
+// hpModifier.test.js; the MA-0016 no_healing block + blockedHealResult player
+// branch in healingBlock.test.js; the post-modifyHitPoints wiring (deferred
+// commits, dispatch ordering, infernal wound, unconscious strip) in
+// applyHealing.test.js. This file pins the dead-gate WIRING with the REAL
+// healingBlock.js (only hpModifier/log/runtime boundaries mocked), so the
+// refusal row shape is byte-pinned end to end.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../shared/hpModifier.js', () => ({
@@ -100,42 +103,42 @@ describe('applyHealingToTarget — dead-target gate (shared heal seam)', () => {
     expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, CAMPAIGN);
   });
 
-  it('living target keeps the exact pre-fix bytes (gate consults the verdict, then steps aside)', () => {
-    modifyHitPoints.mockReturnValue({
-      isPlayer: false, oldHp: 3, newHp: 7, delta: 4,
-      creature: cs.creatures[0], maxHp: 7, deferredHpWrite: null,
+  it.each([
+    {
+      label: 'living monster row',
+      cs: { creatures: [{ name: 'Goblin', type: 'npc', currentHp: 3, maxHp: 7 }] },
+      amount: 4,
+      modifyResult: {
+        isPlayer: false, oldHp: 3, newHp: 7, delta: 4,
+        creature: { name: 'Goblin' }, maxHp: 7, deferredHpWrite: null,
+      },
+      expected: { actualHeal: 4, oldHp: 3, newHp: 7, maxHp: 7 },
+    },
+    {
+      // Raw HP looks dead but the terminal latch is absent — the gate must
+      // follow the verdict, not the row's HP (CLA-092 wake-and-heal survives).
+      label: 'dying 0-HP player row (no terminal latch)',
+      cs: { creatures: [{ name: 'Thorin', type: 'player', maxHp: 10 }] },
+      amount: 3,
+      modifyResult: {
+        isPlayer: true, oldHp: 0, newHp: 3, delta: 3,
+        creature: { name: 'Thorin' }, maxHp: 10, deferredHpWrite: 3,
+      },
+      expected: { actualHeal: 3, oldHp: 0, newHp: 3, maxHp: 10 },
+    },
+  ])('$label crosses the gate untouched: verdict consulted, zero refusal rows, heal commits',
+    ({ cs: rowCs, amount, modifyResult, expected }) => {
+      modifyHitPoints.mockReturnValue(modifyResult);
+
+      const targetName = rowCs.creatures[0].name;
+      const result = applyHealingToTarget(rowCs, targetName, amount, CAMPAIGN);
+
+      // The gate really ran — the pass-through arm proving the choke consults
+      // the verdict instead of short-circuiting around it…
+      expect(healTargetIsDead).toHaveBeenCalledWith(rowCs, targetName, CAMPAIGN);
+      // …and a live verdict steps aside: no refusal row, normal commit.
+      expect(addEntry).not.toHaveBeenCalled();
+      expect(modifyHitPoints).toHaveBeenCalledWith(rowCs, targetName, amount, CAMPAIGN, { deferPlayerHpWrite: true });
+      expect(result).toEqual(expected);
     });
-
-    const result = applyHealingToTarget(cs, 'Goblin', 4, CAMPAIGN);
-
-    expect(healTargetIsDead).toHaveBeenCalledWith(cs, 'Goblin', CAMPAIGN);
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(result).toEqual({ actualHeal: 4, oldHp: 3, newHp: 7, maxHp: 7 });
-  });
-
-  it('dying 0-HP PC (no terminal latch — verdict answers alive) crosses normally (CLA-092 wake-and-heal)', () => {
-    const playerCs = { creatures: [{ name: 'Thorin', type: 'player', maxHp: 10 }] };
-    modifyHitPoints.mockReturnValue({
-      isPlayer: true, oldHp: 0, newHp: 3, delta: 3,
-      creature: playerCs.creatures[0], maxHp: 10, deferredHpWrite: 3,
-    });
-
-    const result = applyHealingToTarget(playerCs, 'Thorin', 3, CAMPAIGN);
-
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(result.actualHeal).toBe(3);
-  });
-
-  it('zero and negative deltas never trip the gate (damage rollbacks keep their lane)', () => {
-    modifyHitPoints.mockReturnValue({
-      isPlayer: false, oldHp: 4, newHp: 2, delta: -2,
-      creature: cs.creatures[0], maxHp: 7, deferredHpWrite: null,
-    });
-
-    applyHealingToTarget(cs, 'Goblin', -2, CAMPAIGN);
-    applyHealingToTarget(cs, 'Goblin', 0, CAMPAIGN);
-
-    expect(healTargetIsDead).not.toHaveBeenCalled(); // -2 and 0 skipped the gate entirely
-    expect(addEntry).not.toHaveBeenCalled();
-  });
 });

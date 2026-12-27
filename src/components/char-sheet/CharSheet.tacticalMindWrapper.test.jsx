@@ -1,20 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20 — C4 wrapper contract (owner-approved triage —
-// the tactical twin of B6-5): CharSheet's popupHandlers.onTacticalMind
-// (handleTacticalMindWrapped) must FORWARD the executor's resolved value —
-// pre-fix the wrapper awaited WITHOUT `return`, dropping it at the wrapper.
-// The B6-6 DRL guard (DiceRollResult.handlers.js: `const refusal =
-// onTacticalMind ? await onTacticalMind({ dieValue, success }) : undefined;
-// if (refusal) return;`) consumes that return. Doubly inert today — the
-// handleTacticalMind executor (CLA-352) returns NOTHING on any leg (its
-// refusal honesty rides popup + log) — but the caller-chain-consumes-return
-// contract must be honest BEFORE any executor grows a payload. Mirror:
-// CharSheet.darkOnesLuckWrapper.test.jsx (B6-5). Seam unique to this file:
-// the CharSheet.jsx wrapper itself — the executor body is pinned in
-// CharSheet.handlers4.test.jsx (handleTacticalMind describe), and the DRL
-// consumer side in DiceRollResult.handlers.test.js. renderPopup is mocked
-// here ONLY to CAPTURE popupHandlers — the CharSheet.modals.jsx wiring has
-// its own lane files (CharSheet.modals.*).
+// @maintained-by-ai 2026-12-27 05:34:08
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -287,12 +272,10 @@ describe("handleTacticalMindWrapped — wrapper contract (C4, tactical twin of B
 
     const result = await handlers.onTacticalMind({ dieValue: 7, success: false });
 
-    // Verbatim — the SAME object the executor resolved with, field-for-field
-    // the B6-5 template pin's shape (type/payload.type/name).
+    // Verbatim identity — the SAME object reference the executor resolved
+    // with (stronger than field-for-field: a dropped `return` or any wrapper
+    // mutation of the payload fails here).
     expect(result).toBe(refusalPayload);
-    expect(result.type).toBe('popup');
-    expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.name).toBe('Tactical Mind');
 
     // The wrapper's plumbing into the executor: the popup's dieValue rides
     // as tacticalMindDie and the GM-declared success as tacticalSuccess,

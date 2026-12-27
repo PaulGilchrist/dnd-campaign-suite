@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-27 03:08:40
 // SavePromptModal — rolling (roll/resolve layer of the save prompt).
 //
 // Owned HERE (each leg exact-pins the full .sp-result-breakdown string AND
@@ -11,15 +11,17 @@
 // - Explicit-flag advantage+disadvantage offset (fixpass#453, #1938/#1945
 //   handoff): with BOTH explicit prompt flags the modal OFFSETS to a plain
 //   d20 — one physical die, mode 'normal', no mode label — the RAW-correct
-//   net shared with the concentration twin (concentrationPromptRoll.js:81/
-//   :100) and the campaign-log wording '(advantage & disadvantage cancel)'
+//   net shared with the concentration twin (concentrationPromptRoll.js
+//   cancelConcentrationForcedModeIfArmed's hasAdvantage === hasDisadvantage
+//   offset) and the campaign-log wording '(advantage & disadvantage cancel)'
 //   (savePrompt.js describeSaveRoll). The pre-#453 keep-the-min face
 //   (disadvantage won over an explicit advantage flag) was a reported source
 //   divergence; this pin flipped WITH the fix, exactly as its old header
 //   anticipated. Both input badges still render (honest inputs); the plain
 //   roll is the net.
 // - DC boundary bracket (#1938: "plain min/DC boundary — keep that split"):
-//   total === DC succeeds (source SavePromptModal.jsx:309 uses >=) AND
+//   total === DC succeeds (SavePromptModal.jsx success seam: total >=
+//   current.saveDc) AND
 //   total === DC-1 fails — together they kill both the >= → > swap and a
 //   >= dc-1 slack mutant. DC+1 adds no discriminating power (integer
 //   > dc-1 is identical to >= dc).
@@ -251,7 +253,8 @@ describe('SavePromptModal — rolling', () => {
   it('offsets to a plain d20 while showing both input badges when the prompt carries both explicit flags', async () => {
     // RAW offset-to-plain-d20 (fixpass#453): with BOTH explicit flags the
     // modal rolls ONE physical d20 — no min, no max, no mode label — matching
-    // the concentration doctrine (concentrationPromptRoll.js:81/:100) and the
+    // the concentration doctrine (cancelConcentrationForcedModeIfArmed's
+    // hasAdvantage === hasDisadvantage offset) and the
     // campaign-log wording '(advantage & disadvantage cancel)' (savePrompt.js
     // describeSaveRoll). The pre-#453 keep-the-min face was a reported source
     // divergence; this pin flipped WITH the fix, exactly as its old header
@@ -283,7 +286,11 @@ describe('SavePromptModal — rolling', () => {
       if (name === 'testTarget' && key === 'activeConditions') return ['charmed'];
       return null;
     });
-    rollD20.mockReturnValue(15);
+    // Result-flipping decoy dice (#1936 idiom): the plain path reads ONLY the
+    // first die (15 ≥ DC 12 → SUCCESS); a leaked disadvantage min-keep mutant
+    // would keep the second die (3 < DC 12 → FAILURE), flipping the on-screen
+    // outcome — not just the die count.
+    rollD20.mockReturnValueOnce(15).mockReturnValueOnce(3);
 
     renderModal();
     await openPrompt();
@@ -342,7 +349,7 @@ describe('SavePromptModal — rolling', () => {
     expect(screen.getByText('d20 (15) + 5')).toBeInTheDocument();
   });
 
-  // ── DC boundary bracket (>= per SavePromptModal.jsx:362) ──
+  // ── DC boundary bracket (>= per the SavePromptModal.jsx success seam) ──
 
   it('counts a save total that exactly meets the DC as a success', async () => {
     rollD20.mockReturnValue(9);

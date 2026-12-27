@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-27 02:49:12
 // Regression pin (fixpass#548, CONSUMPTION-CORRUPTION pair, fourth-key class —
 // MEMBER 1): MoonlightStepResourceModal handleConvert's unguarded SYNC
 // setRuntimeBatch commit. A same-tick double-press re-entered against the
@@ -165,6 +165,9 @@ describe('MoonlightStepResourceModal same-tick double-press', () => {
       'test-campaign'
     );
     expect(handleClose).toHaveBeenCalledTimes(1);
+    // The refused press logged nothing; the re-armed press logs exactly once
+    // (no phantom refuse row, no double row).
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
   });
 
   it('a fresh modal instance is free by construction — reopen-and-convert stays legal', () => {
@@ -176,6 +179,7 @@ describe('MoonlightStepResourceModal same-tick double-press', () => {
     const first = renderModal();
     fireEvent.click(getConvertButton());
     expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledTimes(1);
+    expect(first.handleClose).toHaveBeenCalledTimes(1);
     first.unmount();
 
     // Mirror after the first conversion: 1 slot, 1 use — still convertible.

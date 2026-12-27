@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:07:34
 // Lane: mount-proof testid for the maps list → editor navigation.
 //
 // The editor root carries data-testid="map-editor" (Map.jsx indoor root;
@@ -19,7 +19,7 @@
 //   zero → re-Open → exactly one again.
 
 import { useState } from 'react';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MapsManager from '../maps-manager/MapsManager.jsx';
 import Map from './Map.jsx';
@@ -113,7 +113,7 @@ const editorTestids = () => screen.queryAllByTestId('map-editor');
 
 describe('map editor mount-proof testid (list → Open navigation)', () => {
     beforeEach(() => {
-        cleanup();
+        // No explicit cleanup() — src/test/setup.js runs RTL cleanup() in afterEach.
         vi.clearAllMocks();
         mapsService.loadMaps.mockResolvedValue({ maps: [MAP_ROW] });
         clearRuntimeState('test-campaign');

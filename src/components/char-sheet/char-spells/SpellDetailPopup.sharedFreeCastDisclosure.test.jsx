@@ -1,25 +1,25 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
-// Run-AA backlog improvement — spent-grant disclosure for the SHARED free-cast pool.
-// Pre-change face: a spent Magic Initiate grant (`Level 1 Spell [Instance 1]`, a
-// non-perSpellTracking free_spell entry keyed by the feature latch
-// _Level_1_Spell_[Instance_1]_freeCastCount) dropped the `Free Cast` line SILENTLY,
-// exactly the friction `7afebc22e` removed for the per-spell lanes. The popup now
-// renders the feature-scoped spent line in the same .spell-detail-free-cast slot —
-// Magic Initiate's synthesized instance name reads as the PARENT FEAT ('Magic
-// Initiate'); other shared pools name themselves — and, because
-// perSpellFreeCastLatchKey now also answers the shared latch key, an OPEN popup
-// live-adopts a scoped PATCH of it (the 52e60a1aa trigger rides the shared lane too).
-// These tests pin:
-//   - spent shared latch (0) → feature-scoped spent line, free line SUPPRESSED,
-//     selector collapsed to the payable row (cast payload still pays — display-only);
-//   - available shared latch (null / >= 1) → the `Free Cast` line, no spent line;
-//   - a shared grant NOT listing the opened spell → neither line (control);
-//   - live flip while OPEN (spent → fresh and fresh → spent), no close/re-open;
-//   - server-first: the popup adopts via the store subscription and never POSTs.
+// @maintained-by-ai 2026-12-26 21:00:26
+// SpellDetailPopup — spent SHARED-pool free-cast grant disclosure (component contract).
+// The channel logic (shared-pool spent scan, spell scoping, the feature-keyed latch
+// key) is owned by spellPreparationService.spentFreeCastDisclosure.test.js; the
+// per-spell lane's spent/available faces, the cast-pays payload, the selector
+// collapse and BOTH live flip directions are owned by the sibling
+// SpellDetailPopup.spentFreeCastDisclosure / .freeCast / .freeCastLiveAdoption
+// files. This file pins only what is UNIQUE to the shared pool — a
+// non-perSpellTracking free_spell entry keyed by the feature latch (Magic
+// Initiate's `Level 1 Spell [Instance 1]` → `_Level_1_Spell_[Instance_1]_freeCastCount`):
+//   - spent shared latch (0) → the FEATURE-SCOPED spent line (no "of <Spell>"
+//     segment — SpentFreeCastNotice's object-disclosure branch), the free line
+//     SUPPRESSED, both riding the single .spell-detail-free-cast slot;
+//   - available shared latch (fresh null) → the `Free Cast` line, the base row
+//     selected AND still payable at zero slots, no spent line;
+//   - a shared grant NOT listing the opened spell → neither line (scope control);
+//   - live flip while OPEN (fresh → spent) on the shared latch key: the popup
+//     adopts via the store subscription and never POSTs.
 // The REAL runtime store is mounted on purpose (fetch stays the inert global):
 // the flip under test IS the store notification the SSE echo lane drives.
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SpellDetailPopup from './SpellDetailPopup.jsx';
 import { setRuntimeValue, clearRuntimeState } from '../../../hooks/runtime/useRuntimeState.js';
@@ -112,18 +112,16 @@ describe('SpellDetailPopup — spent SHARED-pool free-cast grant discloses its s
   });
 
   const renderPopup = (spell = BURNING_HANDS) => {
-    const onCast = vi.fn();
     render(
       <SpellDetailPopup
         spell={spell}
         playerStats={makeWarlockStats()}
         campaignName={CAMPAIGN}
         onClose={vi.fn()}
-        onCast={onCast}
+        onCast={vi.fn()}
         upcastLevels={damageLadderLevels()}
       />
     );
-    return onCast;
   };
 
   it('spent shared latch (0): feature-scoped spent line renders, free line suppressed', () => {
@@ -132,43 +130,23 @@ describe('SpellDetailPopup — spent SHARED-pool free-cast grant discloses its s
 
     expect(screen.getByText(SHARED_SPENT_TEXT)).toBeInTheDocument();
     expect(screen.queryByText(FREE_CAST_TEXT)).not.toBeInTheDocument();
-    // The disclosure rides the SAME .spell-detail-free-cast slot.
+    // The disclosure rides the SAME .spell-detail-free-cast slot — and its very
+    // presence proves the spent pool denies authorization (the notice is gated
+    // on !freeCastAuthorized, so a wrongly-authorized cast cannot hide it).
     const lines = [...document.querySelectorAll('.spell-detail-free-cast')];
     expect(lines.length).toBe(1);
     expect(lines[0].textContent).toContain('spent until your next Long Rest');
   });
 
-  it('spent shared latch: the cast still pays honestly (disclosure is display-only)', () => {
-    act(() => setRuntimeValue('HexWarlock', SHARED_LATCH_KEY, 0, CAMPAIGN));
-    const onCast = renderPopup();
-
-    // Selector collapses to the payable Pact row exactly as the per-spell spent face.
-    expect(screen.getAllByRole('radio')).toHaveLength(1);
-    expect(screen.getByRole('radio', { name: /Level 5/ })).toBeChecked();
-
-    fireEvent.click(screen.getByRole('button', { name: /Cast Spell/ }));
-    const payload = onCast.mock.calls[0][0];
-    expect(payload.freeCastAuthorized).toBe(false);
-    expect(payload.isUpcast).toBe(true);
-    expect(payload.upcastLevel).toBe(5);
-    // The popup only discloses — it never consumes or writes latches.
-    expect(fetchSpy).toHaveBeenCalledTimes(1); // exactly the seed's own POST
-  });
-
-  it('available shared latch (fresh null): free line shows, spent line absent', () => {
+  it('available shared latch (fresh null): free line shows, base row selected and payable at zero slots', () => {
     renderPopup();
 
     expect(screen.getByText(FREE_CAST_TEXT)).toBeInTheDocument();
     expect(screen.queryByText(SHARED_SPENT_TEXT)).not.toBeInTheDocument();
+    // CLA-312: the level-fixed grant defaults the selector to the base row and
+    // keeps it selectable at zero slots, or the daily free cast is unreachable.
     expect(screen.getByRole('radio', { name: /Level 1/ })).toBeChecked();
-  });
-
-  it('available shared latch (count >= 1): free line shows, spent line absent', () => {
-    act(() => setRuntimeValue('HexWarlock', SHARED_LATCH_KEY, 1, CAMPAIGN));
-    renderPopup();
-
-    expect(screen.getByText(FREE_CAST_TEXT)).toBeInTheDocument();
-    expect(screen.queryByText(SHARED_SPENT_TEXT)).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Level 1/ })).toBeEnabled();
   });
 
   it('a shared grant NOT covering the opened spell shows neither line (control)', () => {
@@ -177,24 +155,6 @@ describe('SpellDetailPopup — spent SHARED-pool free-cast grant discloses its s
 
     expect(screen.queryByText(FREE_CAST_TEXT)).not.toBeInTheDocument();
     expect(screen.queryByText(SHARED_SPENT_TEXT)).not.toBeInTheDocument();
-  });
-
-  it('live adoption while OPEN: shared latch 0 → null flips spent → free, no close/re-open', () => {
-    act(() => setRuntimeValue('HexWarlock', SHARED_LATCH_KEY, 0, CAMPAIGN));
-    renderPopup();
-    expect(screen.getByText(SHARED_SPENT_TEXT)).toBeInTheDocument();
-
-    act(() => setRuntimeValue('HexWarlock', SHARED_LATCH_KEY, null, CAMPAIGN));
-
-    expect(screen.queryByText(SHARED_SPENT_TEXT)).not.toBeInTheDocument();
-    expect(screen.getByText(FREE_CAST_TEXT)).toBeInTheDocument();
-    // CLA-312 default re-anchors live: the armed level-fixed grant re-selects the
-    // base row and keeps it payable at zero slots.
-    expect(screen.getAllByRole('radio')).toHaveLength(2);
-    expect(screen.getByRole('radio', { name: /Level 1/ })).toBeChecked();
-    expect(screen.getByRole('radio', { name: /Level 1/ })).toBeEnabled();
-    // Seed + flip = 2 POSTs, both issued by the test — the popup never writes back.
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
   it('live adoption while OPEN: fresh shared latch → 0 mounts the spent line, free line goes', () => {

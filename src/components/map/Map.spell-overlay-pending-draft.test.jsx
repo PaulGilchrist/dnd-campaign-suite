@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-26 23:06:25
 // ─── Lane: spell-overlay drag-hint render draft × per-active-map scope law ──
 // bug-overlay-pending-draft-missing-mapname: the cone/line/cube confirm draft
 // built by Map.jsx's buildPendingOverlay never carried the active map's slug,
@@ -8,11 +8,13 @@
 // `SpellOverlayRenderer: skipping malformed overlay "pending"` and the live
 // angle preview never drew. The fix stamps mapName in buildPendingOverlay;
 // the committed row is untouched (useSpellOverlay.addOverlay owns the wire
-// stamp). OWNED here: the draft reaches the renderer with the active map's
-// slug — it renders and trips zero guard errors. Draft *creation* semantics
-// live in useSpellHandlers.test.js; the scope law itself in
-// hooks/useSpellOverlay.map-scope.test.js; dialog tier in
-// Map.spell-overlay-confirm.test.jsx.
+// stamp). OWNED here: the Map.jsx draft-render wiring — a disarmed board
+// draws no pending row, and an armed draft reaches the REAL renderer with the
+// active map's slug (draws, zero guard errors, zero wire writes). Draft
+// *creation* semantics live in useSpellHandlers.test.js; the scope law itself
+// in hooks/useSpellOverlay.map-scope.test.js; dialog tier in
+// Map.spell-overlay-confirm.test.jsx; renderer guard/geometry in
+// SpellOverlayRenderer.test.jsx.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -78,7 +80,7 @@ const rerenderMap = (rerender) => rerender(
         onBack={vi.fn()} onEncounterCreated={vi.fn()} onPoiEntered={vi.fn()} />
 );
 
-describe('spell-overlay drag-hint draft carries the active map (Map.jsx)', () => {
+describe('spell-overlay drag-hint draft render lane (Map.jsx)', () => {
     let errSpy;
 
     beforeEach(async () => {
@@ -112,11 +114,16 @@ describe('spell-overlay drag-hint draft carries the active map (Map.jsx)', () =>
         vi.restoreAllMocks();
     });
 
-    it('the pending draft renders with the board slug and trips zero guard errors', async () => {
+    it('a disarmed board draws nothing; once armed, the cone draft renders past the slug guard and never touches the wire', async () => {
         const { container, rerender } = renderMap();
         await waitFor(() => expect(document.querySelector('svg.grid-svg')).toBeTruthy());
 
-        // Arm the wand on a DRAG-HINT shape (cone) — the shape family whose
+        // Phase 1 — disarmed baseline: no draft exists, so buildPendingOverlay's
+        // null guard must yield no pending row: zero groups, zero guard spam.
+        expect(container.querySelectorAll('.spell-overlay-layer g.spell-overlay-group')).toHaveLength(0);
+        expect(errSpy).not.toHaveBeenCalledWith(expect.stringContaining('skipping malformed overlay'));
+
+        // Phase 2 — arm the wand on a DRAG-HINT shape (cone), the family whose
         // placement rides the spellDraft confirm-draft lane.
         fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
         fireEvent.change(container.querySelector('.spell-overlay-controls select'), { target: { value: 'cone' } });
@@ -127,17 +134,13 @@ describe('spell-overlay drag-hint draft carries the active map (Map.jsx)', () =>
         rerenderMap(rerender);
 
         // The draft drew (overlays are empty, so the single group IS the
-        // pending preview) and the shared isValidOverlay guard never fired.
+        // pending preview). Its very acceptance proves the row cleared
+        // isValidOverlay — which demands a non-empty mapName — and
+        // transitively pins the draft's shape/coord bytes passing through
+        // buildPendingOverlay; the guard never logged.
         expect(container.querySelectorAll('.spell-overlay-layer g.spell-overlay-group')).toHaveLength(1);
         expect(errSpy).not.toHaveBeenCalledWith(expect.stringContaining('skipping malformed overlay'));
         // Render input only — the draft never reaches the wire lane.
         expect(overlayState.addOverlay).not.toHaveBeenCalled();
-    });
-
-    it('no draft, no pending render — a disarmed board draws zero groups and zero errors', async () => {
-        const { container } = renderMap();
-        await waitFor(() => expect(document.querySelector('svg.grid-svg')).toBeTruthy());
-        expect(container.querySelectorAll('.spell-overlay-layer g.spell-overlay-group')).toHaveLength(0);
-        expect(errSpy).not.toHaveBeenCalledWith(expect.stringContaining('skipping malformed overlay'));
     });
 });

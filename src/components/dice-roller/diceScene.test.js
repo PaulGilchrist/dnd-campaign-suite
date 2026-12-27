@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-27 00:55:03
 // Landing-placement contract for the 3D scene. The scene constructor needs
 // WebGL (jsdom has none), so only the pure, rng-injected landing math is
 // unit-tested here; the flight/animation lanes are verified live (Playwright)
@@ -10,13 +10,16 @@ import { landingSpots } from './diceScene';
 const PAIR_SEPARATION = 2.6;
 
 describe('landingSpots — single die', () => {
-    it('lands inside the margin-clamped frame', () => {
+    it('returns one spot per single die, inside the margin-clamped frame', () => {
         for (let i = 0; i < 50; i += 1) {
-            const [spot] = landingSpots(1, 8, 6, 2.4);
+            const spots = landingSpots(1, 8, 6, 2.4);
+            expect(spots).toHaveLength(1);
+            const [spot] = spots;
             expect(Math.abs(spot.x)).toBeLessThanOrEqual(8 - 2.4 + 1e-9);
-            // The +0.4 y bias dnd-tools shipped rides on top of the clamp.
+            // The +0.4 y bias dnd-tools shipped rides on top of the clamp:
+            // the biased band is [-maxY + 0.4, maxY + 0.4].
             expect(spot.y).toBeLessThanOrEqual(6 - 2.4 + 0.4 + 1e-9);
-            expect(spot.y).toBeGreaterThanOrEqual(-(6 - 2.4) - 1e-9);
+            expect(spot.y).toBeGreaterThanOrEqual(-(6 - 2.4) + 0.4 - 1e-9);
         }
     });
 
@@ -50,18 +53,16 @@ describe('landingSpots — percentile pair (d100)', () => {
         expect(spots[1].y).toBeCloseTo(-0.25);
     });
 
-    it('keeps both dice inside the frame on a narrow viewport (y clamps, x degrades to the separation)', () => {
+    it('keeps both dice inside the frame on a narrow viewport (y clamps, pair stays centered)', () => {
         // halfW smaller than the separation: the pair still lands centered,
         // hugging the frame — graceful edge clamp, never off-screen centers.
         const spots = landingSpots(2, 3, 3, 2.4, () => 0.99);
         for (const spot of spots) {
             expect(Math.abs(spot.y)).toBeLessThanOrEqual(3 - 2.4 + 1e-9);
         }
-        expect(spots[1].x - spots[0].x).toBeCloseTo(PAIR_SEPARATION, 9);
-    });
-
-    it('returns one spot for one die and two for the pair', () => {
-        expect(landingSpots(1, 8, 6, 2.4)).toHaveLength(1);
-        expect(landingSpots(2, 8, 6, 2.4)).toHaveLength(2);
+        // The centered spread needs no margin budget (cxRange floors at 0),
+        // so even an off-center rng keeps the pair symmetric about x = 0.
+        expect(spots[0].x).toBeCloseTo(-PAIR_SEPARATION / 2);
+        expect(spots[1].x).toBeCloseTo(PAIR_SEPARATION / 2);
     });
 });

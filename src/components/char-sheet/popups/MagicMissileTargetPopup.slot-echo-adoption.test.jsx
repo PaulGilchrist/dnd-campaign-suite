@@ -1,18 +1,15 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-04
-// Run-AK backlog improvement — MM dart popup slot-echo adoption. Pre-change the
-// popup was a mount-time snapshot: a concurrent tab draining the payable tier
-// mid-dwell left an ENABLED Cast All Missiles CTA with zero blocked copy (the
-// commit-side refuse-on-unpaid gate 347b25058 is the enforcement — untouched
-// here; this lane pins the UI face only). The popup now mounts a READ-ONLY
-// useRuntimeValue trigger on spell_slots_level_<effective tier> (the exact key
-// consumeBaseSlot/consumeUpcastSlot charge, with the same stored ?? max
-// arithmetic — 52e60a1aa SpellDetailPopup adoption idiom, sibling of the
-// ResourcePoolModal 12decd2f8 stale-dwell pins). The REAL runtime store is
-// mounted on purpose: the mid-dwell flip under test IS the store notification
-// the SSE echo lane drives (getStore-set + notify, zero POSTs — fetch stays a
-// census spy proving the subscription never writes back).
-import { render, screen, fireEvent, act } from '@testing-library/react';
+// @maintained-by-ai 2026-12-26 22:24:41
+// MM dart popup slot-echo adoption: a concurrent tab draining the payable tier
+// mid-dwell must flip the CTA and say why (the commit-side refuse-on-unpaid
+// gate 347b25058 is untouched — this lane pins the UI face only). The popup
+// mounts a READ-ONLY useRuntimeValue trigger on spell_slots_level_<effective
+// tier> with the same stored ?? max arithmetic as the payment leaves
+// (consumeBaseSlot/consumeUpcastSlot). The REAL runtime store is mounted on
+// purpose: the mid-dwell flip under test IS the store notification the SSE
+// echo lane drives (getStore-set + notify, zero POSTs — fetch stays a census
+// spy proving the subscription never writes back).
+import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const mockGetCastBlockReason = vi.fn();
@@ -92,7 +89,7 @@ afterEach(() => {
 });
 
 describe('MagicMissileTargetPopup — slot-echo adoption mid-dwell', () => {
-  it('an external mid-dwell drain disables the CTA and renders the shared .resource-pool-blocked copy with zero writes', async () => {
+  it('an external mid-dwell drain disables the CTA with the blocked copy and a stale click is inert; a refill re-enables it — zero writes on both legs', async () => {
     getStore(CASTER).set(LV1_KEY, 1);
     const onConfirm = vi.fn();
     render(popup({ onConfirm }));
@@ -116,41 +113,33 @@ describe('MagicMissileTargetPopup — slot-echo adoption mid-dwell', () => {
     fireEvent.click(castButton());
     expect(onConfirm).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
-  });
 
-  it('is bidirectional: an external refill back to ≥1 re-enables the CTA and removes the copy, no close/re-open', async () => {
-    render(popup());
-    await flush();
-    expect(castButton()).not.toBeDisabled();
-
-    echoWrite(LV1_KEY, 0);
-    expect(castButton()).toBeDisabled();
-    expect(depletedNote()).toBeInTheDocument();
-
+    // The same subscription runs both directions: a refill echo re-enables
+    // the CTA and removes the copy with no close/re-open.
     echoWrite(LV1_KEY, 2);
     expect(castButton()).not.toBeDisabled();
     expect(depletedNote()).not.toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('fresh-open parity: opening with the payable tier already at 0 shows the same blocked face', () => {
+  it('mount-time availability arithmetic: a stored 0 blocks with the same copy as the echo face; an absent bucket falls back to the spellAbilities max', async () => {
+    // Stored 0 at mount — identical blocked face (copy + disabled CTA) to the
+    // mid-dwell echo face: the open-time and dwell-time faces agree.
     getStore(CASTER).set(LV1_KEY, 0);
     render(popup());
-
-    // The blocked face is present at MOUNT — identical copy and disabled CTA
-    // to the mid-dwell echo face (open-time and dwell-time faces agree).
+    await flush();
     expect(depletedNote()).toBeInTheDocument();
     expect(depletedNote().textContent).toContain(DEPLETED_LV1);
     expect(castButton()).toBeDisabled();
-  });
+    cleanup();
+    clearRuntimeState(CASTER);
 
-  it('mirrors the payment availability arithmetic: absent bucket falls back to the spellAbilities max', async () => {
     // Absent bucket + max 4 → payable (consumeBaseSlot null-fallback face).
-    const { unmount } = render(popup());
+    render(popup());
     await flush();
     expect(castButton()).not.toBeDisabled();
     expect(depletedNote()).not.toBeInTheDocument();
-    unmount();
+    cleanup();
 
     // Absent bucket + max 0 → the payment leaf would refuse, so the face blocks.
     render(popup({ playerStats: makePlayerStats({ spellAbilities: { spell_slots_level_1: 0 } }) }));
@@ -174,7 +163,7 @@ describe('MagicMissileTargetPopup — slot-echo adoption mid-dwell', () => {
     expect(depletedNote().textContent).toContain('You have no level 3 spell slots remaining.');
   });
 
-  it('stays independent of the 58abb0dfe ward warning: both faces render together, neither gates the other', async () => {
+  it('stays independent of the ward warning: both faces render together, neither gates the other', async () => {
     mockGetCastBlockReason.mockResolvedValue(GLOBE_REASON);
     getStore(CASTER).set(LV1_KEY, 2);
     render(popup());
@@ -192,7 +181,7 @@ describe('MagicMissileTargetPopup — slot-echo adoption mid-dwell', () => {
     expect(castButton()).toBeDisabled();
   });
 
-  it('a caster-less mount stays ungated: the legacy seam face is byte-unchanged', async () => {
+  it('a caster-less mount stays ungated: no slot face, ward leaf never read, zero fetches', async () => {
     render(popup({ playerStats: undefined }));
     await flush();
 

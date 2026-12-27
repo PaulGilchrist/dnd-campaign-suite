@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 00:58:32
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HexMapToolbar from './HexMapToolbar.jsx';
@@ -125,11 +125,21 @@ describe('HexMapToolbar', () => {
         expect(container.querySelector('.terrain-selector')).toBeNull();
 
         // Default-prop arm: isLocalhost defaults to false (safe read-only),
-        // so the editor cluster, terrain selector and grid input stay hidden.
+        // so the editor cluster, terrain selector and grid input stay hidden
+        // — full byte-order census (no 3D handler supplied here).
         const noHost = { ...props };
         delete noHost.isLocalhost;
         render(<HexMapToolbar {...noHost} />, { container });
-        expect(titleBytes()).not.toContain(TOOL_TITLES[TOOL_PAINT]);
+        expect(titleBytes()).toEqual([
+            'Back to maps',
+            TOOL_TITLES[TOOL_TRAVEL],
+            'Open POI panel',
+            'Manage marching order',
+            'Print map',
+            'Zoom in',
+            'Zoom out',
+            'Reset view',
+        ]);
         expect(container.querySelector('.terrain-selector')).toBeNull();
         expect(container.querySelector('.hex-map-grid-size')).toBeNull();
     });
@@ -277,8 +287,13 @@ describe('HexMapToolbar', () => {
         expect(face()).toHaveClass('active');
     });
 
-    it('clicking a swatch selects that terrain and arms the paint tool', () => {
-        renderToolbar({ tool: TOOL_PAINT });
+    it('swatch click selects the terrain and arms paint; only the selected swatch is active', () => {
+        renderToolbar({ tool: TOOL_PAINT, selectedTerrain: 'forest' });
+        // Only the selected terrain's swatch carries the active face.
+        expect(screen.getByTitle('Forest')).toHaveClass('active');
+        expect(screen.getByTitle('Grassland')).not.toHaveClass('active');
+        expect(screen.getByTitle('Water')).not.toHaveClass('active');
+
         fireEvent.click(screen.getByTitle('Forest'));
         expect(props.setSelectedTerrain).toHaveBeenCalledTimes(1);
         expect(props.setSelectedTerrain).toHaveBeenCalledWith('forest');
@@ -292,13 +307,6 @@ describe('HexMapToolbar', () => {
         fireEvent.click(screen.getByTitle('Water'));
         expect(props.setSelectedTerrain).toHaveBeenCalledWith('water');
         expect(props.setTool).toHaveBeenCalledWith(TOOL_PAINT);
-    });
-
-    it('marks only the selected terrain swatch as active', () => {
-        renderToolbar({ tool: TOOL_PAINT, selectedTerrain: 'forest' });
-        expect(screen.getByTitle('Forest')).toHaveClass('active');
-        expect(screen.getByTitle('Grassland')).not.toHaveClass('active');
-        expect(screen.getByTitle('Water')).not.toHaveClass('active');
     });
 
     it.each([

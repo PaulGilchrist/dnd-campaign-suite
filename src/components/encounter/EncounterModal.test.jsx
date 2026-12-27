@@ -1,16 +1,22 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
-/* Lane — EncounterModal internals: the isOpen render gate, save-mode chrome smoke
- * (title + labelled input + placeholder), Enter-key commit in save mode, load-list
- * SORTING by effectiveXP (null/missing first) with verbatim quoted row aria labels,
- * real formatEncounterName display names ('dragon-lair' → 'Dragon Lair' while
+// @maintained-by-ai 2026-12-27 04:16:08
+/* Lane — EncounterModal internals: the isOpen render gate (this file is the
+ * CLOSED-MODEL gate owner — load-highlight.test.jsx delegates it here),
+ * save-mode chrome smoke (title + labelled input + placeholder), Enter-key
+ * commit in save mode, the load LIST render: SORTING by effectiveXP
+ * (null/missing first) with verbatim quoted row aria labels, real
+ * formatEncounterName display names ('dragon-lair' → 'Dragon Lair' while
  * payloads stay raw), the conditional thousands-separated XP label, the
- * `enc.description &&` preview arm, and the rename STATE lane: Enter dispatches the
- * commit exactly once with the trimmed payload, a successful commit restores the
- * list, and a second pen click re-seeds the OTHER row. The REAL formatEncounterName
- * runs under test (identity mock deleted). MarkdownPreview is a lightweight stub
- * (sanitize/markdown rendering is owned by its own lane); only the preview
- * conditional is pinned here.
+ * `enc.description &&` preview arm, and the rename STATE lane: Enter
+ * dispatches the commit exactly once with the trimmed payload, a successful
+ * commit restores the list, and a second pen click re-seeds the OTHER row.
+ * The REAL formatEncounterName runs under test (identity mock deleted).
+ * MarkdownPreview is a lightweight stub (sanitize/markdown rendering is owned
+ * by its own lane); only the preview conditional is pinned here.
+ * 2026-12-27 improve-and-trim (7 → 6 tests): the XP-label test folded into
+ * the sort test (one load-list render, fixture covers both conditionals);
+ * the Save button assertion dropped from the chrome smoke (name-gate owns
+ * the button stronger — mount-disabled + live gate — kit-chrome its classes).
  * Owned elsewhere — never re-pinned in this file:
  *   blank-name disable family (save + rename, click AND Enter lanes) —
  *     EncounterModal.name-gate.test.jsx; inline-error-clears-on-edit —
@@ -28,15 +34,15 @@
  *     reset — EncounterModal.rename-cancel-reset.test.jsx; Escape/backdrop ×-parity
  *     and the header Close button — EncounterModal.escape-backdrop-close.test.jsx;
  *     row icon title↔aria census — EncounterModal.row-icon-titles.test.jsx; print
- *     lane — EncounterModal.print-sheet.test.jsx. Builder side: Save-commit #399,
+ *     lane — EncounterModal.print-sheet.test.jsx; deep-link row highlight —
+ *     EncounterModal.load-highlight.test.jsx. Builder side: Save-commit #399,
  *     load-hydrate #403, and the builder no-re-confirm pin lives in
  *     EncounterBuilder.delete-confirmation.test.jsx (the former
  *     EncounterBuilder.uncovered-handlers.test.jsx was deleted as vacuous in #2054 —
  *     stale pointer fixed here 2026-11-28).
- * The prop mode==='rename' + renameTarget arm has ZERO production callers (the sole
- * caller, EncounterBuilder via useEncounterManagement, ever passes 'save'|'load');
- * its seed/disable/error coverage stays in name-gate and error-clears-on-change and
- * is reported to the orchestrator as a no-legacy-policy cleanup candidate. */
+ * The former dead `mode==='rename'` prop arm is GONE from the source (rename is
+ * driven solely by the modal-local renameTarget; the historical note lives in
+ * rename-flow's header) — no cleanup candidate remains. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import EncounterModal from './EncounterModal.jsx';
@@ -79,16 +85,15 @@ describe('EncounterModal', () => {
         vi.restoreAllMocks();
     });
 
-    it('renders nothing when isOpen is false', () => {
-        render(<EncounterModal {...createProps({ isOpen: false })} />);
-        expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+    it('renders nothing at all when isOpen is false (the closed-modal render gate)', () => {
+        const { container } = render(<EncounterModal {...createProps({ isOpen: false })} />);
+        expect(container).toBeEmptyDOMElement();
     });
 
-    it('save mode renders the Save Encounter title, the labelled name input with its placeholder, and the Save button', () => {
+    it('save mode renders the Save Encounter title and the labelled name input with its placeholder', () => {
         render(<EncounterModal {...createProps({ mode: 'save' })} />);
         expect(screen.getByRole('heading', { name: 'Save Encounter' })).toBeInTheDocument();
         expect(screen.getByLabelText('Encounter Name')).toHaveAttribute('placeholder', 'e.g., Goblin Ambush');
-        expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
     });
 
     it('Enter in the name input commits the trimmed save exactly once; other keys never dispatch', async () => {
@@ -105,7 +110,7 @@ describe('EncounterModal', () => {
         expect(mockOnSave).not.toHaveBeenCalled();
     });
 
-    it('sorts the load list by effective XP ascending (null/missing sort first) and formats names', () => {
+    it('renders the load list sorted by effective XP ascending (null/missing first) with quoted row labels, formatted display names, and the XP label only where present', () => {
         const encounters = [
             encounter('dragon-lair', { effectiveXP: 1500 }),
             encounter('goblin-ambush', { effectiveXP: 100 }),
@@ -130,17 +135,15 @@ describe('EncounterModal', () => {
         ]);
         // Real formatEncounterName: hyphenated raw name → title-cased display name.
         expect(screen.getByText('Dragon Lair')).toBeInTheDocument();
-    });
-
-    it('shows the thousands-separated XP label only when effectiveXP is present', () => {
-        const encounters = [
-            encounter('dragon-lair', { effectiveXP: 1500 }),
-            encounter('old-map', { effectiveXP: null }),
-            encounter('road-encounter'),
-        ];
-        render(<EncounterModal {...createProps({ mode: 'load', encounters })} />);
+        // Thousands-separated XP label rides ONLY rows with a present value:
+        // one label per XP row (1500 + the two 100s), and the null/missing
+        // effectiveXP rows render no label at all.
         expect(screen.getByText('1,500 effective XP')).toBeInTheDocument();
-        expect(screen.queryAllByText(/effective XP/)).toHaveLength(1);
+        expect(screen.queryAllByText(/effective XP/)).toHaveLength(3);
+        ['road-encounter', 'old-map'].forEach((rawName) => {
+            const row = screen.getByRole('button', { name: `Load "${rawName}"` }).closest('li');
+            expect(row).not.toHaveTextContent(/effective XP/);
+        });
     });
 
     it('renders a description preview only for encounters that have one', () => {

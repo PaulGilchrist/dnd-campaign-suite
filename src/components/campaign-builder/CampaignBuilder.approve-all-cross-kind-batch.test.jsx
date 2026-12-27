@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02: 2026-12-02
+// @maintained-by-ai 2026-12-26 21:17:20
 // Regression (bug-campaignbuilder-approve-all-cross-kind-batch-erased-by-
 // sibling-reload): the header "Approve all (n)" fires one approveAll per kind
 // CONCURRENTLY. When two kinds both fail, the first-completing kind's batch
@@ -11,6 +11,17 @@
 // so the gesture-boundary setError(null) at the top of approveAll is the only
 // clear and the multi-kind CONCAT branch survives. Mirrors
 // CampaignBuilder.approve-all-batch-errors.test.jsx render/mock setup.
+//
+// Strengthened 2026-12-26 (test audit): the SUCCESS-path face was ungated —
+// microtask order let the npc success reload's clear land on a still-null
+// banner, so it passed even if the success-path reload dropped keepError. It
+// now parks the npc success until the settlements banner is LIVE on screen,
+// making an erasing success reload fail deterministically. Cross-file map
+// (verified 2026-12-26, nothing here duplicated elsewhere): single-kind
+// mid-loop erasure → approve-all-batch-errors (which delegates multi-failure
+// accumulation HERE); success-line lifecycle → approve-all-success-disclosure
+// (parks the FAILING kind to protect the success line — the mirror image of
+// the parked SUCCESS here); single-row SSE persistence → error-persistence.
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -71,19 +82,16 @@ const approveAllHeaderButton = () =>
 
 describe('CampaignBuilder approve-all cross-kind batch accumulation', () => {
   let rejectNpc1;
-  let npc1Settled;
 
   beforeEach(() => {
     groupsFixture = withCrossKindBatch();
     rejectNpc1 = null;
-    npc1Settled = null;
     approveDraft.mockReset().mockImplementation(async (_c, kind, row) => {
       if (kind === 'settlements') throw new Error(SETTLEMENT_ERR);
       if (row.id === 'n1') {
         // Park the npc loop until the test releases it — the settlements
         // kind must finish (and set its batch) while this step is in flight.
-        npc1Settled = new Promise((_res, rej) => { rejectNpc1 = rej; });
-        return npc1Settled;
+        return new Promise((_res, rej) => { rejectNpc1 = rej; });
       }
       throw new Error(NPC2_ERR);
     });
@@ -123,9 +131,13 @@ describe('CampaignBuilder approve-all cross-kind batch accumulation', () => {
     expect(approveDraft).toHaveBeenCalledTimes(3);
   });
 
-  it('a sibling kind’s SUCCESS-path reload also keeps the pending failure batch', async () => {
+  it('a sibling kind’s SUCCESS-path reload keeps the already-landed failure batch', async () => {
     // The residual face named in the bug file: a healthy row promoted by one
-    // kind must not erase the other kind's already-set failure batch.
+    // kind must not erase the other kind's already-set failure batch. The
+    // park gate makes the interleaving deterministic — the npc success only
+    // lands AFTER the settlements banner is live on screen, so a success-path
+    // reload that ever dropped keepError would erase a LIVE banner (not a
+    // still-null one) and fail here.
     groupsFixture = {
       ...emptyGroups(),
       settlements: [{ name: 'QAC Hollow', draft: true }],
@@ -134,21 +146,27 @@ describe('CampaignBuilder approve-all cross-kind batch accumulation', () => {
     const { findByText } = renderBuilder();
     await findByText('QAC Hollow');
 
+    let releaseNpc;
     approveDraft.mockImplementation(async (_c, kind, _row) => {
       if (kind === 'settlements') throw new Error(SETTLEMENT_ERR);
-      // npc approve succeeds: the success-path reload must keep the banner.
+      // Park the success until the test releases it — the banner must already
+      // be live when the success-path reload runs.
+      await new Promise(res => { releaseNpc = res; });
       groupsFixture = { ...groupsFixture, npcs: [] };
-      return undefined;
     });
     fireEvent.click(screen.getByRole('button', { name: /Approve all \(2\)/ }));
 
-    // Release order is not deterministic here — wait for the settlements
-    // sentence, then for the npc success reload to have settled, and check
-    // the banner either never got erased or was re-landed by the same
-    // gesture (npcs had no failures, so nothing re-sets it: the keepError
-    // success reload is the only thing that can erase it).
+    // The settlements batch lands while the npc success step is still parked.
     await screen.findByText(/1 of 1 settlements rows failed/);
-    await waitFor(() => expect(screen.queryByText('QAC Healthy Guard')).toBeNull());
     expect(screen.getByRole('alert').textContent).toContain(SETTLEMENT_ERR);
+
+    // Release the parked success: its success-path reload (the keepError site
+    // shared with the failure path) must not touch the live banner.
+    releaseNpc();
+    await waitFor(() => expect(screen.queryByText('QAC Healthy Guard')).toBeNull());
+
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('1 of 1 settlements rows failed — they were NOT saved');
+    expect(alert.textContent).toContain(SETTLEMENT_ERR);
   });
 });

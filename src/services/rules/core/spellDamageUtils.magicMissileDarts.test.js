@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-26 22:58:03
 /* ------------------------------------------------------------------ */
 /*  RUN-BK 2026-12-06 DATA-AUTHORITY LAW — Magic Missile dart ladder  */
 /*                                                                    */
@@ -16,7 +16,10 @@
 /*                                                                    */
 /*  Disk is read, never written here (#2: public/data/** untouched);  */
 /*  rows are the expected values (no hardcoded ladder restated).      */
-/*  Live-path dart rolls through executeMagicMissile are owned by     */
+/*  Slot-level routing is covered by the per-level loop below (a      */
+/*  spell.level misread fails at lv2+); gate/popup upcast routing is  */
+/*  owned by spellGates.magicMissile.test.js. Live-path dart rolls    */
+/*  through executeMagicMissile are owned by                         */
 /*  execution/helpers-magicMissile.test.js + spellCastService.        */
 /*  missile.test.js; this lane pins the derivation itself + its loud  */
 /*  data-hole throws (no silent fallback — no-legacy law).            */
@@ -30,17 +33,12 @@ const MM_5E = spells5e.find(s => s.name === 'Magic Missile');
 const MM_2024 = spells2024.find(s => s.name === 'Magic Missile');
 
 describe('deriveMagicMissileDarts — disk rows are the ONE dart-count authority', () => {
-  it('both ruleset disks carry the full slot ladder 1–9', () => {
-    for (const [label, spell] of [['5e', MM_5E], ['2024', MM_2024]]) {
-      expect(spell, `Magic Missile missing from ${label} disk`).toBeDefined();
-      const rows = spell.damage.damage_at_slot_level;
-      expect(Object.keys(rows).sort((a, b) => a - b)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
-    }
-  });
-
-  it.each([['5e', MM_5E], ['2024', MM_2024]])('%s: every slot level 1–9 derives dart count from its row, per-dart unit stays the row decomposition', (_label, spell) => {
+  it.each([['5e', MM_5E], ['2024', MM_2024]])('%s: full slot ladder 1–9 on disk; every level derives its dart count from its own row, per-dart unit stays the row decomposition', (label, spell) => {
+    expect(spell, `Magic Missile missing from ${label} disk`).toBeDefined();
+    const rows = spell.damage.damage_at_slot_level;
+    expect(Object.keys(rows).sort((a, b) => a - b)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
     for (const level of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
-      const row = spell.damage.damage_at_slot_level[String(level)];
+      const row = rows[String(level)];
       const derived = deriveMagicMissileDarts(spell, level);
       // Dart count is the dice count of the disk row — parsed off the row
       // bytes themselves, never a restated arithmetic ladder.
@@ -54,17 +52,6 @@ describe('deriveMagicMissileDarts — disk rows are the ONE dart-count authority
       expect(derived.dartUnit).toBe('1d4 + 1');
       expect(derived.dartUnit).toBe(MAGIC_MISSILE_DART_UNIT);
     }
-  });
-
-  it('slotLevel reaches the row, not spell.level: an upcast slot resolves the slot-level row', () => {
-    // Gate/popup convention carries the chosen level on metaCtx.slotLevel /
-    // spell.upcastLevel while spell.level stays 1 — derivation takes the
-    // effective slot level directly.
-    const lv1 = deriveMagicMissileDarts(MM_5E, 1);
-    const lv9 = deriveMagicMissileDarts(MM_5E, 9);
-    expect(lv1.dartCount).toBe(3);
-    expect(lv9.dartCount).toBe(11);
-    expect(lv9.row).toBe(MM_5E.damage.damage_at_slot_level['9']);
   });
 
   it('loud on missing rows — no silent fallback to a hardcoded ladder', () => {

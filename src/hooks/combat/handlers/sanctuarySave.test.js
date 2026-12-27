@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 03:24:41
 // Dedicated real-module lane for sanctuarySave.js (the ATTACK-path WIS-save
 // gate), per the Wave 15 coverage-gap ruling (a) — CREATE DEDICATED TESTS
 // (.opencode/plans/test-maintain-gated.md): all seven useLoggedDiceRollAttack.*
@@ -8,27 +8,36 @@
 // sibling — diverged signatures; the attack path takes positional args and
 // returns a bare boolean: true = attack proceeds, false = attack LOST).
 //
-// Face split with sanctuarySave.save-dismissed.test.js, which owns ONLY the
-// dismiss path (listener detach, neutral refusal row, stale-event zero-effect).
+// Face split with the sibling lanes of THIS module:
+//  • sanctuarySave.save-dismissed.test.js — the dismiss path ONLY (listener
+//    detach, neutral refusal row, stale-event zero-effect);
+//  • sanctuarySave.retire-echo.test.js — the fixpass#871 retire-echo honest
+//    exit (SSE null-echo un-stranding, refusal row, terminal listeners);
 // This file owns:
-//  • the early-return faces — no sanctuary effect (null / empty / other
-//    target / self-cast source === attackerName / a different effect) →
-//    true, zero prompt, zero writes, zero popup;
+//  • the early-return faces — no sanctuary effect (null / other target /
+//    self-cast source === attackerName / a different effect) → true, zero
+//    prompt, zero writes, zero popup (the null row subsumes the empty-array
+//    shape: `|| []` makes both take the identical find-undefined path);
 //  • the prompt-registration bytes — the stored pendingSavePrompts row and
 //    the broadcast sendSavePrompt WIS payload (exact, both faces);
 //  • the rolled-save faces — fail → false + failure targetResult row +
 //    save_result row + lost-attack popup; success → true + success row,
-//    NO popup; the roll/total ?? 0 fold; own-row eviction written through
-//    setSavePromptBucket (unrelated rows preserved; the emptied bucket
-//    rides drain-to-evict); a rolled save is never a dismissal;
+//    NO popup; the roll/total ?? 0 fold pinned on BOTH verdict branches
+//    (the two fold sites are identical instances — family law); own-row
+//    eviction written through setSavePromptBucket (unrelated rows preserved;
+//    the emptied bucket rides drain-to-evict); a rolled save is never a
+//    dismissal;
 //  • the saveDc-missing default (console.error + DC 8) and the addEntry
 //    rejection lane (the verdict rides through, the writes stand).
-// The module under test is NEVER mocked — dependency mocks only (the same
-// six-module set the dismissed sibling pins). Store mock is faithful to
-// useRuntimeState.js (reads consume (characterKey, propertyName); writes
-// record the full campaign-keyed tuple for byte pinning AND land in the
-// store, so the resolve-time re-read sees the armed row — the eviction pin
-// is only discriminating against a LIVE bucket).
+// The module under test is NEVER mocked — dependency mocks only. The
+// savePrompt.js mock declares the module's FULL five-function import surface
+// (the dismissed sibling's two-export mock is stale — cross-file
+// recommendation); subscribeToSSE stays REAL (setup.js's inert EventSource
+// keeps it hermetic — this lane never fires an SSE event). Store mock is
+// faithful to useRuntimeState.js (reads consume (characterKey, propertyName);
+// writes record the full campaign-keyed tuple for byte pinning AND land in
+// the store, so the resolve-time re-read sees the armed row — the eviction
+// pin is only discriminating against a LIVE bucket).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../services/ui/logService.js', () => ({
@@ -43,6 +52,12 @@ vi.mock('../../runtime/useRuntimeState.js', () => ({
 vi.mock('../../../services/automation/common/savePrompt.js', () => ({
     setSavePromptBucket: vi.fn(),
     logSaveDismissed: vi.fn(() => Promise.resolve()),
+    // The module imports the full five-function surface; the retire-echo
+    // sibling owns those faces — declared here so the mock stays faithful
+    // to the import graph (never reached on this lane's faces).
+    parseRetiredSavePromptEcho: vi.fn(),
+    findPendingSavePromptByKeySuffix: vi.fn(),
+    logSaveRefusedExternally: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
@@ -129,7 +144,6 @@ describe('sanctuarySave (attack path)', () => {
     describe('no matching sanctuary effect', () => {
         it.each([
             ['null targetEffects', () => null],
-            ['empty targetEffects', () => []],
             ['sanctuary on a different target', () => [sanctuaryEffect({ target: 'OtherAlly' })]],
             ['sanctuary cast by the attacker (self-cast)', () => [sanctuaryEffect({ source: 'Goblin' })]],
             ['a different (non-sanctuary) effect on the target', () => [{ effect: 'shield', target: 'Ally', source: 'Cleric' }]],
@@ -311,20 +325,26 @@ describe('sanctuarySave (attack path)', () => {
             }));
         });
 
-        it('folds a save-result detail carrying neither roll nor total to 0/0', async () => {
+        // Both verdict branches carry the identical `roll ?? 0` / `total ?? 0`
+        // fold (fail path AND success path — identical instances, family law):
+        // a detail carrying neither collapses the row to 0/0 on BOTH.
+        it.each([
+            ['failure', ['sanctuary'], false],
+            ['success', [], true],
+        ])('folds a save-result detail carrying neither roll nor total to 0/0 (%s)', async (saveResult, conditions, success) => {
             armSanctuary();
 
             const invokePromise = handleSanctuarySave('Goblin', 'Ally', CAMPAIGN, vi.fn(), vi.fn());
-            dispatchSaveResult({ promptId: PROMPT_ID, success: false });
+            dispatchSaveResult({ promptId: PROMPT_ID, success });
 
             await invokePromise;
 
             expect(addTargetResult).toHaveBeenCalledWith(CAMPAIGN, {
                 targetName: 'Goblin',
-                saveResult: 'failure',
+                saveResult,
                 roll: 0,
                 total: 0,
-                conditions: ['sanctuary'],
+                conditions,
                 appliedDamage: 0,
             });
         });

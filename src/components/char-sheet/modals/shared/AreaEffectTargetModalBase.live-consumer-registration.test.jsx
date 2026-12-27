@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-26 21:41:00
 // AreaEffectTargetModalBase — live-consumer registration (bug-replayed-save-
 // prompt-resolves-with-zero-consequences). The base owns the queue's page-
 // local `save-result`/`save-dismissed` listeners while processing, which makes
@@ -59,15 +59,15 @@ describe('AreaEffectTargetModalBase — live-consumer registration', () => {
   it('marks pending prompts live while mounted, drops settled ids on drain, keeps survivors, and strips on unmount', () => {
     const view = renderBase();
 
-    // Not processing: nothing marked.
+    // Idle queue: nothing marked.
     expect(hasLiveSaveListener('base-live-1')).toBe(false);
 
-    fireEvent.click(document.querySelector('button'));
+    fireEvent.click(view.getByRole('button', { name: 'Start' }));
     expect(hasLiveSaveListener('base-live-1')).toBe(true);
     expect(hasLiveSaveListener('base-live-2')).toBe(true);
 
     // Settle the first prompt the way the resolve override drains it.
-    fireEvent.click(document.querySelectorAll('button')[1]);
+    fireEvent.click(view.getByRole('button', { name: 'Drain' }));
     expect(hasLiveSaveListener('base-live-1')).toBe(false);
     expect(hasLiveSaveListener('base-live-2')).toBe(true);
 

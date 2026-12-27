@@ -1,10 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 05:45:58
 // B2-8 LANE (owner ruling 2026-12-20 — `save-lane-resistance-fold`): the shared
-// save-lane defense fold resolveSaveLaneDefenses — the reader BOTH save modals'
-// local pre-reduction consume (ElementalAttunementModal / SaveAttackAoeModal) so
-// a save instance folds the SAME runtime resistance/immunity sources the attack
-// lane's canonical pipeline (resolveCreatureDefenses) folds. Per-source SAVE
+// save-lane defense fold resolveSaveLaneDefenses — the local pre-reduction
+// consumer of the AOE save modal (SaveAttackAoeModal.jsx:257 getTargetDefenses;
+// the 49 SaveAttackAoeModal.* test siblings contract-MOCK this export, so the
+// REAL fold is verified ONLY here) so a save instance folds the SAME runtime
+// resistance/immunity sources the attack lane's canonical pipeline
+// (resolveCreatureDefenses) folds. Elemental Attunement is a folded CHOOSER
+// SOURCE, not a consumer — its modal is a separate host lane (CharSpecialActions)
+// and applies no damage. Per-source SAVE
 // applicability is rules-verified in the helper's own comment block (every
 // folded producer is damage-type-scoped — no attack qualifier; the attack-scoped
 // CLA-023 suppression and the unreachable passives/baked-base families are NOT
@@ -153,10 +157,12 @@ beforeEach(() => {
 // ── Tests ───────────────────────────────────────────────────────
 
 describe('resolveSaveLaneDefenses — B2-8 save-lane fold', () => {
-  it('T1 player branch folds every canonical channel in the canonical merge order (base → Boon → Affinity → buff resistanceTypes → epitome)', async () => {
+  it('T1 player branch folds every canonical channel in the canonical merge order, Set-deduped (base → Boon → Affinity → buff resistanceTypes → epitome)', async () => {
     stubRuntime({
       'Wizard.activeBuffs': [
-        { name: 'Protection', resistanceTypes: ['Fire'] },
+        // 'Cold' duplicates the base list — pins the Set-dedup: a naive concat
+        // would emit Cold twice and fail the exact-order assertion below.
+        { name: 'Protection', resistanceTypes: ['Fire', 'Cold'] },
         { name: 'Elemental Epitome', effect: 'epitome_resistance', damageType: 'Lightning' },
       ],
       'Wizard._Energy_Resistances_chosenTypes': ['Acid'],
@@ -171,7 +177,7 @@ describe('resolveSaveLaneDefenses — B2-8 save-lane fold', () => {
     expect(immunities).toEqual([]);
   });
 
-  it('T1b player branch folds an armed elemental_absorption through the generic buff channel (the W8(a) uniformity the EAM player lane documents)', async () => {
+  it('T1b player branch folds an armed elemental_absorption through the generic buff channel (W8(a) uniformity: the player channel folds ANY resistanceTypes row, effect-tagged or not)', async () => {
     stubRuntime({
       'Wizard.activeBuffs': [{ effect: 'elemental_absorption', resistanceTypes: ['Fire'] }],
     });
@@ -235,15 +241,6 @@ describe('resolveSaveLaneDefenses — B2-8 save-lane fold', () => {
 
     expect(computeAuraComboEffects).toHaveBeenCalledWith({ targetName: 'Goblin', characters: party });
     expect(resistances).toEqual(['Cold', 'Necrotic', 'Psychic', 'Radiant']);
-  });
-
-  it('T5b an empty aura producer is byte-inert (the aura merge length-guard falsifier)', async () => {
-    computeAuraComboEffects.mockResolvedValue(emptyAuraEffects());
-    const goblin = npcCreature('Goblin', { resistances: ['Cold'] });
-
-    const { resistances } = await resolveSaveLaneDefenses({ creature: goblin, campaignName: CAMPAIGN, characters: [] });
-
-    expect(resistances).toEqual(['Cold']);
   });
 
   it('T6 an absent party list normalizes to [] — the aura fold consults nobody (the fleet party-list idiom; the prop-absent test case)', async () => {

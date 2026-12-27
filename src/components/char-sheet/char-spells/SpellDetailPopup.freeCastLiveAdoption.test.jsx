@@ -1,22 +1,28 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
-// Run-AA backlog improvement — live latch adoption while OPEN. Pre-change face: the
-// whole SpellDetailPopup was a mount-time snapshot of the runtime bucket, so a
-// scoped PATCH re-arm/consume of the per-spell free-cast latch (the Shadow Magic
-// False Life lane) flipped NEITHER the disclosure lines NOR the collapsed selector
-// until close+re-open. The popup now mounts a READ-ONLY useRuntimeValue trigger on
-// the per-spell latch key (perSpellFreeCastLatchKey), mirroring the Quick Ritual /
-// Overchannel echo-adoption pattern. These tests pin:
-//   - mount faces are byte-identical to the disclosure era (spent → spent line +
-//     collapsed single payable Level-5 row; fresh → free line + Level 1 pre-selected);
-//   - open spent popup + latch → null: spent line unmounts, the Free Cast line
-//     mounts, the ladder re-expands with the base row selected — NO close/re-open;
-//   - the reverse face: open fresh popup + latch → 0: spent line mounts live, the
-//     free line goes, the selector collapses to the consumed face;
+// @maintained-by-ai 2026-12-26 21:00:33
+// SpellDetailPopup — live per-spell free-cast latch adoption while OPEN.
+// Pre-change face: the whole popup was a mount-time snapshot of the runtime
+// bucket, so a scoped PATCH re-arm/consume of the per-spell free-cast latch (the
+// Shadow Magic False Life lane) flipped NEITHER the disclosure lines NOR the
+// collapsed selector until close+re-open. The popup now mounts a READ-ONLY
+// useRuntimeValue trigger on the per-spell latch key (perSpellFreeCastLatchKey),
+// mirroring the Quick Ritual / Overchannel echo-adoption pattern. These tests pin:
+//   - re-arm while OPEN (0 → null): spent line out, Free Cast line in, ladder
+//     re-expands with the base row selected+enabled — AND the cast lane commits
+//     free at base, no close/re-open;
+//   - spend while OPEN (fresh → 0): the reverse face — spent line mounts, free
+//     line goes, selector collapses to the consumed face;
+//   - a bucket change that leaves the grant state intact (null → 2) never
+//     stomps a manual upcast escalation;
+//   - a spell no per-spell grant lists (null derived latch key) mounts clean;
 //   - server-first: the popup adopts via the store subscription and never POSTs —
 //     every /api call in the census is a test seed, none from the popup.
-// The REAL runtime store is mounted on purpose (fetch stays the inert global):
-// the flip under test IS the store notification the SSE echo lane drives.
+// Mount-time spent/available faces and the base-level free payload are pinned in
+// SpellDetailPopup.spentFreeCastDisclosure / .featFreeCastBaseLevel (mocked
+// store); the shared-pool twin of the live flips lives in
+// SpellDetailPopup.sharedFreeCastDisclosure. The REAL runtime store is mounted
+// on purpose (fetch stays the inert global): the flip under test IS the store
+// notification the SSE echo lane drives.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SpellDetailPopup from './SpellDetailPopup.jsx';
@@ -110,21 +116,9 @@ describe('SpellDetailPopup — live per-spell free-cast latch adoption while ope
     return onCast;
   };
 
-  it('mount census is byte-identical: spent latch seeds the spent face + collapsed Level-5 row', () => {
+  it('re-arm while OPEN (latch 0 → null): the face flips live — spent line out, Free Cast line in, ladder re-expands to the base row — and the cast commits free at base, no close/re-open', () => {
     act(() => setRuntimeValue('HexWarlock', LATCH_KEY, 0, CAMPAIGN));
-    renderPopup();
-
-    expect(screen.getByText(SPENT_TEXT)).toBeInTheDocument();
-    expect(screen.queryByText(FREE_CAST_TEXT)).not.toBeInTheDocument();
-    expect(screen.getAllByRole('radio')).toHaveLength(1);
-    expect(screen.getByRole('radio', { name: /Level 5/ })).toBeChecked();
-    // Exactly the seed's own full-store POST — mounting the popup POSTs nothing.
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('re-arm while OPEN (latch 0 → null): spent line unmounts, free line mounts, ladder re-expands to the base row — no close/re-open', () => {
-    act(() => setRuntimeValue('HexWarlock', LATCH_KEY, 0, CAMPAIGN));
-    renderPopup();
+    const onCast = renderPopup();
     expect(screen.getByText(SPENT_TEXT)).toBeInTheDocument();
 
     act(() => setRuntimeValue('HexWarlock', LATCH_KEY, null, CAMPAIGN));
@@ -133,11 +127,19 @@ describe('SpellDetailPopup — live per-spell free-cast latch adoption while ope
     expect(screen.getByText(FREE_CAST_TEXT)).toBeInTheDocument();
     // CLA-312 default re-anchors live exactly as a close+re-open would: the armed
     // level-fixed grant selects the base row and keeps it payable at zero slots.
-    const rows = screen.getAllByRole('radio');
-    expect(rows).toHaveLength(2);
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
     expect(screen.getByRole('radio', { name: /Level 1/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /Level 1/ })).toBeEnabled();
-    // Seed + flip = 2 POSTs, both issued by the test — the popup never writes back.
+
+    // The adoption is real, not cosmetic: the cast lane commits free at the base level.
+    fireEvent.click(screen.getByRole('button', { name: /Cast Spell/ }));
+    expect(onCast).toHaveBeenCalledTimes(1);
+    const payload = onCast.mock.calls[0][0];
+    expect(payload.freeCastAuthorized).toBe(true);
+    expect(payload.isUpcast).toBe(false);
+    expect(payload.upcastLevel).toBeUndefined();
+    // Seed + flip = 2 POSTs, both issued by the test — the popup never writes
+    // back, not even on the cast click.
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
@@ -157,36 +159,25 @@ describe('SpellDetailPopup — live per-spell free-cast latch adoption while ope
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('live adoption feeds the cast lane: after an open re-arm the cast commits free at the base level', () => {
-    act(() => setRuntimeValue('HexWarlock', LATCH_KEY, 0, CAMPAIGN));
-    const onCast = renderPopup();
-    expect(screen.getByText(SPENT_TEXT)).toBeInTheDocument();
-
-    act(() => setRuntimeValue('HexWarlock', LATCH_KEY, null, CAMPAIGN));
-    fireEvent.click(screen.getByRole('button', { name: /Cast Spell/ }));
-
-    const payload = onCast.mock.calls[0][0];
-    expect(payload.freeCastAuthorized).toBe(true);
-    expect(payload.isUpcast).toBe(false);
-    expect(payload.upcastLevel).toBeUndefined();
-  });
-
   it('a manually escalated selection is not re-anchored while the grant state is unchanged', () => {
     renderPopup();
     fireEvent.click(screen.getByRole('radio', { name: /Level 5/ }));
     expect(screen.getByRole('radio', { name: /Level 5/ })).toBeChecked();
 
-    // A bucket change that leaves the base grant state intact (still armed) must
-    // not stomp the manual escalation.
+    // A bucket change that leaves the base grant state intact (still armed:
+    // count >= 1) must not stomp the manual escalation — the selection AND the
+    // escalated (revoked) face both stand.
     act(() => setRuntimeValue('HexWarlock', LATCH_KEY, 2, CAMPAIGN));
     expect(screen.getByRole('radio', { name: /Level 5/ })).toBeChecked();
+    expect(screen.queryByText(FREE_CAST_TEXT)).not.toBeInTheDocument();
     expect(screen.queryByText(SPENT_TEXT)).not.toBeInTheDocument();
   });
 
-  it('a spell NO per-spell grant lists subscribes to nothing and mounts clean on the real store', () => {
-    // Regression (live 2026-12-02): perSpellFreeCastLatchKey answers null for an
-    // ungranted spell, and useRuntimeValue's initial getRuntimeValue read must
-    // tolerate the null key (isCampaignKey(null) threw through the error boundary).
+  it('a spell NO per-spell grant lists mounts clean on the real store — null derived latch key tolerated', () => {
+    // perSpellFreeCastLatchKey answers null for an ungranted spell; the popup's
+    // useRuntimeValue subscription must tolerate it (the hook-level regression is
+    // pinned in useRuntimeState.useRuntimeValue.test.jsx — this pins the
+    // component wiring end-to-end on the real store).
     const HEX = {
       name: 'Hex',
       level: 1,

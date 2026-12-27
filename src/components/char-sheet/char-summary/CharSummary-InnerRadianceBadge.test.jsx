@@ -1,25 +1,33 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
+// @maintained-by-ai 2026-12-26 20:57:43
 //
 // Coverage ownership: the Inner Radiance SUMMARY_BADGE_SPECS gate
 // (CharSummary.jsx — 'innerRadiance' spec) is driven SOLELY by the
 // useSyncedState('innerRadianceActive') scalar, threaded through
-// SummaryBadges via badgeCtx.
+// SummaryBadges via badgeCtx. This file owns the two explicit stored-flag
+// faces of the gate:
+//   - false (explicitly stored off) → badge absent. The gate is a plain
+//     truthiness check, so null/undefined collapse into this one falsy
+//     branch — the null/default face is the all-off absence baseline owned
+//     by CharSummary-FixtureContract.test.jsx and is NOT restated here.
+//   - true (stored on) → badge ON with the buff class + aura tooltip.
 //
 // REGRESSION PIN (bug-charsummary-inner-radiance-badge-always-on):
-// CharSummary.jsx:649 used to store the whole useSyncedState [value, setter]
+// CharSummary.jsx used to store the whole useSyncedState [value, setter]
 // TUPLE (no destructure) into innerRadianceActive, and an array is always
 // truthy — the badge rendered on EVERY character sheet regardless of the
-// stored flag. The default-off face below fails loudly if the tuple-as-gate
-// regresses (the family mock returns the [defaultValue, setter] tuple, so a
-// re-introduced undestructured assignment makes the badge render at `null`).
-// The positive face locks the activation contract of
-// celestialRevelationHandler.js:179 (`setRuntimeValue(name,
-// 'innerRadianceActive', true)` → badge ON).
+// stored flag. The off face below fails loudly if the tuple-as-gate
+// regresses: the family mock returns the [defaultValue, setter] tuple for
+// every key, so a re-introduced undestructured assignment makes
+// innerRadianceActive truthy at `false` and the badge renders.
 //
 // NOT owned here (delegated):
 //   - All-off absence baseline for every default-suppressible badge spec
-//     (incl. 'Inner Radiance') → CharSummary-FixtureContract.test.jsx
+//     (incl. the 'Inner Radiance' null/default face)
+//     → CharSummary-FixtureContract.test.jsx
+//   - The write-side activation contract (celestialRevelationHandler's
+//     setRuntimeValue(name, 'innerRadianceActive', true))
+//     → celestialRevelationHandler.test.js
 
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -52,7 +60,7 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 // Default family behaviour: every key answers its defaultValue (null flags →
-// every toggle badge off). The tuple shape is load-bearing for the pin below.
+// every toggle badge off). The tuple shape is load-bearing for the pin above.
 vi.mock('../../../hooks/runtime/useSyncedState.js', () => ({
     useSyncedState: vi.fn((_name, _key, defaultValue) => [defaultValue, vi.fn()]),
 }));
@@ -106,12 +114,8 @@ function renderSummary() {
 }
 
 describe('CharSummary — Inner Radiance badge gate', () => {
-    it.each([
-        ['null (bucket absent, hook default)', null],
-        ['false', false],
-        ['undefined', undefined],
-    ])('does not render the badge when the stored flag is %s', (_description, value) => {
-        mockInnerRadianceFlag(value);
+    it('does not render the badge when the stored flag is false', () => {
+        mockInnerRadianceFlag(false);
 
         renderSummary();
 

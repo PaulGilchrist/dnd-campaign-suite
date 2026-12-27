@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-07
+// @maintained-by-ai 2026-12-26 23:23:40
 // Regression lane for bug-initiative-monster-hp-input-stale-echo-blur-reverts-live-hp:
 // on a mounted Initiative tab, a combatSummary write arriving from OUTSIDE the tab
 // (SSE echo) is adopted — bar/floater/defeated styling update — but the card key
@@ -8,23 +8,27 @@
 // (zero typing) then committed that stale number over the live server truth and
 // minted a fabricated `hp_change | GM HP override` audit row (live witness: server
 // 35, input stuck on 68, focus+Tab → server back to 68 + "Ogre heals 33 HP" row).
-// Pins, in the leaf lane (displayCreatureUtils props-in, handler callback-out):
-//   - an adopted echo (rerender with the new combatSummary row values) re-syncs the
-//     monster current-HP input to the NEW number, never a lingering stale one
-//   - the max-HP input re-syncs the same way, incl. an Aid/Feast bake moving the
-//     effective max without a cs row change
-//   - after adoption, a bare focus+blur over the REAL handleCreatureHpChange seam
-//     commits NOTHING (zero storage.set, zero setCombatSummary, zero log row)
-//   - a bare focus+blur on the max input (unchanged current AND unchanged base max)
-//     is likewise a silent no-op
-//   - control: a real edit after an adopted echo still commits exactly once with
-//     the honest delta audit row, and the input re-syncs to the stored number
+// Pins, in the leaf lane (props-in, handler callback-out):
+//   - an adopted echo (rerender with the new combatSummary row values) re-syncs
+//     BOTH uncontrolled inputs — current-HP and max-HP — to the NEW numbers, incl.
+//     an Aid/Feast bake moving the effective max without a cs row change
+//   - after adoption, a bare focus+blur on EITHER input over the REAL
+//     handleCreatureHpChange seam commits NOTHING (zero storage.set, zero
+//     setCombatSummary, zero log row) — the hazard leg of the bug
+//   - control: a real edit after an adopted echo still commits exactly once,
+//     updates the board row, and the input re-syncs to the stored number
 // NOT owned here (do not duplicate):
 //   - display bytes / lane census / clamp echoes → CreatureHp.test.jsx
-//   - handler clamp + delta-0 no-op + audit shape → createCreatureHandlers.hp-clamp.test.js
+//   - handler clamp + delta-0 no-op + hp_change audit entry shape →
+//     createCreatureHandlers.hp-clamp.test.js (owns the max-blur no-op and the
+//     exact audit fields, so this lane asserts commit counts, not row bytes)
 //   - card keying / SSE adoption → Initiative.jsx + sseHandlers.js
 // Mock set mirrors createCreatureHandlers.hp-clamp.test.js (+ useRuntimeValue for
 // the leaf, + HpBar mock mirroring CreatureHp.test.jsx).
+// Trimmed 2026-12-26: current/max echo-resync legs consolidated into one test;
+// bare-blur no-op legs (current + max) consolidated into one test; the control's
+// audit-row byte assertions dropped (hp-clamp.test.js pins the entry shape —
+// duplicating them here double-owned the audit contract).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CreatureHp from './CreatureHp.jsx';
@@ -97,7 +101,6 @@ function makeHandlers(creatures) {
     return { handlers, combatSummary, setCombatSummary };
 }
 
-const hpEntry = () => addEntry.mock.calls.find((c) => c[1]?.type === 'hp_change')?.[1];
 const currentInput = () => screen.getByRole('spinbutton', { name: 'Ogre current HP' });
 const maxInput = () => screen.getByRole('spinbutton', { name: 'Ogre max HP' });
 
@@ -134,7 +137,7 @@ describe('CreatureHp — adopted combatSummary echo re-syncs the HP inputs (bug-
         expect(maxInput().value).toBe('85');
     });
 
-    it('after an adopted echo, a bare focus+blur over the real handler seam commits nothing — the stale number can never be typed back over the server truth', () => {
+    it('after an adopted echo, a bare focus+blur on the current or the max input over the real handler seam commits nothing — the stale number can never be typed back over the server truth', () => {
         const { handlers, combatSummary, setCombatSummary } = makeHandlers([
             { ...ogre, currentHp: 35 },
         ]);
@@ -148,20 +151,10 @@ describe('CreatureHp — adopted combatSummary echo re-syncs the HP inputs (bug-
         );
         expect(currentInput().value).toBe('35');
 
-        // The hazard leg: click in, press Tab, ZERO typing.
+        // The hazard leg: click in, press Tab, ZERO typing — on the current input
+        // (unchanged 35) and on the max input (unchanged current AND base max).
         fireEvent.focus(currentInput());
         fireEvent.blur(currentInput());
-
-        expect(storage.set).not.toHaveBeenCalled();
-        expect(setCombatSummary).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-        expect(combatSummary.creatures[0].currentHp).toBe(35);
-    });
-
-    it('a bare focus+blur on the max input (unchanged current AND base max) is a silent no-op too', () => {
-        const { handlers, combatSummary, setCombatSummary } = makeHandlers([{ ...ogre, currentHp: 35 }]);
-        render(<CreatureHp creature={{ ...ogre, currentHp: 35 }} isLocalhost onChange={handlers.handleCreatureHpChange} />);
-
         fireEvent.focus(maxInput());
         fireEvent.blur(maxInput());
 
@@ -190,13 +183,8 @@ describe('CreatureHp — adopted combatSummary echo re-syncs the HP inputs (bug-
         expect(storage.set).toHaveBeenCalledTimes(1);
         expect(setCombatSummary).toHaveBeenCalledTimes(1);
         expect(combatSummary.creatures[0].currentHp).toBe(20);
-        expect(hpEntry()).toMatchObject({
-            type: 'hp_change',
-            targetName: 'Ogre',
-            sourceName: 'GM HP override',
-            delta: -15,
-            currentHp: 20,
-        });
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry.mock.calls[0][1]).toMatchObject({ type: 'hp_change', targetName: 'Ogre' });
         // The commit advances the prop → the value-keyed input re-syncs to 20.
         rerender(
             <CreatureHp creature={{ ...ogre, currentHp: 20 }} isLocalhost onChange={handlers.handleCreatureHpChange} />

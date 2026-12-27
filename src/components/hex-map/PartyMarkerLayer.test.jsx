@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:24:19
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import PartyMarkerLayer from './PartyMarkerLayer.jsx';
@@ -99,6 +99,9 @@ describe('PartyMarkerLayer', () => {
         it.each([
             { travelMode: 'inactive', open: true, visible: ['Start Encounter'], hidden: ['Advance One Hex', 'Cancel Travel'] },
             { travelMode: 'active', open: true, visible: ['Advance One Hex', 'Cancel Travel'], hidden: ['Start Encounter'] },
+            // Closed case per branch: pins the contextMenuOpen guard on BOTH
+            // menu IIFEs (the inactive branch's guard is otherwise unexercised).
+            { travelMode: 'inactive', open: false, visible: [], hidden: ['Start Encounter', 'Advance One Hex', 'Cancel Travel'] },
             { travelMode: 'active', open: false, visible: [], hidden: ['Start Encounter', 'Advance One Hex', 'Cancel Travel'] },
         ])('shows the $travelMode menu only when open ($open)', ({ travelMode, open, visible, hidden }) => {
             renderMarker({ contextMenuOpen: open, travelMode, position: { col: 5, row: 3 } });

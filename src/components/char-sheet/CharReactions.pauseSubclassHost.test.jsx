@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 05:31:47
 // B4-8 (owner ruling 2026-12-20 — standalone-pause-subclass-census): the
 // CharReactions HOST-side pin for the two SYNTHESIS-family pause subclasses the
 // seam now routes (divineFury / damageTypeChoice). Both fire PRE-proceedToDamage
@@ -8,7 +8,10 @@
 // stamps) are pinned seam-side in
 // useAttackDamageResolution.standalonePauseSubclasses.test.js; this file pins
 // the DOM leg — the ReactionModals choosers render the producer's data-driven
-// payload and the wired onChoose/onSkip faces fire from the buttons.
+// payload and the wired onChoose/onSkip faces fire from the buttons. Render +
+// wiring are pinned per face in one test each; the non-canonical 'Thunder or
+// Force' pair proves the divineFury buttons parse the payload instead of
+// hardcoding the shipped 'Necrotic or Radiant' row.
 // Harness: the #869 cantripPickerHost recipe (render the sheet, fire the
 // autoDamageRoll callback, drive the deps bag's REAL setModalState).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -134,62 +137,50 @@ describe('CharReactions — B4-8 synthesis-pause hosts (divineFury / damageTypeC
         diceRollControls.options = null;
     });
 
-    it('the divineFury chooser renders the data-driven type buttons + Skip', async () => {
+    it('divineFury chooser renders the payload-parsed type buttons + Skip; their clicks dispatch onChoose(type) / onSkip', async () => {
         const deps = await fireOaDone();
         const onChoose = vi.fn();
         const onSkip = vi.fn();
         act(() => {
-            deps.setModalState({ divineFuryChoice: { damageType: 'Necrotic or Radiant', onChoose, onSkip } });
+            deps.setModalState({ divineFuryChoice: { damageType: 'Thunder or Force', onChoose, onSkip } });
         });
 
         expect(screen.getByText('Divine Fury — Damage Type')).toBeInTheDocument();
-        // The buttons parse the producer's 'Necrotic or Radiant' — data-driven,
-        // never a hardcoded pair (the hook lane's InlineChoiceModals hardcode).
-        expect(screen.getByRole('button', { name: 'Necrotic' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Radiant' })).toBeInTheDocument();
+        // A non-canonical pair here proves the buttons parse the producer's
+        // damageType — never a hardcoded Necrotic/Radiant pair (the hook lane's
+        // InlineChoiceModals hardcode).
+        expect(screen.getByRole('button', { name: 'Thunder' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Force' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
-    });
 
-    it('the divineFury type button fires onChoose(type); Skip fires onSkip', async () => {
-        const deps = await fireOaDone();
-        const onChoose = vi.fn();
-        const onSkip = vi.fn();
-        act(() => {
-            deps.setModalState({ divineFuryChoice: { damageType: 'Necrotic or Radiant', onChoose, onSkip } });
-        });
-
-        fireEvent.click(screen.getByRole('button', { name: 'Radiant' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Force' }));
         expect(onChoose).toHaveBeenCalledTimes(1);
-        expect(onChoose).toHaveBeenCalledWith('Radiant');
+        expect(onChoose).toHaveBeenCalledWith('Force');
         expect(onSkip).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
         expect(onSkip).toHaveBeenCalledTimes(1);
     });
 
-    it('the damageTypeChoice chooser renders the producer title + type buttons', async () => {
+    it('damageTypeChoice chooser renders the producer title + type buttons + Skip; their clicks dispatch onChoose(type) / onSkip', async () => {
         const deps = await fireOaDone();
         const onChoose = vi.fn();
         const onSkip = vi.fn();
         act(() => {
-            deps.setModalState({ damageTypeChoice: { title: 'Blessed Strikes — Damage Type', types: ['Necrotic', 'Radiant'], onChoose, onSkip } });
+            deps.setModalState({ damageTypeChoice: { title: 'Empowered Strikes — Damage Type', types: ['Force', 'Bludgeoning'], onChoose, onSkip } });
         });
 
-        expect(screen.getByText('Blessed Strikes — Damage Type')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Necrotic' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Radiant' })).toBeInTheDocument();
-    });
-
-    it('the damageTypeChoice type button fires onChoose(type)', async () => {
-        const deps = await fireOaDone();
-        const onChoose = vi.fn();
-        act(() => {
-            deps.setModalState({ damageTypeChoice: { title: 'Empowered Strikes — Damage Type', types: ['Force', 'Bludgeoning'], onChoose, onSkip: vi.fn() } });
-        });
+        expect(screen.getByText('Empowered Strikes — Damage Type')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Force' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Bludgeoning' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: 'Force' }));
         expect(onChoose).toHaveBeenCalledTimes(1);
         expect(onChoose).toHaveBeenCalledWith('Force');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+        expect(onSkip).toHaveBeenCalledTimes(1);
     });
 
     it('neither chooser renders when its modal key is absent — no stray overlay', async () => {
@@ -198,6 +189,6 @@ describe('CharReactions — B4-8 synthesis-pause hosts (divineFury / damageTypeC
             deps.setModalState({});
         });
         expect(screen.queryByText('Divine Fury — Damage Type')).not.toBeInTheDocument();
-        expect(screen.queryByText('Blessed Strikes — Damage Type')).not.toBeInTheDocument();
+        expect(screen.queryByText('Empowered Strikes — Damage Type')).not.toBeInTheDocument();
     });
 });

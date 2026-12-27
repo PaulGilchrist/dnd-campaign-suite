@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 03:28:53
 // Barrel lane for expirations.js → turnStartEffects.js: effect handlers NOT
 // pinned elsewhere — ensureArray guard (full-message pin),
 // vitalityOfTheTree_turn_start, aura_of_life_turn_start_heal (log included),
@@ -9,11 +9,14 @@
 // typed-row expression pays once / flat-1 fallback control / inactive
 // zero-write; stateful store so every currentHitPoints write is visible).
 // Ownership: applyTurnStartEffects.test.js delegates the regenerate
-// fallback tick + latch HERE; regenerateHandler.active.test.js cites this
-// file as the turn-seam owner. Orchestration dispatch/order lives in
-// applyTurnStartEffects.test.js. Inner Radiance empty-list inertness:
-// turnStartEffects_innerRadiance.test.js. addExpiration queue write:
-// addExpiration.test.js / addExpiration.ba001-single-write.test.js;
+// fallback tick + fix#356(a) latch HERE — this file owns the turn seam.
+// (The formerly cited regenerateHandler.active.test.js is gone from disk;
+// the surviving sibling lanes regenerateHandler.apply.test.js #1947 /
+// regenerateHandler.sp096.test.js #1948 own the applyRegenerateEffect
+// modal lane, not this seam — no overlap.) Orchestration dispatch/order
+// lives in applyTurnStartEffects.test.js. Inner Radiance empty-list
+// inertness: turnStartEffects_innerRadiance.test.js. addExpiration queue
+// write: addExpiration.test.js / addExpiration.ba001-single-write.test.js;
 // barrel-import smoke: this file's barrel lane.
 // Fixed per owner ruling (test-maintain-gated.md, SESSION 25): the wrapper's
 // duplicate re-log of the turn_start_behavior entry was DROPPED —
@@ -149,8 +152,13 @@ describe('applyTurnStartEffects — additional effect types', () => {
 
   describe('vitalityOfTheTree_turn_start effect', () => {
     it.each([
-      ['Rage buff active', [{ name: 'Rage', effect: 'rage' }], true],
-      ['Rage buff absent', [{ name: 'Haste', effect: 'haste' }], false],
+      // isRageActive's canon is the EXACT base-Rage NAME match (W15(a) — a
+      // tag gate is the disproved #423 shape, pinned in isRageActive.test.js).
+      // Fixtures keep the gate field unambiguous: the active row carries NO
+      // effect tag, the inactive row carries a rage tag under a non-Rage name
+      // so a tag-based mutant of the handler gate fails here too.
+      ['Rage buff active', [{ name: 'Rage' }], true],
+      ['no buff named Rage (a rage tag alone does not arm it)', [{ name: 'Haste', effect: 'rage' }], false],
     ])('sets vitalityOfTheTreeAvailable to %s', async (_case, activeBuffs, expected) => {
       getRuntimeValue.mockImplementation((name, prop) => {
         if (prop === 'activeBuffs') return activeBuffs;
@@ -200,8 +208,11 @@ describe('applyTurnStartEffects — additional effect types', () => {
     });
 
     it.each([
-      ['protection flag false', { auraOfLifeHpMaxProtected: false, currentHitPoints: 0 }],
-      ['already above 0 HP', { auraOfLifeHpMaxProtected: true, currentHitPoints: 5 }],
+      // Each row seeds hitPoints so the gate UNDER TEST is the operative
+      // exit: unseeded, every row would also exit via the `storedMaxHp ==
+      // null` early-return and a removed flag/>0 guard would slip past.
+      ['protection flag false', { auraOfLifeHpMaxProtected: false, hitPoints: 20, currentHitPoints: 0 }],
+      ['already above 0 HP', { auraOfLifeHpMaxProtected: true, hitPoints: 20, currentHitPoints: 5 }],
     ])('does not write currentHitPoints when %s', async (_case, values) => {
       getRuntimeValue.mockImplementation((name, prop) => values[prop] ?? null);
 
@@ -212,6 +223,8 @@ describe('applyTurnStartEffects — additional effect types', () => {
       // Zero-write census over ALL currentHitPoints writes — value-blind, so
       // no bad write shape can slip past the gate assertion.
       expect(setRuntimeValue.mock.calls.filter(([, key]) => key === 'currentHitPoints')).toEqual([]);
+      // No heal → no phantom hp_change row either.
+      expect(addEntry).not.toHaveBeenCalled();
     });
   });
 

@@ -1,17 +1,21 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-19
-// Stone's Endurance steady-state lane at the direct entry (shared utils:
-// resolveAncestryUses → ancestryNoUsesPopup → stonesEnduranceDamageGate → heal
-// body): the heal is pinned through the lane table (popup/log composition; the
-// popup automationType is the direct lane's hardcoded 'stones_endurance'); the
-// gate's wiring is pinned by ONE direct refusal pin; no-uses pins the shared
-// ancestryNoUsesPopup refusal row.
-// (The dispatch-lane tables — the two-lane heal/no-uses rows and the three-face
-// gate table — retired with their dead module: owner ruling 2026-12-19,
-// :648 dead-code-retire.)
-// Round-latch behaviour (stamp, re-arm, refire refusal, cap texts) is owned by
-// giantAncestry-stonesEndurance.refire.test.js — deliberately NOT re-pinned
-// here (makeUsesMock never sets _Stones_Endurance_usedRound).
+// @maintained-by-ai 2026-12-27 05:11:47
+// Stone's Endurance steady-state lane at the direct entry (handleStonesEnduranceDirect
+// via giantAncestryHandler.js). Three pins, one per steady-state behavior:
+//   1. the heal body, end-to-end on the honest default fixtures (roll 5 + CON 2,
+//      damage 15 → heal 7): the 1d12 roll, the min(roll+CON, damage) boundary, the
+//      use spend, and exactly the ability_use + sourceName healing rows;
+//   2. the shared stonesEnduranceDamageGate wiring — ONE refusal pin on the gate's
+//      defining target-direction face (not_target_of_last_attack), proving the gate
+//      runs before any roll/spend (family convention: one wiring pin per lane —
+//      stormsThunder pins its byte-identical twin the same way);
+//   3. the shared ancestryNoUsesPopup zero-uses refusal — the Long-Rest popup +
+//      the no_uses_remaining row, with the trigger never probed.
+// NOT pinned here (sibling/shared ownership): the round latch (stamp, re-arm, refire
+// refusal, cap texts) and the committed-use `resolved: true` marker — owned by
+// giantAncestry-stonesEndurance.refire.test.js (makeUsesMock here never sets
+// _Stones_Endurance_usedRound); the corrupt stored-uses face — rides the shared
+// resolveAncestryUses resolver, pinned at the firesBurn / cloudsJaunt lane pins.
 import { vi } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -30,10 +34,6 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(async () => null),
     getTargetFromAttacker: vi.fn(() => null),
-}));
-
-vi.mock('../../../rules/combat/applyDamage.js', () => ({
-    applyDamageToTarget: vi.fn(() => ({ finalDamage: 5, newHp: 15, oldHp: 20, damageReduced: false })),
 }));
 
 vi.mock('../../../rules/combat/applyHealing.js', () => ({
@@ -58,6 +58,7 @@ import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useR
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { addEntry } from '../../../ui/logService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
+import { rollExpression } from '../../../dice/diceRoller.js';
 import { makePlayerStats } from './giantAncestry.test.setup.js';
 
 // Direct-lane action mirrors the canonical races.json automation block.
@@ -88,43 +89,46 @@ function expectNoWrites() {
 }
 
 describe("Stone's Endurance steady-state lane", () => {
-    // The direct lane's heal body. Honest fixture: rollExpression total 5 +
-    // CON 2 = 7 total heal, damage taken 15 → rawHeal = min(7, 15) = 7.
-    describe.each([
-        { lane: 'direct', automationType: 'stones_endurance', invoke: (stats, campaign) => handleStonesEnduranceDirect(directAction, stats, campaign) },
-    ])('heal ($lane)', ({ automationType, invoke }) => {
-        it('when the giant was targeted and took damage: spends a use, heals min(roll+CON, damage), logs ability_use + sourceName healing row', async () => {
-            makeUsesMock('stonesEnduranceUses', 3);
+    // The direct lane's heal body on the honest default fixtures: rollExpression
+    // total 5 + CON 2 = 7 total heal, damage taken 15 → rawHeal = min(7, 15) = 7
+    // (no cap note — cap texts are the refire sibling's).
+    it('when targeted and damaged: rolls 1d12, spends a use, heals min(roll+CON, damage taken), and logs exactly the ability_use + sourceName healing rows', async () => {
+        makeUsesMock('stonesEnduranceUses', 3);
 
-            const result = await invoke(makePlayerStats(), 'campaign');
+        const result = await handleStonesEnduranceDirect(directAction, makePlayerStats(), 'campaign');
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.name).toBe("Stone's Endurance");
-            expect(result.payload.automationType).toBe(automationType);
-            expect(result.payload.description).toBe("Stone's Endurance: Rolled <strong>5</strong> + 2 CON = <strong>7</strong>. Healed <strong>7</strong> HP.");
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'stonesEnduranceUses', 2, 'campaign');
-            // The heal amount is computed at the call boundary: min(5 + CON 2, 15) = 7.
-            expect(applyHealingToTarget).toHaveBeenCalledWith(null, 'TestHero', 7, 'campaign');
-            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
-                type: 'ability_use',
-                characterName: 'TestHero',
-                abilityName: "Stone's Endurance",
-                description: "TestHero used Stone's Endurance to heal 7 HP (rolled 5 + 2 CON modifier = 7).",
-            }));
-            // Canonical healing-row shape — HealingEntry renders 'Healed (<sourceName>)'
-            // (LogHpHealingEntry.jsx); a 'source' byte once rendered 'Healed (undefined)'.
-            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
-                type: 'healing',
-                characterName: 'TestHero',
-                targetName: 'TestHero',
-                amount: 7,
-                sourceName: "Stone's Endurance",
-                description: "TestHero used Stone's Endurance to heal 7 HP.",
-            }));
-        });
+        expect(result.type).toBe('popup');
+        expect(result.payload.name).toBe("Stone's Endurance");
+        expect(result.payload.automationType).toBe('stones_endurance');
+        expect(rollExpression).toHaveBeenCalledWith('1d12');
+        expect(result.payload.description).toBe("Stone's Endurance: Rolled <strong>5</strong> + 2 CON = <strong>7</strong>. Healed <strong>7</strong> HP.");
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'stonesEnduranceUses', 2, 'campaign');
+        // The heal amount is computed at the call boundary: min(5 + CON 2, 15) = 7.
+        expect(applyHealingToTarget).toHaveBeenCalledWith(null, 'TestHero', 7, 'campaign');
+        // Exactly two rows on success — the ability_use + the healing row, no strays.
+        expect(addEntry).toHaveBeenCalledTimes(2);
+        expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+            type: 'ability_use',
+            characterName: 'TestHero',
+            abilityName: "Stone's Endurance",
+            description: "TestHero used Stone's Endurance to heal 7 HP (rolled 5 + 2 CON modifier = 7).",
+        }));
+        // Canonical healing-row shape — HealingEntry renders 'Healed (<sourceName>)'
+        // (LogHpHealingEntry.jsx); a 'source' byte once rendered 'Healed (undefined)'.
+        expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+            type: 'healing',
+            characterName: 'TestHero',
+            targetName: 'TestHero',
+            amount: 7,
+            sourceName: "Stone's Endurance",
+            description: "TestHero used Stone's Endurance to heal 7 HP.",
+        }));
     });
 
-    it('direct lane wires the shared stonesEnduranceDamageGate: refuses wrong-target with zero spend and one refusal row', async () => {
+    // The shared stonesEnduranceDamageGate wiring pin: the wrong-target face is
+    // the gate's defining target-direction check; the refusal row carries the
+    // not_target_of_last_attack token, and nothing rolls or spends.
+    it('damage-gate wiring: refuses a wrong-target attack before any roll/spend with one not_target_of_last_attack refusal row', async () => {
         makeUsesMock('stonesEnduranceUses', 3);
         findLastAttack.mockResolvedValue({
             attackEvent: { rollType: 'attack' },
@@ -136,38 +140,49 @@ describe("Stone's Endurance steady-state lane", () => {
         const result = await handleStonesEnduranceDirect(directAction, makePlayerStats(), 'campaign');
 
         expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.name).toBe("Stone's Endurance");
         expect(result.payload.description).toBe("Stone's Endurance can only be used when you were the target of the attack and took damage.");
-        // This wiring pin proves the direct lane routes through the shared
-        // stonesEnduranceDamageGate helper (refusal row + zero spend).
+        expect(rollExpression).not.toHaveBeenCalled();
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
             type: 'automation',
             automationType: 'stones_endurance_refused',
+            name: "Stone's Endurance",
+            description: "Stone's Endurance refused — not_target_of_last_attack: Stone's Endurance can only be used when you were the target of the attack and took damage.",
         }));
         expectNoWrites();
     });
 
-    // ancestryNoUsesPopup (shared): 0 uses → info popup + the no_uses_remaining
-    // refusal row, before any spend.
-    describe.each([
-        { lane: 'direct', invoke: (stats, campaign) => handleStonesEnduranceDirect(directAction, stats, campaign) },
-    ])('no uses ($lane)', ({ invoke }) => {
-        it('returns the info popup and logs no_uses_remaining with zero writes', async () => {
-            makeUsesMock('stonesEnduranceUses', 0);
+    // ancestryNoUsesPopup (shared): 0 uses → the Long-Rest info popup + the
+    // no_uses_remaining refusal row, BEFORE the trigger probe (the gate sits
+    // downstream of the uses gate — the firesBurn lane's ordering convention).
+    it('refuses at zero uses with the Long-Rest popup, never probes the trigger, and logs the no_uses_remaining row with zero writes', async () => {
+        makeUsesMock('stonesEnduranceUses', 0);
 
-            const result = await invoke(makePlayerStats(), 'campaign');
+        const result = await handleStonesEnduranceDirect(directAction, makePlayerStats(), 'campaign');
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe("Stone's Endurance has no uses remaining. Uses will reset on the next Long Rest.");
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
-                type: 'automation',
-                automationType: 'stones_endurance_refused',
-                reason: 'no_uses_remaining',
-                abilityName: "Stone's Endurance",
-                description: "Stone's Endurance refused: no uses remaining (uses will reset on the next Long Rest). Nothing spent.",
-            }));
-            expectNoWrites();
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: "Stone's Endurance",
+                description: "Stone's Endurance has no uses remaining. Uses will reset on the next Long Rest.",
+                automation: directAction.automation,
+            },
         });
+        expect(findLastAttack).not.toHaveBeenCalled();
+        expect(rollExpression).not.toHaveBeenCalled();
+        // objectContaining: logFeatureRefusal adds a timestamp.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+            type: 'automation',
+            automationType: 'stones_endurance_refused',
+            reason: 'no_uses_remaining',
+            characterName: 'TestHero',
+            abilityName: "Stone's Endurance",
+            description: "Stone's Endurance refused: no uses remaining (uses will reset on the next Long Rest). Nothing spent.",
+        }));
+        expectNoWrites();
     });
 });

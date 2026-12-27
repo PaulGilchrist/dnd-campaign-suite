@@ -1,17 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-07: 2026-12-07
-// Live-sync contract for the Campaign Builder drafts panel (improve
-// drafts-panel-no-live-sync; payload adoption 2026-12-07): approve/reject
-// travel through each kind's normal save/delete lane, which already
-// broadcasts `<kind>-list-<campaign>` (server/routes/{factions,settlements,
-// npcs,quests,encounters,sessions,maps}.js). Every such frame now carries the
-// row MUTATION (listFrameAdoption contract), so the mounted panel MERGES it
-// into the named lane — no whole-list re-fetch (see
-// CampaignBuilder.list-frame-adoption.test.jsx for the zero-load lock).
-// Events on other keys/campaigns are ignored, and merges are skipped while
-// this tab has an action in flight (runAction reloads when it completes).
-// Mirrors Settlements.sse-sync.test.jsx. Connects through the ONE shared SSE
-// client (subscribeToSSE via <Subscriber>), never a raw EventSource.
+// @maintained-by-ai 2026-12-26 23:17:55
+// Live-sync guardrails for the Campaign Builder drafts panel (trimmed
+// 2026-12-26 — test-maintain audit). Per-kind frame ADOPTION mechanics live
+// in siblings: the updated/deleted/created frames merge into their lane with
+// zero re-fetch in CampaignBuilder.sse-narrowed-refresh.test.jsx (it.each
+// over every kind), .error-persistence.test.jsx (created frame lands a new
+// draft) and .list-frame-adoption.test.jsx (replaced + missing-payload
+// defect). What is UNIQUE here: (a) the panel connects through the ONE
+// shared SSE client (subscribeToSSE via <Subscriber>, never a raw
+// EventSource) and unsubscribes on unmount, (b) frames naming other
+// keys/campaigns are ignored WITHOUT touching rows or the loader, and
+// (c) merges are skipped while this tab has an action in flight — the
+// action's own completing reload covers the missed frame (runAction).
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -98,60 +98,29 @@ describe('CampaignBuilder drafts SSE sync', () => {
     expect(capturedHandler).toBeNull();
   });
 
-  it('drops a row live when another tab approves it (settlements-list updated frame, zero re-fetch)', async () => {
-    const { findByText, queryByText } = renderBuilder();
-    await findByText('Mudport');
-    expect(loadCallCount).toBe(1);
-
-    // Tab B approves Mudport: the save lane broadcasts the PROMOTED row
-    // (draft flag gone) — the panel retires its draft row by adopting the
-    // payload, no loadDrafts.
-    capturedHandler({
-      key: 'settlements-list-test-campaign',
-      data: { action: 'updated', id: 'Mudport', row: { name: 'Mudport', size: 'village', updatedAt: 2 } },
-    });
-
-    await waitFor(() => expect(queryByText('Mudport')).toBeNull());
-    expect(loadCallCount).toBe(1);
-    // Unaffected kind still renders.
-    expect(screen.getByText('Cult of the Frostmaw')).toBeInTheDocument();
-  });
-
-  it('drops a row live when another tab rejects it (factions-list deleted frame) and lands new drafts (encounters-list created frame)', async () => {
-    const { findByText, queryByText } = renderBuilder();
-    await findByText('Cult of the Frostmaw');
-
-    capturedHandler({
-      key: 'factions-list-test-campaign',
-      data: { action: 'deleted', id: 'f1' },
-    });
-
-    await waitFor(() => expect(queryByText('Cult of the Frostmaw')).toBeNull());
-    expect(loadCallCount).toBe(1);
-
-    // And a NEW draft appearing elsewhere shows up too (created frame
-    // carrying the drafted row).
-    capturedHandler({
-      key: 'encounters-list-test-campaign',
-      data: {
-        action: 'created',
-        id: 'Ferry Ambush',
-        row: { name: 'Ferry Ambush', savedAt: 'now', draft: true },
-      },
-    });
-    await findByText('Ferry Ambush');
-    expect(loadCallCount).toBe(1);
-  });
-
-  it('ignores SSE events from other keys/campaigns', async () => {
+  it('ignores SSE events from other keys/campaigns — rows and loader untouched', async () => {
     const { findByText } = renderBuilder();
     await findByText('Mudport');
 
-    capturedHandler({ key: 'settlements-list-other-campaign', data: { action: 'updated' } });
-    capturedHandler({ key: 'notes-list-test-campaign', data: { action: 'created' } });
+    // Fully-formed frames that WOULD mutate state if the key/campaign guard
+    // were broken: a retirement of Mudport under another campaign's key, and
+    // a new draft under a non-list key of this campaign.
+    capturedHandler({
+      key: 'settlements-list-other-campaign',
+      data: { action: 'updated', id: 'Mudport', row: { name: 'Mudport', updatedAt: 2 } },
+    });
+    capturedHandler({
+      key: 'notes-list-test-campaign',
+      data: { action: 'created', id: 'Probe', row: { name: 'Probe', draft: true } },
+    });
     capturedHandler({ key: 'campaigns-changedata', data: {} });
     capturedHandler(null);
 
+    // Nothing merged: the draft still renders, no phantom row appeared, and
+    // the loader was never called (merges never fetch — a broken guard would
+    // drop the row silently, so the render check is the discriminator).
+    expect(screen.getByText('Mudport')).toBeInTheDocument();
+    expect(screen.queryByText('Probe')).toBeNull();
     expect(loadCallCount).toBe(1);
   });
 

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 03:54:08
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cloneDeep } from 'lodash';
 import { findFeat, resetFeatFinderMissLog } from './featFinder.js';
@@ -24,11 +24,10 @@ import feats2024 from '../../../public/data/2024/feats.json';
 // Lane split with siblings: the once-per-name-per-load dedupe lifecycle and the
 // repeat-miss silence law are pinned in featFinder.miss-log-dedupe.test.js;
 // stripParenthetical itself (incl. the dict-form TypeError) in nameUtils.test.js.
-// THIS file owns: which queries hit/miss, branch order, log CONTENT per miss,
-// purity, and the unguarded-deref contract.
-
-const FIRST5_5E = feats5e.slice(0, 5).map(f => f.name);
-const FIRST5_2024 = feats2024.slice(0, 5).map(f => f.name);
+// THIS file owns: which queries hit/miss, branch order, per-miss logging coverage
+// (every miss arm logs, RAW queried name preserved — the full 4-arg log-shape law
+// lives in featFinder.miss-log-dedupe.test.js), purity, and the unguarded-deref
+// contract.
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -70,22 +69,20 @@ describe('findFeat — exact-then-stripped name lookup over caller table (pure, 
     expect(spy).not.toHaveBeenCalled(); // fallback HIT never logs
   });
 
-  it('miss taxonomy: exact === only (no case-fold, no prefix); every miss arm — paren-included — returns null + one log tuple with the raw name and its own table\'s first-5 sample; empty table samples []', () => {
+  it('miss taxonomy: exact === only (no case-fold, no prefix); every miss arm returns null AND logs once with the RAW queried name — paren arm (#1538), ruleset drift, and empty table included', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(findFeat('alert', feats5e)).toBeNull();            // exact === only — lowercase NEVER fires (#1533 contrast)
     expect(findFeat('Alertness', feats5e)).toBeNull();        // prefix near-miss of REAL 'Alert' (#1521 class)
     expect(findFeat('Mounted Combatant (2024)', feats5e)).toBeNull(); // X query; stripped 'Mounted Combatant' absent from 5e (near-miss 'Mounted Combat' NOT prefix-matched) → #1538: paren-miss FALLS THROUGH to the canonical exit — null + NOT FOUND log, never silent undefined
     expect(findFeat('Ritual Caster', feats2024)).toBeNull();  // ruleset drift: 5e-only feat misses 2024 table (#1533 family, disk-proven names)
-    expect(findFeat('Alert', [])).toBeNull();                 // empty table: empty sample, still null + log
-    // Full 4-arg tuples also pin the #1348/#1538 law: BOTH miss arms (paren and
-    // direct) share ONE shape — same prefix, same marker, same-table sample.
+    expect(findFeat('Alert', [])).toBeNull();                 // empty table: still null
+    // Five DISTINCT miss names → exactly one log each (per-arm logging, the paren
+    // arm included — the dedupe sibling's probes carry no parens, so "paren-miss
+    // logs at all, with the raw paren name verbatim" is owned HERE). Full 4-arg
+    // log-shape law (prefix/marker/sample content) is owned by the dedupe sibling.
     expect(spy).toHaveBeenCalledTimes(5);
-    expect(spy.mock.calls).toEqual([
-      ['[findFeat] NOT FOUND:', 'alert', 'allFeats sample:', FIRST5_5E],
-      ['[findFeat] NOT FOUND:', 'Alertness', 'allFeats sample:', FIRST5_5E],
-      ['[findFeat] NOT FOUND:', 'Mounted Combatant (2024)', 'allFeats sample:', FIRST5_5E],
-      ['[findFeat] NOT FOUND:', 'Ritual Caster', 'allFeats sample:', FIRST5_2024],
-      ['[findFeat] NOT FOUND:', 'Alert', 'allFeats sample:', []],
+    expect(spy.mock.calls.map(c => c[1])).toEqual([
+      'alert', 'Alertness', 'Mounted Combatant (2024)', 'Ritual Caster', 'Alert',
     ]);
   });
 

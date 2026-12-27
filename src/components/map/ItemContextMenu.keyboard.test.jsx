@@ -1,14 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:29:24
 // ─── Lane: ItemContextMenu — keyboard + focus semantics ───────────────────────
 // OWNED here (trimmed 2026-12-13 to the indoor-consumer faces only):
 //   role=menu on the container, role=menuitem + tabIndex=0 on every row
 //   open moves focus to the first entry, zero activation
 //   Enter AND Space on a focused row fire the SAME handler as a pointer click
 //   (exact args, exactly once, preventDefault-ed) — the per-row handler map is
-//   pinned exhaustively by the click lane in ItemContextMenu.test.jsx, so one
-//   Enter row + one Space row prove the shared MenuOption activation seam here
-//   Rename via Enter dispatches (undefined-event, selectedItem, name)
+//   pinned exhaustively by the click lane in ItemContextMenu.test.jsx, so ONE
+//   parameterized walk (Hide/Enter, Delete/Space, Rename/Enter) proves the
+//   shared MenuOption activation seam here; the Rename row pins the keyboard
+//   payload exactly as the click lane minus the event (undefined, selectedItem,
+//   name — MenuOption calls onActivate() with no event)
 //   Escape = dismiss-zero-write via the window-routed onClose seam (modal-family
 //   law of 3f41dc16b): exact anchor bytes, NEVER activates the focused option,
 //   and no live listener survives the close
@@ -108,28 +110,26 @@ describe('focus on open', () => {
 });
 
 describe('Enter/Space activation (same handler as a pointer click)', () => {
-    // One row per activation key: both hit the SAME branch of MenuOption's
-    // keydown handler, and the per-row handler map is pinned exhaustively by
-    // the click lane in ItemContextMenu.test.jsx — so these two rows prove the
-    // keyboard seam routes to it here (args, once, preventDefault-ed).
+    // All three rows hit the SAME branch of MenuOption's keydown handler, and
+    // the per-row handler map is pinned exhaustively by the click lane in
+    // ItemContextMenu.test.jsx — this one parameterized walk proves the
+    // keyboard seam routes to it here (args, once, preventDefault-ed). The
+    // Rename row carries the distinct keyboard payload: MenuOption calls
+    // onActivate() with NO event, so the handler receives undefined where the
+    // click lane's handler receives the click event (Map.jsx ignores it).
     it.each([
-        ['Hide', 'handleToggleItemVisibility', ['item-1'], 'Enter'],
-        ['Delete', 'handleDeleteItem', ['item-1'], ' '],
-    ])('%s via %s fires the same handler as a click, once, preventDefault-ed', (label, spyKey, args, key) => {
+        ['Hide', 'handleToggleItemVisibility', ['item-1'], 'Enter', {}],
+        ['Delete', 'handleDeleteItem', ['item-1'], ' ', {}],
+        ['Rename', 'onRenameClicked', [undefined, SELECTED, 'Goblin'], 'Enter',
+            { placedItems: [placedItem({ type: 'npc', name: 'Goblin' })] }],
+    ])('%s via %s fires the same handler as a click, once, preventDefault-ed', (label, spyKey, args, key, props) => {
         const mocks = createMocks();
-        renderMenu(mocks);
+        renderMenu(mocks, props);
         const row = screen.getByRole('menuitem', { name: label, exact: true });
         const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
         row.dispatchEvent(event);
         expect(event.defaultPrevented).toBe(true);
         expectOnlyCall(mocks, spyKey, args);
-    });
-
-    it('Rename via Enter dispatches (undefined-event, selectedItem, name) exactly as the click lane minus the event', () => {
-        const mocks = createMocks();
-        renderMenu(mocks, { placedItems: [placedItem({ type: 'npc', name: 'Goblin' })] });
-        fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Rename', exact: true }), { key: 'Enter' });
-        expectOnlyCall(mocks, 'onRenameClicked', [undefined, SELECTED, 'Goblin']);
     });
 });
 

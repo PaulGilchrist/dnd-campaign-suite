@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 03:32:57
 // fixpass#647 lane: the minimalCtx saveDc: 0 transport — BOTH twins of
 // useAttackDamageResolution.js (standalone resolveAttackDamageStandalone's
 // minimalCtx + the hook resolveAttackDamage's buildCtxSync-null else-branch
@@ -7,11 +7,15 @@
 // transport (buildNormalizedCtx passes it raw) and must survive to the
 // rollDamage seam context; the old `o.saveDc || null` collapsed it to null,
 // erasing the 0≠null distinction the lastAttack consumers read with != null
-// (#495/#629 idiom — null stays the honest no-save value). The byte-exact
-// minimalCtx key sets are pinned by the sibling suites (standalone.test.js
-// full-set rows; tacticalMaster/shieldBashResume/stalkersFlurryResume
-// else-branch assertions; opportunity-transport.test.js OA seams) — this file
-// pins ONLY the authored-0 leg plus the byte-identical absent control.
+// (#495/#629 idiom — null stays the honest no-save value). This file pins
+// ONLY the authored-0 leg — the `|| null` regression's discriminator, which
+// no sibling covers. The byte-exact minimalCtx key sets AND the honest
+// absent→null control leg are pinned by the sibling suites (standalone.test.js
+// full-set rows; cantripTempHpResume.test.js's canonical FULL else-branch
+// minimalCtx pin; tacticalMaster/shieldBashResume/stalkersFlurryResume
+// else-branch assertions; opportunity-transport.test.js OA seams) — the
+// control rows this lane used to carry were removed as redundant against
+// those byte-exact pins in the 2026-12-27 maintenance pass.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/combat/steps/index.js', () => ({
@@ -66,23 +70,16 @@ describe('minimalCtx saveDc transport (fixpass#647)', () => {
         buildPipelineForAction.mockReturnValue(mockPipelineHandoff());
     });
 
+    // MUTANT NOTE: reverting either twin to `o.saveDc || null` reddens its
+    // pin (null) — the damage pipeline then loses the 0≠null distinction.
+    // The absent→null control leg is deliberately NOT duplicated here: it is
+    // pinned byte-exact by the sibling minimalCtx full-set rows (see header).
     it.each(['standalone', 'hook'])('an authored saveDc: 0 rides to the rollDamage seam context — %s twin', async (twin) => {
-        // MUTANT NOTE: reverting either twin to `o.saveDc || null` reddens its
-        // pin (null) — the damage pipeline then loses the 0≠null distinction.
         const rollDamage = vi.fn();
 
         await runTwin(twin, { targetName: 'Bandit 1', saveDc: 0 }, rollDamage);
 
         expect(rollDamage).toHaveBeenCalledTimes(1);
         expect(rollDamage.mock.calls[0][0].context.saveDc).toBe(0);
-    });
-
-    it.each(['standalone', 'hook'])('absent saveDc renders the honest null at the rollDamage seam — %s twin', async (twin) => {
-        const rollDamage = vi.fn();
-
-        await runTwin(twin, { targetName: 'Bandit 1' }, rollDamage);
-
-        expect(rollDamage).toHaveBeenCalledTimes(1);
-        expect(rollDamage.mock.calls[0][0].context.saveDc).toBeNull();
     });
 });

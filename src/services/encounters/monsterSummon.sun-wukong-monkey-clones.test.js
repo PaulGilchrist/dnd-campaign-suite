@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:53:37
 // MA-2009 lane: Sun Wukong "Pluck a Hair (1/Day)" (actions[3]) — monster_summon
 // riding the MA-0757 constant-count axis: numeric CONSTANT count 4 (zero count
 // dice), chance-less guaranteed spawn (no d100 flip, no coin-flip log) of the
@@ -52,6 +52,20 @@
 //                                          survivor census)
 //  exhausted press ............... test 3 (slimmed per #1154 rec to the zero-write
 //                                          census + this row's own stripped-key slug)
+//
+// 2026-12-27 pass (improve-and-trim): all 3 tests reviewed against the batch
+// #466 source and KEPT — all lane-unique (row bytes / constant-count
+// multi-spawn press / the suffixed-useKey precedent the orcus lane cites).
+// Verified: the #5426 summonSpawnDataHole validate-first guard is
+// PASS-THROUGH on this lane's sound-data press (test 2 spawns all 4 through
+// it); its refusal branches ('monster-block-invalid' / 'range-unauthored') and
+// the #5423 non-string count refusal are generic source legs with ZERO test
+// coverage anywhere on disk — reported to the orchestrator for the CANON
+// monsterSummon.test.js 'honest guards' census (this lane's charter: generics
+// cited, not re-driven). The MA-0664 missing-count→1 pin lives in CANON
+// (drow-mage success press spawns exactly one Shadow Demon) — NOT duplicated
+// here; this row's count 4 is a numeric constant rolling zero dice. Test
+// count unchanged: 3.
 import { describe, it, expect, vi } from 'vitest';
 import {
   isMonsterSummonRow,

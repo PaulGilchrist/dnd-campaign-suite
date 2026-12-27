@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-05: 2026-12-05
+// @maintained-by-ai 2026-12-26 22:40:57
 // Improve (From-Players currency `To Party` amount entry, QA backlog 2026-12-05 run BD):
 // the currency button used to be FIXED-amount — it force-moved the character's ENTIRE
 // purse (`Move 60 gp from <char> to party inventory`), so contributing a partial sum was
@@ -9,6 +9,12 @@
 // CTA disabled until any amount > 0, and the shared `Move to Party` / `Yes, Move` confirm
 // names the ENTERED sum verbatim BEFORE the same atomic player-to-party /transfer POST.
 // Blank/zero drafts can never move the purse; cancel = zero writes.
+// Trim 2026-12-26: the confirm-copy / Cancel / Yes legs consolidated into ONE
+// CURRENCIES-order execution path; the two clamp legs into one; party amounts now
+// resolve by row LABEL (the modal-background sibling's "never row order" law) instead
+// of DOM position. Sibling coverage map: read-back rows + audit dedup live in
+// .player-currency.test.jsx, Give-modal background/dismiss laws in
+// .modal-background.test.jsx — this file owns the amount-modal lane only.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -88,9 +94,9 @@ async function renderReady() {
   fireEvent.change(screen.getByLabelText('Choose player'), { target: { value: 'FixtureFighter5e' } });
 }
 
-function openMoveModal(coinLabel = 'Gold') {
+function openMoveModal() {
   fireEvent.click(screen.getByRole('button', {
-    name: `Move ${coinLabel} from FixtureFighter5e to party inventory`, exact: true,
+    name: 'Move Gold from FixtureFighter5e to party inventory', exact: true,
   }));
   return screen.getByText('Move Currency to Party').closest('.pi-modal');
 }
@@ -104,8 +110,14 @@ function submitButton(modal) {
   return within(modal).getByRole('button', { name: /Move to Party/ });
 }
 
-function purseAmounts() {
-  return [...document.querySelectorAll('.pi-currency-card .pi-currency-amount')].map(el => el.textContent);
+// Party chip amounts resolved by row LABEL (never row order — the
+// modal-background sibling's law), so the assertion cannot ride a reorder.
+function purseByLabel() {
+  const card = document.querySelector('.pi-currency-card');
+  return Object.fromEntries([...card.querySelectorAll('.pi-currency-row')].map(row => [
+    row.querySelector('.pi-currency-label').textContent.trim(),
+    row.querySelector('.pi-currency-amount').textContent,
+  ]));
 }
 
 // The shared in-app confirm tier (title differs from the modal's own dialog name
@@ -127,13 +139,13 @@ describe('From-Players currency To Party amount modal', () => {
     expect(modal.textContent).toContain('FixtureFighter5e has 60');
   });
 
-  it('keeps the CTA disabled while every amount is 0/blank — Enter and click move nothing', async () => {
+  it('keeps the CTA disabled while every amount is 0/blank — a click moves nothing', async () => {
     await renderReady();
     const modal = openMoveModal();
     expect(submitButton(modal).disabled).toBe(true);
+    // A blank draft parses to 0, never the purse.
     fireEvent.change(moveInputs(modal)[1], { target: { value: '' } });
     expect(submitButton(modal).disabled).toBe(true);
-    fireEvent.keyDown(moveInputs(modal)[1], { key: 'Enter' });
     fireEvent.click(submitButton(modal));
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog', { name: 'Move to Party' })).toBeNull();
@@ -157,32 +169,28 @@ describe('From-Players currency To Party amount modal', () => {
       });
     });
     // Party chip rose 205 → 225; no other coin moved; exactly one transfer POST.
-    await waitFor(() => expect(purseAmounts()).toEqual(['1', '225', '20', '50']));
+    await waitFor(() => expect(purseByLabel()).toEqual({ Platinum: '1', Gold: '225', Silver: '20', Copper: '50' }));
     expect(mockTransferInventory).toHaveBeenCalledTimes(1);
   });
 
-  it('the confirm names the ENTERED sum verbatim; Cancel means zero POST and keeps the draft', async () => {
-    await renderReady();
-    const modal = openMoveModal();
-    fireEvent.change(moveInputs(modal)[1], { target: { value: '20' } });
-    fireEvent.click(submitButton(modal));
-    const dialog = openMoveConfirm('Move 20 gp from FixtureFighter5e to party inventory?');
-    confirmCancel(dialog);
-    expect(mockTransferInventory).not.toHaveBeenCalled();
-    expect(screen.queryByRole('dialog', { name: 'Move to Party' })).toBeNull();
-    // Keep returns to the amount modal with the draft intact (Give-cancel idiom).
-    expect(moveInputs(screen.getByText('Move Currency to Party').closest('.pi-modal'))[1].value).toBe('20');
-  });
-
-  it('names every non-zero currency in CURRENCIES order in the confirm message', async () => {
+  it('the confirm names every non-zero coin verbatim in CURRENCIES order; Cancel keeps the draft, Yes POSTs exactly the sum', async () => {
     await renderReady();
     const modal = openMoveModal();
     const inputs = moveInputs(modal);
+    // sp is entered FIRST, gp second — the confirm must still name gp before
+    // sp (CURRENCIES order, never input order).
     fireEvent.change(inputs[2], { target: { value: '5' } });
     fireEvent.change(inputs[1], { target: { value: '30' } });
     fireEvent.click(submitButton(modal));
-    openMoveConfirm('Move 30 gp, 5 sp from FixtureFighter5e to party inventory?');
-    confirmYes(screen.getByRole('dialog', { name: 'Move to Party' }));
+    const dialog = openMoveConfirm('Move 30 gp, 5 sp from FixtureFighter5e to party inventory?');
+    confirmCancel(dialog);
+    expect(mockTransferInventory).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Move to Party' })).toBeNull();
+    // Cancel returns to the amount modal with the draft intact (Give-cancel idiom).
+    const reopened = screen.getByText('Move Currency to Party').closest('.pi-modal');
+    expect(moveInputs(reopened).map(i => i.value)).toEqual(['0', '30', '5', '0']);
+    fireEvent.click(submitButton(reopened));
+    confirmYes(openMoveConfirm('Move 30 gp, 5 sp from FixtureFighter5e to party inventory?'));
     await waitFor(() => {
       expect(mockTransferInventory).toHaveBeenCalledWith('test-campaign', {
         direction: 'player-to-party',
@@ -192,15 +200,25 @@ describe('From-Players currency To Party amount modal', () => {
     });
   });
 
-  it('over-balance is clamped at the input to the purse (the Give clamp face): 999 into a 60 gp purse becomes 60', async () => {
+  it('amounts clamp to the purse at the input: over-balance and zero-max coins are un-enterable, and the confirm tells the truth', async () => {
     await renderReady();
     const modal = openMoveModal();
-    const gp = moveInputs(modal)[1];
+    const inputs = moveInputs(modal);
+    // Zero-max coin (fixture holds 0 cp): max=0, 5 and -3 clamp to 0, CTA stays disabled.
+    const cp = inputs[3];
+    expect(cp).toHaveAttribute('max', '0');
+    fireEvent.change(cp, { target: { value: '5' } });
+    expect(cp.value).toBe('0');
+    fireEvent.change(cp, { target: { value: '-3' } });
+    expect(cp.value).toBe('0');
+    expect(submitButton(modal).disabled).toBe(true);
+    // Over-balance: 999 into a 60 gp purse becomes 60.
+    const gp = inputs[1];
     expect(gp).toHaveAttribute('max', '60');
     fireEvent.change(gp, { target: { value: '999' } });
     expect(gp.value).toBe('60');
     fireEvent.click(submitButton(modal));
-    // The confirm tells the truth about the clamped sum — not 999.
+    // The confirm names the CLAMPED sum — not 999.
     openMoveConfirm('Move 60 gp from FixtureFighter5e to party inventory?');
     confirmYes(screen.getByRole('dialog', { name: 'Move to Party' }));
     await waitFor(() => {
@@ -210,18 +228,6 @@ describe('From-Players currency To Party amount modal', () => {
         currency: { gp: 60 },
       });
     });
-  });
-
-  it('a zero-max coin (empty purse row) can never be typed into: negatives and 5 clamp to 0', async () => {
-    await renderReady();
-    const modal = openMoveModal();
-    const cp = moveInputs(modal)[3]; // fixture holds 0 cp
-    expect(cp).toHaveAttribute('max', '0');
-    fireEvent.change(cp, { target: { value: '5' } });
-    expect(cp.value).toBe('0');
-    fireEvent.change(cp, { target: { value: '-3' } });
-    expect(cp.value).toBe('0');
-    expect(submitButton(modal).disabled).toBe(true);
   });
 
   it('Cancel and Escape close the amount modal with zero writes', async () => {

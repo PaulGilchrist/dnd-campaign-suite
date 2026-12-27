@@ -1,21 +1,23 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:42:27
 // targetName-fallback + ghost-warn contract (backlog 2026-12-01 run H
 // silent-badge-filter): a te row arriving with only `targetName` (wildcard
 // change-data POST + SSE echo — the witnessed ghost face) must still render
-// its badge and its ×-removal must match and evict the SAME row, because the
-// whole badge lane now resolves the subject through the shared
-// resolveTeTarget (conditions/targetEffectsBucket.js). A row missing BOTH
-// target and targetName is disclosed with a console.warn naming the row —
-// the board must not crash and valid siblings still render. Write-seam
-// normalization is pinned in targetEffectsBucket.test.js; the removal
-// routing (POST vs evict) is owned by ConditionEffectBadges.drain-to-evict.
+// its badge on BOTH badge lanes — the dedicated spec lane (findDirect) and
+// the generic registry lane (buildGenericBadges) — because both resolve the
+// subject through the shared resolveTeTarget (conditions/targetEffectsBucket.js).
+// Its ×-removal must match the SAME row: the partial-drain test below proves
+// the fallback match end-to-end through the component, including the write-
+// seam normalization of the survivor. The empty-vs-non-empty routing
+// (drained ⇒ deleteRuntimeKey, never a [] POST; audit row) is owned by
+// ConditionEffectBadges.drain-to-evict.test.jsx and targetEffectsBucket.test.js.
+// A row missing BOTH target and targetName is disclosed with a console.warn
+// naming the row — the board must not crash and valid siblings still render.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';
 import * as runtimeState from '../../hooks/runtime/useRuntimeState.js';
 import { computeConditionEffects } from '../../services/combat/conditions/conditionEffects.js';
-import { logConditionEvent } from '../../services/encounters/combatLoggingService.js';
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => null),
@@ -63,26 +65,18 @@ describe('ConditionEffectBadges - targetName-only rows + ghost warn', () => {
         warnSpy.mockRestore();
     });
 
-    it('renders a dedicated-spec badge for a targetName-only row (no console noise)', () => {
-        renderWithEffects([{ targetName: CREATURE, effect: 'sanctuary', source: 'Cleric' }]);
+    // Both badge lanes resolve the row's subject through the shared
+    // resolveTeTarget: sanctuary rides a dedicated BADGE_SPEC (findDirect),
+    // goad falls through to the generic registry pass (buildGenericBadges).
+    // A resolvable targetName row is not a ghost — neither lane may warn.
+    it.each([
+        { lane: 'dedicated-spec', effect: 'sanctuary', label: 'Sanctuary', source: 'Cleric' },
+        { lane: 'generic-registry', effect: 'goad', label: 'Goad', source: 'Guard' },
+    ])('renders the $lane badge for a targetName-only row (no console noise)', ({ effect, label, source }) => {
+        renderWithEffects([{ targetName: CREATURE, effect, source }]);
 
-        expect(screen.getByText('Sanctuary')).toBeTruthy();
+        expect(screen.getByText(label)).toBeTruthy();
         expect(warnSpy).not.toHaveBeenCalled();
-    });
-
-    it('×-removal on a targetName-only badge evicts the SAME row (drain-to-evict)', () => {
-        renderWithEffects([{ targetName: CREATURE, effect: 'sanctuary', source: 'Cleric' }]);
-
-        const removeBtns = screen.getAllByTitle('Remove effect');
-        expect(removeBtns).toHaveLength(1);
-        fireEvent.click(removeBtns[0]);
-
-        // The only row resolved via the targetName fallback → bucket drains →
-        // the canonical writer DELETEs the key, never POSTs [].
-        expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledTimes(1);
-        expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expect(logConditionEvent).toHaveBeenCalledTimes(1);
     });
 
     it('a partial drain removes only the fallback-matched row and POSTs the survivor untouched', () => {
@@ -105,13 +99,6 @@ describe('ConditionEffectBadges - targetName-only rows + ghost warn', () => {
         );
         expect(bob.target).toBeUndefined();
         expect(runtimeState.deleteRuntimeKey).not.toHaveBeenCalled();
-    });
-
-    it('renders a generic registry badge for a targetName-only row without a dedicated spec', () => {
-        renderWithEffects([{ targetName: CREATURE, effect: 'goad', source: 'Guard' }]);
-
-        expect(screen.getByText('Goad')).toBeTruthy();
-        expect(warnSpy).not.toHaveBeenCalled();
     });
 
     it('console.warns a row missing BOTH target and targetName; valid siblings still render', () => {

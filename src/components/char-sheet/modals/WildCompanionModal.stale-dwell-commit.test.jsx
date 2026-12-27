@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-26 22:07:01
 // Regression pin (bug-resourcepool-siblings-stale-dwell-commit-revives-spend-
 // hazards): the sibling port of the 12decd2f8 ResourcePoolModal stale-dwell
 // fix. All Wild Companion reads were render-closure getRuntimeValue calls, so
@@ -90,10 +90,6 @@ function getWildShapeButton() {
   return screen.getByRole('button', { name: /Expend 1 Wild Shape/i });
 }
 
-function slotRow(level) {
-  return document.querySelectorAll('.resource-pool-table tbody tr')[level - 1];
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   // Pin deterministic defaults (clearAllMocks alone would leak per-test impls).
@@ -106,7 +102,7 @@ beforeEach(() => {
 // ── Live adoption: the dwelling face re-anchors on the bucket echo ──
 
 describe('WildCompanionModal stale-dwell live adoption', () => {
-  it('echo refills-to-drain re-anchors the slot table: row dims, radio and button disable, zero writes', () => {
+  it('echo draining the level-1 slot re-anchors the table face without any click or write', () => {
     // Vacancy render (repro step): level 1 shows the stored 2 / 4, ENABLED.
     mutateRuntime({ spell_slots_level_1: 2, wildShapeUses: 2 });
     const { handleClose } = renderModal();
@@ -120,9 +116,10 @@ describe('WildCompanionModal stale-dwell live adoption', () => {
       listener();
     });
 
-    // The face re-anchors WITHOUT any click; nothing was ever spent.
-    expect(slotRow(1).textContent).toContain('0 / 4');
-    expect(slotRow(1).querySelector('input[type="radio"]').disabled).toBe(true);
+    // The face re-anchors WITHOUT any click — each assertion below flips from
+    // its pre-echo state, so a face that never re-anchored fails all of them.
+    expect(screen.getByText('0 / 4')).toBeInTheDocument();
+    expect(screen.getAllByRole('radio')[0]).toBeDisabled();
     expect(getSlotButton()).toBeDisabled();
     expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
@@ -179,6 +176,11 @@ describe('WildCompanionModal stale-dwell slot commit', () => {
 
     fireEvent.click(getSlotButton());
 
+    // Pre-fix this wrote stale 2 - 1 = 1 over the live 0 (resurrecting the
+    // spent slot), stamped the free-cast grant, and logged a false "expended"
+    // row. ONE write from the LIVE value — a stale+live double-write (the
+    // CLA-388 two-POST race) fails the times(1) pin.
+    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledTimes(1);
     expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith(
       'Druid1',
       {
@@ -214,6 +216,10 @@ describe('WildCompanionModal stale-dwell wild-shape commit', () => {
 
     fireEvent.click(getWildShapeButton());
 
+    // ONE write from the LIVE use count (1 - 1 = 0), never the stale
+    // render closure's 2 - 1 = 1; times(1) also stands down a stale+live
+    // double-write.
+    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledTimes(1);
     expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith(
       'Druid1',
       {

@@ -1,6 +1,6 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
-// Regression pins for bug-extra-attack-chain-swing-under-rider-prompt-loses-damage-and-popup:
+// @maintained-by-ai 2026-12-26 21:16:31
+// Regression pin for bug-extra-attack-chain-swing-under-rider-prompt-loses-damage-and-popup:
 // the drain watcher's commitPendingSeen bridge must be satisfied ONLY by the
 // commit's real damage-applied result face (popupHtml.damageApplied === true),
 // never by a rider chooser / save-prompt dwell. Live witness (2026-12-02 run V
@@ -10,9 +10,11 @@
 // swing 2's roll row landed ~8 ms after the Shield Bash prompt arm, its staged
 // popup was clobbered by the commit's own pending damage face, and its damage
 // silently never committed (3 HIT roll rows, 2 damage/hp_change pairs, Ogre
-// 37/68). With the bridge fixed, the chain holds across the chooser→damage→
-// prompt seams and stages the next swing only AFTER the damage face mounted and
-// every commit overlay drained. Harness idiom mirrors useExtraAttackChain.test.jsx.
+// 37/68). ONE scenario walks the whole witness: chooser Cancel + every prompt
+// seam hold, the damage face + full drain advance (the grant row rides that
+// first advance — never earlier, never twice), and the bridge re-arms for the
+// riderless swing 2→3. Basic chain staging, grant-latch and cancel coverage
+// live in useExtraAttackChain.test.jsx — nothing here duplicates them.
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useExtraAttackChain from './useExtraAttackChain.js';
@@ -22,7 +24,6 @@ import { addEntry } from '../../services/ui/logService.js';
 vi.mock('../../services/encounters/combatData.js', () => ({
     getActiveCreatureName: vi.fn(() => null),
     getCurrentCombatRound: vi.fn(() => 1),
-    getCombatSummary: vi.fn(() => null),
 }));
 vi.mock('../../services/ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve()),
@@ -74,6 +75,20 @@ async function settle(view, control, props) {
     await act(async () => {});
 }
 
+// Done on a staged HIT: dispatches dice-roll-done (which arms the chain's
+// commit-pending bridge) before the popup closes.
+function dispatchSwingDone() {
+    act(() => {
+        window.dispatchEvent(new CustomEvent('dice-roll-done', {
+            detail: { autoDamage: HIT_POPUP.autoDamage, isCrit: false, hit: true },
+        }));
+    });
+}
+
+function extraAttackGrantRows() {
+    return addEntry.mock.calls.filter(c => c[1]?.automationType === 'extra_attack');
+}
+
 describe('useExtraAttackChain — rider commit bridge (damage face, not chooser dwell)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -81,7 +96,7 @@ describe('useExtraAttackChain — rider commit bridge (damage face, not chooser 
         getActiveCreatureName.mockReturnValue(null);
     });
 
-    it('chooser Cancel before the damage face NEVER advances the next swing; the chain drains only after the damage face mounted and the whole rider chain resolved', async () => {
+    it('chooser Cancel and every rider seam hold the chain; only the damage face + full drain advance — the grant row rides that first advance and the bridge re-arms for riderless swing 2', async () => {
         const control = makeControl();
         const view = render(<Harness control={control} />);
         expect(control.result.beginExtraAttackChain(GLAIVE)).toEqual({ swing: 1, of: 3 });
@@ -91,11 +106,7 @@ describe('useExtraAttackChain — rider commit bridge (damage face, not chooser 
 
         // …Done: dispatches dice-roll-done, closes the popup, and the CHARGER
         // CHOOSER mounts BEFORE the weapon damage commits (EF fixture law).
-        act(() => {
-            window.dispatchEvent(new CustomEvent('dice-roll-done', {
-                detail: { autoDamage: HIT_POPUP.autoDamage, isCrit: false, hit: true },
-            }));
-        });
+        dispatchSwingDone();
         await settle(view, control, { popupHtml: null, sheetModalMounted: true });
         expect(control.rollAttack).not.toHaveBeenCalled();
 
@@ -103,9 +114,11 @@ describe('useExtraAttackChain — rider commit bridge (damage face, not chooser 
         // the async damage commit is still in flight (no damage face yet, the
         // Shield Bash prompt has not armed). The old bridge counted the
         // chooser dwell as "commit seen" and advanced here, firing the next
-        // swing UNDER the arming prompt.
+        // swing UNDER the arming prompt. The grant row waits too — nothing
+        // has been proven to proceed yet.
         await settle(view, control, { popupHtml: null, sheetModalMounted: false });
         expect(control.rollAttack).not.toHaveBeenCalled();
+        expect(extraAttackGrantRows()).toHaveLength(0);
 
         // The damage face itself mounts (that — and only that — satisfies the
         // bridge) and is auto-retired by the arming Shield Bash prompt.
@@ -114,26 +127,24 @@ describe('useExtraAttackChain — rider commit bridge (damage face, not chooser 
         expect(control.rollAttack).not.toHaveBeenCalled();
 
         // The prompt→chooser transition gap (save resolved, push/prone chooser
-        // not yet mounted) must not advance either while the prompt book still
-        // reads armed at the last seen frame; the full drain does advance.
+        // not yet mounted) must not advance either; the full drain does.
         await settle(view, control, { popupHtml: null, sheetModalMounted: true, chainPromptArmed: false });
         expect(control.rollAttack).not.toHaveBeenCalled();
 
-        // Everything drained → swing 2 finally rolls, ordinal intact.
+        // Everything drained → swing 2 finally rolls, ordinal intact, and the
+        // grant row rides THIS first advance (never earlier).
         await settle(view, control, {});
         expect(control.rollAttack).toHaveBeenCalledTimes(1);
         expect(control.rollAttack).toHaveBeenCalledWith('Glaive', 9,
             { hitBonus: 9, extraAttackSwing: { swing: 2, of: 3 } });
+        expect(extraAttackGrantRows()).toHaveLength(1);
 
-        // Swing 2's popup mounts and resolves riderlessly: its own Done commits
-        // damage (bridge re-armed), and the drain after the damage face stages
-        // swing 3 — one commitable Done per swing, one damage pair per HIT.
+        // Swing 2's popup mounts and resolves riderlessly: its own Done
+        // re-arms the bridge (holds until ITS damage face), and the drain
+        // after the damage face stages swing 3 — one commitable Done per
+        // swing, one damage pair per HIT.
         await settle(view, control, { popupHtml: { ...HIT_POPUP } });
-        act(() => {
-            window.dispatchEvent(new CustomEvent('dice-roll-done', {
-                detail: { autoDamage: HIT_POPUP.autoDamage, isCrit: false, hit: true },
-            }));
-        });
+        dispatchSwingDone();
         await settle(view, control, {});
         expect(control.rollAttack).toHaveBeenCalledTimes(1); // holds — no damage face yet
         await settle(view, control, { popupHtml: DAMAGE_POPUP });
@@ -141,47 +152,8 @@ describe('useExtraAttackChain — rider commit bridge (damage face, not chooser 
         expect(control.rollAttack).toHaveBeenCalledTimes(2);
         expect(control.rollAttack).toHaveBeenLastCalledWith('Glaive', 9,
             { hitBonus: 9, extraAttackSwing: { swing: 3, of: 3 } });
-    });
-
-    it('a rider chooser dwell alone never satisfies the bridge even when it is the ONLY overlay the commit shows', async () => {
-        const control = makeControl();
-        const view = render(<Harness control={control} />);
-        control.result.beginExtraAttackChain(GLAIVE);
-
-        await settle(view, control, { popupHtml: HIT_POPUP });
-        act(() => {
-            window.dispatchEvent(new CustomEvent('dice-roll-done', {
-                detail: { autoDamage: HIT_POPUP.autoDamage, isCrit: false, hit: true },
-            }));
-        });
-        // The chooser mounts (dwell) and is Cancelled; the commit is over ONLY
-        // when its damage face mounts and drains.
-        await settle(view, control, { sheetModalMounted: true });
-        await settle(view, control, {});
-        expect(control.rollAttack).not.toHaveBeenCalled();
-
-        await settle(view, control, { popupHtml: DAMAGE_POPUP });
-        await settle(view, control, {});
-        expect(control.rollAttack).toHaveBeenCalledTimes(1);
-    });
-
-    it('the grant row still rides the first ADVANCE (never earlier than the drained commit)', async () => {
-        const control = makeControl();
-        const view = render(<Harness control={control} />);
-        control.result.beginExtraAttackChain(GLAIVE);
-
-        await settle(view, control, { popupHtml: HIT_POPUP });
-        act(() => {
-            window.dispatchEvent(new CustomEvent('dice-roll-done', {
-                detail: { autoDamage: HIT_POPUP.autoDamage, isCrit: false, hit: true },
-            }));
-        });
-        await settle(view, control, { sheetModalMounted: true }); // chooser dwell
-        await settle(view, control, {});                          // Cancel gap frame
-        expect(addEntry.mock.calls.filter(c => c[1]?.automationType === 'extra_attack')).toHaveLength(0);
-
-        await settle(view, control, { popupHtml: DAMAGE_POPUP }); // damage face
-        await settle(view, control, {});                          // full drain → advance
-        expect(addEntry.mock.calls.filter(c => c[1]?.automationType === 'extra_attack')).toHaveLength(1);
+        // The grant latch holds across every advance — one row per Attack
+        // action, never one per swing.
+        expect(extraAttackGrantRows()).toHaveLength(1);
     });
 });

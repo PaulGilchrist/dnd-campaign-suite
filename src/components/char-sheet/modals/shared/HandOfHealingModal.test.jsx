@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:56:27
 //
 // MAIN lane for HandOfHealingModal: result-stage rendering via the NON-picker
 // entry (pending:false), Physician's Touch auto-cure/picker/merge semantics,
@@ -20,6 +20,12 @@
 // the source fix requires hasPhysiciansTouch at every condition count; this
 // lane gains the feature-less + ≥2-cureables zero-cure-surface pin (heal face
 // intact) and the picker-selection audit-row count leg.
+// 2026-12-27 (audit trim): roll-line multi-die row cut as redundant with
+// .clamp-disclosure AC1 — the dice-join span is branch-shared code, pinned
+// there full-line; the bug-ledger #28 feature-less-multi-cureables standalone
+// consolidated into the zero-silence it.each as one more row (same assertions;
+// the shared body gains the Remove-button absence probe, and the heal face
+// intact is already pinned by the feature-less-default roll rows).
 // Owned elsewhere, never restated here: pending picker flow (zero-silence
 // pre-commit, commit→swap payload render, 'Healing failed to resolve.' error
 // copy) — HandOfHealingModal.cla159.test.jsx; honest `Heal self`/`Cancel`
@@ -124,11 +130,11 @@ describe('HandOfHealingModal', () => {
       expect(screen.getByRole('button', { name: /Done/ })).toBeInTheDocument();
     });
 
-    // Branches no sibling pins: multi-die operand join, spaced-minus negative
-    // bonus, zero-bonus omission. The unclamped single-die reconciliation
-    // (1d12 + 7 + 2 face) lives in .clamp-disclosure AC2.
+    // Branches no sibling pins: spaced-minus negative bonus, zero-bonus
+    // omission. The multi-die operand join lives in .clamp-disclosure AC1
+    // (branch-shared dice span, pinned there full-line); the unclamped
+    // reconciliation lives in .clamp-disclosure AC2.
     it.each([
-      ['multi-dice with a positive bonus', { formula: '2d6 + 3', rolls: [3, 1], bonus: 2, actualHeal: 8 }, '2d6 + 3: 3 + 1 + 2 = 8 HP restored'],
       ['negative bonus renders a spaced minus with the magnitude', { bonus: -1, actualHeal: 3 }, '1d4 + 2: 3 + 1 - 1 = 3 HP restored'],
       ['zero bonus omits the bonus span entirely', { bonus: 0 }, '1d4 + 2: 3 + 1 = 6 HP restored'],
     ])('%s', (_label, overrides, expectedText) => {
@@ -149,8 +155,17 @@ describe('HandOfHealingModal', () => {
   });
 
   describe('Physician\u2019s Touch inactive — full zero-silence', () => {
+    // bug ledger #28 / run2#1916 — the picker branch's `> 1` leg used to be
+    // MISSING the hasPhysiciansTouch guard the auto-cure path and the picker's
+    // single leg honor: a feature-less monk with ≥2 cureable conditions got
+    // the full picker and could cure conditions (write + 'condition broken'
+    // row) for a feature they don't have. The cure surface now requires the
+    // feature at EVERY condition count — the multiple-cureables row below is
+    // that regression face (the heal face is pinned intact by the roll-line
+    // rows, which render feature-less by default).
     it.each([
       ['feature off even with a cureable condition', ['blinded'], false],
+      ['feature off with MULTIPLE cureable conditions (bug ledger #28 picker-gate face)', ['blinded', 'stunned'], false],
       ['no conditions', [], true],
       ['runtime value is null', null, true],
       ['only blank/null/undefined/object entries', [null, undefined, '  ', { name: 'blinded' }], true],
@@ -159,28 +174,9 @@ describe('HandOfHealingModal', () => {
       useRuntimeState.getRuntimeValue.mockReturnValue(runtimeValue);
       render(<HandOfHealingModal {...makeProps({ hasPhysiciansTouch })} />);
       expect(screen.queryByText(/Physician|Condition Cleared|Select one/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(global.fetch).not.toHaveBeenCalled();
-    });
-
-    // bug ledger #28 / run2#1916 — the picker branch's `> 1` leg used to be
-    // MISSING the hasPhysiciansTouch guard the auto-cure path and the picker's
-    // single leg honor: a feature-less monk with ≥2 cureable conditions got
-    // the full picker and could cure conditions (write + 'condition broken'
-    // row) for a feature they don't have. The cure surface now requires the
-    // feature at EVERY condition count; the heal face is untouched.
-    it('feature-less monk with MULTIPLE cureable conditions: no picker, heal face intact, zero writes and zero audit rows', () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue(['blinded', 'stunned']);
-      render(<HandOfHealingModal {...makeProps({ hasPhysiciansTouch: false })} />);
-      // Heal face unaffected — result stage renders as usual.
-      expect(screen.getByRole('heading', { level: 3, name: 'Monk' })).toBeInTheDocument();
-      expect(rollDetailsText()).toBe('1d4 + 2: 3 + 1 + 2 = 6 HP restored');
-      // No cure surface of any kind: no picker copy, no Remove buttons.
-      expect(screen.queryByText(/Physician|Condition Cleared|Select one/i)).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
-      // Zero condition-removal writes and zero 'condition broken' rows.
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(logFetchCalls()).toHaveLength(0);
     });
   });
 

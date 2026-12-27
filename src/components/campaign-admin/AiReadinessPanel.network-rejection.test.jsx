@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-27 01:23:37
 // fixpass#96 follow-on family regression faces, END-TO-END: the real aiClient
 // transport is under test here (the panel is prop-driven — no hook mocks are
 // needed at all; the sibling AiReadinessPanel.test.jsx mocks the whole client,
@@ -71,6 +71,7 @@ describe('AiReadinessPanel — network rejection (fixpass#96 follow-on family)',
         // Pre-fix: the same stuck "checking…" freeze — the throw skipped the
         // fail branch and the ask button stayed disabled forever.
         await waitFor(() => expect(screen.getByText(/the save request failed — nothing was changed\. \(details: Failed to fetch\)/)).toBeInTheDocument());
+        expect(screen.getAllByText('fail')).toHaveLength(1); // ③'s badge flips to fail (①/② stay "not checked")
         expect(screen.queryByText('checking…')).toBeNull();
         expect(screen.getByRole('button', { name: 'Ask test ruling' })).toBeEnabled();
 

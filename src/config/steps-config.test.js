@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-27 01:58:26
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
@@ -9,7 +9,6 @@ import {
   getVisibleSteps,
   getLadderCauseTitle,
   getSaveCauseTitle,
-  getTotalSteps,
 } from './steps-config.js';
 
 /**
@@ -139,12 +138,10 @@ describe('steps-config', () => {
   // The exhaustive per-flow numbering (exact step/display pairs, consecutive
   // numbering, hidden steps for all four flows) is OWNED by
   // WizardStepNumbering.test.jsx; here only the no-arg default: it must
-  // behave as the 5e create flow (Background skipped).
+  // behave as the 5e create flow (whose exact 16-step pair list — Background
+  // absent — is pinned there, so equality with it is the whole contract).
   it('getVisibleSteps defaults to the 5e create flow', () => {
-    const steps = getVisibleSteps();
-    expect(steps).toEqual(getVisibleSteps({ ruleset: '5e' }));
-    expect(steps.map((step) => step.step)).not.toContain(5);
-    expect(steps).toHaveLength(getTotalSteps() - 1);
+    expect(getVisibleSteps()).toEqual(getVisibleSteps({ ruleset: '5e' }));
   });
 
   // Shared cause sentence for EVERY ladder-disabled wizard control (sidebar

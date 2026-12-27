@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-26 21:52:57
 // Regression lock for bug-setconditionmodal-picker-copy-hardcodes-1-minute:
 // the pre-commit picker description must render the payload's REAL duration
 // (conditionDurationText off durationRounds), never a hardcoded "for 1 minute".
@@ -7,6 +7,9 @@
 // conversion, pinned producer-side by conditionHandler-necroticShroud.test.js)
 // renders the end-of-next-turn phrase; a genuine 1-minute lane (Abjure Foes,
 // Turn Undead, Grease — durationRounds 10) still honestly says for 1 minute.
+// Coverage map: every conditionDurationText branch (2 / sub-minute / 10 / 100 /
+// 600 / absent) → the two tests below; producer-side durationRounds conversion
+// → conditionHandler-necroticShroud.test.js.
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SetConditionModal from './SetConditionModal.jsx';
@@ -107,13 +110,10 @@ describe('SetConditionModal pre-commit duration copy', () => {
     expect(screen.queryByText(/for 1 minute/)).not.toBeInTheDocument();
   });
 
-  it('keeps the honest "for 1 minute" phrase on a genuine 1-minute payload (durationRounds 10)', () => {
-    render(<SetConditionModal {...makeNecroticShroudProps({ featureName: 'Abjure Foes', durationRounds: 10, expirationUntil: 'combat' })} />);
-    expect(screen.getByText(/for 1 minute/)).toBeInTheDocument();
-    expect(screen.queryByText(/until the end of your next turn/)).not.toBeInTheDocument();
-  });
-
   it.each([
+    // Genuine 1-minute producer lane (Abjure Foes / Turn Undead / Grease):
+    // durationRounds 10 converts back to the singular minute phrase.
+    { label: 'single minute (10)', durationRounds: 10, phrase: /for 1 minute/ },
     { label: 'hour-scale (Web 600)', durationRounds: 600, phrase: /for 1 hour/ },
     { label: 'multi-minute (100)', durationRounds: 100, phrase: /for 10 minutes/ },
     { label: 'other sub-minute count (3)', durationRounds: 3, phrase: /for 3 rounds/ },

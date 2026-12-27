@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 07:09:10
 /**
  * S102 (2026-12-22, #1162 follow-on [3] Class C) — CreatureTargetPopups
  * Aura of Purity picker copy.
@@ -15,6 +15,17 @@
  * (#1162 face [3]), loud console.error + dropped sentence on a data hole.
  * The auraMaxTargets picker cap is owner item 25(a) — untouched; the "up to
  * 5"/"within 30 feet" framing is kept static (census in the component).
+ *
+ * Coverage map (no duplicates elsewhere):
+ * - routing (pending key → modal title → confirm/skip dispatch) is pinned in
+ *   CharSpells.Popups.targetSelection.test.jsx — not re-pinned here;
+ * - the lazy-wiring shape (idle silence / armed-corrupt exactly-once) was
+ *   established for Animal Shapes in CreatureTargetPopups.idle-render.test
+ *   .jsx; this file re-pins the same contract for the Aura of Purity
+ *   renderer — a distinct code site in LATE_CREATURE_POPUP_RENDERERS;
+ * - the production disk row is anchored IMPLICITLY: the byte-identity
+ *   control reads public/data/2024/spells.json directly, so no separate
+ *   data-shape pin is kept here (Data Authority: the row is canonical).
  */
 import { readFileSync } from 'node:fs';
 import { render } from '@testing-library/react';
@@ -45,14 +56,7 @@ const ROW_2024 = JSON.parse(readFileSync('public/data/2024/spells.json', 'utf8')
 const BASE_COPY = 'Choose up to 5 willing creatures within 30 feet.';
 
 describe('S102 Aura of Purity popup copy — sourced from the cast row', () => {
-    it('disk anchor: the 2024 row authors both faces the copy reads (lowercase, as-authored)', () => {
-        expect(ROW_2024.automation.resistanceTypes).toEqual(['poison']);
-        expect(ROW_2024.automation.saveAdvantageConditions).toEqual([
-            'blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'poisoned', 'stunned',
-        ]);
-    });
-
-    it('production-row byte-identity control: interpolates verbatim to the book-true sentence', () => {
+    it('production 2024 disk row (read directly): interpolates verbatim to the book-true sentence — byte-identity control', () => {
         expect(auraOfPurityPopupDescription(ROW_2024)).toBe(
             'Choose up to 5 willing creatures within 30 feet. Each target gains resistance to poison damage and Advantage on saving throws against blinded, charmed, deafened, frightened, paralyzed, poisoned, stunned conditions.'
         );

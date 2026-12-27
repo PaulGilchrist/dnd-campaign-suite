@@ -1,49 +1,33 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-27 01:58:49
 import { describe, it, expect } from 'vitest';
 import { generateAdjacentDungeon } from './adjacentDungeonGenerator.js';
 
 // LANE: ADJACENT-DUNGEON GENERATION — seeded room-by-room builder (seed room → adjacent rooms
-// joined by carved door cells, cluster corridors, per-type furnishing, NPCs/secrets/traps,
+// joined by carved door cells or carved halls, per-type furnishing, NPCs/secrets/traps,
 // position dedupe). Owned by GenerateDungeonModal, which MOCKS this module and pins only its
 // call tuple (#1010 transport exact-if-fetch) — the generator's own bytes are owned HERE.
-// Adjacency/grid neighbors owned by reachability.test.js (editor movement lane, invented
-// grids); base generative dungeonGenerator.test.js is ticket-distinct (#976). Not re-tested here.
-// RNG SEAM (#1072): mulberry32(seed) consumed seed-rect → placeRooms → connectClusters →
-// assignRoomTypes → furnish* → NPCs → stairs → secrets → traps → name → description, in that
-// order. Any change to draw order, room recipe, or furnishing tables breaks the name/description
-// bytes or the ASCII/roster pins below (#815). No wall-clock anywhere — output is a pure
-// function of inputs (§ No Game Timers). Zero mocks; nothing to restore (#1161).
+// Sibling lanes, NOT re-tested here: reachability.test.js (editor movement lane, invented
+// grids); dungeonGenerator.test.js (base generative dungeon, ticket-distinct #976, incl. the
+// re-export identity pin); adjacentDungeonGenerator.seeded-shuffle.test.js (Fisher-Yates
+// reproducibility: no rng-driven sort comparators, repeat/fresh-module stability);
+// adjacentDungeonGenerator.room-size-corridor-options.test.js (minRoom/maxRoom/corridorLength
+// option consumption).
+// RNG SEAM (#1072): mulberry32(seed) consumed seed-rect → placeRooms (room carving + door
+// placement) → assignRoomTypes → furnish* → NPCs → stairs → secrets → traps → name →
+// description, in that order. Any change to draw order, room recipe, or furnishing tables
+// breaks the name/description bytes or the ASCII/roster pins below (#815). No wall-clock
+// anywhere — output is a pure function of inputs (§ No Game Timers). Zero mocks; nothing to
+// restore (#1161).
 // Range-only "different seeds differ" and same-seed self-compares are banned (#1160/#1076):
 // byte-exact pins subsume them — a constant-seed bug breaks multiple fixtures at once (#1022).
-//
-// old → new map (35 its → 5 its + 1 it.each table):
-//   options handling (7 its: defaults/custom gridSize, density clamp, layoutStyle loop,
-//     seed echo, random seed, empty/undefined opts) → coercions+clamp-reach test (density -1≡0
-//     and 2≡1 byte-exact, clamped ≠ default 0.5, #1035; seed 0 honored #959; unseeded seed =
-//     integer ≥ 0 and distinct) + layoutStyle loop → it.each ASCII table below
-//   output structure (4 its: required keys, mode, players/zoom/pan, name/desc) → flagship
-//     envelope toEqual (exact key set, byte name/description — RNG-order tripwire #1076)
-//   deterministic output (3 its: same-seed self-compares, diff-seed, unseeded-differs) →
-//     removed (#1160): flagship + layout + degenerate fixtures are all byte-pinned; random-seed
-//     leg kept honestly (2026-12-15: it now pins the TRUTHFULNESS law — the unseeded stamp is
-//     the real seed and the map replays from it; formerly the stamp was an unrelated second
-//     Math.random() draw and the leg asserted the map was NOT reproducible, decorative-seed-stamp)
-//   walls bounds/not-full + placedItems (16 its: fields, dedupe, stairs/torches/doors/NPCs
-//     presence, rotations, secret-door/trap prefixes, caps 3/2/7) → flagship full roster pin
-//     (every item id/type/pos/rotation/name/visible) + dense g30 census sweep (exact type
-//     census subsumes all caps and presence loops; connectivity flood-fill is the "adjacent"
-//     promise as one structural tripwire #1099; secrets sit on wall cells, everything else on
-//     floor)
-//   grid extremes (g10/g40) + edge cases (roomCount 0/1, stairs, no doors) → degenerate g12
-//     honest pin (#945): roomCount 0 and 1 collapse to the identical one-room map — stairs at
-//     entrance center, zero doors, zero NPCs, secrets capped at 3 on wall cells
-//
-// 2026-12-11 re-maintain pass: all 8 tests re-verified against the generator source; two
-//     redundant assertions dropped (forking cross-layout not-equal — subsumed by the
-//     seed-42 table pinning three layouts to distinct bytes; duplicate `{}` gridSize call
-//     — subsumed by the stricter no-arg call). No coverage lost; sweep sizes/seeds kept
-//     (60 seeds = the exact crash-repro scale, g7..g100 = the modal's full range).
+// Unseeded law (2026-12-15 decorative-seed-stamp migration): the stamp IS the real seed —
+// a seedless map must deep-equal its own stamped-seed replay.
+// Shape (2026-12-27): flagship g20/42 envelope+ASCII+roster · layout table (linear/winding/
+// balanced @42) + forking@2 branch pin · options coercion + real-stamp replay · degenerate
+// roomCount 0/1 collapse · dense g30 census + flood-fill "adjacent" connectivity · g7 crash
+// regression · modal-constructible sweep (g7..g100 = the modal's full range × 4 styles ×
+// 60 seeds = the exact crash-repro scale).
 
 // Walls as ASCII rows — one ASCII row pins the exact wall set for every cell of the map.
 const ascii = (map) => {
@@ -227,7 +211,12 @@ describe('generateAdjacentDungeon', () => {
     ]);
   });
 
-  it('options saturate honestly: density ±saturate to 0/1 byte-exact, seed 0 honored, gridSize defaults to 30', () => {
+  // Options coercion + the decorative-seed-stamp regression (run2#2664 ⚠) in one:
+  // an unseeded run's stamped seed regenerates the identical map byte-for-byte
+  // (old shape: stamp was a second unrelated Math.random() draw while the map
+  // ran on Math.random, so the replay could never match). Seeded opts stay
+  // byte-identical: this path is pure mulberry32(seed), no wall-clock anywhere.
+  it('options coerce honestly and the unseeded stamp is the real seed: density clamp, seed 0, gridSize defaults, stamped-seed replay', () => {
     const gen = (opts) => generateAdjacentDungeon({ gridSize: 30, seed: 42, ...opts });
     // Clamp reach-branch (#1035): saturated values are indistinguishable from their bounds…
     expect(ascii(gen({ density: -1 }))).toEqual(ascii(gen({ density: 0 })));
@@ -235,8 +224,10 @@ describe('generateAdjacentDungeon', () => {
     // …and clamping actually changed the map vs the 0.5 default (4 vs 8 vs 6 target rooms).
     expect(ascii(gen({ density: -1 }))).not.toEqual(ascii(gen({})));
     expect(ascii(gen({ density: 2 }))).not.toEqual(ascii(gen({})));
-    // seed 0 is falsy but must still echo and drive mulberry32 (#959 coercion honesty).
+    // seed 0 is falsy but must still echo and drive mulberry32 (#959 coercion honesty);
+    // gridSize reads with || so 0 collapses to the default 30 — the honest asymmetry.
     expect(gen({ seed: 0 }).seed).toBe(0);
+    expect(generateAdjacentDungeon({ gridSize: 0 }).gridSize).toBe(30);
     // No arguments at all: opts coerce from undefined and gridSize lands on 30
     // (the no-arg call subsumes the `{}` call — it additionally requires the
     // `opts || {}` coercion, dropped 2026-12-11 as redundant).
@@ -250,19 +241,6 @@ describe('generateAdjacentDungeon', () => {
     expect(generateAdjacentDungeon({ gridSize: 20 }).seed).not.toBe(unseeded.seed);
     // Truthfulness: regenerating with the captured seed replays the very map.
     expect(generateAdjacentDungeon({ gridSize: 20, seed: unseeded.seed })).toEqual(unseeded);
-  });
-
-  // Decorative-seed-stamp regression (run2#2664 ⚠): the strongest form of the
-  // property the old code lacked — an unseeded run's stamped seed regenerates
-  // the identical map byte-for-byte (old shape: stamp was a second unrelated
-  // Math.random() draw while the map ran on Math.random, so the replay could
-  // never match). Seeded opts stay byte-identical: this path is pure
-  // mulberry32(seed) with no wall-clock anywhere (§ No Game Timers).
-  it('regression decorative-seed-stamp: unseeded map deep-equals its own stamped-seed replay', () => {
-    const first = generateAdjacentDungeon({ gridSize: 20, roomCount: 8 });
-    expect(Number.isInteger(first.seed) && first.seed >= 0).toBe(true);
-    const replay = generateAdjacentDungeon({ gridSize: 20, roomCount: 8, seed: first.seed });
-    expect(replay).toEqual(first);
   });
 
   it('degenerate g12 seed 7: roomCount 0 and 1 collapse to the identical one-room map', () => {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-08
+// @maintained-by-ai 2026-12-26 23:28:12
 // Regression: bug-encounter-seam-never-stamped-in-live-play (completer leg).
 // The Clear victory ceremony computed the honest lastCombatResult bank and
 // mounted the banner, but minted NO `encounter|completed` log row — the
@@ -50,9 +50,9 @@ vi.mock('../../services/automation/common/oncePerTurn.js', () => ({ clearCombatL
 const campaignName = 'test-campaign';
 const ATTACK = { attackerName: 'Goblin 1', targetName: 'Goblin 2', hit: true, total: 17 };
 
-function makeHandlers(creatures) {
+function makeHandlers(creatures, summaryOverrides = {}) {
     const handlers = createCreatureHandlers({
-        combatSummary: { round: 2, creatures },
+        combatSummary: { round: 2, creatures, ...summaryOverrides },
         campaignName,
         campaignNpcs: [],
         setNpcImages: vi.fn(),
@@ -123,20 +123,7 @@ describe('confirmClear — encounter|completed seam row', () => {
 
     it('a saved-encounter board names the real encounter (loot-ledger name law)', async () => {
         armedVictoryStore();
-        const handlers = createCreatureHandlers({
-            combatSummary: { round: 1, encounterName: 'Crag Mole Lair', creatures: victoryBoard() },
-            campaignName,
-            campaignNpcs: [],
-            setNpcImages: vi.fn(),
-            overlays: [],
-            setCombatSummary: vi.fn(),
-            setActiveCreatureName: vi.fn(),
-            characters: [{ name: 'Alice' }, { name: 'Bob' }],
-            isLocalhost: true,
-            requestClearConfirm: vi.fn(),
-            showToast: vi.fn(),
-        });
-        handlers.confirmClear();
+        makeHandlers(victoryBoard(), { round: 1, encounterName: 'Crag Mole Lair' }).confirmClear();
         await settle();
 
         expect(completedRows()[0].encounterName).toBe('Crag Mole Lair');

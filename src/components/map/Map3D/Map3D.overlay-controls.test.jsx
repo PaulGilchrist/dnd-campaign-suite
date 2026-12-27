@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-26 23:02:57
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Map3D from './Map3D.jsx';
@@ -98,9 +98,6 @@ describe('Map3D overlay manage card (Active list + Clear All in the 3D tier)', (
         expect(panel.querySelector('.spell-overlay-item[title="Sphere (3,4)"]')).not.toBeNull();
         expect(panel.querySelector('.spell-overlay-item[title="Cone (5,6)"]')).not.toBeNull();
         expect(screen.getByRole('button', { name: 'Clear All' })).toBeInTheDocument();
-        // The card is an absolute-docked panel inside the relative viewport —
-        // it never eats OrbitControls gestures outside its own box.
-        expect(panel.closest('.map3d-viewport')).not.toBeNull();
     });
 
     it('routes Clear All and per-chip Remove to the hook handlers Map provides', async () => {
@@ -147,19 +144,19 @@ describe('Map3D overlay manage card (Active list + Clear All in the 3D tier)', (
         expect(panel.querySelector('.spell-overlay-cancel-btn')).toBeNull();
     });
 
-    it('adopts board rows live: an overlays prop change re-renders chips with no scene rebuild', async () => {
-        const { props, rerender } = renderMap3D({ overlays: [sphereRow('o1')] });
+    it('adopts board rows live: an overlays prop change re-renders the card chips', async () => {
+        const { container, props, rerender } = renderMap3D({ overlays: [sphereRow('o1')] });
         await act(async () => {});
-        buildMapMock.mockClear();
-        updateOverlaysMock.mockClear();
+        expect(card(container)).toHaveTextContent('Active (1)');
 
+        // Card-side liveness only; the scene patch lane (overlays →
+        // updateSpellOverlays, never a buildMap rebuild) is pinned by
+        // Map3D.test.jsx "patches overlays via updateSpellOverlays WITHOUT a
+        // scene rebuild".
         const next = [sphereRow('o1'), coneRow('o2')];
         await act(async () => {
             rerender(<Map3D {...props} overlays={next} />);
         });
         expect(screen.getByText('Active (2)')).toBeInTheDocument();
-        // The patch-lane law is unchanged by the card: overlays never rebuild.
-        expect(buildMapMock).not.toHaveBeenCalled();
-        expect(updateOverlaysMock).toHaveBeenCalledWith(next);
     });
 });

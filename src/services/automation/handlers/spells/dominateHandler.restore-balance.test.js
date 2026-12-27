@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:47:08
 // Owns the Restore Balance (CLA-295, owner ruling 2026-12-20 B4-2; #23
 // Heightened forwarding, owner ruling 2026-12-20 SESSION 29) seam of
 // dominateHandler.handle: the NPC branch auto-resolves at cast time — this lane
@@ -21,9 +21,18 @@
 // consume's campaign-log row + arming/range/blinded internals
 // (restoreBalanceState.test.js); rollNpcSave's mode math
 // (charmSpellUtils.metamagic-disadvantage.test.js); the trio's cast-seam/clock
-// canon (dominateHandler.beast/person/monster.test.js); the compulsion gate
-// twin (compulsionHandler.restore-balance.test.js — the same Heightened
-// asymmetry was flipped THERE too; both twins now share this shape).
+// canon incl. the NPC advantage delegation chain through the REAL rollNpcSave
+// and the Ruling 5.7 immunity gate (dominateHandler.beast.test.js); the
+// compulsion gate twin (compulsionHandler.restore-balance.test.js — the same
+// Heightened asymmetry was flipped THERE too; both twins now share this shape).
+// 2026-12-27 trim pass: 7 tests → 4. The three armed-holder legs (advantage-
+// only / Heightened-only / both flags) and the two consume-miss legs (advantage
+// / Heightened) consolidated into parameterized it.each blocks — same scenarios,
+// nothing weaker; the armed block additionally pins exactly ONE consumption in
+// EVERY case (the both-flags leg previously held that pin alone), and the miss
+// block pins BOTH saveConfig flag positions (the advantage leg previously
+// pinned advantage alone). The restoreBalanceState mock dropped its four dead
+// exports (the handler imports only consumeArmedRestoreBalance).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const logEntries = [];
@@ -62,12 +71,10 @@ vi.mock('./charmSpellUtils.js', () => ({
   rollNpcSave: vi.fn(),
 }));
 
+// The handler imports ONLY consumeArmedRestoreBalance from this module — the
+// mock carries exactly that export, no dead siblings.
 vi.mock('../../../combat/restoreBalanceState.js', () => ({
   consumeArmedRestoreBalance: vi.fn(async () => null),
-  isRestoreBalanceArmed: vi.fn(() => false),
-  armRestoreBalance: vi.fn(async () => {}),
-  RESTORE_BALANCE_ARMED_KEY: 'restoreBalanceArmed',
-  RESTORE_BALANCE_RANGE_FT: 60,
 }));
 
 import { handle } from './dominateHandler.js';
@@ -96,7 +103,7 @@ function makeAction({ advantage = false, metaCtx = {} } = {}) {
 }
 
 // The live combat summary rides the resolveTarget envelope — the consume's
-// second argument is that SAME reference (identity pin, #858 convention).
+// second argument is that SAME live summary (the #858 convention).
 function npcTarget() {
   const creature = { name: 'Goblin', type: 'npc', saveBonuses: { wis: 2 } };
   const envelope = { target: creature, cs: { creatures: [creature] } };
@@ -133,82 +140,49 @@ beforeEach(() => {
   consumeArmedRestoreBalance.mockResolvedValue(null);
 });
 
-describe('Restore Balance seam in dominateHandler.handle (CLA-295, B4-2)', () => {
-  it('NPC + advantage + armed holder ⇒ the WHOLE roll forces to normal (roll + saveConfig + cast line)', async () => {
+describe('Restore Balance seam in dominateHandler.handle (CLA-295, B4-2; #23)', () => {
+  // Armed-holder path: the consult gates on EITHER flag the roll carries and
+  // ONE consumption clears BOTH to a plain d20 (all-or-nothing — no partial
+  // effects, the #777/charm-lane doctrine). Cases: advantage-only /
+  // Heightened-only (the #23 flip — a Heightened-only NPC save IS an affected
+  // roll) / BOTH flags together.
+  it.each([
+    { label: 'advantage-only', action: { advantage: true } },
+    { label: 'Heightened-only (#23 flip)', action: { metaCtx: { metamagicHeighten: true } } },
+    { label: 'advantage + Heightened', action: { advantage: true, metaCtx: { metamagicHeighten: true } } },
+  ])('NPC + $label + armed holder ⇒ ONE consult clears BOTH flags — plain d20 everywhere (roll + saveConfig + cast line)', async ({ action }) => {
     consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
     const { cs } = npcTarget();
 
-    await handle(makeAction({ advantage: true }), makePlayerStats(), CAMPAIGN, null);
+    await handle(makeAction(action), makePlayerStats(), CAMPAIGN, null);
 
+    expect(consumeArmedRestoreBalance).toHaveBeenCalledTimes(1);
     expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...expectedConsumeArgs(cs));
-    // All-or-nothing: BOTH flags the roll carries clear — a plain d20.
+    // All-or-nothing: BOTH flag positions clear — a plain d20.
     expect(rollNpcSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), DC, false, false);
     // The generic save_result row reads the EFFECTIVE mode (honest row).
     expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ advantage: false, disadvantage: false }), expect.anything());
     expect(castLine()).toBe('TestCaster casts Dominate Person on Goblin! Goblin must make a WIS save (DC 14) or become Charmed.');
   });
 
-  // #23 (owner ruling 2026-12-20 SESSION 29 — "should behave like all other
-  // spells") DELIBERATELY FLIPPED B4-2's pinned Heightened asymmetry (B4-2
-  // documented the twins existed to be flipped by this forwarding fix): the
-  // Heightened disadvantage now transports to the NPC dice, so a
-  // Heightened-only NPC save IS an affected roll — the consult gates on
-  // EITHER flag and the armed holder cancels BOTH to a plain d20
-  // (all-or-nothing, the #777/charm-lane doctrine).
-  it('NPC + Heightened-only save + armed holder ⇒ consults on the disadvantage and cancels BOTH flags to a plain d20 (#23 flip)', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-    const { cs } = npcTarget();
-
-    await handle(makeAction({ metaCtx: { metamagicHeighten: true } }), makePlayerStats(), CAMPAIGN, null);
-
-    expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...expectedConsumeArgs(cs));
-    expect(rollNpcSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), DC, false, false);
-    expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ advantage: false, disadvantage: false }), expect.anything());
-    expect(castLine()).toBe('TestCaster casts Dominate Person on Goblin! Goblin must make a WIS save (DC 14) or become Charmed.');
-  });
-
-  // #23 strongest form: with no armed holder the Heightened disadvantage
-  // RIDES THE NPC DICE (rollNpcSave's 4th arg — 2d20 keep-low) and rides
-  // EVERYTHING downstream — the honest saveConfig row + cast line.
-  it('NPC + Heightened-only save + consume miss ⇒ the disadvantage rides the NPC dice, saveConfig and cast line (#23)', async () => {
+  // Consume miss: the computed mode STANDS (the reaction stays armed) and rides
+  // EVERYTHING downstream — the dice, the honest saveConfig row and the cast
+  // line. The Heightened case is the #23 forwarding proof (the disadvantage
+  // transports to the NPC dice like every other spell); the advantage case
+  // pins the other flag position.
+  it.each([
+    { label: 'advantage', action: { advantage: true }, flags: [true, false], tail: ' with Advantage' },
+    { label: 'Heightened (#23)', action: { metaCtx: { metamagicHeighten: true } }, flags: [false, true], tail: ' with Disadvantage' },
+  ])('NPC + $label + consume miss ⇒ the computed mode stands (reaction stays armed) on dice, saveConfig and cast line', async ({ action, flags, tail }) => {
     consumeArmedRestoreBalance.mockResolvedValue(null);
     const { cs } = npcTarget();
 
-    await handle(makeAction({ metaCtx: { metamagicHeighten: true } }), makePlayerStats(), CAMPAIGN, null);
+    await handle(makeAction(action), makePlayerStats(), CAMPAIGN, null);
 
     expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...expectedConsumeArgs(cs));
-    expect(rollNpcSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), DC, false, true);
-    expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ advantage: false, disadvantage: true }), expect.anything());
-    expect(castLine()).toBe('TestCaster casts Dominate Person on Goblin! Goblin must make a WIS save (DC 14) with Disadvantage or become Charmed.');
-  });
-
-  // All-or-nothing across BOTH flags (the #777/charm-lane doctrine): ONE
-  // consumption per armed reaction cancels the whole affected roll — no
-  // partial effects (the advantage-only flag does not survive a disadvantage
-  // consumption, and vice versa).
-  it('NPC + advantage + Heightened + armed holder ⇒ ONE consumption clears BOTH flags (#23 all-or-nothing)', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
-    const { cs } = npcTarget();
-
-    await handle(makeAction({ advantage: true, metaCtx: { metamagicHeighten: true } }), makePlayerStats(), CAMPAIGN, null);
-
-    expect(consumeArmedRestoreBalance).toHaveBeenCalledTimes(1);
-    expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...expectedConsumeArgs(cs));
-    expect(rollNpcSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), DC, false, false);
-    expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ advantage: false, disadvantage: false }), expect.anything());
-    expect(castLine()).toBe('TestCaster casts Dominate Person on Goblin! Goblin must make a WIS save (DC 14) or become Charmed.');
-  });
-
-  it('NPC + advantage + consume miss ⇒ the computed mode stands (reaction stays armed)', async () => {
-    consumeArmedRestoreBalance.mockResolvedValue(null);
-    const { cs } = npcTarget();
-
-    await handle(makeAction({ advantage: true }), makePlayerStats(), CAMPAIGN, null);
-
-    expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(...expectedConsumeArgs(cs));
-    expect(rollNpcSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), DC, true, false);
-    expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ advantage: true }), expect.anything());
-    expect(castLine()).toBe('TestCaster casts Dominate Person on Goblin! Goblin must make a WIS save (DC 14) with Advantage or become Charmed.');
+    expect(rollNpcSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), DC, flags[0], flags[1]);
+    expect(createAutoResolvedSave).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ advantage: flags[0], disadvantage: flags[1] }), expect.anything());
+    expect(castLine()).toBe(`TestCaster casts Dominate Person on Goblin! Goblin must make a WIS save (DC 14)${tail} or become Charmed.`);
   });
 
   it('NPC + normal save ⇒ never consults Restore Balance — the reaction stays armed', async () => {
@@ -223,7 +197,8 @@ describe('Restore Balance seam in dominateHandler.handle (CLA-295, B4-2)', () =>
 
   // Routing proof: the PLAYER branch of the dominate lane arms a save prompt
   // (createSaveListener → pendingSavePrompts → the extended SavePromptModal,
-  // #777) — the lane itself NEVER consults the armed flag for it.
+  // #777) — the lane itself NEVER consults the armed flag for it, and never
+  // takes the NPC auto-resolve lane.
   it('PLAYER target + advantage ⇒ the lane never consults (the extended modal lane covers it)', async () => {
     consumeArmedRestoreBalance.mockResolvedValue('ArmedHolder');
     playerTarget();
@@ -232,6 +207,7 @@ describe('Restore Balance seam in dominateHandler.handle (CLA-295, B4-2)', () =>
 
     expect(consumeArmedRestoreBalance).not.toHaveBeenCalled();
     expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ advantage: true }));
+    expect(createAutoResolvedSave).not.toHaveBeenCalled();
     expect(rollNpcSave).not.toHaveBeenCalled();
   });
 });

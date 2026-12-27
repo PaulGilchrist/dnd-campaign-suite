@@ -1,16 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-08
+// @maintained-by-ai 2026-12-26 23:31:27
 // Regression: bug-encounter-seam-never-stamped-in-live-play — the chronicle
 // (chronicleService STORY_ENCOUNTER_ACTIONS), the narrator (narrationService
 // encounterDescriptor) and the Log trophy chrome (LogEncounterEntry) all
 // render/speak `encounter|started` rows, but NO live producer ever stamped
 // one. Fix direction (owner ruling 2026-12-08): wire the PRODUCERS.
 // Laws pinned here:
-//   1. The FIRST real foes joining a foe-free board open the seam: an
-//      `encounter/started` row with the producer's joined-disclosure shape
-//      (encounterName + `N× Name` monsters) rides the board write's
-//      { logEntries } companion directly before the joined row — it commits
-//      atomically with the board it opens (torn-window law intact).
+//   1. The FIRST real foes joining a foe-free board — PC-only OR missing
+//      entirely — open the seam: an `encounter/started` row with the
+//      producer's joined-disclosure shape (encounterName + `N× Name`
+//      monsters) rides the board write's { logEntries } companion directly
+//      before the joined row — it commits atomically with the board it
+//      opens (torn-window law intact).
 //   2. A reinforcements join onto a board that already carries a real foe
 //      never re-opens the seam (joined row only).
 //   3. The foe classifier is the CLEAR BANK'S law: a bare "+NPC" placeholder
@@ -18,12 +19,16 @@
 //      opens the seam on the first monster join.
 //   4. Callers that pass no join disclosure (3-arg playtest lane) mint zero
 //      encounter rows.
-//   5. The whole-board replace lane (loadEncounterToInitiative, auto-encounter)
-//      carries the producer-supplied seam row FIRST in the companion; the
-//      seam row passes through the stampAuditText funnel like every other
-//      companion row.
+//   5. The whole-board replace lane (loadEncounterToInitiative, auto-
+//      encounter) carries the producer-supplied seam row FIRST in the
+//      companion and mints NO seam row of its own; the seam row passes
+//      through the stampAuditText funnel like every other companion row.
 // Harness mirrors the sibling ack-window lane (same mocked boundaries; the
 // join lane is the REAL module under test).
+// 2026-12-26 trim: the missing-board opener case folded into the foe-free
+// opener as an it.each parameter (one law, two pre-join board states — the
+// null board also exercises the self-heal branch of the join guard); the
+// replace-lane test gained the stamp-funnel census law 5 always claimed.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../dice/diceRoller.js', () => ({ rollD20: vi.fn() }));
@@ -81,13 +86,27 @@ beforeEach(() => {
 });
 
 describe('encounter/started seam opener — the join lane', () => {
-  it('the first foes onto a foe-free board stamp started (joined shape) BEFORE the joined row, on the same companion', async () => {
-    loadCombatSummary.mockResolvedValue({
-      round: 1,
-      creatures: [{ name: 'Alice', type: 'player', initiative: '15', targetName: null }],
-    });
+  it.each([
+    {
+      label: 'a PC-only board',
+      board: {
+        round: 1,
+        creatures: [{ name: 'Alice', type: 'player', initiative: '15', targetName: null }],
+      },
+      characters: [{ name: 'Alice' }],
+    },
+    {
+      // Quick-spawn-onto-nothing IS an encounter start: the missing board
+      // self-heals to a fresh one (the join guard's !summary branch) and the
+      // foe-free gate still opens the seam.
+      label: 'a missing (null) board',
+      board: null,
+      characters: [],
+    },
+  ])('$label opens the seam — started (joined shape) rides BEFORE the joined row, on the same companion', async ({ board, characters }) => {
+    loadCombatSummary.mockResolvedValue(board);
 
-    await addMonstersToInitiative([{ ...GOBLIN, qty: 1 }], [{ name: 'Alice' }], CAMPAIGN, JOINED);
+    await addMonstersToInitiative([{ ...GOBLIN, qty: 1 }], characters, CAMPAIGN, JOINED);
 
     const entries = companionEntries();
     const started = entries.filter((e) => e.type === 'encounter' && e.action === 'started');
@@ -133,17 +152,6 @@ describe('encounter/started seam opener — the join lane', () => {
     expect(entries.filter((e) => e.action === 'started')).toHaveLength(1);
   });
 
-  it('a fresh (missing) board opens the seam too — quick-spawn-onto-nothing IS an encounter start', async () => {
-    loadCombatSummary.mockResolvedValue(null);
-
-    await addMonstersToInitiative([{ ...GOBLIN, qty: 2 }], [], CAMPAIGN, { ...JOINED, monsters: ['2x Goblin'] });
-
-    const entries = companionEntries();
-    expect(entries.filter((e) => e.action === 'started')).toEqual([{
-      type: 'encounter', action: 'started', encounterName: 'Quick spawn', monsters: ['2x Goblin'],
-    }]);
-  });
-
   it('3-arg callers (no join disclosure — playtest lane) mint ZERO encounter rows', async () => {
     loadCombatSummary.mockResolvedValue(null);
 
@@ -154,7 +162,7 @@ describe('encounter/started seam opener — the join lane', () => {
 });
 
 describe('encounter seam opener — the whole-board replace lane (auto-encounter)', () => {
-  it('a producer-supplied seam row rides the ONE board POST FIRST; no seam row ⇒ roll rows only (historical bytes)', async () => {
+  it('a producer-supplied seam row rides the ONE board POST FIRST through the stamp funnel; no seam row ⇒ roll rows only (historical bytes)', async () => {
     const seam = {
       type: 'encounter', action: 'started', encounterName: 'Ambush on the road', monsters: ['2x Goblin'],
     };
@@ -164,10 +172,15 @@ describe('encounter seam opener — the whole-board replace lane (auto-encounter
     const entries = companionEntries();
     expect(entries[0]).toEqual(seam);
     expect(entries.filter((e) => e.rollType === 'initiative')).toHaveLength(2);
+    // Law 5: the seam row passes the stampAuditText funnel like every other
+    // companion row — the census covers the WHOLE companion.
+    expect(stampAuditText).toHaveBeenCalledTimes(entries.length);
     expect(addEntry).not.toHaveBeenCalled();
 
     await loadEncounterToInitiative([{ ...GOBLIN, qty: 1 }], [], CAMPAIGN);
     const plain = storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1)[3].logEntries;
+    // The replace mints NO seam row of its own — only the roll rows.
     expect(plain.some((e) => e.type === 'encounter')).toBe(false);
+    expect(plain.filter((e) => e.rollType === 'initiative')).toHaveLength(1);
   });
 });

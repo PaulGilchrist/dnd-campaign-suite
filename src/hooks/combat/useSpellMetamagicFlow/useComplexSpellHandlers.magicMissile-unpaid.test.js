@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03: 2026-12-03
+// @maintained-by-ai 2026-12-26 21:31:48
 // SP-005 unpaid-commit gate on the Magic Missile dart-confirm seam
 // (bug-magic-missile-dart-confirm-commits-unpaid-at-zero-slots, 2026-12-03):
 // CLA-389 pays at the distribute-popup Confirm, so a concurrent tab draining
@@ -11,9 +11,13 @@
 // template) REFUSES — onExecute never fires, one automation refusal row lands,
 // zero slot bytes are written, and pending stays ARMED so the dart popup
 // remains open (the refusal string is returned for its sp-note face).
-// Controls: the paid twin spends exactly one slot and clears pending; a
-// mid-dwell refill re-opens the lane (ResourcePoolModal stale-dwell law:
-// refusal → refill → re-press pays).
+// Scenario 1 is the whole ResourcePoolModal stale-dwell arc in one flow:
+// drain-to-0 refusal (row + zero writes + pending armed) → refill from another
+// client → re-press pays honestly (2→1, one −1 write) and executes; the
+// refusal row is the ONLY addEntry the seam owns. Scenario 2 pins the upcast
+// tier: a drained mid-dwell upcast refuses at the UPCAST level, base tier
+// untouched. The claim-seam (double-volley) and upcast paid-lane coverage
+// live in sibling files (magicMissile-double-volley / sp075-upcast).
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useComplexSpellHandlers } from './useComplexSpellHandlers.js'
@@ -141,27 +145,27 @@ describe('MM dart-confirm — SP-005 refuse-on-unpaid gate (mid-dwell drain race
     store.spell_slots_level_2 = 3
   })
 
-  it('a mid-dwell drain to 0 refuses: no onExecute, zero slot bytes, one automation row, pending stays armed', async () => {
+  it('mid-dwell drain to 0 refuses (row, zero writes, pending armed), then a refill re-press pays honestly and executes', async () => {
     store.spell_slots_level_1 = 0
     const { result, cfClearPending, onExecute } = renderMM()
 
+    // Press 1 — slot drained by a concurrent tab while the popup dwells: the
+    // volley NEVER executes.
     let refusal
     await act(async () => {
       refusal = await result.current.handleMagicMissileConfirm({ distribution: { [TARGET]: 3 } })
     })
 
-    // The volley NEVER executes — zero damage lane.
-    expect(onExecute).not.toHaveBeenCalled()
     // Honest refusal copy (mirrors the summon leaf's wording), returned so the
     // dart popup renders its sp-note face.
     expect(refusal).toBe('No spell slot available at level 1 — Magic Missile refused.')
+    expect(onExecute).not.toHaveBeenCalled()
     // Zero slot bytes: never negative, never another tier, never a clobber.
     expect(slotWrites()).toHaveLength(0)
     expect(store.spell_slots_level_1).toBe(0)
     // One audit row for the refused press.
     expect(addEntry).toHaveBeenCalledTimes(1)
-    const row = addEntry.mock.calls[0][1]
-    expect(row).toEqual(expect.objectContaining({
+    expect(addEntry.mock.calls[0][1]).toEqual(expect.objectContaining({
       type: 'automation',
       characterName: CASTER,
       automationType: 'magic_missile_refused',
@@ -170,19 +174,18 @@ describe('MM dart-confirm — SP-005 refuse-on-unpaid gate (mid-dwell drain race
     }))
     // Popup stays OPEN: pending is NOT cleared (re-selection/Cancel face).
     expect(cfClearPending).not.toHaveBeenCalled()
-  })
 
-  it('paid twin: one lv1 slot spent (4→3, single −1 write), onExecute carries the distribution, pending cleared, no refusal row', async () => {
-    const { result, cfClearPending, onExecute } = renderMM()
-
-    let refusal
+    // Press 2 — slots refill from another client while the popup still dwells
+    // (pending was kept armed and the refusal released the claim): the next
+    // press pays honestly and the volley runs.
+    store.spell_slots_level_1 = 2
     await act(async () => {
       refusal = await result.current.handleMagicMissileConfirm({ distribution: { [TARGET]: 3 } })
     })
 
     expect(refusal).toBeUndefined()
-    expect(slotWrites()).toEqual([[CASTER, 'spell_slots_level_1', 3, CAMPAIGN]])
-    expect(store.spell_slots_level_1).toBe(3)
+    expect(slotWrites()).toEqual([[CASTER, 'spell_slots_level_1', 1, CAMPAIGN]])
+    expect(store.spell_slots_level_1).toBe(1)
     expect(onExecute).toHaveBeenCalledTimes(1)
     expect(onExecute).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Magic Missile' }),
@@ -193,34 +196,9 @@ describe('MM dart-confirm — SP-005 refuse-on-unpaid gate (mid-dwell drain race
       }),
     )
     expect(cfClearPending).toHaveBeenCalledWith('magicMissile')
-    // The hook lane logs nothing on success (canonical spell row is the
-    // engine's); the refusal row is the ONLY addEntry this seam owns.
-    expect(addEntry).not.toHaveBeenCalled()
-  })
-
-  it('mid-dwell refill re-opens the lane: refusal at 0, re-press at 2 pays 2→1 and executes', async () => {
-    store.spell_slots_level_1 = 0
-    const { result, cfClearPending, onExecute } = renderMM()
-
-    let refusal
-    await act(async () => {
-      refusal = await result.current.handleMagicMissileConfirm({ distribution: { [TARGET]: 3 } })
-    })
-    expect(refusal).toBeTruthy()
-    expect(onExecute).not.toHaveBeenCalled()
-
-    // Slots refill from another client while the popup still dwells (pending
-    // was kept armed) — the next press pays honestly.
-    store.spell_slots_level_1 = 2
-    await act(async () => {
-      refusal = await result.current.handleMagicMissileConfirm({ distribution: { [TARGET]: 3 } })
-    })
-
-    expect(refusal).toBeUndefined()
-    expect(onExecute).toHaveBeenCalledTimes(1)
-    expect(slotWrites()).toEqual([[CASTER, 'spell_slots_level_1', 1, CAMPAIGN]])
-    expect(store.spell_slots_level_1).toBe(1)
-    expect(cfClearPending).toHaveBeenCalledWith('magicMissile')
+    // The success leg logs NOTHING (the canonical spell row is the engine's):
+    // the refusal row stays the ONLY addEntry this seam owns.
+    expect(addEntry).toHaveBeenCalledTimes(1)
   })
 
   it('an upcast drained mid-dwell refuses at the UPCAST level (lv2 → slot2=0)', async () => {

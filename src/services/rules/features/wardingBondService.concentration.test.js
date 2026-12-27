@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:58:50
 // LANE: this file owns ONLY the concentration-DC face of wardingBondService.js:
 //   (1) the stamp itself — shareWardingBondDamage :95-120: guard `concentration &&
 //       sharedDamage > 0` (:95), formula Math.max(10, floor(sharedDamage/2)) (:96),
@@ -135,26 +135,28 @@ describe('wardingBondService concentration DC stamp (:95-120, fix#349 store-firs
     // NPC caster riding inside combatSummary: concentration is read from — and
     // mutated on — the caster creature object (:73, :118), never the store. High HP
     // keeps every row non-terminal so endWardingBond stays out. Each row pins a
-    // different clause of the :95-96 guard+formula; the damage-arithmetic and
-    // store-census faces belong to .damage/.log/.edgeCases (the throwing fake aborts
-    // any row whose code path touches an unseeded store key).
+    // different clause of the :95-96 guard+formula; the zero-write pin proves the
+    // in-place mutation is the NPC leg's ONLY persist; the damage-arithmetic and
+    // full store-census faces belong to .damage/.log/.edgeCases (the throwing fake
+    // aborts any row whose code path touches an unseeded store key).
     it.each([
         // dmg, seeded dc, expected dc, why
         [0, 15, 15, 'sharedDamage > 0 guard (:95) blocks the stamp'],
         [5, 15, 10, 'clamped to 10, OVERWRITING the higher seed dc — Math.max is against 10, not the existing dc'],
         [25, 15, 12, 'odd half floored: floor(25/2) = 12 (disk text silent on dc; floor byte is the pin)'],
-        [100, 10, 50, 'no cap — honest pin of computed half'],
-    ])('dc %i -> %i after %i shared damage (%#)', (dmg, seedDc, expectedDc) => {
+        [100, 10, 50, 'no cap — computed half may EXCEED the existing dc (no min-against-seed)'],
+    ])('after %i shared damage: dc %i -> %i (%s)', (dmg, seedDc, expectedDc) => {
         withinRange30();
         const conc = { dc: seedDc };
         const paladin = { name: 'Paladin', currentHp: 999, maxHp: 999, concentration: conc };
         const goblin = { name: 'Goblin' };
-        seedStore({ 'Goblin|activeBuffs': bondBuff('Paladin') });
+        const { writes } = seedStore({ 'Goblin|activeBuffs': bondBuff('Paladin') });
 
         applyWardingBond(goblin, { creatures: [paladin, goblin] }, campaignName, dmg);
 
         expect(paladin.concentration).toBe(conc); // same object mutated in place — no replacement, no store leg
         expect(conc.dc).toBe(expectedDc);
+        expect(writes).toEqual([]); // the NPC leg never writes the store — in-place IS the persist
     });
 
     // The :95 `concentration &&` guard: a falsy concentration object is skipped —

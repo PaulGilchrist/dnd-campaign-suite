@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-27 01:55:45
 /**
  * OWNER of the wizard step-numbering contract: one canonical index drives the
  * sidebar indicator, the content headings, and the Next/Back walk order.
@@ -17,7 +17,8 @@
  *   (editing only changes the arrival step); display numbers stay
  *   consecutive 1..N over the visible steps only.
  * - Heading consumption is pinned by the renderers themselves: the live
- *   wizard walks 'Step 2/3' headings (CharacterCreationWizard.integration),
+ *   wizard walks 'Step 2: Basic Information' and 'Step 3: Race' headings
+ *   (CharacterCreationWizard.integration),
  *   the shifted 5e 'Step 7: Feats' heading (ruleset-switch), and the live
  *   'Step 5: Background' heading in 2024 edit (edit-ruleset-switch), fed by
  *   the wizard's visible-steps index.

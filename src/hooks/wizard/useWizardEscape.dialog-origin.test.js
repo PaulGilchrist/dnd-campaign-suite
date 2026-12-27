@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-26 19:47:28
 // Regression lock for bug-wizard-discard-toll-escape-rearm-loop: a trusted
 // Escape with focus inside the dirty-draft Discard toll settles the toll at
 // React's #root delegate, React 19 flushes the unmount synchronously WITHIN
@@ -81,21 +81,18 @@ describe('useWizardEscape: child-dialog suppression (discard-toll re-arm loop)',
     expect(onRequestClose).not.toHaveBeenCalled();
   });
 
-  it('with no dialog anywhere the Escape still routes to the close lane exactly once', () => {
+  // The negative path through the origin guard: with no dialog mounted the
+  // close lane must fire exactly once, for BOTH guard branches — an Element
+  // target (closest() runs, finds no dialog) and a non-Element target (the
+  // `e.target instanceof Element` check must not throw or swallow it).
+  it.each([
+    ['an Element target (body)', () => document.body],
+    ['a non-Element target (document)', () => document],
+  ])('with no dialog anywhere the Escape still routes to the close lane exactly once (%s)', (_label, target) => {
     const onRequestClose = vi.fn();
     renderHook(() => useWizardEscape(onRequestClose));
 
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-
-    expect(onRequestClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('a document-target Escape (nothing focused) with no dialog still closes', () => {
-    // The origin guard must not swallow targets that are not Elements.
-    const onRequestClose = vi.fn();
-    renderHook(() => useWizardEscape(onRequestClose));
-
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    target().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
     expect(onRequestClose).toHaveBeenCalledTimes(1);
   });

@@ -1,28 +1,28 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-30
+// @maintained-by-ai 2026-12-26 20:18:47
 /**
  * CharActions.sleepShakeRow.test.jsx — Q5-C sleep-shake door AFFORDANCE lane
  * (owner ruling 2026-11-29, Option C wire-up; W8=A door-WIDEN owner ruling
- * 2026-11-30). Sibling mirror of
- * CharActions.automationHandler.test.jsx (same full-CharActions integration
- * recipe), pinned here and nowhere else:
- * - the runtime-only "Shake Awake" row (SP-103 Shape-Shift row idiom) renders
- *   while some OTHER creature is a shakeable sleeper, on EITHER leg:
- *   (te leg, Q5-C) carries the 'sleep_staged' te — both ladder
- *   stages ('incapacitated' escalation byte included), scalar AND array te
- *   targets; OR (condition leg, W8) carries the 'unconscious' condition with
- *   NO te — monster shape via combatSummary creatures[].conditions[].key,
- *   player shape via runtime activeConditions, and the monster-runtime
- *   superset (Eyebite/rider writes onto monster rows); absent for awake
- *   boards (te AND conditions), self-only sleepers in every shape, and
+ * 2026-11-30). Sibling mirror of CharActions.automationHandler.test.jsx (same
+ * full-CharActions integration recipe), pinned here and nowhere else:
+ * - the runtime-only "Shake Awake" row gate, BOTH legs, as positive+negative
+ *   tables: (te leg, Q5-C) 'sleep_staged' te on EITHER ladder stage, scalar
+ *   AND array targets; OR (condition leg, W8) 'unconscious' condition with NO
+ *   te — monster cs-row shape, player runtime shape, monster-runtime superset
+ *   (Eyebite/rider writes); absent for awake boards, self-only sleepers,
  *   foreign te;
- * - a press rides the sibling press lane end-to-end: handleAutomationAction →
- *   executeHandler with the handler-contract payload {type:'sleep_shake',
- *   range:'5 ft'}, and the {type:'modal', modalName:'sleepShake'} result lands
- *   on modalState.sleepShakeModal through the real modalMap (the CLA-384/MN-016
- *   silent-drop class this door must never re-enter).
- * Modal behavior: modals/shared/SleepShakeModal.test.jsx. Mount key:
- * CharActionModals.secondary-targets.test.jsx.
+ * - one press rides the sibling press lane end-to-end: handleAutomationAction
+ *   → executeHandler with the handler-contract payload {type:'sleep_shake',
+ *   range:'5 ft'}, the {type:'modal', modalName:'sleepShake'} result lands on
+ *   modalState.sleepShakeModal through the real modalMap (the CLA-384/MN-016
+ *   silent-drop class this door must never re-enter), and — W9=B — the press
+ *   CHARGES NOTHING: the spend defers to SleepShakeModal's confirm seam.
+ * OWNERSHIP: this file owns the press-time spend deferral ("the gate reads the
+ * spent slot" is the confirm-side deny lane) — see
+ * modals/shared/SleepShakeModal.economy-charge.test.jsx, which defers here.
+ * Modal behavior: modals/shared/SleepShakeModal.test.jsx (real stack, incl.
+ * the 'inactive' chargeSlotState lane) + SleepShakeModal.economy-charge.test.jsx.
+ * Mount key: CharActionModals.secondary-targets.test.jsx.
  */
 import { render, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -86,7 +86,7 @@ vi.mock('../../services/ui/logService.js', () => ({
 // W9=B (owner ruling 2026-11-30): the PRESS must not charge — 'modal' results
 // defer to SleepShakeModal's confirm seam (owned by
 // SleepShakeModal.economy-charge.test.jsx). Mocking chargeEconomy lets the
-// deferral leg below assert zero press-time calls.
+// press test below assert zero press-time calls.
 vi.mock('../../services/combat/chargeEconomy.js', () => ({
   chargeSlot: vi.fn(() => true),
   refundSlot: vi.fn(() => true),
@@ -216,8 +216,15 @@ const sleepTe = (target, stage = 'unconscious') => ({
   condition: stage, stage, dc: 15, saveType: 'WIS',
 });
 
-function setTeStore(effects) {
-  _runtimeStore.targetEffects = effects;
+// helpers (module-scope: the queries run against document by default)
+function getRow() {
+  const nodes = Array.from(document.querySelectorAll('b'));
+  return nodes.find(n => n.textContent === 'Shake Awake:') || null;
+}
+
+function clearGateStores() {
+  Object.keys(_runtimeStore).forEach(k => delete _runtimeStore[k]);
+  Object.keys(_hooks.activeConditions).forEach(k => delete _hooks.activeConditions[k]);
 }
 
 function renderCharActions(stats = basePlayerStats) {
@@ -230,82 +237,69 @@ function renderCharActions(stats = basePlayerStats) {
   return { setPopupHtml, unmount: utils.unmount };
 }
 
+// A press with a sleeper on the board: returns the payload the (mocked)
+// executeHandler resolves with, so assertions can pin the landing exactly.
+const PRESS_PAYLOAD = {
+  attackerName: 'TestCharacter', campaignName: 'test-campaign',
+  targets: ['Goblin A'], rangeFeet: 5, featureName: 'Shake Awake',
+};
+
 describe('CharActions — Q5-C "Shake Awake" affordance gate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    Object.keys(_runtimeStore).forEach(k => delete _runtimeStore[k]);
-    Object.keys(_hooks.activeConditions).forEach(k => delete _hooks.activeConditions[k]);
+    clearGateStores();
     globalThis.fetch = vi.fn().mockResolvedValue({ json: () => Promise.resolve([]) });
   });
 
-  it('renders the row while another creature carries sleep_staged te — stage-2 unconscious, stage-1 incapacitated, and array-target te', () => {
+  it('te gate: row renders when ANOTHER creature carries sleep_staged te (either ladder stage, scalar AND array target) and never for empty/foreign/self-only boards', () => {
     const cases = [
-      sleepTe('Goblin A'),
-      sleepTe('Goblin A', 'incapacitated'),
-      { ...sleepTe('Goblin A'), target: ['Goblin A', 'TestCharacter'] },
+      { label: "stage-2 'unconscious' te", store: { targetEffects: [sleepTe('Goblin A')] }, expectRow: true },
+      { label: "stage-1 'incapacitated' escalation te", store: { targetEffects: [sleepTe('Goblin A', 'incapacitated')] }, expectRow: true },
+      { label: 'array te target including self', store: { targetEffects: [{ ...sleepTe('Goblin A'), target: ['Goblin A', 'TestCharacter'] }] }, expectRow: true },
+      { label: 'empty board store', store: {}, expectRow: false },
+      { label: 'foreign te only', store: { targetEffects: [{ target: 'Goblin A', effect: 'hex_save_disadvantage', source: 'Witch' }] }, expectRow: false },
+      { label: 'self-only sleeper (cannot shake yourself)', store: { targetEffects: [sleepTe('TestCharacter')] }, expectRow: false },
     ];
-    cases.forEach((te) => {
-      setTeStore([te]);
+    cases.forEach(({ label, store, expectRow }) => {
+      Object.assign(_runtimeStore, store);
       const { unmount } = renderCharActions();
-      expect(screen_getRow(), `row for stage '${te.stage}'`).toBeTruthy();
+      const row = getRow();
+      if (expectRow) expect(row, label).toBeTruthy();
+      else expect(row, label).toBeNull();
       unmount();
-      clearTeStore();
+      clearGateStores();
     });
   });
 
-  it('NO row for: empty board store, foreign te only, and a self-only sleeper (cannot shake yourself)', () => {
-    const cases = [[], [{ target: 'Goblin A', effect: 'hex_save_disadvantage', source: 'Witch' }], [sleepTe('TestCharacter')]];
-    cases.forEach((effects) => {
-      setTeStore(effects);
-      const { unmount } = renderCharActions();
-      expect(screen_getRow()).toBeNull();
-      unmount();
-      clearTeStore();
-    });
-  });
-
-  it('W8 condition leg: renders the row for an UNCONSCIOUS-no-te creature — monster cs-row shape, player runtime shape, and the monster-runtime (Eyebite/rider) superset', () => {
+  it('W8 condition gate: row renders when ANOTHER creature is UNCONSCIOUS with no te (monster cs-row, player runtime, monster-runtime/Eyebite shapes) and never for awake/self-only boards', () => {
     const cases = [
-      { label: 'monster cs-row conditions[].key', creatures: [{ name: 'Goblin A', type: 'monster', conditions: [{ key: 'unconscious' }] }] },
-      { label: 'player runtime activeConditions', creatures: [{ name: 'Ally', type: 'player' }], runtime: { Ally: ['unconscious'] } },
-      { label: 'monster runtime activeConditions (Eyebite Asleep writes the target bucket)', creatures: [{ name: 'Orc', type: 'monster' }], runtime: { Orc: ['unconscious', 'poisoned'] } },
+      { label: 'monster cs-row conditions[].key', creatures: [{ name: 'Goblin A', type: 'monster', conditions: [{ key: 'unconscious' }] }], runtime: {}, expectRow: true },
+      { label: 'player runtime activeConditions', creatures: [{ name: 'Ally', type: 'player' }], runtime: { Ally: ['unconscious'] }, expectRow: true },
+      { label: 'monster runtime activeConditions (Eyebite Asleep writes the target bucket)', creatures: [{ name: 'Orc', type: 'monster' }], runtime: { Orc: ['unconscious', 'poisoned'] }, expectRow: true },
+      { label: 'awake cs board (noise conditions, no te)', creatures: [{ name: 'Goblin A', type: 'monster', conditions: [{ key: 'poisoned' }] }, { name: 'Ally', type: 'player' }], runtime: {}, expectRow: false },
+      { label: 'self-only sleeper, cs-row shape', creatures: [{ name: 'TestCharacter', type: 'player', conditions: [{ key: 'unconscious' }] }], runtime: {}, expectRow: false },
+      { label: 'self-only sleeper, runtime shape', creatures: [{ name: 'TestCharacter', type: 'player' }], runtime: { TestCharacter: ['unconscious'] }, expectRow: false },
     ];
-    cases.forEach(({ label, creatures, runtime }) => {
+    cases.forEach(({ label, creatures, runtime, expectRow }) => {
       _runtimeStore.creatures = creatures;
-      Object.assign(_hooks.activeConditions, runtime || {});
+      Object.assign(_hooks.activeConditions, runtime);
       const { unmount } = renderCharActions();
-      expect(screen_getRow(), `row for ${label}`).toBeTruthy();
+      const row = getRow();
+      if (expectRow) expect(row, label).toBeTruthy();
+      else expect(row, label).toBeNull();
       unmount();
-      delete _runtimeStore.creatures;
-      Object.keys(_hooks.activeConditions).forEach(k => delete _hooks.activeConditions[k]);
+      clearGateStores();
     });
   });
 
-  it('W8 negatives: NO row for an awake cs board (noise conditions, no te), a self-only unconscious sleeper (cs-row AND runtime shapes), or conditions the runtime read cannot see', () => {
-    const cases = [
-      { label: 'awake board', creatures: [{ name: 'Goblin A', type: 'monster', conditions: [{ key: 'poisoned' }] }, { name: 'Ally', type: 'player' }], runtime: {} },
-      { label: 'self-only sleeper, cs-row shape', creatures: [{ name: 'TestCharacter', type: 'player', conditions: [{ key: 'unconscious' }] }] },
-      { label: 'self-only sleeper, runtime shape', creatures: [{ name: 'TestCharacter', type: 'player' }], runtime: { TestCharacter: ['unconscious'] } },
-    ];
-    cases.forEach(({ label, creatures, runtime }) => {
-      _runtimeStore.creatures = creatures;
-      Object.assign(_hooks.activeConditions, runtime || {});
-      const { unmount } = renderCharActions();
-      expect(screen_getRow(), `no row for ${label}`).toBeNull();
-      unmount();
-      delete _runtimeStore.creatures;
-      Object.keys(_hooks.activeConditions).forEach(k => delete _hooks.activeConditions[k]);
-    });
-  });
-
-  it('press dispatches the handler-contract payload through the sibling executeHandler lane, exactly once', async () => {
-    const payload = { attackerName: 'TestCharacter', campaignName: 'test-campaign', targets: ['Goblin A'], rangeFeet: 5, featureName: 'Shake Awake' };
-    executeHandler.mockResolvedValue({ type: 'modal', modalName: 'sleepShake', payload });
-    setTeStore([sleepTe('Goblin A')]);
+  it('press dispatches the handler contract exactly once, lands the modal on modalState.sleepShakeModal through the real modalMap, and DEFERS the economy charge (W9=B)', async () => {
+    executeHandler.mockResolvedValue({ type: 'modal', modalName: 'sleepShake', payload: PRESS_PAYLOAD });
+    _runtimeStore.targetEffects = [sleepTe('Goblin A')];
     renderCharActions();
 
-    await act(async () => { fireEvent.click(screen_getRow()); });
+    await act(async () => { fireEvent.click(getRow()); });
 
+    // Handler-contract payload through the sibling lane.
     expect(executeHandler).toHaveBeenCalledTimes(1);
     expect(executeHandler).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -317,37 +311,11 @@ describe('CharActions — Q5-C "Shake Awake" affordance gate', () => {
       undefined,
       undefined,
     );
-  });
-
-  it('the handle() modal result lands on modalState.sleepShakeModal through the real modalMap (never silently dropped)', async () => {
-    const payload = { attackerName: 'TestCharacter', campaignName: 'test-campaign', targets: ['Goblin A'], rangeFeet: 5, featureName: 'Shake Awake' };
-    executeHandler.mockResolvedValue({ type: 'modal', modalName: 'sleepShake', payload });
-    setTeStore([sleepTe('Goblin A')]);
-    renderCharActions();
-
-    await act(async () => { fireEvent.click(screen_getRow()); });
-
-    await waitFor(() => expect(_hooks.setModalState).toHaveBeenCalledWith({ sleepShakeModal: payload }));
-  });
-
-  it('W9=B press DEFERS the economy charge: opening the chooser charges nothing (the confirm seam owns the spend)', async () => {
-    const payload = { attackerName: 'TestCharacter', campaignName: 'test-campaign', targets: ['Goblin A'], rangeFeet: 5, featureName: 'Shake Awake' };
-    executeHandler.mockResolvedValue({ type: 'modal', modalName: 'sleepShake', payload });
-    setTeStore([sleepTe('Goblin A')]);
-    renderCharActions();
-
-    await act(async () => { fireEvent.click(screen_getRow()); });
-
-    await waitFor(() => expect(_hooks.setModalState).toHaveBeenCalledWith({ sleepShakeModal: payload }));
+    // The 'modal' result lands through the real modalMap — never silently
+    // dropped (CLA-384/MN-016 class).
+    await waitFor(() => expect(_hooks.setModalState).toHaveBeenCalledWith({ sleepShakeModal: PRESS_PAYLOAD }));
+    // W9=B: opening the chooser charges NOTHING — the spend defers to
+    // SleepShakeModal's confirm seam.
     expect(chargeSlot).not.toHaveBeenCalled();
   });
 });
-
-// helpers (module-scope: the queries run against document by default)
-function screen_getRow() {
-  const nodes = Array.from(document.querySelectorAll('b'));
-  return nodes.find(n => n.textContent === 'Shake Awake:') || null;
-}
-function clearTeStore() {
-  Object.keys(_runtimeStore).forEach(k => delete _runtimeStore[k]);
-}

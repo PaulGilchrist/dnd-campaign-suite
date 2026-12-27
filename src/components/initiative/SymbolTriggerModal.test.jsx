@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:33:33
 // THEME 3 (owner ruling 2026-12-21 — Symbol build) — SymbolTriggerModal pins:
 // the GM trigger surface. Host contract only: the picker dispatches
 // triggerSymbolGlyph with the exact bytes; the resolving stage renders the
@@ -36,12 +36,16 @@ vi.mock('../common/Subscriber.jsx', () => ({
     ),
 }));
 
+// The harness captures the onConfirm promise so a test can pin the refusal
+// copy the modal rides back to the picker (the UnpaidRefusalNote contract).
+const pickerHarness = vi.hoisted(() => ({ confirmResult: undefined }));
+
 vi.mock('../char-sheet/modals/shared/CreatureSelectionModal.jsx', () => ({
     default: ({ title, description, onConfirm, onSkip }) => (
         <div data-testid="picker-stub">
             <span data-testid="picker-title">{title}</span>
             <span data-testid="picker-description">{description}</span>
-            <button data-testid="picker-confirm" onClick={() => onConfirm(['Goblin', 'Fighter1'])}>confirm</button>
+            <button data-testid="picker-confirm" onClick={() => { pickerHarness.confirmResult = onConfirm(['Goblin', 'Fighter1']); }}>confirm</button>
             <button data-testid="picker-skip" onClick={onSkip}>skip</button>
         </div>
     ),
@@ -95,6 +99,7 @@ function pendingDescriptor() {
 describe('SymbolTriggerModal — the GM trigger surface', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        pickerHarness.confirmResult = undefined;
     });
 
     it('the picker carries the glyph name + the save clause; confirm dispatches triggerSymbolGlyph with the exact bytes and shows the outcomes', async () => {
@@ -126,7 +131,7 @@ describe('SymbolTriggerModal — the GM trigger surface', () => {
         expect(screen.getByTestId('symbol-trigger-pending')).toHaveTextContent(/Waiting on 1 player save/);
     });
 
-    it('a latch refusal keeps the picker open (zero resolving stage, zero Done)', async () => {
+    it('a latch refusal keeps the picker open and rides the honest copy back to it (zero resolving stage)', async () => {
         triggerSymbolGlyph.mockResolvedValue({
             triggered: false,
             popup: { type: 'popup', payload: { description: 'Symbol (Death) can only be used once per turn.' } },
@@ -137,11 +142,15 @@ describe('SymbolTriggerModal — the GM trigger surface', () => {
             fireEvent.click(screen.getByTestId('picker-confirm'));
         });
 
+        // The picker's UnpaidRefusalNote contract: on refusal the modal RETURNS
+        // the copy string — "picker stays open" alone would pass a broken
+        // transport that leaves the GM with no note.
+        expect(await pickerHarness.confirmResult).toBe('Symbol (Death) can only be used once per turn.');
         expect(screen.getByTestId('picker-stub')).toBeInTheDocument();
         expect(screen.queryByTestId('symbol-trigger-outcomes')).not.toBeInTheDocument();
     });
 
-    it('a player save-result resolves through resolveSymbolTargetSave and drains to the resolved note', async () => {
+    it('a player save-result resolves EXACTLY ONCE through resolveSymbolTargetSave and drains to the resolved note — the same-flush duplicate dies on the claimedPromptIdsRef claim (fixpass#507)', async () => {
         triggerSymbolGlyph.mockResolvedValue({ triggered: true, glowArmed: true, results: [], pending: [pendingDescriptor()] });
         resolveSymbolTargetSave.mockResolvedValue({ targetName: 'Fighter1', text: 'Fighter1 fails the save — the Death glyph deals half.' });
         render(<SymbolTriggerModal {...makeProps()} />);
@@ -149,10 +158,15 @@ describe('SymbolTriggerModal — the GM trigger surface', () => {
         await act(async () => {
             fireEvent.click(screen.getByTestId('picker-confirm'));
         });
+        // Both dispatches ride ONE flush: the second arrives before the first
+        // resolution's state update lands, so it must die on the claim — not
+        // on the pending find — or the save resolves twice.
         await act(async () => {
+            window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId: 'p1', success: false, roll: 4, total: 5, saveBonus: 0 } }));
             window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId: 'p1', success: false, roll: 4, total: 5, saveBonus: 0 } }));
         });
 
+        expect(resolveSymbolTargetSave).toHaveBeenCalledTimes(1);
         expect(resolveSymbolTargetSave).toHaveBeenCalledWith({
             record: DEATH_RECORD,
             targetName: 'Fighter1',
@@ -163,22 +177,6 @@ describe('SymbolTriggerModal — the GM trigger surface', () => {
         });
         expect(screen.getByTestId('symbol-trigger-outcomes')).toHaveTextContent(/half/);
         expect(screen.getByTestId('symbol-trigger-resolved')).toBeInTheDocument();
-    });
-
-    it('the same-flush duplicate save-result resolves EXACTLY ONCE (the claimedPromptIdsRef claim — fixpass#507 idiom)', async () => {
-        triggerSymbolGlyph.mockResolvedValue({ triggered: true, glowArmed: true, results: [], pending: [pendingDescriptor()] });
-        resolveSymbolTargetSave.mockResolvedValue({ targetName: 'Fighter1', text: 'ok' });
-        render(<SymbolTriggerModal {...makeProps()} />);
-
-        await act(async () => {
-            fireEvent.click(screen.getByTestId('picker-confirm'));
-        });
-        await act(async () => {
-            window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId: 'p1', success: false, roll: 4, total: 5 } }));
-            window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId: 'p1', success: false, roll: 4, total: 5 } }));
-        });
-
-        expect(resolveSymbolTargetSave).toHaveBeenCalledTimes(1);
     });
 
     it('a dismissed prompt drains with the shared save_dismissed row (no effect)', async () => {
@@ -202,6 +200,8 @@ describe('SymbolTriggerModal — the GM trigger surface', () => {
         });
         expect(resolveSymbolTargetSave).not.toHaveBeenCalled();
         expect(screen.getByTestId('symbol-trigger-outcomes')).toHaveTextContent(/dismissed — Fighter1 is unaffected/);
+        // Drained: the pending note must be gone, not merely annotated.
+        expect(screen.queryByTestId('symbol-trigger-pending')).not.toBeInTheDocument();
     });
 
     it('the retire-echo refuses a stranded prompt with the shared rows (fixpass#871 honest exit)', async () => {
@@ -226,6 +226,8 @@ describe('SymbolTriggerModal — the GM trigger surface', () => {
             logPrefix: '[symbolTriggerModal]',
         });
         expect(screen.getByTestId('symbol-trigger-outcomes')).toHaveTextContent(/refused — the campaign state was cleared or deleted externally/);
+        // Drained: the stranded prompt is gone, not merely annotated.
+        expect(screen.queryByTestId('symbol-trigger-pending')).not.toBeInTheDocument();
     });
 
     it('Skip and Done both close the modal', async () => {

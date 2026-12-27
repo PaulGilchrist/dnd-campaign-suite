@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:21:29
 // MA-0306/MA-0307/MA-0308 regression: Arch-hag legendary_actions[0] carried
 // "Legendary Action Uses: 3 (4 in Lair)" ONLY as name-text — no numeric
 // `uses` — so legendaryHeaderAction() returned null and the card rendered the
@@ -131,7 +131,7 @@ const clawRow = () => hag().actions.find(a => a.name === 'Spectral Claw');
 // the name string — legendaryHeaderAction null, ungated branch, no counter).
 // The "(4 in Lair)" clause stays advisory; the 2026-12-11 strips left the
 // lair 4-use rule byte-intact, pinned toBe here, and the aboleth byte-mirror
-// (dragon→hag shape) still detects one-sided sibling drift.
+// (aboleth→hag shape) still detects one-sided sibling drift.
 describe('MA-0306 monsters.json data: arch-hag legendary header authors uses:3', () => {
   it('rows[0] carries uses:3, arms legendaryHeaderAction, lair 4-use rule survives byte-exact, mirrors the aboleth sibling', () => {
     expect(legendary()[0].name).toBe('Legendary Action Uses: 3 (4 in Lair)');

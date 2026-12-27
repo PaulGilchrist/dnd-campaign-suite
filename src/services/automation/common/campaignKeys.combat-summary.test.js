@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:36:55
 /**
  * combatSummary campaign-key registration (player-experience-polish P7,
  * 2026-12-10). The board's first campaign-level READER (CharSummary's

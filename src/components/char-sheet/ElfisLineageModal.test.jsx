@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-27 02:51:16
 // ElfisLineageModal isolated lane (fixpass#544 A1 lineage-confirm twins —
 // the elfish twin of GnomishLineageModal.test.jsx): the chooser's
 // option/cancel faces and the committed latch during the host confirm. The
@@ -103,13 +103,16 @@ describe('ElfisLineageModal', () => {
       // Mutant-discriminating against a disabled-attribute-only fix (#511/#521
       // raw-dispatchEvent shape): without the ref guard the second click
       // re-dispatches (times(2) = DOUBLE elfish lineage confirm + DOUBLE popup).
+      // Target is the NON-FIRST option on purpose: the latch scenario is
+      // option-agnostic, and pressing 'High Elf' pins the per-button wiring
+      // (a hardcoded options[0] mutant would slip past a Drow-only press).
       act(() => {
-        const btn = optionButton('Drow');
+        const btn = optionButton('High Elf');
         btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       });
       expect(handleElfisLineageConfirm).toHaveBeenCalledTimes(1);
-      expect(handleElfisLineageConfirm).toHaveBeenCalledWith('Drow', playerStats, campaignName);
+      expect(handleElfisLineageConfirm).toHaveBeenCalledWith('High Elf', playerStats, campaignName);
 
       // Committed face: every option + Cancel inert for the whole pending
       // window, plus the family committed-note.
@@ -121,7 +124,7 @@ describe('ElfisLineageModal', () => {
       // User-face re-click during the apply window — jsdom fires click even
       // on the disabled button (#528 harness nuance), so this leg bites the
       // ref latch itself: still no second dispatch.
-      fireEvent.click(optionButton('Drow'));
+      fireEvent.click(optionButton('High Elf'));
       expect(handleElfisLineageConfirm).toHaveBeenCalledTimes(1);
 
       // The confirm resolves: the HELD latch survives the settle flush (the
@@ -131,7 +134,7 @@ describe('ElfisLineageModal', () => {
         resolve(undefined);
       });
       expect(handleElfisLineageConfirm).toHaveBeenCalledTimes(1);
-      expect(optionButton('Drow')).toBeDisabled();
+      expect(optionButton('High Elf')).toBeDisabled();
       expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
     });
   });

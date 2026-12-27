@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-26 22:37:58
 /**
  * Regression lock for bug-two-gm-tabs-map-doc-edit-silently-reverted: two GM
  * tabs dwelling the SAME indoor map, both dragging DIFFERENT tokens inside the
@@ -17,8 +17,14 @@
  *  2. the next debounced flush therefore carries BOTH tabs' moves (the exact
  *     wire face that was broken — it replayed the winner's bytes);
  *  3. a clean board (no unflushed token edits) keeps the old wholesale-replace
- *     bytes, so echo suppression and foreign adoption are unchanged;
- *  4. before the document has loaded (no baseline) the snapshot lands verbatim.
+ *     bytes, so echo suppression and foreign adoption are unchanged.
+ *
+ * Consolidation history (2026-12-26): the fourth test ("returns the snapshot
+ * verbatim with no unflushed delta or no baseline") was REMOVED — its clean-board
+ * leg duplicated the end-to-end test above (a `toBe` identity check is an
+ * implementation detail), and its null-input leg pinned a defensive guard that
+ * the production path cannot reach: useSSESync's mergedField coerces a null
+ * `players` to [] before mergeUnflushedPlayers is ever called.
  *
  * Sibling lanes (NOT re-pinned here): the present-lands merge law, key filter,
  * items/pois/veil-flag conditionals and echo suppression → useSSESync.test.js;
@@ -179,20 +185,5 @@ describe('useSSESync + useMapLoader — unflushed token edits survive snapshot a
         ['dropped-token', 0, 0],   // local addition appended
       ]);
     });
-
-    it('returns the snapshot verbatim with no unflushed delta or no baseline', async () => {
-      const result = await renderLoaderOnly();
-      // Clean board: local deep-equals the last-saved baseline.
-      expect(result.current.mergeUnflushedPlayers(WINNER_PLAYERS, baselineOf(result)))
-        .toBe(WINNER_PLAYERS);
-      // Malformed inputs keep the pre-fix replace (null snapshot etc.).
-      expect(result.current.mergeUnflushedPlayers(null, baselineOf(result))).toBe(null);
-    });
   });
 });
-
-// A structural clone of the loaded baseline (deep-equal, fresh identity) — the
-// clean-board merge leg must compare CONTENT, not references.
-function baselineOf(result) {
-  return JSON.parse(JSON.stringify(result.current.mapData.players));
-}

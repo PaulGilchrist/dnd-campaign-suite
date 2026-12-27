@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17 — four-feature reroll lanes: per-feature token+full-string breakdown pins, spend pins (value+campaign shape + write-count — fixpass#451 de-dup'd the FF/DS/GM double-write; the handler owns the single spend write), per-pool lane gating at fixpass#452 (the cross-pool legs REMOVED — the 2 cross-lane pins flipped to per-pool regression pins), mock keys mirrored to #1935-#1945, phantoms purged, 18→13 trim
+// @maintained-by-ai 2026-12-27 03:06:21
 // SavePromptModal — class-feature reroll lanes at the save-prompt seam:
 // Fanatical Focus (Barbarian, +rage-damage reroll), Disciplined Survivor
 // (spends 1 focus point, no bonus), Living Legend (free reroll, spends
@@ -520,13 +520,10 @@ describe('SavePromptModal — class-feature rerolls', () => {
     expectRerollLog('living_legend_reroll');
   });
 
-  it('hides the Living Legend reroll when the feature is inactive', async () => {
-    mockRuntime({ legendActive: false });
-    await openFailedSave(makeCharacter());
-
-    expect(rerollButtons()).toHaveLength(0);
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-  });
+  // (The "Living Legend hides when inactive" leg is REMOVED as redundant:
+  // the all-resources-closed matrix test already asserts legendActive:false →
+  // zero reroll buttons + zero writes, and the LL visibility law is fully
+  // pinned by that closed leg plus the spent-Indomitable leg below.)
 
   it('keeps the Living Legend reroll open with a spent Indomitable use (independent pools)', async () => {
     // fixpass#452 — the indomitableUses < 1 cross-leg is REMOVED: the

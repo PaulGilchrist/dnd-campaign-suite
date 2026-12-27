@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 03:23:42
 // Lane: locally-hosted ambience in the per-mood track editor (offline-
 // ambience backlog Item 3). Uploads become canonical { kind:'local' } draft
 // rows beside the YouTube textarea, save through the SAME overrides PATCH,
@@ -255,7 +255,7 @@ describe('MusicPlayer local-audio editor lane', () => {
   });
 
   it('discarding the draft (Cancel → named discard) sweeps the unsaved upload', async () => {
-    stubServers();
+    const stub = stubServers();
     renderPlayer();
     openEditor();
     clearSeededRows(); // Item 3b: bundled catalogue rows are never draft uploads — keep the sweep isolated
@@ -269,6 +269,7 @@ describe('MusicPlayer local-audio editor lane', () => {
     fireEvent.click(within(modal).getByText('Yes, Discard'));
 
     await waitFor(() => expect(deletes).toEqual([UPLOADED_FILE]));
+    expect(stub.posts).toHaveLength(0); // a discard never saves — sweep is DELETE-only
     expect(screen.queryByText('Cancel')).toBeNull(); // editor closed
   });
 

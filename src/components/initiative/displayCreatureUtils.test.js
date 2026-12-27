@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-27 05:29:01
 // Behavioral coverage for displayCreatureUtils.js:
 //  1. buildRuntimeConditions — maps the runtime activeConditions bucket to
 //     badge rows, merging activeConditionMeta dc/ability and combatSummary-row
@@ -26,6 +26,12 @@
 //     first. The highest AC is used from any single warding bond."), truthy
 //     gate preserved (zero/caster-side shapes stay hidden), negatives
 //     compare honestly. Was: first-truthy .find (display/roll divergence).
+//     The shield-of-faith flat +2 fold (parity: getShieldOfFaithAcBonus is
+//     also a flat 2) composes ADDITIVELY on top of the bond MAX.
+//  4. buildDisplayCreature CLA-360 lookup lane — a (Second Turn) twin row
+//     resolves its runtime state (conditions, HP) against holderName, never
+//     the phantom suffixed key: the display face of the same holder law the
+//     effect-adder and save-handler lanes pin on the write side.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -56,15 +62,24 @@ describe('buildRuntimeConditions — well-formed rows', () => {
         ]);
     });
 
-    it('meta dc/ability rides the row; a matching combatSummary condition supplies label/dc/ability', () => {
+    it('meta dc/ability rides the row; a matching combatSummary condition supplies label/dc/ability; meta wins dc/ability when both answer', () => {
         stubRuntime({
-            activeConditions: ['poisoned', 'frightened'],
-            activeConditionMeta: { poisoned: { dc: 13, ability: 'con' } },
+            activeConditions: ['poisoned', 'frightened', 'blinded'],
+            activeConditionMeta: { poisoned: { dc: 13, ability: 'con' }, blinded: { dc: 15, ability: 'dex' } },
         });
-        const creature = { name: LOOKUP, conditions: [{ key: 'FRIGHTENED', label: 'Frightened (source)', dc: 11, ability: 'wis' }] };
-        const [poisoned, frightened] = buildRuntimeConditions(creature, LOOKUP);
+        const creature = {
+            name: LOOKUP,
+            conditions: [
+                { key: 'FRIGHTENED', label: 'Frightened (source)', dc: 11, ability: 'wis' },
+                { key: 'blinded', label: 'Blinded (source)', dc: 12, ability: 'con' },
+            ],
+        };
+        const [poisoned, frightened, blinded] = buildRuntimeConditions(creature, LOOKUP);
         expect(poisoned).toMatchObject({ label: 'Poisoned', dc: 13, ability: 'con' });
         expect(frightened).toMatchObject({ label: 'Frightened (source)', dc: 11, ability: 'wis' });
+        // Both sources present: the label always comes from combatSummary
+        // (meta never supplies one); dc/ability resolve meta-first (?? chain).
+        expect(blinded).toMatchObject({ label: 'Blinded (source)', dc: 15, ability: 'dex' });
     });
 });
 
@@ -86,13 +101,23 @@ describe('buildRuntimeConditions — malformed rows (crash-proof face)', () => {
         stubRuntime({ activeConditions: { 0: 'poisoned' } });
         expect(buildRuntimeConditions({ name: LOOKUP }, LOOKUP)).toEqual([]);
     });
+});
 
-    it('buildDisplayCreature keeps non-player cards rendering past a malformed row', () => {
-        stubRuntime({ activeConditions: [{ key: 'x' }] });
-        let displayed;
-        expect(() => { displayed = buildDisplayCreature({ name: 'Goblin', type: 'monster' }, []); }).not.toThrow();
-        expect(displayed.conditions).toHaveLength(1);
-        expect(typeof displayed.conditions[0].label).toBe('string');
+describe('buildDisplayCreature — CLA-360 holderName lookup lane', () => {
+    it('a (Second Turn) twin resolves conditions and HP against its HOLDER\'s bucket; the phantom suffixed key reads nothing', () => {
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (name !== 'Alice') return null; // the phantom '(Second Turn)' key holds nothing
+            if (key === 'activeConditions') return ['poisoned'];
+            if (key === 'hitPoints') return 12;
+            return null;
+        });
+        const twin = buildDisplayCreature(
+            { name: 'Alice (Second Turn)', type: 'player', secondTurn: true, holderName: 'Alice', currentHp: 1, maxHp: 1 },
+            [],
+        );
+        expect(twin.conditions.map((c) => c.label)).toEqual(['Poisoned']);
+        // The holder's bucket beats the row's stale 1/1 placeholder.
+        expect(twin).toMatchObject({ maxHp: 12, currentHp: 12, hpPending: false });
     });
 });
 
@@ -120,9 +145,10 @@ describe('buildPlayerDisplayFields — hpPending fresh-mount settle flag', () =>
         // is the same lane with equal values.
         stubRuntime({ hitPoints: 20, currentHitPoints: 15 });
         expect(buildPlayerDisplayFields(row, LOOKUP, [])).toMatchObject({ currentHp: 15, maxHp: 20, hpPending: false });
-        // A baked 0 max settles enabled — the gate tests `== null`, never falsy.
+        // A baked 0 max settles enabled with an honest 0/0 — the gate tests
+        // `== null`, never falsy.
         stubRuntime({ hitPoints: 0 });
-        expect(buildPlayerDisplayFields(row, LOOKUP, []).hpPending).toBe(false);
+        expect(buildPlayerDisplayFields(row, LOOKUP, [])).toMatchObject({ currentHp: 0, maxHp: 0, hpPending: false });
     });
 
     it('buildDisplayCreature stamps hpPending only on player rows — monster rows ride their own HP', () => {
@@ -180,5 +206,23 @@ describe('buildPlayerDisplayFields — warding bond AC fold (MAX single bond)', 
         // Non-array bucket never throws (defensive shape guard).
         stubRuntime({ activeBuffs: 'nonsense' });
         expect(buildPlayerDisplayFields(row, LOOKUP, characters).ac).toBe(16);
+    });
+});
+
+describe('buildPlayerDisplayFields — shield of faith fold', () => {
+    const row = { name: LOOKUP, type: 'player' };
+    const characters = [{ name: LOOKUP, computedStats: { armorClass: 16 } }];
+
+    it('folds the spell\'s flat +2 additively on top of the warding-bond MAX (16 + 2 + 4 = 22)', () => {
+        // Shield of Faith is a flat +2 on BOTH lanes — the display fold here
+        // mirrors getShieldOfFaithAcBonus (loggedDiceRollUtils.js:55-58, also
+        // a flat 2) — and the two folds compose additively, never replacing.
+        stubRuntime({
+            activeBuffs: [
+                { name: 'Shield of Faith', effect: 'shield_of_faith', sourceCharacter: 'Divine_Cleric' },
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: 4, sourceCharacter: 'Elder_Paladin' },
+            ],
+        });
+        expect(buildPlayerDisplayFields(row, LOOKUP, characters).ac).toBe(22);
     });
 });

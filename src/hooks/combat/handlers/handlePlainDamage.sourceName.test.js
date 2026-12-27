@@ -1,12 +1,15 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-08
-// Run BT 2026-12-08 backlog: the monster-card plain-damage lane
-// (applyDamageToTarget with suppressHpLog + writePlainHpResults) is the row
-// producer for monster attacks — its hp_change rows carried no sourceName, so
-// the Log line and narration dropped the attacker. The lane now stamps the
-// acting creature (context.attackerName || deps.characterName), mirroring the
-// attribution the sibling roll|damage rows already carry. Mock stack mirrors
-// handlePlainDamage.tempHpAbsorb.test.js exactly.
+// @maintained-by-ai 2026-12-26 23:34:43
+// Plain-damage hp_change attribution law (run BT 2026-12-08 backlog): the
+// monster-card plain-damage lane (applyDamageToTarget with suppressHpLog →
+// writePlainHpResults) is the row producer for monster attacks — its hp_change
+// rows once carried no sourceName, so the Log line and narration dropped the
+// attacker. The lane stamps the acting creature as
+// context.attackerName || deps.characterName; both faces of that law are
+// pinned here in one parameterized test. Row-shape law lives elsewhere:
+// delta/HP truth/breakdown → handlePlainDamage.test.js; unconscious/threshold
+// faces → handlePlainDamage.hpEffects.test.js; temp-HP absorb face →
+// handlePlainDamage.tempHpAbsorb.test.js. Mock stack mirrors that file exactly.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -91,7 +94,7 @@ import { applyDamageToTarget } from '../../../services/rules/combat/applyDamage.
 import { addEntry } from '../../../services/ui/logService.js';
 import { createLogDamageAndShow } from '../useLoggedDiceRollDamage.js';
 
-describe('Plain damage — hp_change sourceName stamp (run BT 2026-12-08 backlog)', () => {
+describe('Plain damage — hp_change sourceName identity law (attackerName || characterName)', () => {
     const hpEntry = () => addEntry.mock.calls.find((c) => c[1]?.type === 'hp_change')?.[1];
 
     function makeDeps(characterName) {
@@ -119,32 +122,32 @@ describe('Plain damage — hp_change sourceName stamp (run BT 2026-12-08 backlog
         getRuntimeValue.mockReturnValue(null);
     });
 
-    it('monster attack on a PC: the hp_change row names the attacker (run-BT live face)', async () => {
+    it.each([
+        {
+            face: 'no context.attackerName — the acting character is stamped (monster-card live face)',
+            depsName: 'Goblin',
+            contextAttackerName: null,
+            expected: 'Goblin',
+        },
+        {
+            face: 'context.attackerName wins over the acting character (redirect-style attribution)',
+            depsName: 'Goblin Boss',
+            contextAttackerName: 'Goblin',
+            expected: 'Goblin',
+        },
+    ])('$face', async ({ depsName, contextAttackerName, expected }) => {
         stubVictim();
-        await createLogDamageAndShow(makeDeps('Goblin'))({
+        await createLogDamageAndShow(makeDeps(depsName))({
             name: 'Scimitar', formula: '1d6+2', total: 14, rolls: [6, 6], modifier: 2,
-            context: { targetName: 'AasimarTest', damageType: 'slashing' },
+            context: {
+                targetName: 'AasimarTest', damageType: 'slashing',
+                ...(contextAttackerName ? { attackerName: contextAttackerName } : {}),
+            },
         });
 
-        expect(hpEntry()).toEqual(expect.objectContaining({
-            type: 'hp_change',
-            targetName: 'AasimarTest',
-            delta: -14,
-            currentHp: 129,
-            maxHp: 143,
-            isHealing: false,
-            isPlayer: true,
-            sourceName: 'Goblin',
-        }));
-    });
-
-    it('context.attackerName wins over the acting character (redirect-style attribution)', async () => {
-        stubVictim();
-        await createLogDamageAndShow(makeDeps('Goblin Boss'))({
-            name: 'Scimitar', formula: '1d6+2', total: 14, rolls: [6, 6], modifier: 2,
-            context: { targetName: 'AasimarTest', damageType: 'slashing', attackerName: 'Goblin' },
-        });
-
-        expect(hpEntry().sourceName).toBe('Goblin');
+        // The row's OTHER fields (delta/HP truth/breakdown/isPlayer) are pinned
+        // by the shape files named above — this law is the sourceName stamp
+        // only, and the differing depsName makes a dropped or reversed || fail.
+        expect(hpEntry().sourceName).toBe(expected);
     });
 });

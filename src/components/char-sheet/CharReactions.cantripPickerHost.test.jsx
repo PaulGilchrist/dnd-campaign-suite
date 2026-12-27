@@ -1,27 +1,33 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 05:58:35
 // #819 follow-on (owner ruling 2026-12-19 BATCH 4 — standalone-lane cantrip
 // picker stranding): the CharReactions HOST-side pin. The Reactive-Spell lane
 // is the one standalone lane where the cantrip temp-HP picker pause is
 // REACHABLE (War Caster + lv14 Twilight Cleric Blessed Strikes — trace in
 // useAttackDamageResolution.standaloneCantripPicker.test.js). This file pins
-// the two host legs the fix added:
+// the two HOST legs the fix added:
 //   1. the autoDamageRoll lane hands the damage seam its REAL setModalState
-//      (the pre-fix `() => {}` no-op rendered no picker at all);
+//      (the pre-fix `() => {}` no-op rendered no picker at all — the DOM pins
+//      below are what falsify that mutant);
 //   2. the ReactionModals secondaryTargetModal host fulfills the config WHOLE
 //      (owner ruling 2026-12-19 :1121 spread idiom — CharActions.jsx:218 twin):
-//      the relabeled `Grant to self` commit face, the zero-write Cancel tier,
-//      and Escape = Cancel all reach the DOM.
+//      the relabeled `Grant to self` commit face, the zero-write Cancel tier
+//      and the producer targets reach the DOM — never the raw `Skip` face a
+//      per-field hand list would drop.
+// The picker's OWN faces are pinned where they live, so no click/Escape re-pin
+// lives here: the footer wiring (skipLabel/dismissLabel overrides, separate
+// dismiss handler) in modals/shared/SecondaryTargetModal.test.jsx; Escape =
+// the no-spend onDismiss tier in modals/shared/SecondaryTargetModal.escape-dismiss.test.jsx;
+// the seam mechanics (pause routing + resume + commit economy) in
+// useAttackDamageResolution.standaloneCantripPicker.test.js; the producer
+// config faces in steps/features/cantripBonuses.test.js.
 // The REAL SecondaryTargetModal mounts (no mock) — the pins are DOM-level.
 // Harness: the CharReactions.rendering.test.jsx mock recipe + a hoisted
 // useLoggedDiceRoll options capture (the autoDamageRoll callback) + a
-// deps-capturing resolveAttackDamageStandalone mock. The seam mechanics
-// (pause routing + resume + commit economy) are pinned seam-side in
-// useAttackDamageResolution.standaloneCantripPicker.test.js; the producer
-// config faces in steps/features/cantripBonuses.test.js.
+// deps-capturing resolveAttackDamageStandalone mock.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, act } from '@testing-library/react';
 import CharReactions from './CharReactions.jsx';
 import { resolveAttackDamageStandalone } from './useAttackDamageResolution.js';
 
@@ -183,9 +189,8 @@ describe('CharReactions — standalone cantrip picker host (#819 follow-on BATCH
 
         // Mutant (the pre-fix `setModalState: () => {}`): the handed setter is
         // still a function, but driving it renders NOTHING — the DOM pins below
-        // are what make this leg falsifiable.
-        expect(typeof deps.setModalState).toBe('function');
-
+        // are what make this leg falsifiable (no bare typeof check: the no-op
+        // mutant passes that).
         const config = pickerConfig();
         act(() => {
             deps.setModalState({ secondaryTargetModal: config });
@@ -206,37 +211,11 @@ describe('CharReactions — standalone cantrip picker host (#819 follow-on BATCH
         });
 
         // Mutant (a per-field hand list dropping skipLabel/onDismiss): the raw
-        // `Skip` face renders and the Cancel tier never mounts.
+        // `Skip` face renders and the Cancel tier never mounts. (The buttons'
+        // CLICK wiring — Cancel = onDismiss, relabeled skip = onSkip — and
+        // Escape = Cancel are pinned in the modal's own suites, see header.)
         expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Grant to self' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    });
-
-    it('the DOM faces fire the config callbacks: Cancel is the zero-write dismiss, Grant to self is the skip commit', async () => {
-        const deps = await fireCantripDone();
-        const config = pickerConfig();
-        act(() => {
-            deps.setModalState({ secondaryTargetModal: config });
-        });
-
-        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        expect(config.onDismiss).toHaveBeenCalledTimes(1);
-        expect(config.onSkip).not.toHaveBeenCalled();
-
-        fireEvent.click(screen.getByRole('button', { name: 'Grant to self' }));
-        expect(config.onSkip).toHaveBeenCalledTimes(1);
-    });
-
-    it('Escape = Cancel — Escape answers the zero-write onDismiss, never the onSkip commit', async () => {
-        const deps = await fireCantripDone();
-        const config = pickerConfig();
-        act(() => {
-            deps.setModalState({ secondaryTargetModal: config });
-        });
-
-        fireEvent.keyDown(document, { key: 'Escape' });
-        expect(config.onDismiss).toHaveBeenCalledTimes(1);
-        expect(config.onSkip).not.toHaveBeenCalled();
-        expect(config.onTargetSelected).not.toHaveBeenCalled();
     });
 });

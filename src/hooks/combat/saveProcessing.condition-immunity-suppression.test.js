@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:32:21
 // F-5.7-C (Class D log honesty): applyFailedSaveConditions' NON-ward immunity
 // suppressions (static race / feature automation / active buff — indistinguishable
 // at the boolean playerIsImmuneToCondition verdict) must leave the fleet's
@@ -135,20 +135,29 @@ describe('F-5.7-C honest condition-immunity suppression trace on the failed-save
         expect(suppression[0].description).toBe('War_Cleric is immune to Poisoned — condition not applied.');
     });
 
-    it('per-condition: only the immune condition is traced, the sibling still lands and applies', async () => {
-        await resolveFailedSave('Bandit 1', ['poisoned', 'charmed'], ['poisoned']);
+    // Per-condition loop (real bug history: a first-condition-only check once
+    // suppressed siblings — see saveProcessing.js SP-094 comment): EVERY immune
+    // condition leaves its OWN trace row (never an early stop after the first),
+    // and the non-immune sibling is untouched.
+    it('per-condition: each immune condition gets its own trace row, the non-immune sibling still lands', async () => {
+        await resolveFailedSave('Bandit 1', ['poisoned', 'charmed', 'frightened'], ['poisoned', 'frightened']);
 
         expect(runtimeStore['War_Cleric.activeConditions']).toEqual(['charmed']);
         const suppression = entries.filter(e => e.automationType === 'condition_immunity');
-        expect(suppression).toHaveLength(1);
-        expect(suppression[0].description).toBe('War_Cleric is immune to Poisoned — condition not applied.');
+        expect(suppression).toHaveLength(2);
+        expect(suppression.map(e => e.description).sort()).toEqual([
+            'War_Cleric is immune to Frightened — condition not applied.',
+            'War_Cleric is immune to Poisoned — condition not applied.',
+        ]);
         const applied = entries.find(e => e.type === 'condition' && e.action === 'applied');
         expect(applied).toMatchObject({ characterName: 'War_Cleric', condition: 'Charmed' });
     });
 
     // Coexistence: the ward's refusal is the ward's alone — a PFEG-blocked
-    // condition gets the `automation blocked` row and NO generic suppression row
-    // (never a double trace for one suppression).
+    // condition gets exactly ONE `automation blocked` row and NO generic
+    // suppression row (never a double trace for one suppression). The blocked
+    // row's attribution/description is pinned verbatim in
+    // saveProcessing.pfeg-charm-immunity.test.js; this pin owns the COUNT.
     it('PFEG ward coexistence: ward refusal alone, no generic suppression row', async () => {
         seedWard();
         await resolveFailedSave('Succubus 1', ['charmed'], []);
@@ -156,17 +165,18 @@ describe('F-5.7-C honest condition-immunity suppression trace on the failed-save
         expect(runtimeStore['War_Cleric.activeConditions']).toBeUndefined();
         const blocked = entries.filter(e => e.type === 'automation blocked');
         expect(blocked).toHaveLength(1);
-        expect(blocked[0]).toMatchObject({ characterName: 'War_Cleric', sourceName: 'Succubus 1' });
         expect(entries.some(e => e.automationType === 'condition_immunity')).toBe(false);
     });
 
+    // Byte-inert negative (delegated here by the pfeg sibling's header): with no
+    // immunity at all the F-5.7-C loggers stay silent — no suppression row, no
+    // blocked row. The applied-row shape is pinned in
+    // saveProcessing.failed-save-conditions.test.js.
     it('no immunity: byte-inert — condition lands, zero suppression rows', async () => {
         await resolveFailedSave('Bandit 1', ['charmed'], []);
 
         expect(runtimeStore['War_Cleric.activeConditions']).toEqual(['charmed']);
         expect(entries.some(e => e.automationType === 'condition_immunity')).toBe(false);
         expect(entries.some(e => e.type === 'automation blocked')).toBe(false);
-        const applied = entries.find(e => e.type === 'condition' && e.action === 'applied');
-        expect(applied).toMatchObject({ characterName: 'War_Cleric', condition: 'Charmed' });
     });
 });

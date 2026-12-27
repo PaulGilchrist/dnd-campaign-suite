@@ -1,20 +1,28 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:54:24
 // #38 (owner-ordered W-BUILDS resume-wiring — the B4-8 FACET-1 DEFERRED resume
 // family): the CharReactions HOST-side pin for the two RESUME-family pause
-// subclasses the seam now routes (tacticalMaster / shieldBash). Both fire
+// subclasses the seam routes (tacticalMaster / shieldBash). Both fire
 // POST-proceedToDamage on the CharReactions lanes (the weapon-OA face / the
 // Reactive-Spell face), so while unwired they stranded the DOWNSTREAM chain
-// (the mastery rider / Topple confirm, or the post-bash steps, never ran). The
-// seam mechanics (pause routing + the wired confirm/close legs + the Topple
-// confirm lane) are pinned seam-side in
-// useAttackDamageResolution.standaloneResumeFamily.test.js; this file pins the
-// DOM leg — the ReactionModals hosts render the producer's wired payload and
-// the Apply/Skip faces fire the payload's onConfirm/onClose.
+// (the mastery rider / Topple confirm, or the post-bash steps, never ran).
+// Partition: the seam mechanics (pause routing + the wired confirm/close legs)
+// live in useAttackDamageResolution.standaloneResumeFamily.test.js; the modal
+// internals in modals/TacticalMasterModal.test.jsx +
+// modals/ShieldBashChoiceModal.test.jsx; the CharActionModals host's own
+// shieldBash close-lane in CharActionModals.shieldBash-resume.test.jsx. The
+// sibling CharReactions host faces partition by modal key (pauseSubclassHost:
+// divineFury/damageTypeChoice; cantripPickerHost: secondaryTargetModal) — this
+// file is the ONLY lane mounting these two hosts. It pins the DOM leg: the
+// hosts render the producer's wired payload WHOLE and the Apply/Skip faces
+// fire the payload's onConfirm/onClose, plus the two host-only facts no other
+// lane can see — the payload is parsed, never hardcoded (the non-canonical
+// 'Cleave' replaceOptions head, the B4-8 pauseSubclassHost pattern) and the
+// sheet's characters roster threads into the shieldBash skip dispatch
+// (fixpass#1075 ruling #34(i), CharReactions.jsx:457).
 // The REAL TacticalMasterModal + ShieldBashChoiceModal mount (no modal mocks) —
 // the pins are DOM-level; their service boundaries (loadWeaponMasteries,
-// applyShieldBashEffect, MASTERY_EFFECTS) are mocked (the modal components' own
-// suites pin their internals).
+// applyShieldBashEffect, MASTERY_EFFECTS) are mocked.
 // Harness: the #869/#819 cantripPickerHost recipe + the B4-8 pauseSubclassHost
 // twin (render the sheet, fire the autoDamageRoll callback, drive the deps
 // bag's REAL setModalState).
@@ -120,6 +128,13 @@ vi.mock('../../hooks/combat/useSpellPositionResolver.js', () => ({
 
 const campaignName = 'test-campaign';
 
+// The sheet's characters roster — the HOST threads it into
+// ShieldBashChoiceModal (CharReactions.jsx:457, fixpass#1075 ruling #34(i));
+// the shieldBash skip-dispatch assertion proves the host forwards ITS roster,
+// never undefined. Inert for the tacticalMaster host (that modal imposes no
+// condition and stays unthreaded) and the negative test.
+const ROSTER = [{ name: 'Ally 1' }];
+
 const playerStats = {
     name: 'TestFighter',
     level: 5,
@@ -139,16 +154,19 @@ const playerStats = {
 };
 
 function createProps() {
-    return { playerStats, campaignName, cannotAct: false, mapName: null, characters: [] };
+    return { playerStats, campaignName, cannotAct: false, mapName: null, characters: ROSTER };
 }
 
 // The seam's buildTacticalMasterPayload output shape (the step's props + the
 // lane's playerStats/campaignName + the wired legs) — the host fulfills it WHOLE.
+// The non-canonical 'Cleave' head proves the modal renders the payload's
+// replaceOptions and defaults to ITS head, never a hardcoded trio (the
+// B4-8 pauseSubclassHost non-canonical-payload pattern).
 function tacticalMasterConfig() {
     return {
         attackName: 'Longsword',
         baseMastery: 'Nick',
-        replaceOptions: ['Push', 'Sap', 'Slow'],
+        replaceOptions: ['Cleave', 'Push', 'Slow'],
         targetName: 'Goblin 1',
         isChoiceMode: true,
         featureName: null,
@@ -200,7 +218,7 @@ describe('CharReactions — #38 resume-pause hosts (tacticalMaster / shieldBash)
         diceRollControls.options = null;
     });
 
-    it('the tacticalMaster host renders the wired payload — Apply fires onConfirm with the chosen mastery, Skip fires onClose', async () => {
+    it('the tacticalMaster host renders the wired payload — Apply fires onConfirm with the payload-head default, Skip fires onClose', async () => {
         const deps = await fireOaDone();
         const config = tacticalMasterConfig();
         act(() => {
@@ -213,21 +231,25 @@ describe('CharReactions — #38 resume-pause hosts (tacticalMaster / shieldBash)
         expect(screen.getByRole('button', { name: 'Apply' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
 
+        // The option list is the payload's replaceOptions — the non-canonical
+        // 'Cleave' head renders (a hardcoded-trio modal could never show it).
+        expect(screen.getByText('Cleave')).toBeInTheDocument();
+
         // Skip = the dismiss leg (the seam's onClose: close + resume).
         fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
         expect(config.onClose).toHaveBeenCalledTimes(1);
         expect(config.onConfirm).not.toHaveBeenCalled();
 
         // Apply = the confirm leg; the isChoiceMode default selection is
-        // replaceOptions[0] ('Push').
+        // replaceOptions[0] ('Cleave' — the payload head, not a hardcoded row).
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
         });
         expect(config.onConfirm).toHaveBeenCalledTimes(1);
-        expect(config.onConfirm).toHaveBeenCalledWith('Push');
+        expect(config.onConfirm).toHaveBeenCalledWith('Cleave');
     });
 
-    it('the shieldBash host renders the wired payload — Skip dispatches the skip leg + fires onClose (the resume leg)', async () => {
+    it('the shieldBash host renders the wired payload — Skip dispatches the skip leg with the host roster + fires onClose (the resume leg)', async () => {
         const deps = await fireOaDone();
         const config = shieldBashConfig();
         act(() => {
@@ -242,6 +264,12 @@ describe('CharReactions — #38 resume-pause hosts (tacticalMaster / shieldBash)
         expect(applyShieldBashEffect).toHaveBeenCalledWith(expect.objectContaining({
             chosenOption: 'skip',
             targetName: 'Goblin 1',
+            // fixpass#1075 ruling #34(i): the HOST threads its own characters
+            // roster into the modal (CharReactions.jsx:457) — the skip dispatch
+            // carries it, never undefined. (The modal's own forward of its
+            // prop is pinned in modals/ShieldBashChoiceModal.test.jsx; this
+            // leg is the host side only this file can see.)
+            characters: ROSTER,
         }));
         expect(config.onClose).toHaveBeenCalledTimes(1);
     });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-27 02:57:05
 // Regression pin (fixpass#548, CONSUMPTION-CORRUPTION pair, fourth-key class —
 // MEMBER 2): WildCompanionModal handleSpellSlot/handleWildShape's unguarded
 // SYNC setRuntimeBatch commits. A same-tick double-press re-entered against
@@ -16,7 +16,11 @@
 // Harness mirrors production's synchronous mirror: setRuntimeBatch writes the
 // bucket in-tick (useRuntimeState.js:545-552), so the mutant (guard removed)
 // genuinely re-commits — times(2). Raw-dispatchEvent double-press shape
-// (#546 proven discipline).
+// (#546 proven discipline). Family scope legs: the instance-scoped ref needs
+// no explicit reopen test HERE — every test's fresh mount expects a payment,
+// so a leaked latch would stand the next test's press down; the member-1
+// sibling (MoonlightStepResourceModal.double-press) carries the explicit
+// reopen pin.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import * as useRuntimeState from '../../../hooks/runtime/useRuntimeState.js';
@@ -69,14 +73,14 @@ let runtime;
 
 function renderModal() {
   const handleClose = vi.fn();
-  const utils = render(
+  render(
     <WildCompanionModal
       playerStats={makePlayerStats()}
       campaignName="test-campaign"
       onClose={handleClose}
     />
   );
-  return { handleClose, unmount: utils.unmount };
+  return { handleClose };
 }
 
 function mutateRuntime(patch) {
@@ -110,53 +114,45 @@ beforeEach(() => {
 });
 
 describe('WildCompanionModal same-tick double-press', () => {
-  it('slot arm: commits ONE payment — the second press stands down on the latch', () => {
-    // The corruption window: 2 slots at level 1 (the second press's re-read
-    // still sees 1 > 0).
+  // Both payment arms carry the identical latch contract — one parameterized
+  // test pins it per arm (the main-lane sibling's two-arm convention), each
+  // arm's own handler gate still exercised by its case.
+  it.each([
+    {
+      arm: 'slot',
+      getButton: getSlotButton,
+      payload: { spell_slots_level_1: 1, _Wild_Companion_freeCast: FREE_CAST },
+      mirrorAfter: { spell_slots_level_1: 1, wildShapeUses: 2 },
+    },
+    {
+      arm: 'wild-shape',
+      getButton: getWildShapeButton,
+      payload: { wildShapeUses: 1, _Wild_Companion_freeCast: FREE_CAST },
+      mirrorAfter: { spell_slots_level_1: 2, wildShapeUses: 1 },
+    },
+  ])('same-tick double-press on the $arm arm commits ONE payment — the second press stands down on the latch', ({ getButton, payload, mirrorAfter }) => {
+    // The corruption window: 2 of the arm's resource (the second press's
+    // re-read still sees 1 > 0).
     mutateRuntime({ spell_slots_level_1: 2, wildShapeUses: 2 });
     const { handleClose } = renderModal();
-    const button = getSlotButton();
+    const button = getButton();
 
     act(() => {
       button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
-    // ONE payment: slot 2→1 (not 2→0), one grant stamp, one log row, one
-    // close. Pre-latch (mutant) the second press re-committed over the stale
-    // closure: times(2) + the DOUBLE-SPEND payload (slot 0).
+    // ONE payment: the arm's resource 2→1 (not 2→0), the OTHER arm untouched,
+    // one grant stamp, one log row, one close. Pre-latch (mutant) the second
+    // press re-committed over the stale closure: times(2) + the DOUBLE-SPEND
+    // payload (the mirror would show 0).
     expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledTimes(1);
     expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith(
       'Druid1',
-      { spell_slots_level_1: 1, _Wild_Companion_freeCast: FREE_CAST },
+      payload,
       'test-campaign'
     );
-    expect(runtime.spell_slots_level_1).toBe(1);
-    expect(runtime.wildShapeUses).toBe(2);
-    expect(logService.addEntry).toHaveBeenCalledTimes(1);
-    expect(handleClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('wild-shape arm: commits ONE payment — the second press stands down on the latch', () => {
-    // The corruption window: 2 Wild Shape uses (the second press's re-read
-    // still sees 1 > 0).
-    mutateRuntime({ spell_slots_level_1: 2, wildShapeUses: 2 });
-    const { handleClose } = renderModal();
-    const button = getWildShapeButton();
-
-    act(() => {
-      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-
-    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledTimes(1);
-    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith(
-      'Druid1',
-      { wildShapeUses: 1, _Wild_Companion_freeCast: FREE_CAST },
-      'test-campaign'
-    );
-    expect(runtime.wildShapeUses).toBe(1);
-    expect(runtime.spell_slots_level_1).toBe(2);
+    expect(runtime).toMatchObject(mirrorAfter);
     expect(logService.addEntry).toHaveBeenCalledTimes(1);
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
@@ -179,7 +175,9 @@ describe('WildCompanionModal same-tick double-press', () => {
       { spell_slots_level_1: 1, _Wild_Companion_freeCast: FREE_CAST },
       'test-campaign'
     );
-    expect(runtime.wildShapeUses).toBe(2);
+    // Slot spent 2→1, Wild Shape untouched at 2 (a per-arm-latch mutant
+    // would show wildShapeUses 1).
+    expect(runtime).toMatchObject({ spell_slots_level_1: 1, wildShapeUses: 2 });
     expect(logService.addEntry).toHaveBeenCalledTimes(1);
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
@@ -213,5 +211,8 @@ describe('WildCompanionModal same-tick double-press', () => {
       'test-campaign'
     );
     expect(handleClose).toHaveBeenCalledTimes(1);
+    // The refused press logged nothing; the re-armed press logs exactly once
+    // (no phantom refuse row, no double row) — sibling-consistent leg.
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
   });
 });

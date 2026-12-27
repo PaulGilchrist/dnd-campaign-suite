@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:26:14
 // Lane: the Settlements "no map yet" deep link (settlement-maps plan §4 item
 // 5.3, Phase-6 landing) — a create intent opens the GENERATOR modal pre-filled
 // (settlementId + the record's size class) ONCE on mount, then the consumer
@@ -7,6 +7,10 @@
 // generator knob, so the generator is the landing — the empty-map create form
 // stays one radio click away behind the modal. No intent (or a non-settlement
 // intent) opens nothing.
+// Consolidated 2026-12-27: the pre-filled and unbound-intent tests shared one
+// render+find path and merged into a single parameterized pair — the unbound
+// row PINS the dock's `|| ''` / `|| 'village'` defaults (a pinned intentional
+// contract, NOT a Class A fallback).
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MapsManager from './MapsManager.jsx';
@@ -51,30 +55,31 @@ beforeEach(() => {
 });
 
 describe('MapsManager — settlement create intent (Settlements deep link)', () => {
-    it('opens the generator modal pre-filled once, then consumes the intent', async () => {
-        const onCreateIntentConsumed = vi.fn();
-        renderManager({
-            createIntent: { type: 'settlement', settlementId: 'Ironhaven', sizeClass: 'city' },
-            onCreateIntentConsumed,
+    it.each([
+        // [label, createIntent, expected settlement link, expected size class]
+        ['a stamped intent (Ironhaven / city)',
+            { type: 'settlement', settlementId: 'Ironhaven', sizeClass: 'city' }, 'Ironhaven', 'city'],
+        // PINNED INTENTIONAL CONTRACT — NOT a silent fallback: the dock's
+        // `intent?.settlementId || ''` / `intent?.sizeClass || 'village'`
+        // defaults (SettlementGenModalDock, MapsManager.jsx). An unbound intent
+        // must land unbound at the default class. Do not delete this row.
+        ['an unbound intent (pinned defaults: unbound / village)',
+            { type: 'settlement' }, '', 'village'],
+    ])('opens the generator modal pre-filled once and consumes the intent: %s',
+        async (_label, createIntent, expectedSettlement, expectedClass) => {
+            const onCreateIntentConsumed = vi.fn();
+            renderManager({ createIntent, onCreateIntentConsumed });
+
+            // The generator modal is the landing…
+            expect(await screen.findByRole('heading', { name: 'Generate Settlement Map' })).toBeTruthy();
+            // …with the intent's settlement + size class stamped (or the
+            // pinned defaults for an unbound intent).
+            const linkSelect = await screen.findByLabelText('Link this map to a settlement');
+            await waitFor(() => expect(linkSelect.value).toBe(expectedSettlement));
+            expect(screen.getByLabelText('Settlement size class').value).toBe(expectedClass);
+            // The intent is retired ONCE — a later manual flip is the GM's own.
+            expect(onCreateIntentConsumed).toHaveBeenCalledTimes(1);
         });
-
-        // The generator modal is the landing…
-        expect(await screen.findByRole('heading', { name: 'Generate Settlement Map' })).toBeTruthy();
-        // …with the intent's settlement + size class pre-stamped.
-        const linkSelect = await screen.findByLabelText('Link this map to a settlement');
-        await waitFor(() => expect(linkSelect.value).toBe('Ironhaven'));
-        expect(screen.getByLabelText('Settlement size class').value).toBe('city');
-        expect(onCreateIntentConsumed).toHaveBeenCalledTimes(1);
-    });
-
-    it('an intent without a settlementId opens the modal unbound at the default class', async () => {
-        renderManager({ createIntent: { type: 'settlement' } });
-
-        expect(await screen.findByRole('heading', { name: 'Generate Settlement Map' })).toBeTruthy();
-        const linkSelect = await screen.findByLabelText('Link this map to a settlement');
-        expect(linkSelect.value).toBe('');
-        expect(screen.getByLabelText('Settlement size class').value).toBe('village');
-    });
 
     it('no intent opens no modal and fires no consumption', async () => {
         const onCreateIntentConsumed = vi.fn();

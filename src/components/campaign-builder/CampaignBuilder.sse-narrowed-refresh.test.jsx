@@ -1,15 +1,25 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-07: 2026-12-07
+// @maintained-by-ai 2026-12-26 23:18:59
 // Lane-isolation contract for the Drafts panel SSE merge (backlog 2026-12-07
 // drafts-panel-fanout, payload adoption 2026-12-07): mounting the panel loads
 // EVERY kind in one full loadDrafts, but a `<kind>-list-<campaign>` SSE frame
-// now ADOPTS its payload into ONLY the lane its key names — staging/deleting
-// one settlement draft fans neither a multi-kind reload NOR a merge into any
-// other lane. Pins: (a) initial-mount full load, (b) per-frame lane-isolated
-// adoption for every DRAFT_KINDS lane with ZERO follow-up loads, (c) same-tick
-// frames of two kinds compose (functional merge, neither lane clobbers the
-// other), and (d) a frame landing while no groups are mounted (failed mount
-// load) falls back to the full reload instead of merging into nothing.
+// ADOPTS its payload into ONLY the lane its key names — staging/deleting one
+// settlement draft fans neither a multi-kind reload NOR a merge into any other
+// lane.
+//
+// SCOPE (trimmed 2026-12-26 — do not re-add what siblings already pin): the
+// frame-action wiring (created/updated/deleted), other-key/campaign ignores,
+// the busy-skip and subscribe/unmount live in CampaignBuilder.sse-sync.test.jsx;
+// the `replaced` recompute and the payload-missing producer-bug rejection live
+// in CampaignBuilder.list-frame-adoption.test.jsx; the merge semantics
+// (upsert/renamed/self-echo/draft-filter) are unit-pinned in
+// src/services/ui/listFrameAdoption.test.js. What is UNIQUE here: (a) the
+// per-kind sweep — every DRAFT_KINDS lane routes its frame and its
+// DRAFT_ID_OF identity (uuid / name / maps slug-fallback) into its own lane
+// with same-tick functional composition (no clobber, one lane provably
+// untouched until its own frame lands) and ZERO follow-up loads, and (b) a
+// frame landing while no groups are mounted (failed mount load) falls back to
+// the full reload instead of merging into nothing.
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -23,7 +33,7 @@ vi.mock('../../services/ui/sseClient.js', () => ({
 }));
 
 // loadDrafts call log — the panel calls it ONLY for a mount/failed-mount
-// full load (frames never fetch). `failNextFullLoad` arms (d).
+// full load (frames never fetch). `failNextFullLoad` arms (b).
 let loadCalls = [];
 let groupsFixture = {};
 let failNextFullLoad = false;
@@ -88,49 +98,39 @@ describe('CampaignBuilder lane-isolated SSE adoption', () => {
     vi.restoreAllMocks();
   });
 
-  it('initial mount loads every kind in ONE full load', async () => {
+  it('every kind\'s promote frame adopts into ONLY its own lane — same-tick frames compose, zero re-fetch', async () => {
     const { findByText } = renderBuilder();
     await findByText('Draft settlements');
+    // Mount contract: ONE full load, every lane rendered from it.
     expect(loadCalls).toEqual([null]);
-    // Every lane rendered from that single full load.
     for (const { kind } of DRAFT_KINDS) {
       expect(screen.getByText(`Draft ${kind}`)).toBeInTheDocument();
     }
-  });
 
-  it.each(DRAFT_KINDS.map(({ kind }) => [kind]))(
-    '%s-list frame adopts into ONLY the %s lane — zero re-fetch',
-    async (kind) => {
-      const { findByText } = renderBuilder();
-      await findByText('Draft settlements');
-      expect(loadCalls).toEqual([null]);
-
-      // Another tab approves this kind's draft: the save lane broadcasts the
-      // promoted row; the panel retires the draft row from the payload alone.
+    // Another tab approves one draft in every kind but the last, all in the
+    // same tick: the save lanes broadcast the promoted rows and each frame
+    // retires its OWN lane's draft row from the payload alone — the lanes
+    // compose functionally, none clobbers another, and the still-untouched
+    // last lane keeps rendering until its own frame lands.
+    const kinds = DRAFT_KINDS.map(({ kind }) => kind);
+    const firstWave = kinds.slice(0, -1);
+    const lastKind = kinds[kinds.length - 1];
+    for (const kind of firstWave) {
       capturedHandler({ key: `${kind}-list-test-campaign`, data: promoteFrame(kind) });
-
-      await waitFor(() => expect(screen.queryByText(`Draft ${kind}`)).toBeNull());
-      // ZERO follow-up loads — the mutation rode the frame.
-      expect(loadCalls).toEqual([null]);
-      // No other lane is touched: its draft row keeps rendering untouched.
-      const other = DRAFT_KINDS.find(({ kind: k }) => k !== kind).kind;
-      expect(screen.getByText(`Draft ${other}`)).toBeInTheDocument();
     }
-  );
 
-  it('same-tick frames of two kinds compose — neither merge clobbers the other', async () => {
-    const { findByText } = renderBuilder();
-    await findByText('Draft settlements');
+    await waitFor(() => {
+      for (const kind of firstWave) {
+        expect(screen.queryByText(`Draft ${kind}`)).toBeNull();
+      }
+    });
+    expect(screen.getByText(`Draft ${lastKind}`)).toBeInTheDocument();
 
-    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'deleted', id: 'Draft settlements' } });
-    capturedHandler({ key: 'npcs-list-test-campaign', data: { action: 'deleted', id: 'Draft npcs' } });
-
-    await waitFor(() => expect(screen.queryByText('Draft settlements')).toBeNull());
-    await waitFor(() => expect(screen.queryByText('Draft npcs')).toBeNull());
-    // Zero loads at all, and both lanes dropped independently.
+    // The last lane's own frame retires it too — and NOTHING re-fetched:
+    // every mutation rode its frame (one mount load for the whole run).
+    capturedHandler({ key: `${lastKind}-list-test-campaign`, data: promoteFrame(lastKind) });
+    await waitFor(() => expect(screen.queryByText(`Draft ${lastKind}`)).toBeNull());
     expect(loadCalls).toEqual([null]);
-    // Third lane untouched.
-    expect(screen.getByText('Draft quests')).toBeInTheDocument();
   });
 
   it('a frame after a failed mount load falls back to the full reload', async () => {

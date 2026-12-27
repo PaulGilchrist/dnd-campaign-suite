@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-27 00:50:52
 /* Dice-overlay stacking lock (adapted from dnd-tools' DiceRoller.stacking
  * test): the rolled die must paint ABOVE the sidebar (z-index 100) so it
  * flies over the whole app, and BELOW the modal tier (z-index 1000:
@@ -7,8 +7,11 @@
  * same posture dnd-tools shipped (die above content chrome, below modals).
  *
  * jsdom never applies stylesheets, so this locks the contract at the source
- * level (read-the-shipped-artifact pattern). It fails the moment any of the
- * bands it stacks between moves past a dice value. */
+ * level (read-the-shipped-artifact pattern, as App.css.test.jsx does). It
+ * fails the moment any band it stacks between moves past a dice value. No
+ * sibling test owns these bands: App.css.test.jsx only pins the modal
+ * overlay >0 and the loading overlay ≥1100; the VictoryBanner modal-tier
+ * test reads the modal value for its own banner comparison. */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -41,43 +44,30 @@ const sidebarZ = shippedZIndex(zIndexBlocks(sidebarCss, '.sidebar'));
 const ctModalZ = shippedZIndex(zIndexBlocks(appCss, '.ct-container .ct-modal-overlay'));
 const modalShellZ = shippedZIndex(zIndexBlocks(appCss, '.modal-shell-overlay'));
 
-describe('the dice stage declares exactly one z-index and stays a fixed overlay', () => {
-    it('DiceStage.css declares z-index exactly once for .dice-stage', () => {
+describe('dice overlay stacking lock', () => {
+    it('the dice stage is a single-declaration, fixed full-window overlay', () => {
+        // Exactly one z-index declaration keeps the parsed stageZ unambiguous
+        // for the band comparisons below; fixed positioning is the full-window
+        // overlay contract the die flying over the app depends on.
         expect(zIndexBlocks(diceCss, '.dice-stage')).toHaveLength(1);
         expect(Number.isInteger(stageZ)).toBe(true);
-    });
-
-    it('.dice-stage stays position: fixed (full-window overlay)', () => {
         expect(
             blocksFor(diceCss, '.dice-stage')[0],
             '.dice-stage must stay position: fixed (full-window overlay)'
         ).toMatch(/position\s*:\s*fixed\s*;/);
     });
-});
 
-describe('dice overlay stacks above the sidebar and below the modal tier', () => {
-    it(`.dice-stage (z-index ${stageZ}) paints above the sidebar (${sidebarZ})`, () => {
-        expect(stageZ).toBeGreaterThan(sidebarZ);
+    it(`the die (z-index ${stageZ}) paints above the sidebar and below the modal tier`, () => {
+        expect(stageZ, `dice stage (${stageZ}) must paint above the sidebar (${sidebarZ})`).toBeGreaterThan(sidebarZ);
+        expect(stageZ, `dice stage (${stageZ}) must stay below the ct-modal overlay (${ctModalZ})`).toBeLessThan(ctModalZ);
+        expect(stageZ, `dice stage (${stageZ}) must stay below the modal-shell overlay (${modalShellZ})`).toBeLessThan(modalShellZ);
     });
 
-    it(`.dice-stage (z-index ${stageZ}) stays below the ct-modal overlay (${ctModalZ})`, () => {
-        expect(stageZ).toBeLessThan(ctModalZ);
-    });
-
-    it(`.dice-stage (z-index ${stageZ}) stays below the modal-shell overlay (${modalShellZ})`, () => {
-        expect(stageZ).toBeLessThan(modalShellZ);
-    });
-});
-
-describe('the layers the dice stacks between keep their contract', () => {
-    // Counter-locks: if these drift, the comparisons above measure a stale
-    // band and the dice value must be re-audited deliberately.
-    it('the sidebar keeps its z-index 100', () => {
-        expect(sidebarZ).toBe(100);
-    });
-
-    it('the modal tier keeps its z-index 1000', () => {
-        expect(ctModalZ).toBe(1000);
-        expect(modalShellZ).toBe(1000);
+    it('the boundary layers keep their pinned z-index bands', () => {
+        // Counter-locks: if these drift, the comparisons above measure a stale
+        // band and the dice value must be re-audited deliberately.
+        expect(sidebarZ, 'sidebar chrome tier').toBe(100);
+        expect(ctModalZ, '.ct-container .ct-modal-overlay tier').toBe(1000);
+        expect(modalShellZ, '.modal-shell-overlay tier').toBe(1000);
     });
 });

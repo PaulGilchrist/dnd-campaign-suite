@@ -1,9 +1,15 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-26 19:32:54
 // Dungeons planner tests (dungeons-lane plan Phase 1) — mirrors the
 // Settlements.*.test.jsx mock pattern (useEntityManagement store + service
 // mocks + PreviewToggle textarea stub). Covers the list/empty faces, the
-// New-dungeon save flow, and the live duplicate-name guard.
+// row→edit seeding, the New-dungeon Save gating + save flow, the live
+// duplicate-name guard, and the named delete-confirm wiring. The shared
+// dialog/staging mechanics are pinned in common/DeleteConfirmModal.test.jsx
+// and common/useDeleteRequest.test.js — here we only prove the Dungeons
+// lane's wiring to them.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import Dungeons from './Dungeons.jsx';
 
 // Module-level mock store captured by the vi.mock factory by reference.
@@ -31,18 +37,14 @@ vi.mock('../../services/campaign/dungeonsService.js', () => ({
 }));
 
 // The weave-overview lanes (Linked Maps / Linked Encounters) load on mount;
-// both resolve empty for these tests.
+// both resolve empty for these tests. The map deep-link lane (activateMap)
+// is not exercised here — it needs the App-wired open/create handlers.
 vi.mock('../../services/encounters/encountersService.js', () => ({
   loadEncounters: vi.fn(() => Promise.resolve({ encounters: [] })),
 }));
 
-const mapsServiceMock = {
-  loadMaps: vi.fn(() => Promise.resolve({ maps: [] })),
-  activateMap: vi.fn(() => Promise.resolve()),
-};
 vi.mock('../../services/maps/mapsService.js', () => ({
-  loadMaps: (...args) => mapsServiceMock.loadMaps(...args),
-  activateMap: (...args) => mapsServiceMock.activateMap(...args),
+  loadMaps: vi.fn(() => Promise.resolve({ maps: [] })),
 }));
 
 vi.mock('../common/PreviewToggle.jsx', () => ({
@@ -69,7 +71,6 @@ describe('Dungeons planner', () => {
     dungeonMockStore.deleteItem.mockReset();
     Object.values(dungeonsServiceMock).forEach((fn) => fn.mockReset());
     dungeonsServiceMock.saveDungeon.mockResolvedValue({ success: true });
-    mapsServiceMock.loadMaps.mockResolvedValue({ maps: [] });
   });
 
   afterEach(() => {
@@ -81,29 +82,39 @@ describe('Dungeons planner', () => {
     expect(screen.getByText(/No dungeons yet/i)).toBeInTheDocument();
   });
 
-  it('renders a row per dungeon with its name', () => {
+  it('opens the editor seeded from the clicked row', () => {
     dungeonMockStore.items = [{ name: 'Undermountain', tags: 'underdark' }];
     render(<Dungeons campaignName="test-campaign" />);
     expect(screen.getByText('Undermountain')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit dungeon: Undermountain' }));
+
+    expect(screen.getByRole('heading', { name: 'Edit Dungeon' })).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Undermountain')).toBeInTheDocument();
   });
 
-  it('opens the New Dungeon modal and saves a typed name', async () => {
+  it('gates Save on a typed name, then saves it and closes the editor', async () => {
     render(<Dungeons campaignName="test-campaign" />);
     fireEvent.click(screen.getByRole('button', { name: /new dungeon/i }));
 
-    const nameInput = await screen.findByPlaceholderText('Dungeon name');
-    fireEvent.change(nameInput, { target: { value: 'Webster\'s Cave' } });
+    const saveButton = await screen.findByRole('button', { name: /save/i });
+    expect(saveButton).toBeDisabled();
 
-    const saveButton = screen.getByRole('button', { name: /save/i });
-    expect(saveButton).not.toBeDisabled();
+    fireEvent.change(await screen.findByPlaceholderText('Dungeon name'), {
+      target: { value: "Webster's Cave" },
+    });
+    expect(saveButton).toBeEnabled();
     fireEvent.click(saveButton);
 
     await waitFor(() => {
       expect(dungeonsServiceMock.saveDungeon).toHaveBeenCalledWith(
         'test-campaign',
-        expect.objectContaining({ name: 'Webster\'s Cave' }),
+        expect.objectContaining({ name: "Webster's Cave" }),
         undefined,
       );
+    });
+    await waitFor(() => {
+      expect(screen.queryByPlaceholderText('Dungeon name')).not.toBeInTheDocument();
     });
   });
 
@@ -119,10 +130,20 @@ describe('Dungeons planner', () => {
     expect(screen.getByRole('button', { name: /save/i })).toBeDisabled();
   });
 
-  it('keeps Save disabled while the name is blank', async () => {
+  it('arms a named delete confirm from the row and deletes on confirm', async () => {
+    dungeonMockStore.items = [{ name: 'Undermountain' }];
+    dungeonMockStore.deleteItem.mockResolvedValue({});
     render(<Dungeons campaignName="test-campaign" />);
-    fireEvent.click(screen.getByRole('button', { name: /new dungeon/i }));
-    await screen.findByPlaceholderText('Dungeon name');
-    expect(screen.getByRole('button', { name: /save/i })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete "Undermountain"' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Delete Dungeon' })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Undermountain');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
+
+    await waitFor(() => {
+      expect(dungeonMockStore.deleteItem).toHaveBeenCalledWith('Undermountain');
+    });
   });
 });

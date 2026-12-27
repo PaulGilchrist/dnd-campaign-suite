@@ -82,7 +82,14 @@ describe('MapsManager — rename input accessible name', () => {
 
         await waitFor(() =>
             expect(mapsService.renameMap).toHaveBeenCalledWith('test-campaign', 'battle-arena.json', 'Renamed Arena'));
-        expect(screen.queryByRole('textbox', { name: 'New name for "Battle Arena"' })).not.toBeInTheDocument();
+        // The mock call is recorded synchronously at invocation, but the input
+        // removal rides the promise continuation + a React render flush AFTER
+        // it (MapsManager closeRenameEditor) — poll the outcome instead of
+        // asserting immediately (App-style intermittent-race fix; the removal
+        // is still proven, just waited for).
+        await waitFor(() =>
+            expect(screen.queryByRole('textbox', { name: 'New name for "Battle Arena"' })).not.toBeInTheDocument(),
+            { timeout: 3500 });
     });
 
     // The label tracks each row's own map name (not a shared constant).

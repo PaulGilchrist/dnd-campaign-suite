@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:35:09
 // Regression pin (fixpass#567 SecondaryTargetModal skip-lane scan —
 // LATCH-GAP FAMILY): the Words-of-Creation / Power Word second-target picker's
 // onSkip is a COMMIT face (SP-088/SP-089: both chooser paths still cast the
@@ -12,7 +12,8 @@
 // claim (set SYNCHRONOUSLY before the first await, released in finally at
 // settle — #510-#512 honest unlatch; #519 reject-trace: on reject the picker
 // stays mounted with the Skip face still enabled, so the release keeps that
-// retry face honest; on resolve the release lands on the unmounting modal).
+// retry face honest — pinned below on the reject-retry leg; on resolve the
+// release lands on the unmounting modal).
 // Both cast paths (Power Word Heal / Kill) ride the same
 // openPowerWordTargetModal closure — pinned here on the Heal row (the Kill
 // twin's slot economy stays in powerWordKillSlots.test.js).
@@ -166,21 +167,36 @@ describe('useSpellMetamagicGates - Power Word skip-lane latch (fixpass#567)', ()
     expect(slotLogs()).toHaveLength(1);
   });
 
-  it('the claim is per-lane: a second Words-of-Creation open skips again (no wedge)', async () => {
-    // A fresh cast builds a FRESH modalConfig closure (free by construction —
-    // the scan's #570 rationale). A module-scoped claim or a forgotten release
-    // would stand this second — second, deliberate — skip down: the spend
-    // count would stay at 1 and the second cast never fires.
-    const first = await gate(makePowerWordHeal());
-    await first.modal.onSkip();
-    expect(prepareSpellCast).toHaveBeenCalledTimes(1);
-    expect(first.onExecute).toHaveBeenCalledTimes(1);
+  it('a rejected spend releases the claim — the still-mounted picker retries and skips again (never wedged)', async () => {
+    // #519 reject-trace / #510-#512 never-wedge law, pinned on the face the
+    // finally release actually guards: the awaited spend can reject (the
+    // source's "can reject in principle" leg), the clear sits AFTER the
+    // await, so on reject the picker stays mounted with the Skip face still
+    // enabled (RAW — the modal disables the Skip face only for the CONFIRM
+    // latch). The release is the only thing keeping that retry face honest:
+    // a held claim wedges EVERY later press on this closure — the spell could
+    // never cast again without reopening the picker. Mutant (no finally
+    // release): the retry below is stood down — the spend count stays at 1,
+    // onExecute never fires, the picker never closes.
+    prepareSpellCast.mockRejectedValueOnce(new Error('slot spend refused'));
+    const { onExecute, setSecondaryTargetModal, modal } = await gate(makePowerWordHeal());
 
-    const second = await gate(makePowerWordHeal());
-    await second.modal.onSkip();
+    await expect(modal.onSkip()).rejects.toThrow('slot spend refused');
+
+    // The rejected press committed nothing: no cast, no close, no slot spend —
+    // the picker is still mounted (open only, never cleared).
+    expect(onExecute).not.toHaveBeenCalled();
+    expect(slotLogs()).toHaveLength(0);
+    expect(setSecondaryTargetModal).toHaveBeenCalledTimes(1);
+
+    // Same closure, same modal config: the retry re-enters (claim released).
+    await modal.onSkip();
+
     expect(prepareSpellCast).toHaveBeenCalledTimes(2);
-    expect(second.onExecute).toHaveBeenCalledTimes(1);
-    expect(spellRows()).toHaveLength(2);
-    expect(slotLogs()).toHaveLength(2);
+    expect(onExecute).toHaveBeenCalledTimes(1);
+    expect(onExecute).toHaveBeenCalledWith(expect.objectContaining({ name: 'Power Word Heal' }), {});
+    expect(setSecondaryTargetModal).toHaveBeenCalledTimes(2);
+    expect(setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
+    expect(slotLogs()).toHaveLength(1);
   });
 });

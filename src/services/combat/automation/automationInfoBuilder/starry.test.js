@@ -1,10 +1,11 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 05:57:53
 // ── starry.test.js — automationInfoBuilder starry slice (lane #952 template) ──
 // Unit home for the EXACT emitted info bytes of starryHandlers (starry.js):
 // sorcerer Starry Vision family feature automation rows → handler-input
-// envelopes. 3 handlers, censused below, all pure — zero mocks (#791);
-// cosmic_omen runs the REAL automationExpressions.evaluateAutoExpression
+// envelopes. 3 handlers, censused below, all stateless — the only test double
+// is the per-test console.error spy for B3-7's loud face (no logic mocks,
+// #791); cosmic_omen runs the REAL automationExpressions.evaluateAutoExpression
 // with goldens hand-derived ONCE (#820, #710 no formula oracle).
 //
 // Builder family map (facade automationInfoBuilder.js spreads 21 domain maps;
@@ -12,9 +13,12 @@
 // ../automationInfoBuilder.test.js header):
 //   • THIS FILE: starry slice — starry_form / cosmic_omen /
 //     twinkling_constellations. Distinguishing code paths: cosmic_omen is the
-//     slice's only playerStats reader and its only guarded-read site
-//     (`if (auto.uses_expression)` then eval-result `|| 0`); the other two are
-//     per-field `||` fallbacks with hardcoded type/name/hasAutomation;
+//     slice's only playerStats reader and its only eval guarded-read site
+//     (`if (auto.uses_expression)` then eval-result `|| 0`); starry_form pairs
+//     its per-field `||` fallbacks with the B3-7 validation guard (loud
+//     console.error on missing/falsy resourceKey — never a fabricated key);
+//     twinkling is the pure `||`-fallback shape with hardcoded
+//     type/name/hasAutomation;
 //     starry_form's `auto.options ||` lets a declared EMPTY array pass
 //     through untouched (truthy [] ≠ default). Constellation SELECTION and
 //     resource CONSUMPTION are executor-owned — cited, never re-driven here

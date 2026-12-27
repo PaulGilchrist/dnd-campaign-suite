@@ -31,7 +31,7 @@ import { mulberry32, pick } from '../maps/rng.js';
 // (plan §3): at or below this many unused rows, the next pick re-skins instead
 // of consuming the last pristine rows — the campaign keeps seeing fresh-feeling
 // events past exhaustion instead of a shrinking pool.
-export const RESKIN_THIN_UNUSED = 2;
+const RESKIN_THIN_UNUSED = 2;
 
 // Re-skin vocabulary (plan §3: "name/detail substitution"). The plan's
 // "existing name tables" parenthetical is underspecified; these are the

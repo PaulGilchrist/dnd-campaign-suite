@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:36:15
 // useSettlementMapNavigation (settlement-maps plan §4 item 5.3) — the two
 // navigation handlers + the one-shot create intent: the 1-hit landing sets
 // the mapsView by slug + the active map name + lands on the manager; the
@@ -33,13 +33,15 @@ describe('useSettlementMapNavigation', () => {
         expect(setActiveView).toHaveBeenCalledWith('mapsManager');
     });
 
-    it('the 0-hit offer stages the create intent once and consumes it', () => {
+    it('the 0-hit offer stages the create intent (settlement + size class) once and consumes it', () => {
         const { result, setMapsView, setActiveView } = renderNav();
 
-        act(() => { result.current.handleCreateSettlementMap('Ironhaven'); });
+        // Settlements.jsx passes the record's size class as the 2nd arg — the
+        // producer half of the Phase-6 generator pre-fill contract.
+        act(() => { result.current.handleCreateSettlementMap('Ironhaven', 'city'); });
 
         expect(result.current.settlementMapIntent).toEqual({
-            type: 'settlement', settlementId: 'Ironhaven',
+            type: 'settlement', settlementId: 'Ironhaven', sizeClass: 'city',
         });
         // The manager LISTING arms in lockstep (the handleMapsClick law —
         // 'none' would render null for the GM).

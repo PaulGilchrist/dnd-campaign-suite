@@ -1,13 +1,20 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-26 21:47:01
 // Ward cue on picker candidate rows (protection-blind pickers, backlog
 // 2026-12-03 run AI): with wardCue armed (the Globe/AMF/Forcecage renderers
 // only), a creature already carrying a ward te gains a CreatureBadge cue read
 // from the campaign targetEffects bucket — the same runtime-store lane the
-// casting gates read. Controls: wardCue falsy (every other consumer) and an
-// un-warded creature both render the row byte-unchanged, cue never disables
-// the checkbox (it discloses; the gate still refuses at commit).
-import { render, screen, waitFor } from '@testing-library/react';
+// casting gates read (blockChecks.getWardEffectKeys; the gate mirror copy is
+// owned by blockChecks.protection-cues.test.js). Which renderers arm wardCue
+// is owned by CreatureTargetPopups.ward-cue.test.jsx; the other row aria
+// segments by CreatureSelectionModal.row-a11y.test.jsx. Pinned here: the
+// three-ward cue matrix in ONE mixed render (own labels, registry
+// colors/icon/tooltip, stacked wards on one row, per-row attribution,
+// unwarded rows plain, the cue never gating a checkbox), the cue's
+// comma-separated aria-label segment, and the two byte-identity controls —
+// an empty store and a wardCue-falsy consumer both render badge-free, the
+// latter never touching the store at all.
+import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockGetRuntimeValue = vi.fn();
@@ -59,21 +66,48 @@ beforeEach(() => {
 });
 
 describe('CreatureSelectionModal ward cue (wardCue consumers)', () => {
-    it('wards the carrying candidate with the registry badge and leaves the plain row untouched', async () => {
-        render(<CreatureSelectionModal {...makeProps({ wardCue: true })} />);
-        await waitFor(() => expect(document.querySelector('.secondary-target-row')).toBeInTheDocument());
+    it('every ward family earns its registry cue on the carrying rows; unwarded rows stay plain and no checkbox is ever gated', () => {
+        // ElderPaladin stacks two wards, HexWarlock carries one, PlainFolk
+        // carries none — one mixed render proves the whole cue matrix.
+        mockGetRuntimeValue.mockImplementation((name, key) =>
+            (name === 'campaign' && key === 'targetEffects'
+                ? [
+                    { effect: 'globe_barrier', target: 'ElderPaladin', source: 'ElderPaladin' },
+                    { effect: 'forcecage', target: 'ElderPaladin', source: 'HexWarlock' },
+                    { effect: 'antimagic_field', target: 'HexWarlock', source: 'ElderPaladin' },
+                ]
+                : null));
+        render(<CreatureSelectionModal {...makeProps({
+            wardCue: true,
+            targets: ['ElderPaladin', 'HexWarlock', 'PlainFolk'],
+        })} />);
 
-        const globeBadge = screen.getByText('Protected by Globe');
-        expect(globeBadge.closest('.secondary-target-row').textContent).toContain('ElderPaladin');
-        const badge = globeBadge.closest('.creature-badge');
-        expect(badge.className).toContain('effect-buff');
-        expect(badge.querySelector('.fa-shield-halved')).toBeInTheDocument();
+        // Each ward key earns its own label; color, icon and tooltip ride the
+        // targetEffects registry definition (the cards' badge vocabulary).
+        const globeBadge = screen.getByText('Protected by Globe').closest('.creature-badge');
+        expect(globeBadge.className).toContain('effect-buff');
+        expect(globeBadge.querySelector('.fa-shield-halved')).toBeInTheDocument();
         // Tooltip rides the registry description (hover/AT copy, not visible text).
-        expect(badge.getAttribute('title')).toContain('protected from spells of 5th level or lower');
-        // Only the warded row gains a badge; the cue never disables the checkbox.
-        expect(badges()).toHaveLength(1);
+        expect(globeBadge.getAttribute('title')).toContain('protected from spells of 5th level or lower');
+        const amfBadge = screen.getByText('Protected by Antimagic Field').closest('.creature-badge');
+        expect(amfBadge.className).toContain('effect-buff');
+        const cageBadge = screen.getByText('Protected by Forcecage').closest('.creature-badge');
+        expect(cageBadge.className).toContain('effect-debuff');
+
+        // Per-row attribution: stacked wards sit on their carrier's row and
+        // the unwarded row stays badge-free.
+        expect(globeBadge.closest('.secondary-target-row').textContent).toContain('ElderPaladin');
+        expect(cageBadge.closest('.secondary-target-row').textContent).toContain('ElderPaladin');
+        expect(amfBadge.closest('.secondary-target-row').textContent).toContain('HexWarlock');
+        const plainRow = [...document.querySelectorAll('.secondary-target-row')]
+            .find(row => row.textContent.includes('PlainFolk'));
+        expect(plainRow, 'the unwarded candidate renders a row').toBeTruthy();
+        expect(plainRow.querySelector('.creature-badge')).toBeNull();
+        expect(badges()).toHaveLength(3);
+
+        // The cue discloses; it never gates — every checkbox stays live.
         const boxes = document.querySelectorAll('.secondary-target-row input[type="checkbox"]');
-        expect(boxes).toHaveLength(2);
+        expect(boxes).toHaveLength(3);
         boxes.forEach(box => expect(box).not.toBeDisabled());
     });
 
@@ -81,20 +115,6 @@ describe('CreatureSelectionModal ward cue (wardCue consumers)', () => {
         render(<CreatureSelectionModal {...makeProps({ wardCue: true })} />);
         expect(screen.getByRole('checkbox', { name: 'ElderPaladin, Protected by Globe' })).toBeInTheDocument();
         expect(screen.getByRole('checkbox', { name: 'HexWarlock' })).toBeInTheDocument();
-    });
-
-    it('AMF and Forcecage wards earn their own cue labels and colors', () => {
-        mockGetRuntimeValue.mockImplementation((name, key) =>
-            (name === 'campaign' && key === 'targetEffects' ? [
-                { effect: 'antimagic_field', target: 'ElderPaladin', source: 'HexWarlock' },
-                { effect: 'forcecage', target: 'HexWarlock', source: 'ElderPaladin' },
-            ] : null));
-        render(<CreatureSelectionModal {...makeProps({ wardCue: true })} />);
-        expect(screen.getByText('Protected by Antimagic Field')
-            .closest('.creature-badge').className).toContain('effect-buff');
-        expect(screen.getByText('Protected by Forcecage')
-            .closest('.creature-badge').className).toContain('effect-debuff');
-        expect(badges()).toHaveLength(2);
     });
 
     it('no ward in the store means no badge anywhere (unprotected face byte-unchanged)', () => {

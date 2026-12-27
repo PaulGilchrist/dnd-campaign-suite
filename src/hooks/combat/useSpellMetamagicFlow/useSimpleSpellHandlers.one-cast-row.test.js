@@ -1,43 +1,25 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-04
-// ONE canonical `spell` chronicle row per confirm commit
-// (bug-animal-friendship-double-spell-cast-row, 2026-12-04; a8c248a0c law).
-// Every Animal Friendship confirm landed TWO type:'spell' rows: the shared
-// createConfirmHandler seam stamp PLUS the canonical full-description row the
-// execution pipeline writes (runAnimalFriendship → onExecute → executeSpellCast
-// → logGenericSpellCast, execution/index.js:871). Fix shape: the revivify
-// options.deferCastLog opt-in vocabulary extended as options.castLogOwnedByExecution
-// — the seam stamps NOTHING on execution-owned lanes. This file owns both halves:
-// (1) the SEAM gate on the REAL useConfirmableFlow — a flagged paid confirm pays
-// the slot, runs the runner, fires the rider and writes ZERO type:'spell' rows;
-// an unflagged lane keeps the byte-identical single seam row (default unchanged);
-// (2) the SPEC WIRING — animalFriendship/cureWounds/prismatic_spray (the runners
-// that hand off to onExecute) carry castLogOwnedByExecution:true, while hex
-// (logGenericSpellCast early-returns for it — the seam row is its ONLY row),
-// revivify (deferCastLog twin) and the plain chooser lanes stay unflagged.
+// @maintained-by-ai 2026-12-26 22:22:07
+// ONE canonical `spell` chronicle row per confirm commit (bug-animal-friendship-double-spell-cast-row,
+// 2026-12-04; a8c248a0c law): every Animal Friendship confirm used to land TWO type:'spell' rows —
+// the createConfirmHandler seam stamp PLUS the canonical full-description row the execution pipeline
+// writes (runAnimalFriendship → onExecute → executeSpellCast → logGenericSpellCast). Fix shape: the
+// revivify options.deferCastLog opt-in vocabulary extended as options.castLogOwnedByExecution — the
+// seam stamps NOTHING on execution-owned lanes. This file owns the SEAM GATE A/B on the REAL
+// useConfirmableFlow: a flagged paid confirm pays the slot, runs the runner, fires the rider and
+// writes ZERO type:'spell' rows; the unflagged lane keeps its byte-identical single seam row
+// (default unchanged — the contrast also pins that the gate never suppresses the default row).
+// Owned elsewhere: WHICH specs carry the flag — useSimpleSpellHandlers.confirm-targets-sweep.test.js
+// (all-spec census: the three onExecute hand-offs true, every other lane false); the deferCastLog
+// twin's behavior — useSpellMetamagicFlow.revivifyRefusal.test.js (refusal → zero rows, success →
+// exactly ONE deferred row) + special-paths.rollback.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import spells2024 from '../../../../public/data/2024/spells.json';
 
-// Automock every heavy runner dependency imported by useSimpleSpellHandlers
-// (useSimpleSpellHandlers.animalFriendship.test.js template) — this test drives
-// the REAL createConfirmHandler + the REAL spec loop, never the service bodies.
-vi.mock('../../../services/automation/index.js');
-vi.mock('../../../services/rules/features/faerieFireService.js');
-vi.mock('../../../services/rules/features/healService.js');
-vi.mock('../../../services/rules/features/foresightService.js');
-vi.mock('../../../services/rules/features/holdMonsterService.js');
-vi.mock('../../../services/rules/features/charmPersonService.js');
-vi.mock('../../../services/rules/features/charmMonsterService.js');
-vi.mock('../../../services/rules/features/banishmentService.js');
-vi.mock('../../../services/rules/features/revivifyService.js');
-vi.mock('../../../services/rules/features/healingWordService.js');
-vi.mock('../../../services/automation/handlers/spells/polymorphService.js');
-vi.mock('../../../services/rules/features/greaterRestorationService.js');
-vi.mock('../../../services/rules/features/removeCurseService.js');
-vi.mock('../../../services/rules/features/regenerateService.js');
-vi.mock('../../../services/automation/handlers/buffs/trueSeeingHandler.js');
-vi.mock('../../../services/automation/handlers/spells/windWalkHandler.js');
+// Automock only useConfirmableFlow's own import chain (log sink, runtime store,
+// spell preparation, post-cast riders) — this test drives the REAL confirm
+// seam, never the runner/service bodies.
 vi.mock('../../../services/ui/logService.js', () => ({ addEntry: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
@@ -46,7 +28,6 @@ vi.mock('../../runtime/useRuntimeState.js', () => ({
 vi.mock('../../../services/rules/spells/spellPreparationService.js', () => ({
   prepareSpellCast: vi.fn(() => Promise.resolve({ modifiedSpell: {}, metaCtx: { slotConsumed: true } })),
   isFreeCastAuthorized: vi.fn(() => false),
-  isWizardRitualAdeptSpell: vi.fn(() => false),
   incrementFreeCastResource: vi.fn(),
 }));
 vi.mock('../../../services/rules/spells/postCastRiderService.js', () => ({
@@ -55,7 +36,6 @@ vi.mock('../../../services/rules/spells/postCastRiderService.js', () => ({
 }));
 
 import { useConfirmableFlow } from '../useConfirmableFlow.js';
-import { useSimpleSpellHandlers } from './useSimpleSpellHandlers.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { triggerPostCastRiderSaves } from '../../../services/rules/spells/postCastRiderService.js';
 
@@ -69,19 +49,12 @@ function makePending() {
     spellName: AF.name,
     spellLevel: AF.level,
     castingTime: AF.casting_time,
-    range: AF.range,
     creatureTargets: ['Wolf'],
   };
 }
 
 function renderConfirmFlow(options) {
-  const playerStats = {
-    name: CASTER,
-    class: { name: 'Druid' },
-    level: 1,
-    spellAbilities: { spell_slots_level_1: 4 },
-  };
-  const { result } = renderHook(() => useConfirmableFlow(playerStats, CAMPAIGN));
+  const { result } = renderHook(() => useConfirmableFlow({ name: CASTER }, CAMPAIGN));
   const pending = makePending();
   act(() => { result.current.setPending('animalFriendship', pending); });
   const applyFn = vi.fn(async () => {});
@@ -89,13 +62,30 @@ function renderConfirmFlow(options) {
   return { result, pending, applyFn, confirm };
 }
 
+// The A/B contrast IS the regression pin: one lane, one option flag, and the
+// seam-row census is the only difference.
+const LANE_ROWS = [
+  {
+    label: 'execution-owned lane (castLogOwnedByExecution: true)',
+    options: { castLogOwnedByExecution: true },
+    // The canonical full-description row is the execution pipeline's job
+    // (logGenericSpellCast, live-witnessed on the AF lane) — no seam twin.
+    seamRows: 0,
+  },
+  {
+    label: 'unflagged control lane (default)',
+    options: {},
+    seamRows: 1,
+  },
+];
+
 describe('createConfirmHandler — options.castLogOwnedByExecution (one-canonical-row law)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('execution-owned lane: paid confirm pays the slot, runs the runner and the rider, stamps ZERO type:spell rows', async () => {
-    const { result, pending, applyFn, confirm } = renderConfirmFlow({ castLogOwnedByExecution: true });
+  it.each(LANE_ROWS)('$label: paid confirm pays the slot, runs the runner and the rider, stamps $seamRows type:spell seam row(s)', async ({ options, seamRows }) => {
+    const { result, pending, applyFn, confirm } = renderConfirmFlow(options);
 
     let refusal;
     await act(async () => { refusal = await confirm(['Wolf']); });
@@ -106,67 +96,19 @@ describe('createConfirmHandler — options.castLogOwnedByExecution (one-canonica
     expect(result.current.getPending('animalFriendship')).toBeNull();
     // The rider seam is untouched by the log gate (CLA-033 opt-out lives in the runner).
     expect(triggerPostCastRiderSaves).toHaveBeenCalledTimes(1);
-    // THE REGRESSION PIN: no seam twin — the canonical full-description row is
-    // the execution pipeline's job (logGenericSpellCast, live-witnessed on the AF lane).
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('unflagged control lane: default behavior byte-identical — exactly ONE seam row', async () => {
-    const { pending, applyFn, confirm } = renderConfirmFlow({});
-
-    await act(async () => { await confirm(['Wolf']); });
-
-    expect(applyFn).toHaveBeenCalledTimes(1);
-    expect(addEntry).toHaveBeenCalledTimes(1);
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      type: 'spell',
-      characterName: CASTER,
-      targetName: 'Wolf',
-      targets: ['Wolf'],
-      spellName: 'Animal Friendship',
-      spellLevel: 1,
-    }));
-    expect(pending.slotConsumed).toBe(true);
-  });
-});
-
-describe('SIMPLE_SPELL_SPECS wiring — castLogOwnedByExecution on the onExecute hand-off runners', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  function captureSpecOptions() {
-    const optionsByName = {};
-    // Pure factory (no React hooks inside — animalFriendship.test.js alias idiom).
-    const buildHandlers = useSimpleSpellHandlers;
-    buildHandlers({
-      createConfirmHandler: (name, applyFn, getTargets, options) => {
-        optionsByName[name] = options;
-        return vi.fn();
-      },
-      createSkipHandler: () => vi.fn(),
-      playerStats: { name: CASTER },
-      campaignName: CAMPAIGN,
-      setPopupHtml: vi.fn(),
-      getPending: () => null,
-      cfClearPending: vi.fn(),
-      onExecute: vi.fn(),
-      characters: [],
-    });
-    return optionsByName;
-  }
-
-  it('animalFriendship, cureWounds and prismatic_spray (onExecute hand-offs) carry the flag', () => {
-    const options = captureSpecOptions();
-    for (const spec of ['animalFriendship', 'cureWounds', 'prismatic_spray']) {
-      expect(options[spec], spec).toEqual(expect.objectContaining({ castLogOwnedByExecution: true }));
+    // THE REGRESSION PIN: the log gate suppresses ONLY the seam row — the
+    // flagged lane lands no seam twin, the default lane its single row.
+    expect(addEntry).toHaveBeenCalledTimes(seamRows);
+    if (seamRows === 1) {
+      // The default 'pre' seam row: picker truth stamped byte-identically.
+      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+        type: 'spell',
+        characterName: CASTER,
+        targetName: 'Wolf',
+        targets: ['Wolf'],
+        spellName: 'Animal Friendship',
+        spellLevel: 1,
+      }));
     }
-  });
-
-  it('hex (logGenericSpellCast early-returns — seam row is its ONLY row), revivify (deferCastLog twin) and plain chooser lanes stay unflagged', () => {
-    const options = captureSpecOptions();
-    expect(options.hex).toEqual({ deferCastLog: false, castLogOwnedByExecution: false });
-    expect(options.bless).toEqual({ deferCastLog: false, castLogOwnedByExecution: false });
-    expect(options.revivify).toEqual({ deferCastLog: true, castLogOwnedByExecution: false });
   });
 });

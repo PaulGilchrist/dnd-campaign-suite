@@ -1,12 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:38:22
 // useSettlementWeave (settlement-maps plan §4 items 5.2/5.4) — the board's
-// story/link/bind subsystem contract: the resolved story index over building
-// rows (dangling ids resolve to nothing), the id-keyed popover lane, the
-// indoor picker list + the validity probe (the hex stale-gate twins), the
-// Enter law (GM free; visitor OWN-token adjacency; confirmed-missing target
-// self-heals the row for the GM and refuses the visitor with the honest
-// copy), the GM bind door (rowWithBindings write, popover retires), and the
+// story/link/bind subsystem contract: the indoor picker list + the validity
+// probe (the hex stale-gate twins — a live probe arms the Enter lane, a dead
+// target retires it), the Enter law (GM free; visitor OWN-token adjacency; a
+// confirmed-missing target self-heals the row for the GM and refuses the
+// visitor with the honest copy; a FAILED re-check is never proof), the
+// id-keyed popover (resolves the LIVE row) + the GM bind door, and the
 // ONE-funnel SSE routing (lane frames + the maps-list version bump).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
@@ -35,6 +35,8 @@ const BUILDING = {
     linkedMap: 'Dungeon Vault',
 };
 
+const DUNGEON_ROW = { name: 'Dungeon Vault', slug: 'dungeon-vault', type: 'indoor' };
+
 const makeDoc = (overrides = {}) => ({
     gridSize: 60,
     roads: [],
@@ -44,30 +46,41 @@ const makeDoc = (overrides = {}) => ({
 });
 
 // The setMapData mock runs the updater like React does, so tests read the
-// real post-write document through getDoc().
-const renderWeave = (overrides = {}) => {
-    const docRef = { current: makeDoc(overrides.mapData) };
+// real post-write document through getDoc(). rerenderDoc re-renders the hook
+// with a NEW mapData prop — the way the board's live document edits arrive.
+const renderWeave = ({ mapData: mapDataOverride, ...overrides } = {}) => {
+    const docRef = { current: makeDoc(mapDataOverride) };
     const setMapData = vi.fn((updater) => {
         docRef.current = typeof updater === 'function' ? updater(docRef.current) : updater;
     });
     const onEnterBuilding = vi.fn();
-    const result = renderHook(() => useSettlementWeave({
+    const buildProps = (mapData) => ({
         campaignName: 'test-campaign',
-        mapData: docRef.current,
+        mapData,
         setMapData,
         isLocalhost: true,
         localCharacterName: null,
         onEnterBuilding,
         ...overrides,
-    }));
-    return { ...result, setMapData, onEnterBuilding, getDoc: () => docRef.current };
+    });
+    const result = renderHook((props) => useSettlementWeave(props), { initialProps: buildProps(docRef.current) });
+    return {
+        ...result, setMapData, onEnterBuilding,
+        getDoc: () => docRef.current,
+        rerenderDoc: (doc) => result.rerender(buildProps(doc)),
+    };
 };
+
+// The picker-list load and the Enter re-check share loadMaps; a leg that
+// needs DIFFERENT answers for the two calls resets and re-arms both.
+const armMissingTarget = () => mapsService.loadMaps
+    .mockReset()
+    .mockResolvedValueOnce({ maps: [DUNGEON_ROW] })   // the picker list
+    .mockResolvedValue({ maps: [] });                 // the re-check: gone
 
 beforeEach(() => {
     vi.clearAllMocks();
-    mapsService.loadMaps.mockResolvedValue({
-        maps: [{ name: 'Dungeon Vault', slug: 'dungeon-vault', type: 'indoor' }],
-    });
+    mapsService.loadMaps.mockResolvedValue({ maps: [DUNGEON_ROW] });
     mapsService.loadMapData.mockResolvedValue({ type: 'indoor' });
 });
 
@@ -75,7 +88,7 @@ describe('useSettlementWeave — picker list + validity probe', () => {
     it('loads the INDOOR maps only into the picker list', async () => {
         mapsService.loadMaps.mockResolvedValue({
             maps: [
-                { name: 'Dungeon Vault', slug: 'dungeon-vault', type: 'indoor' },
+                DUNGEON_ROW,
                 { name: 'Phandalin', slug: 'phandalin', type: 'settlement' },
                 { name: 'The Wilds', slug: 'the-wilds', type: 'outdoor' },
             ],
@@ -84,20 +97,7 @@ describe('useSettlementWeave — picker list + validity probe', () => {
         await waitFor(() => expect(result.current.indoorMaps).toEqual(['Dungeon Vault']));
     });
 
-    it('probes each linked building target; a failed probe retires the Enter lane', async () => {
-        mapsService.loadMapData.mockImplementation((campaign, name) => (
-            name === 'Dungeon Vault' ? Promise.reject(new Error('gone')) : Promise.resolve({})
-        ));
-        const { result } = renderWeave();
-        await waitFor(() => expect(result.current.validLinkedBuildings.size).toBe(0));
-
-        act(() => { result.current.openPopover(BUILDING); });
-        expect(result.current.popoverEnterable).toBe(false);
-    });
-});
-
-describe('useSettlementWeave — the Enter law', () => {
-    it('the GM enters freely once the probe is live and the re-check confirms the target', async () => {
+    it('the validity probe gates the Enter lane: a live probe arms it and the click enters; a dead target retires affordance AND click', async () => {
         const { result, onEnterBuilding } = renderWeave();
         await waitFor(() => expect(result.current.validLinkedBuildings.has('Dungeon Vault')).toBe(true));
 
@@ -107,21 +107,43 @@ describe('useSettlementWeave — the Enter law', () => {
         await act(async () => { result.current.handleEnterBuilding(BUILDING); });
         expect(onEnterBuilding).toHaveBeenCalledWith('Dungeon Vault');
         expect(onEnterBuilding).toHaveBeenCalledTimes(1);
-    });
 
-    it('a confirmed-missing target self-heals the GM row (linkedMap null) with the named notice', async () => {
-        // Probe says valid (snapshot), the enter re-check says gone.
-        mapsService.loadMaps
-            .mockResolvedValueOnce({ maps: [{ name: 'Dungeon Vault', slug: 'dungeon-vault', type: 'indoor' }] })
-            .mockResolvedValue({ maps: [] });
-        const { result, getDoc, onEnterBuilding } = renderWeave();
-        await waitFor(() => expect(result.current.validLinkedBuildings.has('Dungeon Vault')).toBe(true));
+        // The interior dies and the maps-list SSE frame re-probes: the ghost
+        // Enter retires — the affordance AND the click.
+        mapsService.loadMapData.mockRejectedValue(new Error('gone'));
+        act(() => { result.current.handleWeaveEvent({ key: 'maps-list-test-campaign', data: [] }); });
+        await waitFor(() => expect(result.current.validLinkedBuildings.size).toBe(0));
+        expect(result.current.popoverEnterable).toBe(false);
 
         await act(async () => { result.current.handleEnterBuilding(BUILDING); });
+        expect(onEnterBuilding).toHaveBeenCalledTimes(1);
+    });
+});
 
-        expect(onEnterBuilding).not.toHaveBeenCalled();
-        expect(getDoc().buildings[0].linkedMap).toBeNull();
-        await waitFor(() => expect(result.current.notice).toContain('no longer exists'));
+describe('useSettlementWeave — the Enter law', () => {
+    it('a confirmed-missing target: the GM self-heals the row (linkedMap null) with the named notice; the visitor is refused with the honest copy and NO write', async () => {
+        // GM leg — the probe says valid (snapshot), the enter re-check says gone.
+        armMissingTarget();
+        const gm = renderWeave();
+        await waitFor(() => expect(gm.result.current.validLinkedBuildings.has('Dungeon Vault')).toBe(true));
+
+        await act(async () => { gm.result.current.handleEnterBuilding(BUILDING); });
+
+        expect(gm.onEnterBuilding).not.toHaveBeenCalled();
+        expect(gm.getDoc().buildings[0].linkedMap).toBeNull();
+        await waitFor(() => expect(gm.result.current.notice).toContain('no longer exists'));
+
+        // Visitor leg — same confirmation, but their unlink write would 403
+        // as an editor delta, so the row stays and the copy is theirs.
+        armMissingTarget();
+        const visitor = renderWeave({ isLocalhost: false, localCharacterName: 'Thorin' });
+        await waitFor(() => expect(visitor.result.current.validLinkedBuildings.has('Dungeon Vault')).toBe(true));
+
+        await act(async () => { visitor.result.current.handleEnterBuilding(BUILDING); });
+
+        expect(visitor.onEnterBuilding).not.toHaveBeenCalled();
+        expect(visitor.setMapData).not.toHaveBeenCalled();
+        await waitFor(() => expect(visitor.result.current.notice).toContain('no longer available'));
     });
 
     it('a visitor enters ONLY while their own token touches the building', async () => {
@@ -151,65 +173,74 @@ describe('useSettlementWeave — the Enter law', () => {
         expect(stranger.result.current.popoverEnterable).toBe(false);
     });
 
-    it('a visitor refused on a confirmed-missing target gets the honest copy and NO self-heal write', async () => {
+    it('a failed re-check is never proof: the "try again" notice, NO unlink, NO enter', async () => {
         mapsService.loadMaps
-            .mockResolvedValueOnce({ maps: [{ name: 'Dungeon Vault', slug: 'dungeon-vault', type: 'indoor' }] })
-            .mockResolvedValue({ maps: [] });
-        const { result, setMapData, onEnterBuilding } = renderWeave({
-            isLocalhost: false, localCharacterName: 'Thorin',
-        });
+            .mockReset()
+            .mockResolvedValueOnce({ maps: [DUNGEON_ROW] })   // the picker list
+            .mockRejectedValue(new Error('network'));          // the re-check fails
+        const { result, getDoc, onEnterBuilding } = renderWeave();
         await waitFor(() => expect(result.current.validLinkedBuildings.has('Dungeon Vault')).toBe(true));
 
         await act(async () => { result.current.handleEnterBuilding(BUILDING); });
 
         expect(onEnterBuilding).not.toHaveBeenCalled();
-        expect(setMapData).not.toHaveBeenCalled();
-        await waitFor(() => expect(result.current.notice).toContain('no longer available'));
+        expect(getDoc().buildings[0].linkedMap).toBe('Dungeon Vault');
+        await waitFor(() => expect(result.current.notice).toContain('Could not verify'));
     });
 });
 
 describe('useSettlementWeave — popover + bind doors', () => {
-    it('the popover is id-keyed: it resolves the LIVE row and closes to null', async () => {
-        const { result } = renderWeave();
+    it('the popover is id-keyed: it resolves the LIVE row, renders null for a deleted building, and closes', () => {
+        const { result, rerenderDoc } = renderWeave();
         act(() => { result.current.openPopover(BUILDING); });
         expect(result.current.popoverBuilding.name).toBe('The Prancing Pony');
 
+        // A GM rename under the open card re-renders it (the id resolves LIVE).
+        rerenderDoc(makeDoc({ buildings: [{ ...BUILDING, name: 'The Prancing Pony Inn' }] }));
+        expect(result.current.popoverBuilding.name).toBe('The Prancing Pony Inn');
+
         act(() => { result.current.closePopover(); });
+        expect(result.current.popoverBuilding).toBeNull();
+
+        // A deleted building renders null (the id no longer resolves).
+        act(() => { result.current.openPopover(BUILDING); });
+        rerenderDoc(makeDoc({ buildings: [] }));
         expect(result.current.popoverBuilding).toBeNull();
     });
 
-    it('openBind retires the popover and arms the modal for the row', async () => {
-        const { result } = renderWeave();
+    it('the bind door: openBind retires the popover and arms the modal; apply writes the draft onto the TARGET row only', () => {
+        const twoRows = makeDoc({
+            buildings: [BUILDING, { ...BUILDING, id: 'b2', name: 'Market Square', x: 20, y: 20 }],
+        });
+        const { result, getDoc } = renderWeave({ mapData: twoRows });
+
         act(() => { result.current.openPopover(BUILDING); });
         act(() => { result.current.openBind('b1'); });
         expect(result.current.popoverBuilding).toBeNull();
         expect(result.current.bindBuilding.id).toBe('b1');
-    });
 
-    it('apply writes the binding keys onto the target row and leaves the doc otherwise identical', async () => {
-        const { result, getDoc } = renderWeave();
         const draft = { settlementId: 'Ironhaven', questIds: ['q-1'], npcIds: [], factionTags: ['f-1'] };
-
         act(() => { result.current.handleApplyBinding('b1', draft); });
 
-        const row = getDoc().buildings[0];
-        expect(row.settlementId).toBe('Ironhaven');
-        expect(row.questIds).toEqual(['q-1']);
-        expect(row.npcIds).toBeUndefined();
-        expect(row.factionTags).toEqual(['f-1']);
+        const [target, other] = getDoc().buildings;
+        expect(target.settlementId).toBe('Ironhaven');
+        expect(target.questIds).toEqual(['q-1']);
+        expect(target.factionTags).toEqual(['f-1']);
+        expect(other.settlementId).toBeUndefined();
         expect(result.current.bindBuilding).toBeNull();
     });
 });
 
 describe('useSettlementWeave — the ONE funnel', () => {
-    it('routes lane frames to the story lanes and bumps the maps-list version', async () => {
+    it('routes lane frames to the story lanes and bumps the maps-list version ONLY on the maps-list key', async () => {
         const { result } = renderWeave();
-        const firstLoads = mapsService.loadMaps.mock.calls.length;
+        await waitFor(() => expect(mapsService.loadMaps).toHaveBeenCalledTimes(1));
 
         act(() => { result.current.handleWeaveEvent({ key: 'quests-list-test-campaign', data: [] }); });
         expect(mocks.handleLaneFrame).toHaveBeenCalledWith({ key: 'quests-list-test-campaign', data: [] });
+        expect(mapsService.loadMaps).toHaveBeenCalledTimes(1);  // a story frame never bumps
 
         act(() => { result.current.handleWeaveEvent({ key: 'maps-list-test-campaign', data: [] }); });
-        await waitFor(() => expect(mapsService.loadMaps.mock.calls.length).toBeGreaterThan(firstLoads));
+        await waitFor(() => expect(mapsService.loadMaps).toHaveBeenCalledTimes(2));
     });
 });

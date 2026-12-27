@@ -1,3 +1,5 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-26 21:19:52
 // Regression lock for bug-session-planner-key-warning-on-string-contingencies,
 // rewritten to the OWNER-RULING contract (2026-12-02): designer STRING_LIST
 // contingencies (plain strings) share the planner's ContingencySection with
@@ -9,8 +11,6 @@
 // mass-remove misroute. Strings persist as PLAIN STRINGS end to end (never
 // converted to structured rows on save). Supersedes the interim read-only
 // face shipped in cf373572e (no-legacy policy: one canonical behavior).
-// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import SessionPlannerModal from './SessionPlannerModal.jsx';
@@ -140,28 +140,26 @@ const warned = (pattern) =>
   consoleError.mock.calls.filter(args => String(args[0]).includes(pattern));
 
 describe('SessionPlannerModal designer-string contingencies (editable, index-addressed)', () => {
-  it('renders mixed structured+string rows with zero React key warnings — even duplicated strings', () => {
+  it('renders mixed structured+string rows — strings bound, editable, never read-only, zero key warnings even duplicated', () => {
     // 'clean' twice: the index-only key stays unique across duplicates and is
     // STABLE while typing (a key carrying the live value would remount the
     // input every keystroke and steal focus); undefined keys would collide
-    // for every string row.
+    // for every string row. Structured-row rendering is pinned in
+    // SessionPlannerModal.test.jsx, so only the string-shape face is
+    // asserted here (pre-fix cf373572e shipped these read-only).
     const { container } = renderWith([structured, 'clean', 'tidy', 'clean']);
     expect(container.querySelectorAll('.sessions-contingency-row')).toHaveLength(4);
     expect(warned('unique "key" prop')).toHaveLength(0);
     expect(warned('uncontrolled input')).toHaveLength(0);
-  });
-
-  it('string rows are EDITABLE inputs bound to the string itself, never read-only', () => {
-    renderWith([structured, 'clean', 'tidy']);
     const second = screen.getByLabelText('Contingency 2 text');
     const third = screen.getByLabelText('Contingency 3 text');
+    const fourth = screen.getByLabelText('Contingency 4 text');
     expect(second).toHaveValue('clean');
     expect(third).toHaveValue('tidy');
+    expect(fourth).toHaveValue('clean');
     expect(second).not.toHaveAttribute('readonly');
     expect(third).not.toHaveAttribute('readonly');
-    // the structured row keeps its editable If/Then pair untouched
-    expect(screen.getByLabelText('Contingency 1 trigger')).toHaveValue('Players parley');
-    expect(screen.getByLabelText('Contingency 1 outcome')).toHaveValue('Grixxa offers a deal');
+    expect(fourth).not.toHaveAttribute('readonly');
   });
 
   it('typing a keystroke into a string row reaches the INDEX handler only — never the id-keyed change handler with undefined', () => {
@@ -256,34 +254,24 @@ describe('Sessions.jsx string contingencies — index-addressed edit/remove', ()
     expect(screen.getByLabelText('Contingency 3 trigger')).toHaveValue('');
   });
 
-  it('a string row edited down to blank is KEPT as an empty string (blank pass-through, never silently dropped)', () => {
+  it('Save persists the surviving rows verbatim as PLAIN STRINGS — an edited string, a blank pass-through, the removed row gone', async () => {
     sessionMockStore.items = [makeSession('Mixed Row', {
-      contingencies: ['alpha', structured],
-    })];
-    renderSessions();
-    openEditor('Mixed Row');
-    fireEvent.change(screen.getByLabelText('Contingency 1 text'), { target: { value: '' } });
-    expect(screen.getByLabelText('Contingency 1 text')).toHaveValue('');
-    expect(document.querySelectorAll('.sessions-contingency-row')).toHaveLength(2);
-  });
-
-  it('Save persists surviving strings as PLAIN STRINGS with the structured row intact', async () => {
-    sessionMockStore.items = [makeSession('Mixed Row', {
-      contingencies: [structured, 'alpha', 'beta'],
+      contingencies: [structured, 'alpha', 'beta', 'gamma'],
     })];
     renderSessions();
     openEditor('Mixed Row');
     fireEvent.change(screen.getByLabelText('Contingency 2 text'), { target: { value: 'ALPHA edited' } });
-    const rowsBefore = [...document.querySelectorAll('.sessions-contingency-row')];
-    fireEvent.click(rowsBefore[2].querySelector('button[title="Remove contingency"]'));
+    // blank pass-through: edited down to blank, the row is KEPT as '' —
+    // never silently dropped (matches structured rows; server keeps blanks)
+    fireEvent.change(screen.getByLabelText('Contingency 3 text'), { target: { value: '' } });
+    const rows = [...document.querySelectorAll('.sessions-contingency-row')];
+    fireEvent.click(rows[3].querySelector('button[title="Remove contingency"]'));
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     await waitFor(() => expect(saveSession).toHaveBeenCalledTimes(1));
     const [campaign, cleaned] = saveSession.mock.calls[0];
     expect(campaign).toBe('test-campaign');
-    // 'beta' removed, 'ALPHA edited' stays a STRING (never a structured object)
-    expect(cleaned.contingencies).toHaveLength(2);
-    expect(cleaned.contingencies[0]).toEqual(structured);
-    expect(cleaned.contingencies[1]).toEqual('ALPHA edited');
-    expect(typeof cleaned.contingencies[1]).toBe('string');
+    // 'gamma' removed; 'ALPHA edited' and the blank stay STRINGS in order
+    // (never structured objects), verbatim through the save boundary
+    expect(cleaned.contingencies).toEqual([structured, 'ALPHA edited', '']);
   });
 });

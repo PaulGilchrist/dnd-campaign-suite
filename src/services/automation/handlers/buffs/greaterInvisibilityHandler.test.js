@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 07:08:44
 // Greater Invisibility handler: thin adapter over invisibilityShared.js.
 // This suite pins ONLY the greater-specific contract: popup type, the
 // 'GreaterInvisibility' buff identity, the '_activeGreaterInvisibility_'
@@ -19,6 +19,13 @@
 // Greater Invisibility does not end on attack (spells.json descriptions, both
 // rulesets); invisibilityShared.js gates the clause on the passed spell
 // identity and the apply pin below asserts its ABSENCE by exact string.
+// Trim notes (2026-12-27): the S73 clock-replace-on-stamp block was REMOVED —
+// it was a duplicate of invisibilityHandler.test.js's canonical S73 lane (that
+// header queues this removal); the shared drop/arm mechanics are invisibility-
+// agnostic (invisibilityShared.js keys on the passed buffName) and the greater
+// identity + {10,'combat'} arm are pinned by the full-stamp test below. The
+// isGreaterInvisibilityActive true/false faces consolidated into one it.each
+// (sibling-lane precedent). Do not re-add the trimmed shapes here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ─────────────────────────────────────────
@@ -318,91 +325,15 @@ describe('greaterInvisibilityHandler.isGreaterInvisibilityActive', () => {
         vi.clearAllMocks();
     });
 
-    it('returns true when GreaterInvisibility buff with invisible effect is active', () => {
-        useRuntimeState.getRuntimeValue.mockReturnValue([
-            { name: 'GreaterInvisibility', effect: 'invisible', duration: '1_minute' },
-        ]);
-
-        expect(isGreaterInvisibilityActive('Ally1', campaignName)).toBe(true);
-    });
-
     it.each([
-        { label: 'wrong effect', buffs: [{ name: 'GreaterInvisibility', effect: 'some_other_effect' }] },
-        { label: 'only regular Invisibility buff', buffs: [{ name: 'Invisibility', effect: 'invisible' }] },
-        { label: 'empty buffs', buffs: [] },
-        { label: 'null buffs', buffs: null },
-    ])('returns false when activeBuffs is $label', ({ buffs }) => {
+        { label: 'the GreaterInvisibility buff with invisible effect is active', buffs: [{ name: 'GreaterInvisibility', effect: 'invisible', duration: '1_minute' }], expected: true },
+        { label: 'the effect is wrong', buffs: [{ name: 'GreaterInvisibility', effect: 'some_other_effect' }], expected: false },
+        { label: 'only regular Invisibility buff', buffs: [{ name: 'Invisibility', effect: 'invisible' }], expected: false },
+        { label: 'buffs are empty', buffs: [], expected: false },
+        { label: 'buffs are null', buffs: null, expected: false },
+    ])('returns $expected when $label', ({ buffs, expected }) => {
         useRuntimeState.getRuntimeValue.mockReturnValue(buffs);
 
-        expect(isGreaterInvisibilityActive('Ally1', campaignName)).toBe(false);
-    });
-});
-
-// ─── S73 clock-replace-on-stamp (fixpass #1139 — owner ruling 2026-12-22 #4→(a)) ───
-// The skip-if-exists lingering-clock hazard: the buff is consumed EARLY (manual
-// removal) and its backstop clock entry rides on in the caster's store; a
-// re-cast arms a SECOND clock and the older one matures first — stripping the
-// fresh buff. The fix lands in the SHARED apply (invisibilityShared.js —
-// Invisibility AND Greater Invisibility ride it): drop the (buff, target) entry
-// BEFORE arming (the foresight re-grant-hygiene shape). This lane arms its
-// clock on EVERY cast (the buff stamp is the skip-if-exists face), so the drop
-// rides the arm unconditionally — one live clock per (buff, target) at all
-// times, never a stacked twin. Ruling pins: re-grant after early consumption →
-// exactly ONE live clock; FULL duration (Greater 'Up to 1 minute' ⇒
-// {10,'combat'}); foreign (other buff name — HERE the SISTER spell Invisibility's
-// own clock, proving the shared drop is keyed on the passed buffName) AND
-// sibling-target clocks survive byte-identical; no lingering entry ⇒ zero-write
-// no-op (idempotent).
-describe('greaterInvisibilityHandler S73 clock-replace-on-stamp', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('re-grant after early consumption: the lingering (buff, target) clock is dropped BEFORE the fresh arm — ONE live clock, sibling-target + the sister spell\'s clock survive byte-identical', async () => {
-        // Early-consumed state: the buff row is GONE (manual removal), but the
-        // first cast's backstop clock still rides the caster's store.
-        const OLD_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'GreaterInvisibility' }], appliedRound: 1, expiryRounds: 10, until: 'combat', expireOnCreatureName: null };
-        const SIBLING_CLOCK = { target: 'Ally2', effects: [{ type: 'remove_active_buff', buffName: 'GreaterInvisibility' }], appliedRound: 2, expiryRounds: 10, until: 'combat', expireOnCreatureName: null };
-        const INVIS_CLOCK = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Invisibility' }], appliedRound: 1, expiryRounds: 600, until: 'rest', expireOnCreatureName: null };
-        useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
-            if (key === 'pendingExpirations' && name === 'TestWizard') return [OLD_CLOCK, SIBLING_CLOCK, INVIS_CLOCK];
-            return []; // fresh grant — the buff was consumed early
-        });
-
-        await applyGreaterInvisibility(makeAction(), makePlayerStats(), campaignName, null, ['Ally1']);
-
-        // The drop leg: OLD_CLOCK gone (same buff + same target); the sibling
-        // target's live clock AND the sister spell Invisibility's clock (a
-        // FOREIGN buff name to this cast — the shared drop is keyed on the
-        // passed buffName) survive byte-identical in ONE kept-list write.
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'TestWizard', 'pendingExpirations', [SIBLING_CLOCK, INVIS_CLOCK], campaignName);
-        // The fresh arm: exactly ONE addExpiration carrying the FULL duration
-        // (owner law: 'Up to 1 minute' ⇒ 10 rounds + 'combat' ladder class).
-        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-        expect(expirations.addExpiration).toHaveBeenCalledWith({
-            attackerName: 'TestWizard',
-            targetName: 'Ally1',
-            effects: [{ type: 'remove_active_buff', buffName: 'GreaterInvisibility' }],
-            campaignName,
-            rounds: 10,
-            until: 'combat',
-        });
-    });
-
-    it('no lingering entry ⇒ the drop leg is a zero-write no-op and the arm proceeds (idempotent)', async () => {
-        for (const stored of [[], null, undefined]) {
-            vi.clearAllMocks();
-            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
-                if (key === 'pendingExpirations' && name === 'TestWizard') return stored;
-                return [];
-            });
-
-            await applyGreaterInvisibility(makeAction(), makePlayerStats(), campaignName, null, ['Ally1']);
-
-            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
-                'TestWizard', 'pendingExpirations', expect.any(Array), campaignName);
-            expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-        }
+        expect(isGreaterInvisibilityActive('Ally1', campaignName)).toBe(expected);
     });
 });

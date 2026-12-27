@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 07:24:04
 /**
  * ElementalAttunementModal — DURATION CLOCK lane (owner rulings Q1 + Q12,
  * 2026-11-29: Elemental Attunement = 10 MINUTES; prose, automation, engine
@@ -12,14 +12,27 @@
  * the arm rides the authored row through clauseDurationClock to the finite 100-round
  * 'combat'-class clock, and the release fires whichever-first, exactly once.
  *
- * Ownership map (siblings, do not duplicate):
+ * Ownership map (siblings, do not duplicate — re-judged from CURRENT disk state
+ * 2026-12-27):
  * - .deactivation.test.jsx — the exact CLA-113 arm payload (its exact-payload
  *   toEqual pins rounds:100, until:'combat', the ordered clear-list AND the
- *   absence of any expireOnCreatureName key) + the ability_use log bytes +
- *   write ORDER + double-fire defect pin.
- * - .summary.test.jsx — the expiration log DESCRIPTION variants (custom names).
- * - .phase-flow.test.jsx — the Activate commit writes + double-tap.
- * - .error-handling.test.jsx — the refusal family (duration / corrupt FP / empty FP).
+ *   absence of any expireOnCreatureName key) + the spend→flag→arm write ORDER
+ *   + backdrop inertness.
+ * - .summary.test.jsx — the ability_use expiration log row bytes (the disk-true
+ *   row's exact full payload, custom action names, the no-roll census).
+ * - .phase-flow.test.jsx — the Activate commit writes (spend/flag/event/close),
+ *   the save-contract independence, + the double-tap exactly-once contract.
+ * - .error-handling.test.jsx — the refusal family (corrupt FP / empty pool /
+ *   already-active-at-commit) + rejection survival; the DURATION refusal is
+ *   delegated HERE ("stronger there via the live-cell store" — its header).
+ * - .test.jsx — mount purity + Cancel.
+ * - turnStartEffects.elemental-attunement-incapacitated.test.js — the
+ *   "or until Incapacitated" turn-start end clause (the other half of the
+ *   book-true duration sentence).
+ * - CharSpecialActions.elementalAttunement.test.jsx — the trigger face
+ *   (open/commit/close) + the disk row's economy + B3 save-contract pins
+ *   (cost/saveType/saveDc/saveAbility/duration bytes); its header delegates
+ *   the clock DERIVATION to this lane.
  * - zoneDurationClock.test.js — clauseDurationClock parser semantics
  *   ('10_minutes' ⇒ {rounds:100, until:'combat'} is pinned THERE; this lane
  *   anchors only the disk→parser JOIN on the real row).
@@ -37,10 +50,11 @@
  *      produce a different clock — proves nothing is hardcoded);
  *   2. LOUD refusal before any write when the row carries no parseable
  *      ≥1-minute duration (no-clock law; zero-write census);
- *   3. disk BY-name anchors: the 2024/classes.json EA row (prose + automation
- *      both 10-minute, and its EXACT disk enum parsing through the canonical
- *      parser to {100,'combat'}), and the 5e classes.json absence (no
- *      counterpart to migrate);
+ *   3. disk BY-name anchors: the 2024/classes.json EA row's book-true
+ *      DURATION sentence + STR-save prose, the dead "1 minute" copy negative,
+ *      and its EXACT disk enum parsing through the canonical parser to
+ *      {100,'combat'}; plus the 5e classes.json absence (no counterpart to
+ *      migrate);
  *   4. the WHICHEVER-FIRST, EXACTLY-ONCE release law on the real queue: the
  *      round seam matures the 100-round clock FIRING the full
  *      Epitome/Stride/Destructive-Stride clear-list once, and a later
@@ -176,24 +190,25 @@ describe('Elemental Attunement duration — disk anchors (BY-name)', () => {
         return hit;
     }
 
-    it('2024/classes.json EA row is book-true (owner ruling 6.5, verified 2026-12-21 against the 2024 PHB) AND its exact disk enum parses to the class-2 law clock: the Warrior of the Elements Reach + Elemental Strikes text (Strength save, 1 Focus Point, 10 minutes or until Incapacitated), the feature\'s canonical STR-save contract, and the row rides clauseDurationClock to {rounds:100, until:"combat"}', () => {
+    it('2024/classes.json EA row is book-true (owner ruling 6.5, verified 2026-12-21 against the 2024 PHB): the FULL duration sentence (10 minutes OR Incapacitated) + the STR-save prose, the fabricated "1 minute" copy is dead, and the row\'s exact disk enum rides clauseDurationClock to {rounds:100, until:"combat"}', () => {
         const row = find2024EARow();
         expect(row, '2024 Elemental Attunement automation row').not.toBeNull();
-        // Book-true description (2024 PHB Warrior of the Elements level 3 — the
-        // zone / DEX-CON manifestation the digest flagged was NEVER the book feature).
+        // Book-true DURATION sentence — BOTH clauses (the "or until Incapacitated"
+        // half is the turn-start end-clause's anchor, pinned behaviourally by
+        // turnStartEffects.elemental-attunement-incapacitated.test.js; the disk
+        // sentence itself is anchored here). The economy/save-contract bytes
+        // (cost/saveType/saveDc/saveAbility/duration) are the trigger lane's B3
+        // pin — CharSpecialActions.elementalAttunement.test.jsx — not re-walked.
         expect(row.description).toContain('The energy lasts for 10 minutes or until you have the Incapacitated condition.');
-        expect(row.description).toContain('expend 1 Focus Point');
-        expect(row.description).toContain('Strength saving throw');
-        expect(row.description).not.toContain('The effects last for 1 minute.');
-        // The feature's canonical save contract (book-true: the Elemental Strikes
+        // The feature's canonical save PROSE (book-true: the Elemental Strikes
         // Strength save — fixpass#1058: the book-true ACTIVATION rolls no save, so
         // this contract is the per-hit benefit's, not an activation input).
-        expect(row.automation.saveType).toBe('STR');
-        expect(row.automation.saveDc).toBe('ability');
-        expect(row.automation.saveAbility).toBe('WIS');
-        expect(row.automation.duration).toBe('10_minutes');
+        expect(row.description).toContain('Strength saving throw');
+        // The fabricated digest copy is dead.
+        expect(row.description).not.toContain('The effects last for 1 minute.');
         // The disk→parser JOIN on the real row (the parser semantics for the
-        // '10_minutes' enum byte itself are zoneDurationClock.test.js's pin).
+        // '10_minutes' enum byte itself are zoneDurationClock.test.js's pin; the
+        // toEqual below ALSO pins the byte — a re-authored duration reddens here).
         expect(clauseDurationClock(row.automation.duration)).toEqual({ rounds: 100, until: 'combat' });
     });
 
@@ -214,8 +229,8 @@ describe('Elemental Attunement duration — disk anchors (BY-name)', () => {
 
 describe('ElementalAttunementModal — duration-clock arm', () => {
     // The default-row arm payload ({rounds:100, until:'combat'}, ordered
-    // clear-list, NO expireOnCreatureName key) and the ability_use log bytes
-    // are .deactivation's exact-payload pins — not re-walked here.
+    // clear-list, NO expireOnCreatureName key) is .deactivation's exact-payload
+    // pin, and the ability_use log bytes are .summary's — not re-walked here.
 
     it('DERIVATION proof: a re-authored automation row re-shapes the clock (parser is the single source, nothing hardcoded)', () => {
         const action = Object.freeze({ ...baseAction, automation: Object.freeze({ ...DISK_AUTOMATION, duration: '1_minute' }) });
@@ -228,10 +243,9 @@ describe('ElementalAttunementModal — duration-clock arm', () => {
         expect(expirationLogs[0][1].description).toContain('lasts 1 minute.');
     });
 
-    it.each([
-        ['sub-minute authored duration', Object.freeze({ ...baseAction, automation: Object.freeze({ ...DISK_AUTOMATION, duration: '3_rounds' }) })],
-    ])('LOUD refusal before ANY write when the row carries %s (no fabricated clock, zero-write census)', async (_label, action) => {
+    it('LOUD refusal before ANY write when the row carries a sub-minute duration (no fabricated clock, zero-write census)', () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const action = Object.freeze({ ...baseAction, automation: Object.freeze({ ...DISK_AUTOMATION, duration: '3_rounds' }) });
         // No FP seed: the duration refusal fires BEFORE the FP read, so the store
         // census stays empty — the refusal path writes NOTHING.
         const props = makeProps({ action });
@@ -257,7 +271,7 @@ describe('ElementalAttunementModal — duration-clock arm', () => {
             abilityName: 'Elemental Attunement',
         });
         expect(refusalEntry.description).toContain('Elemental Attunement refused');
-        expect(refusalEntry.description).toContain(`authored duration byte: ${JSON.stringify(action.automation?.duration ?? null)}`);
+        expect(refusalEntry.description).toContain('authored duration byte: "3_rounds"');
         expect(refusalEntry.description).toContain('No effect applied');
         // Zero STATE writes: no flags, no spend, no clock, no ability_use expiration
         // log, no close.
@@ -320,11 +334,12 @@ describe('Elemental Attunement release clock — whichever-first, exactly once (
         // The production round-seam caller rewrites the store with the survivor
         // list (here: empty). A 'combat'-class sweep arriving AFTER maturity
         // finds nothing — the release fires exactly once, on whichever seam
-        // hit first (owner duration law: round maturity OR a sweep seam).
+        // hit first (owner duration law: round maturity OR a sweep seam; the
+        // canonical sweep seam is the roller's own new initiative roll).
         cells.set(`${PLAYER}|${KEY}`, matured.processed);
         clearExpirationEffects.mockClear();
         const writesAtSweep = runtime.setRuntimeValue.mock.calls.length;
-        expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: PLAYER, seam: 'shortRest' })).toBe(0);
+        expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: PLAYER, seam: 'newCombat' })).toBe(0);
         expect(clearExpirationEffects).not.toHaveBeenCalled();
         // Zero-sweep silence: no store rewrite either (queue-lane byte parity).
         expect(runtime.setRuntimeValue.mock.calls).toHaveLength(writesAtSweep);

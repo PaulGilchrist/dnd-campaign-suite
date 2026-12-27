@@ -1,16 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
-// fixpass#647 lane: the SOLE attackContext saveDc writer
-// (attackPostProcessing.js storeRollContextAndSuperiorityPrompt) — an authored
-// numeric saveDc: 0 must ride into pendingCombatSuperiorityPrompt.attackContext.
-// The #629 consumer leg (combatSuperiorityQueries.js handleAttackRiderPrompt —
-// `attackContext?.saveDc ?? spec`, pinned by combatSuperiorityQueries.mn020.test.js
-// 'an authored numeric attackContext saveDc: 0 rides through') is behavior-inert
-// while the WRITE side collapses 0 → null; this file is the write-side half of
-// the #495 family (the attack.js site-8 sibling: `?? null`, null stays the
-// honest 'no save authored' value). Harness mirrors .superiorityGate.test.js —
-// that lane owns the holder gate and the absent→null record leg; this file pins
-// ONLY the authored-0 transport plus the byte-identical absent control.
+// @maintained-by-ai 2026-12-27 03:36:17
+// fixpass#647 / #495 family: the SOLE attackContext saveDc write-side pin
+// (attackPostProcessing.js storeRollContextAndSuperiorityPrompt, `saveDc ?? null`;
+// the attack.js site-8 sibling owns its own writer). Discriminator: an authored
+// numeric 0 must ride through — a `||` writer collapses it to null and renders
+// the #629 consumer leg (combatSuperiorityQueries.js handleAttackRiderPrompt's
+// `attackContext?.saveDc ?? spec`, pinned by combatSuperiorityQueries.mn020
+// .test.js) behavior-inert; absent stays the honest null the consumer resolves
+// from the character's own spec. MUTANT NOTE: reverting to `||` reddens the 0
+// leg; dropping the `?? null` coercion reddens the absent leg.
+// Lane scope: .superiorityGate.test.js owns the holder gate + the full-payload
+// leg — never re-litigated here. Harness mirrors .superiorityGate.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
@@ -108,18 +108,14 @@ describe('processAttackAfterResult — attackContext saveDc writer (fixpass#647)
         });
     });
 
-    it('an authored saveDc: 0 rides through the attackContext write — never collapses to null (#495 — fixpass#647)', async () => {
-        // MUTANT NOTE: reverting the writer to `saveDc || null` reddens this pin
-        // (null) — the #629 consumer ?? leg stays behavior-inert against a
-        // collapsing writer.
-        await runAttack(makeContext(0));
+    // One writer, the two legs of the same `saveDc ?? null` expression — one
+    // parameterized pair (the mn020 consumer-side idiom), not duplicated tests.
+    it.each([
+        ['an authored numeric saveDc: 0', 0, 0],
+        ['an absent saveDc', undefined, null],
+    ])('rides %s into the pendingCombatSuperiorityPrompt attackContext write', async (_label, saveDc, expected) => {
+        await runAttack(makeContext(saveDc));
 
-        expect(promptWrite().attackContext.saveDc).toBe(0);
-    });
-
-    it('absent saveDc renders the honest null — byte-identical to the pre-#647 writer', async () => {
-        await runAttack(makeContext(undefined));
-
-        expect(promptWrite().attackContext.saveDc).toBeNull();
+        expect(promptWrite().attackContext.saveDc).toBe(expected);
     });
 });

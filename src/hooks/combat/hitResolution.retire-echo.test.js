@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
+// @maintained-by-ai 2026-12-27 06:10:39
 // fixpass#871 (:1127 BATCH-4 fleet — fixpass#816 retire-echo honest-exit
 // adoption on the Unbreakable Majesty save lane; the loggedDiceRollUtils
 // census lane — dispatchUnbreakableMajestySave queues the prompt, its sole
@@ -24,6 +24,17 @@
 // The falsifier (the #816 law): a NORMAL resolved save is never mistaken for
 // a clear — the window dispatch precedes the modal's clearPrompt DELETE, so
 // the cleared-key echo can only arrive AFTER the listeners detached.
+// The queue-drain falsifier (the modal family's re-echo pin, batch #469
+// run2#5473) does NOT apply here — this waiter is the ONE-flush variant
+// (the run2#5484 handlePlainDamage verdict, same shape; verified against
+// disk 2026-12-27): membership is a static single-element closure
+// ([{ targetName: attackerName, promptId }], hitResolution.js:97) and the
+// real sseClient unsubscribe synchronously Set.deletes the handler
+// (sseClient.js:103-104), so a re-echo can never reach a detached listener
+// in production; the refusal-row count is resolve-once protected (the
+// caller crosses the single await exactly once). A re-echo pin here would
+// assert a harness artifact (the captured mock handler survives detach) —
+// declined as brittleness. Do not re-investigate.
 // Harness mirrors useLoggedDiceRollAttack.target-effects-majesty-save.test.js
 // (same entry: createLogAndShow + the majesty mocks) + the modal family's
 // sseClient handler-capture idiom (vi.hoisted-tracked unsubscribe spies).
@@ -222,7 +233,7 @@ describe('Unbreakable Majesty save lane — external-clear retire-echo honest ex
         .map((call) => call[0])
         .filter((entry) => /failed the CHA save|succeeded on the CHA save/.test(entry?.description || ''));
 
-    it('a null retire-echo naming the PENDING majesty prompt un-strands the attack with NO auto-miss and the honest refusal row', async () => {
+    it('a null retire-echo naming the PENDING majesty prompt un-strands the attack with NO auto-miss, the honest refusal row, and a TERMINAL detach', async () => {
         armMajesty();
         const vex = { effect: 'next_attack_advantage', target: 'TestWizard', vexTarget: 'Goblin', source: 'Vex' };
         const distract = { effect: 'distracting_strike_advantage', target: 'Goblin', source: 'OtherEnemy' };
@@ -258,7 +269,16 @@ describe('Unbreakable Majesty save lane — external-clear retire-echo honest ex
             saveType: 'CHA',
         });
         expect(majestyVerdictRows()).toHaveLength(0);
-        // TERMINAL: the SSE subscription detached exactly once at detection.
+        // TERMINAL — both window listeners + the SSE subscription detach at
+        // detection. The window half: a stale save-result AFTER detection is
+        // ZERO-EFFECT (the resolve-once claim gate) — no fabricated verdict
+        // rides and no second refusal appears.
+        window.dispatchEvent(new CustomEvent('save-result', {
+            detail: { promptId: MAJESTY_PROMPT_ID, success: false },
+        }));
+        expect(majestyVerdictRows()).toHaveLength(0);
+        expect(refusedRows()).toHaveLength(1);
+        // The SSE half: detached exactly once at detection.
         expect(sse.unsubscribes[0]).toHaveBeenCalledTimes(1);
     });
 

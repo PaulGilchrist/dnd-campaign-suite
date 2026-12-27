@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:33:58
 // useSettlementBuildingEditing — the OVERLAP LAW's four choke points (owner
 // ruling 2026-12-16, settlement-maps plan §9.14): occupied cells are disjoint
 // across ALL building rows, so PLACE refuses, DRAG-COMMIT refuses (snap back),
@@ -70,7 +70,11 @@ describe('useSettlementBuildingEditing — the overlap law', () => {
         expect(h.setMapData).toHaveBeenCalledTimes(1);
         expect(h.docRef.current.buildings).toHaveLength(DEFAULT_BUILDINGS.length + 1);
         expect(h.onOverlapRefused).not.toHaveBeenCalled();
-        expect(h.result.current.selection.kind).toBe('building');
+        // The place law selects the NEW row so the GM can rename it immediately.
+        expect(h.result.current.selection).toMatchObject({
+            kind: 'building',
+            id: h.docRef.current.buildings.at(-1).id,
+        });
     });
 
     it('DRAG onto an occupied footprint is refused: the commit is dropped (snap back) and the notice fires', () => {
@@ -92,7 +96,7 @@ describe('useSettlementBuildingEditing — the overlap law', () => {
         expect(h.result.current.dragPreview).toBeNull();
     });
 
-    it('DRAG to clear ground commits the move (the anchor rides, rotation untouched for manual rows)', () => {
+    it('DRAG to clear ground commits the move (the anchor rides; no notice)', () => {
         const h = renderEditing();
         h.grid.x = 11.5;
         h.grid.y = 27.5;
@@ -131,6 +135,14 @@ describe('useSettlementBuildingEditing — the overlap law', () => {
         // Step 3 — still blocked: the notice does NOT re-fire per pointermove.
         act(() => h.result.current.handleResizeMove(h.event()));
         expect(h.onOverlapRefused).toHaveBeenCalledTimes(1);
+        act(() => h.result.current.handleResizeEnd(h.event()));
+        // Step 4 — the block flag resets at gesture end: a NEW blocked gesture
+        // fires the notice again (once per GESTURE, not once ever).
+        act(() => h.result.current.handleResizePointerDown(h.event(), building(h, 'b1')));
+        h.grid.x = 18.4;
+        h.grid.y = 29.5;
+        act(() => h.result.current.handleResizeMove(h.event()));
+        expect(h.onOverlapRefused).toHaveBeenCalledTimes(2);
         act(() => h.result.current.handleResizeEnd(h.event()));
     });
 

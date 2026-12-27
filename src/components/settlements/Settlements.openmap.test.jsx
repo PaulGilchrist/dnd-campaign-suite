@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:29:05
 // The settlement→map deep-link lane (settlement-maps plan §4 item 5.3):
 // the row chip advertises ONLY when both navigation handlers ride in, and
 // the click resolves settlement name → settlement maps from the maps list
@@ -67,8 +67,18 @@ describe('Settlements — the map deep-link lane', () => {
 
   it('the chip advertises ONLY when both navigation handlers ride in', () => {
     settlementMockStore.items = ROWS;
-    render(<Settlements campaignName="test" />);
-    expect(screen.queryByTestId('settlement-open-map-Ironhaven')).not.toBeInTheDocument();
+    // The gate needs BOTH handlers: no handlers AND each handler alone (a
+    // half-ride) must all keep the chip off the row.
+    const partialRides = [
+      {},
+      { onOpenSettlementMap: vi.fn() },
+      { onCreateSettlementMap: vi.fn() },
+    ];
+    partialRides.forEach((props) => {
+      const { unmount } = render(<Settlements campaignName="test" {...props} />);
+      expect(screen.queryByTestId('settlement-open-map-Ironhaven')).not.toBeInTheDocument();
+      unmount();
+    });
   });
 
   it('one matching map: activates it and hands the row to the navigate handler', async () => {
@@ -83,6 +93,8 @@ describe('Settlements — the map deep-link lane', () => {
     fireEvent.click(screen.getByTestId('settlement-open-map-Ironhaven'));
 
     await waitFor(() => expect(mapsService.activateMap).toHaveBeenCalledWith('test', 'ironhaven-town'));
+    // The lookup resolved from the campaign's maps list alone (no per-row GET).
+    expect(mapsService.loadMaps).toHaveBeenCalledWith('test');
     expect(onOpenSettlementMap).toHaveBeenCalledWith(MAP_ROW);
     expect(onOpenSettlementMap).toHaveBeenCalledTimes(1);
   });
@@ -104,13 +116,15 @@ describe('Settlements — the map deep-link lane', () => {
 
   it('the picker cancels with zero wire', async () => {
     mapsService.loadMaps.mockResolvedValue({ maps: [MAP_ROW, { ...MAP_ROW, slug: 'x2' }] });
-    renderSettlements();
+    const { onOpenSettlementMap } = renderSettlements();
     fireEvent.click(screen.getByTestId('settlement-open-map-Ironhaven'));
     await waitFor(() => expect(screen.getByTestId('settlement-map-picker')).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('settlement-map-picker')).not.toBeInTheDocument());
+    // Zero wire: NEITHER half of the deep link fires on cancel.
     expect(mapsService.activateMap).not.toHaveBeenCalled();
+    expect(onOpenSettlementMap).not.toHaveBeenCalled();
   });
 
   it('no matching map: offers the pre-filled generator lane with the settlement name + size class', async () => {

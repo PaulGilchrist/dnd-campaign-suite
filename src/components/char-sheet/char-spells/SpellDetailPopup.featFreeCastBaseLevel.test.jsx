@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-02
+// @maintained-by-ai 2026-12-26 21:02:30
 // CLA-312 feat-lane popup face (component-level): a fixed-level feat free cast
 // (Shadow Touched's Shadow Magic perSpellTracking entry) must pair the
 // "Free Cast" banner with the SPELL'S BASE level — never the warlock's highest
@@ -9,8 +9,17 @@
 // level 5 (30 temp HP, spellLevel 5, slot bucket unmoved). The service now
 // revokes the grant past the base level (spellPreparationService.
 // featFreeCastBaseLevel.test.js owns the channel); this file pins the component
-// contract: base-level default, the base row stays selectable at zero slots
-// while the grant is live, and manual escalation revokes the banner and pays.
+// contract as one continuous warlock-lane journey:
+//   • mount face — the selector defaults to the BASE level and the zero-slot
+//     base row stays selectable/enabled while the grant is live (or the daily
+//     free cast is unreachable), and casting there reports freeCastAuthorized:true
+//     without the popup paying;
+//   • manual escalation past the base level revokes the banner and pays the slot
+//     (the effective-level gate itself, other channels, is pinned in
+//     SpellDetailPopup.freeCast.test.jsx).
+// The spent-latch face is owned by SpellDetailPopup.spentFreeCastDisclosure.
+// test.jsx; live latch flips while the popup is open are owned by
+// SpellDetailPopup.freeCastLiveAdoption.test.jsx.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SpellDetailPopup from './SpellDetailPopup.jsx';
@@ -82,30 +91,27 @@ const warlockUpcastLevels = () =>
     availableSlots: level === 5 ? 4 : 0,
   }));
 
-const renderPopup = (playerStats = makeWarlockStats()) => {
-  const onCast = vi.fn();
-  render(
-    <SpellDetailPopup
-      spell={FALSE_LIFE}
-      playerStats={playerStats}
-      campaignName={CAMPAIGN}
-      onClose={vi.fn()}
-      onCast={onCast}
-      upcastLevels={warlockUpcastLevels()}
-    />
-  );
-  return onCast;
-};
-
-describe('SpellDetailPopup — feat free cast pairs with the base level, escalation pays', () => {
+describe('SpellDetailPopup — feat free cast rides the spell base level on a pact warlock', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getRuntimeValue).mockReturnValue(null);
   });
 
-  it('defaults the selector to the spell base level and casts FREE there (bug face: Level 5 free)', () => {
-    const onCast = renderPopup();
+  it('defaults to the base level and casts FREE there; manual escalation to Level 5 revokes the grant and pays the slot', () => {
+    const onCast = vi.fn();
+    render(
+      <SpellDetailPopup
+        spell={FALSE_LIFE}
+        playerStats={makeWarlockStats()}
+        campaignName={CAMPAIGN}
+        onClose={vi.fn()}
+        onCast={onCast}
+        upcastLevels={warlockUpcastLevels()}
+      />
+    );
 
+    // Bug face: the mount default must be the spell's BASE level (Level 1),
+    // never the warlock's only slot tier (Level 5).
     expect(screen.getByText(freeCastText)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Level 1/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /Level 5/ })).not.toBeChecked();
@@ -113,47 +119,27 @@ describe('SpellDetailPopup — feat free cast pairs with the base level, escalat
     // selectable while the grant is live, or the daily free cast is unreachable.
     expect(screen.getByRole('radio', { name: /Level 1/ })).toBeEnabled();
 
+    // Cast at the base level: authorized free, no upcast, popup never pays.
     fireEvent.click(screen.getByRole('button', { name: /Cast Spell/ }));
     expect(onCast).toHaveBeenCalledTimes(1);
-    const payload = onCast.mock.calls[0][0];
+    let payload = onCast.mock.calls[0][0];
     expect(payload.freeCastAuthorized).toBe(true);
     expect(payload.isUpcast).toBe(false);
     expect(payload.upcastLevel).toBeUndefined();
-    // The popup only authorizes — consumption happens downstream, never here.
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-  });
 
-  it('manual escalation past the base level revokes the free cast and pays the slot', () => {
-    const onCast = renderPopup();
-
+    // Manual escalation past the base level revokes the grant…
     fireEvent.click(screen.getByRole('radio', { name: /Level 5/ }));
     expect(screen.queryByText(freeCastText)).not.toBeInTheDocument();
 
+    // …and the escalated cast pays: it reports as a level-5 upcast instead.
     fireEvent.click(screen.getByRole('button', { name: /Cast Spell/ }));
-    expect(onCast).toHaveBeenCalledTimes(1);
-    const payload = onCast.mock.calls[0][0];
+    expect(onCast).toHaveBeenCalledTimes(2);
+    payload = onCast.mock.calls[1][0];
     expect(payload.freeCastAuthorized).toBe(false);
     expect(payload.isUpcast).toBe(true);
     expect(payload.upcastLevel).toBe(5);
-  });
 
-  it('a spent feat counter at zero payable slots: no banner, no free default, Cast disabled', () => {
-    vi.mocked(getRuntimeValue).mockImplementation((_name, key) =>
-      (key === '_Shadow_Magic_False_Life_freeCastCount' ? 0 : null));
-    const onCast = renderPopup();
-
-    expect(screen.queryByText(freeCastText)).not.toBeInTheDocument();
-    // Run-Z backlog: the consumed face is no longer silent — the same slot now
-    // carries the spent-grant disclosure (full pins in
-    // SpellDetailPopup.spentFreeCastDisclosure.test.jsx).
-    expect(screen.getByText('Shadow Magic free cast of False Life is spent until your next Long Rest — this cast will use a spell slot.')).toBeInTheDocument();
-    const castButton = screen.getByRole('button', { name: /Cast Spell/ });
-    // Selection falls back to the first payable row (Level 5) — unaffordable
-    // for this spell row? 4 pact slots exist, so Cast stays enabled and PAYS;
-    // the invariant is simply that nothing here is free anymore.
-    expect(castButton).toBeEnabled();
-    fireEvent.click(castButton);
-    const payload = onCast.mock.calls[0][0];
-    expect(payload.freeCastAuthorized).toBe(false);
+    // The popup only authorizes — consumption happens downstream, never here.
+    expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 });

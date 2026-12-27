@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-27 03:01:42
 // Regression pin (fixpass#549 A3, HOST-SHAPE TRACE → AWAIT-WHILE-MOUNTED):
 // HandOfUltimateMercyModal handleConfirm awaits the host-injected
 // confirmResurrect (handOfUltimateMercyHandler picker commit — Focus spend +
@@ -166,11 +166,18 @@ describe('HandOfUltimateMercyModal same-tick double-press (committed latch)', ()
         await waitFor(() => {
             expect(screen.getByText('CorpseAlly could not be resurrected. No Focus Points spent.')).toHaveClass('healing-restriction-note');
         });
+        expect(onResolved).not.toHaveBeenCalled();
         expect(screen.getByRole('button', { name: /Revive/ })).toBeInTheDocument();
+        expect(document.querySelectorAll('.secondary-target-row')).toHaveLength(2);
 
+        // The retry commits: re-select + confirm dispatches exactly once more,
+        // on the newly picked target — the latch FULLY released (a stuck ref
+        // would stand this second press down; a state-only release would
+        // re-render the picker but leave the ref latched).
         selectCorpse();
         fireEvent.click(confirmButton());
         await waitFor(() => expect(onResolved).toHaveBeenCalledTimes(1));
         expect(confirmResurrect).toHaveBeenCalledTimes(2);
+        expect(confirmResurrect).toHaveBeenLastCalledWith('CorpseAlly');
     });
 });

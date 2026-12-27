@@ -1,12 +1,20 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-30
-// Temp-HP absorb disclosure at the applyDamage producer seam (2026-11-30
+// @maintained-by-ai 2026-12-26 20:15:21
+// LANE — temp-HP absorb disclosure at the applyDamage producer seam (2026-11-30
 // temp-HP-absorb-copy backlog): absorbWithTempHp reports the eaten leg, so the
-// hp_change row carries tempHpAbsorbed/tempHpBefore/tempHpAfter and the
-// stamped audit `message` discloses the absorb instead of showing damage
-// against untouched real HP. A FULLY absorbed hit (delta 0) now writes a row
-// (previously silent on this lane); a PARTIALLY absorbed hit discloses both
-// legs; a hit with NO temp HP stays byte-identical to the legacy face.
+// hp_change row carries tempHpAbsorbed/tempHpBefore/tempHpAfter and the stamped
+// audit `message` discloses the absorb instead of showing damage against
+// untouched real HP. A FULLY absorbed hit (delta 0) writes a row (previously
+// silent on this lane); a PARTIALLY absorbed hit discloses both legs; a hit
+// with NO absorption (no temp HP, or zero damage) reports a null frame and
+// never drains the bucket.
+// 2026-12-26 trim (do not re-add): the no-absorb legacy ROW face (full toEqual
+// bytes) was REDUNDANT — applyDamage.test.js 'applies player damage: … full
+// hp_change log bytes' pins the identical producer path end-to-end (tempHp
+// absent hits the same `> 0` gate), stronger (summary event + prompt silence
+// ride along). This lane keeps the null-frame + zero-write contract only.
+// Exact absorb COPY is logService.test.js's stampAuditText census — the
+// message pins here prove producer→addEntry→stamp wiring, not copy.
 // Lane owners elsewhere: base applyDamage canon → applyDamage.test.js;
 // describeHpChange copy census → logService.test.js; plain-damage combined-row
 // merge → handlePlainDamage.tempHpAbsorb.test.js.
@@ -138,7 +146,6 @@ describe('applyDamageToTarget — temp-HP absorb disclosure', () => {
 
     expect(result).toMatchObject({ finalDamage: 8, oldHp: 103, newHp: 103, tempHpAbsorb: { absorbed: 8, before: 25, after: 17 } });
     expect(store.get('HexWarlock.tempHp')).toBe(17);
-    expect(tempHpWrites()).toEqual([['HexWarlock', 17]]);
     expect(hpLog('HexWarlock')).toEqual({
       type: 'hp_change', targetName: 'HexWarlock', delta: 0, currentHp: 103, maxHp: 103,
       isHealing: false, isUnconscious: false, isPlayer: true,
@@ -169,7 +176,26 @@ describe('applyDamageToTarget — temp-HP absorb disclosure', () => {
     });
   });
 
-  it('NO temp HP present: row and audit message byte-identical to the legacy face (AC3)', async () => {
+  it('ZERO damage with temp HP present: null frame, no row, bucket untouched — the absorbed > 0 gate keeps "nothing eaten" silent', async () => {
+    // Production shape: a 1-damage hit resisted to Math.floor(1/2) = 0 — the
+    // lane's zero-damage face (rawDamage 0 is admitted: finite and >= 0).
+    // A regression of the absorbed > 0 gate would frame {absorbed: 0} here and
+    // write a noisy '0 absorbed by temp HP' row on every resist-to-zero hit.
+    const rogue = makeCreature('ResistedRogue', { currentHp: 103 });
+    const store = stubStore({
+      'ResistedRogue.currentHitPoints': 103,
+      'ResistedRogue.hitPoints': 103,
+      'ResistedRogue.tempHp': 25,
+    });
+
+    const result = await applyDamage(makeCs(rogue), 'ResistedRogue', 0, ['Slashing']);
+
+    expect(result.tempHpAbsorb).toBeNull();
+    expect(hpLog('ResistedRogue')).toBeUndefined();
+    expect(store.get('ResistedRogue.tempHp')).toBe(25);
+  });
+
+  it('NO temp HP: null absorb frame and zero tempHp writes (the legacy row face is pinned by applyDamage.test.js)', async () => {
     const fighter = makeCreature('FixtureFighter', { currentHp: 103 });
     stubStore({
       'FixtureFighter.currentHitPoints': 103,
@@ -180,11 +206,6 @@ describe('applyDamageToTarget — temp-HP absorb disclosure', () => {
     const result = await applyDamage(makeCs(fighter), 'FixtureFighter', 8, ['Slashing']);
 
     expect(result.tempHpAbsorb).toBeNull();
-    expect(hpLog('FixtureFighter')).toEqual({
-      type: 'hp_change', targetName: 'FixtureFighter', delta: -8, currentHp: 95, maxHp: 103,
-      isHealing: false, isUnconscious: false, isPlayer: true,
-      message: 'FixtureFighter takes 8 damage (95/103 HP)',
-    });
     expect(tempHpWrites()).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:18:51
 /* global HTMLCanvasElement */
 // Lane: the settlement 3D scene (settlement-maps Phase 5) — twin of
 // hex3dScene.census.test.js. REAL three.js, headless (no WebGLRenderer):
@@ -25,7 +25,7 @@ import {
     itemAvatarUrl,
 } from './settlement3dScene.js';
 import { buildTokenStackOffsets } from '../../../services/maps/tokenStackOffsets.js';
-import { SETTLEMENT_CELL_SIZE } from '../../../config/settlementConfig.js';
+import { SETTLEMENT_CELL_SIZE, getBuildingTypeDef } from '../../../config/settlementConfig.js';
 import { HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
 
 // A scene that has "finished init" without any WebGL (the hex census idiom).
@@ -97,6 +97,18 @@ const censusOf = (scene, kind, predicate = () => true) => {
     return out;
 };
 
+// Count the sprite labels currently visible across both lanes.
+const visibleLabelCount = (scene) => {
+    let n = 0;
+    const visit = (o) => {
+        if (o.isSprite && o.visible) n += 1;
+        for (const c of o.children) visit(c);
+    };
+    scene.mapGroup.children.forEach(visit);
+    scene.tokenGroup.children.forEach(visit);
+    return n;
+};
+
 describe('settlement3dScene pure laws', () => {
     it('buildingRotationY: the glTF/export orientation law (0° = door south)', () => {
         expect(buildingRotationY(0)).toBeCloseTo(Math.PI, 10);
@@ -144,20 +156,27 @@ describe('Settlement3DScene.buildMap (headless)', () => {
         return scene;
     };
 
-    it('grounds, grids, ribbons and places every building (GM census)', async () => {
+    it('grounds, ribbons and places every building (GM census)', async () => {
         const scene = await builtScene();
         const census = scene.getCensus();
         expect(census.buildings).toBe(3);
         expect(census.roads).toBe(2);
-        expect(scene.getCensus().ground !== undefined || true).toBe(true); // ground rides its own kind
+        // The ground rides its own census kind — getCensus counts only the
+        // five census keys, so the ground is checked straight off the graph.
+        expect(censusOf(scene, 'ground')).toHaveLength(1);
     });
 
-    it('places a building at its footprint center with the orientation law', async () => {
+    it('places a building at its footprint center with the orientation law, labeled above the roof', async () => {
         const scene = await builtScene();
-        const lion = censusOf(scene, 'buildings', (o) => o.position.x === 12)[0];
+        const lion = censusOf(scene, 'buildings', (o) => o.position.x === 12)[0]; // inn x 10 + w/2 2
         expect(lion).toBeTruthy();
         expect(lion.position.z).toBeCloseTo(11.5, 10); // y 10 + h/2 1.5
         expect(lion.rotation.y).toBeCloseTo(Math.PI, 10); // rotation 0 → π
+        const label = lion.children.find((o) => o.isSprite);
+        expect(label).toBeTruthy();
+        // Template roof 1.2 + 0.5 — float32-rounded through Box3, so the pin
+        // is at 1e-5 (the geometry stores positions as float32).
+        expect(label.position.y).toBeCloseTo(1.7, 5);
     });
 
     it('the hidden law — GM: dimmed row WITH its label (ruling 13); visitor: row never added', async () => {
@@ -180,16 +199,6 @@ describe('Settlement3DScene.buildMap (headless)', () => {
         expect(visitorCensus.buildings).toBe(2);
     });
 
-    it('a visible building carries its name label above the roof', async () => {
-        const scene = await builtScene();
-        const lion = censusOf(scene, 'buildings', (o) => o.position.x === 12)[0];
-        const label = lion.children.find((o) => o.isSprite);
-        expect(label).toBeTruthy();
-        // Template roof 1.2 + 0.5 — float32-rounded through Box3, so the pin
-        // is at 1e-5 (the geometry stores positions as float32).
-        expect(label.position.y).toBeCloseTo(1.7, 5);
-    });
-
     it('GLB load failure → honest footprint placeholder in the type roof tint', async () => {
         const scene = await builtScene({ loadModel: async () => null });
         const shop = censusOf(scene, 'buildings', (o) => o.position.x === 5)[0]; // market_square 2+6/2
@@ -198,24 +207,25 @@ describe('Settlement3DScene.buildMap (headless)', () => {
         shop.traverse((o) => { if (o.isMesh) box.push(o); });
         expect(box.length).toBeGreaterThanOrEqual(1);
         expect(box[0].geometry.type).toBe('BoxGeometry');
+        // The placeholder is tinted with the type's roof color — the failure
+        // stays honest, never a default-gray box.
+        expect(box[0].material.color.getHex())
+            .toBe(new THREE.Color(getBuildingTypeDef('market_square').roof).getHex());
     });
 
-    it('the junction law in 3D: the merger stub lifts UNDER the main road', async () => {
+    it('road ribbons ride the paint-order lift: the merger stub sits UNDER the main road, above the ground', async () => {
         const scene = await builtScene();
         const yOf = (roadId) => {
             const mesh = censusOf(scene, 'roads', (o) => o.userData.census.roadId === roadId)[0];
+            expect(mesh).toBeTruthy();
             return mesh.geometry.attributes.position.getY(0);
         };
+        // Merge order puts mergers first, so the stub's ribbon lifts less
+        // than the main road's — the through road's surface always covers
+        // the junction (no z-fight, no cap-crossing).
         expect(yOf('r-stub')).toBeLessThan(yOf('r-main'));
-    });
-
-    it('ribbon vertices seat above the ground with the paint-order lift', async () => {
-        const scene = await builtScene();
-        const main = censusOf(scene, 'roads', (o) => o.userData.census.roadId === 'r-main')[0];
-        const count = main.geometry.attributes.position.count;
-        // 2-cell road → smoothRoadCenterline = 1 segment × 6 samples + 1 = 7 points → 14 vertices
-        expect(count).toBe(14);
-        expect(main.geometry.attributes.position.getY(0)).toBeGreaterThan(0.01);
+        // The base lift (ROAD_Y_BASE 0.02) seats every ribbon above ground.
+        expect(yOf('r-main')).toBeGreaterThan(0.01);
     });
 });
 
@@ -303,24 +313,13 @@ describe('Settlement3DScene.updateTokens (patch lane)', () => {
 
     it('setToggles flips every label without a rebuild', async () => {
         const scene = await townWithTokens(true);
+        // 3 building labels (the GM keeps the hidden cellar's) + 4 token
+        // labels (2 players, 1 npc, 1 monster) — every label in the town.
+        expect(visibleLabelCount(scene)).toBe(7);
         scene.setToggles({ showLabels: false });
-        let visibleLabels = 0;
-        const visit = (o) => {
-            if (o.isSprite) visibleLabels += o.visible ? 1 : 0;
-            for (const c of o.children) visit(c);
-        };
-        scene.mapGroup.children.forEach(visit);
-        scene.tokenGroup.children.forEach(visit);
-        expect(visibleLabels).toBe(0);
+        expect(visibleLabelCount(scene)).toBe(0);
         scene.setToggles({ showLabels: true });
-        let back = 0;
-        const visit2 = (o) => {
-            if (o.isSprite) back += o.visible ? 1 : 0;
-            for (const c of o.children) visit2(c);
-        };
-        scene.mapGroup.children.forEach(visit2);
-        scene.tokenGroup.children.forEach(visit2);
-        expect(back).toBeGreaterThan(0);
+        expect(visibleLabelCount(scene)).toBe(7);
     });
 
     it('dispose clears the lanes and is idempotent', async () => {

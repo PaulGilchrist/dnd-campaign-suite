@@ -1,39 +1,36 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-27 01:50:37
 // MA-0895: handlePlainDamage-side WIRING lane for the Goblin Hexer Jinx
-// resolve consumer — `consumePendingJinxOnResolve(campaignName, context)` at
-// handlePlainDamage.js:1292 (current bytes; the filing's ":1296" cite had
-// drifted). The consumer's INTERNALS (stamp match, miss-stamp merge, popup
-// bytes, one-shot, inert table) are owned by
-// src/services/encounters/monsterJinx.test.js:294-356 — NOT re-litigated
-// here. This lane owns handlePlainDamage's side of the contract:
+// resolve consumer — consumePendingJinxOnResolve(campaignName, context) in
+// handlePlainDamage.js. The consumer's INTERNALS (stamp match, miss-stamp
+// merge, popup bytes, one-shot, inert table, next-swing ruling) are owned by
+// src/services/encounters/monsterJinx.test.js — NOT re-litigated here. This
+// lane owns handlePlainDamage's side of the contract:
 //  (1) the wiring calls the consumer with EXACTLY (campaignName, context) —
-//      two args, no combatSummary/deps (contrast the 3-arg redirect twin one
-//      line above, :1284 — a DIFFERENT seam);
+//      two args, no combatSummary (contrast the redirect twin one line above,
+//      which takes THREE — a DIFFERENT seam);
 //  (2) truthy jinxNegated face: the consumer's .popupData rides VERBATIM
 //      into setPopupHtml (identity — frozen sentinel) and the handler
 //      EARLY-RETURNS before ANY damage collaborator fires — full zero-write
 //      census (applyDamageToTarget / setRuntimeValue / addEntry /
 //      endInvisibilityOnHostileAction / logEntry all zero);
-//  (3) null face: byte-inert legacy path — damage proceeds on the lane the
-//      family's base lanes pin (.test.js:154 owns the full apply/log/write
-//      census; .popupData.test.js owns the payload bytes). This face pins
-//      the CONTRAST only, never re-pins the legacy bytes.
-// MOCK CHOICE (family idiom census 2026-12-15): every sibling lane leaves
-// BOTH resolve consumers REAL and byte-inert over the mocked store (nobody
-// mocks monsterRedirectAttack.js / monsterJinx.js today) — but that idiom
-// pins the wiring contract only transitively. This lane takes the folder's
-// established seam-control idiom (ma1489-life-drain:92 / ma1645:88):
-// vi.mock with importActual preservation, overriding ONLY
-// consumePendingJinxOnResolve with a spy — every other monsterJinx export
-// stays real (MonsterCardHelpers.js imports resolveMonsterJinxRow from this
-// module; the spread makes the mock safe regardless of graph position).
-// The redirect twin stays REAL + inert (null pendingRedirect) — its
-// inertness rides inside both faces' write censuses.
+//  (3) null face: the consumer is consulted on EVERY resolve and damage
+//      proceeds — CONTRAST only here (popup is the legacy damage popup, never
+//      the jinx sentinel); the legacy bytes are owned by
+//      handlePlainDamage.test.js (apply/log/hp_change/invisibility census,
+//      through the createLogDamageAndShow wrapper of this same handler) and
+//      handlePlainDamage.popupData.test.js (payload bytes).
+// MOCK CHOICE (family idiom census 2026-12-15): siblings leave BOTH resolve
+// consumers REAL and byte-inert; this lane takes the folder's seam-control
+// idiom (ma1489-life-drain / ma1645): vi.mock with importActual preservation,
+// overriding ONLY consumePendingJinxOnResolve with a spy — every other
+// monsterJinx export stays real (MonsterCardHelpers.js imports
+// resolveMonsterJinxRow from this module). The redirect twin stays REAL +
+// inert (null pendingRedirect) — its inertness rides inside both faces' write
+// censuses.
 // ENTRY: direct createPlainDamageHandler (ma1489/ma1645 idiom) — the wiring
 // sits at the very top of the handler, so the direct entry reaches it with
-// zero intermediate routing (the createLogDamageAndShow entry's gates add
-// noise without adding contract coverage).
+// zero intermediate routing.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -101,8 +98,7 @@ vi.mock('../../../services/encounters/monsterJinx.js', async (importActual) => (
 }));
 
 // Null-face feature flags: the popup leg consults the BI gate
-// unconditionally (corrected path — the sibling '../../combat/auras/…' shape
-// resolved nowhere and left the mock dormant).
+// unconditionally.
 vi.mock('../../../services/combat/auras/bardicInspirationState.js', () => ({
     hasBardicInspirationOffense: vi.fn(() => false),
     getBardicInspirationDieSize: vi.fn(() => 0),
@@ -125,7 +121,7 @@ const CAMPAIGN = 'test-campaign';
 // Production-faithful scenario: TestFighter's Shortbow hit on the Goblin
 // Hexer rides the Done popup while campaign.pendingJinx is armed — the
 // consumer returns the auto-miss face (its payload BYTES are owned by
-// monsterJinx.test.js:316). The sentinel mirrors that shape but is frozen so
+// monsterJinx.test.js). The sentinel mirrors that shape but is frozen so
 // the IDENTITY assertion is the pin: replacement or mutation of the payload
 // anywhere in the wiring lane fails loud.
 const JINX_POPUP = Object.freeze({
@@ -183,9 +179,9 @@ describe('MA-0895 handlePlainDamage — consumePendingJinxOnResolve wiring', () 
 
         // (1) Exact call contract: once, TWO args, the handler's own
         // campaignName + the resolve context. The length pin kills a
-        // third-arg drift (the :1284 redirect twin takes combatSummary —
-        // the jinx seam must never grow it); toHaveBeenCalledWith is an
-        // exact argument-list match, so wrong campaignName/context fails.
+        // third-arg drift (the redirect twin takes combatSummary — the jinx
+        // seam must never grow it); toHaveBeenCalledWith is an exact
+        // argument-list match, so wrong campaignName/context fails.
         expect(consumePendingJinxOnResolve).toHaveBeenCalledTimes(1);
         expect(consumePendingJinxOnResolve.mock.calls[0]).toHaveLength(2);
         expect(consumePendingJinxOnResolve).toHaveBeenCalledWith(CAMPAIGN, attack.context);
@@ -207,28 +203,22 @@ describe('MA-0895 handlePlainDamage — consumePendingJinxOnResolve wiring', () 
         expect(deps.logEntry).not.toHaveBeenCalled();
     });
 
-    it('no armed jinx: null face is byte-inert — same call contract, then damage proceeds on the legacy path', async () => {
+    it('no armed jinx: null face — consumer consulted on EVERY resolve, damage proceeds, popup is the legacy damage popup (never the jinx sentinel)', async () => {
         consumePendingJinxOnResolve.mockResolvedValue(null);
         const attack = jinxedShortbow();
 
         await createPlainDamageHandler(deps)(attack);
 
-        // Same wiring contract on the null face — the consumer is consulted
-        // on EVERY resolve, armed or not.
+        // The consumer is consulted on EVERY resolve, armed or not — same
+        // exact two-arg contract as the armed face.
         expect(consumePendingJinxOnResolve).toHaveBeenCalledTimes(1);
         expect(consumePendingJinxOnResolve).toHaveBeenCalledWith(CAMPAIGN, attack.context);
 
-        // Legacy path proceeds (full byte census owned by .test.js:154 /
-        // .popupData.test.js — contrast only here): apply fires once, the
-        // damage-roll line + hp_change row land, the lastAttack merge
-        // writes, invisibility ends — and the popup is the legacy damage
-        // popup, never the jinx sentinel.
+        // Contrast only (the legacy byte census is owned by .test.js /
+        // .popupData.test.js): damage proceeds on the legacy path, and the
+        // popup is the legacy damage popup — the jinx sentinel must never
+        // leak into the null face.
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-        expect(deps.logEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ type: 'hp_change', targetName: 'Goblin Hexer' }));
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(endInvisibilityOnHostileAction).toHaveBeenCalledTimes(1);
         expect(deps.setPopupHtml).toHaveBeenCalledTimes(1);
         const popup = deps.setPopupHtml.mock.calls[0][0];
         expect(popup).not.toBe(JINX_POPUP);

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 07:29:02
 /**
  * CharSpecialActions — Elemental Attunement HOSTING lane (fixpass#1133 B2 —
  * the EA fu1 row-economy re-route, owner-mandated BOOK-COMPLIANCE build).
@@ -30,10 +30,22 @@
  * .test.js — the CLA-405 falsifier).
  *
  * Ownership map (siblings, do not duplicate):
+ * - THIS FILE is the ONE home of the save-contract disk pins (the
+ *   automation type/cost/saveType/saveDc/saveAbility/duration bytes + the
+ *   book-true prose anchors below) — ElementalAttunementModal.
+ *   duration-clock.test.jsx explicitly delegates them here ("the economy/
+ *   save-contract bytes ... are the trigger lane's B3 pin — not re-walked").
+ *   Never trim them from this file: one home, not neither.
  * - ElementalAttunementModal.phase-flow/.duration-clock/.deactivation/... —
  *   the modal's OWN commit internals (FP read chain, refusal family, clock
- *   derivation, release effects). This lane drives the REAL modal through
- *   the new hosting but does not re-walk its internals.
+ *   derivation, the exact CLA-113 arm payload, the ability_use log bytes,
+ *   release effects). This lane drives the REAL modal through the new
+ *   hosting but does not re-walk its internals — the commit test here keeps
+ *   only the hosting-unique proof (prop passthrough: the real row's payload
+ *   reaches the real modal and its spend/flag land in the store).
+ * - CharSpecialActions.modalOnClose.elemental.test.jsx — the same
+ *   dismiss/reopen ordering for elementalAffinity/wildMagicSurge (different
+ *   modals); the EA dismiss/reopen lifecycle is pinned here.
  * - elementalAttunementHandler.test.js — the handler's open gates
  *   (already-active / empty-pool popups; the modal result shape re-mirrored
  *   here is its committed output).
@@ -60,7 +72,6 @@ import { executeHandler } from '../../services/automation/index.js';
 import { categorizeFeatures } from '../../services/character/featureCategorizationUtils.js';
 import { categories2024 } from '../../services/character/featureCategories.js';
 import * as runtime from '../../hooks/runtime/useRuntimeState.js';
-import * as logService from '../../services/ui/logService.js';
 
 vi.mock('../../services/rules/effects/expirations.js', () => ({
     addExpiration: vi.fn(),
@@ -196,7 +207,7 @@ describe('B2 EA fu1 re-route — CharSpecialActions hosting: open/commit/close t
         );
     });
 
-    it('Cancel closes the modal with ZERO runtime writes (the no-commit dismiss face)', async () => {
+    it('Cancel dismisses with ZERO runtime writes; a second row click re-opens the modal with a fresh dispatch (the dismiss/reopen lifecycle)', async () => {
         mockModalResult();
         mockRuntimeStore.focusPoints = 5;
         renderSheet(categorizedEA().specialActions);
@@ -204,14 +215,21 @@ describe('B2 EA fu1 re-route — CharSpecialActions hosting: open/commit/close t
         await openEAFromRow();
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
+        // The no-commit dismiss face: unmount + zero writes of any kind.
         await waitFor(() => expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument());
         expect(mockRuntimeStore.focusPoints).toBe(5);
         expect(mockRuntimeStore.elementalAttunementActive).toBeUndefined();
         expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
+
+        // Reopen-after-close ordering: the row is live again and a second
+        // click re-dispatches (fresh payload, free by construction).
+        await openEAFromRow();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+        expect(executeHandler).toHaveBeenCalledTimes(2);
     });
 
-    it('Activate commits THROUGH the hosting — 1 FP spend + the attunement flag + the {rounds:100, until:"combat"} clock + the ability_use log + unmount', async () => {
+    it('Activate commits THROUGH the hosting — the hosted REAL modal\'s 1-FP spend + attunement flag land in the store (the prop-passthrough proof)', async () => {
         mockModalResult();
         mockRuntimeStore.focusPoints = 5;
         renderSheet(categorizedEA().specialActions);
@@ -221,35 +239,15 @@ describe('B2 EA fu1 re-route — CharSpecialActions hosting: open/commit/close t
 
         // The commit writes land through the hosted modal's own lane
         // (ElementalAttunementModal.handleActivate) — 1 FP spend exactly
-        // (currentFP − 1) + the attunement flag.
+        // (currentFP − 1) + the attunement flag. The FP READ is the
+        // hosting-unique proof: the modal only spends 5→4 if the host wired
+        // the real disk row's payload (playerStats/campaignName) into the
+        // REAL modal — the modal family drives it with hand-made props. The
+        // exact CLA-113 arm payload + write ORDER (.deactivation), the
+        // ability_use log bytes (.summary) and the spend/flag/clock/close
+        // commit lane (.phase-flow) are the modal family's pins — not
+        // re-walked here; the hosted unmount is the dismiss test's.
         await waitFor(() => expect(mockRuntimeStore.focusPoints).toBe(4));
         expect(mockRuntimeStore.elementalAttunementActive).toBe(true);
-        // The {rounds:100, until:'combat'} clock (10 minutes × 10 rounds at
-        // 1 round = 6 seconds — the owner duration law; the derivation is
-        // pinned by .duration-clock.test.jsx, the ARMING is pinned here).
-        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-        expect(expirations.addExpiration).toHaveBeenCalledWith(
-            expect.objectContaining({ rounds: 100, until: 'combat', campaignName: CAMPAIGN }),
-        );
-        // The expiration audit log row (the modal's own summary row).
-        expect(logService.addEntry).toHaveBeenCalledWith(
-            CAMPAIGN,
-            expect.objectContaining({ type: 'ability_use', abilityName: 'Elemental Attunement' }),
-        );
-        // onClose unmounts the modal from the hosting lane.
-        await waitFor(() => expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument());
-    });
-
-    it('reopen-after-close ordering — a second row click re-opens the modal (fresh payload, free by construction)', async () => {
-        mockModalResult();
-        renderSheet(categorizedEA().specialActions);
-
-        await openEAFromRow();
-        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        await waitFor(() => expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument());
-
-        await openEAFromRow();
-        expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-        expect(executeHandler).toHaveBeenCalledTimes(2);
     });
 });

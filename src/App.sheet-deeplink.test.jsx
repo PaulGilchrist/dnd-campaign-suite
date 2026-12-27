@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-26 20:01:07
 // App-level wiring tests for the sheet deep link (backlog
 // sheet-deeplink-precedence 2026-12-09).
 //
@@ -249,7 +249,13 @@ describe('App - sheet deep link precedence', () => {
     });
     expect(screen.getByTestId('character-name')).toHaveTextContent('Aragorn');
     expect(screen.getByTestId('sidebar-campaign')).toHaveTextContent('test-campaign');
-    expect(document.title).toBe('test-campaign — Aragorn');
+    // The tab title is written by App's post-commit effect (App.jsx
+    // document.title effect) AFTER the sheet commit, so it can lag the
+    // char-sheet render by a flush — waitFor it (same idiom as the first
+    // test), never a bare expect (batch #453 boundary flake).
+    await waitFor(() => {
+      expect(document.title).toBe('test-campaign — Aragorn');
+    });
   });
 
   it('the deep link is one-shot: roster clicks work and a picker visit never re-fires the auto-select', async () => {

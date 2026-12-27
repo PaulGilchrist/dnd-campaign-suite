@@ -1,23 +1,20 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-20
-// HypnoticPatternModal — B4-9 external-stranding-census-gap adoption of the
-// fixpass#871 (:1127 BATCH-4 fleet) retire-echo honest-exit idiom per the
-// #875 four-lane adoption template (per-modal detector + modal-owned terminal
-// face). The admin-clear / campaign-DELETE lanes null-echo every live
-// savePrompt-* key before the wipe (campaigns-admin.js
-// publishPromptRetireEchoes) and SavePromptModal retires its queued prompt
-// SILENTLY on that echo — no save-result / save-dismissed reaches this
-// producer (it issues prompts via issuePlayerSavePrompt directly, which is
-// why the :1127 census missed it), so the pending row used to strand: the
-// drain-to-close terminal (dropPendingPrompt) never fired and the picker
-// dwelled forever with NO exit. The modal now detects a null echo naming a
-// PENDING prompt and exits honestly: refuse-drain (queue drain + save_refused
-// per-prompt log row) + the TERMINAL Cancel-only face (this file has no
-// results face of its own — the normal terminal is the drain-to-close, so the
-// face is a minimal sp-overlay in the app's modal vocabulary) + the
-// once-per-face synchronous claim gate. The detection's false-positive guard
-// is the live-queue membership check — the post-drain falsifier pin below
-// proves a normal resolve is never mistaken for a clear. Harness mirrors the
+// @maintained-by-ai 2026-12-27 05:38:02
+// HypnoticPatternModal — external-clear retire-echo honest-exit (B4-9,
+// fixpass#871 idiom per the #875 four-lane adoption template). The admin-clear
+// / campaign-DELETE lanes null-echo every live savePrompt-* key before the
+// wipe (campaigns-admin.js publishPromptRetireEchoes) and SavePromptModal
+// retires its queued prompt SILENTLY on that echo, so the pending row used to
+// strand: the picker dwelled forever with no exit. The modal now detects a
+// null echo naming a PENDING prompt and exits honestly: refuse-drain (queue
+// drain + save_refused per-prompt log row) + the TERMINAL Cancel-only face
+// (this file has no results face of its own — the face is a minimal sp-overlay
+// in the app's modal vocabulary) + the once-per-face synchronous claim gate.
+// Three pins: the honest exit (test 1), the post-drain falsifier proving a
+// normal resolve is never mistaken for a clear (test 2), and the once-per-face
+// aggregate disclosure under two orphaned prompts (test 3). The shared
+// detector/membership helpers are pinned at the service level
+// (savePrompt.retire-echo-detector.test.js); the harness mirrors the
 // save-prompt family (picker → select → confirm).
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

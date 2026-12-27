@@ -1,11 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:29:36
 // settlement3dCensus contract (settlement-maps Phase 5): the per-origin
 // header counts derive from the SAME predicates the 3D scene's build dispatch
 // applies — the map3dCensus law. Players never count a hidden building /
 // placedItem row the scene culls for them; the GM keeps the full doc counts.
+// (settlement3dScene.test.js owns scene.getCensus() — the built-object count;
+// this file owns the censusCounts/buildCensusLine header-line predicates.)
 import { describe, it, expect } from 'vitest';
-import { censusCounts, buildCensusLine, EMPTY_SETTLEMENT_LINE } from './settlement3dCensus.js';
+import { censusCounts, buildCensusLine } from './settlement3dCensus.js';
 
 const DOC = {
     buildings: [
@@ -36,28 +38,22 @@ describe('settlement3dCensus', () => {
 
     it('non-creature placedItem types never count (CREATURE_ITEM_TYPES law)', () => {
         const c = censusCounts({ buildings: [], roads: [], players: [], placedItems: DOC.placedItems, isLocalhost: true });
-        expect(c.npcs + c.monsters).toBe(3); // i1, i2, i3 — the door row is out
+        // i1 Guard + i3 Smuggler are npcs; i2 Wolf the only monster; i4 the door row is out
+        expect(c).toEqual({ buildings: 0, roads: 0, players: 0, npcs: 2, monsters: 1 });
     });
 
-    it('builds the pluralized line for the GM', () => {
-        expect(buildCensusLine({ ...DOC, isLocalhost: true }))
-            .toBe('3 buildings · 1 road · 1 player · 2 npcs · 1 monster');
-    });
-
-    it('singular wording per term', () => {
-        const line = buildCensusLine({
+    it.each([
+        ['full GM doc reads plural per term', { ...DOC, isLocalhost: true },
+            '3 buildings · 1 road · 1 player · 2 npcs · 1 monster'],
+        ['count-1 rows read singular', {
             buildings: [{ id: 'b', visible: true }],
-            roads: [],
-            players: [],
-            placedItems: [],
-            isLocalhost: true,
-        });
-        expect(line).toBe('1 building · 0 roads · 0 players · 0 npcs · 0 monsters');
-    });
-
-    it('an all-zero doc reads the honest empty face', () => {
-        expect(buildCensusLine({ buildings: [], roads: [], players: [], placedItems: [], isLocalhost: true }))
-            .toBe(EMPTY_SETTLEMENT_LINE);
+            roads: [], players: [], placedItems: [], isLocalhost: true,
+        }, '1 building · 0 roads · 0 players · 0 npcs · 0 monsters'],
+        ['an all-zero doc reads the honest empty face', {
+            buildings: [], roads: [], players: [], placedItems: [], isLocalhost: true,
+        }, 'Empty settlement'],
+    ])('buildCensusLine: %s', (_name, data, expected) => {
+        expect(buildCensusLine(data)).toBe(expected);
     });
 
     it('missing arrays never crash (defensive doc reads)', () => {

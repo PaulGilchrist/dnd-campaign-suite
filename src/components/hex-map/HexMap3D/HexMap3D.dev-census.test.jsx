@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-26 23:10:57
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HexMap3D from './HexMap3D.jsx';
@@ -112,28 +112,23 @@ describe('HexMap3D dev census handle (globalThis.__hexmap3d)', () => {
         expect(getCensusMock).toHaveBeenCalledTimes(1);
     });
 
-    it('a superseded/disposed build (resolves false) never attaches the handle', async () => {
+    // A build that does NOT report success must never attach the handle. The
+    // honest console.error on rejection is owned by ./HexMap3D.test.jsx
+    // ("logs honestly ... when a structural rebuild rejects") — only the
+    // handle lane is pinned here; the spy just keeps the expected error quiet.
+    it.each([
+        ['resolves false (superseded/disposed build)', (d) => d.resolve(false)],
+        ['rejects (WebGL failure)', (d) => d.reject(new Error('WebGL boom'))],
+    ])('a build that %s never attaches the handle', async (_label, settleBuild) => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
         render(<HexMap3D {...hex3dProps()} />);
         await act(async () => {
             initDeferred.resolve();
         });
         await act(async () => {
-            buildDeferred.resolve(false);
+            settleBuild(buildDeferred);
         });
         expect(globalThis.__hexmap3d).toBeUndefined();
-    });
-
-    it('a rejected build never attaches the handle and logs honestly', async () => {
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        render(<HexMap3D {...hex3dProps()} />);
-        await act(async () => {
-            initDeferred.resolve();
-        });
-        await act(async () => {
-            buildDeferred.reject(new Error('WebGL boom'));
-        });
-        expect(globalThis.__hexmap3d).toBeUndefined();
-        expect(errSpy).toHaveBeenCalled();
     });
 
     it('is LIVE: reads after a scene-side change return fresh counts with no remount', async () => {

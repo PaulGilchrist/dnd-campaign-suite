@@ -97,9 +97,6 @@ export const SETTLEMENT_SIZE_CLASSES = [
   { id: 'metropolis', label: 'Metropolis' },
 ];
 
-export const getSettlementSizeClass = (id) =>
-  SETTLEMENT_SIZE_CLASSES.find((c) => c.id === id) || null;
-
 // ── Building type registry (owner requirement list, 2026-12-16) ───────────
 // The 21 requirement entries; the two double-named bullets (Bakery/Butcher,
 // Warehouse/Granary) ship as separate ids sharing one archetype (plan §2.3 —

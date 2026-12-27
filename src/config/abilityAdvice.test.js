@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-26 23:52:23
 // abilityAdvice.js — the single source of truth for class ability priority.
 // Pins the table invariants (permutation of the six abilities), the point-buy
 // ladder, the owner rulings (2026-12-09: Cleric keeps Strength second for
@@ -77,10 +77,13 @@ describe('abilityAdvice', () => {
   });
 
   it('defaultBackgroundAssignments seeds the legal 3-point +2/+1/+0 by class priority', () => {
+    // Wizard: input already in priority order — +2 Intelligence, +1 Wisdom, +0 Charisma.
     expect(defaultBackgroundAssignments('Wizard', ['Intelligence', 'Wisdom', 'Charisma']))
       .toEqual({ Intelligence: 2, Wisdom: 1, Charisma: 0 });
-    const totals = Object.values(defaultBackgroundAssignments('Fighter', ['Intelligence', 'Wisdom', 'Charisma']));
-    expect(totals.reduce((sum, val) => sum + val, 0)).toBe(3);
+    // Fighter: input REVERSED from priority order — the ranking must drive the
+    // seed, so Charisma (rank 3) takes +2 and Intelligence (rank 6) takes +0.
+    expect(defaultBackgroundAssignments('Fighter', ['Intelligence', 'Wisdom', 'Charisma']))
+      .toEqual({ Charisma: 2, Wisdom: 1, Intelligence: 0 });
   });
 
   it('defaultBackgroundAssignments falls back to the flat +1/+1/+1 alternative for unknown classes', () => {

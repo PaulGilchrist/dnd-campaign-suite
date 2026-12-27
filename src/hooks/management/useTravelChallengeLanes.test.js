@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-27 00:27:44
 // useTravelChallengeLanes — the travel-events-expansion state machine. The
 // fire lane (journey slot + wander roll + challenge expansion), the roll lane
 // (once-per-character gate, tally, outcome determination), the resolve lane
@@ -171,6 +171,7 @@ describe('useTravelChallengeLanes — the fire lane', () => {
     _stores.clear();
     _listeners.clear();
     getRuntimeValue.mockReturnValue(null);
+    shouldTriggerEvent.mockReturnValue(false); // the frequency gate's default-off face
     randomSpy = vi.spyOn(Math, 'random');
   });
   afterEach(() => randomSpy.mockRestore());
@@ -220,7 +221,6 @@ describe('useTravelChallengeLanes — the fire lane', () => {
   });
 
   it('the slot does NOT fire off-hex (the route identity is untouched)', async () => {
-    shouldTriggerEvent.mockReturnValue(false);
     const route = { id: 'w', name: 'X', archetype: null, danger: 4, knowledge: [], journeyChallenge: { hex: { col: 5, row: 5 } } };
     const { result, ctx } = await mountLanes({ travelRoute: route });
     let fired;
@@ -258,7 +258,6 @@ describe('useTravelChallengeLanes — the fire lane', () => {
   });
 
   it('no trigger → nothing fires', async () => {
-    shouldTriggerEvent.mockReturnValue(false);
     const { result } = await mountLanes({});
     let fired;
     act(() => { fired = result.current.fireTravelInterrupt({ terrain: 'plains' }); });
@@ -266,23 +265,16 @@ describe('useTravelChallengeLanes — the fire lane', () => {
     expect(result.current.activeChallenge).toBeNull();
   });
 
-  it('provokeEvent bypasses the frequency roll', async () => {
-    shouldTriggerEvent.mockReturnValue(false);
+  it('provokeEvent refuses without terrain, else bypasses the frequency roll', async () => {
     randomSpy.mockReturnValue(0.1); // legacy row
     const { result, ctx } = await mountLanes({});
+    expect(result.current.provokeEvent(null)).toBeNull();
     let fired;
     act(() => { fired = result.current.provokeEvent('plains'); });
-    // Frequency is false, but provoke bypasses it — the legacy row fires.
+    // Frequency is off (the beforeEach pin), but provoke bypasses it — the legacy row fires.
     expect(fired.event.type).toBe('hazard');
     expect(ctx.setPendingEvent).toHaveBeenCalled();
     expect(shouldTriggerEvent).not.toHaveBeenCalled();
-  });
-
-  it('provokeEvent with no terrain declines (null)', async () => {
-    const { result } = await mountLanes({});
-    let fired;
-    act(() => { fired = result.current.provokeEvent(null); });
-    expect(fired).toBeNull();
   });
 });
 
@@ -306,29 +298,26 @@ describe('useTravelChallengeLanes — the roll lane', () => {
     return { result, ctx, fired };
   }
 
-  it('records the attempt with the character modifier + updates the tally', async () => {
-    const { result } = await openChallenge();
-    // Strength approach (index 0, DC 13); Hero Strength bonus +3. A d20 of 12
-    // → 12+3 = 15 ≥ 13 → success.
-    let out;
-    act(() => { out = result.current.rollChallengeApproach(0, 'Hero', 12); });
-    expect(out.attempt).toEqual({
+  it('records each attempt with the character modifier and tallies both lines', async () => {
+    const { result } = await mountLanes({ characters: [HERO, { name: 'Second', computedStats: HERO.computedStats }] });
+    act(() => { result.current.fireTravelInterrupt({ terrain: 'plains' }); });
+    // Strength approach (index 0, DC 13); both characters carry Strength +3.
+    let outA;
+    act(() => { outA = result.current.rollChallengeApproach(0, 'Hero', 12); });    // 12+3 = 15 ≥ 13 → success
+    expect(outA.attempt).toEqual({
       character: 'Hero', approachIndex: 0, roll: 12, modifier: 3, total: 15, success: true,
       ability: 'Strength', dc: 13,
     });
+    let outB;
+    act(() => { outB = result.current.rollChallengeApproach(0, 'Second', 5); });   // 5+3 = 8 < 13 → failure
+    expect(outB.attempt).toEqual({
+      character: 'Second', approachIndex: 0, roll: 5, modifier: 3, total: 8, success: false,
+      ability: 'Strength', dc: 13,
+    });
     expect(result.current.activeChallenge.successes).toBe(1);
-    expect(result.current.activeChallenge.failures).toBe(0);
-    expect(result.current.activeChallenge.attempts).toHaveLength(1);
-    expect(result.current.activeChallenge.outcome).toBeNull();
-  });
-
-  it('a failure tallies toward the failure line', async () => {
-    const { result } = await openChallenge();
-    // Strength DC 13; a d20 of 5 → 5+3 = 8 < 13 → failure.
-    let out;
-    act(() => { out = result.current.rollChallengeApproach(0, 'Hero', 5); });
-    expect(out.attempt.success).toBe(false);
     expect(result.current.activeChallenge.failures).toBe(1);
+    expect(result.current.activeChallenge.attempts).toHaveLength(2);
+    expect(result.current.activeChallenge.outcome).toBeNull();
   });
 
   it('the once-per-character gate refuses a second attempt with the reason', async () => {
@@ -340,37 +329,33 @@ describe('useTravelChallengeLanes — the roll lane', () => {
     expect(result.current.activeChallenge.attempts).toHaveLength(1);
   });
 
-  it('a different character MAY take the same approach', async () => {
-    const { result } = await mountLanes({ characters: [HERO, { name: 'Second', computedStats: HERO.computedStats }] });
+  // successesNeeded = 2 / failuresAllowed = 2 on the fixture puzzle-wagon def.
+  // Roll math: STR DC 13 with +3 (d20 12 → 15 success; d20 1 → 4 fail); INT DC 12
+  // with +1 (d20 15 → 16 success).
+  it.each([
+    {
+      label: 'success',
+      characters: [HERO, { name: 'B', computedStats: HERO.computedStats }, { name: 'C', computedStats: HERO.computedStats }],
+      rolls: [[0, 'Hero', 12], [1, 'B', 15]],
+      outcome: 'success', successes: 2, failures: 0,
+    },
+    {
+      label: 'fail',
+      characters: [HERO, { name: 'B', computedStats: HERO.computedStats }],
+      rolls: [[0, 'Hero', 1], [0, 'B', 1]],
+      outcome: 'fail', successes: 0, failures: 2,
+    },
+  ])('reaching the $label threshold DETERMINES the outcome', async ({ characters, rolls, outcome, successes, failures }) => {
+    const { result } = await mountLanes({ characters });
     act(() => { result.current.fireTravelInterrupt({ terrain: 'plains' }); });
-    act(() => { result.current.rollChallengeApproach(0, 'Hero', 12); });
     let out;
-    act(() => { out = result.current.rollChallengeApproach(0, 'Second', 12); });
-    expect(out.refused).toBeUndefined();
-    expect(result.current.activeChallenge.attempts).toHaveLength(2);
-  });
-
-  it('reaching the success threshold DETERMINES the outcome (success)', async () => {
-    const { result } = await mountLanes({ characters: [HERO, { name: 'B', computedStats: HERO.computedStats }, { name: 'C', computedStats: HERO.computedStats }] });
-    act(() => { result.current.fireTravelInterrupt({ terrain: 'plains' }); });
-    // successesNeeded = 2: two successes across characters.
-    act(() => { result.current.rollChallengeApproach(0, 'Hero', 12); });    // success
-    let out;
-    act(() => { out = result.current.rollChallengeApproach(1, 'B', 15); }); // Intelligence DC 12, +1 → 16 ≥ 12 success
-    expect(out.outcome).toBe('success');
-    expect(result.current.activeChallenge.outcome).toBe('success');
-    expect(result.current.activeChallenge.successes).toBe(2);
-  });
-
-  it('reaching the failure threshold DETERMINES the outcome (fail)', async () => {
-    const { result } = await mountLanes({ characters: [HERO, { name: 'B', computedStats: HERO.computedStats }] });
-    act(() => { result.current.fireTravelInterrupt({ terrain: 'plains' }); });
-    // failuresAllowed = 2.
-    act(() => { result.current.rollChallengeApproach(0, 'Hero', 1); });   // fail
-    let out;
-    act(() => { out = result.current.rollChallengeApproach(0, 'B', 1); }); // fail
-    expect(out.outcome).toBe('fail');
-    expect(result.current.activeChallenge.outcome).toBe('fail');
+    for (const [approachIndex, characterName, roll] of rolls) {
+      act(() => { out = result.current.rollChallengeApproach(approachIndex, characterName, roll); });
+    }
+    expect(out.outcome).toBe(outcome);
+    expect(result.current.activeChallenge.outcome).toBe(outcome);
+    expect(result.current.activeChallenge.successes).toBe(successes);
+    expect(result.current.activeChallenge.failures).toBe(failures);
   });
 
   it('exhausting every approach × character pair DETERMINES partial', async () => {
@@ -427,22 +412,13 @@ describe('useTravelChallengeLanes — the resolve lane (expressible effects)', (
     let resolved;
     act(() => { resolved = result.current.resolveChallenge('partial'); });
     expect(ctx.setAccruedCost).toHaveBeenCalledWith(expect.any(Function));
+    // The spy received the functional updater — invoke it against a base.
+    expect(ctx.setAccruedCost.mock.calls[0][0](5)).toBe(6);
     expect(resolved.outcome).toBe('partial');
     expect(resolved.effectsSummary).toBe('1 hex of travel lost');
     expect(result.current.activeChallenge).toBeNull();
     // Resumed the mode the challenge interrupted (remembered before the pause).
     expect(ctx.setTravelMode).toHaveBeenCalledWith(MODES.TRAVELING);
-  });
-
-  it('the functional timeLoss updater adds the authored cost', async () => {
-    const { result, ctx } = await mountLanes({ characters: [HERO] });
-    act(() => { result.current.fireTravelInterrupt({ terrain: 'plains' }); });
-    act(() => { result.current.rollChallengeApproach(0, 'Hero', 12); });
-    act(() => { result.current.rollChallengeApproach(1, 'Hero', 1); });
-    act(() => { result.current.resolveChallenge('partial'); });
-    // The spy received the functional updater — invoke it against a base.
-    const updater = ctx.setAccruedCost.mock.calls[0][0];
-    expect(updater(5)).toBe(6);
   });
 
   it('an exhaustion outcome writes the per-character exhaustion row', async () => {
@@ -458,16 +434,16 @@ describe('useTravelChallengeLanes — the resolve lane (expressible effects)', (
     expect(setRuntimeValue).toHaveBeenCalledWith('Hero', 'exhaustionLevel', 1, 'test-campaign');
   });
 
-  it('an HP damage outcome clamps currentHitPoints toward 0', async () => {
-    getRuntimeValue.mockImplementation((name, prop) => (prop === 'currentHitPoints' ? 10 : prop === 'hitPoints' ? 20 : null));
+  it('an HP damage outcome clamps currentHitPoints at 0 (never negative)', async () => {
+    getRuntimeValue.mockImplementation((name, prop) => (prop === 'currentHitPoints' ? 4 : prop === 'hitPoints' ? 20 : null));
     const route = { id: 'w', name: 'X', archetype: null, danger: 4, knowledge: [], journeyChallenge: { hex: { col: 5, row: 5 } } };
     const { result } = await mountLanes({ travelRoute: route, characters: [HERO] });
     act(() => { result.current.fireTravelInterrupt({ terrain: 'plains', nextHex: { col: 5, row: 5 } }); });
     act(() => { result.current.rollChallengeApproach(0, 'Hero', 1); });
     act(() => { result.current.rollChallengeApproach(1, 'Hero', 1); });
     act(() => { result.current.resolveChallenge('fail'); });
-    // Set-piece fail: 6 damage → 10 - 6 = 4.
-    expect(setRuntimeValue).toHaveBeenCalledWith('Hero', 'currentHitPoints', 4, 'test-campaign');
+    // Set-piece fail: 6 damage → 4 - 6 = -2, clamped to 0.
+    expect(setRuntimeValue).toHaveBeenCalledWith('Hero', 'currentHitPoints', 0, 'test-campaign');
   });
 
   it('a reroll grant tops up the day\'s rerolls', async () => {
@@ -541,11 +517,12 @@ describe('useTravelChallengeLanes — the dedupe ledger', () => {
     _stores.clear();
     _listeners.clear();
     getRuntimeValue.mockReturnValue(null);
-  });
-
-  it('records each fired id once (no duplicates)', async () => {
     shouldTriggerEvent.mockReturnValue(true);
     randomSpy = vi.spyOn(Math, 'random');
+  });
+  afterEach(() => randomSpy.mockRestore());
+
+  it('records each fired id once (no duplicates)', async () => {
     randomSpy.mockReturnValue(0.1); // legacy row
     const { result } = await mountLanes({});
     act(() => { result.current.fireTravelInterrupt({ terrain: 'plains' }); });

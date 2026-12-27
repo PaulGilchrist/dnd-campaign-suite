@@ -1,15 +1,19 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-29
+// @maintained-by-ai 2026-12-26 20:01:09
 /**
- * ASLAN-1 (2026-11-29) — CreatureTargetPopups Animal Shapes duration copy.
+ * ASLAN-1 — CreatureTargetPopups Animal Shapes duration copy.
  * The popup used to hardcode the 2024 face ("No concentration required.
  * Duration: 24 hours.") for EVERY caster; the disk rows diverge BY design
  * (5e spells.json: concentration:true + "Up to 24 hours"; 2024 spells.json:
- * concentration:false + "24 hours" — the same divergence the service lane
- * implements per the owner dual-ruleset ruling, anchored BY-name in
- * animalShapesSpellData.test.js). The copy now rides the CAST ROW the gate
+ * concentration:false + "24 hours"). The copy rides the CAST ROW the gate
  * machine carries (the dataLoader row for the caster's own rules field).
- * No component-level lane existed for this popup before — this file is it.
+ *
+ * Coverage map (no duplicates elsewhere):
+ * - the disk row BYTES per ruleset are pinned in animalShapesSpellData.test.js
+ *   (service lane, anchored BY-name) — not re-pinned here;
+ * - the LAZY description wiring (idle render must not false-fire the data-hole
+ *   console.error) is pinned in CreatureTargetPopups.idle-render.test.jsx.
+ * This file pins the pure copy contract: per-ruleset face + data-hole refusal.
  */
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
@@ -20,28 +24,18 @@ const rowByIndex = (file) =>
 const ROW_5E = rowByIndex('public/data/spells.json');
 const ROW_2024 = rowByIndex('public/data/2024/spells.json');
 
-describe('ASLAN-1 Animal Shapes popup copy — sourced from the disk rows', () => {
-  it('disk anchors: the two ruleset rows keep the divergent concentration/duration bytes the copy reads', () => {
-    expect(ROW_5E.concentration).toBe(true);
-    expect(ROW_5E.duration).toBe('Up to 24 hours');
-    expect(ROW_2024.concentration).toBe(false);
-    expect(ROW_2024.duration).toBe('24 hours');
-  });
-
-  it('5e caster face: "Concentration, up to 24 hours." — never the 2024 no-concentration claim', () => {
-    const copy = animalShapesPopupDescription(ROW_5E);
+describe('ASLAN-1 Animal Shapes popup copy — sourced from the cast row', () => {
+  it.each([
+    ['5e', ROW_5E, 'Concentration, up to 24 hours.', 'No concentration'],
+    ['2024', ROW_2024, 'No concentration required. Duration: 24 hours.', 'Concentration,'],
+  ])('%s caster face: the row-driven duration sentence, never the other face', (_rules, row, sentence, forbidden) => {
+    const copy = animalShapesPopupDescription(row);
     expect(copy).toContain('Choose any number of willing creatures');
-    expect(copy).toContain('Concentration, up to 24 hours.');
-    expect(copy).not.toContain('No concentration');
+    expect(copy).toContain(sentence);
+    expect(copy).not.toContain(forbidden);
   });
 
-  it('2024 caster face: "No concentration required. Duration: 24 hours." — the retained legacy-true wording', () => {
-    const copy = animalShapesPopupDescription(ROW_2024);
-    expect(copy).toContain('No concentration required. Duration: 24 hours.');
-    expect(copy).not.toContain('Concentration,');
-  });
-
-  it('missing/non-string duration byte: LOUD console.error + the duration sentence is DROPPED (no fabricated fallback)', () => {
+  it('data hole (missing/non-string/empty duration): LOUD console.error + duration sentence DROPPED — no fabricated fallback', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     for (const spell of [undefined, {}, { name: 'Animal Shapes', duration: '' }, { name: 'Animal Shapes', duration: 24 }]) {
       const copy = animalShapesPopupDescription(spell);

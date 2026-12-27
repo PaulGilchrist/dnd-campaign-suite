@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-27 03:02:38
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useInitiativeEffects from './useInitiativeEffects.js';
@@ -8,22 +8,28 @@ import useInitiativeEffects from './useInitiativeEffects.js';
 // proof that dispatching a full, production-valid event AFTER unmount causes zero
 // store writes (initiative-rolled) and zero damage rolls (turn-undead-result),
 // with a positive leg while mounted so "removed" is distinguishable from
-// "handler never does anything". Replaces three weak spies that accepted any
-// function reference in removeEventListener (a stale-listener leak passed them).
-// Handler behavior while mounted is owned by siblings: guards + whole-handler
-// negatives (initiativeRolled), byte snapshots + tracker loop (activeStateClearing
-// #346), exact batch payloads (batchResets #347), buff/clearBuffByName mechanics
-// on this fake-store pattern (buffClearing #348), turn-undead payloads
-// (turnUndeadResult), concentration / invisibility / regenerate lanes in theirs.
+// "handler never does anything". (The former removeEventListener spy approach
+// accepted any function reference — a stale-listener leak passed it; superseded
+// by this dispatch-and-observe shape. Do not reintroduce reference spies.)
+// Handler behavior while mounted is owned by the sibling useInitiativeEffects.*
+// files: guards + whole-handler negatives (initiativeRolled), active-state byte
+// snapshots (activeStateClearing), exact batch payloads (batchResets),
+// buff/clearBuffByName mechanics on this fake-store pattern (buffClearing),
+// turn-undead payloads (turnUndeadResult), wholesale campaign targetEffects
+// sweep (effectClearing), concentration clearing (concentrationClearing +
+// concentrationClearing2), invisibility/regenerate (invisibilityRegen),
+// campaign bucket POST shape (targetEffectsPost), unowned edge branches
+// (edgeCases).
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
-    // Exactly the three exports live in this import graph (probed):
-    // useInitiativeEffects.js:2 and its only real collaborator
-    // boonOfCombatProwess.js import getRuntimeValue/setRuntimeValue/
-    // setRuntimeBatch. (The former getAllStoreKeys mock was a dead key —
-    // neither module imports it; pruned fixpass#493 2026-12-17.)
-    // Dead-mock purge (with justification, load-keys probed #318): the previous
-    // getStore/useSyncedState/listeners mocks were never read through any
-    // module loaded here — no call and no import touches them.
+    // The three exports this lane ACCESSES (probed): useInitiativeEffects.js:2
+    // and its collaborator boonOfCombatProwess.js use getRuntimeValue/
+    // setRuntimeValue/setRuntimeBatch. targetEffectsBucket.js also imports
+    // deleteRuntimeKey, but it is never reached here — the campaign
+    // targetEffects read is empty, so writeTargetEffectsBucket never fires
+    // (a bucket-write lane, owned by targetEffectsPost.test.js).
+    // Dead-mock purge (load-keys probed #318, pruned fixpass#493 2026-12-17):
+    // the former getAllStoreKeys/getStore/useSyncedState/listeners mocks were
+    // never read through any module loaded here.
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
     setRuntimeBatch: vi.fn(),

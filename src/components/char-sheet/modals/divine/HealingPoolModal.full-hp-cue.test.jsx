@@ -1,24 +1,29 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-19
+// @maintained-by-ai 2026-12-27 05:14:14
 //
 // Q13 rules-fidelity lane (owner ruling 2026-12-19, item 7 — the #686 HoH
 // precedent applied to the Lay On Hands / Healing Light / Preserve Life
 // family): HealingPoolModal's target picker ARMS the heal-lane vacancy cue
 // (`fullHpCue`), because its commit lane refuses at full HP — the amount
-// clamp (`amount <= 0` → `already at full HP. No pool spent.`), the
-// noHealCapacity render gate, and the dice lane's die refund all pay zero
+// clamp (`amount <= 0` → `already at full HP. No pool spent.`) pays zero
 // there. RAW: a creature's HP never exceeds its maximum, so healing a
 // full-HP target restores nothing — the cue INFORMS BEFORE the commit CTA
 // (chip + aria segment), exactly like every sibling heal picker
 // (HandOfHealingModal/TargetSpellPopups/CharBonusActions/MassCureWoundsModal).
-// Owns: the armed cue on full-HP candidates only (informs, never gates — the
-// row still selects and the commit door still dispatches), and the canonical
-// producer fold — the picker rides reanchorTargetsToLiveBoard (the strict
-// superset of the old markDeadHealTargets call: live bucket-first HP pair +
-// the dead stamp folded in), witnessed through the snapshot-less-candidate
-// and dead-row faces. The per-row chip/aria COMPOSITION internals stay
-// SecondaryTargetModal's (its own full-hp-cue suite); this lane pins only
-// HealingPoolModal's arming decision + producer shape at the seam.
+// Owns (seam-level only):
+//   1. the armed per-row cue on full-HP candidates (informs, never gates —
+//      the cued row still selects and the commit door still dispatches);
+//   2. the canonical producer fold — the picker rides reanchorTargetsToLiveBoard
+//      (the strict superset of the old markDeadHealTargets call: live
+//      bucket-first HP pair + the dead stamp folded in), witnessed through the
+//      snapshot-less-candidate and dead-row faces.
+// Deferred to owners (do NOT re-add here):
+//   - chip/aria COMPOSITION internals (chip classes, title copy, wounded-row
+//     chrome) → SecondaryTargetModal.full-hp-cue.test.jsx;
+//   - dead-row gated chrome (cue class / disabled-row chrome) →
+//     SecondaryTargetModal.dead-cue.test.jsx;
+//   - the full-HP commit refusal (note text + .healing-restriction-note +
+//     the zero-commit census) → HealingPoolModal.amount-capacity.test.jsx.
 //
 // Mock set mirrors HealingPoolModal.test.jsx (BASE lane) for the loaded
 // render graph (HealingPoolModal.jsx + the real SecondaryTargetModal);
@@ -137,7 +142,7 @@ describe('HealingPoolModal - picker vacancy cue + canonical producer (Q13/#686)'
     combatData.getCombatSummary.mockReset();
   });
 
-  it('discloses the At full HP vacancy cue on full-HP candidates only — informs, never gates', async () => {
+  it('arms the At full HP vacancy cue on full-HP candidates only — per-row, informs and never gates', async () => {
     // Candidates carry NO snapshot HP pair — the rows ride the live buckets
     // (liveHp tier) and the cue resolves on the same bucket-first truth.
     await renderPicker({
@@ -148,31 +153,26 @@ describe('HealingPoolModal - picker vacancy cue + canonical producer (Q13/#686)'
     });
 
     // Full-HP candidate (FullAlly 25/25): the visible chip + radio aria
-    // segment ride the row BEFORE the commit CTA — the sibling idiom pinned
-    // face-for-face at SecondaryTargetModal.full-hp-cue.test.jsx.
-    const cue = screen.getByText('At full HP');
-    expect(cue).toHaveClass('secondary-target-full-hp');
-    expect(cue.getAttribute('title')).toContain('already at full HP');
+    // segment ride the row BEFORE the commit CTA — the armed per-row face.
+    // (Chip/aria COMPOSITION — classes, title copy — belongs to
+    // SecondaryTargetModal; this seam pins the armed face, not the chrome.)
+    expect(screen.getByText('At full HP')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Select FullAlly, 25 of 25 HP, At full HP' })).toBeInTheDocument();
 
-    // Wounded candidate (WoundedAlly 10/25): no cue — it reflects the pair.
+    // Wounded candidate (WoundedAlly 10/25): exact name — no cue segment.
     expect(screen.getByRole('radio', { name: 'Select WoundedAlly, 10 of 25 HP' })).toBeInTheDocument();
-    expect(screen.getByText('WoundedAlly').closest('.secondary-target-row')).not.toHaveTextContent('At full HP');
 
-    // Zero silence before a commit: nothing fires, nothing writes.
+    // Display-side arming: zero writes, zero log rows before any commit.
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
 
-    // The cue NEVER gates: the full-HP row still selects and the Heal CTA
-    // dispatches into the main modal — whose own full-HP gate (noHealCapacity
-    // → the refusal note) agrees with the cue face-for-face.
+    // The cue NEVER gates: the cued row still selects and the Heal CTA
+    // dispatches into the main modal (the commit door's own full-HP refusal
+    // — note + zero-commit census — is pinned harder in amount-capacity).
     fireEvent.click(screen.getByRole('radio', { name: 'Select FullAlly, 25 of 25 HP, At full HP' }));
     fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
 
     expect(await screen.findByRole('heading', { level: 4, name: 'Heal — FullAlly (25 / 25 HP)' })).toBeInTheDocument();
-    expect(screen.getByText('FullAlly is already at full HP. No pool spent.')).toHaveClass('healing-restriction-note');
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
   it('rides the canonical reanchorTargetsToLiveBoard producer: snapshot-less candidates gain their live board pair and the dead stamp folds in', async () => {
@@ -199,9 +199,10 @@ describe('HealingPoolModal - picker vacancy cue + canonical producer (Q13/#686)'
 
     // Dead row: the stamp folds in (reanchorTargetsToLiveBoard calls
     // markDeadHealTargets internally — the producer is a strict superset) —
-    // disabled radio + Dead cue.
-    expect(screen.getByRole('radio', { name: /Select DeadRat/ })).toBeDisabled();
-    expect(screen.getByText('Dead')).toHaveClass('secondary-target-dead');
+    // the exact aria proves BOTH halves of the fold in one observable: the
+    // board pair (0/5 percent face) AND the Dead segment, with the radio
+    // gated. (Dead-row chrome is SecondaryTargetModal.dead-cue.test.jsx's.)
+    expect(screen.getByRole('radio', { name: 'Select DeadRat, 0% HP, Dead' })).toBeDisabled();
 
     // The armed cue reaches the monster percent face too.
     expect(screen.getByRole('radio', { name: 'Select FullOrc, 100% HP, At full HP' })).toBeInTheDocument();

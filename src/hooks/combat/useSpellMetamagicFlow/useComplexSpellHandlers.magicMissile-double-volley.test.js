@@ -1,19 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-17
+// @maintained-by-ai 2026-12-27 03:00:14
 // A4 double-volley claim pins (fixpass#518, SESSION-20 latch triage CLASS-A):
 // handleMagicMissileConfirm awaits prepareSpellCast (slot payment + cast prep)
 // with the pending STILL ARMED — pre-fix, a second confirm inside that window
-// re-entered the lane and paid/ran a SECOND volley. The sibling entry-clear
-// shape (useMetamagicHandler:71 / useMultiTargetHandler:8) is infeasible on
-// this lane — the SP-005 refusal transport keeps pending armed across a
-// refused press (magicMissile-unpaid.test.js pins it) — so the host carries
-// the #507 claim-seam idiom instead: the pending object is claimed
-// SYNCHRONOUSLY before the first await, identity-keyed (a fresh arm is never
-// blocked), released on refusal/throw (the #510–#512 law — a reject releases,
-// never wedges the retry lane) and HELD on commit/dismiss, because
-// cfClearPending is a React state update (useConfirmableFlow.js:300 is not
-// ref-synchronous) and the held claim is the only guard across the post-
-// commit flush window. The modal-side committed latch
+// re-entered and paid/ran a SECOND volley. The sibling entry-clear shape is
+// infeasible on this lane — the SP-005 refusal transport keeps pending armed
+// across a refused press (magicMissile-unpaid.test.js pins that release leg) —
+// so the host carries the #507 claim-seam idiom instead: the pending object is
+// claimed SYNCHRONOUSLY before the first await, identity-keyed (a fresh arm is
+// never blocked), released on throw (the #510–#512 law — a reject releases,
+// never wedges the retry lane) and HELD on commit/dismiss, because cfClearPending
+// is a React state update and the held claim is the only guard across the
+// post-commit flush window. The modal-side committed latch
 // (MagicMissileTargetPopup.test.jsx) is the UI face of the same law.
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -129,18 +127,20 @@ describe('MM dart-confirm — A4 double-volley claim (fixpass#518)', () => {
   })
 
   it('post-commit flush window: the held claim blocks a same-tick re-press even while getPending still reports the pending armed', async () => {
-    const { result, onExecute } = renderMM()
+    const { result, onExecute, cfClearPending } = renderMM()
 
     await act(async () => {
       await result.current.handleMagicMissileConfirm({ distribution: { [TARGET]: 3 } })
       // The double's getPending NEVER goes null (production: cfClearPending is
       // a React state update — the flush lands after this tick). The commit
-      // path HOLDS the claim, so this second press is still a pure no-op.
+      // path HOLDS the claim, so this second press is still a pure no-op —
+      // it must not re-clear either (the early return runs before any work).
       await result.current.handleMagicMissileConfirm({ distribution: { [TARGET]: 3 } })
     })
 
     expect(prepareSpellCast).toHaveBeenCalledTimes(1)
     expect(onExecute).toHaveBeenCalledTimes(1)
+    expect(cfClearPending).toHaveBeenCalledTimes(1)
   })
 
   it('the next cast arms a FRESH pending: the held claim never blocks a new volley (identity-keyed, not a boolean)', async () => {
@@ -159,5 +159,28 @@ describe('MM dart-confirm — A4 double-volley claim (fixpass#518)', () => {
 
     expect(prepareSpellCast).toHaveBeenCalledTimes(2)
     expect(onExecute).toHaveBeenCalledTimes(2)
+  })
+
+  it('throw releases the claim and re-throws: the retry lane re-enters and pays + executes', async () => {
+    const { result, onExecute, cfClearPending } = renderMM()
+    prepareSpellCast.mockRejectedValueOnce(new Error('payment exploded'))
+
+    await act(async () => {
+      await expect(result.current.handleMagicMissileConfirm({ distribution: { [TARGET]: 3 } }))
+        .rejects.toThrow('payment exploded')
+    })
+    expect(onExecute).not.toHaveBeenCalled()
+    expect(cfClearPending).not.toHaveBeenCalled()
+
+    // The claim RELEASED on the throw (re-thrown for the caller's catch):
+    // pending stayed armed, so the retry press passes the guard again and the
+    // committed volley runs (default paid double).
+    await act(async () => {
+      await result.current.handleMagicMissileConfirm({ distribution: { [TARGET]: 3 } })
+    })
+
+    expect(prepareSpellCast).toHaveBeenCalledTimes(2)
+    expect(onExecute).toHaveBeenCalledTimes(1)
+    expect(cfClearPending).toHaveBeenCalledTimes(1)
   })
 })

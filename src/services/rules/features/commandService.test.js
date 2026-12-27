@@ -1,16 +1,25 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:47:51
 // commandService lane — the CONFIRM-side forwarder of the Command modal lane.
 // Created by #1002 (Class C transport wiring): the service leg of the command
-// dispatch had NO test file before; this lane owns the #1002 roster-transport
-// face — metaCtx.characters (the commandChoice modal payload rides it in;
-// CommandModal.jsx forwards metaCtx verbatim to triggerCommand) rides through
-// to executeHandler's 5th arg, the commandHandler grovel-prone immunity-gate
-// input (Ruling 5.7 — #995's landed gate). The handleStinkingCloud lane
-// precedent, mirrored byte-shape: same-reference transport, no-roster face
-// stays undefined (never fabricated). The wrapper leg (handleCommand payload
-// metaCtx spread) is pinned in triggerSpells.transport.test.js; the hub leg
-// (execution/index.js call site) in earlyReturns-noDamage.test.js.
+// dispatch had NO test file before; the roster-transport face remains the
+// lane's namesake — metaCtx.characters (the commandChoice modal payload rides
+// it in; CommandModal.jsx forwards metaCtx verbatim to triggerCommand) rides
+// through to executeHandler's 5th arg, the commandHandler grovel-prone
+// immunity-gate input (Ruling 5.7 — #995's landed gate).
+//
+// 2026-12-27 IMPROVE-AND-TRIM pass: 2→5 tests (7 cases), stinking-cloud shape.
+// The envelope test absorbed the no-roster undefined leg and gained the
+// missing faces: the saveDc ladder is now unambiguous (metaCtx leg 18 ≠
+// playerStats 15 — the old 15/15 pin passed even with the preference leg
+// broken); the Class A B5-13 slot guard (loud refusal, zero dispatch); and
+// the handler-rejection swallow — the try/catch face commandHandler.test.js
+// explicitly delegates here ("out-of-file, by design"). The saveDc ladder is
+// live behavior: buildSaveDc passes a numeric auto.saveDc straight through to
+// the save. Cross-lane pins (unchanged): the wrapper leg (handleCommand
+// payload metaCtx spread) in triggerSpells.transport.test.js; the hub leg
+// (execution/index.js call site) in earlyReturns-noDamage.test.js; handle()
+// in automation/handlers/spells/commandHandler.test.js.
 //
 // Export census: triggerCommand is the module's ONLY export (source :3); the
 // sole production caller is CommandModal.jsx handleCast (grep-verified).
@@ -26,13 +35,53 @@ vi.mock('../../automation/index.js', () => ({
 
 const campaignName = 'TestCampaign';
 const mapName = 'testMap';
+// Only the fields this lane reads: spellAbilities.saveDc + proficiency.
 const playerStats = { name: 'Wizard', spellAbilities: { saveDc: 15 }, proficiency: 4 };
-const SPELL = { name: 'Command', level: 1 };
+const SPELL = Object.freeze({ name: 'Command', level: 1 });
 
 describe('commandService', () => {
     beforeEach(() => {
+        vi.restoreAllMocks();
         vi.resetAllMocks();
+        // Explicit re-seed: vitest clearAllMocks retains implementations;
+        // reset clears them, so re-arm the default dispatch outcome here.
         executeHandler.mockResolvedValue({ type: 'popup' });
+    });
+
+    it('dispatches the exact command action envelope positionally, inputs untouched', async () => {
+        // Frozen inputs: any mutation attempt by the service would throw (strict mode).
+        const metaCtx = Object.freeze({ spellSaveDc: 18 });
+        const result = Object.freeze({ type: 'popup' });
+        executeHandler.mockResolvedValue(result);
+
+        const returned = await triggerCommand({
+            spell: SPELL,
+            commandChoice: 'Grovel',
+            metaCtx,
+            playerStats,
+            campaignName,
+            mapName,
+        });
+
+        expect(executeHandler).toHaveBeenCalledTimes(1);
+        const [action, forwardedStats, forwardedCampaign, forwardedMap, forwardedCharacters] = executeHandler.mock.calls[0];
+        expect(action).toEqual({
+            name: 'Command',
+            automation: { type: 'command', commandChoice: 'Grovel', saveDc: 18, saveType: 'WIS' },
+            spell: SPELL,
+            spellSlotLevel: 1,
+            metaCtx,
+        });
+        // Same-reference forwarding (aliasing contract, not deep copies).
+        expect(action.spell).toBe(SPELL);
+        expect(action.metaCtx).toBe(metaCtx);
+        expect(forwardedStats).toBe(playerStats);
+        expect(forwardedCampaign).toBe(campaignName);
+        expect(forwardedMap).toBe(mapName);
+        // No roster in metaCtx → the 5th arg stays undefined (never fabricated).
+        expect(forwardedCharacters).toBeUndefined();
+        // Handler outcome passes through by identity.
+        expect(returned).toBe(result);
     });
 
     it('threads metaCtx.characters to executeHandler as the 5th arg (the grovel-prone immunity gate roster)', async () => {
@@ -41,37 +90,76 @@ describe('commandService', () => {
         await triggerCommand({
             spell: SPELL,
             commandChoice: 'Grovel',
-            metaCtx: { spellSaveDc: 15, characters: roster },
+            metaCtx: { spellSaveDc: 18, characters: roster },
             playerStats,
             campaignName,
             mapName,
         });
 
         expect(executeHandler).toHaveBeenCalledTimes(1);
-        const [action, stats, campaign, map, characters] = executeHandler.mock.calls[0];
-        // Same-reference roster transport (the handler's 5th arg).
-        expect(characters).toBe(roster);
-        expect(stats).toBe(playerStats);
-        expect(campaign).toBe(campaignName);
-        expect(map).toBe(mapName);
-        // The command envelope: exact automation + the metaCtx pass-through the
-        // modal payload rides in (characters inside it, by reference).
-        expect(action.name).toBe('Command');
-        expect(action.automation).toEqual({ type: 'command', commandChoice: 'Grovel', saveDc: 15, saveType: 'WIS' });
-        expect(action.metaCtx.characters).toBe(roster);
+        // Same-reference roster transport (the handler's 5th arg)...
+        expect(executeHandler.mock.calls[0][4]).toBe(roster);
+        // ...and inside the metaCtx the modal payload rides in.
+        expect(executeHandler.mock.calls[0][0].metaCtx.characters).toBe(roster);
     });
 
-    it('no roster in metaCtx → the 5th arg stays undefined (never fabricated)', async () => {
+    it.each([
+        { label: 'falls back to playerStats.spellAbilities.saveDc', stats: playerStats, expected: 15 },
+        { label: 'computes 8 + proficiency when spellAbilities missing', stats: { name: 'Wizard', proficiency: 3 }, expected: 11 },
+        { label: 'defaults to 8 + 2 on empty stats', stats: {}, expected: 10 },
+    ])('saveDc fallback ladder: $label', async ({ stats, expected }) => {
         await triggerCommand({
             spell: SPELL,
             commandChoice: 'Approach',
-            metaCtx: { spellSaveDc: 15 },
-            playerStats,
+            metaCtx: {},
+            playerStats: stats,
             campaignName,
             mapName,
         });
 
         expect(executeHandler).toHaveBeenCalledTimes(1);
-        expect(executeHandler.mock.calls[0][4]).toBeUndefined();
+        const [action] = executeHandler.mock.calls[0];
+        // Full-set automation object: type and saveType are constants of this
+        // lane. (The metaCtx.spellSaveDc preference leg is pinned by the
+        // envelope test above.)
+        expect(action.automation).toEqual({ type: 'command', commandChoice: 'Approach', saveDc: expected, saveType: 'WIS' });
+    });
+
+    // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero
+    // dispatch (validate-first; the service never fabricates a slot level).
+    it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+        await expect(triggerCommand({
+            spell: { name: 'Command' },
+            commandChoice: 'Grovel',
+            metaCtx: {},
+            playerStats,
+            campaignName,
+            mapName,
+        })).rejects.toThrow('slot level is required for command');
+        expect(consoleSpy).toHaveBeenCalledWith('[commandService] triggerCommand: slot level is missing (metaCtx.slotLevel and spell.level)');
+        expect(executeHandler).not.toHaveBeenCalled();
+    });
+
+    // The try/catch face commandHandler.test.js delegates here ("out-of-file,
+    // by design"): a handler rejection must not escape to the modal — it logs
+    // loudly and resolves null.
+    it('swallows a handler rejection: logs exact bytes, returns null', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
+        const err = new Error('dispatch failure');
+        executeHandler.mockRejectedValue(err);
+
+        const result = await triggerCommand({
+            spell: SPELL,
+            commandChoice: 'Grovel',
+            metaCtx: { spellSaveDc: 18 },
+            playerStats,
+            campaignName,
+            mapName,
+        });
+
+        expect(result).toBeNull();
+        expect(consoleSpy).toHaveBeenCalledWith('[commandService] Failed to execute Command handler:', err);
+        expect(consoleSpy).toHaveBeenCalledTimes(1);
     });
 });

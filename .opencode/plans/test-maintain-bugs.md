@@ -2803,3 +2803,812 @@ Note (applied in-batch, not pending): the base refused-press/null-roll overlap w
    a mechanical sweep candidate (per-file verify before removal). NOTE: `setCombatSummaryCache` /
    `isDistanceInRange` are NOT dead in those files — they serve `AreaEffectTargetModalBase` transitive
    imports — so the sweep must NOT remove them. Left in place this pass. (run2#5146–#5154 family.)
+
+## TEST-MAINTAIN RUN6 — BATCH #453 SOURCE-BUG FLUSH (2026-12-26, pass run2#5155–#5171)
+
+### 🔴 CONFIRMED (1)
+1. MapsManager.jsx:636-638 — the same-name commit branch closes the editor WITHOUT setError(null), unlike
+   every other silent-close lane (blank branch :628-633 clears; handleStartRename :608-612 clears).
+   Reachable stale-banner path: dup refusal (banner live) → retype the original name → Enter → editor
+   closes but "A map with that name already exists" lingers over the closed list — the exact 2026-11-12
+   RS-family backlog. Not pinned by tests (a pin would cement the defect). (run2#5170.)
+
+### ⚠ SUSPECTED / LATENT (1)
+1. monsterAttackCount.js:100 — `afterCount.slice(baseEnd + 'attacks'.length)` assumes a plural match; a
+   singular "attack" match skips one char past the match. Harmless on current disk (singular matches are
+   always followed by `,`/`.`), but a description like "…makes one Bite attack. It can replace one attack
+   with X" would skip the sentence period → firstSentence can't cut → replace clause double-counted
+   (1 → 2). No disk row currently hits it (the 636-row distribution pin passes). (run2#5161.)
+
+### 🗑 DEAD CODE / CLASS E (2)
+1. monsterAttackCount.js:126 — the MULTIATTACK_NAME exclusion inside isAttackAction is UNREACHABLE: the
+   some() path only runs when the find() at :144 matched no action name against the identical predicate,
+   so the exclusion can never fire. (run2#5161.)
+2. POIPanel.jsx:26-27 — `parseInt(svgEl.getAttribute('width'), 10) || 36` (and the `|| 36` for height) is
+   an unreachable fallback: the component always renders width="36" height="36" (:85), so the default
+   branch is dead. Harmless. (run2#5167.)
+
+### 📌 TIDY-UP / OWNER-CALL REPORTS (3)
+1. mulberry32 duplicated verbatim in 4 files — rng.js:1, wallNoise.js:9, outdoorEncounterGenerator.js:1,
+   hexTerrainGenerator.js:125. Verified byte-identical streams for seeds 0/1/42/12345/0xC0FFEE → pure
+   duplication (single-source-of-truth violation), not a divergence. cavernContours.js:29 could import
+   from rng.js, dropping wallNoise.js entirely — but that is a SOURCE refactor touching a file marked
+   "owner decision 2026-12-26"; owner ruling required, left untouched. (run2#5165.)
+2. Stale header line cites: MapsManager.rename-cancel-error.test.jsx (~:12-16) and
+   MapsManager.rename-blur-revert.test.jsx (~:11-14) cite MapsManager.rename-refusal-keeps-open.test.jsx's
+   OLD line ranges (:85-198, :119-135, :159, :176-199) after the 2026-12-26 trim — comment-only update,
+   queue with the next sibling pass. (run2#5170.)
+3. PROTECTION note: HexMapToolbar.test.jsx:326-329 ("hides the Resize door on an atlas-locked (carved)
+   map") is the SOLE KEEPER of the ResizeControl locked-gate behavior — the unit gate test was removed
+   from ResizeControl.test.jsx as redundant this batch; if a future pass prunes the HexMapToolbar test,
+   the gate test must be restored there or coverage is lost (dependency documented in the
+   ResizeControl.test.jsx header). (run2#5155.)
+
+## TEST-MAINTAIN RUN6 — BATCH #454 SOURCE-BUG FLUSH (2026-12-26, pass run2#5172–#5188)
+
+### 🔴 CONFIRMED: none.
+
+### ⚠ SUSPECTED / LATENT: none.
+
+### 🗑 DEAD CODE / CLASS E (1)
+1. EncounterBuilder.jsx:841 — dead `difficultyColors` prop: passed to EncounterSummaryPanel but accepted
+   nowhere in EncounterSummaryPanel.jsx's destructure. Harmless vestige; removal would touch source
+   (report-only). (run2#5174.)
+
+### 📌 TIDY-UP / CROSS-FILE REPORTS (4)
+1. App.state-transitions.test.jsx:507,514,519 + App.sheet-swap-remount.test.jsx:299 — bare
+   `expect(document.title)` after awaits: same passive-effect-lag exposure as the #453 flake (title is
+   written by the post-commit useEffect at App.jsx:1132-1140). Convert to waitFor in a future pass.
+   (run2#5172.)
+2. saveProcessing.ma1878-demogorgon-gaze.test.js:136-138 — stale comment + local `stampVariant` helper
+   still describe the RETIRED `rounds: variant.rounds ?? null` laundering ("the lane-1 guard rejects
+   null/non-finite bytes LOUD"); the producer now throws. Comment-only refresh. (run2#5176.)
+3. CharAbilities.conditionEffects.test.jsx:10 — header says "saveBonus: AUTO FAIL save face + no-roll
+   guard", but saveBonus.test.jsx (:17, :205-206) explicitly delegates the no-roll guard to
+   roll-chip-labels, where it actually lives. One-line header drift fix. (run2#5179.)
+4. applyDamage.darkOnesBlessing.test.js:107-109 — stale "load-bearing" rangeValidation mock comment:
+   the mock is inert in that file (the only getDistanceFeet caller, silenceService.js:105 via the
+   silence-buff path, is unreachable with its empty-buffs fixtures). (run2#5184.)
+
+## TEST-MAINTAIN RUN6 — BATCH #455 SOURCE-BUG FLUSH (2026-12-26, pass run2#5189–#5205)
+
+### 🔴 CONFIRMED: none.
+
+### ⚠ SUSPECTED / LATENT: none.
+
+### 🗑 DEAD CODE / CLASS E: none.
+
+### 📌 TIDY-UP / CROSS-FILE REPORTS (5)
+1. CARRY-OVERS CLOSED: banishmentHandler.helpers.test.js (#1873) was RETIRED by run2#5189 — file
+   deleted whole (vacuous placeholder, strictly weaker than #1874 banishmentHandler.isBanishmentBlocked).
+   The carry-over entries at test-maintain-bugs.md:1684 (run2#4469) and :1816 (run2#4526) +
+   test-maintain-future-tidyup.md:254,256,647(3),650(5) are DONE. Residual comment-only hygiene:
+   banishmentHandler.edge-cases.test.js:10 still cites #1873 as a live lane (strip at that file's next
+   pass); isBanishmentBlocked.test.js:18-20's "redundancy reported to the orchestrator 2026-12-11, not
+   touched from here" note is stale (the retirement happened — optional scrub).
+2. FAMILY GAP (owner call — new file): SavePromptModal lacks a consumer-level adopt-fence test;
+   DeathSavePromptModal.adopt-fence.test.jsx + ConcentrationPromptModal.adopt-fence.test.jsx exist for
+   the other two modals (the fence itself is pinned service-side in changeDataSnapshot.adopt-fence).
+   A future SavePromptModal.adopt-fence.test.jsx would close the family gap. (run2#5194.)
+3. COVERAGE GAP (queue a pin when the file comes up): REMOVE_HANDLERS.remove_oa_denial
+   (ConditionEffectBadges.jsx:906-916 — the defender-side "No OA" badge ×, owner ruling 4.7(c)) has NO
+   component-level test anywhere (grep: only the registry label test in targetEffectDefinitions.test.js).
+   Recommend pinning in ConditionEffectBadges.no-oa-speedy.test.jsx (owns that badge's render): evict
+   only noOpportunityAttacks === true carriers; mover-side no_opportunity_attacks row survives; audit
+   label "Cannot Make Opportunity Attacks". (run2#5202.)
+4. INLINE-STYLE LAW (pre-existing, cosmetic, no behavior impact): CreatureSelectionModal.jsx:329,332,349
+   use inline style={{...}} objects (Careful Spell mark, Heighten radio wrapper) against the project's
+   no-inline-styles law. (run2#5203.)
+5. PATTERN HEADS-UP (all instances fixed in-lane; no action outstanding): the dead queue-counter regex
+   /\(\d+ of \d+\)/ had gone vacuous in THREE prompt-modal test files — ConcentrationPromptModal.reload-replay
+   (run2#5192), DeathSavePromptModal.reload-replay (#5193), SavePromptModal.reload-replay (#5194) —
+   because run J changed the copy to " (N remaining)" (savePromptUtils.js:22 promptQueueCounterText).
+   All three now assert the live copy / absence regex. Future lanes asserting queue-counter text must
+   check against promptQueueCounterText's current output, not remembered copy.
+
+## TEST-MAINTAIN RUN6 — BATCH #456 SOURCE-BUG FLUSH (2026-12-26, pass run2#5206–#5222)
+
+### 🔴 CONFIRMED: none.
+
+### ⚠ SUSPECTED / LATENT (1)
+1. CharInventory.jsx:101-102 — the comment OVERCLAIMS symmetry: "Meta is keyed the same way as
+   renderItems, which keys the ×N chip on the FULL stored name", but handleItemClick (:106-109)
+   additionally falls back to the STRIPPED name for meta while renderItems (:139) does not. A base-name
+   meta key (e.g. {"Arrows": …} for "Arrows (10)") yields a popup description but no ×N chip. The
+   stripped-meta fallback branch (:107-109) is exercised by NO test. Report only. (run2#5210.)
+
+### 🗑 DEAD CODE / CLASS E: none.
+
+### 📌 TIDY-UP / CROSS-FILE REPORTS (5)
+1. CharInventory.edgeCases.test.jsx family seam-map (comment-only, three fixes): (a) no entry for
+   parenthesized-catalog-names.test.jsx (add: full-name-first ordering + parenthesized meta keys);
+   (b) lists popup.pluralSingular — that file no longer exists (plural tests live in popup.test.jsx);
+   (c) CharInventory.itemLookup.test.jsx:18 claims popup.test.jsx's "Rations (10)" "pins only the
+   not-found branch" — STALE: it pins the FOUND branch (<b>Ration</b>, "One day of food.",
+   not.toContain('not found in database')). (run2#5210.)
+2. spellPreparationService.shadowTouched.test.js:34-35 ownership map stale/contradictory: assigns
+   "spent counter denied at base level" to featFreeCastBaseLevel.test.js (actually
+   isFreeCastAuthorized.test.js gate #8's cell) and "fresh authorize both halves" to
+   featFreeCastBaseLevel (the sibling's own :188 consumption test pins it). Comment-only correction in
+   a later pass. (run2#5214.)
+3. Settlements.stringNotableNpcRows.test.jsx (twin of stringServiceRows) carries the identical
+   3-test structure + redundancy profile: its test 3 ("object-shape row round-trips") is pinned more
+   strongly by generate.test.jsx:118 ('Mayor Aldric' prefill) + settlementsService.notableNpcShape.
+   test.js; tests 1+2 share one execution path and would consolidate the same way. Carried as a
+   context note to that file's dispatch (next in queue at flush time). (run2#5222.)
+4. MOOT note: run2#5207's recommendation to trim SpellDetailPopup.freeCastLiveAdoption's re-arm flip
+   direction was overtaken by #5209's concurrent trim of that file (6->4) — no action was needed.
+5. RESOLVED note: the spentFreeCastDisclosure <-> featFreeCastBaseLevel spent-face overlap
+   (run2#5207) was resolved by #5211's trim (the redundant test removed at its source) and VERIFIED
+   from the other side by #5212 — nothing queued.
+
+## TEST-MAINTAIN RUN6 — BATCH #457 SOURCE-BUG FLUSH (2026-12-26, pass run2#5223–#5239)
+
+### 🔴 CONFIRMED: none.
+
+### ⚠ SUSPECTED / LATENT (2)
+1. SetConditionModal.jsx:218 — the NPC auto-roll `sendSaveResult` payload carries
+   `rawRolls: [roll1, roll1]` (the SAME roll duplicated into a pair, borrowed from SavePromptModal's
+   advantage-result shape). No consumer on this lane reads `rawRolls` (the fresh promptId matches no
+   mounted SavePromptModal queue; `handleSaveResultOverride` reads only success/total/roll/saveBonus) —
+   a dead/misleading payload field. Report only. (run2#5237.)
+2. CharSpells.css:30 — low-severity transient contrast: the screen-only `#ff6b6b` penalized-stat
+   override assumes a dark band, but the system-light fallback band (index.css:416,
+   `--background-color-header: #bbb`) computes 1.45:1, and App.jsx:1126-1128 sets `data-theme` only in
+   a post-paint `useEffect` — OS-light-preference users get one painted frame of the sheet on the #bbb
+   band before the theme attribute lands. The test's "BOTH shipped band backgrounds" scoping is honest
+   about it. Report only. (run2#5232.)
+
+### 🗑 DEAD CODE / CLASS E (1)
+1. index.css:12 — `--background-color-header: #232` in `:root` is DEAD: the same block redeclares it
+   `#0c481a` at index.css:94 (same-block duplicate custom property, last-wins per CSS spec — verified
+   the :root block contains both). Maintenance trap: editing `#232` looks like it changes the dark band
+   but never takes effect. (run2#5232.)
+
+### 📌 TIDY-UP / BACKLOG REPORTS (2)
+1. durationLadder.js `sweepClassForRounds` lacks a dedicated unit-test file — covered only indirectly
+   through consumer lanes (savePromptConsequence.test.js's sub-minute test is one of the few direct
+   pins). Backlog observation, report-only. (run2#5234.)
+2. MoonlightStepResourceModal.stale-dwell-commit.test.jsx:130 — the "echo restoring uses re-anchors the
+   Current uses hint" test is WEAK/SUBSUMED: it asserts only the hint text, which renders on BOTH the
+   vacancy and blocked faces (passes even if the echo never re-anchored); its execution path is
+   subsumed by MoonlightStepResourceModal.full-pool-refusal.test.jsx's stronger "echo filling the pool
+   mid-dwell re-anchors the ENABLED face to the blocked copy" test. Delete or strengthen — carried as a
+   context note to that file's dispatch (#5240, next in queue). (run2#5239.)
+
+## TEST-MAINTAIN RUN6 — BATCH #458 SOURCE-BUG FLUSH (2026-12-26, pass run2#5240–#5256)
+
+### 🔴 CONFIRMED (1) — Class D log-row-honesty family
+1. savePrompt.js:690 — `describeSaveRoll` picks the success label via a NUMERIC compare
+   (`dcSuccess === 0 ? 'none' : dcSuccess === 0.5 ? 'half' : 'full'`), but the ENTIRE producer fleet
+   (charmSpellUtils.js:191, dominateHandler.js:300, imprisonmentHandler.js:282,
+   crownOfMadnessHandler.js:248, compulsionHandler.js:155, animalFriendshipHandler.js:189, …) and every
+   consumer (handleNpcSaveDamage.js, useLoggedDiceRollSaves.js, guardianOfFaithHandler.js:153,
+   DiceRollResult.jsx:524) uses the STRINGS 'none'/'half'/'full' — so every string-lane successful save
+   logs "— full success" REGARDLESS OF TIER (a half-damage spell success reads "full success").
+   Reachable from both createAutoResolvedSave and the live createSaveListener chain. Related:
+   saveAttackHandler.js:74 has the same numeric compare but its string pass-through fallback makes it
+   render correctly by luck. The test carries an honest defect-pin comment (run2#5252); when fixed, the
+   two expected strings change to "— none success".
+
+### ⚠ SUSPECTED / LATENT (1)
+1. SecondaryTargetModal.jsx:240-248 (`fireCommit`) — a host `onTargetSelected` that throws
+   SYNCHRONOUSLY propagates before any release, stranding the picker behind the committed face with no
+   component-level loud log — inconsistent with the file's own never-wedge law, which the
+   promise-rejection lane (:243-246) honors (release + console.error). No pinned consumer shape exhibits
+   a sync-throw (all return undefined/thenable/rejecting-thenable) — theoretical, not a live production
+   bug. (run2#5249.)
+
+### 🗑 DEAD CODE / CLASS E (2)
+1. ResourcePoolModal.jsx:98 + :107 — `n > currentWS` in the Archdruid row `className`/`disabled`
+   condition is UNREACHABLE: rows are generated via `Array.from({ length: Math.min(currentWS, 4) })`
+   (:95), so `n` is always <= currentWS. (run2#5242.)
+2. initiativeService.js:273-281 — `resolvePlayerRowHpTruth(character, bucket, fallbackCurrentHp,
+   fallbackMaxHp)`'s fallback tiers are DEAD: the sole call site (:294) always passes `null, null`, and
+   with fallbackMaxHp null the `maxHp` slot in the currentHp ladder (:279) is unreachable too (it can
+   only be non-null via bucketMax/statsMax, which precede it). Dead parameters. (run2#5247.)
+
+### 📌 TIDY-UP / NOTES (1)
+1. HandOfHealingModal.jsx:302 — the unclamped-branch "Already at full HP" annotation is only reachable
+   when the raw operand sum is 0: defensive copy inside a live branch, below the dead-code reporting
+   bar (noted, not filed). (run2#5244.)
+
+## Batch #459 (lanes run2#5257–#5306) — ZERO 🔴/⚠/🗑 source bugs; 4 📌 cross-file notes + 3 informational
+## Boundary suite GREEN (lint clean; 4114 files / 38407 tests) — also re-confirms the #458 RED fix (AiDressButton).
+## TWO oMLX MEMORY-GUARD ABORTS this batch (travelEventProse #5282, abilityAdvice #5303 — 128.6 GB vs the
+## 109.2 GB hard watermark); both recovered per lesson #7 (verify-first disk inspection; LOCAL concurrency 1;
+## second lane REMOTE). Not owner-actionable — infrastructure note only.
+
+📌 #459-a) CampaignBuilder.list-frame-adoption.test.jsx:12-13 — the header's frame-wiring claim is STALE after
+  the #5287 sse-sync trims (one-line comment fix, next maintenance of that file; carried as a VERIFY-FIRST note).
+📌 #459-b) SecondaryTargetModal.dead-cue.test.jsx:24-28 — the header still claims the dead-row chrome "lives HERE
+  and in dead-last-order" — stale after #5289's removals (chrome now lives ONLY in dead-cue; one-line header fix,
+  next maintenance of that file; carried as a VERIFY-FIRST note).
+📌 #459-c) useCtModalDismiss: the stackedDialogs gate has NO hook-level test — only component-level pins exist
+  (Settlements.escape-dismiss + NPCFormModal.dismiss); Notes passes stackedDialogs={[pendingDelete, discardDialog]}
+  at Notes.jsx:589 with no Notes-level wiring test. Whether the FAMILY gets a hook-level gate test (one pin vs the
+  component mirrors) is the orchestrator/owner call — NOT auto-dispatched (semantics question, charter hard gate).
+📌 #459-d) applyDamage.thinBucket.test.js:40-44 — carries the same dead tashasLaughterHandler mock #5296 verified
+  and removed from its sibling (same module graph); a verify-and-trim candidate for that file's NEXT maintenance —
+  do NOT re-open the just-stamped file for it now.
+
+Informational (no action): (1) no production writer emits a .json-suffixed __map__ pointer (server maps.js:2632 +
+MapContextSync.jsx:53 strip it) — the reader-side normalization in resolveTableMap is a real branch pinned at zero
+cost (#5275). (2) flagstonePixels' tileCells param (map3dScene.js:90) is never passed by any caller and exercised by
+no test — a speculative knob (#5299, report-only per dead-code law). (3) logService.js:158 has a stale line cite
+(applyDamage.logDamageApplication now at :1797) — cosmetic, not a defect (#5296).
+
+## Batch #460 (lanes run2#5307–#5324 + Class E fix lane #5318) — boundary suite GREEN (4114 files / 38380 tests)
+
+🗑 CLASS E — FIXED via charter auto-dispatch: weatherConditions.js:27 `hasWeatherOverlay` dead export
+  (zero production consumers; WeatherOverlay.jsx reads OVERLAY_CONFIG[condition] directly at :6) — DELETED
+  by fix lane run2#5318: verify-trace at the 100%-sure bar (direct grep = 2 hits: the definition + a comment
+  in WeatherAmbience.test.jsx:15; zero indirect reachability — no barrel re-exports, no dynamic access;
+  OVERLAY_CONFIG retained — live consumer at WeatherOverlay.jsx:6; no orphaned helpers — single-expression
+  body). Diff: 1 source file, 5 deletions; markers untouched per the bug-fix prohibition; WeatherAmbience +
+  WaterLayer 13/13 green; eslint clean; boundary suite GREEN. Full evidence: ledger run2#5318 line.
+
+⚠ SUSPECTED — OWNER SHORT-LIST (charter hard gate (4): behavior change not derivable from an existing
+  ruling): TravelChallengeModal.jsx:225,229 — `pickedRoller` state is never re-validated against the
+  current roster. If the roster changes after a pick (e.g. a character is deleted mid-challenge), `roller`
+  stays the stale name and the roll button re-enables dispatching `onRoll(index, <removed character>)`.
+  Reachable but low-impact — the lane's `rollChallengeApproach` is the backstop. Found by run2#5320;
+  report-only per lane scope. No fix dispatched (semantics call: what SHOULD happen on a roster change).
+
+📌 CROSS-FILE NOTES (report-only; apply at the named file's next maintenance turn, VERIFY-FIRST):
+  (1) MassHealingWordModal.test.jsx (same thin-adapter family as MassCureWoundsModal.test.jsx) carries
+      the same mock-fact DOM-sanity block in its first test — same trim candidate as #5308's removal
+      (run2#5308).
+  (2) EffectAdder.suppression-notice.test.jsx:57 — the same no-op `waitFor(() => undefined)` flush
+      anti-pattern fixed in away-notice (run2#5311): replace with a deterministic `act(async () => {})`
+      so a broken always-notice implementation cannot race past the negative.
+  (3) WeatherAmbience.test.jsx:14-16 — the "do not resurrect them pending source cleanup" comment is now
+      STALE (the Class E cleanup landed in #5318); refresh the wording at the next WeatherAmbience turn
+      (run2#5318, independently confirmed by run2#5319).
+  (4) campaignKeys.*.test.js family (9 files, one per registration tier, near-identical shape) — future
+      single-file table-driven consolidation candidate; NOT actionable now (each file gets its own
+      mtime-gated turn regardless) (run2#5323).
+
+Informational (no action): (a) useTravelChallengeLanes.js:258-259 — applyChallengeHp's heal branch is
+unreachable from real content (all 54 HP effects in public/data/travel-challenges.json are
+mode:"damage"; only a fixture hits it) — a GENERAL fixture-tested mechanism, NOT a zero-consumer dead
+export; deleting it would encode the current dataset into the code (precedent: batch #450
+PrimalCompanionSummonModal latent-render); not auto-dispatched (run2#5321). (b) PartyMarkerLayer.jsx:38
+reads `disabled` before its const declaration at :91 — legal (handler closures run post-render) but
+confusing (run2#5315).
+
+## Batch #461 (lanes run2#5325–#5342 + Class E fix lanes #5333/#5340) — boundary suite GREEN (4114 files / 38357 tests)
+
+🗑 CLASS E — FIXED ×2 via charter auto-dispatch:
+  (1) travelEventPool.js:34 RESKIN_THIN_UNUSED — UN-EXPORTED by fix lane run2#5333 (the constant is ALIVE
+      internally at :264, the reskin-thin boundary; trace: 4 direct hits repo-side, zero in server/+public/,
+      no barrels, all 4 real importers enumerated — none import it; diff 1 file, 1±1; 33/33 green).
+  (2) diceUtils.js:33-34 CAMERA_NORMAL + SCREEN_UP — UN-EXPORTED by fix lane run2#5340 (both ALIVE
+      internally in computeTargetQuaternion at :66-67; trace: 6 hits all internal, only 2 importers of the
+      module — diceUtils.test.js + diceScene.js — neither imports the constants; diff 1 file, 2±2;
+      10/10 green). DIE_TYPES (:11) deliberately EXCLUDED from that lane — see 📌 (1) below.
+
+⚠ SUSPECTED — OWNER SHORT-LIST (charter hard gate (3)/(4): fix shape is a semantics call):
+  MapToolbar.jsx:404-408 + Map.jsx:711-733 — MARKER-TOGGLE RULER-INTERLOCK GAP. The Marker button's
+  onToggle lacks the `if (rulerMode) setRulerMode(false)` interlock that Paint (MapToolbar.jsx:343) and
+  Spell (:287) have, and Map.jsx's marker branch (:711 — drops a landmark + arms the rename popover)
+  executes BEFORE the !rulerMode backstop (:733) whose own comment (:728-732) states "with the ruler
+  armed, a canvas gesture ... must NEVER mutate the map document". Map.jsx:995 fires
+  handleRulerPointerDown and handleToolPanStart on the same pointerdown, so ruler-armed → click Marker
+  leaves both lanes dual-armed and the NEXT click mutates the map doc while also starting a measurement —
+  the exact scenario the paint-family interlock exists to prevent. Fix shape (family-consistent interlock
+  vs. branch reorder) is a behavior/semantics call → NOT auto-dispatched. Found by run2#5339; report-only.
+
+📌 CROSS-FILE NOTES (report-only; apply at the named file's next maintenance turn, VERIFY-FIRST):
+  (1) diceUtils.js:11 DIE_TYPES — a TEST-ONLY export: zero production consumers (the tray keeps its own
+      local DICE array — DiceTray.jsx:69; two sources of truth for die types), but diceUtils.test.js:10
+      imports it and :19-22 pin its order + face counts. Un-export/delete would break the just-stamped
+      test, and fix lanes may not edit test files → DEFERRED (owner/orchestrator call at a natural turn —
+      either the test inlines its expectations and the export drops, or DIE_TYPES stays as pinned test
+      API). Found by run2#5334; NOT auto-dispatched (the fix lane cannot complete it).
+  (2) Map.outdoor-switch.test.jsx — the outdoor twin's data-testid="map-editor" (HexMap.jsx:1026) is
+      asserted NOWHERE; that file already mounts the REAL HexMap (mocks only hooks), so a one-line
+      getByTestId('map-editor') assertion there would close the gap (adding it to
+      Map.editor-testid.test.jsx would only test that file's mock). Found by run2#5342.
+
+Informational (no action): (a) diceScene narrow-viewport observation — on absurdly narrow viewports
+(halfW < 1.3, aspect < ~0.22) the pair's ±1.3 x spread could exceed the frame; unreachable in practice
+(FOV math keeps halfW ≥ ~2.7) and the source documents the graceful-degradation intent — lane judged
+non-defect, not filed (run2#5332). (b) useTravelRoutePlanning feature-OFF visitor destination-click lane
+— verified as the pre-existing owner-authorized outdoor party-travel lane per the map-lane matrix
+(HexMap.jsx:997 gates origin elsewhere); suspicion CLEARED, branch order intentional (run2#5329).
+
+## Batch #462 (lanes run2#5343–#5359) — boundary suite GREEN (4114 files / 38339 tests) — ZERO 🔴/⚠/🗑
+
+📌 CROSS-FILE NOTES (report-only; apply at the named files' next maintenance turns, VERIFY-FIRST):
+  (1) aiClient rejection-family consolidation (from run2#5357/#5358/#5359): designer/director/dress now
+      use the merged single-row pattern (degraded shape + request contract in ONE it.each row, body
+      pinned, vi.stubGlobal/unstubAllGlobals hygiene). Remaining siblings are candidates:
+      aiClient.models-rejection.test.js (already pins body — straight merge),
+      aiClient.referee-rejection.test.js, aiClient.refine-rejection.test.js (does NOT pin its body
+      {entity, instruction} — unpinned elsewhere → needs the dress-style body-pin strengthen); all
+      still carry the old 2-tests-per-export split + the no-op vi.restoreAllMocks cleanup for a direct
+      global.fetch = assignment (leaks). models + referee are in the queue NOW (#5360/#5361 lanes);
+      refine + others at their turns. NOT deletion authorization — each sibling covers distinct exports.
+  (2) AiConfigRow.jsx (src/components/campaign-admin/) has NO test file at all — the aiClient JSDoc
+      names its probe effect as the second fetchAiModels-rejection consumer face, currently unpinned
+      end-to-end anywhere (AiRefereeSection tests mock fetchAiModels to "no probe"). Optional future
+      coverage item, not a removal (run2#5351).
+
+Informational (no action): (a) silenceHandler.js:75 `auto.aoeRadius || 20` is a PINNED INTENTIONAL RAW
+contract (20-ft sphere default, pinned in silenceHandler.test.js + SilenceModal.test.jsx) — excluded
+from Class A per the charter, record-only (run2#5343). (b) useEncounterManagement's updateEncounter
+delegates without reloading the list (unlike save/delete/rename — the builder lane handles its own
+refresh); pinned as contract, pre-existing and intentional (run2#5355). (c) AiDesignerSection.json-reply.test.jsx
+carries a DATE-ONLY marker (2026-12-12) — the builder adjudicates it non-stale (stale iff mdate > date);
+the lane's "dateless" claim was a terminology mix-up (recount: dateless 0 repo-wide) (run2#5352).
+
+## Batch #463 (lanes run2#5360–#5376 + Class E fix lanes #5374/#5377) — boundary suite GREEN (4114 files / 38322 tests)
+
+🗑 CLASS E — FIXED ×2 via charter auto-dispatch (both disk-verified post-deletion, both adjudicated by the boundary suite):
+  (1) steps-config.js:257 `getTotalSteps` — DELETED by fix lane run2#5374 (5 lines: JSDoc + export). The deadness was
+      created in-batch: its only consumer was the `toHaveLength` assertion run2#5372 trimmed as redundant (implied by
+      the test's own toEqual delegation + the sibling's exact pair) and removed with the import. Trace: repo-wide grep
+      = exactly 1 hit (the definition); no barrels; no namespace imports; all 15 steps-config references import
+      explicit live names; WIZARD_STEPS has many live consumers (stays). Verification: 24/24 + 5/5 green, eslint clean.
+  (2) settlementConfig.js:100 `getSettlementSizeClass` — DELETED by fix lane run2#5377 (3 lines). Trace: whole-workspace
+      grep = exactly 1 hit (the definition); no internal use (body only reads SETTLEMENT_SIZE_CLASSES); all 30+ import
+      sites named-imports only; the VOCABULARY is live (Settlements.jsx:15/23, GenerateSettlementMapModal.jsx:21/166)
+      and stays; settlementConfig.test.js never imported the function (pin handling moot). Verification: 9/9 green,
+      eslint clean, post-deletion workspace grep = ZERO matches.
+
+⚠ SUSPECTED — OWNER SHORT-LIST (charter hard gate (4): fix shape is a design call):
+  EncounterModal.jsx:311 — the leaf inline error renders `.encounter-modal-error` with NO `role="alert"`, while the
+  sibling rendering the same class (EncounterBuilder.jsx:134) INCLUDES it. An async-failure error that pops in after
+  a rejected await is exactly the live-region case; screen readers won't announce it here. Fix shape (add the role
+  here vs. unify the error strips) is a behavior/a11y design call → NOT auto-dispatched. Found by run2#5363.
+
+📌 CROSS-FILE NOTES:
+  (1) OWNER CALL — src/services/character/rulesetSwitchPreview.js:1 carries a bare dateless `// @maintained-by-ai`
+      with NO guard comment — a MARKER ON A SOURCE FILE (orchestrator grep-verified; the 2026-12-26 migration
+      covered 3,879 TEST files and the queue builder scans only test files, so this stray is invisible to the
+      queue — plausibly a remnant of the dishonest-stamp era). Per the 2026-12-26 ruling NO lane may touch markers;
+      removal of the stray is an OWNER decision. Found by run2#5366.
+  (2) AiDressButton.network-rejection.test.jsx — still carries the leaking `global.fetch =` assignment without
+      unstubAllGlobals (flagged by run2#5362). BENIGN there (single-test file; vitest isolates per file), but family
+      hygiene recommends the stubGlobal swap at its next natural turn — do NOT re-open the just-stamped file for it.
+
+Informational (no action): (a) settlementMapGenerator.js:238-258 (makeNameChooser) — the no-replacement
+cursor/exhaustion logic is unreachable beyond the first draw (poolOrder consumed sequentially by typeCursor;
+each type appears exactly once per town — verified zero duplicate types across 5 metropolis seeds); the comment
+at :238-241 states a law the generator can never exercise; only the blank-pool path fires. The chooser is a
+correct general utility (same shape as the #5321 heal-branch call) — NOT auto-dispatched (run2#5376).
+(b) rulesetSwitchPreview: a duplicated pre-selected origin-feat row in uploaded character JSON would keep both
+copies and count neither — wizard-unreachable shape, no ruling exists, not filed (run2#5366).
+
+## Batch #464 (lanes run2#5378–#5392) — boundary suite GREEN (4114 files / 38309 tests)
+
+🔴 CONFIRMED — OWNER SHORT-LIST (not auto-dispatched: the fix shape is a design call):
+  GenerateSettlementMapModal.jsx:115 — BLANK-SEED null PASSTHROUGH. Full chain (run2#5380):
+  parseSeedInput('') returns {seed: null} (seedInput.js:20); the modal hands the raw null to the generator;
+  settlementMapGenerator.js:347 checks `seed !== undefined`, so null counts as a VALID seed (no random draw);
+  mulberry32(null) coerces null->0 (rng.js:3) — EVERY unseeded settlement is the IDENTICAL seed-0 town, and
+  the document records seed: null (violates SD 2026-11-12 "reproducible from the document"). The terrain twin
+  normalizes (GenerateTerrainModal.jsx:67 `?? undefined`) and the dungeon twin draws its own
+  (GenerateDungeonModal.jsx:101) — settlement is the only twin that doesn't. The test mock
+  (opts?.seed ?? 55555) masks it, and settlementMapGenerator.test.js:80 only exercises an OMITTED (undefined)
+  seed, never null. TRIAGE: not Class A (its refuse-and-loud prescription is wrong here — the family-correct
+  behavior is blank -> random draw); not clean Class C (no adjudicated fix for the settlement divergence) ->
+  owner short-list with the terrain twin's `?? undefined` normalization as the family-consistent fix candidate
+  (whether the generator should ALSO harden against null is a design question).
+
+⚠ SUSPECTED — OWNER SHORT-LIST ×2 (charter hard gate (3)/(4) — semantics/design calls):
+  (1) MapsManager.jsx:1059 (run2#5382): `onClose={() => setShowSettlementModal(false)}` hides the modal but
+      never clears `settlementGenIntent` (set at :450) — a GM who cancels an intent-driven generator modal and
+      later reopens it manually sees the STALE intent's settlement/size pre-fill re-appear. The lane judged it
+      ambiguous vs the lane contract ("a later manual flip is the GM's own") and deliberately did NOT pin it in
+      tests in either direction. Interaction: the stale-intent resurrection makes the pinned `|| 'village'`
+      default (the protected contract of #5381/#5382) re-appear unexpectedly.
+  (2) Settlements.jsx:896/:916 (run2#5383): the deep-link error paths call showError(...), but the `error`
+      state's only render site is .settlements-form-error inside SettlementModal (:297), which mounts only when
+      `modalOpen && formData` (:1086) — the Open Map chip is clicked from a row with the editor CLOSED, so a
+      loadMaps/activateMap rejection produces ZERO user-visible feedback (console only): the error-banner leg
+      is unreachable in the normal lane. The lane deliberately did NOT test the two error legs (any pin would
+      either fail or enshrine the defect). Where deep-link errors should surface is a design call.
+
+📌 DEFERRED (owner/orchestrator call; NOT auto-dispatched):
+  (1) settlementAuthoring.js:202 (run2#5391) — updateBuilding's `{ rederive = false }` option has ZERO
+      production call sites (both useSettlementBuildingEditing.js:177,244 call it without the option); no test
+      pins it here (correctly — pinning dead behavior would freeze it). Same shape as #5321's heal branch and
+      #5376's makeNameChooser: a mechanism/parameter on a LIVE function whose branch is unreachable from
+      current callers; deleting it would encode the current call pattern into the code; vestigial-vs-intended-
+      future-API is a semantics call -> informational, not Class E auto-dispatch.
+  (2) Unreachable `!name` guard family (run2#5380) — GenerateSettlementMapModal.jsx:89-92 can't fire via the
+      UI (the Generate button is disabled={!mapName.trim() || generating} at :230); the same dead-guard shape
+      exists at GenerateTerrainModal.jsx:34 + GenerateDungeonModal.jsx:78. The lane: "likely intentional
+      defense-in-depth." Class E's 100%-sure bar is questionable (the branch is reachable via non-UI callers)
+      -> owner/orchestrator call on a family-wide sweep; NOT auto-dispatched.
+
+Informational (no action): (a) useSettlementMapLoader's adoptFrame re-arm gate is reachable only via the
+rebase catch-branch when the queue is empty; the handleSSEEvent-driven path with an empty queue can't have
+local players ahead of baseline by queue-lifecycle construction — defensive, not defective (run2#5390).
+
+## Batch #465 (lanes run2#5393–#5409) — boundary suite GREEN (4114 files / 38297 tests) — ZERO 🔴/⚠/🗑; ZERO Class E auto-dispatches
+
+📌 CROSS-FILE NOTES (report-only; deferred to owner/orchestrator call or the named file's next turn, VERIFY-FIRST):
+  (1) LINEAGE-MODAL DEAD GUARD + STRING-TOLERANCE FAMILY (run2#5393/#5394, twins CONFIRMED mirrored by
+      both lanes): GnomishLineageModal.jsx:28 + ElfisLineageModal.jsx:28 — the `!xxxLineageModal` null
+      guards are unreachable (the sole consumer CharSpecialActionsModals.jsx:472 renders the modal only
+      when the payload flag is truthy, gated at :445); :49 in both — the `typeof opt === 'string'`
+      tolerance branches are unreachable (all data sources — 2024 races.json — ship object options; the
+      handlers read o?.name). Dead-branch-on-live-component shape, consistent with the #464 !name family /
+      #5376 makeNameChooser / #5321 heal-branch precedents -> NOT auto-dispatched; owner/orchestrator call
+      (rides the broader dead-guard / no-legacy-sweep question).
+  (2) ElfisLineageModal.jsx:30/:42/:46 — silent fallbacks (options || [], action?.name || 'Elfish
+      Lineage', description || '') never fire (the lineage handler always supplies all three — verified
+      by both lanes); :42 fabricates display copy and the lane flagged it a "Class A triage candidate,
+      display-only". TRIAGE: informational/deferred — Class A's harm model (silently wrong gameplay
+      values) CANNOT occur here, so the refuse-and-loud prescription is over-engineering for display copy;
+      removal is a source change on a dead display-only path -> owner call alongside (1).
+  (3) CharSpecialActions.elfishLineage seam test does NOT exist — the gnomish twin has
+      CharSpecialActions.gnomishLineage.test.jsx (seam through the REAL modal + REAL handler); a
+      symmetry item if wanted. New-test-file creation is outside the mtime-gated queue model ->
+      owner/orchestrator call (run2#5393).
+  (4) HandOfHealingModal.refusal-note.test.jsx — the recovery leg ("a refusal does not dead-end the
+      picker") should gain a confirmHeal ARGUMENT assertion (retry carries the newly picked target,
+      'Bandit 1'); today the mocked payload makes the result heading name-independent, so a stale-name
+      retry would pass there (run2#5398).
+  (5) STALE COMMENT CLAIMS ×3 SITES (run2#5403): useComplexSpellHandlers.js:129-130 (TP lane) + :229-231
+      (MM lane) source comments cite "cfClearPending is a React state update — useConfirmableFlow.js:300
+      is not ref-synchronous" — FALSE since #564 (useConfirmableFlow.js:202-230 made clearPending advance
+      the ref synchronously; :303-306 says so explicitly). The claim-seam itself is still NEEDED
+      (payment-await window), but the post-commit justification is a false premise a maintainer could act
+      on. The magicMissile-double-volley TEST header repeats the same stale rationale (just maintained by
+      run2#5402 — re-opening a stamped file for one comment is wasteful). No charter class covers stale
+      comments -> owner/orchestrator call; all three sites ride together if a comment-accuracy pass is
+      green-lit.
+  (6) travelService.js:46/:48 — MAX_TRAVEL_HOURS_PER_DAY + EXHAUSTION_SPEED_MULTIPLIER are exported with
+      ZERO consumers outside the module (internal-only + pinned by travelService.test.js). Un-exporting
+      would break the test pins — the DIE_TYPES-blocked shape (#462 📌 (1)) -> deferred, owner call
+      (run2#5407).
+  (7) useTravelManagement MOCK-DRIFT FAMILY (extends the batch #425 tidy-up note; run2#5407):
+      useTravelManagement.test.js:18,173,301 mock getDailyHexBudget returning 6 (all paces / fast=8) vs
+      the real 2/4/5; forced-march-budget.test.js:38 + forced-march-day-budget.test.js:31 mock fast as 6
+      vs real 5. The mocks are consumption-only (not failures), but the fast=6 drift invites
+      copy-paste of wrong numbers; arm-budget/first-roll-budget already mock the correct 2/4/5.
+
+Informational (no action): (a) SecondaryTargetModal's skip face has NO ref guard — the #550 comment says
+skip faces "join the latch" but only a confirm press sets the internal latch; every current spend-lane
+onSkip consumer (HandOfHealing, HandOfUltimateMercy — both verified to carry host dispatchedRef latches
+with their own double-press tests) is covered; a future consumer passing a spend lane as onSkip without a
+host latch would double-dispatch — "worth a comment, not a fix" (run2#5398). (b) The batch #458
+savePrompt.js:690 Class D finding is OUTSIDE the seams exercised by SavePromptModal.rerolls/.rolling —
+both lanes cross-referenced it without asserting; no action (run2#5405/#5406). (c) Benign concurrent-lane
+read artifact: #5399 read HandOfHealingModal.double-press mid-edit; the orchestrator's disk audit
+confirmed #5398's trim WAS applied (probe + waitFor import gone) — reports accurate, no reconciliation
+needed (batch header note).
+
+## Batch #466 (2026-12-27) — passes run2#5410–#5429 + fix lanes #5426/#5430; boundary suite GREEN
+
+Owner short-list addition (1 ⚠):
+- ⚠ `sanctuarySave.js:149-150, :174-175` — `?? 0` folds (run2#5412): absent numeric fields coerce to 0
+  instead of refusing — a Class A value-fabrication CANDIDATE, but short-listed rather than auto-dispatched:
+  (a) fix-shape ambiguity — Class A (validate-first refusal) vs Class E (dead fold) is not resolvable from
+  the lane evidence alone; (b) the lane's OWN pin asserts the folded value, blocking a fix lane (fix lanes
+  may not edit tests); (c) the lane traced the folds as unreachable in production — the Class A harm model
+  cannot occur on current data. Owner shape call.
+
+Addendum to an existing short-list item (run2#3984 SPLIT — batch #466):
+- The run2#3984 ⚠ `range_ft` fallback family was BUNDLED: resolver-seam `monsterGrantReaction.js:31`
+  `Number(range_ft) || 60` + display-seam `MonsterAction.jsx:341` + the book-silent `recharge || '5-6'`.
+  Batch #466 fix lane #5430 converted the DISPLAY-seam half under Class A — `MonsterAction.jsx:297`
+  (summon tooltip) + `:341` (grant-reaction tooltip): authored value verbatim, clause omitted on a
+  data-hole row, zero fabricated values; disk-verified +13/−2; family 38/38 green; a tree-wide grep
+  confirmed MonsterAction.jsx was the ONLY file carrying `range_ft || 60`. Triage rationale: the
+  display-seam fabrication is unambiguously Class A (charter auto-dispatch); the `recharge || '5-6'`
+  question is book-silent (hard gate 1) and the resolver-seam site keeps its own semantics question —
+  BOTH remain owner-pending, UNCHANGED. Disclosure: the orchestrator auto-dispatched the unambiguous
+  half of a previously short-listed family; if the owner rules differently on the display seam, the
+  diff is one file and revertible.
+- Batch #463 ⚠ `EncounterModal.jsx:311` missing `role="alert"` — RE-CONFIRMED on disk by run2#5429
+  (still unfixed; stays short-listed).
+
+📌 Deferred / tidy notes (4):
+- 📌 `sanctuarySave.save-dismissed.test.js:31-34` — the savePrompt.js mock is incomplete (only
+  setSavePromptBucket + logSaveDismissed; the module's other exports are absent) — refresh at that
+  file's turn, VERIFY-FIRST (run2#5412 family scan).
+- 📌 `handleSanctuarySave.test.js` — empty-targetEffects row flagged as subsumed by the sanctuarySave
+  lane's consolidated coverage — candidate removal at its own turn, VERIFY-FIRST (run2#5412).
+- 📌 `regenerateHandler.apply.test.js:4` (spells/) — header cites "regenerateHandler.active.test.js
+  header (#1946)" — that file does NOT exist on disk (disk-verified dangling cite); refresh the
+  seam-map pointer at the apply file's turn (run2#5413).
+- 📌 `clearExpirationEffects_additional_types.test.js:14-15` — the speed_zero delegation line assigns
+  speed_zero to clearExpirationEffects.test.js while the lane's scan recorded the canonical owner as
+  moved to producer-types; reconcile the delegation note at either file's turn (run2#5413).
+
+Informational (no action): (a) `faerieFireHandler.js:158,160` — the empty `immuneNote` interpolates
+verbatim, producing a visible double space (affected branch) / trailing space (all-saved branch) in the
+popup copy; text-quality only, tests pin the template-faithful current behavior (run2#5425).
+(b) `monsterSummon.js:458` — the pre-existing unparsable-dice leg returns a dead `count: 1` alongside
+`unparsable: true` (never consumed — the caller refuses first); left as-is by fix lane #5426 per scope
+discipline; dead-value-on-live-function shape → informational per the standing policy, NOT Class E.
+(c) `monsterSummon.js` PINNED intentional contract (charter-excluded, reported by #5426): missing/null
+`count` → 1 copy (MA-0664 header comment + four disk-row presses) — now an EXPLICIT branch, not a
+fallback; stays excluded. (d) #5430 console.error placement: the render seam has no single-fire seam;
+the loud-error leg lives at the press seam (`monsterSummon.js:468-469`) on the same data hole — shape
+note for the record, not a gap. (e) `CharSummary.jsx:58` barkskin branch drops `wardingBondAcBonus`
+from the displayed AC while the roll side folds it — pre-existing, already recorded in this file (the
+lane cited :1044); re-noted by run2#5428, not re-verified, no new action. (f) Batch #466 path-incident
+chain: four orchestrator transcription instances, ALL caught by PATH DISCIPLINE v2 / lane
+self-correction / the step-(a) instant-STOP — zero damage; the competing-session follow-up (#5419)
+stands as the no-follow-up-to-live-lane rule's origin.
+
+## Batch #467 (2026-12-27) — passes run2#5431–#5446; boundary suite RED (1 unrelated flaky) -> fix-lane dispatched
+
+Owner short-list addition (1 ⚠):
+- ⚠ `useSpellMetamagicGates.js:117-124` (+ same shape `:99-107` before `:108`) — `onSkip`/`onTargetSelected`
+  write the `type: 'spell'` cast-log row BEFORE the `await spendPowerWordSlot` spend; a rejected spend
+  ("can reject in principle" per the source comment) leaves a PHANTOM cast-log row for a spell that never
+  cast (no onExecute, no slot row). Pre-existing; unchanged by the #567 latch (run2#5444's new tests
+  deliberately do not pin the row count, to avoid enshrining it). Triaged to the owner short-list, NOT
+  auto-dispatched: commit-before-vs-after-spend ordering is a semantics call (hard gate 3) not derivable
+  from an existing ruling (hard gate 4) — the Class D log-honesty family covers stamp/type/claim
+  corrections, not ordering changes. Owner ruling.
+
+Confirmation of an existing record:
+- Batch #465 skip-face latch note CONFIRMED from the Power Word lane's evidence:
+  `SecondaryTargetModal.jsx:444` Skip button + `:295` Escape call `onSkip` RAW; `dispatched`/`dispatchedRef`
+  are set by `handleConfirm` only (`:352-360`), so the #550 comment "Skip/dismiss faces join the latch"
+  holds for the CONFIRM latch only. The Power Word skip lane's sole guard is the gate hook's closure claim —
+  run2#5444 now pins both halves (#519 reject-trace / #510-#512 never-wedge). No new action (stays
+  informational).
+
+Boundary suite RED (batch #467) — unrelated flaky, fix-lane dispatched:
+- `MapsManager.rename-aria-label.test.jsx:85` — the sole RED in the #467 suite (4113/4114 files,
+  38275/38276 tests). NOT a #467 lane file (untouched this batch; marker 2026-12-26 12:11:07; queue
+  line 272 — mtime advanced past the marker, the fix-lane reports what changed). Passes in isolation
+  (4/4, 04:43 re-run) -> intermittent race under suite load: waitFor-for-call + IMMEDIATE assert-on-
+  outcome (rename-input removal) — the recorded App-style pattern. Fix-lane dispatched per the boundary
+  protocol: diagnose root cause FIRST; test-side waitFor fix per precedent, or source-bug STOP-and-report
+  (no band-aid — a masked source bug is worse than a red suite). Deliberately UNSTAMPED (markers belong
+  to maintenance lanes; the file stays queued for its own full turn). Re-confirmation rides the #468
+  boundary suite. FIX-LANE RESULT (GREEN-scoped): TEST-SIDE RACE confirmed (mock records the call
+  synchronously at hop 0; removal rides closeRenameEditor MapsManager.jsx:660 + a render flush; source
+  correct on every gate branch); mtime == marker to the second + git clean — the file is queue-listed via
+  the genuine-backlog FORCE LIST, not an mtime advance (the orchestrator's advance assumption was
+  corrected by the lane's own verification); fix = bounded waitFor {timeout:3500} on the removal (repo
+  idiom; call assertion unchanged); ×3 green + folder 23/216 green. Sibling STOP note:
+  `MapsManager.rename-cancel-error.test.jsx:91-93/:105-107/:123` carries the SAME immediate-assert shape
+  (latent race; GREEN in #467, out of fix-lane scope) — rides that file's turn VERIFY-FIRST if it ever
+  goes red under load.
+
+## Batch #468 (2026-12-27) — passes run2#5447–#5463 + fix lane #5457; boundary suite GREEN (#467 RED fix re-confirmed)
+
+ZERO new 🔴/⚠ owner short-list additions this batch.
+
+CLASS E closure (1):
+- 🗑→CLOSED `coverService.js:39` coverSourceLabel dead export (reported by run2#5451; fix lane #5457
+  un-exported it — verify-trace: tree-wide grep, zero import/call sites outside the file, two
+  comment-only hits; the `:43` null branch LEFT INTACT per the #5391 precedent (dead value on a live
+  function — semantics call, deferred); eslint clean + 32/32 green; orchestrator disk-verified: `:39`
+  is now `function coverSourceLabel`, +1/−1 scoped diff).
+
+Informational (no action): (a) `spellGateHelpers.js:36-38` — `isSpareTheDyingTarget` inlines its own
+copy of the type read (`String(creature.monsterType || '').toLowerCase()` + includes('undead') ||
+includes('construct')), duplicating `isUndeadOrConstruct`; behavior currently identical — a DEDUP
+opportunity, not a defect; NO charter class covers pure dedup (Class C requires an adjudicated fix
+shape; none exists) -> informational; rides a future turn touching spellGateHelpers (run2#5460).
+(b) `stonesEnduranceDamageGate`'s `no_recent_attack` / `no_damage_dealt` faces (and stormsThunder's
+identical twins) are unpinned anywhere — the documented family convention is one wiring pin per lane;
+run2#5459 flagged only in case the owner ever wants face-level gate tables. (c) `DiceRollResult.jsx:695-696`
+— the darkOnesLuck `??` chain is inline in FeatureTriggerButtons while its secondWind twin is a
+module-scope helper (`:680-682`) — cosmetic asymmetry (run2#5455). (d) The batch #458 `savePrompt.js:690`
+numeric-vs-string tier-label carry-over is UNCHANGED — run2#5463's scan never reached that seam; it
+remains owner short-listed. (e) Coverage gaps reported to the canon at ITS turn (via run2#5450; ride the
+tidyup mirror): `monsterSummon.js:462-474` (#5426 guard's `monster-block-invalid` + `range-unauthored`
+refusal legs) + `:451` (#5423 non-string count refusal) have ZERO disk coverage — recommended home:
+`monsterSummon.test.js`'s "honest guards" census (`:489`), which already owns the sibling
+`monster-not-found` / `count-unparsable` refusals.
+
+Tidy notes (2 — ride the tidyup mirror): `healingWordService.test.js:10` cites
+`undeadConstructExclusion.test.js:24` by LINE number (stale after the #5460 rewrite — re-point to the
+section, VERIFY-FIRST); `orcus-conjure-undead.test.js:20-21` stale comment ("Orcus is the one summon
+row whose name carries a '(1/Day)' suffix" — Sun Wukong's `Pluck a Hair (1/Day)` is a second such row;
+cosmetic, at orcus's next turn).
+
+## Batch #469 (2026-12-27) — passes run2#5464–#5479; boundary suite GREEN (4114 files / 38245 tests, net -18)
+
+Owner short-list addition (1 ⚠):
+- ⚠ `displayCreatureUtils.js:56` — the barkskin branch REPLACES the entire base AC computation with the
+  raw floor (`barkskinBuff ? resolveBarkskinAcFloor(...) : ...`), dropping the character's armorClass and
+  all shield/warding folds; the enforcement lane uses floor semantics (`Math.max(targetAc,
+  resolveBarkskinAcFloor(...))` at `targetAcComputation.js:86`, shield/warding folding on top per the
+  `:14-17` comment). An AC-18 character under barkskin DISPLAYS 16 on the card while attacks adjudicate
+  against 18+ — and the spell text ("AC can't be less than 16/17") is a floor, not "set to". The wrinkle:
+  `CharSummary.jsx:58` + `CharSummary-BadgesAndAC.test.jsx:233` pin the SAME replace semantics ("pins AC
+  to 16, outranking the base value and Warding Bond's fold-in"), so this is either an app-wide display
+  policy or an app-wide display/enforcement divergence — SEMANTICS GATE (hard gate 3), owner ruling
+  required, NOT auto-dispatched. SHARPENS the batch #466 informational (e) note (same seam — that note
+  recorded only the wardingBondAcBonus drop; this finding's scope is the entire base AC computation).
+  The reporting lane (run2#5464) deliberately pinned NEITHER side and added no barkskin test here —
+  correct discipline pending the ruling.
+
+Zero new 🔴 · zero Class E closures filed this batch.
+
+Informational (no action): (a) `sculptSpellsHandler.js:30` — the `action.payload?.spell` fallback has no
+found production producer (postCastRiderService always sets `action.spell`), but actions also flow
+through runtime-stored lanes, so unreachability is NOT provable at the Class E bar; the pin was kept
+(run2#5477). (b) The batch #458 `savePrompt.js:690` carry-over was read at the resistance seam (run2#5476)
+with NO interaction (that lane never asserts dcSuccess tier labels) — not re-adjudicated; remains owner
+short-listed. (c) Comment-bucket items (no charter class covers stale comments — they ride a green-lit
+comment-accuracy pass): `applyDamage.js:330` W8(a) export comment repeats the false "ElementalAttunementModal
+/ SaveAttackAoeModal" consumer claim disk-verified false by run2#5478; `HypnoticPatternModal.jsx:404`
+says "fall back to CreatureSelectionModal" but the branch renders an empty Fragment (no-render
+intentionally pinned by `.advanced.test.jsx:104`, run2#5474); `campaignKeys.last-attack.test.js:31-33`
+division-of-labor comment stale (negatives also live in last-disengage-action + last-spell-cast, run2#5466);
+`automationModifiers.test.js:16-17` parenthetical claims RB covers null/undefined shapes it never did
+(run2#5470).
+
+Coverage-gap / sweep notes (VERIFY-FIRST at each file's turn; ride the tidyup mirror):
+- 📌 The retire-echo DRAIN-FALSIFIER family gap (run2#5473): ~10 files' headers claim the refuse-drain
+  idiom but none appears to pin the queue-drain half with a re-echo (AOEConditionModal,
+  HypnoticPatternModal, MassSuggestionModal, SaveAttackAoeModal, SaveAttackHealModal, SetConditionModal,
+  TashasLaughterModal + sanctuarySave/handleSanctuarySave/handlePlainDamage hooks). CalmEmotions got the
+  3-line strengthening this batch. Handlers may differ (SetCondition's ONE-flush variant) — verify per
+  file; two of the family were gate-passed this batch, so this rides a GREEN-LIT family sweep rather
+  than re-opening stamped files.
+- 📌 The ~22-file inert `restoreBalance: false` mock keys (run2#5470): 12× useLoggedDiceRollDamage.* +
+  10× handlePlayerSaveDamage.* carry the dead-shape key inside computeConditionEffects vi.mock factories;
+  production buildBaseEffects no longer emits it (owner ruling 2026-12-19 Q1) and NO production code
+  reads effects.restoreBalance (grep-verified; the only live restoreBalance* hits are the arm/consume
+  lane + the distinct restoreBalanceUses/restoreBalanceArmed tracked-resource keys). No-legacy sweep
+  candidate — verify each mock's consumer doesn't branch on the key first; low priority, rides natural
+  turns.
+- 📌 `CharSheet.darkOnesLuckWrapper` recommendation (run2#5479): the real executor's accept leg resolves
+  `undefined` (`CharSheet.handlers.js:712` — ends at addEntry, no return) and NO file pins that fact
+  after the wrapper rewrite, while the #828 DRL guard (`if (refusal) return;`) DEPENDS on it — a truthy
+  accept would eat every successful click. Recommend pinning `resolves.toBeUndefined()` on the accept leg
+  in the executor's own lane (CharSheet.featureRiders.test.jsx or handlers4).
+- 📌 campaignKeys family inconsistency (run2#5466): victory-stamp + combat-summary pin positive
+  membership only (no look-alike negatives) while all other tier files pin negatives — minor; queue for
+  the family-consolidation pass when green-lit.
+
+## Batch #470 (2026-12-27) — passes run2#5480–#5495; boundary suite GREEN (4114 files / 38236 tests, net -9)
+
+ZERO new 🔴/⚠/📌 owner short-list additions · zero Class E closures.
+
+Closed as by-design (1):
+- The "duplicate sanctuary-save module pair" recommendation (run2#5484) — orchestrator diff-investigated
+  BEFORE filing: `sanctuarySave.js` (190 lines, attack path) and `handleSanctuarySave.js` (169 lines,
+  damage path) are NOT an unfinished rename — each file's own header documents the near-duplicate
+  relationship, the diverged signatures, and the per-consumer import (`useLoggedDiceRollAttack.js:22` →
+  attack path; `useLoggedDiceRollDamage.js:12` → damage path). A dedup lane is rejected by the files'
+  documented contracts; a consolidation refactor (if ever wanted) is an owner design call, not a defect.
+
+Informational (no action): (a) `attackCalc.js:232-237` — Number-normalizes raw die/count, so a
+corrupt-file `dice_value: '6'`/`true` launders to a valid die rather than refusing; documented deliberate
+contract ("the contract of both classRules getters", disk census 20/20 numeric), produces no junk/crash,
+and the stricter non-coercing isFinite in the F20 fallback lane is justified there by its lack of a
+numeric floor — documented asymmetry, report-only (run2#5490). (b) `SaveAttackAoeModal.jsx:200`
+drainRefusedDamagePrompt + `:743` resolveRadiantSoulDamageRoll — legitimate defense-in-depth for a
+refused cast, currently UI-unreachable (the gate refuses before any prompt exists); not filed
+(run2#5494). (c) `handlePlainDamage.js:373` — the redundant `!keySuffix` guard is subsumed by the
+membership check but is a harmless defensive early-return shared verbatim by all 5 waiter sites; not
+filed (run2#5484). (d) The hooks retire-echo family is FULLY RESOLVED: all 4 lanes (#5484/#5485/#5486/
+#5487) carry drain-falsifier verdicts NON-APPLICABLE with disk evidence recorded in their file headers —
+the #469 sweep note now covers the MODAL files only.
+
+Tidy notes (3 — ride the tidyup mirror): `sanctuarySave.test.js:58-59` mocks the shared detector
+(the only retire-echo consumer that mocks instead of using the real module — align with the fleet's
+real-detector idiom at that file's next natural turn; it was maintained in #466, so this rides a
+piggyback, run2#5484); `sseClient.test.js` could gain a direct fan-out-removal pin ("after
+unsubscribing handler A, a delivered event reaches only handler B" — hardens the chain every retire-echo
+"trailing echo" claim rests on; low priority — the pool lifecycle covers the structural half,
+run2#5485); `handleSanctuarySave.save-dismissed.test.js` mirror gap — pin `logSaveRefusedExternally`
+not-called in the dismiss test (the refuse logger isn't even in its mock factory; same one-line shape as
+run2#5485's own strengthening; belongs to that file's turn).
+
+## Batch #471 (2026-12-27) — passes run2#5496–#5511 + fix lane (Class C, STOPPED); boundary suite GREEN (4114 files / 38224 tests, net -12)
+
+Owner short-list addition (1 ⚠):
+- ⚠ `attackCalc2024.js:805-808` — the 2024 twin's fallback lane carries unguarded `str?.bonus || 0`
+  ("the exact F20 hole fixed in 5e" — run2#5505's report, factually accurate about the code shape).
+  The Class C family-extension fix lane STOPPED with ZERO EDITS on BOTH independent gates:
+  (1) DOCUMENTED INTENTIONAL DIVERGENCE — the 2024 twin's own JSDoc (`:18-25`: "callers either keep
+  their existing `?.bonus || 0` display tolerance or refuse the row") + its guard-test family
+  (`attackCalc2024-abilities-guard.test.js:10-13`: "that tolerance is the BLESSED consumer contract,
+  pinned here once per shape — fallback row on both") document the tolerance as the adjudicated contract
+  at this exact seam; (2) BLOCKING FIXTURES — 4 live tests pin the laundering
+  (abilities-guard `:110-127`, `:158-172`, `:174-182`, `:209-220` — the last ALSO pins SILENCE via
+  `expect(errSpy).not.toHaveBeenCalled()`, so the 5e refusal shape fails on both the row count and the
+  zero-error pin; verified live-green 16/16). Bonus evidence: the 5e census itself
+  (`attackCalc-5e-fallback-guard.test.js:31-33`) already records the twin as "report-only...
+  family-extension candidate, out of fixpass#965's fence (reported, not fixed here)". Per the charter's
+  Class C clause ("divergent or ambiguous instances return to the owner"), the OWNER BINARY:
+  **(a)** keep 2024 tolerant — close as by-design + amend the 5e census's "family-extension candidate"
+  note; or **(b)** rule the 2024 tolerance an oversight — authorize the test-flip + conversion as a
+  follow-on. The 5e/2024 cross-ruleset divergence at this seam is the substance of the ruling.
+
+Informational (no action): (a) `SymbolTriggerModal.jsx:37,118-120` — `clearedExternallyRaisedRef` is
+WRITE-ONLY (set in handlePromptRetireEcho, never read anywhere in the file; in the Eyebite twins
+`SaveAttackAoeModal.jsx:2015,2519` this ref gates an aggregate external-clear disclosure row that does
+NOT exist here — dead state / half-ported idiom; untestable as observable behavior, no pin) (run2#5496).
+(b) `commandService.js:20` — `action.spellSlotLevel` is write-only for the command lane
+(`handleCommand` reads only automation/name/metaCtx — `commandHandler.js:68-223`; only
+sculptSpellsHandler.js:60 / expertDivinationHandler.js:24 read the field, for their own types) — the
+slot guard at `:5-8` validates a field nothing consumes HERE; reachable + now pinned (run2#5506 added
+the guard test), but envelope-uniformity-vs-vestigial is a semantics call (`action.spell` at `:19`
+likewise unread — benign envelope carry). (c) `attackCalc.js:653` — stale comment cite
+(abilityCalc.js:18 → actually :22) — comment bucket (run2#5505). (d) `applyTacticalMasterChoice` logs
+the ability_use row BEFORE the lastAttack-target guard (a stale-modal confirm can log "changed
+mastery" without applying) — but it byte-mirrors the hook lane's `useCharActionsCleave.js:176-190`
+ordering BY DESIGN; observation only (run2#5510). (e) DEDUP note (same treatment as the #468
+spellGateHelpers dedup — no charter class covers pure dedup): `handleNpcSaveDamage.js:266-291`
+DUPLICATES `saveProcessing.js`'s condition-immunity-suppression logic (logConditionImmunitySuppression +
+the per-condition loop) — two implementations of the same Class D log-honesty contract; a dedup refactor
+would let the twin test files consolidate; rides a future source turn (run2#5499).
+
+**VESTIGIAL-MECHANISM SWEEP BUCKET — now 4 members** (rides a green-lit family sweep, owner/orchestrator
+call on when): the #5380 unreachable `!name` guard family (GenerateSettlementMapModal/GenerateTerrainModal/
+GenerateDungeonModal) · the #5391 `settlementAuthoring.js:202` rederive param · this batch's #5496
+`clearedExternallyRaisedRef` write-only ref · this batch's #5506 `commandService.js:20` write-only
+spellSlotLevel + its `:5-8` guard.
+
+Tidy notes (0 new this batch — every lane's sibling division verified clean; the #470 notes stand:
+sanctuarySave.test.js detector-mock alignment, sseClient.test.js fan-out pin, handleSanctuarySave.
+save-dismissed mirror gap).
+
+## Batch #472 (2026-12-27, IN PROGRESS at owner stop order) — passes run2#5512–#5521 (9 gate-passed) + 2 lanes in flight + 2 aborted
+
+Owner short-list addition (1 ⚠):
+- ⚠ `protectionFromEvilAndGoodHandler.js:78-94 + :160` — the APPLY-face range refusal still makes
+  the false post-spend "Nothing spent." claim: the shared `refuseMissingProtectionRange` returns a
+  popup ending "Nothing spent." (:91) and writes a `logFeatureRefusal` row with the same tail
+  (`refusalLog.js:44`) — yet the apply face runs AFTER the confirm lane pays holy water + slot (per
+  the file's own `:31-36` doctrine). The DURATION face was re-shaped to zero-writes/no-claim under
+  #1078/#1163 for exactly this reason; the range face at the apply entry was not. The test
+  ("refuses with zero writes when the spell row carries no range", apply face) HONESTLY PINS this
+  broken behavior. The fix SHAPE is adjudicated-derivable (the #1078/#1163 precedent — unlike
+  #5412's ambiguity), but the honest pin + the fix lanes' no-test-edit rule make this a PAIRED
+  source+test change requiring an owner ruling. OWNER BINARY: **(a)** extend the no-false-claim
+  doctrine to the range face — authorize the paired source+test change; or **(b)** accept the
+  apply-face claim as-is. (run2#5515.)
+
+Informational (no action): (a) `greaterInvisibilityHandler.js:28-29` — the source's own comment
+documents that the `greater_invisibility_target_selection` popup has ZERO JSX consumers (a dead-end
+reachable only via the slot-charging trigger route) — "worth a future look, reported not fixed"
+(run2#5513). (b) `shieldOfFaithHandler.test.js` header cites the display face as
+"shieldOfFaith.test.jsx" but the disk file is "DiceRollResult.shieldOfFaith.test.jsx" — cosmetic
+in-file drift, left untouched by the lane (run2#5516). (c) The PFEG coverage map: every PFEG
+sibling MOCKS the handler — run2#5515's lane is the sole real executor (run2#5515). (d) Elemental
+Attunement two-field contract verified intentional: `saveType:'STR'` (the target's save type) /
+`saveAbility:'WIS'` (the DC face via buildSaveDc) — consistent with
+bonusAttacksHandler.s288-elemental-strikes.test.js:110 + the savePrompt.js:49-53 no-fallback idiom
+(run2#5521).
+
+PRESERVATION WATCH — RESOLVED (disk-verified at the #5523 gate): the save-contract disk pins
+(saveType/saveDc/saveAbility + the expend cost + the duration bytes) have exactly one home —
+`CharSpecialActions.elementalAttunement.test.jsx` (:154-162 after the lane's edits: the B3 CAUTION
+#1126 comment + cost {focus_points:1} + saveType 'STR' + saveDc 'ability' + saveAbility 'WIS' +
+duration '10_minutes' + the book-true prose anchors) — the lane preserved them VERBATIM per the
+#5521 recommendation #1 warning, and its header now records the never-trim sole-home ownership.
+
+Tidy notes (3): `invisibilityHandler.test.js` header line 10 ("its S73 block is a duplicate of this
+lane's; removal queued") is now STALE — the removal was executed by run2#5513's S73-duplicate
+deletion; update at that file's turn, VERIFY-FIRST. `ElementalAttunementModal.phase-flow.test.jsx:152`
+could OPTIONALLY absorb the deactivation lane's stronger live-store read (`cells.get(focusPoints) === 4`
+after the second tap) as store-level double-charge proof — its call-count assertions already catch the
+regression; sibling-owned, rides that turn (run2#5520). `shieldOfFaithHandler.test.js` header
+display-face name drift (informational (b)) — one-word comment fix, rides any future natural turn
+(run2#5516).
+
+Informational (no action): (a) `Map.jsx:673` — `handleRenameClicked(event, item, defaultName)` never reads
+its `event` parameter (dead param; both the click event and the keyboard `undefined` ignored by the body)
+(run2#5440); triaged informational/deferred per the #5391 precedent (mechanism on a LIVE function;
+deletion would encode the current call pattern; vestigial-vs-intended is a semantics call), NOT
+auto-dispatched. (b) `getPlayerImage` uses `startsWith('http')`, which also matches hypothetical
+`httpfoo/x.png` — harmless edge, no action recommended (run2#5442). (c) `PartyMarkerLayer.jsx:38/:91` —
+`disabled` read inside handlePointerDown but declared later (TDZ smell; safe — the closure runs
+post-render) (run2#5438). (d) campaignKeys family-consolidation record re-confirmed from run2#5446's
+evidence (all seven tier files share the identical 2-assertion shape; still not actionable now).
+(e) Cross-file cite-rotation family (report-only; convert at each file's turn, VERIFY-FIRST):
+`ma1071-pincer-staff-dc0-gate.test.jsx` header cites stale `MonsterCardModal.jsx:1624` for the dcSuccess
+`|| null` / >0 collapse (code now at `:1686-1692`) (run2#5433); four sibling headers cite stale
+`MonsterCardHelpers.js:383` for the extractor (actually `:455`): `saveProcessing.ma2021-thunderbird-wing-clap.
+test.js:7`, `saveProcessing.ma2045-typhon-earthquake.test.js:7`, `saveProcessing.ma2078-zmey-dust-storm.
+test.js:7`, `monsterLegendaryUses.ma1982-scylla-shriek-save-effect.test.js:7` (run2#5434).

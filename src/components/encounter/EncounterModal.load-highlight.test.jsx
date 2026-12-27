@@ -1,13 +1,15 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-26 22:55:31
 /* Lane: Load-modal row pre-highlight for the starter-checklist "Join <wave>"
  * deep link (backlog 2026-12-05, run AT) — the builder hands EncounterModal
  * the step's exact wave name via `highlightName`; the matching row gains
  * .encounter-list-item--highlighted and is scrolled into view, so loading it
- * is ONE click on that row. Owned here (modal DOM): highlight class placement,
- * sibling unaffected, scrollIntoView fires, missing-row honest face (no match
- * → no highlight, no error), and no-highlight default. Builder-side signal
- * threading + toolbar no-bleed live in EncounterBuilder.auto-open-load.test.jsx. */
+ * is ONE click on that row. Owned here (modal DOM): highlight class placement
+ * on EXACTLY the named row (siblings untouched), the scroll target being the
+ * highlighted row itself, and the honest face for both no-name and stale-name
+ * (no match → no highlight, no scroll, no error). Builder-side signal
+ * threading + toolbar no-bleed live in EncounterBuilder.auto-open-load.test.jsx;
+ * the closed-modal render gate lives in EncounterModal.test.jsx. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import EncounterModal from './EncounterModal.jsx';
@@ -52,29 +54,26 @@ describe('EncounterModal — deep-link highlight of the named load row', () => {
         delete Element.prototype.scrollIntoView;
     });
 
-    it('highlights EXACTLY the named row and scrolls it into view', () => {
+    it('highlights EXACTLY the named row, scrolls THAT row into view, and keeps it one-click loadable', () => {
         render(<EncounterModal {...createProps({ highlightName: 'Dungeon Wave 2' })} />);
 
-        expect(rowFor('Dungeon Wave 2')).toHaveClass('encounter-list-item--highlighted');
+        const target = rowFor('Dungeon Wave 2');
+        expect(target).toHaveClass('encounter-list-item--highlighted');
         expect(rowFor('Dungeon Wave 1')).not.toHaveClass('encounter-list-item--highlighted');
         expect(rowFor('Dungeon Wave 3')).not.toHaveClass('encounter-list-item--highlighted');
-        expect(scrollSpy).toHaveBeenCalled();
+        // The scroll lane targets the highlighted row itself — not a sibling.
+        expect(scrollSpy).toHaveBeenCalledTimes(1);
+        expect(scrollSpy.mock.contexts[0]).toBe(target);
         // The highlighted row's Load button stays a normal one-click lane.
         expect(screen.getByRole('button', { name: 'Load "Dungeon Wave 2"' })).toBeEnabled();
     });
 
-    it('no highlightName (plain toolbar Load) — every row renders un-highlighted', () => {
-        render(<EncounterModal {...createProps()} />);
-
-        WAVES.forEach((enc) => {
-            expect(rowFor(enc.name)).not.toHaveClass('encounter-list-item--highlighted');
-        });
-        expect(scrollSpy).not.toHaveBeenCalled();
-    });
-
-    it('a named row that no longer exists opens honestly: no highlight, no scroll, no error', () => {
+    it.each([
+        [undefined, 'no highlightName (plain toolbar Load)'],
+        ['Dungeon Wave 9', 'a stale highlightName whose row no longer exists'],
+    ])('honest face — %s: no row highlighted, no scroll, no error', (highlightName) => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        render(<EncounterModal {...createProps({ highlightName: 'Dungeon Wave 9' })} />);
+        render(<EncounterModal {...createProps({ highlightName })} />);
 
         WAVES.forEach((enc) => {
             expect(rowFor(enc.name)).not.toHaveClass('encounter-list-item--highlighted');
@@ -82,11 +81,5 @@ describe('EncounterModal — deep-link highlight of the named load row', () => {
         expect(scrollSpy).not.toHaveBeenCalled();
         expect(errorSpy).not.toHaveBeenCalled();
         errorSpy.mockRestore();
-    });
-
-    it('a closed modal renders nothing and never throws with a pending highlight', () => {
-        render(<EncounterModal {...createProps({ isOpen: false, highlightName: 'Dungeon Wave 1' })} />);
-        expect(screen.queryByRole('button', { name: 'Load "Dungeon Wave 1"' })).not.toBeInTheDocument();
-        expect(scrollSpy).not.toHaveBeenCalled();
     });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-21
+// @maintained-by-ai 2026-12-27 06:57:52
 // #38 (owner-ordered W-BUILDS resume-wiring — the B4-8 FACET-1 DEFERRED resume
 // family): the tacticalMaster / shieldBash pause subclasses now JOIN the
 // pause/resume flow on the standalone damage seam (resolveAttackDamageStandalone)
@@ -14,13 +14,30 @@
 // - shieldBash: the CharSpells melee spell casts + the CharReactions Reactive-Spell
 //   face (noSavePath stamps no OA marker).
 //
-// Strongest form: each test proves the wired faces (the seam's buildTacticalMaster-
-// Payload / buildShieldBashPayload legs) CLOSE the modal AND resume the paused
-// pipeline — the downstream fixture step runs on the SAME ctx with the latch marker
-// merged at the pause. A reverted routePauseState branch (the stranding mutant)
-// fails the routing pins; a dropped resume leg fails the downstream pins.
+// Strongest form: each face is pinned END-TO-END on the REAL pipeline engine —
+// the pause routes to the wired payload (props verbatim + the lane's deps + the
+// wired confirm/dismiss legs), the legs CLOSE the modal and RESUME the paused
+// chain, and the downstream fixture step runs on the SAME ctx with the latch
+// marker merged at the pause. A reverted routePauseState branch (the stranding
+// mutant) fails the routing pins; a dropped resume leg fails the downstream pins;
+// a post-resume re-route fails the close-once pins. The Topple lane pins BOTH
+// save outcomes (Prone + outcome rows on failure only).
 // The seam mechanics mirror the hook lane's WM-003/FT-074 twins
 // (useAttackDamageResolution.tacticalMaster.test.js / .shieldBashResume.test.js).
+//
+// Not restated here (lane map):
+// - the byte-exact rollDamage tuple / minimalCtx contract → standalone.test.js
+//   (the same proceedWithDamage closure — the pins here subset it per the hook
+//   twins' precedent; this lane proves damage landed BEFORE the pause, once);
+// - the hook-lane resume mechanics (allow-list gates, stash-instance identity,
+//   latch clearing, double-resume inertness) → tacticalMaster.test.js /
+//   shieldBashResume.test.js;
+// - the hook-lane confirm internals (handleTacticalMasterConfirm /
+//   applyToppleMastery) → useCharActionsCleave.test.js — the standalone lane
+//   carries its OWN mirror (applyTacticalMasterChoice / applyToppleConfirmSave),
+//   which this file pins;
+// - the HOST rendering of the wired payloads (CharReactions / CharSpecialActions
+//   / CharSpells resumeFamilyHost lanes) — those mock this seam.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const grv = vi.fn();
@@ -215,16 +232,15 @@ describe('#38 standalone seam — tacticalMaster resume pause (the weapon-OA / R
       if (key === 'activeConditions') return ['Grappled'];
       return null;
     });
-    createSaveListener.mockReturnValue({ promptId: 'p1', promise: Promise.resolve({ success: false }) });
     setModalState = vi.fn();
     rollDamage = vi.fn();
   });
 
-  it('routes the post-damage pause to tacticalMasterPending with the wired faces — the hit\'s damage already landed', async () => {
+  it('routes the post-damage pause to tacticalMasterPending with the wired faces (the hit\'s damage already landed), and onClose applies nothing + closes + resumes — the downstream consumer runs on the same ctx with the latch marker', async () => {
     await run(setModalState, rollDamage);
 
     // The resume-family trait: proceedToDamage is UPSTREAM — the damage landed
-    // BEFORE the pause, byte-exact, once.
+    // BEFORE the pause, once.
     expect(rollDamage).toHaveBeenCalledTimes(1);
     expect(rollDamage.mock.calls[0][0]).toEqual(expect.objectContaining({
       name: 'Longsword', formula: '1d8 [slashing]', total: 5, rolls: [5], modifier: 0,
@@ -245,15 +261,16 @@ describe('#38 standalone seam — tacticalMaster resume pause (the weapon-OA / R
     // The chain is PAUSED — the downstream mastery consumer has not run (the
     // stranding face the wiring closes).
     expect(globalThis.__RF_DOWNSTREAM__).toBeUndefined();
-  });
-
-  it('onClose closes the modal and resumes the paused chain — the downstream consumer runs on the same ctx with the latch marker', async () => {
-    await run(setModalState, rollDamage);
-    const payload = routedPayload(setModalState, 'tacticalMasterPending');
 
     await payload.onClose();
 
+    // Dismiss applies NOTHING — the mastery lane is onConfirm's.
+    expect(applyMasteryEffect).not.toHaveBeenCalled();
+    // The modal closes once and never re-opens: route + close = exactly two
+    // setModalState calls (the engine consumes the pause on completion, so the
+    // post-resume routePauseState short-circuits).
     expect(setModalState).toHaveBeenCalledWith({ tacticalMasterPending: null });
+    expect(setModalState).toHaveBeenCalledTimes(2);
     // The resume allow-list ('tacticalMaster') approved the pause and the chain
     // continued off tactical:done — the latch marker the engine merged at the
     // pause reached the consumer. A dropped resume leg leaves this undefined.
@@ -276,45 +293,67 @@ describe('#38 standalone seam — tacticalMaster resume pause (the weapon-OA / R
     }));
     expect(applyMasteryEffect).toHaveBeenCalledWith('Push', playerStats, CAMPAIGN, 'Goblin 1');
     expect(setModalState).toHaveBeenCalledWith({ tacticalMasterPending: null });
+    expect(setModalState).toHaveBeenCalledTimes(2); // route + close, no re-open
     expect(globalThis.__RF_DOWNSTREAM__).toBe(true);
   });
 
-  it('Topple pick takes the CON save lane — failure writes Prone + the outcome rows, and never applies the mastery effect', async () => {
+  // Both save outcomes: the prompt row logs BEFORE the save resolves (shared),
+  // Prone + the outcome rows land on FAILURE only — a success that still wrote
+  // Prone is a rules-visible bug (the hook lane pins the same negative in
+  // useCharActionsCleave.test.js). DC = 8 + STR 3 + prof 2 = 13; the weapon-row
+  // lookup falls back to Strength (the applyToppleConfirmSave mirror).
+  it.each([
+    { outcome: 'failed', success: false },
+    { outcome: 'succeeded', success: true },
+  ])('Topple pick takes the CON save lane — $outcome save', async ({ success }) => {
+    createSaveListener.mockReturnValue({ promptId: 'p1', promise: Promise.resolve({ success }) });
     await run(setModalState, rollDamage);
     const payload = routedPayload(setModalState, 'tacticalMasterPending');
 
     await payload.onConfirm('Topple');
 
-    // The confirm-lane save listener (DC = 8 + STR 3 + prof 2 = 13; the weapon
-    // row lookup falls back to Strength — the applyToppleConfirmSave mirror).
     expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
       targetName: 'Goblin 1',
       saveType: 'CON',
       saveDc: 13,
     }));
-    // Failure → Prone appended to the target's conditions (the existing row kept).
-    expect(srv).toHaveBeenCalledWith('Goblin 1', 'activeConditions', ['Grappled', 'prone'], CAMPAIGN);
+    // The prompt row logs before the save resolves — both outcomes share it.
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
       type: 'save_result',
-      rollType: 'save-topple',
-      success: false,
+      saveType: 'CON',
+      saveDc: 13,
+      success: null,
     }));
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-      type: 'ability_use',
-      abilityName: 'Topple',
-      description: 'Thorin used Topple on Goblin 1 — target failed CON save (DC 13, weapon Strength), fell Prone.',
-    }));
-    // A Topple pick never flows through applyMasteryEffect (the save lane owns it).
+    if (!success) {
+      // Failure → Prone appended to the target's conditions (the existing row
+      // kept) + the outcome rows.
+      expect(srv).toHaveBeenCalledWith('Goblin 1', 'activeConditions', ['Grappled', 'prone'], CAMPAIGN);
+      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+        type: 'save_result',
+        rollType: 'save-topple',
+        success: false,
+      }));
+      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+        type: 'ability_use',
+        abilityName: 'Topple',
+        description: 'Thorin used Topple on Goblin 1 — target failed CON save (DC 13, weapon Strength), fell Prone.',
+      }));
+    } else {
+      // Success → zero condition writes + zero outcome rows (the prompt row only).
+      expect(srv).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ rollType: 'save-topple' }));
+      expect(addEntry).not.toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ abilityName: 'Topple' }));
+    }
+    // A Topple pick never flows through applyMasteryEffect (the save lane owns
+    // it), the modal closes once, and the chain resumes.
     expect(applyMasteryEffect).not.toHaveBeenCalled();
     expect(setModalState).toHaveBeenCalledWith({ tacticalMasterPending: null });
+    expect(setModalState).toHaveBeenCalledTimes(2);
     expect(globalThis.__RF_DOWNSTREAM__).toBe(true);
   });
 
   it('onConfirm without a lastAttack target applies nothing — but still closes + resumes (the chain never strands)', async () => {
-    grv.mockImplementation((creature, key) => {
-      if (key === 'lastAttack') return null;
-      return null;
-    });
+    grv.mockReturnValue(null);
     await run(setModalState, rollDamage);
     const payload = routedPayload(setModalState, 'tacticalMasterPending');
 
@@ -322,6 +361,7 @@ describe('#38 standalone seam — tacticalMaster resume pause (the weapon-OA / R
 
     expect(applyMasteryEffect).not.toHaveBeenCalled();
     expect(setModalState).toHaveBeenCalledWith({ tacticalMasterPending: null });
+    expect(setModalState).toHaveBeenCalledTimes(2);
     expect(globalThis.__RF_DOWNSTREAM__).toBe(true);
   });
 });
@@ -342,9 +382,12 @@ describe('#38 standalone seam — shieldBash resume pause (the melee-cast / Reac
     rollDamage = vi.fn();
   });
 
-  it('routes the post-damage pause to shieldBashModal with the wired onClose — the hit\'s damage already landed', async () => {
+  it('routes the post-damage pause to shieldBashModal with the wired onClose (the hit\'s damage already landed), and onClose clears + dispatches the refresh pair + resumes the paused chain', async () => {
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
     await run(setModalState, rollDamage);
 
+    // The resume-family trait: proceedToDamage is UPSTREAM — the hit's damage
+    // landed BEFORE the pause, once.
     expect(rollDamage).toHaveBeenCalledTimes(1);
 
     const payload = routedPayload(setModalState, 'shieldBashModal');
@@ -357,13 +400,8 @@ describe('#38 standalone seam — shieldBash resume pause (the melee-cast / Reac
     }));
     expect(typeof payload.onClose).toBe('function');
 
+    // The chain is PAUSED — the post-bash consumer has not run.
     expect(globalThis.__RF_DOWNSTREAM__).toBeUndefined();
-  });
-
-  it('onClose clears the modal, dispatches the two refresh events, and resumes the paused chain', async () => {
-    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
-    await run(setModalState, rollDamage);
-    const payload = routedPayload(setModalState, 'shieldBashModal');
 
     await payload.onClose();
 
@@ -373,6 +411,8 @@ describe('#38 standalone seam — shieldBash resume pause (the melee-cast / Reac
     expect(dispatchSpy.mock.calls.some(([e]) => e?.type === 'target-effects-updated')).toBe(true);
     expect(dispatchSpy.mock.calls.some(([e]) => e?.type === 'combat-summary-updated')).toBe(true);
     dispatchSpy.mockRestore();
+    // Route + close, and nothing after the resume — the modal never re-opens.
+    expect(setModalState).toHaveBeenCalledTimes(2);
     // The resume allow-list ('shieldBashRider' + 'shieldBash') approved the pause
     // and the post-bash chain continued. A dropped resume leg leaves this undefined.
     expect(globalThis.__RF_DOWNSTREAM__).toBe(true);

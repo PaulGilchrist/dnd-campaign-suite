@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-26 19:51:20
 // MapsManager.rename-refusal-keeps-open.test.jsx — backlog 2026-11-26: a
 // duplicate-name or non-kebab rename commit used to CLOSE the inline editor,
 // so the banner ("A map with that name already exists" /
@@ -8,15 +8,22 @@
 // the hex POI rename lane (handleRenamePoi returns false, editor stays open
 // with the pending text) — the maps-manager gate branches now mirror it:
 // refused commits keep the editor armed, preserve value + focus, show the
-// inline banner, and write nothing. Enter and Confirm refuse identically;
-// blank/same-name silent closes and the Cancel/Escape/blur revert lanes are
-// untouched. Harness mirrors MapsManager.rename-sibling-lock.test.jsx.
+// inline banner, and write nothing. Blank/same-name commits stay silent
+// closes. Scope: the Cancel/Escape/blur revert lanes are pinned by
+// MapsManager.rename-cancel-error / .rename-confirm-cancel / .rename-blur-revert,
+// and the sibling-row lock census by MapsManager.rename-sibling-lock — this
+// file only proves a refusal keeps the editor ARMED, from which the
+// render-time lock derivation follows.
+// Trimmed 2026-12-26: the Enter/Confirm dup refusals consolidated into one
+// it.each; the "sibling lock census holds while a refusal stays armed" test
+// removed as redundant (armed ⇒ locked is rename-sibling-lock's census,
+// refusal ⇒ armed is pinned here).
+// Harness mirrors MapsManager.rename-sibling-lock.test.jsx.
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MapsManager from './MapsManager.jsx';
 
-const LOCK_TITLE = 'Rename editor open on another row — confirm or cancel that rename first';
 const DUP_COPY = 'A map with that name already exists';
 const KEBAB_COPY = 'Map name must contain letters or numbers';
 
@@ -51,15 +58,6 @@ const twoMaps = () => [
 
 const armedInput = () => screen.getByPlaceholderText('Rename to…');
 
-const rowOf = (name) => screen.getByText(name).closest('li');
-const armedRow = () => armedInput().closest('li');
-
-/** Every action button in a row except the ones whose accessible name is in
- *  `except` (used to skip the armed row's Confirm/Cancel pair). */
-const actionButtonsOf = (name, except = []) =>
-    Array.from(rowOf(name).querySelectorAll('.maps-manager-item-actions button'))
-        .filter(b => !except.includes(b.getAttribute('aria-label')));
-
 describe('MapsManager — refused rename commits keep the editor open with the pending value', () => {
     let props;
 
@@ -83,41 +81,35 @@ describe('MapsManager — refused rename commits keep the editor open with the p
         return input;
     };
 
-    it('duplicate commit via Enter is REFUSED: editor open, value and focus intact, banner shown, zero writes (criteria 1 + 3)', async () => {
+    it.each([
+        ['Enter', (input) => fireEvent.keyDown(input, { key: 'Enter' })],
+        ['Confirm', () => {
+            // onMouseDown preventDefault is what keeps the blur-revert from
+            // tearing the editor down under the click; fireEvent.mouseDown
+            // returns false only when the handler cancelled the event.
+            const confirm = screen.getByRole('button', { name: 'Confirm rename for "Battle Arena"' });
+            expect(fireEvent.mouseDown(confirm)).toBe(false);
+            fireEvent.click(confirm);
+        }],
+    ])('duplicate commit via %s is REFUSED: editor open, value and focus intact, banner shown, zero writes', async (_lane, commit) => {
         const input = await armRename();
         fireEvent.change(input, { target: { value: 'Test Map' } });
-        fireEvent.keyDown(input, { key: 'Enter' });
+        commit(input);
 
         await waitFor(() => expect(screen.getByText(DUP_COPY)).toBeInTheDocument());
-        // The SAME input is still mounted, holding the rejected text, focused.
+        // The SAME input node is still mounted, holding the rejected text,
+        // focused — a keep-open, not a close-and-revert.
         expect(armedInput()).toBe(input);
         expect(input).toHaveValue('Test Map');
         expect(document.activeElement).toBe(input);
-        // Refused, not committed: the row still displays its OLD name (the
-        // armed editor's accessible name and the sibling controls all name
-        // 'Battle Arena'), and no rename request ever hit the service.
+        // Refused, not committed: the editor still names its ORIGINAL row and
+        // the sibling row still displays its own name — nothing was renamed.
         expect(input).toHaveAccessibleName('New name for "Battle Arena"');
         expect(screen.getByText('Test Map')).toBeInTheDocument();
         expect(mapsService.renameMap).not.toHaveBeenCalled();
     });
 
-    it('duplicate commit via the Confirm button refuses identically, and its mousedown keeps focus off the blur lane (criterion 1)', async () => {
-        const input = await armRename();
-        fireEvent.change(input, { target: { value: 'Test Map' } });
-        const confirm = screen.getByRole('button', { name: 'Confirm rename for "Battle Arena"' });
-
-        // onMouseDown preventDefault is what keeps the blur-revert from
-        // tearing the editor down under the click (live probe law).
-        expect(fireEvent.mouseDown(confirm)).toBe(false);
-        fireEvent.click(confirm);
-
-        await waitFor(() => expect(screen.getByText(DUP_COPY)).toBeInTheDocument());
-        expect(armedInput()).toHaveValue('Test Map');
-        expect(document.activeElement).toBe(input);
-        expect(mapsService.renameMap).not.toHaveBeenCalled();
-    });
-
-    it('non-kebab commit is REFUSED the same way through Enter and Confirm (criterion 2)', async () => {
+    it('non-kebab commit is REFUSED the same way through Enter and Confirm', async () => {
         const input = await armRename();
 
         // Enter lane.
@@ -127,37 +119,22 @@ describe('MapsManager — refused rename commits keep the editor open with the p
         expect(armedInput()).toHaveValue('!!!');
         expect(mapsService.renameMap).not.toHaveBeenCalled();
 
-        // Confirm lane refuses on a different junk value too.
-        fireEvent.change(input, { target: { value: '???' } });
+        // Confirm lane, from a FRESH arm: Cancel drops the live banner first
+        // so the second refusal is observable in its own right (with the Enter
+        // leg's banner still up, the check would pass even if Confirm refused
+        // nothing).
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel rename for "Battle Arena"' }));
+        expect(screen.queryByText(KEBAB_COPY)).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Rename "Battle Arena"' }));
+        const fresh = armedInput();
+        fireEvent.change(fresh, { target: { value: '???' } });
         fireEvent.click(screen.getByRole('button', { name: 'Confirm rename for "Battle Arena"' }));
         await waitFor(() => expect(screen.getByText(KEBAB_COPY)).toBeInTheDocument());
         expect(armedInput()).toHaveValue('???');
         expect(mapsService.renameMap).not.toHaveBeenCalled();
     });
 
-    it('sibling lock census holds while a refused edit stays armed (criterion 6)', async () => {
-        const input = await armRename();
-        fireEvent.change(input, { target: { value: 'Test Map' } });
-        fireEvent.keyDown(input, { key: 'Enter' });
-        await waitFor(() => expect(screen.getByText(DUP_COPY)).toBeInTheDocument());
-
-        // The armed row keeps its highlight and live Confirm/Cancel; every
-        // sibling stays dimmed with disabled, cause-titled buttons.
-        expect(armedRow().className).toContain('renaming');
-        expect(armedRow().className).not.toContain('rename-locked');
-        expect(rowOf('Test Map').className).toContain('rename-locked');
-        const buttons = actionButtonsOf('Test Map');
-        expect(buttons.length).toBeGreaterThanOrEqual(6);
-        for (const b of buttons) {
-            expect(b.disabled).toBe(true);
-            expect(b.getAttribute('title')).toBe(LOCK_TITLE);
-        }
-        expect(screen.getByRole('button', { name: 'Confirm rename for "Battle Arena"' })).toBeEnabled();
-        expect(screen.getByRole('button', { name: 'Cancel rename for "Battle Arena"' })).toBeEnabled();
-        expect(mapsService.renameMap).not.toHaveBeenCalled();
-    });
-
-    it('fix-in-place: after a refusal, a valid unique name commits via Confirm with exactly one write and a closed editor (criterion 4)', async () => {
+    it('fix-in-place: after a refusal, a valid unique name commits with exactly one write and a closed editor', async () => {
         const input = await armRename();
         fireEvent.change(input, { target: { value: 'Test Map' } });
         fireEvent.keyDown(input, { key: 'Enter' });
@@ -174,7 +151,7 @@ describe('MapsManager — refused rename commits keep the editor open with the p
         expect(screen.getByRole('button', { name: 'Rename "Battle Arena"' })).toBeInTheDocument();
     });
 
-    it('close lanes unchanged from a refusal: blank and same-name commits still silently close, zero writes (criterion 5)', async () => {
+    it('close lanes unchanged from a refusal: blank and same-name commits still silently close, zero writes', async () => {
         const input = await armRename();
 
         // Dup refusal arms the banner...
@@ -183,19 +160,20 @@ describe('MapsManager — refused rename commits keep the editor open with the p
         await waitFor(() => expect(screen.getByText(DUP_COPY)).toBeInTheDocument());
 
         // ...a blank commit is still the silent cancel: closes, drops the
-        // banner, writes nothing.
+        // banner, writes nothing, and the row's own name stands.
         fireEvent.change(input, { target: { value: '   ' } });
         fireEvent.keyDown(input, { key: 'Enter' });
-        expect(screen.queryByPlaceholderText('Rename to…')).not.toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByPlaceholderText('Rename to…')).not.toBeInTheDocument());
         expect(screen.queryByText(DUP_COPY)).not.toBeInTheDocument();
+        expect(screen.getByText('Battle Arena')).toBeInTheDocument();
         expect(mapsService.renameMap).not.toHaveBeenCalled();
 
-        // Same-name commit: silent close again.
+        // Same-name commit: silent close again, zero writes.
         fireEvent.click(screen.getByRole('button', { name: 'Rename "Battle Arena"' }));
         const fresh = armedInput();
         fireEvent.keyDown(fresh, { key: 'Enter' });
         await waitFor(() => expect(screen.queryByPlaceholderText('Rename to…')).not.toBeInTheDocument());
-        expect(screen.queryByText(DUP_COPY)).not.toBeInTheDocument();
         expect(mapsService.renameMap).not.toHaveBeenCalled();
+        expect(screen.getByText('Battle Arena')).toBeInTheDocument();
     });
 });

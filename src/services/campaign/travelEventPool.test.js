@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-27 00:49:19
 // travel-events-expansion plan — the pure content machinery: the ONE picker
 // (terrain filter + archetype weight bias + the per-campaign dedupe ledger +
 // the seeded re-skin pass + challenge expansion), the challenge instance/outcome
@@ -56,7 +56,7 @@ const SETPIECE_DEF = {
 };
 
 describe('shapeReadEventRows', () => {
-  it('keeps legacy rows and well-formed challenge rows, drops junk', () => {
+  it('keeps legacy rows and well-formed challenge rows, drops junk; a non-array answers []', () => {
     const rows = shapeReadEventRows([
       LEGACY_ROW, CHALLENGE_ROW,
       null, 'junk',
@@ -66,9 +66,6 @@ describe('shapeReadEventRows', () => {
     ]);
     expect(rows).toHaveLength(2);
     expect(rows.map(r => r.id)).toEqual(['plains-hazard-sinkhole', 'plains-challenge-wagon']);
-  });
-
-  it('a non-array answers []', () => {
     expect(shapeReadEventRows(null)).toEqual([]);
     expect(shapeReadEventRows('rows')).toEqual([]);
   });
@@ -135,8 +132,8 @@ describe('pickTravelEvent — terrain filter + archetype weights', () => {
 
 describe('pickTravelEvent — the dedupe ledger', () => {
   let randomSpy;
-  // A 4-row terrain pool: with 1–2 used the unused count stays ABOVE the thin
-  // threshold (pristine picks), and at 2+ used it drops to/below it (re-skin).
+  // A 4-row terrain pool: 1 used leaves 3 unused (ABOVE the thin threshold →
+  // pristine picks); 2 used leaves 2 (AT it → re-skin).
   const FOUR_ROWS = [
     LEGACY_ROW,
     OTHER_ROW,
@@ -146,15 +143,20 @@ describe('pickTravelEvent — the dedupe ledger', () => {
   beforeEach(() => { randomSpy = vi.spyOn(Math, 'random'); });
   afterEach(() => randomSpy.mockRestore());
 
-  it('filters used ids out of the pristine pool (unused above the thin threshold)', () => {
-    // 4 rows, 1 used → 3 unused (> RESKIN_THIN_UNUSED) → pristine pick.
+  it('the thin threshold is 2 unused: 3 unused stay pristine (used ids filtered out), 2 unused re-skin', () => {
+    // 4 rows, 1 used → 3 unused (> RESKIN_THIN_UNUSED) → pristine; the used id
+    // is never picked — a high roll lands on the LAST pristine row.
     randomSpy.mockReturnValue(0.99);
-    const picked = pickTravelEvent({
+    const pristine = pickTravelEvent({
       terrain: 'plains', eventRows: FOUR_ROWS, usedIds: [LEGACY_ROW.id],
     });
-    expect(picked.reskinned).toBe(false);
-    // The used id is never picked; a high roll lands on the LAST pristine row.
-    expect(picked.instance.id).toBe('plains-npc-merchant');
+    expect(pristine.reskinned).toBe(false);
+    expect(pristine.instance.id).toBe('plains-npc-merchant');
+    // 4 rows, 2 used → 2 unused (≤ 2) → re-skin.
+    randomSpy.mockReturnValue(0);
+    expect(pickTravelEvent({
+      terrain: 'plains', eventRows: FOUR_ROWS, usedIds: [LEGACY_ROW.id, OTHER_ROW.id],
+    }).reskinned).toBe(true);
   });
 
   it('re-skins when the unused pool runs empty (instance id gains the ledger suffix)', () => {
@@ -176,16 +178,6 @@ describe('pickTravelEvent — the dedupe ledger', () => {
     expect(a.instance.title).toBe(b.instance.title);
     expect(a.instance.description).toBe(b.instance.description);
     expect(a.instance.id).toBe(b.instance.id);
-  });
-
-  it('the thin threshold is 2 unused (3 unused stay pristine, 2 unused re-skin)', () => {
-    randomSpy.mockReturnValue(0);
-    // 4 rows, 1 used → 3 unused (> 2) → pristine.
-    expect(pickTravelEvent({ terrain: 'plains', eventRows: FOUR_ROWS, usedIds: [LEGACY_ROW.id] }).reskinned).toBe(false);
-    // 4 rows, 2 used → 2 unused (≤ 2) → re-skin.
-    expect(pickTravelEvent({
-      terrain: 'plains', eventRows: FOUR_ROWS, usedIds: [LEGACY_ROW.id, OTHER_ROW.id],
-    }).reskinned).toBe(true);
   });
 });
 
@@ -272,8 +264,11 @@ describe('buildChallengeInstance', () => {
 describe('determineChallengeOutcome', () => {
   const base = buildChallengeInstance(CHALLENGE_DEF, { terrain: 'plains' });
 
-  it('null while the challenge waits below both thresholds', () => {
+  it('null while the challenge waits below both thresholds (an empty roster never exhausts — the GM can still adjudicate)', () => {
     expect(determineChallengeOutcome({ ...base, successes: 1, failures: 1 }, 2, 4)).toBeNull();
+    // A zero roster must never trip the partial line (0 attempts vs 0 pairs is
+    // NOT exhaustion).
+    expect(determineChallengeOutcome(base, 0, 0)).toBeNull();
   });
 
   it('success at the success threshold (outranks a simultaneous failure line)', () => {
@@ -288,18 +283,9 @@ describe('determineChallengeOutcome', () => {
     // 2 approaches × 3 characters = 6 attempts, neither threshold reached.
     expect(determineChallengeOutcome({ ...base, successes: 1, failures: 1 }, 6, 3)).toBe('partial');
   });
-
-  it('an empty roster never exhausts (the GM can still adjudicate)', () => {
-    expect(determineChallengeOutcome(base, 0, 0)).toBeNull();
-  });
 });
 
 describe('summarizeEffects', () => {
-  it('reads "no cost" for an empty/absent list', () => {
-    expect(summarizeEffects([])).toBe('no cost');
-    expect(summarizeEffects(null)).toBe('no cost');
-  });
-
   it('summarizes every expressible kind', () => {
     expect(summarizeEffects([{ kind: 'timeLoss', cost: 1 }])).toBe('1 hex of travel lost');
     expect(summarizeEffects([{ kind: 'timeLoss', cost: 2 }])).toBe('2 hexes of travel lost');
@@ -312,10 +298,12 @@ describe('summarizeEffects', () => {
     expect(summarizeEffects([{ kind: 'reroll', count: 1 }])).toBe('+1 re-roll');
   });
 
-  it('joins multiple effects and drops unknown kinds', () => {
+  it('joins multiple effects, drops unknown kinds, and reads "no cost" for empty/absent lists', () => {
     expect(summarizeEffects([
       { kind: 'timeLoss', cost: 1 }, { kind: 'hp', mode: 'damage', amount: 3 }, { kind: 'nope' },
     ])).toBe('1 hex of travel lost · 3 damage each');
+    expect(summarizeEffects([])).toBe('no cost');
+    expect(summarizeEffects(null)).toBe('no cost');
   });
 });
 
@@ -358,18 +346,18 @@ describe('journey slot + promise hook', () => {
 });
 
 describe('abilityModifierFor', () => {
+  // A skill deliberately shares the core ability's name ('Strength' under
+  // Wisdom, bonus 9) so the core-first precedence is OBSERVABLE, not assumed.
   const stats = {
     abilities: [
       { name: 'Strength', bonus: 2, skills: [{ name: 'Athletics', bonus: 4 }] },
-      { name: 'Wisdom', bonus: 1, skills: [{ name: 'Survival', bonus: 3 }] },
+      { name: 'Wisdom', bonus: 1, skills: [{ name: 'Survival', bonus: 3 }, { name: 'Strength', bonus: 9 }] },
     ],
   };
 
-  it('reads the core ability bonus first', () => {
+  it('reads the core ability bonus first, falling through to a skill of that name', () => {
+    // 'Strength' resolves to the CORE bonus (2), never the same-named skill (9).
     expect(abilityModifierFor(stats, 'Strength')).toBe(2);
-  });
-
-  it('falls through to a skill of that name under any ability', () => {
     expect(abilityModifierFor(stats, 'Survival')).toBe(3);
     expect(abilityModifierFor(stats, 'Athletics')).toBe(4);
   });
@@ -438,13 +426,10 @@ describe('data integrity — the real /data/ files', () => {
     }
   });
 
-  it('every challenge hosts 2–4 approaches across the five kinds', () => {
-    const defs = shapeReadChallenges(travelChallengesJson);
-    const kinds = new Set(defs.map(c => c.kind));
+  it('the challenge content covers all five kinds', () => {
+    // The 2–4 approaches bound needs no loop here: shapeReadChallenges DROPS a
+    // def outside it, which fails the shape-valid length pin above first.
+    const kinds = new Set(shapeReadChallenges(travelChallengesJson).map(c => c.kind));
     expect(kinds).toEqual(new Set(['puzzle', 'chase', 'social', 'hazard', 'setpiece']));
-    for (const def of defs) {
-      expect(def.approaches.length).toBeGreaterThanOrEqual(2);
-      expect(def.approaches.length).toBeLessThanOrEqual(4);
-    }
   });
 });

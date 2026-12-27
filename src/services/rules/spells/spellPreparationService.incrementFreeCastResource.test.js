@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 05:03:01
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
 
@@ -42,12 +42,15 @@ import { readFileSync } from 'fs';
 //     get/setRuntimeValue call site in the source file carries campaignName
 //     (subsumes runtime read-arity pins here)
 //
-// MOCK CENSUS (exact-of-7 imports; same shape as the uncovered sibling):
-// MOCKED 5 state/log/combat boundaries (useRuntimeState, combatData,
-// concentrationService, storage, logService — import-side-effect isolation);
-// REAL 2 pure collaborators (metamagicRules, castingTimeUtils — never mock the
-// unit-under-test's pure collaborators). getRuntimeValue/setRuntimeValue are
-// the only exports this lane reads/writes. Campaign lockdown: 'test-campaign'.
+// MOCK CENSUS (exact-of-9 source imports; same mock shape as the uncovered
+// sibling): MOCKED 5 (useRuntimeState, combatData, concentrationService,
+// storage, logService) — useRuntimeState is the seam under test, the other 4
+// are import-side-effect isolation only; REAL 4 collaborators (metamagicRules,
+// castingTimeUtils, classFeatures, subraceSpellGrants — never mock the
+// unit-under-test's collaborators; only subraceSpellGrants is reachable on this
+// lane's graph, via the race-grant restore leg). getRuntimeValue/
+// setRuntimeValue are the only exports this lane reads/writes. Campaign
+// lockdown: 'test-campaign'.
 // ---------------------------------------------------------------------------
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {

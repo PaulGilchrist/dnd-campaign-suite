@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 03:40:28
 // MA-1582: Tarrasque legendary "Chomp (Costs 2 Actions)" was plain text with
 // zero affordance (FAIL(b)/DATA). Fix bytes: one DATA field
 // `delegates_to:"Bite"` after name, before description — the MA-0375 beholder
@@ -26,7 +26,8 @@
 // ZERO extra spend (used stays 2) — distinct from ma1579's cost-1 walk and
 // ma1883's max:2 pool. Header uses + turn-latch/exhausted/own-turn refusal
 // generics cite MA-0021 monsterLegendaryUses.test.js expend-gate/lifecycle
-// describes + ma1579:86-117, never re-added (#1102/#1103 recs applied).
+// describes + the ma1579 'cost-1 pool walk' describe, never re-added
+// (#1102/#1103 recs applied).
 //
 // DOCUMENTED ACCEPTED RESIDUAL (no code, this comment only): SWALLOW SECOND
 // OPTION UNEXPRESSIBLE — RAW "…or uses its Swallow" cannot be offered on the
@@ -39,13 +40,19 @@
 // hijack-dead sole-Bite-target pin, Swallow decoy = #948 Bite-lane inverse
 // of ma1580's Tail decoy); label test → folded into the press test's
 // production-log regex; siblings byte-lock block → deleted per recs #1102
-// (#1102: header pin owned by ma1579 — :84-87 deleted) + #1103 (Move bytes
-// @ma1581:64-87), shrunk to cites + this lane's unique proof (Chomp is the
-// ONLY delegates_to:"Bite" row); spend press → kept and STRENGTHENED with
-// cost-parse + near-miss #943; own-turn + exhausted refusals → deleted
-// (MA-0021 :93-103/:124-134 + ma1579 :98-108 own legs — same deletes ma1580
-// made by the same rec). Disk-only asserts (#1057); no wall-clock, log
-// timestamps never checked (#app); fixtures test-local → no afterEach needed.
+// (#1102: header pin owned by ma1579 — old :84-87 deleted) + #1103 (Move
+// bytes @ma1581 'disk lock' describe), shrunk to cites + this lane's unique
+// proof (Chomp is the ONLY delegates_to:"Bite" row); spend press → kept and
+// STRENGTHENED with cost-parse + near-miss #943; own-turn + exhausted
+// refusals → deleted (MA-0021 'expend / refuse / regain lifecycle'
+// describe's same-turn + exhausted its + ma1579 'cost-1 pool walk' regain
+// leg — same deletes ma1580 made by the same rec). Disk-only asserts
+// (#1057); no wall-clock, log timestamps never checked (#app); fixtures
+// test-local → no afterEach needed.
+//
+// 2026-12-27 citation refresh (batch #435): stale line-number pointers into
+// the restructured base/sibling files replaced with describe names so they
+// stop rotting.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -81,10 +88,12 @@ describe('MA-1582 monsters.json disk bytes: Tarrasque legendary "Chomp (Costs 2 
     expect(chomp.uses).toBeUndefined();
     // Raw-file anchor (#1086): the fix byte appears exactly once in
     // monsters.json — the "(Costs 2 Actions)" suffix separates this row from
-    // the MA-0580 Death Tyrant plain-"Chomp" twin (monsterLegendaryUses.test.js:1330).
+    // the MA-0580 Death Tyrant plain-"Chomp" twin (base-file 'monsters.json
+    // legendary row census' describe, Death Tyrant 'Chomp' row).
     const raw = fs.readFileSync(path.resolve(__dirname, '../../../public/data/monsters.json'), 'utf8');
     expect(raw.split('"name": "Chomp (Costs 2 Actions)",\n        "delegates_to": "Bite",').length - 1).toBe(1);
-    expect(JSON.parse(raw).find(m => m.index === 'tarrasque').legendary_actions.find(a => a.name === 'Chomp (Costs 2 Actions)').delegates_to).toBe('Bite');
+    // (the parsed-shape re-read was redundant: the `chomp` fixture above is
+    // looked up by name from this same JSON and its delegates_to is asserted.)
     // hijack-dead: exactly one Chomp row and it is the sole delegates_to:"Bite"
     // target — no shadow row re-points Bite; Swallow (the RAW second option,
     // documented residual) exists on actions[] but is never a delegate target.
@@ -92,8 +101,9 @@ describe('MA-1582 monsters.json disk bytes: Tarrasque legendary "Chomp (Costs 2 
     expect(tarrasque.legendary_actions.some(a => a.delegates_to === 'Swallow')).toBe(false);
     expect(tarrasque.actions.some(a => a.name === 'Swallow')).toBe(true);
     // Sibling lanes byte-pin their own rows — cited, not re-pinned (#1102/#1103):
-    // header uses:3 + typo + absence-of-child-uses @ma1579:39-56, Attack→Claw
-    // @ma1580:52-77, Move advisory @ma1581:64-87.
+    // header uses:3 + typo + absence-of-child-uses @ma1579 'data lock + counter
+    // arm' describe, Attack→Claw @ma1580 'disk bytes' describe, Move advisory
+    // @ma1581 'disk lock' describe.
   });
 });
 
@@ -108,7 +118,8 @@ describe('MA-1582 resolver-through-production: Chomp lands the REAL Bite attack 
     expect(bite.damage_type_primary).toBe('Piercing'); // MA-1573 capital-P disk byte
     expect(bite.hit_conditions).toEqual(['grappled', 'restrained']);
     // self-delegation guard on the real row: the master never delegates onward
-    // (no-delegate refusal vocabulary: generic MA-0022 :171-218).
+    // (no-delegate refusal vocabulary: generic MA-0022 'delegates_to resolution'
+    // describe's null ladder).
     expect(legendaryDelegateAction(tarrasque, bite)).toBeNull();
   });
 });
@@ -131,7 +142,8 @@ describe('MA-1582 Chomp pays its RAW cost-2 through the shared gate (MA-1883 clo
   });
 
   it('cost parses 2 off the disk name; legal press spends 3→1 once (odd-pool exact chunk, spends-2 log with the delegated label); next-boundary near-miss cost-2 vs 1-left refuses insufficient-cost ZERO extra spend #943', async () => {
-    // disk name → parsed cost (grammar owner ma1883:136-165; this row lands it).
+    // disk name → parsed cost (grammar owner ma1883 'legendaryActionCost'
+    // describe; this row lands it).
     expect(legendaryActionCost(chomp)).toBe(2);
     const delegate = legendaryDelegateAction(tarrasque, chomp);
     const actionName = legendaryDelegateAttackName(chomp, delegate);
@@ -145,7 +157,9 @@ describe('MA-1582 Chomp pays its RAW cost-2 through the shared gate (MA-1883 clo
 
     // Near-miss #943 at the cost-2 boundary: a legal fresh-boundary press with
     // 1 remaining costs 2 → economy-floor refusal, used stays 2 (half-spend
-    // abuse is dead). Refusal builders/vocabulary owned by ma1883:237-244.
+    // abuse is dead). Refusal builders/vocabulary owned by ma1883
+    // 'expendLegendaryUse spends the parsed cost 2' describe (even-2-pool
+    // near-miss it).
     cs.activeCreatureName = 'Bandit 2';
     const near = await expendLegendaryUse({ monsterName: 'Tarrasque 1', monster: tarrasque, actionName, action: chomp, campaignName: 'test-campaign', deps });
     expect(near.spent).toBe(false);

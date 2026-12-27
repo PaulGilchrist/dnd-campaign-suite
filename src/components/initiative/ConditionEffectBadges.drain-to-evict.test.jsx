@@ -1,17 +1,21 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:44:49
 // Drain-to-evict contract of the targetEffects bucket (backlog 2026-12-01 run
 // G): removing the LAST row via a badge × must DELETE the campaign key
 // (deleteRuntimeKey → server DELETE + null echo) instead of POSTing an empty
 // `[]` ghost bucket that survives until an Admin Clear. Mirrors
-// setSavePromptBucket (services/automation/common/savePrompt.js). The hp-
-// max-reduce leaf's drain is pinned in hpMaxReduceManualEnd.test.js; the
-// byte-exact partial-removal payloads and audit-row shapes are owned by
-// ConditionEffectBadges.target-effect-removal.test.jsx and
-// .effect-removal.test.jsx — this file owns only the empty-vs-non-empty write
-// routing: drained ⇒ exactly one deleteRuntimeKey('campaign','targetEffects')
-// and NO setRuntimeValue for that key; survivors ⇒ the whole-bucket POST with
-// zero deleteRuntimeKey churn.
+// setSavePromptBucket (services/automation/common/savePrompt.js). THIS file
+// owns the component-level DRAINED half of the empty-vs-non-empty write
+// routing for BOTH representative removal arms — the audit-logged
+// target_effect arm and the audit-silent remove_derived arm (each: exactly
+// one deleteRuntimeKey('campaign','targetEffects') and NO setRuntimeValue
+// for that key). The NON-EMPTY half (survivors ⇒ whole-bucket POST, zero
+// deleteRuntimeKey churn) is owned by targetEffectsBucket.test.js (the
+// canonical writer, both halves) plus the removal-dispatch siblings whose
+// runtime-store mocks structurally exclude deleteRuntimeKey:
+// .target-effect-removal.test.jsx (byte-exact survivor payloads via decoys
+// + the audit row) and .effect-removal.test.jsx (derived/composite arms).
+// The hp-max-reduce leaf's drain is pinned in hpMaxReduceManualEnd.test.js.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';
@@ -95,25 +99,5 @@ describe('ConditionEffectBadges - targetEffects drain-to-evict', () => {
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         // Derived lanes keep their audit-silence contract on the evict branch.
         expect(logConditionEvent).not.toHaveBeenCalled();
-    });
-
-    it('a removal that leaves ≥1 row still POSTs the whole surviving bucket and never DELETEs', () => {
-        const removal = { target: CREATURE, effect: 'sanctuary', source: 'Cleric' };
-        const survivor = { target: 'Bob', effect: 'sanctuary', source: 'Cleric' };
-        renderWithEffects([removal, survivor]);
-
-        const removeBtns = screen.getAllByTitle('Remove effect');
-        expect(removeBtns).toHaveLength(1);
-        fireEvent.click(removeBtns[0]);
-
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'campaign',
-            'targetEffects',
-            [survivor],
-            CAMPAIGN
-        );
-        expect(runtimeState.deleteRuntimeKey).not.toHaveBeenCalled();
-        expect(logConditionEvent).toHaveBeenCalledTimes(1);
     });
 });

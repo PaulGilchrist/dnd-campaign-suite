@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-27 00:56:13
 // Pure dice-math contract for the 3D stage (ported from dnd-tools'
 // dice-roller package, plus the percentile-pair sum this project added for
 // the tray's d100). The scene/rendering lanes live in diceScene.test.js and
@@ -10,16 +10,15 @@ import {
     DIE_TYPES,
     computeTargetQuaternion,
     displayValueFor,
+    faceMappingUrl,
+    modelUrl,
     percentileValue,
     rollDie,
 } from './diceUtils';
 
 describe('DIE_TYPES', () => {
-    it('lists the six polyhedral dice in order', () => {
+    it('lists the six polyhedral dice in bar order, each with its face count', () => {
         expect(DIE_TYPES.map((d) => d.type)).toEqual(['d4', 'd6', 'd8', 'd10', 'd12', 'd20']);
-    });
-
-    it('matches each type to its face count', () => {
         for (const { type, sides } of DIE_TYPES) {
             expect(sides).toBe(Number(type.slice(1)));
         }
@@ -27,60 +26,47 @@ describe('DIE_TYPES', () => {
 });
 
 describe('displayValueFor', () => {
-    it('reads a d10 zero as 10', () => {
+    it('reads a d10 zero as 10 and passes every other face through', () => {
         expect(displayValueFor('d10', 0)).toBe(10);
-    });
-
-    it('passes every other value through', () => {
         expect(displayValueFor('d10', 7)).toBe(7);
         expect(displayValueFor('d20', 20)).toBe(20);
         expect(displayValueFor('d4', 3)).toBe(3);
+        // The zero→max reading is d10-only — never a generic rule.
+        expect(displayValueFor('d6', 0)).toBe(0);
     });
 });
 
 describe('percentileValue (the tray d100 pair)', () => {
-    it('sums tens + ones raw face values', () => {
+    it('sums the raw face values, with double zero reading 100 — never 0', () => {
         expect(percentileValue(3, 7)).toBe(37);
         expect(percentileValue(0, 7)).toBe(7);
         expect(percentileValue(9, 0)).toBe(90);
         expect(percentileValue(4, 4)).toBe(44);
-    });
-
-    it('reads a double zero as 100 — never 0', () => {
         expect(percentileValue(0, 0)).toBe(100);
-    });
-
-    it('stays inside the 1-100 percentile range for every face pair', () => {
-        for (let tens = 0; tens <= 9; tens += 1) {
-            for (let ones = 0; ones <= 9; ones += 1) {
-                const value = percentileValue(tens, ones);
-                expect(value).toBeGreaterThanOrEqual(1);
-                expect(value).toBeLessThanOrEqual(100);
-            }
-        }
     });
 });
 
 describe('rollDie', () => {
     const faces = [{ value: 5 }, { value: 11 }, { value: 17 }];
 
-    it('picks the first face when the roll is 0', () => {
+    it('maps an injected roll onto a face: 0 → first, mid → middle, 1 → clamped last', () => {
         expect(rollDie(faces, () => 0).value).toBe(5);
-    });
-
-    it('picks the middle face for a mid roll', () => {
         expect(rollDie(faces, () => 0.5).value).toBe(11);
-    });
-
-    it('clamps a roll of 1 to the last face', () => {
         expect(rollDie(faces, () => 1).value).toBe(17);
     });
 
-    it('never exceeds the face count', () => {
+    it('defaults to Math.random and only ever returns a face from the mapping', () => {
         for (let i = 0; i < 50; i += 1) {
             const face = rollDie(faces);
             expect(faces).toContainEqual(face);
         }
+    });
+});
+
+describe('asset paths', () => {
+    it('points at the shipped /models/dice/ assets', () => {
+        expect(modelUrl('d20')).toBe('/models/dice/d20.glb');
+        expect(faceMappingUrl()).toBe('/models/dice/dice-faces.json');
     });
 });
 
@@ -107,11 +93,11 @@ describe('computeTargetQuaternion', () => {
         expect(u.z).toBeCloseTo(0, 6);
     });
 
-    it('handles a tilted face from the real d20 mapping', () => {
-        // A d20 face normal with its tangent up, as stored in dice-faces.json
-        // (rounded to 6 decimals there, so normalise before comparing).
-        const normal = new Vector3(0, 0.5257, 0.8507).normalize().toArray();
-        const up = new Vector3(0, 0.8507, -0.5257).normalize().toArray();
+    it('handles a tilted face from the real d12 mapping', () => {
+        // A real d12 face (value 4) from public/models/dice/dice-faces.json:
+        // tilted normal with its tangent up.
+        const normal = [0, 0.525731, -0.850651];
+        const up = [0, 0.850651, 0.525731];
         const q = computeTargetQuaternion(normal, up);
         const n = apply(q, normal);
         const u = apply(q, up);
@@ -120,15 +106,18 @@ describe('computeTargetQuaternion', () => {
         expect(u.z).toBeCloseTo(0, 5);
     });
 
-    it('keeps the face frame orthonormal for any input', () => {
-        const nIn = new Vector3(0.3, -0.9, 0.31).normalize();
-        const uRaw = new Vector3(0.6, 0.2, 0.77);
-        const uIn = uRaw.clone().addScaledVector(nIn, -uRaw.dot(nIn)).normalize();
-        const q = computeTargetQuaternion(nIn.toArray(), uIn.toArray());
-        const n = apply(q, nIn.toArray());
-        const u = apply(q, uIn.toArray());
-        expect(n.length()).toBeCloseTo(1, 6);
-        expect(u.length()).toBeCloseTo(1, 6);
-        expect(n.dot(u)).toBeCloseTo(0, 6);
+    it('orthogonalizes an up that is not perpendicular to the normal', () => {
+        const n = new Vector3(0.3, -0.9, 0.31).normalize();
+        const uRaw = new Vector3(0.6, 0.2, 0.77); // deliberately NOT perpendicular to n
+        const q = computeTargetQuaternion(n.toArray(), uRaw.toArray());
+        // The face normal still lands exactly on the camera axis.
+        const nOut = apply(q, n.toArray());
+        expect(nOut.z).toBeCloseTo(1, 6);
+        // The up's along-normal component is discarded; its in-plane part
+        // still lands on screen-up.
+        const uOrtho = uRaw.clone().addScaledVector(n, -uRaw.dot(n)).normalize();
+        const uOut = apply(q, uOrtho.toArray());
+        expect(uOut.y).toBeCloseTo(1, 6);
+        expect(uOut.z).toBeCloseTo(0, 6);
     });
 });

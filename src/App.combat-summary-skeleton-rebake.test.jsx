@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-04
+// @maintained-by-ai 2026-12-26 22:12:21
 /**
  * Skeleton-row HP re-bake at the campaign ENTER seam and at stats hydration
  * (backlog 2026-12-04 heal descent, owner ruling "re-bake route").
@@ -264,7 +264,10 @@ describe('App — skeleton HP re-bake (enter seam + stats hydration)', () => {
     ]);
 
     // Hydration failed ⇒ no truth ⇒ the hook must NOT re-POST a fake fix.
+    // (The lane genuinely RAN — stats were attempted — so the silence below
+    // is an honest no-truth refusal, not a lane that never fired.)
     await settle();
+    expect(_statsRef.calls).toBeGreaterThan(0);
     expect(boardWrites()).toHaveLength(1);
     // And no character bucket is ever authored by this lane.
     expect(posts.filter((p) => p.method === 'POST' && /\/AasimarTest$/.test(p.url))).toHaveLength(0);
@@ -344,9 +347,12 @@ describe('App — skeleton HP re-bake (enter seam + stats hydration)', () => {
     await renderAndSelect();
 
     // The enter-seam skeleton bake is status-quo on every tab; the hydration
-    // re-bake lane stays silent on a visitor tab (authoring law).
+    // re-bake lane stays silent on a visitor tab (authoring law). Truth WAS
+    // available (stats hydrated) — the silence is the origin gate, not a
+    // missing-truth no-op.
     expect(boardWrites()).toHaveLength(1);
     await settle();
+    expect(_statsRef.calls).toBeGreaterThan(0);
     expect(boardWrites()).toHaveLength(1);
     expect(boardWrites()[0][1].creatures[0]).toMatchObject({ currentHp: 1, maxHp: 1 });
   });

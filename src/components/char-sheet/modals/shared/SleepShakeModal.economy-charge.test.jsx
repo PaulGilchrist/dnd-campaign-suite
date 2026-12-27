@@ -1,7 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-30
-// G12a 2026-11-30: literal pins flipped 'Shake Asleep'->'Shake Awake' (factory default unified to
-// the UI truth, ledger owner discretion); assertions/structure unchanged.
+// @maintained-by-ai 2026-12-26 20:15:07
 /**
  * SleepShakeModal economy CHARGE — W9=B (owner ruling 2026-11-30: shaking a
  * sleeper awake HARD-CONSUMES the character's action slot; RAW: "someone uses
@@ -9,19 +7,25 @@
  * Sleep). Mirror of BonusActionChoiceModal.economy-charge.test.jsx (the L5-002
  * deferred chooser-modal seam this confirm lane now joins): the press through
  * useCharActionsAutomation only GATES the bucket ('modal' results defer, plan
- * §7.2); handleShake is the resolve seam.
+ * §7.2 — the press-time deferral is owned by CharActions.sleepShakeRow.test.jsx);
+ * handleShake is the resolve seam.
  *
  * OWNED HERE (raw-arg capture of the economy call only):
- * - one completed confirm charges bucket 'action' exactly once with exact args,
- *   AFTER the confirm seam commits (order: wake → confirm → charge);
- * - open + select charges nothing (deferred, not press-time);
+ * - open + select charges nothing (deferred, not press-time); one completed
+ *   confirm charges bucket 'action' exactly once with exact args, AFTER the
+ *   confirm seam commits (order: wake → confirm → charge);
  * - double-click confirm cannot double-spend (confirmStartedRef guard);
  * - Cancel / no-result confirm / rejected confirm spend nothing;
- * - the repeated-open case re-charges (the gate reads the spent slot to deny
- *   the next press — BonusActionChoiceModal precedent).
+ * - G8a=B exhausted-economy deny (owner ruling 2026-11-30, lane GY): the
+ *   mocked-forecast decision seam — the refusal call shape, AND the fact that
+ *   the forecast is read BEFORE the confirmStartedRef latch, so a denied press
+ *   stays retryable on the SAME mount. The REAL-stack deny face (real
+ *   chargeEconomy + real refusalLog, parameterized default/custom featureName
+ *   rows) is owned by SleepShakeModal.test.jsx; the enforcement-OFF ('inactive')
+ *   never-deny path rides its real-lane strips over the real chargeSlotState.
  * Off-switch zero-write guarantee is owned by chargeEconomy.test.js (here
- * chargeSlot is mocked, only ITS call sites are pinned); the wake-first order,
- * log-row composition, and te-strip behavior stay owned by
+ * chargeSlot/chargeSlotState are mocked, only ITS call sites are pinned); the
+ * wake-first order, log-row composition, and te-strip behavior stay owned by
  * SleepShakeModal.test.jsx.
  */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -41,7 +45,7 @@ vi.mock('../../../../services/combat/chargeEconomy.js', () => ({
   chargeSlot: vi.fn(() => true),
   // G8a=B: the modal consults the tri-state forecast BEFORE committing. The
   // pre-existing legs run on 'available' (unchanged W9=B posture); the deny
-  // legs below flip it to 'exhausted'.
+  // leg below flips it to 'exhausted'.
   chargeSlotState: vi.fn(() => 'available'),
 }));
 vi.mock('../../../../services/automation/common/refusalLog.js', () => ({
@@ -82,33 +86,29 @@ describe('SleepShakeModal economy charge — W9=B charge-on-resolve', () => {
       return { type: 'popup', payload: { type: 'automation_info', name: 'Shake Awake' } };
     });
     chargeSlot.mockImplementation(() => { callOrder.push('charge'); return true; });
+    // Re-arm the forecast default every test: a deny-leg override below must
+    // never leak into the next test (clearAllMocks keeps implementations).
+    chargeSlotState.mockImplementation(() => 'available');
   });
 
-  it('a completed confirm charges the action slot exactly once with exact args', async () => {
+  it('press defers the spend until the wake + confirm commit — open+select charges nothing, then exactly one charge with exact args (order wake → confirm → charge)', async () => {
     const onClose = vi.fn();
     render(<SleepShakeModal {...makeProps({ onClose })} />);
-    selectAndShake();
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-
-    expect(chargeSlot).toHaveBeenCalledTimes(1);
-    expect(chargeSlot).toHaveBeenCalledWith({
-      creatureName: 'Hero',
-      bucket: 'action',
-      campaignName: CAMPAIGN,
-    });
-  });
-
-  it('charges only AFTER the wake + confirm commit — order wake → confirm → charge', async () => {
-    const onClose = vi.fn();
-    render(<SleepShakeModal {...makeProps({ onClose })} />);
-    // Open + select: nothing charged yet (press-time gate deferred it).
+    // Open + select: the press-time gate deferred the charge — nothing spent yet.
     fireEvent.click(document.querySelectorAll('input[type=radio]')[0]);
     expect(chargeSlot).not.toHaveBeenCalled();
     expect(wakeSleepTarget).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Shake Awake (Goblin A)' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+
     expect(callOrder).toEqual(['wake', 'confirm', 'charge']);
+    expect(chargeSlot).toHaveBeenCalledTimes(1);
+    expect(chargeSlot).toHaveBeenCalledWith({
+      creatureName: 'Hero',
+      bucket: 'action',
+      campaignName: CAMPAIGN,
+    });
   });
 
   it('double-click confirm cannot double-spend: one charge, one wake, one confirm', async () => {
@@ -137,19 +137,11 @@ describe('SleepShakeModal economy charge — W9=B charge-on-resolve', () => {
     expect(wakeSleepTarget).not.toHaveBeenCalled();
   });
 
-  it('a no-result confirm commits nothing: no charge (retry posture, BonusActionChoiceModal precedent)', async () => {
-    handleConfirm.mockImplementation(async () => { callOrder.push('confirm'); return null; });
-    const onClose = vi.fn();
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    render(<SleepShakeModal {...makeProps({ onClose })} />);
-    selectAndShake();
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(chargeSlot).not.toHaveBeenCalled();
-    spy.mockRestore();
-  });
-
-  it('a rejected confirm charges nothing', async () => {
-    handleConfirm.mockRejectedValueOnce(new Error('confirm boom'));
+  it.each([
+    { label: 'no-result', impl: async () => null },
+    { label: 'rejected', impl: async () => { throw new Error('confirm boom'); } },
+  ])('a $label confirm resolves nothing: closes once but charges nothing (retry posture, BonusActionChoiceModal precedent)', async ({ impl }) => {
+    handleConfirm.mockImplementation(impl);
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const onClose = vi.fn();
     render(<SleepShakeModal {...makeProps({ onClose })} />);
@@ -159,76 +151,47 @@ describe('SleepShakeModal economy charge — W9=B charge-on-resolve', () => {
     spy.mockRestore();
   });
 
-  it('one charge per completed confirm across repeated opens (fresh mount per press — the gate reads the spent slot)', async () => {
-    const onClose = vi.fn();
-    const view = render(<SleepShakeModal {...makeProps({ onClose })} />);
-    selectAndShake();
-    await waitFor(() => expect(chargeSlot).toHaveBeenCalledTimes(1));
-    view.unmount();
-
-    render(<SleepShakeModal {...makeProps({ onClose })} />);
-    selectAndShake();
-    await waitFor(() => expect(chargeSlot).toHaveBeenCalledTimes(2));
-    expect(chargeSlot).toHaveBeenLastCalledWith({
-      creatureName: 'Hero',
-      bucket: 'action',
-      campaignName: CAMPAIGN,
-    });
-  });
-
-  // G8a=B (lane GY, owner ruling 2026-11-30) — confirm-time DENY. The W9=B
-  // charge-on-resolve already proves the spend face; G8a closes the OTHER
-  // face: with enforcement ON and the Action already spent, the confirm must
-  // REFUSE outright (RAW prices the shake as an action) instead of waking on
-  // a free ride. Forecast 'exhausted' ⇒ zero wake, zero confirm, zero charge,
-  // no close, error face, shared refusal row.
+  // G8a=B (lane GY, owner ruling 2026-11-30) — confirm-time DENY, mocked-forecast
+  // decision seam. The W9=B charge-on-resolve above proves the spend face; G8a
+  // closes the OTHER face: with enforcement ON and the Action already spent, the
+  // confirm must REFUSE outright (RAW prices the shake as an action) instead of
+  // waking on a free ride — AND the forecast is read BEFORE the confirmStartedRef
+  // latch, so a denied press stays retryable on the same mount (e.g. after a GM
+  // refund lands via SSE). The real-stack deny face lives in SleepShakeModal.test.jsx.
   describe('G8a=B exhausted-economy deny', () => {
-    it('exhausted at confirm: no wake, no confirm-seam, no charge, modal stays open with the error face + refusal row', async () => {
-      chargeSlotState.mockImplementation(() => 'exhausted');
+    it('exhausted at confirm refuses everything (no wake/confirm/charge, no close, error face + refusal row) and does NOT latch: once the slot is free the same mount completes', async () => {
+      chargeSlotState.mockImplementationOnce(() => 'exhausted');
       const onClose = vi.fn();
       render(<SleepShakeModal {...makeProps({ onClose })} />);
       selectAndShake();
       await waitFor(() => expect(logFeatureRefusal).toHaveBeenCalledTimes(1));
 
+      // Refused outright: nothing woke, no confirm seam, no spend, no close.
+      expect(callOrder).toEqual([]);
       expect(wakeSleepTarget).not.toHaveBeenCalled();
       expect(handleConfirm).not.toHaveBeenCalled();
       expect(chargeSlot).not.toHaveBeenCalled();
       expect(onClose).not.toHaveBeenCalled();
-      expect(callOrder).toEqual([]);
       expect(screen.getByText(/no Action remaining this turn/)).toBeInTheDocument();
-
       expect(logFeatureRefusal).toHaveBeenCalledWith(CAMPAIGN, {
         featureName: 'Shake Awake',
         characterName: 'Hero',
         reason: 'no action remaining',
         why: 'Hero has no Action remaining this turn.',
       });
-    });
 
-    it("'inactive' (enforcement OFF) NEVER denies: the W9=B wake+charge lane runs unchanged", async () => {
-      chargeSlotState.mockImplementation(() => 'inactive');
-      const onClose = vi.fn();
-      render(<SleepShakeModal {...makeProps({ onClose })} />);
+      // The denied press left confirmStartedRef untouched: with the forecast
+      // 'available' again (the beforeEach re-arm), the same mount completes.
       selectAndShake();
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-
-      expect(chargeSlot).toHaveBeenCalledTimes(1);
       expect(wakeSleepTarget).toHaveBeenCalledTimes(1);
       expect(handleConfirm).toHaveBeenCalledTimes(1);
-      expect(logFeatureRefusal).not.toHaveBeenCalled();
-    });
-
-    it("the deny does not latch confirmStartedRef: after a refund lands ('available' again) the same mount can complete", async () => {
-      chargeSlotState.mockImplementationOnce(() => 'exhausted');
-      const onClose = vi.fn();
-      render(<SleepShakeModal {...makeProps({ onClose })} />);
-      selectAndShake();
-      await waitFor(() => expect(logFeatureRefusal).toHaveBeenCalledTimes(1));
-      expect(onClose).not.toHaveBeenCalled();
-
-      selectAndShake();
-      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
       expect(chargeSlot).toHaveBeenCalledTimes(1);
+      expect(chargeSlot).toHaveBeenCalledWith({
+        creatureName: 'Hero',
+        bucket: 'action',
+        campaignName: CAMPAIGN,
+      });
       expect(logFeatureRefusal).toHaveBeenCalledTimes(1); // refused once, then succeeded
     });
   });

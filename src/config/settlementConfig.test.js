@@ -1,10 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:01:43
 // Settlement config invariants (settlement-maps plan §2.2/§2.3): the building
 // registry is the ONE vocabulary every surface reads (palette, guards, render,
 // generator), so its shape laws are pinned here — unique ids, the owner's
 // requirement entries all present, archetypes/footprints/tints well-formed,
-// and the scale enums match the server's creation law.
+// and the scale enums match the server's creation law (server/routes/maps.js
+// imports these constants directly — the pins below ARE that law). TOKEN_SCALE
+// is NOT re-pinned here: SettlementMap.render.test.jsx pins it exactly through
+// the consumer (token r = 40px cell × 0.6 / 2).
 
 import { describe, it, expect } from 'vitest';
 import {
@@ -19,12 +22,12 @@ import {
     DEFAULT_SETTLEMENT_GRID_SIZE,
     ROAD_WIDTHS,
     ROAD_SURFACES,
+    ROAD_SURFACE_COLORS,
     ROTATION_STEP_DEGREES,
-    TOKEN_SCALE,
 } from './settlementConfig.js';
 
 describe('BUILDING_TYPES registry', () => {
-    it('carries the owner’s requirement vocabulary (21 bullets → 23 ids)', () => {
+    it('carries the owner’s requirement vocabulary (21 bullets → 23 ids), no duplicates', () => {
         // The two double-named bullets split into paired ids sharing one
         // archetype (plan §2.3) — every requirement bullet must resolve.
         const required = [
@@ -36,9 +39,8 @@ describe('BUILDING_TYPES registry', () => {
         ];
         expect(BUILDING_TYPE_IDS).toEqual(expect.arrayContaining(required));
         expect(BUILDING_TYPE_IDS.length).toBe(required.length);
-    });
-
-    it('ids are unique', () => {
+        // containing + equal length ⇒ the id list is exactly the required
+        // vocabulary: no stray ids and no duplicates.
         expect(new Set(BUILDING_TYPE_IDS).size).toBe(BUILDING_TYPE_IDS.length);
     });
 
@@ -102,23 +104,25 @@ describe('scale + road enums', () => {
     it('feetPerCell options carry the owner ruling (5/10/15/20, default 10)', () => {
         expect(FEET_PER_CELL_OPTIONS).toEqual([5, 10, 15, 20]);
         expect(DEFAULT_FEET_PER_CELL).toBe(10);
-        expect(FEET_PER_CELL_OPTIONS).toContain(DEFAULT_FEET_PER_CELL);
     });
 
-    it('grid bounds bracket the default board', () => {
-        expect(DEFAULT_SETTLEMENT_GRID_SIZE).toBeGreaterThanOrEqual(SETTLEMENT_GRID_MIN);
-        expect(DEFAULT_SETTLEMENT_GRID_SIZE).toBeLessThanOrEqual(SETTLEMENT_GRID_MAX);
-        expect(SETTLEMENT_GRID_MIN).toBeLessThan(SETTLEMENT_GRID_MAX);
+    it('grid bounds carry the owner ruling (20..120 cells, default 60)', () => {
+        // server/routes/maps.js clampSettlementGridSize clamps with these
+        // exact constants — a drift here is a drift in the server creation law.
+        expect(SETTLEMENT_GRID_MIN).toBe(20);
+        expect(SETTLEMENT_GRID_MAX).toBe(120);
+        expect(DEFAULT_SETTLEMENT_GRID_SIZE).toBe(60);
     });
 
-    it('road widths/surfaces are closed enums', () => {
+    it('road widths/surfaces are closed enums with a color per surface', () => {
         expect(ROAD_WIDTHS).toEqual([1, 1.5, 2]);
         expect(ROAD_SURFACES).toEqual(['dirt', 'cobble']);
+        for (const surface of ROAD_SURFACES) {
+            expect(ROAD_SURFACE_COLORS[surface]).toBeDefined();
+        }
     });
 
-    it('token scale sits under the cell (shared-square law) and rotation steps divide 360', () => {
-        expect(TOKEN_SCALE).toBeGreaterThan(0);
-        expect(TOKEN_SCALE).toBeLessThan(1);
+    it('rotation steps divide 360 (the snap grid tiles the circle)', () => {
         expect(360 % ROTATION_STEP_DEGREES).toBe(0);
     });
 });

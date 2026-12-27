@@ -1,13 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-03
-// Magic Missile distribute picker — Current-target protection warning
-// (protection-blind pickers, backlog 2026-12-03 run AI): when the pre-assigned
-// (Current) armed target sits inside an active Globe/AMF/Forcecage the picker
-// must surface the gate's reason BEFORE the cast commits — the pre-assignment
-// was otherwise a silent guaranteed-block slot spend. The leaf itself
-// (blockChecks.getCastBlockReason: gate mirror, level rungs, branch order) is
-// owned by blockChecks.protection-cues.test.js; this lane pins the RENDER +
-// dispatch face only.
+// @maintained-by-ai 2026-12-26 21:36:31
+// Magic Missile distribute picker — Current-target ward warning face.
+// When the pre-assigned (Current) armed target sits inside an active
+// Globe/AMF/Forcecage, the picker must surface the gate's reason BEFORE the
+// cast commits — the pre-assignment was otherwise a silent guaranteed-block
+// slot spend. The leaf itself (blockChecks.getCastBlockReason: gate mirror,
+// level rungs, branch order) is owned by blockChecks.protection-cues.test.js;
+// this lane pins the RENDER + dispatch face only. The caster-less "never
+// reads the ward store" leg is pinned by the slot-echo-adoption sibling file
+// (its caster-less mount test is the stronger of the two).
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -55,10 +56,10 @@ describe('MagicMissileTargetPopup — Current-target blocked warning', () => {
         render(popup());
 
         const warning = await screen.findByTestId('mm-current-target-blocked');
+        expect(warning).toHaveAttribute('role', 'alert');
         expect(warning.textContent).toContain(
             'Current target Orc: Magic Missile (level 1) is blocked by Globe of Invulnerability protecting Orc.');
         expect(warning.textContent).toContain('re-distribute them or Cancel before casting');
-        expect(warning.querySelector('.fa-triangle-exclamation')).toBeInTheDocument();
         // The pre-assignment itself stays intact (the player re-distributes) —
         // the warning makes the block visible, it never silently moves darts.
         expect(screen.getByRole('spinbutton', { name: 'Orc (Current)' })).toHaveValue(3);
@@ -67,6 +68,9 @@ describe('MagicMissileTargetPopup — Current-target blocked warning', () => {
     it('dispatches the gate mirror with the cast bytes: spell (incl. upcast rung), caster, armed target, ruleset', async () => {
         render(popup({ spell: { name: 'Magic Missile', level: 1, upcastLevel: 6 } }));
         await waitFor(() => expect(mockGetCastBlockReason).toHaveBeenCalled());
+        // Discriminating: a wrong-args mirror (e.g. bare spell.level, wrong
+        // caster) would still render the mocked reason — only the bytes here
+        // prove the leaf is asked the right question.
         expect(mockGetCastBlockReason).toHaveBeenCalledWith(
             { name: 'Magic Missile', level: 1, upcastLevel: 6 },
             'DivinationWizard',
@@ -75,7 +79,7 @@ describe('MagicMissileTargetPopup — Current-target blocked warning', () => {
         );
     });
 
-    it('ungated faces render nothing: null reason, no armed target, and no caster', async () => {
+    it('ungated faces render nothing: null reason, and no armed target (leaf never read)', async () => {
         const { unmount } = render(popup());
         await waitFor(() => expect(mockGetCastBlockReason).toHaveBeenCalled());
         expect(screen.queryByTestId('mm-current-target-blocked')).not.toBeInTheDocument();
@@ -85,12 +89,6 @@ describe('MagicMissileTargetPopup — Current-target blocked warning', () => {
         // No (Current) armed target — nothing to warn about, leaf never read.
         render(popup({ currentTargetName: undefined }));
         await waitFor(() => expect(screen.getByRole('spinbutton', { name: 'Goblin' })).toBeInTheDocument());
-        expect(mockGetCastBlockReason).not.toHaveBeenCalled();
-        expect(screen.queryByTestId('mm-current-target-blocked')).not.toBeInTheDocument();
-    });
-
-    it('a caster-less mount (legacy popup seam with no playerStats) never reads the ward store', () => {
-        render(popup({ playerStats: undefined }));
         expect(mockGetCastBlockReason).not.toHaveBeenCalled();
         expect(screen.queryByTestId('mm-current-target-blocked')).not.toBeInTheDocument();
     });

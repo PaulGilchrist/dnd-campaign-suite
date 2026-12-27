@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-08
+// @maintained-by-ai 2026-12-26 23:25:24
 // Regression pin for bug-travel-panel-next-hex-time-always-plains: travel path
 // points are {col,row} OFFSET bytes (since the hex-offset conversion), but the
 // panel's terrain lookup read `${hex.q},${hex.r}` — an all-undefined key that
@@ -47,16 +47,14 @@ const makeProps = (overrides = {}) => ({
   ...overrides,
 });
 
-const renderPanel = (overrides = {}) => {
-  const props = makeProps(overrides);
-  const utils = render(<TravelPanel {...props} />);
-  return { props, ...utils };
-};
+const renderPanel = (overrides = {}) =>
+  render(<TravelPanel {...makeProps(overrides)} />);
 
 describe('TravelPanel next-hex ETA reads offset {col,row} terrain keys', () => {
-  // Each row parks pathIndex on a different point of the offset path; the ETA
-  // is the hex's OWN terrain time (hoursPerHex normal 1.5 × TERRAIN_MOVE_COST),
-  // never the plains 1h 30m.
+  // Each row parks pathIndex on a different point of the offset path, so the
+  // lookup is pinned to TRACK pathIndex (not just path[0]); the ETA is the
+  // hex's OWN terrain time (normal hoursPerHex 2 × TERRAIN_MOVE_COST), never
+  // the plains 1h 30m the old axial-key bug showed on every hex.
   it.each([
     { label: 'desert at path[0]', pathIndex: 0, time: '2h' },
     { label: 'mountains at path[1]', pathIndex: 1, time: '4h' },
@@ -71,6 +69,9 @@ describe('TravelPanel next-hex ETA reads offset {col,row} terrain keys', () => {
   it('halves the terrain time on horseback (desert 2h → 1h)', () => {
     renderPanel({ horseback: true });
     expect(screen.getByText('1h')).toBeInTheDocument();
+    // Both ends of the named transition: the un-halved walking time and the
+    // plains fallback must never appear beside the halved desert time.
+    expect(screen.queryByText('2h')).not.toBeInTheDocument();
     expect(screen.queryByText('1h 30m')).not.toBeInTheDocument();
   });
 

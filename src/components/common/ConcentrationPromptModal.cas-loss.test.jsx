@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-26 20:37:59
 // Regression: bug-two-tab-simultaneous-roll-race-double-adjudicates-one-prompt —
 // two mounted tabs clicking Roll Con Save ~3 ms apart both passed the PAGE-LOCAL
 // resolvedPromptIdsRef/rollingPromptIdsRef guards (the SSE echo lands ~50–200 ms
@@ -11,8 +11,10 @@
 // the logger + break-side-effects lane), no result face, no prompt-key DELETE
 // (the winner's clear retires the prompt everywhere via its null echo).
 // Seam/census notes: the queue/multi-hit/null-echo lanes live in
-// ConcentrationPromptModal.multi-hit.test.jsx and .cross-tab.test.jsx — not
-// repeated here.
+// ConcentrationPromptModal.multi-hit.test.jsx and .cross-tab.test.jsx; the
+// accepted-receipt control (full payload, promptId-scoped clear,
+// concentration-result dispatch) is pinned stronger in
+// ConcentrationPromptModal.test.jsx — none of these repeated here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
@@ -98,30 +100,30 @@ describe('ConcentrationPromptModal server-CAS loss (simultaneous two-tab roll)',
     expect(sendConcentrationResult).toHaveBeenCalledTimes(1);
   });
 
-  it('control: an accepted receipt commits the normal face + one concentration-result dispatch + prompt clear', async () => {
-    openPrompt();
-    await screen.findByText(/must make a/i);
-
-    fireEvent.click(screen.getByRole('button', { name: /roll con save/i }));
-    await screen.findByText(/CONCENTRATION (MAINTAINED|BROKEN)/i);
-
-    expect(loggedDetails).toHaveLength(1);
-    expect(loggedDetails[0]).toMatchObject({ promptId: PROMPT_ID, targetName: ROLLER });
-    expect(clearConcentrationPrompt).toHaveBeenCalledWith(CAMPAIGN, ROLLER, PROMPT_ID);
-  });
-
-  it('a refused roll stamps the page-local resolved set — a second click never re-POSTs', async () => {
+  it('a refused roll stamps the page-local resolved set — a resurrected prompt entry is refused without a second POST', async () => {
     sendConcentrationResult.mockResolvedValueOnce(false);
     openPrompt();
     await screen.findByText(/must make a/i);
 
     fireEvent.click(screen.getByRole('button', { name: /roll con save/i }));
     await waitFor(() => { expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument(); });
-
-    // Nothing re-arms the face; even a resurrected echo entry with the same
-    // promptId is refused by the resolved-id guard (cross-tab pin owns that
-    // lane) — here the queue is simply empty and stays empty.
     expect(sendConcentrationResult).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('button', { name: /roll con save/i })).not.toBeInTheDocument();
+
+    // The winner's null-echo DELETE can interleave before the loser's local
+    // queue drop, re-arming the SAME promptId in this tab's queue; the CAS
+    // loser's resolved-set stamp (not the queue being merely empty) must
+    // refuse the re-click — dropping the entry, never re-POSTing, never
+    // painting a result face.
+    emitEvent({
+      key: `change-${CAMPAIGN}-concentrationPrompt-${ROLLER}-${PROMPT_ID}`,
+      data: { promptId: PROMPT_ID, targetName: ROLLER, spellName: 'Bless', dc: 12 },
+    });
+    await screen.findByText(/must make a/i);
+    fireEvent.click(screen.getByRole('button', { name: /roll con save/i }));
+
+    await waitFor(() => { expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument(); });
+    expect(sendConcentrationResult).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/CONCENTRATION (MAINTAINED|BROKEN)/i)).not.toBeInTheDocument();
+    expect(loggedDetails).toHaveLength(0);
   });
 });

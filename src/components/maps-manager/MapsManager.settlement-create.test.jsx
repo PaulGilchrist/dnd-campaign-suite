@@ -1,10 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-16
+// @maintained-by-ai 2026-12-27 02:21:51
 // Lane: MapsManager settlement create face (settlement-maps plan §3.4 seam 8/10)
 // — the THIRD type radio, the per-doc board scale + board size + the OPTIONAL
 // settlement dropdown (GM lane only), the createMap payload law, the generator
 // button + modal door (Phase 6 — the settlement type carries its generator)
 // and the list-row Settlement badge.
+// Consolidated 2026-12-27: the radio-reveal and defaults tests shared one
+// render+click path and merged into a single assertion set.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MapsManager from './MapsManager.jsx';
@@ -50,29 +52,23 @@ beforeEach(() => {
 });
 
 describe('MapsManager — settlement type selection', () => {
-    it('offers the third type radio and reveals the settlement create choices', async () => {
+    it('selecting the settlement radio reveals the create choices at the owner-default values, with the GM-only dropdown filled', async () => {
         renderManager();
 
         const settlementRadio = screen.getByRole('radio', { name: /settlement/i });
         fireEvent.click(settlementRadio);
 
-        expect(await screen.findByLabelText('Settlement board scale — feet per cell')).toBeTruthy();
-        expect(screen.getByLabelText('Settlement board size — cells per side')).toBeTruthy();
+        // Owner-ruling defaults: 10 ft/cell scale, 60-cell board.
+        const scale = await screen.findByLabelText('Settlement board scale — feet per cell');
+        expect(scale.value).toBe('10');
+        expect(screen.getByLabelText('Settlement board size — cells per side').value).toBe('60');
+
         // The settlement dropdown rides the GM-only lane and lists the
         // campaign's settlements behind the "None" (unbound) option.
         const linkSelect = await screen.findByLabelText('Link this map to a settlement');
         expect(within(linkSelect).getByRole('option', { name: 'None' })).toBeTruthy();
         expect(within(linkSelect).getByRole('option', { name: 'Ironhaven' })).toBeTruthy();
         expect(within(linkSelect).getByRole('option', { name: 'Neverwinter' })).toBeTruthy();
-    });
-
-    it('defaults the scale to 10 ft/cell and the board to 60 cells (owner rulings)', async () => {
-        renderManager();
-        fireEvent.click(screen.getByRole('radio', { name: /settlement/i }));
-
-        const scale = await screen.findByLabelText('Settlement board scale — feet per cell');
-        expect(scale.value).toBe('10');
-        expect(screen.getByLabelText('Settlement board size — cells per side').value).toBe('60');
     });
 
     it('never fetches the settlements lane on a visitor tab (the dropdown is GM-only)', async () => {

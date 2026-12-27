@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-27 04:22:28
 // MA-0269 regression: Androsphinx legendary_actions had NO economy header at
 // all — rows[0] WAS the Claw Attack prose row, so legendaryHeaderAction()
 // returned null, the card rendered the UNGATED branch (no counter, no chips),
@@ -7,30 +7,28 @@
 // ungated-by-absence. Fix was DATA-only (MA-0145/MA-0262 template): prepend
 // header {name:"Legendary Action Uses: 3", uses:3} — no-lair shape (the
 // sphinx has no lair clause, unlike the dragon headers) — and give Claw
-// Attack delegates_to:"Claw" (MA-0220/0022 seam; the movement-advisory
-// parenthetical is pounce-specific and false on a pure delegated attack).
-// Teleport (Costs 2) / Cast a Spell (Costs 3) route the advisory seam with
-// row-authored honest copy; per-row cost parsing spends N per press (pre-fix
-// spends-1 residual closed). Teleport relocation and cast choice stay
-// GM-enforced — no position consumer or monster spell list app-wide.
+// Attack delegates_to:"Claw" (MA-0220/0022 seam). Teleport (Costs 2) /
+// Cast a Spell (Costs 3) route the advisory seam with row-authored honest
+// copy; per-row cost parsing spends N per press (MA-1883). Teleport
+// relocation and cast choice stay GM-enforced — no position consumer or
+// monster spell list app-wide.
 //
-// 2026-12-11 maintenance + drift resolution: owner prose hygiene
-// (b6fbb95eb/904314a00/c8e8ee73c) stripped internal authoring vocabulary
-// from the two sphinx advisory rows — the "no position consumer (CLA-320)"
-// and "no spell list authored" notes and the "MA-1883 per-row cost parsing
-// spends N per press" clauses are gone; the GM-enforced directives survive
-// verbatim ("— GM moves the token. Canonical cost is 2 legendary uses;
-// relocation stays GM-enforced." / "— GM adjudicates spell choice. Canonical
-// cost is 3 legendary uses."). Sensible rendering, rules meaning intact →
-// data pins re-set BYTE-EXACT (toBe) to the current disk strings so any
-// future meaning-losing strip fails here; the live-press log assertions
-// re-pinned off the stripped "advisory record" phrase onto the surviving
-// row copy. Live presses STRENGTHENED with exact spend-log arithmetic
-// (spends-N verb ×1; "1 of 3 left" partial pay / "0 of 3 left" full pay —
-// the former hardcoded "4 in lair advisory" tail quirk is FIXED by
-// fixpass#506: the tail rides the header's "(N in Lair)" marker only, so
-// this lair-less monster's spend log carries NO tail; the parse→tail
-// contract is pinned in monsterLegendaryUses.test.js, not re-driven here).
+// Data pins are BYTE-EXACT (toBe) to the current monsters.json strings:
+// owner prose hygiene (b6fbb95eb/904314a00/c8e8ee73c, 2026-12-11) stripped
+// internal authoring vocabulary from the advisory rows, but the GM-enforced
+// directives survive verbatim — any future meaning-losing strip fails here.
+// The lair-less spend log carries NO "(N in Lair)" tail (fixpass#506: the
+// tail rides the header marker only); the parse→tail contract is pinned in
+// monsterLegendaryUses.test.js, not re-driven here.
+//
+// 2026-12-27 maintenance: the two advisory press legs (cost-2 PARTIAL /
+// cost-3 FULL) were one execution path → CONSOLIDATED into a single it.each
+// table; popup/log copy assertions now DERIVE from the disk row's
+// advisory_message (the data describe byte-pins that copy), so the live legs
+// prove ROW-COPY ROUTING (the MA-0058 invisibility fallback would miss the
+// copy) without re-pinning the bytes twice. Claw press spend-log check
+// STRENGTHENED to the gynosphinx-sibling exactly-once + honest-remainder
+// pattern (the loose .find() missed double-spends).
 //
 // CITATION-SKIP (generic engine, do not re-litigate here): counter/spend/
 // latch/exhausted/regain/refusal mechanics — services/encounters/
@@ -191,7 +189,7 @@ describe('MA-0269 MonsterCardModal androsphinx gated legendary economy', () => {
     return Array.from(document.querySelectorAll('.mc-action')).find(r => r.textContent.startsWith(name));
   }
 
-  it('header shows (3 left); Claw Attack click spends 1 and rolls the delegated +12 / 2d10 + 6 attack, zero console dead-end', async () => {
+  it('header shows (3 left); Claw Attack click spends 1 and rolls the delegated +12 / 2d10 + 6 attack, exactly-once spend log with honest remainder, zero console dead-end', async () => {
     renderASphinx({ max: 3, used: 0 });
     expect(document.querySelector('.mc-legendary-counter').textContent).toBe('(3 left)');
     const chip = sphinxRow('Claw Attack').querySelector('.mc-dice-link-legendary');
@@ -205,52 +203,52 @@ describe('MA-0269 MonsterCardModal androsphinx gated legendary economy', () => {
     expect(ROLLERS.rollAttack.mock.calls[0][1]).toBe(12);
     expect(ROLLERS.rollAttack.mock.calls[0][2].autoDamageFormula).toBe('2d10 + 6');
     expect(ROLLERS.rollAttack.mock.calls[0][2].targetName).toBe('TestPC');
-    const spend = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use' && /Claw Attack/.test(e.description));
-    expect(spend.description).toMatch(/expends a legendary use for Claw Attack/);
+    // Spend-log arithmetic (gynosphinx-sibling pattern): exactly-once
+    // (filter + length catches double-spend) + the honest remainder.
+    // Lair-less: the tail is the regain clause only, NO "(N in Lair)".
+    const spends = addEntry.mock.calls.map(c => c[1]).filter(e =>
+      e.type === 'ability_use' && /expends a legendary use for Claw Attack/.test(String(e.description)));
+    expect(spends.length).toBe(1);
+    expect(spends[0].description).toMatch(/2 of 3 left/);
     expect(errSpy.mock.calls.flat().some(a => /no resolvable mechanic/.test(String(a)))).toBe(false);
     errSpy.mockRestore();
   });
 
-  it('Teleport click pays its RAW cost 2 of 3 (partial pay leaves 1) and lands the advisory record (popup + ability_use log), zero rolls, zero console dead-end', async () => {
+  // MA-1883 advisory pays — one parameterized path over the two DISTINCT
+  // arithmetic legs: cost 2 PARTIAL-pays the 3-pool (1 left) and cost 3
+  // FULL-pays it (exact exhaust, 0 left). The gynosphinx twin cannot show
+  // either (cost-2 exact-exhausts its 2-pool; cost-3 is its refusal leg).
+  // Popup/log copy DERIVES from the disk row's advisory_message — the data
+  // describe above byte-pins that copy — so these legs prove the row copy
+  // ROUTES into the popup + ability_use record (buildLegendaryAdvisory-
+  // Popup/Log embed advisory_message verbatim; the MA-0058 invisibility
+  // fallback would leak "invisibility" and miss the copy) without
+  // re-pinning the bytes a second time.
+  it.each([
+    ['Teleport (Costs 2 Actions)', 2, '1 of 3 left'],
+    ['Cast a Spell (Costs 3 Actions)', 3, '0 of 3 left'],
+  ])('%s click pays its RAW cost %i (%s), lands the advisory record (popup + ability_use log), zero rolls, zero console dead-end', async (name, cost, left) => {
     renderASphinx({ max: 3, used: 0 });
+    const copy = row(name).advisory_message;
+    expect(copy).toBeTruthy(); // byte-pinned by the data describe; guards the derived toContain
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    fireEvent.click(sphinxRow('Teleport (Costs 2 Actions)').querySelector('.mc-dice-link-legendary'));
-    // MA-1883: "(Costs 2 Actions)" spends 2 of the 3-pool — partial pay, 1 left.
-    await waitFor(() => expect(runtime.store[KEY]).toEqual({ max: 3, used: 2 }));
+    fireEvent.click(sphinxRow(name).querySelector('.mc-dice-link-legendary'));
+    // MA-1883: "(Costs N Actions)" spends the RAW cost N per press.
+    await waitFor(() => expect(runtime.store[KEY]).toEqual({ max: 3, used: cost }));
     await waitFor(() => expect(setPopupHtml).toHaveBeenCalled());
-    const html = String(setPopupHtml.mock.calls.map(c => String(c[0])).find(h => /Teleport/.test(h)));
-    expect(html).toMatch(/Legendary Action — Teleport \(Costs 2 Actions\)/);
-    expect(html).toMatch(/GM moves the token\. Canonical cost is 2 legendary uses; relocation stays GM-enforced\./);
-    await waitFor(() => expect(addEntry.mock.calls.map(c => c[1]).some(e =>
-      e.type === 'ability_use' && e.abilityName === 'Teleport (Costs 2 Actions)' && /GM moves the token/.test(e.description))).toBe(true));
+    const html = String(setPopupHtml.mock.calls.map(c => String(c[0])).find(h => h.includes(name)));
+    expect(html).toContain(`Legendary Action — ${name}`);
+    expect(html).toContain(copy);
     await waitFor(() => {
-      const spends = addEntry.mock.calls.map(c => c[1]).filter(e => /spends 2 legendary uses for Teleport/.test(String(e.description)));
-      expect(spends.length).toBe(1);
-      expect(spends[0].description).toMatch(/1 of 3 left/);
+      const records = addEntry.mock.calls.map(c => c[1]).filter(e =>
+        e.type === 'ability_use' && e.abilityName === name && String(e.description).includes(copy));
+      expect(records.length).toBe(1);
     });
-    expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
-    expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
-    expect(ROLLERS.rollDamage).not.toHaveBeenCalled();
-    expect(errSpy.mock.calls.flat().some(a => /no resolvable mechanic/.test(String(a)))).toBe(false);
-    errSpy.mockRestore();
-  });
-
-  it('Cast a Spell click pays its RAW cost 3 of 3 (full pay exhausts) and lands the advisory record (popup + ability_use log), zero rolls, zero console dead-end', async () => {
-    renderASphinx({ max: 3, used: 0 });
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    fireEvent.click(sphinxRow('Cast a Spell (Costs 3 Actions)').querySelector('.mc-dice-link-legendary'));
-    // MA-1883: "(Costs 3 Actions)" spends the full 3-use RAW cost — exact exhaust.
-    await waitFor(() => expect(runtime.store[KEY]).toEqual({ max: 3, used: 3 }));
-    await waitFor(() => expect(setPopupHtml).toHaveBeenCalled());
-    const html = String(setPopupHtml.mock.calls.map(c => String(c[0])).find(h => /Cast a Spell/.test(h)));
-    expect(html).toMatch(/Legendary Action — Cast a Spell \(Costs 3 Actions\)/);
-    expect(html).toMatch(/GM adjudicates spell choice\. Canonical cost is 3 legendary uses\./);
-    await waitFor(() => expect(addEntry.mock.calls.map(c => c[1]).some(e =>
-      e.type === 'ability_use' && e.abilityName === 'Cast a Spell (Costs 3 Actions)' && /GM adjudicates spell choice/.test(e.description))).toBe(true));
     await waitFor(() => {
-      const spends = addEntry.mock.calls.map(c => c[1]).filter(e => /spends 3 legendary uses for Cast a Spell/.test(String(e.description)));
+      const spends = addEntry.mock.calls.map(c => c[1]).filter(e =>
+        e.type === 'ability_use' && String(e.description).includes(`spends ${cost} legendary uses for ${name}`));
       expect(spends.length).toBe(1);
-      expect(spends[0].description).toMatch(/0 of 3 left/);
+      expect(spends[0].description).toContain(left);
     });
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-26 22:43:28
 // Regression lock for the 2026-12-05 planner-dismiss backlog: the Notes
 // .ct-modal editor answers Escape AND a pure backdrop click as PURE ALIASES
 // of the × lane via the shared useModalDismiss three-listener lane — clean
@@ -16,7 +16,7 @@ vi.mock('../../services/ui/sseClient.js', () => ({
 
 let loadCallCount = 0;
 let saveCallCount = 0;
-let notesFixture = [
+const noteFixture = () => [
   {
     id: 'n1',
     description: 'old note',
@@ -27,6 +27,7 @@ let notesFixture = [
     partyLocation: 'Test Hollow',
   },
 ];
+let notesFixture = noteFixture();
 
 vi.mock('../../services/campaign/notesService.js', () => ({
   loadNotes: vi.fn(async () => {
@@ -98,7 +99,7 @@ describe('Notes Escape + backdrop dismiss (pure aliases of the × lane)', () => 
   beforeEach(() => {
     loadCallCount = 0;
     saveCallCount = 0;
-    notesFixture = [notesFixture[0]];
+    notesFixture = noteFixture();
     vi.spyOn(window, 'confirm').mockImplementation(() => {
       throw new Error('native window.confirm fired on the dismiss close path');
     });
@@ -129,16 +130,16 @@ describe('Notes Escape + backdrop dismiss (pure aliases of the × lane)', () => 
   });
 
   // The live leg caught Escape dead-in-the-water when focus stayed on the
-  // toolbar button OUTSIDE the overlay (no autofocus field in the Notes
-  // modal): the host must hand focus to its first field on open so the
-  // useModalDismiss lanes have an in-panel target (2026-12-05).
-  it('the modal takes focus on open (Escape target lives inside the panel)', async () => {
+  // toolbar button OUTSIDE the overlay: a button-targeted keydown bubbles
+  // past the overlay (the subtree lane never sees it) and the window rescue
+  // only answers body/html targets — so the host MUST hand focus to its
+  // autofocus field on open or every Escape face is unreachable (2026-12-05).
+  it('the modal focuses its first field on open (Escape target lives inside the panel)', async () => {
     renderNotes();
     await screen.findByText('Test Hollow');
     openNew();
 
-    expect(descField().closest('.notes-modal')).not.toBeNull();
-    expect(document.activeElement.closest('.notes-modal')).not.toBeNull();
+    expect(document.activeElement).toBe(descField());
   });
 
   it('clean draft: body-targeted Escape (stranded focus) closes silently too', async () => {
@@ -150,6 +151,7 @@ describe('Notes Escape + backdrop dismiss (pure aliases of the × lane)', () => 
 
     await editorGone();
     expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
+    expect(saveCallCount).toBe(0);
   });
 
   it('clean draft: a pure backdrop mousedown+click closes silently — no toll, zero writes', async () => {
