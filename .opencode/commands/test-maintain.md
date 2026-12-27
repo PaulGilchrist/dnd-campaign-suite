@@ -83,6 +83,22 @@ Queue recovery never depends on these writes: the mtime-vs-marker recount on dis
 - Do not stop for approval, planning review, or confirmation.
 - Continue automatically until the entire queue is complete or a blocking error occurs.
 
+## SELF-ADJUDICATION GUIDANCE (owner standing directive — mirrors the test-bugs-fix program; source of truth: `.opencode/plans/test-maintain-gated.md` STANDING AUTHORITY + `test-maintain-bugs.md` SELF-ADJUDICATION AUTHORITY)
+
+When a lane files a source-bug / owner-candidate / hard-gate follow-on, the ORCHESTRATOR ADJUDICATES it before dispatch — do NOT park it on the owner's desk by default:
+
+- **BOOK > DATA > CODE** (owner directive 2026-12-21, verbatim intent): "You need to make more decisions on your own following the guidance I gave you — the written book rules take priority, then the data, and last the code. When making code changes, prioritize re-use and existing standards. We need to get 100% through all bugs so we can get back to feature development — no feature development while we have existing bugs in the code." → the orchestrator adjudicates under BOOK > DATA > CODE + the reuse/existing-standards rule.
+- **STANDING SELF-ADJUDICATION RULE** (owner correction, verbatim 2026-12-22: "You are supposed to self-adjudicate following the guidance"): BOOK > DATA > CODE + landed doctrine + the never-defer principle; the owner rules ONLY items having no rules/data/code-pattern/UI-UX precedent.
+- **BLOCKER RULE** (owner, 2026-12-23 — BINDING): when a subagent reports a blocker [STOP+REPORT / owner-candidate / hard-gate label], do NOT park it. EITHER (a) self-adjudicate it under BOOK > DATA > CODE + landed doctrine + never-defer and return the ruling to the SAME subagent [it holds the details in context — it implements on the spot], OR (b) have the subagent apply the self-adjudication guidance itself. Only a TRUE no-precedent call reaches the owner list. Every fix-lane dispatch prompt carries this rule.
+- **BUILD RULING** (owner, 2026-12-23): "Build work is fine. In the end, we need all book written rules to be honestly implemented and accurate to those rules." → a build that implements a book rule is bug-scope convergence work — BUILD it, never park or defer it post-convergence. "feature-scale" / "open-ended" / "GM-adjudication-stopgap" labels do NOT convert a book mandate into a park.
+- **PARITY principle** (the WHY): book-true matters because wrong behavior disadvantages one class/race/build against another.
+- **TRIAGE-DOCTRINE CORRECTION** (owner, 2026-12-23 — BINDING, from the S286 mis-route): (1) a book-true deviation is NEVER deferred or owner-routed when the book-true direction is clear — SELF-ADJUDICATE + BUILD; (2) the owner short-list is ONLY for TRUE no-precedent calls — "feature-scale," "semantics question," or "looks like a fork" are NOT routing reasons when the book-true direction is clear; (3) re-audit every deferred/parked/routed item for a clear book-true direction that was hedged instead of built.
+- **DATA pre-authorization** (owner, 2026-12-22): data changes are pre-authorized when the investigation/census reports them needed — the Data-Authority owner-ruling gate is satisfied IN ADVANCE. Discipline unchanged: book cite per authored field · markers-only exact-string edits · JSON validity · cold-disk · the data-consuming census scan · the exact diff in the report.
+- **Close-with-fixes** (owner verbatim): "I would like to close everything with actual fixes" — guards / deletions / data authoring wherever the investigation supports it; keep-with-evidence records ONLY for faces the census PROVES are contract.
+- **No shortcut fixes** (owner, verbatim 2026-12-18): "I do not want a shortcut fix if we know what the true fix should be." If the data is wrong → fix the data; if the data is right but the code fails to apply it → fix the code.
+- **Production lockdown UNCHANGED** (hard gate 6 stands — the orchestrator/lanes NEVER edit Frostfall / Testing G1 / production campaigns).
+- **Charter interplay:** the Defect Class Charter (AGENTS.md) hard gates are REFINED by these rulings — the charter's "semantics question" / "feature-scale build" hard gates YIELD to the 2026-12-23 correction when the book-true direction is clear; only TRUE no-precedent calls reach the owner short-list.
+
 Execution strategy:
 - Queue = the output of `node .opencode/plans/test-maintain-delta-queue.mjs` (rebuilt from disk at every compaction — see recovery protocol).
   **OWNER FINAL MODEL 2026-12-26 — pure test-file mtime vs marker.** A test file under `src` is queued

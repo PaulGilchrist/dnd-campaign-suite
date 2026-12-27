@@ -1,3 +1,5 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-27 12:49:08
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import HexStepCostBadges from './HexStepCostBadges.jsx';
@@ -27,7 +29,7 @@ describe('HexStepCostBadges', () => {
         expect(empty.querySelector('.hex-step-cost-badges')).toBeNull();
     });
 
-    it('draws one chip per entry at the hex pixel center with the trimmed cost', () => {
+    it('draws one chip per entry at the hex pixel center — trimmed cost, gold when affordable, red when over budget', () => {
         const { container } = render(<HexStepCostBadges {...makeProps()} />);
         const layer = container.querySelector('.hex-step-cost-badges');
         expect(layer).not.toBeNull();
@@ -36,15 +38,10 @@ describe('HexStepCostBadges', () => {
         const east = hexToPixel(5, 4, HEX_SIZE);
         expect(circles[0].getAttribute('cx')).toBe(String(east.x));
         expect(circles[0].getAttribute('cy')).toBe(String(east.y));
-        const texts = [...layer.querySelectorAll('text')].map(t => t.textContent);
-        expect(texts).toEqual(['1.25', '3']);
-    });
-
-    it('faces an over-budget step red and an affordable step gold', () => {
-        const { container } = render(<HexStepCostBadges {...makeProps()} />);
-        const circles = container.querySelectorAll('circle');
         expect(circles[0].getAttribute('stroke')).toBe('#FFD700'); // affordable
         expect(circles[1].getAttribute('stroke')).toBe('#E05555'); // exceeds
+        const texts = [...layer.querySelectorAll('text')].map(t => t.textContent);
+        expect(texts).toEqual(['1.25', '3']);
     });
 
     it('is pure chrome — the whole layer refuses pointer events', () => {

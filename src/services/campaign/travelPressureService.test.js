@@ -1,20 +1,22 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-27 13:00:04
 import { describe, it, expect } from 'vitest';
 import {
-  PRESSURE_DIE_BY_FREQUENCY,
   pressureDieSize,
   pressureBaseChance,
   paceCounterRate,
   advancePressureCounter,
-  resetPressureCounter,
 } from './travelPressureService.js';
 
 // Pure pressure-leg math (hex-crawl-travel-rework Phase 3, owner ruling R6):
 // real dice only — the die comes from the frequency, the chance climbs one
-// FACE per quiet hex to certainty, pace sets the climb rate.
+// FACE per quiet hex to certainty, pace sets the climb rate. The counter's
+// INTEGRATION seams (climb per quiet step, camp/encounter reset) are pinned
+// against the REAL module in useTravelManagement.test.js — this file owns the
+// pure math only, so resetPressureCounter is deliberately not re-pinned here.
 
 describe('pressureDieSize', () => {
-  it('pins the frequency-to-die map and refuses unknown keys with null', () => {
-    expect(PRESSURE_DIE_BY_FREQUENCY).toEqual({ none: null, sparse: 8, normal: 6, frequent: 4 });
+  it('maps each frequency to its real die and refuses unknown keys with null', () => {
     expect(pressureDieSize('sparse')).toBe(8);
     expect(pressureDieSize('normal')).toBe(6);
     expect(pressureDieSize('frequent')).toBe(4);
@@ -58,22 +60,14 @@ describe('paceCounterRate', () => {
 });
 
 describe('advancePressureCounter', () => {
-  it('climbs at the pace rate and ceilings at the certainty face', () => {
+  it('climbs at the pace rate, ceilings at the certainty face, and refuses a null die', () => {
     expect(advancePressureCounter(0, 'normal', 'normal')).toBe(1);
     expect(advancePressureCounter(1, 'fast', 'normal')).toBe(3);
     expect(advancePressureCounter(4, 'normal', 'normal')).toBe(5); // ceiling = die - 1
     expect(advancePressureCounter(5, 'normal', 'normal')).toBe(5); // holds at certainty
     expect(advancePressureCounter(0, 'slow', 'normal')).toBe(0);   // slow holds the face
     expect(advancePressureCounter(3, 'fast', 'frequent')).toBe(3); // frequent ceiling = die - 1 = 3
-  });
-
-  it('a null die (frequency none) never climbs', () => {
-    expect(advancePressureCounter(2, 'fast', 'none')).toBe(0);
-  });
-});
-
-describe('resetPressureCounter', () => {
-  it('answers the opening face (encounter or camp reset)', () => {
-    expect(resetPressureCounter()).toBe(0);
+    expect(advancePressureCounter(2, 'fast', 'none')).toBe(0);     // a null die never climbs
+    expect(advancePressureCounter(-3, 'fast', 'normal')).toBe(2);  // a junk counter floors to 0 first
   });
 });

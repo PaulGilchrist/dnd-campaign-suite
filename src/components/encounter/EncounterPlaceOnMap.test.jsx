@@ -1,4 +1,5 @@
-// @maintained-by-ai
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-27 12:48:48
 /* Lane: EncounterPlaceOnMap — the builder's place-on-map action (hex-crawl-
  * travel-rework Phase 3, owner ruling R7). Pins the two doors (GM-only —
  * the map-doc PUT lane 403s visitors; saved-encounter-only — an unnamed draft
@@ -10,7 +11,11 @@
  * repeat } APPENDED to the stored list — carry, not clobber; one-shot default
  * vs the repeat toggle), the stale-load guard (a superseded map pick never
  * lands its doc), and the failure face (service owns the one console line;
- * this leaf owns the inline copy, modal stays open, no toast). */
+ * this leaf owns the inline copy, modal stays open, no toast).
+ * 2026-12-27 maintenance: the two negative doors consolidated into one it.each
+ * (same null face — no render, no fetch); the four validate-first refusals
+ * consolidated into one parameterized flow (placeRefusal is the single seam:
+ * one flow, four verdicts, each with the zero-writes pin). */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import EncounterPlaceOnMap from './EncounterPlaceOnMap.jsx';
@@ -33,6 +38,15 @@ const OUTDOOR_DOC = {
   displayName: 'North Reach',
   gridSize: 12,
   hexCols: 10,
+  terrain: { '1,1': 'hills' },
+  pois: [],
+};
+
+// A hand-crafted doc with no integer board bounds — the picker must never
+// invent bounds for it (the submit seam refuses instead).
+const DIMENSIONLESS_DOC = {
+  type: 'outdoor',
+  displayName: 'North Reach',
   terrain: { '1,1': 'hills' },
   pois: [],
 };
@@ -78,15 +92,15 @@ describe('EncounterPlaceOnMap — doors', () => {
     vi.clearAllMocks();
   });
 
-  it('renders NOTHING for a visitor (placement is a GM act — the PUT lane 403s foreign Hosts)', () => {
-    const { container } = renderPlace({ isLocalhost: false });
+  // The two negative doors share one observable face — the component returns
+  // null and fetches nothing — so one parameterized test pins both paths.
+  it.each([
+    { why: 'a visitor (placement is a GM act — the PUT lane 403s foreign Hosts)', overrides: { isLocalhost: false } },
+    { why: 'an unnamed draft (no saved row to place)', overrides: { encounterName: null } },
+  ])('renders NOTHING for $why', ({ overrides }) => {
+    const { container } = renderPlace(overrides);
     expect(container.querySelector('.ct-container')).toBeEmptyDOMElement();
     expect(mapsService.loadMaps).not.toHaveBeenCalled();
-  });
-
-  it('renders NOTHING for an unnamed draft (no saved row to place)', () => {
-    const { container } = renderPlace({ encounterName: null });
-    expect(container.querySelector('.ct-container')).toBeEmptyDOMElement();
   });
 
   it('renders the toolbar button for a GM with a saved encounter', () => {
@@ -175,49 +189,24 @@ describe('EncounterPlaceOnMap — validate-first submit refusals', () => {
     vi.clearAllMocks();
   });
 
-  it('refuses a blank hex with a visible error and zero writes', async () => {
-    await openWithMapLoaded();
-    fireEvent.click(placeButton());
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/both Col and Row are required/i));
-    expect(mapsService.saveMapData).not.toHaveBeenCalled();
-  });
-
-  it('refuses an out-of-board hex against the doc\'s own bounds', async () => {
-    await openWithMapLoaded();
-    setHex('10', '4'); // hexCols is 10 → col 10 is off-board
-    fireEvent.click(placeButton());
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/outside the board/));
-    expect(mapsService.saveMapData).not.toHaveBeenCalled();
-  });
-
-  it('refuses a non-outdoor document (hand-crafted row in the list)', async () => {
+  // placeRefusal is the single validate-first seam: one flow, four verdicts —
+  // every refusal is a visible inline error and ZERO writes (no partial PUT).
+  it.each([
+    { what: 'blank hex', doc: OUTDOOR_DOC, hex: ['', ''], refusal: /both Col and Row are required/i },
+    { what: 'out-of-board hex (hexCols is 10 → col 10 is off-board)', doc: OUTDOOR_DOC, hex: ['10', '4'], refusal: /outside the board/ },
+    { what: 'non-outdoor document (hand-crafted row in the list)', doc: { ...OUTDOOR_DOC, type: 'indoor' }, hex: ['3', '4'], refusal: /not an outdoor map/ },
+    { what: 'dimensionless doc (no invented board bounds)', doc: DIMENSIONLESS_DOC, hex: ['3', '4'], refusal: /no grid dimensions/ },
+  ])('refuses a $what with a visible error and zero writes', async ({ doc, hex, refusal }) => {
     mapsService.loadMaps.mockResolvedValue({ maps: [OUTDOOR_ROW] });
-    mapsService.loadMapData.mockResolvedValue({ ...OUTDOOR_DOC, type: 'indoor' });
+    mapsService.loadMapData.mockResolvedValue(doc);
     renderPlace();
     fireEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
     await waitFor(() => expect(screen.getByLabelText('Outdoor Map')).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('Outdoor Map'), { target: { value: OUTDOOR_ROW.slug } });
     await waitFor(() => expect(screen.getByLabelText('Col')).toBeInTheDocument());
-    setHex('3', '4');
+    setHex(hex[0], hex[1]);
     fireEvent.click(placeButton());
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/not an outdoor map/));
-    expect(mapsService.saveMapData).not.toHaveBeenCalled();
-  });
-
-  it('refuses a dimensionless doc (no invented board bounds)', async () => {
-    const docWithoutDims = { ...OUTDOOR_DOC };
-    delete docWithoutDims.hexCols;
-    delete docWithoutDims.gridSize;
-    mapsService.loadMaps.mockResolvedValue({ maps: [OUTDOOR_ROW] });
-    mapsService.loadMapData.mockResolvedValue(docWithoutDims);
-    renderPlace();
-    fireEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
-    await waitFor(() => expect(screen.getByLabelText('Outdoor Map')).toBeInTheDocument());
-    fireEvent.change(screen.getByLabelText('Outdoor Map'), { target: { value: OUTDOOR_ROW.slug } });
-    await waitFor(() => expect(screen.getByLabelText('Col')).toBeInTheDocument());
-    setHex('3', '4');
-    fireEvent.click(placeButton());
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/no grid dimensions/));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(refusal));
     expect(mapsService.saveMapData).not.toHaveBeenCalled();
   });
 });

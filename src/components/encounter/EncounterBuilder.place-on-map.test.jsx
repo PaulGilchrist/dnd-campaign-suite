@@ -1,11 +1,20 @@
-// @maintained-by-ai
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-27 12:47:00
 /* Lane: EncounterBuilder → EncounterPlaceOnMap wiring (hex-crawl-travel-
  * rework Phase 3, R7). The builder owns the prop CONTRACT of the place-on-map
- * action: campaignName + isLocalhost pass through, and encounterName tracks
- * the LOADED encounter (null for a blank draft — the component's own door
- * gates, pinned in EncounterPlaceOnMap.test.jsx). The component itself is
- * mocked to a props spy; the harness mirrors EncounterBuilder.toast.test.jsx
- * (same minimal EncounterModal contract + management-getter idiom). */
+ * action: campaignName + isLocalhost pass through (pinned BOTH directions —
+ * a hardcode either way breaks the GM door or exposes it to visitors), the
+ * toast lane is a live function, and encounterName tracks the LOADED
+ * encounter (null for a blank draft — the component's own door gates,
+ * pinned in EncounterPlaceOnMap.test.jsx). The component itself is mocked
+ * to a props spy; the harness mirrors EncounterBuilder.toast.test.jsx
+ * (same minimal EncounterModal contract + management-getter idiom).
+ * 2026-12-27 maintenance: the visitor-direction isLocalhost test folded
+ * into the pass-through test via it.each (same render path, two prop
+ * values); the spy now also pins the onToast wiring — the component's
+ * success toast rides on it behind an optional-call guard
+ * (EncounterPlaceOnMap.jsx `onToast?.(...)`), so a dropped prop would
+ * degrade silently. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import EncounterBuilder from './EncounterBuilder.jsx';
@@ -29,6 +38,7 @@ vi.mock('./EncounterPlaceOnMap.jsx', () => ({
       data-campaign={props.campaignName}
       data-encounter-name={props.encounterName ?? 'none'}
       data-is-localhost={String(Boolean(props.isLocalhost))}
+      data-has-toast={String(typeof props.onToast === 'function')}
     />
   ),
 }));
@@ -185,10 +195,17 @@ describe('EncounterBuilder — EncounterPlaceOnMap wiring', () => {
     vi.restoreAllMocks();
   });
 
-  it('passes campaignName + isLocalhost through and starts with no encounter attached', () => {
-    renderBuilder({}, { isLocalhost: true });
+  it.each([
+    [true, 'true'],
+    [undefined, 'false'],
+  ])('passes campaignName, the toast lane and isLocalhost through (isLocalhost=%s); a blank draft attaches no encounter', (isLocalhost, expectedFlag) => {
+    renderBuilder({}, { isLocalhost });
     expect(placeSpy()).toHaveAttribute('data-campaign', mockCampaignName);
-    expect(placeSpy()).toHaveAttribute('data-is-localhost', 'true');
+    expect(placeSpy()).toHaveAttribute('data-is-localhost', expectedFlag);
+    // The success toast rides on onToast behind an optional-call guard in the
+    // component — a dropped or mis-shaped prop degrades SILENTLY, so pin the
+    // wiring is a live function.
+    expect(placeSpy()).toHaveAttribute('data-has-toast', 'true');
     // A blank draft has no saved row — encounterName stays null (the
     // component's own door gates on it).
     expect(placeSpy()).toHaveAttribute('data-encounter-name', 'none');
@@ -201,10 +218,5 @@ describe('EncounterBuilder — EncounterPlaceOnMap wiring', () => {
     await clickLoadRow();
 
     await waitFor(() => expect(placeSpy()).toHaveAttribute('data-encounter-name', 'test-encounter'));
-  });
-
-  it('isLocalhost reaches the component as false for a visitor tab', () => {
-    renderBuilder({}, {});
-    expect(placeSpy()).toHaveAttribute('data-is-localhost', 'false');
   });
 });

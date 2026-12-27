@@ -1,3 +1,5 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-27 12:52:00
 import { describe, it, expect } from 'vitest';
 import {
   LOST_DC_BY_TERRAIN,
@@ -54,12 +56,9 @@ describe('partySurvivalRoller', () => {
   });
 
   it('skips characters without a finite Survival modifier and refuses on an empty party', () => {
-    const mixed = [
-      { name: 'NoSkills', computedStats: { abilities: [{ name: 'Wisdom', bonus: 1, skills: [] }] } },
-      withSurvival('Tracker', 3),
-    ];
-    expect(partySurvivalRoller(mixed)).toEqual({ name: 'Tracker', modifier: 3 });
-    expect(partySurvivalRoller([{ name: 'NoSkills', computedStats: { abilities: [{ name: 'Wisdom', bonus: 1, skills: [] }] } }])).toBeNull();
+    const noSkills = { name: 'NoSkills', computedStats: { abilities: [{ name: 'Wisdom', bonus: 1, skills: [] }] } };
+    expect(partySurvivalRoller([noSkills, withSurvival('Tracker', 3)])).toEqual({ name: 'Tracker', modifier: 3 });
+    expect(partySurvivalRoller([noSkills])).toBeNull();
     expect(partySurvivalRoller([])).toBeNull();
     expect(partySurvivalRoller(null)).toBeNull();
     // Un-hydrated stats refuse loudly upstream — never a silent +0.
@@ -94,35 +93,11 @@ describe('lateralDriftHex', () => {
   const COLS = 12;
   const ROWS = 12;
 
-  it('drifts to the screen-side neighbor of the travel axis (east travel: right=SE, left=NE)', () => {
-    const prev = { col: 4, row: 6 };
-    const intended = { col: 5, row: 6 }; // east step on this lattice
-    const right = lateralDriftHex(prev, intended, 'right', COLS, ROWS);
-    const left = lateralDriftHex(prev, intended, 'left', COLS, ROWS);
-    expect(right).not.toBeNull();
-    expect(left).not.toBeNull();
-    // Screen-side geometry (y grows down): the right drift sits SOUTH of the
-    // intended hex, the left drift NORTH — and both are adjacent to it.
-    const nb = offsetNeighbors(intended.col, intended.row);
-    expect(nb.some(n => n.col === right.col && n.row === right.row)).toBe(true);
-    expect(nb.some(n => n.col === left.col && n.row === left.row)).toBe(true);
-    const rightAxial = offsetToAxial(right.col, right.row);
-    const leftAxial = offsetToAxial(left.col, left.row);
-    const intendedAxial = offsetToAxial(intended.col, intended.row);
-    expect(rightAxial.r).toBeGreaterThan(intendedAxial.r);
-    expect(leftAxial.r).toBeLessThan(intendedAxial.r);
-    // Never the hex behind, never the straight-ahead continuation.
-    expect(right).not.toEqual(prev);
-    expect(left).not.toEqual(prev);
-    const ahead = axialToOffset(intendedAxial.q + 1, intendedAxial.r);
-    expect(right).not.toEqual(ahead);
-    expect(left).not.toEqual(ahead);
-    expect(right).not.toEqual(left);
-  });
-
-  it('covers all six travel directions: the drift is always lateral, in-bounds, never prev/ahead', () => {
+  it('all six travel directions: the drift is the lateral, in-bounds neighbor of the intended hex — never prev/intended/ahead, sides differ, and right is the screen-right (clockwise) side', () => {
     const center = { col: 6, row: 6 };
     const centerAxial = offsetToAxial(center.col, center.row);
+    // The six travel directions as axial step vectors (input enumeration —
+    // NOT a restatement of the service's ring table).
     const ring = [
       { q: 1, r: 0 }, { q: 0, r: 1 }, { q: -1, r: 1 }, { q: -1, r: 0 }, { q: 0, r: -1 }, { q: 1, r: -1 },
     ];
@@ -131,12 +106,28 @@ describe('lateralDriftHex', () => {
       const intended = axialToOffset(intendedAxial.q, intendedAxial.r);
       const prev = center;
       const ahead = axialToOffset(intendedAxial.q + dir.q, intendedAxial.r + dir.r);
+      const intendedNb = offsetNeighbors(intended.col, intended.row);
+      const drifts = {};
       for (const side of ['left', 'right']) {
         const drift = lateralDriftHex(prev, intended, side, COLS, ROWS);
         expect(drift).not.toBeNull();
+        // Adjacent to the intended hex (a one-hex drift, never two).
+        expect(intendedNb.some(n => n.col === drift.col && n.row === drift.row)).toBe(true);
         expect(drift).not.toEqual(prev);
         expect(drift).not.toEqual(intended);
         expect(drift).not.toEqual(ahead);
+        drifts[side] = drift;
+      }
+      // The coin's two answers are genuinely different hexes.
+      expect(drifts.right).not.toEqual(drifts.left);
+      // Handedness anchor (east travel, y grows down): the RIGHT drift sits
+      // SOUTH of the intended hex, the LEFT drift NORTH. The structural
+      // checks above cannot see a left/right swap — only this inverts on it.
+      if (dir.q === 1 && dir.r === 0) {
+        const rightAxial = offsetToAxial(drifts.right.col, drifts.right.row);
+        const leftAxial = offsetToAxial(drifts.left.col, drifts.left.row);
+        expect(rightAxial.r).toBeGreaterThan(intendedAxial.r);
+        expect(leftAxial.r).toBeLessThan(intendedAxial.r);
       }
     }
   });

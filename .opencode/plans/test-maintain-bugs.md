@@ -3612,3 +3612,13 @@ evidence (all seven tier files share the identical 2-assertion shape; still not 
 `MonsterCardHelpers.js:383` for the extractor (actually `:455`): `saveProcessing.ma2021-thunderbird-wing-clap.
 test.js:7`, `saveProcessing.ma2045-typhon-earthquake.test.js:7`, `saveProcessing.ma2078-zmey-dust-storm.
 test.js:7`, `monsterLegendaryUses.ma1982-scylla-shriek-save-effect.test.js:7` (run2#5434).
+
+## Batch #472 CLOSED (2026-12-27, resumed + closed ~12:53) — post-resume passes run2#5524–#5527 + fix lane #5524-FIX
+
+Owner short-list additions (2 ⚠):
+- ⚠ `reactionDebuffHandler.js:890` — CLASS A bardicRangeRefusal fabricated range tail (`auto.range ? parseInt(...) || 60 : 60`): a missing/unparseable range silently fabricates a 60-ft isWithinRange gate (the value's sole consumer, :894). Fix lane #5524-FIX STOPPED-ZERO-EDITS — the in-file post-#1141/#1125 template does NOT transfer: the four converted siblings use the REAL rangeToFeet + positive-finite finiteness, and all five bardic default-route test files (cuttingWords, cuttingWords.latch, defaultPath, uses, earlyExits) mock rangeToFeet as a bare vi.fn() (undefined) and pin the parseInt-based 60-ft gate (cuttingWords.latch:289/:337/:369) — a template conversion reddens every healthy-range pin, and the lane may not edit tests. Census: the defect is LATENT (all three live default-route rows author parseable ranges — Cutting Words 5e classes.json:1478 + 2024 classes.json:2034 + the test-campaign bard). OWNER BINARY: **(a)** authorize the coordinated source+5-test-file conversion (an exception to the one-test-file-per-lane rule); **(b)** authorize the minimal parseInt+guard fix (test-green, diverges from the enshrined template); **(c)** close as deferred given latent status. (run2#5524-FIX.)
+- ⚠ `travelLostService.js:51` — `const name = (char && (char.name || char)) || ''`: a character object lacking `name` leaks the WHOLE OBJECT into `name` (would surface as an object in `lost.who` at the seam). Class A shape (fabricating fallback) but LATENT-only (character JSON always carries a name — no production caller hits it) AND the correct honest behavior at this seam is ambiguous (what should `lost.who` be when name is absent?). OWNER BINARY: (a) convert under Class A (needs a ruling on the honest shape); (b) close as latent/by-design. (run2#5527.)
+
+Informational (📌, no action): `travelLostService.js:22` — `LOST_DC_BY_TERRAIN` is exported but consumed only via `lostDCForTerrain` + the ruling pin; keeping the export is reasonable for data-authority pins (run2#5527).
+
+Tidy notes: ZERO new (all four post-resume lanes reported zero cross-file removal recommendations; sibling coverage verified clean per lane).
