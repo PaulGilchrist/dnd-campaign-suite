@@ -217,6 +217,25 @@ def cemetery(art, M, w, h):
         box(art, 'fence_post_b_%d' % i, x, -fy, 0.16, 0.08, 0.08, 0.3, M['dark'])
 
 
+def library(art, M, w, h):
+    # Book cart with rolled scrolls + a delivery crate on the porch band.
+    y = _band(h)
+    box(art, 'cart', -w / 4, y, 0.16, 0.5, 0.3, 0.2, M['wood'])
+    for i in range(3):
+        cyl(art, 'scroll_%d' % i, -w / 4 - 0.15 + i * 0.15, y, 0.42,
+            r=0.045, h=0.3, mat=M['cream'])
+    box(art, 'scroll_crate', w / 4, y, 0.14, 0.36, 0.3, 0.28, M['wood'])
+    box(art, 'scroll_crate_top', w / 4, y, 0.3, 0.3, 0.24, 0.06, M['grain'])
+
+
+def bank(art, M, w, h):
+    # Coin chest + stone bench in the entry forecourt.
+    y = _band(h)
+    box(art, 'chest', -w / 4, y, 0.16, 0.4, 0.28, 0.24, M['accent'])
+    box(art, 'chest_lid', -w / 4, y, 0.31, 0.42, 0.3, 0.06, M['trim'])
+    box(art, 'bench', w / 4, y, 0.1, 0.5, 0.2, 0.12, M['stone'])
+
+
 # type id → feature. Types absent here keep their archetype's own signature
 # (plaza fountain+stalls, generic shell) — every other type adds a yard.
 FEATURES = {
@@ -241,4 +260,8 @@ FEATURES = {
     'cemetery': cemetery,
     'noble_estate': noble_estate,
     'thieves_hideout': thieves_hideout,
+    # 2026-12-27 expansion — the two gable-style types get yard features;
+    # arena/fountain/well/seat_of_power signatures live in their builders.
+    'library': library,
+    'bank': bank,
 }

@@ -59,7 +59,7 @@ def gable_shell(art, w, h, M, wall_h=1.05, rh=0.7, door_w=0.9,
         _chimney(art, M, cx, cy, top, sx=ch_size, sy=ch_size)
 
 
-# ── the 16 archetypes ───────────────────────────────────────────────────────
+# ── the 22 archetypes ──────────────────────────────────────────────────────
 
 def tavern(art, w, h, M):
     gable_shell(art, w, h, M)
@@ -274,3 +274,117 @@ def manor(art, w, h, M):
 def generic(art, w, h, M):
     gable_shell(art, w, h, M)
     _sign(art, M, w, h)
+
+
+# ── the 2026-12-27 expansion archetypes (one bespoke family per type) ──────
+
+def arena(art, w, h, M):
+    # AREA kind — sand-floored fighting pit ringed by three rising seat tiers
+    # (innermost highest, the colosseum read from above); entrance gaps on the
+    # +y/-y sides with gate posts and banners.
+    import math
+    box(art, 'ground', 0, 0, 0.04, w, h, 0.08, M['pave'])
+    cyl(art, 'pit_floor', 0, 0, 0.1, r=1.15, h=0.12, mat=M['grain'])
+    rings = [(1.5, 0.6, 15), (1.95, 0.42, 18), (2.4, 0.24, 21)]
+    for ri, (rad, bh, count) in enumerate(rings):
+        arc = 2 * math.pi * rad / count * 0.75
+        for i in range(count):
+            a = 2 * math.pi * (i + ri * 0.5) / count
+            deg = math.degrees(a) % 360
+            if 65 < deg < 115 or 245 < deg < 295:  # the two entrance gaps
+                continue
+            box(art, 'seat_%d_%d' % (ri, i),
+                rad * math.cos(a), rad * math.sin(a), bh / 2 + 0.08,
+                arc, 0.32, bh, M['stone'], rot_z=a + math.pi / 2)
+    for i, sy in enumerate((h / 2 - 0.3, -h / 2 + 0.3)):
+        for j, sx in enumerate((-0.55, 0.55)):
+            box(art, 'gate_post_%d_%d' % (i, j), sx, sy, 0.45, 0.14, 0.14, 0.8, M['trim'])
+        box(art, 'banner_%d' % i, 0, sy, 0.72, 0.8, 0.06, 0.3, M['accent'])
+    box(art, 'bone_a', 0.4, 0.3, 0.18, 0.3, 0.08, 0.06, M['cream'], rot_z=0.5)
+    box(art, 'bone_b', -0.5, -0.2, 0.18, 0.26, 0.08, 0.06, M['cream'], rot_z=-0.9)
+
+
+def bank(art, w, h, M):
+    # Classical stone bank: flat roof with a cornice ring, front colonnade
+    # under a pediment, dark vault door, round glass "vault eye" on the roof —
+    # the top-down signature is the glass eye + column dots.
+    ww, dd = w - 0.8, h - 0.9
+    cy_ = -0.25
+    box(art, 'walls', 0, cy_, 0.6, ww, dd, 1.2, M['wall'])
+    box(art, 'cornice', 0, cy_, 1.24, ww + 0.2, dd + 0.2, 0.08, M['stone'])
+    box(art, 'roof_slab', 0, cy_, 1.32, ww, dd, 0.08, M['roof'])
+    cyl(art, 'sky_ring', 0, cy_, 1.4, r=0.42, h=0.1, mat=M['stone'])
+    cyl(art, 'sky_glass', 0, cy_, 1.46, r=0.3, h=0.06, mat=M['glass'])
+    gable_prism(art, 'pediment', 0, h / 2 - 0.45, 1.2, ww, 0.7, 0.35, M['cream'])
+    for i in range(4):
+        x = -ww / 2 + 0.35 + i * ((ww - 0.7) / 3)
+        cyl(art, 'column_%d' % i, x, h / 2 - 0.35, 0.6, r=0.11, h=1.2, mat=M['cream'])
+    box(art, 'yard_floor', 0, h / 2 - 0.35, 0.03, w, 0.7, 0.06, M['stone'])
+    box(art, 'steps', 0, h / 2 - 0.18, 0.08, 1.6, 0.42, 0.1, M['stone'])
+    box(art, 'vault_door', 0, cy_ + dd / 2 - 0.02, 0.45, 0.7, 0.1, 0.9, M['dark'])
+
+
+def fountain(art, w, h, M):
+    # AREA kind — ornate two-tier fountain: octagonal basin, pedestal, upper
+    # bowl and spout on a paved plaza, lamp posts at the four corners.
+    box(art, 'paving', 0, 0, 0.04, w, h, 0.08, M['pave'])
+    cyl(art, 'basin', 0, 0, 0.2, r=1.05, h=0.32, mat=M['stone'], verts=8)
+    cyl(art, 'basin_water', 0, 0, 0.34, r=0.88, h=0.1, mat=M['water'], verts=8)
+    cyl(art, 'pedestal', 0, 0, 0.55, r=0.22, h=0.5, mat=M['stone'])
+    cyl(art, 'bowl', 0, 0, 0.84, r=0.45, h=0.14, mat=M['stone'], verts=8)
+    cyl(art, 'bowl_water', 0, 0, 0.92, r=0.36, h=0.06, mat=M['water'], verts=8)
+    cone(art, 'spout', 0, 0, 1.1, r=0.12, h=0.35, mat=M['water'])
+    for i, (lx, ly) in enumerate(((-1, -1), (-1, 1), (1, -1), (1, 1))):
+        x, y = lx * (w / 2 - 0.35), ly * (h / 2 - 0.35)
+        cyl(art, 'lamp_post_%d' % i, x, y, 0.35, r=0.05, h=0.62, mat=M['trim'])
+        cyl(art, 'lamp_%d' % i, x, y, 0.72, r=0.09, h=0.14, mat=M['ember'])
+
+
+def library(art, w, h, M):
+    # Scriptorium: wide gable hall with a ridge glass monitor (reading light),
+    # columned porch, and a corner turret with spire — the top-down signature
+    # is the glass strip + turret cone.
+    wh, rh = 1.1, 0.7
+    gable_shell(art, w, h, M, wall_h=wh, rh=rh, door_w=0.9, chimney=False)
+    box(art, 'monitor', 0, -0.325, wh + rh * 0.55 + 0.06, w - 1.4, 0.5, 0.18, M['glass'])
+    box(art, 'monitor_frame', 0, -0.325, wh + rh * 0.55 - 0.02, w - 1.3, 0.62, 0.06, M['trim'])
+    for i, x in enumerate((-0.7, 0.7)):
+        cyl(art, 'porch_col_%d' % i, x, h / 2 - 0.25, 0.55, r=0.09, h=1.1, mat=M['cream'])
+    box(art, 'porch_roof', 0, h / 2 - 0.25, 1.16, 1.9, 0.55, 0.07, M['roof'])
+    tx, ty_ = -w / 2 + 0.45, -h / 2 + 0.45
+    cyl(art, 'turret', tx, ty_, 0.75, r=0.4, h=1.5, mat=M['wall'])
+    cone(art, 'turret_cap', tx, ty_, 1.8, r=0.5, h=0.6, mat=M['roof'])
+
+
+def seat_of_power(art, w, h, M):
+    # Fortress keep: tall central block with glowing rune seams on all four
+    # faces, four corner turrets with spires, pennant on top — the top-down
+    # signature is the crown ring + four spire dots.
+    keep = 2.0
+    box(art, 'keep', 0, 0, 1.1, keep, keep, 2.2, M['wall'])
+    box(art, 'keep_crown', 0, 0, 2.26, keep + 0.25, keep + 0.25, 0.12, M['stone'])
+    box(art, 'keep_top', 0, 0, 2.42, keep - 0.3, keep - 0.3, 0.2, M['roof'])
+    box(art, 'rune_s', 0, keep / 2 + 0.02, 1.1, 0.14, 0.05, 1.6, M['rune'])
+    box(art, 'rune_n', 0, -keep / 2 - 0.02, 1.1, 0.14, 0.05, 1.6, M['rune'])
+    box(art, 'rune_e', keep / 2 + 0.02, 0, 1.1, 0.05, 0.14, 1.6, M['rune'])
+    box(art, 'rune_w', -keep / 2 - 0.02, 0, 1.1, 0.05, 0.14, 1.6, M['rune'])
+    for i, (tx, ty_) in enumerate(((-1, -1), (-1, 1), (1, -1), (1, 1))):
+        x, y = tx * (w / 2 - 0.45), ty_ * (h / 2 - 0.45)
+        cyl(art, 'turret_%d' % i, x, y, 1.3, r=0.35, h=2.6, mat=M['wall'])
+        cone(art, 'spire_%d' % i, x, y, 3.05, r=0.45, h=0.9, mat=M['roof'])
+    box(art, 'door', 0, keep / 2 - 0.02, 0.45, 0.7, 0.1, 0.9, M['dark'])
+    box(art, 'steps', 0, keep / 2 + 0.3, 0.06, 1.2, 0.5, 0.12, M['stone'])
+    cyl(art, 'pole', 0, 0, 2.92, r=0.04, h=0.8, mat=M['trim'])
+    box(art, 'pennant', 0.25, 0, 3.1, 0.5, 0.05, 0.28, M['accent'])
+
+
+def well(art, w, h, M):
+    # AREA kind — circular stone well: ring wall with water inside, tiny gable
+    # cover roof on two posts. From above the roof slab + ring shoulders read.
+    cyl(art, 'pad', 0, 0, 0.04, r=0.92, h=0.08, mat=M['pave'])
+    cyl(art, 'ring', 0, 0, 0.28, r=0.5, h=0.44, mat=M['stone'])
+    cyl(art, 'water', 0, 0, 0.46, r=0.34, h=0.06, mat=M['water'])
+    for i, x in enumerate((-0.42, 0.42)):
+        box(art, 'post_%d' % i, x, 0, 0.85, 0.09, 0.09, 0.9, M['wood'])
+    gable_prism(art, 'roof', 0, 0, 1.28, 1.1, 0.75, 0.3, M['roof'])
+    box(art, 'bucket', 0, 0.28, 0.62, 0.16, 0.16, 0.18, M['wood'])

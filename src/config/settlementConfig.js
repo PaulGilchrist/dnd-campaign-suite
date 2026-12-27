@@ -120,7 +120,7 @@ export const BUILDING_TYPES = [
   { id: 'barracks', name: 'Guard Barracks / Watchtower', archetype: 'barracks', kind: 'building', defaultFootprint: { w: 4, h: 3 }, roof: '#5c6b7a', wall: '#b9bec4', icon: 'fa-solid fa-shield-halved', description: 'Law enforcement and defense' },
   { id: 'jail', name: 'Jail / Stockade', archetype: 'jail', kind: 'building', defaultFootprint: { w: 2, h: 2 }, roof: '#555962', wall: '#9a9da3', icon: 'fa-solid fa-lock', description: 'Holding cells for the rowdy and the framed' },
   { id: 'stables', name: 'Stables', archetype: 'stable', kind: 'building', defaultFootprint: { w: 5, h: 3 }, roof: '#8b7355', wall: '#cbb894', icon: 'fa-solid fa-horse', description: 'Mounts, carts, and travel services' },
-  { id: 'arcane_shop', name: "Arcane Shop / Wizard's Tower", archetype: 'tower', kind: 'building', defaultFootprint: { w: 2, h: 3 }, roof: '#6b5e8b', wall: '#c4bcd4', icon: 'fa-solid fa-hat-wizard', description: 'Magic items, scrolls, identification' },
+  { id: 'arcane_shop', name: "Arcane Shop / Wizard's Tower", archetype: 'tower', kind: 'building', defaultFootprint: { w: 2, h: 3 }, roof: '#6b5e8b', wall: '#c4bcd4', icon: 'fa-solid fa-hat-wizard', description: 'Magic items, scrolls, identification, spellcasting services' },
   { id: 'healer', name: "Healer's House / Clinic", archetype: 'cottage', kind: 'building', defaultFootprint: { w: 2, h: 2 }, roof: '#b08d57', wall: '#e0d4b8', icon: 'fa-solid fa-kit-medical', description: 'Mundane medicine' },
   { id: 'bakery', name: 'Bakery', archetype: 'shop', kind: 'building', defaultFootprint: { w: 2, h: 2 }, roof: '#c08a4e', wall: '#e3d2b4', icon: 'fa-solid fa-bread-slice', description: 'Daily bread and pastries' },
   { id: 'butcher', name: 'Butcher', archetype: 'shop', kind: 'building', defaultFootprint: { w: 2, h: 2 }, roof: '#9e5c4e', wall: '#d8c0b0', icon: 'fa-solid fa-drumstick-bite', description: 'Daily meat supply' },
@@ -132,6 +132,16 @@ export const BUILDING_TYPES = [
   { id: 'cemetery', name: 'Cemetery / Crypt', archetype: 'graveyard', kind: 'area', defaultFootprint: { w: 5, h: 5 }, roof: '#6e7a6e', wall: '#6e7a6e', icon: 'fa-solid fa-cross', description: 'Burials, undead hooks, a creepy groundskeeper' },
   { id: 'noble_estate', name: 'Noble Estate', archetype: 'manor', kind: 'building', defaultFootprint: { w: 5, h: 4 }, roof: '#8f7b4f', wall: '#ddd0ae', icon: 'fa-solid fa-crown', description: 'The local lord, politics, intrigue' },
   { id: 'thieves_hideout', name: "Thieves' Hideout", archetype: 'shop', kind: 'building', defaultFootprint: { w: 2, h: 2 }, roof: '#5a544e', wall: '#a39c92', icon: 'fa-solid fa-mask', description: 'Hidden behind a legitimate front — ships hidden until the GM reveals it' },
+  // 2026-12-27 POI expansion batch (owner-approved): each new entry is a
+  // bespoke Blender archetype with its own mesh family + per-type GLB/sprite
+  // (settlementSprites census pins registry ↔ disk). Inserted above `custom`
+  // so the flexibility shell stays last.
+  { id: 'arena', name: 'Arena / Fighting Pits', archetype: 'arena', kind: 'area', defaultFootprint: { w: 6, h: 6 }, roof: '#b99a63', wall: '#b99a63', icon: 'fa-solid fa-hand-fist', description: 'Betting bouts, champion trials, crowd politics' },
+  { id: 'bank', name: 'Bank / Vault', archetype: 'bank', kind: 'building', defaultFootprint: { w: 3, h: 3 }, roof: '#4e5a66', wall: '#c9ccd1', icon: 'fa-solid fa-vault', description: 'Gems and jewelry for gold, loans, safekeeping' },
+  { id: 'fountain', name: 'Fountain', archetype: 'fountain', kind: 'area', defaultFootprint: { w: 3, h: 3 }, roof: '#7f8fa0', wall: '#7f8fa0', icon: 'fa-solid fa-water', description: 'Town-square gathering point, wishes, idle rumors' },
+  { id: 'library', name: 'Library / Scriptorium', archetype: 'library', kind: 'building', defaultFootprint: { w: 4, h: 3 }, roof: '#6b4f3a', wall: '#d8cbb0', icon: 'fa-solid fa-book', description: 'Research, lore, scribes, spell-copying' },
+  { id: 'seat_of_power', name: 'Seat of Power', archetype: 'seat_of_power', kind: 'building', defaultFootprint: { w: 4, h: 4 }, roof: '#4a3a6a', wall: '#b8aed0', icon: 'fa-solid fa-chess-king', description: 'Faction headquarters, arcane authority, intrigue' },
+  { id: 'well', name: 'Well', archetype: 'well', kind: 'area', defaultFootprint: { w: 2, h: 2 }, roof: '#7a5c3e', wall: '#8a8378', icon: 'fa-solid fa-droplet', description: 'Village water, wishes, hidden depths' },
   { id: 'custom', name: 'Custom Building', archetype: 'generic', kind: 'building', defaultFootprint: { w: 3, h: 3 }, roof: '#8c8577', wall: '#c9c2b4', icon: 'fa-solid fa-building', description: 'Generic shell — change its type to any building kind' },
 ];
 

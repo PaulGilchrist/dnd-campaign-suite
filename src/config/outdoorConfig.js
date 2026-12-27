@@ -70,6 +70,8 @@ export const POI_TYPES = [
   { id: 'dungeon',       name: 'Dungeon',       label: 'Dungeon',       svgId: 'poi-dungeon',       description: 'Ruins, cave, crypt' },
   { id: 'farm',          name: 'Farm',          label: 'Farm',          svgId: 'poi-farm',          description: 'Fields, mill, homestead' },
   { id: 'hazard',        name: 'Hazard',        label: 'Hazard',        svgId: 'poi-hazard',        description: 'Quicksand, toxic swamp' },
+  { id: 'hermit',        name: 'Hermit',        label: 'Hermit',        svgId: 'poi-hermit',        description: "Hermit's hovel, druid's home" },
+  { id: 'lair',          name: 'Lair',          label: 'Lair',          svgId: 'poi-lair',          description: 'Monster lair, beast den' },
   { id: 'landmark',      name: 'Landmark',      label: 'Landmark',      svgId: 'poi-landmark',      description: 'Cliffs, monolith, lone tree' },
   { id: 'loreSite',      name: 'Lore Site',     label: 'Lore Site',     svgId: 'poi-lore-site',     description: 'Shrine, standing stones' },
   { id: 'monolith',      name: 'Monolith',      label: 'Monolith',      svgId: 'poi-monolith',      description: 'Lone standing stone, menhir' },

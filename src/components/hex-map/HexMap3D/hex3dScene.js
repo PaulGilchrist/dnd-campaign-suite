@@ -266,6 +266,17 @@ export function poiShapeSpec(typeId) {
             { shape: 'cylinder', r: 1, h: 12, cy: 6, x: -2, color: 0x5D442C },
             { shape: 'box', w: 6, h: 4, d: 1, cy: 6, x: 3, color: 0xE8E0C8 },
         ],
+        hermit: [
+            { shape: 'box', w: 7, h: 4, d: 6, cy: 2, color: 0x8B6F47 },
+            { shape: 'cone', r: 5.5, h: 3, cy: 5.5, color: 0x5F7A4E },
+            { shape: 'box', w: 3, h: 1.5, d: 2, cy: 0.75, x: 6, color: 0x6B4F35 },
+        ],
+        lair: [
+            { shape: 'cone', r: 12, h: 7, cy: 3.5, color: 0x75684F },
+            { shape: 'box', w: 6, h: 5, d: 2, cy: 2.5, z: 9, color: 0x14141A },
+            { shape: 'cylinder', r: 0.8, h: 6, cy: 3, x: -7, z: 8, color: 0xE8E0C8 },
+            { shape: 'cylinder', r: 0.8, h: 6, cy: 3, x: 7, z: 8, color: 0xE8E0C8 },
+        ],
     };
     return specs[typeId] || [{ shape: 'box', w: 8, h: 8, d: 8, cy: 4, color: 0x888888 }];
 }

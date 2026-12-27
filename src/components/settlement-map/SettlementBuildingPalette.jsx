@@ -5,7 +5,12 @@
 // select lane places it on the next board click (default footprint, name =
 // the registry label, autoFacing on). The armed row stays highlighted so the
 // GM always knows what the cursor carries; clicking it again disarms.
+// Rows render ALPHABETICAL BY NAME (owner 2026-12-27 — the outdoor POI panel's
+// sorted-rows ruling restated here); BUILDING_TYPES stays in requirement
+// order as the canonical registry.
 import { BUILDING_TYPES } from '../../config/settlementConfig.js';
+
+const PALETTE_ORDER = [...BUILDING_TYPES].sort((a, b) => a.name.localeCompare(b.name));
 
 function SettlementBuildingPalette({ armedType, onArmType, onClose }) {
     return (
@@ -17,7 +22,7 @@ function SettlementBuildingPalette({ armedType, onArmType, onClose }) {
                 </button>
             </div>
             <div className="settlement-palette-list">
-                {BUILDING_TYPES.map((type) => (
+                {PALETTE_ORDER.map((type) => (
                     <button
                         key={type.id}
                         type="button"

@@ -102,10 +102,13 @@ def art_collection():
 
 def hide_startup():
     """The user's startup Cube/Light/Camera must never render into a sprite;
-    hide every root-level object that is not part of the art batch."""
+    hide every object that is not part of the art batch. The walk is RECURSIVE
+    (2026-12-27 fix): the batch run showed the startup Cube nested in a child
+    collection slipped past a root-level-only walk and rendered as a white
+    square into every sprite frame."""
     art = bpy.data.collections.get('SettlementArt')
     keep = set(o.name for o in art.objects) if art else set()
-    for o in bpy.context.scene.collection.objects:
+    for o in bpy.data.objects:
         if o.name not in keep and not o.name.startswith('st_'):
             o.hide_render = True
 

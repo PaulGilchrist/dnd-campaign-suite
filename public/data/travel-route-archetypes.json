@@ -31,7 +31,7 @@
     "eventChanceBias": 0.02,
     "eventWeights": { "combat": 1.4, "discovery": 1.8 },
     "terrains": [],
-    "poiTypes": ["dungeon", "ruins", "cavern", "portal"],
+    "poiTypes": ["dungeon", "ruins", "cavern", "portal", "lair"],
     "namePrefixes": ["Sunken", "Forgotten", "Crypt-lit", "Broken", "Hollow", "Root-black"],
     "nameSuffixes": ["Shortcut", "Underpass", "Deep Road", "Vault Way", "Rootway", "Sunken Road"]
   },
@@ -55,7 +55,7 @@
     "eventChanceBias": 0,
     "eventWeights": { "navigation": 2 },
     "terrains": ["plains", "forest", "beach", "hills"],
-    "poiTypes": [],
+    "poiTypes": ["hermit"],
     "namePrefixes": ["Open", "Wide", "Quiet", "Far", "Windbleak", "Green"],
     "nameSuffixes": ["Verge", "Downs", "Trail", "Span", "Field", "March"]
   }

@@ -27,15 +27,18 @@ import {
 } from './settlementConfig.js';
 
 describe('BUILDING_TYPES registry', () => {
-    it('carries the owner’s requirement vocabulary (21 bullets → 23 ids), no duplicates', () => {
+    it('carries the owner’s requirement vocabulary plus the 2026-12-27 POI expansion (21 bullets → 23 ids, + 6 expansion ids = 29), no duplicates', () => {
         // The two double-named bullets split into paired ids sharing one
-        // archetype (plan §2.3) — every requirement bullet must resolve.
+        // archetype (plan §2.3) — every requirement bullet must resolve. The
+        // expansion batch (arena/bank/fountain/library/seat_of_power/well,
+        // owner-approved 2026-12-27) joins the pinned vocabulary.
         const required = [
             'inn', 'general_store', 'blacksmith', 'alchemist', 'temple',
             'market_square', 'town_hall', 'barracks', 'jail', 'stables',
             'arcane_shop', 'healer', 'bakery', 'butcher', 'tailor', 'mill',
             'warehouse', 'granary', 'guildhall', 'cemetery', 'noble_estate',
             'thieves_hideout', 'custom',
+            'arena', 'bank', 'fountain', 'library', 'seat_of_power', 'well',
         ];
         expect(BUILDING_TYPE_IDS).toEqual(expect.arrayContaining(required));
         expect(BUILDING_TYPE_IDS.length).toBe(required.length);
@@ -62,15 +65,18 @@ describe('BUILDING_TYPES registry', () => {
     });
 
     it('every archetype belongs to the Phase-4 mesh-family set; areas use the prop-set families', () => {
-        // The Blender art contract (plan §Phase 4): 14 roofed mesh families +
-        // 2 area prop-sets. A new archetype means a new mesh — pin the set so
-        // the registry can never drift ahead of the art pipeline silently.
+        // The Blender art contract (plan §Phase 4 + the 2026-12-27 expansion):
+        // roofed mesh families + area prop-sets. A new archetype means a new
+        // mesh — pin the set so the registry can never drift ahead of the art
+        // pipeline silently.
         const MESH_FAMILIES = new Set([
             'tavern', 'shop', 'workshop', 'cottage', 'temple', 'hall',
             'barracks', 'jail', 'stable', 'tower', 'mill', 'warehouse',
             'manor', 'generic',
+            // 2026-12-27 POI expansion — bespoke families, one per type.
+            'bank', 'library', 'seat_of_power',
         ]);
-        const AREA_FAMILIES = new Set(['plaza', 'graveyard']);
+        const AREA_FAMILIES = new Set(['plaza', 'graveyard', 'arena', 'fountain', 'well']);
         for (const type of BUILDING_TYPES) {
             if (type.kind === 'area') {
                 expect(AREA_FAMILIES.has(type.archetype)).toBe(true);
@@ -79,7 +85,7 @@ describe('BUILDING_TYPES registry', () => {
             }
         }
         expect(BUILDING_TYPES.filter((t) => t.kind === 'area').map((t) => t.id).sort())
-            .toEqual(['cemetery', 'market_square']);
+            .toEqual(['arena', 'cemetery', 'fountain', 'market_square', 'well']);
     });
 
     it('getBuildingTypeDef resolves known ids and nulls unknown ones (never a crash)', () => {

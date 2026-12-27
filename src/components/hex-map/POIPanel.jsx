@@ -16,6 +16,8 @@ import OutpostSVG from './svg/OutpostSVG';
 import PortalSVG from './svg/PortalSVG';
 import RuinsSVG from './svg/RuinsSVG';
 import ShipwreckSVG from './svg/ShipwreckSVG';
+import HermitSVG from './svg/HermitSVG';
+import LairSVG from './svg/LairSVG';
 
 function POIPanel({ onClose }) {
     const createDragGhost = (e) => {
@@ -61,6 +63,8 @@ function POIPanel({ onClose }) {
         portal: PortalSVG,
         ruins: RuinsSVG,
         shipwreck: ShipwreckSVG,
+        hermit: HermitSVG,
+        lair: LairSVG,
     };
 
     return (

@@ -48,6 +48,8 @@ import OutpostSVG from './svg/OutpostSVG.jsx';
 import PortalSVG from './svg/PortalSVG.jsx';
 import RuinsSVG from './svg/RuinsSVG.jsx';
 import ShipwreckSVG from './svg/ShipwreckSVG.jsx';
+import HermitSVG from './svg/HermitSVG.jsx';
+import LairSVG from './svg/LairSVG.jsx';
 import Subscriber from '../common/Subscriber.jsx';
 import DeleteFromMapModal from '../map/DeleteFromMapModal.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
@@ -1273,6 +1275,8 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             <PortalSVG id="poi-portal" />
                             <RuinsSVG id="poi-ruins" />
                             <ShipwreckSVG id="poi-shipwreck" />
+                            <HermitSVG id="poi-hermit" />
+                            <LairSVG id="poi-lair" />
                         </defs>
 
                         <TerrainLayer hexCols={hexCols} hexRows={hexRows} terrain={terrain} />

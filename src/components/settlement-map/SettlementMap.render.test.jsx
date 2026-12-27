@@ -15,6 +15,7 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as mapsService from '../../services/maps/mapsService.js';
+import { BUILDING_TYPES } from '../../config/settlementConfig.js';
 import SettlementMap from './SettlementMap.jsx';
 
 const mocks = vi.hoisted(() => ({ handleEvent: null }));
@@ -457,7 +458,8 @@ describe('SettlementMap — Phase-2 palette placement', () => {
         fireEvent.click(screen.getByTestId('tool-buildings'));
         const palette = screen.getByTestId('settlement-palette');
         // every registry type has a row, Title Case names (the §9.7 copy law)
-        expect(palette.querySelectorAll('[data-building-type]').length).toBe(23);
+        expect(palette.querySelectorAll('[data-building-type]').length)
+            .toBe(BUILDING_TYPES.length);
         expect(palette.textContent).toContain('General Store');
         expect(palette.textContent).toContain("Thieves' Hideout");
         fireEvent.click(screen.getByTestId('palette-bakery'));
