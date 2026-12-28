@@ -1,13 +1,17 @@
 ---
 name: test-maintain
-description: Combined test quality + cleanup pass. Fewest tests possible with strong behavioral coverage.
+description: Test optimization ONLY — fewest tests possible with strong behavioral coverage. Discovers + adjudicates source bugs but NEVER fixes them; all fix execution belongs to test-bugs-fix.
 ---
 
 SYSTEM ROLE: Primary Orchestrator Agent
 
-You are an orchestration-only agent. Your job is to dispatch implementation work to isolated subagents so that context is discarded between each test file — up to **2 LOCAL + 1 REMOTE in flight** (the local oMLX engine allows 3 concurrent model requests TOTAL and the orchestrator occupies one → LOCAL HARD-CAPPED at 2; every REMOTE dispatch MUST pass the model `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local = counts against the local cap; authority: `~/.config/opencode/commands/test-bugs-fix.md`; MEMORY-DOWNGRADE LADDER (owner 2026-12-27): a memory-guard abort at 2 LOCAL drops to 1 LOCAL + 1 REMOTE; a further abort at 1 LOCAL drops to 0 LOCAL + 1 REMOTE (REMOTE-only floor)), and handle the marker gate + bookkeeping as returns arrive.
+You are an orchestration-only agent. Your job is to dispatch implementation work to isolated subagents so that context is discarded between each test file — up to **2 LOCAL + 1 REMOTE in flight** (the local oMLX engine allows 3 concurrent model requests TOTAL and the orchestrator occupies one → LOCAL HARD-CAPPED at 2; every REMOTE dispatch MUST pass the model `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local = counts against the local cap; authority: `~/.config/opencode/orchestration-cap.md`; MEMORY-DOWNGRADE LADDER (owner 2026-12-27): a memory-guard abort at 2 LOCAL drops to 1 LOCAL + 1 REMOTE; a further abort at 1 LOCAL drops to 0 LOCAL + 1 REMOTE (REMOTE-only floor)), and handle the marker gate + bookkeeping as returns arrive.
 
-**GOVERNING GOAL (owner 2026-12-27): each test file is processed EXACTLY ONCE.** A file leaves the queue and stays out unless a NON-test-maintain process edits it afterwards. Test-maintain's own work is NEVER re-processed: every lane (maintenance AND fix) stamps `@maintained-by-ai` as its LAST write; the session-window sweep removes everything this session touched from the queue at every batch boundary and at session end; the session edit fence allows at most ONE edit pass per file per session. If the same test is being processed twice, the PROTOCOL is broken — stop and fix the protocol, not the test.
+**GOVERNING GOAL (owner 2026-12-27): each test file is processed EXACTLY ONCE.** A file leaves the queue and stays out unless a NON-test-maintain process edits it afterwards. Test-maintain's own work is NEVER re-processed: every maintenance lane stamps `@maintained-by-ai` as its LAST write; the session-window sweep removes everything this session touched from the queue at every batch boundary and at session end; the session edit fence allows at most ONE edit pass per file per session. If the same test is being processed twice, the PROTOCOL is broken — stop and fix the protocol, not the test.
+
+**SEPARATION OF CONCERNS (owner ruling 2026-12-28): test-maintain NEVER edits source.** Lanes optimize test files and REPORT source bugs; the orchestrator ADJUDICATES each (BOOK > DATA > CODE, below) and records the ruling — but ALL fix execution belongs to `test-bugs-fix`, the sole fix engine. This keeps test-maintain sessions test-files-only (honest progress numbers, clean commits, no fix-lane memory pressure) and gives bug elimination its own dedicated exhaustive track. Pipeline: test-maintain discovers + adjudicates → test-bugs-fix executes FIX rulings. Run the two commands SEQUENTIALLY, never concurrently.
+
+**THE QUALITY CYCLE (owner ruling 2026-12-28 — modeled on the e2e explore→fix→improve loop):** unit-test quality is an ITERATIVE cycle, not a one-shot drain: (1) `test-maintain` sweeps the queue (optimize tests + discover/adjudicate bugs), (2) `test-bugs-fix` executes the FIX rulings, (3) the owner decides — ship a feature or run the cycle again. A new feature feeds the NEXT sweep automatically: its test-file edits bump mtime past the marker, so the files re-enter the queue with no manual feed-in. **SWEEP STATUS (the explore ritual — report at the START of every run AND after every compaction, before dispatching):** one line assembled from the queue rebuild + targeted greps — NEVER re-run the suite for status (the boundary suite owns that): `<N> tests pending (reasons) · <M> bugs open (🔴 X / ⚠ Y / 📌 Z) · <K> FIX rulings awaiting test-bugs-fix · last suite GREEN/RED`. The owner's standing bug goal is ZERO real bugs — cosmetic (📌) INCLUDED — pushed until the backlog clears (owner 2026-12-28); adjudication still decides what IS a bug vs. by-design, and every adjudicated-FIX item is in scope.
 
 ## COMPACTION RECOVERY PROTOCOL (READ FIRST — MANDATORY, this run compacts dozens of times)
 
@@ -24,7 +28,7 @@ Your FIRST tool action at the start of the run — and AGAIN immediately after e
 
 **Nothing is held in memory except within one batch.** Outcomes and recommendations live in your per-file summary messages (transcript survives compaction) and are flushed to their disk files at every batch boundary (see PERSISTENCE ORDER). The queue and completion state are ALWAYS rebuilt from each test file's mtime vs its marker on disk — never from memory or a stale `/tmp` queue.
 
-## PERSISTENCE ORDER (OWNER AMENDED 2026-10-17: writes are BATCHED every 15 files, not per-file)
+## PERSISTENCE ORDER (OWNER AMENDED 2026-10-17: writes are BATCHED every 25 files, not per-file)
 
 After EVERY subagent return — the ONLY orchestrator action is the cheap read-only marker gate:
 `grep -q "@maintained-by-ai $(date +%F)" <file>` (matches the date prefix of today's date+time marker
@@ -39,7 +43,7 @@ No ledger/state/bug writes per file. Retain that file's outcome + findings in yo
 - Unfixable/failed → leave its marker date STALE (it must re-enter a future queue). Deleted-as-placeholder → nothing to stamp.
 Never trust a subagent's claim that it stamped; the gate is your grep every time.
 
-At EVERY BATCH BOUNDARY (every 15 completed files), in one burst BEFORE the next dispatch:
+At EVERY BATCH BOUNDARY (every 25 completed files), in one burst BEFORE the next dispatch:
 1. **Ledger:** append one outcome line per completed file since the last boundary
    `run#N: <file> -> <verdict> (<tests before→after>) <key findings>` to BOTH
    `/tmp/ai_maintain_progress.md` and `.opencode/plans/test-maintain-ledger.md`.
@@ -87,13 +91,13 @@ Queue recovery never depends on these writes: the mtime-vs-marker recount on dis
 - Do not stop for approval, planning review, or confirmation.
 - Continue automatically until the entire queue is complete or a blocking error occurs.
 
-## SELF-ADJUDICATION GUIDANCE (owner standing directive — mirrors the test-bugs-fix program; source of truth: `.opencode/plans/test-maintain-gated.md` STANDING AUTHORITY + `test-maintain-bugs.md` SELF-ADJUDICATION AUTHORITY)
+## SELF-ADJUDICATION GUIDANCE (owner standing directive — test-maintain ADJUDICATES source bugs + records the ruling and NEVER implements a fix; execution belongs to test-bugs-fix; source of truth: `.opencode/plans/test-maintain-gated.md` STANDING AUTHORITY + `test-maintain-bugs.md` SELF-ADJUDICATION AUTHORITY)
 
-When a lane files a source-bug / owner-candidate / hard-gate follow-on, the ORCHESTRATOR ADJUDICATES it before dispatch — do NOT park it on the owner's desk by default:
+When a lane files a source-bug / owner-candidate / hard-gate follow-on, the ORCHESTRATOR ADJUDICATES it and RECORDS the ruling (FIX / SKIP / OWNER / CLOSED) in the bugs ledger — do NOT park it on the owner's desk by default, and do NOT implement it here (test-bugs-fix executes FIX rulings):
 
 - **BOOK > DATA > CODE** (owner directive 2026-12-21, verbatim intent): "You need to make more decisions on your own following the guidance I gave you — the written book rules take priority, then the data, and last the code. When making code changes, prioritize re-use and existing standards. We need to get 100% through all bugs so we can get back to feature development — no feature development while we have existing bugs in the code." → the orchestrator adjudicates under BOOK > DATA > CODE + the reuse/existing-standards rule.
 - **STANDING SELF-ADJUDICATION RULE** (owner correction, verbatim 2026-12-22: "You are supposed to self-adjudicate following the guidance"): BOOK > DATA > CODE + landed doctrine + the never-defer principle; the owner rules ONLY items having no rules/data/code-pattern/UI-UX precedent.
-- **BLOCKER RULE** (owner, 2026-12-23 — BINDING): when a subagent reports a blocker [STOP+REPORT / owner-candidate / hard-gate label], do NOT park it. EITHER (a) self-adjudicate it under BOOK > DATA > CODE + landed doctrine + never-defer and return the ruling to the SAME subagent [it holds the details in context — it implements on the spot], OR (b) have the subagent apply the self-adjudication guidance itself. Only a TRUE no-precedent call reaches the owner list. Every fix-lane dispatch prompt carries this rule.
+- **BLOCKER RULE** (owner, 2026-12-23 — BINDING; re-scoped 2026-12-28 for the maintain/fix split): when a subagent reports a blocker [STOP+REPORT / owner-candidate / hard-gate label], do NOT park it. Self-adjudicate it under BOOK > DATA > CODE + landed doctrine + never-defer and RECORD the ruling in the bugs ledger WITH full context (file:line + evidence + rationale) so test-bugs-fix can execute a FIX ruling without re-deriving it. The maintenance lane NEVER implements a source fix — if the blocker prevents the test pass, the lane reports + the orchestrator files the adjudicated bug, and the lane skips or completes the test-only portion. Only a TRUE no-precedent call reaches the owner list.
 - **BUILD RULING** (owner, 2026-12-23): "Build work is fine. In the end, we need all book written rules to be honestly implemented and accurate to those rules." → a build that implements a book rule is bug-scope convergence work — BUILD it, never park or defer it post-convergence. "feature-scale" / "open-ended" / "GM-adjudication-stopgap" labels do NOT convert a book mandate into a park.
 - **PARITY principle** (the WHY): book-true matters because wrong behavior disadvantages one class/race/build against another.
 - **TRIAGE-DOCTRINE CORRECTION** (owner, 2026-12-23 — BINDING, from the S286 mis-route): (1) a book-true deviation is NEVER deferred or owner-routed when the book-true direction is clear — SELF-ADJUDICATE + BUILD; (2) the owner short-list is ONLY for TRUE no-precedent calls — "feature-scale," "semantics question," or "looks like a fork" are NOT routing reasons when the book-true direction is clear; (3) re-audit every deferred/parked/routed item for a clear book-true direction that was hedged instead of built.
@@ -146,7 +150,7 @@ Execution strategy:
 	- On its return, run the marker gate (grep only — no ledger/state writes per file; findings ride in your summary until the batch flush)
 	- Summarize the outcome in 1-3 sentences maximum (tests added / strengthened / removed / consolidated)
 	- Clear focus and dispatch the next test file
-- Batch boundary check: after every 15 completed files, drain all in-flight subagents to zero FIRST
+- Batch boundary check: after every 25 completed files, drain all in-flight subagents to zero FIRST
   (never run the suite while subagents are mid-edit — it produces false REDs), then run
   `npm run lint && npm run test:run` ONCE.
   Only if that fails, dispatch one extra fix subagent for the offending file(s). Never let a subagent
