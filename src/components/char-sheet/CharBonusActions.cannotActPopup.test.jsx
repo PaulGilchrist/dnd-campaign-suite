@@ -1,10 +1,15 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:33:48
 // RB-1115 (2026-11-15): the bonus-action sheet row lanes that used to return
 // SILENTLY on a cannotAct press now route through the shared assertCanAct
 // setPopupHtml lane with the canTakeAction copy ("You cannot take actions
 // while incapacitated."). Each press must stay WRITE-HONEST: zero runtime
 // writes, zero campaign-log rows, zero executor/service dispatch.
+// Split of ownership: gate internals → assertCanAct.test.js; cannotAct=false
+// positive lane + hit-cell delegation → CharBonusActions.edgeCases.test.jsx;
+// Duplicity row disabled-class + routing branches →
+// CharBonusActions.cla366-move-duplicity.test.jsx. Pinned HERE: the blocked
+// press pops the shared reason and dispatches nothing, per row lane.
 // Harness mirrors CharBonusActions.edgeCases.test.jsx (same mock family).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -190,12 +195,22 @@ describe('CharBonusActions — cannotAct rows pop the shared reason (RB-1115)', 
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('Spiritual Weapon move row press pops the reason before the move/attack service', () => {
+  it.each([
+    {
+      lane: 'Spiritual Weapon move row',
+      activeBuffs: [{ effect: 'spiritual_weapon_force', activatedRound: 1, damageFormula: '1d8+3' }],
+      rowText: /Spiritual Weapon: Move 20 ft/,
+    },
+    {
+      lane: 'Invoke Duplicity transposition row',
+      activeBuffs: [{ name: 'Invoke Duplicity', effect: 'create_illusion', duration: '1_minute' }],
+      rowText: /Move Invoke Duplicity \(Transposition\):/,
+    },
+  ])('$lane press pops the reason and dispatches nothing', ({ activeBuffs, rowText }) => {
     vi.mocked(useRuntimeValue).mockImplementation((_key, runtimeKey) => (
-      runtimeKey === 'activeBuffs'
-        ? [{ effect: 'spiritual_weapon_force', activatedRound: 1, damageFormula: '1d8+3' }]
-        : null
+      runtimeKey === 'activeBuffs' ? activeBuffs : null
     ));
+    const onAutomationAction = vi.fn();
     const rollAttack = vi.fn();
     render(
       <CharBonusActions
@@ -205,43 +220,18 @@ describe('CharBonusActions — cannotAct rows pop the shared reason (RB-1115)', 
         exhaustionPenalty={0}
         onAttackClick={vi.fn()}
         onResolveSpellDamage={vi.fn()}
-        onAutomationAction={vi.fn()}
+        onAutomationAction={onAutomationAction}
         rollAttack={rollAttack}
       />
     );
 
-    fireEvent.click(screen.getByText(/Spiritual Weapon: Move 20 ft/));
+    fireEvent.click(screen.getByText(rowText));
 
     expect(captured.html).toBe(CANNOT_ACT_REASON);
+    // Every dispatch door stays dark: the move/attack service + attack roller
+    // (Spiritual Weapon lane) and the automation dispatcher (Duplicity lane).
     expect(resolveSpiritualWeaponMoveAndAttack).not.toHaveBeenCalled();
     expect(rollAttack).not.toHaveBeenCalled();
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('Invoke Duplicity transposition row press pops the reason and dispatches nothing', () => {
-    vi.mocked(useRuntimeValue).mockImplementation((_key, runtimeKey) => (
-      runtimeKey === 'activeBuffs'
-        ? [{ name: 'Invoke Duplicity', effect: 'create_illusion', duration: '1_minute' }]
-        : null
-    ));
-    const onAutomationAction = vi.fn();
-    render(
-      <CharBonusActions
-        playerStats={createStats({ bonusActions: [{ name: 'Occupied', description: 'Keeps the section mounted.' }] })}
-        campaignName={CAMPAIGN}
-        cannotAct
-        exhaustionPenalty={0}
-        onAttackClick={vi.fn()}
-        onResolveSpellDamage={vi.fn()}
-        onAutomationAction={onAutomationAction}
-        rollAttack={vi.fn()}
-      />
-    );
-
-    fireEvent.click(screen.getByText(/Move Invoke Duplicity \(Transposition\):/));
-
-    expect(captured.html).toBe(CANNOT_ACT_REASON);
     expect(onAutomationAction).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();

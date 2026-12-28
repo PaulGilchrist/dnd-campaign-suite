@@ -1,18 +1,23 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:17:07
 // Initiative cell visitor face (backlog 2026-11-11 LZ): a read-only (LAN) tab
 // must NEVER mount the permanently-disabled `initiative-input` shell — the
 // cell renders a plain text value instead, mirroring CardName's visitor span.
 // Owned here:
 //   visitor non-away: zero [data-testid="initiative-input"], "Initiative"
-//     label kept, plain span shows the rolled value (jsx InitiativeControl)
-//   visitor unrolled: honest em-dash placeholder face
+//     label kept, plain span shows the rolled value (InitiativeControl in
+//     CreatureCard.jsx)
+//   visitor unrolled (null/undefined/empty): honest em-dash placeholder face
 //   visitor live adoption: a changed creature.initiative re-renders the span
 //     (the combatSummary SSE echo path — GM edit lands on mounted visitor cards)
-//   localhost present: editable input still renders enabled (GM behavior
-//     byte-unchanged)
+//   localhost present: editable input still renders enabled, visitor span
+//     absent (GM behavior byte-unchanged — the feature is gated, not global)
+//   visitor AWAY exception: an away visitor row takes the disabled-input face,
+//     NOT the plain-text span — the `&& !isAway` clause of the visitor-face
+//     predicate (away.test.jsx defers this predicate here)
 // NOT owned here (do not duplicate):
-//   away disabled-input faces + rejoin tooltip → CreatureCard.away.test.jsx
+//   away disabled-input face detail (disabled + rejoin tooltip) →
+//     CreatureCard.away.test.jsx (designated owner)
 //   blur/Enter commit dispatch → CreatureCard.interactions.test.jsx
 //   GM rolled/unrolled input values → CreatureCard.rendering.test.jsx
 import { render, screen } from '@testing-library/react';
@@ -159,27 +164,22 @@ describe('CreatureCard - initiative visitor face', () => {
         expect(screen.getByTestId('initiative-value').textContent).toBe('5');
     });
 
-    it('localhost GM present row still renders the editable enabled input (unchanged)', () => {
-        const { container } = render(<CreatureCard {...props} isLocalhost={true} />);
+    it('localhost GM present row still renders the editable enabled input (visitor span absent)', () => {
+        render(<CreatureCard {...props} isLocalhost={true} />);
         expect(screen.queryByTestId('initiative-value')).not.toBeInTheDocument();
         const input = screen.getByTestId('initiative-input');
-        expect(container.contains(input)).toBe(true);
         expect(input.disabled).toBe(false);
         expect(input).toHaveValue(18);
     });
 
-    it('localhost away row keeps the disabled input face with the rejoin hint (no regression)', () => {
-        render(<CreatureCard {...props} isLocalhost={true} creature={{ ...goblin, type: 'player', away: true, initiative: '' }} />);
-        const input = screen.getByTestId('initiative-input');
-        expect(input.disabled).toBe(true);
-        expect(input.title).toContain('away from the party');
-    });
-
-    it('visitor away row also keeps the disabled input face (plain-text face is !isLocalhost && !isAway)', () => {
+    it('visitor AWAY row takes the disabled-input face, NOT the plain-text span (away exception)', () => {
+        // The visitor plain-text predicate is `(tvMode || !isLocalhost) && !isAway`;
+        // the `&& !isAway` clause routes an AWAY visitor row back to the input face.
+        // away.test.jsx owns that face's disabled+rejoin-tooltip detail and defers
+        // this exception predicate here — so pin ONLY the face switch (span absent,
+        // input present), not the tooltip copy.
         render(<CreatureCard {...props} creature={{ ...goblin, type: 'player', away: true, initiative: '' }} />);
         expect(screen.queryByTestId('initiative-value')).not.toBeInTheDocument();
-        const input = screen.getByTestId('initiative-input');
-        expect(input.disabled).toBe(true);
-        expect(input.title).toContain('away from the party');
+        expect(screen.getByTestId('initiative-input').disabled).toBe(true);
     });
 });

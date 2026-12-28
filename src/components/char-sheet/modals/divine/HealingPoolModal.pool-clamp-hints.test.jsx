@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:53:48
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HealingPoolModal from './HealingPoolModal.jsx';
@@ -8,12 +8,15 @@ import HealingPoolModal from './HealingPoolModal.jsx';
 // This file owns the AMOUNT-LANE HINT seam (backlog 2026-11-14 IZ silent-clamp):
 // typing an amount above the remaining pool surfaces an inline
 // .healing-restriction-note explaining the clamp next to the display rewrite
-// (the display math itself — value={Math.min(healAmount, safePool)},
-// max={safePool} — is owned by HealingPoolModal.amount-capacity.test.jsx and
-// stays unchanged here), and an exhausted pool explains WHY Apply Heal is
-// disabled instead of leaving the `Pool: 0 / N` line as the only clue. The
-// full-HP refusal note and the commit paths are DEFERRED to
-// HealingPoolModal.amount-capacity.test.jsx / HealingPoolModal.healing.test.jsx.
+// (value={Math.min(healAmount, safePool)} / max={safePool} are pinned here as
+// the hint's observable context; the commit-side capacity clamps belong to
+// HealingPoolModal.amount-capacity.test.jsx), and an exhausted pool explains
+// WHY Apply Heal is disabled instead of leaving the `Pool: 0 / N` line as the
+// only clue. The full-HP refusal note and the plain commit paths are DEFERRED
+// to HealingPoolModal.amount-capacity.test.jsx / HealingPoolModal.healing.test.jsx;
+// the only full-HP face pinned here is note COEXISTENCE with the exhausted note
+// (independent seams — neither hides the other; amount-capacity never exhausts
+// the pool, so coexistence has no other owner).
 
 // ── Mocked modules ──
 
@@ -184,33 +187,28 @@ describe('HealingPoolModal - amount-lane clamp and pool-exhaustion hints', () =>
 
   // ── Clamped-to-pool hint ──
 
-  it('typed 90 vs pool 60: inline hint names the remaining pool, display still clamps to 60 (math unchanged)', async () => {
-    await renderModal({ creatureTargets: [
-      { name: 'Paladin1', type: 'player' },
-      { name: 'Ally', type: 'player' },
-    ] });
-    await selectTarget('Ally');
-    setHealAmount(90);
-
-    // Display math untouched: visible value rewrites to the pool, max stays the pool.
-    expect(healInput()).toHaveValue(60);
-    expect(healInput()).toHaveAttribute('max', '60');
-    // No longer silent: the same .healing-restriction-note seam explains it.
-    expect(clampHint(60)).toHaveClass('healing-restriction-note');
-    // The full-HP note seam is untouched — the target has 92 HP of room.
-    expect(screen.queryByText(/already at full HP/)).not.toBeInTheDocument();
-    expect(healBtn()).toBeEnabled(); // hint is disclosure only, never a new gate
-  });
-
-  it('amount within the pool renders no hint (default 1 and typed 30 both quiet)', async () => {
+  it('hint gating: quiet at or below the pool (default 1, typed 30, exactly 60); only above it (90) the inline hint names the pool beside the clamped display', async () => {
     await renderModal({});
 
-    expect(screen.queryByText(/clamped to the remaining pool/)).not.toBeInTheDocument();
-    setHealAmount(30);
+    // Default amount — no hint.
     expect(screen.queryByText(/clamped to the remaining pool/)).not.toBeInTheDocument();
 
-    setHealAmount(60); // exactly the pool — not above it, so still no hint
+    // Within the pool, and exactly at the pool boundary — still quiet.
+    setHealAmount(30);
     expect(screen.queryByText(/clamped to the remaining pool/)).not.toBeInTheDocument();
+    setHealAmount(60);
+    expect(screen.queryByText(/clamped to the remaining pool/)).not.toBeInTheDocument();
+
+    // Above the pool — the hint explains the rewrite; the display math is
+    // untouched (visible value rewrites to the pool, max stays the pool).
+    setHealAmount(90);
+    expect(clampHint(60)).toHaveClass('healing-restriction-note');
+    expect(healInput()).toHaveValue(60);
+    expect(healInput()).toHaveAttribute('max', '60');
+    // The full-HP note seam is untouched — the target has 92 HP of room, and
+    // the hint is disclosure only, never a new gate.
+    expect(screen.queryByText(/already at full HP/)).not.toBeInTheDocument();
+    expect(healBtn()).toBeEnabled();
   });
 
   it('clamped commit spends exactly the pool: ledger poolAfter 0, hint retires, exhausted note takes over live', async () => {
@@ -243,7 +241,7 @@ describe('HealingPoolModal - amount-lane clamp and pool-exhaustion hints', () =>
 
   // ── Pool-exhausted note ──
 
-  it('pool 0 at open: exhausted note explains the disabled Apply Heal, Pool line stays, force-click inert', async () => {
+  it('pool 0 at open: exhausted note explains the disabled Apply Heal, a typed 90 never fakes a clamp-to-0 hint, force-click stays inert', async () => {
     const { container } = await renderModal({}, { current: 0, max: 65 });
 
     expect(exhaustedNote()).toHaveClass('healing-restriction-note');
@@ -256,7 +254,15 @@ describe('HealingPoolModal - amount-lane clamp and pool-exhaustion hints', () =>
     expect(healInput()).toHaveAttribute('max', '0');
     expect(healInput()).toHaveValue(0);
 
-    fireEvent.click(healBtn()); // disabled — brute-click must stay fully inert
+    // Typed above the (zero) pool: ONLY the exhausted note renders — a
+    // clamp-to-0 hint would be misleading (the clamp hint is safePool > 0 gated).
+    setHealAmount(90);
+    expect(exhaustedNote()).toBeInTheDocument();
+    expect(screen.queryByText(/clamped to the remaining pool/)).not.toBeInTheDocument();
+    expect(healInput()).toHaveValue(0);
+
+    // Disabled — brute-click must stay fully inert.
+    fireEvent.click(healBtn());
     expect(applyHealingService.applyHealingToTarget).not.toHaveBeenCalled();
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(poolUpdate).not.toHaveBeenCalled();
@@ -265,15 +271,7 @@ describe('HealingPoolModal - amount-lane clamp and pool-exhaustion hints', () =>
     expect(poolStore.current).toBe(0);
   });
 
-  it('pool 0 with a typed 90: only the exhausted note renders (no misleading clamp-to-0 hint)', async () => {
-    await renderModal({}, { current: 0, max: 65 });
-    setHealAmount(90);
-
-    expect(exhaustedNote()).toBeInTheDocument();
-    expect(screen.queryByText(/clamped to the remaining pool/)).not.toBeInTheDocument();
-  });
-
-  it('pool 0 AND target at full HP: the pre-existing full-HP note renders exactly as before beside the exhausted note', async () => {
+  it('pool 0 AND target at full HP: the full-HP note renders beside the exhausted note — independent seams, neither hides the other', async () => {
     hpStore.Paladin1.currentHitPoints = 112; // self at its 112 max, pool exhausted
 
     await renderModal({}, { current: 0, max: 65 });

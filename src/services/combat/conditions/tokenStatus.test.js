@@ -1,39 +1,38 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
-// Lane: tokenStatus pure derivation (roadmap Item 6 — map token indicators).
-// Uses the REAL targetEffectDefinitions registry + CONDITION_DESCRIPTIONS:
-// the whole point of this service is that map and tracker read the SAME
-// sources, so nothing here may be mocked away.
+// @maintained-by-ai 2026-12-28 12:40:26
+// Lane: tokenStatus.buildTokenStatusIndicators — the PURE chip derivation
+// (roadmap Item 6 — map token indicators): conditions + campaign targetEffects
+// aimed at one creature. Uses the REAL targetEffectDefinitions registry +
+// CONDITION_DESCRIPTIONS: the whole point of this service is that map and
+// tracker read the SAME sources, so nothing here may be mocked away.
+// Neighbors (NOT re-proven here): hasTokenStatusIndicators + ring radius in
+// tokenStatus.condition-ring.test.js; chip DOM / visible cap / "+N" fold in
+// components/map/TokenStatusIndicators.test.jsx; shared label/tone helper
+// canon (invisible-as-buff, speed_zero label, tone fold) in
+// conditionDisplay.test.js — this file pins only the SERVICE's wiring to them.
 import { describe, it, expect } from 'vitest';
-import {
-  buildTokenStatusIndicators,
-  indicatorGlyph,
-  TOKEN_STATUS_VISIBLE_LIMIT,
-} from './tokenStatus.js';
+import { buildTokenStatusIndicators, indicatorGlyph } from './tokenStatus.js';
 import { getEffectDefinition } from './targetEffectDefinitions.js';
 import { CONDITION_DESCRIPTIONS } from './effectDescriptions.js';
 
 const NAME = 'Thorin';
 
 describe('buildTokenStatusIndicators — conditions lane', () => {
-  it('derives one indicator per unique condition, tracker label/tone/tooltip', () => {
-    const out = buildTokenStatusIndicators(NAME, ['prone', 'poisoned'], []);
-    expect(out.map(i => i.label)).toEqual(['Prone', 'Poisoned']);
+  it('derives one tracker-identical chip per unique condition; Invisible rides the shared buff tone law', () => {
+    const out = buildTokenStatusIndicators(NAME, ['prone', 'poisoned', 'invisible'], []);
+    expect(out.map(i => i.label)).toEqual(['Prone', 'Poisoned', 'Invisible']);
     expect(out[0].id).toBe('condition-prone');
     expect(out[0].tone).toBe('effect-condition');
     expect(out[0].tooltip).toBe(CONDITION_DESCRIPTIONS.Prone);
     expect(out[0].glyph).toBe('P');
+    // The tone flows through the shared conditionTone law, not a hardcoded red.
+    expect(out[2].tone).toBe('effect-buff');
   });
 
-  it('Invisible rides the shared tone law (buff), speed_zero its label special case', () => {
-    const out = buildTokenStatusIndicators(NAME, ['invisible', 'speed_zero'], []);
-    expect(out[0]).toMatchObject({ label: 'Invisible', tone: 'effect-buff' });
-    expect(out[1]).toMatchObject({ label: 'Speed 0', glyph: 'S' });
-  });
-
-  it('dedupes string + object rows carrying the same key', () => {
+  it('dedupes string + object rows carrying the same key to ONE condition chip', () => {
     const out = buildTokenStatusIndicators(NAME, ['poisoned', { key: 'poisoned' }], []);
     expect(out).toHaveLength(1);
+    expect(out[0].id).toBe('condition-poisoned');
   });
 
   it('unknown condition keys degrade honestly (capitalized key, condition tone, key tooltip)', () => {
@@ -55,21 +54,16 @@ describe('buildTokenStatusIndicators — targetEffects lane', () => {
     expect(out[0].id).toBe('effect-bless_bonus');
   });
 
-  it('labels/tones come from the registry through the shared tone fold', () => {
+  it('chips mirror the registry def: cls through the shared tone fold, description tooltip with optional source suffix', () => {
+    const wound = getEffectDefinition('infernal_wound');
     const out = buildTokenStatusIndicators(NAME, [], [
-      { target: NAME, effect: 'infernal_wound' },   // effect-debuff (passes through)
-      { target: NAME, effect: 'dodge' },            // effect-target-disadv → folded buff
+      { target: NAME, effect: 'infernal_wound', source: 'Bearded Devil' }, // cls passes through
+      { target: NAME, effect: 'dodge' }, // effect-target-disadv folds to buff
     ]);
     expect(out[0].tone).toBe('effect-debuff');
+    expect(out[0].tooltip).toBe(`${wound.description} (from Bearded Devil)`);
     expect(out[1].tone).toBe('effect-buff');
-  });
-
-  it('tooltip is the registry description + source, byte-shaped like the badge lane', () => {
-    const def = getEffectDefinition('infernal_wound');
-    const out = buildTokenStatusIndicators(NAME, [], [{ target: NAME, effect: 'infernal_wound', source: 'Bearded Devil' }]);
-    expect(out[0].tooltip).toBe(`${def.description} (from Bearded Devil)`);
-    const noSource = buildTokenStatusIndicators(NAME, [], [{ target: NAME, effect: 'infernal_wound' }]);
-    expect(noSource[0].tooltip).toBe(def.description);
+    expect(out[1].tooltip).toBe(getEffectDefinition('dodge').description);
   });
 
   it('unregistered te keys degrade honestly (label = key, neutral tone) — never dropped', () => {
@@ -99,14 +93,10 @@ describe('buildTokenStatusIndicators — shape guards', () => {
   });
 });
 
-describe('indicatorGlyph + cap constant', () => {
+describe('indicatorGlyph', () => {
   it('glyph is the capitalized first letter of the SAME tracker label', () => {
     expect(indicatorGlyph('Prone')).toBe('P');
     expect(indicatorGlyph("Can't Regain Hit Points")).toBe('C');
     expect(indicatorGlyph('')).toBe('');
-  });
-
-  it('the visible cap is 3 chips (a "+N" chip rides on top)', () => {
-    expect(TOKEN_STATUS_VISIBLE_LIMIT).toBe(3);
   });
 });

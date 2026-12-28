@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai __STAMP__
+// @maintained-by-ai 2026-12-28 12:13:49
 // bug-monster-ranged-attack-wrong-range-bands: dual-notation ranges ("80/320 ft.",
 // 79 authored bestiary fields) used to fail rangeToFeet's anchored single regex
 // → null → computeRangeEffect NEVER applied the bands, and the monster-card press
@@ -8,7 +8,9 @@
 // AUTO-MISSed a would-hit roll — all inside the authored RAW ranges. These pins
 // lock the real { normal, long } pair replacing the ×2 model for authored duals.
 // Single-value lanes (the ×2 model table, ignoresLongRangeDisadvantage, the
-// lenient-open guards) are owned by rangeValidation.test.js.
+// lenient-open guards) are owned by rangeValidation.test.js; the DUAL-band
+// ignoresLongRangeDisadvantage lane is pinned below (the sibling's single-value
+// rows cannot see it: there pair.long ≡ normal×2, so both models agree).
 import { describe, it, expect } from 'vitest';
 import { rangeToFeet, rangePairToFeet, computeRangeEffect } from './rangeValidation.js';
 
@@ -92,5 +94,17 @@ describe('computeRangeEffect — live bug faces (test-campaign sandbox rig)', ()
     [1201, 'miss'],
   ])('Longbow 150/600 with rangeMultiplier 2 at %p ft → %s', (ft, mode) => {
     expect(computeRangeEffect('150/600 ft.', ft, { rangeMultiplier: 2 }).mode).toBe(mode);
+  });
+
+  // ignoresLongRangeDisadvantage still caps at the AUTHORED long figure on a
+  // dual (320, not normal×2 = 160): 300 ft stays normal, and the miss reason
+  // past the real long carries 320 — a mutant that rebuilds the ignores band
+  // as normal×2 would miss 300 and report 160.
+  it('Dual band with ignoresLongRangeDisadvantage caps at the real long figure', () => {
+    expect(computeRangeEffect('80/320 ft.', 300, { ignoresLongRangeDisadvantage: true }).mode).toBe('normal');
+    expect(computeRangeEffect('80/320 ft.', 321, { ignoresLongRangeDisadvantage: true })).toEqual({
+      mode: 'miss',
+      reason: 'Out of range (321 ft > 320 ft)',
+    });
   });
 });

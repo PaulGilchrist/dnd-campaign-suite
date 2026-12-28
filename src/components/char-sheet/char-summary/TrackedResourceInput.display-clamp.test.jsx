@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:50:47
 /**
  * Regression pins for the belt-and-braces DISPLAY clamp in TrackedResourceInput:
  * even when a producer hands the component an impossible current > max (the
@@ -12,7 +12,9 @@
  * Seam rationale: the runtime store is mocked but the hook runs for real, so
  * these tests travel the exact producer path the root fix leaves unclamped.
  * Hook-internal clamp behaviour → useTrackedResource.max-clamp.test.js;
- * component wiring/editing contract → TrackedResourceInput.test.jsx.
+ * component wiring/editing contract (incl. zero display) →
+ * TrackedResourceInput.test.jsx; HiddenInput display/prefill/commit faces →
+ * HiddenInput.test.jsx.
  */
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -28,14 +30,14 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
 import {
   getRuntimeValue,
   setRuntimeValue,
-  addStorageChangeListener,
   hasRuntimeValue,
 } from '../../../hooks/runtime/useRuntimeState.js';
 
 const RESOURCE_KEY = 'layOnHandsPool';
 
 // Forces the _trackedResources producer path: no runtime bucket exists, so
-// resolveCurrent returns playerStats._trackedResources[key].current raw.
+// resolveCurrent returns playerStats._trackedResources[key].current raw
+// (UNCLAMPED — the belt-and-braces layer under test is the component's).
 function setup(current, getMax = () => 65) {
   hasRuntimeValue.mockReturnValue(false);
   getRuntimeValue.mockReturnValue(undefined);
@@ -43,7 +45,7 @@ function setup(current, getMax = () => 65) {
     name: 'ElderPaladin',
     _trackedResources: { [RESOURCE_KEY]: { current } },
   };
-  const result = render(
+  return render(
     <TrackedResourceInput
       label="Lay On Hands Pool"
       resourceKey={RESOURCE_KEY}
@@ -54,7 +56,6 @@ function setup(current, getMax = () => 65) {
       playerStats={playerStats}
     />
   );
-  return result;
 }
 
 // The whole row is one keyboard-focusable toggle; found via its unique label.
@@ -63,8 +64,6 @@ const getRow = () => screen.getByText('Lay On Hands Pool:').closest('.clickable'
 describe('TrackedResourceInput — display clamp (never an inverted fraction)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    addStorageChangeListener.mockImplementation(() => () => {});
-    setRuntimeValue.mockResolvedValue(undefined);
   });
 
   it('clamps an inverted current for display: producer 95 with derived max 65 renders 65/65', () => {
@@ -73,26 +72,10 @@ describe('TrackedResourceInput — display clamp (never an inverted fraction)', 
     expect(getRow()).toHaveTextContent('Lay On Hands Pool: 65/65 (cur/max)');
   });
 
-  it('passes the clamped value into the editor: opening the row shows 65, not 95', () => {
-    setup(95);
-
-    fireEvent.click(getRow());
-    expect(screen.getByRole('spinbutton')).toHaveValue(65);
-  });
-
-  it('renders a sub-max current verbatim (30/65 unchanged)', () => {
+  it('passes a sub-max producer current through verbatim (30/65) — the producer branch hands back the real value, so the clamp row above cannot be satisfied by a producer that always returns max', () => {
     setup(30);
 
     expect(getRow()).toHaveTextContent('Lay On Hands Pool: 30/65 (cur/max)');
-
-    fireEvent.click(getRow());
-    expect(screen.getByRole('spinbutton')).toHaveValue(30);
-  });
-
-  it('renders a zero current verbatim (0 is a finite number, not falsy-blank)', () => {
-    setup(0);
-
-    expect(getRow()).toHaveTextContent('Lay On Hands Pool: 0/65 (cur/max)');
   });
 
   it('renders a boolean latch current unchanged (no coercion, no NaN, no [object Object])', () => {

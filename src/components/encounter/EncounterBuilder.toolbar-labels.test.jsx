@@ -1,24 +1,30 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
-/* Lane — 2026-11-16 WK backlog: EB toolbar buttons carried icon-leading-space
- * labels (" Save"/" Load") plus overriding aria-labels ("Save encounter"), so
- * getByRole(name, exact) could not resolve the visible words. Fixed: toolbar
- * icons are now decorative <i aria-hidden="true"> siblings with a space-free
- * label node (mirroring the clean modal buttons in this family), so each
- * button's accessible name is EXACTLY its visible text — Save (Update when a
- * saved encounter is loaded), Load, Generate, Reset, Join Encounter.
- * Pinned here: exact accessible names (with exact:true), aria-hidden icons,
- * whitespace-free textContent, and the unregressed Save/Load/Reset/Join lanes
- * (empty-gate inline .encounter-modal-error, load-modal open, Update flip,
- * Reset detach). Harness mirrors EncounterBuilder.reset-encounter.test.jsx. */
+// @maintained-by-ai 2026-12-28 13:19:44
+/* Lane — EncounterBuilder toolbar accessible-NAME contract (2026-11-16 WK
+ * backlog regression pin). Toolbar icons are decorative <i aria-hidden="true">
+ * siblings of space-free label nodes, so every toolbar button's accessible name
+ * is EXACTLY its visible words: no icon-leading space in textContent, no
+ * overriding aria-label. Pinned here for all six buttons — Save (Update when a
+ * saved encounter is bound), Load, Generate, Reset (bound mode only), and
+ * Join Encounter (drafted only) — via getByRole(name, exact), absence of
+ * aria-label, byte-exact textContent, and the aria-hidden icon.
+ * Trimmed 2026-12-28 (4 tests → 2): the empty-gate Save-click leg is owned by
+ * empty-save-gate.test.jsx (stronger: role=alert, no toast, no update call,
+ * alert-clears-on-draft, Update leg); the Load-opens-modal leg by
+ * auto-open-load.test.jsx; the Join selection gate by remaining.test.jsx (both
+ * directions); the Reset detach leg by reset-encounter.test.jsx (full wipe +
+ * Save reverts to textContent 'Save' + title). Owned elsewhere — do NOT
+ * duplicate: kit tiers/classes (kit-classes), load hydrate (load-encounter),
+ * save/update dispatch (additional-interactions, update-save-*). Harness
+ * mirrors EncounterBuilder.reset-encounter.test.jsx; the encounterGenerator
+ * mock was dropped — remaining.test.jsx proves the real module is pure and
+ * import-safe for this mount. */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
+// Only the load GET is driven/asserted here; the rest are inert seam stubs.
 const h = vi.hoisted(() => ({
   loadEncounterData: vi.fn(),
-  updateEncounter: vi.fn(),
-  saveEncounter: vi.fn(),
-  openSaveModal: vi.fn(),
 }));
 
 vi.mock('../../hooks/ui/useMonstersData.js', () => ({
@@ -27,6 +33,8 @@ vi.mock('../../hooks/ui/useMonstersData.js', () => ({
 
 vi.mock('../../hooks/management/useEncounterManagement.js', async () => {
   const React = await import('react');
+  // Named `use...` so rules-of-hooks accepts the internal useState calls;
+  // real useState drives genuine Load-modal re-renders (reset-encounter pattern).
   function useEncounterManagement() {
     const [modalMode, setModalMode] = React.useState(null);
     return {
@@ -34,11 +42,11 @@ vi.mock('../../hooks/management/useEncounterManagement.js', async () => {
       modalMode,
       encounters: [{ name: 'test-encounter' }],
       loading: false,
-      openSaveModal: () => { setModalMode('save'); h.openSaveModal(); },
+      openSaveModal: () => setModalMode('save'),
       openLoadModal: () => setModalMode('load'),
       closeModal: () => setModalMode(null),
-      saveEncounter: h.saveEncounter,
-      updateEncounter: h.updateEncounter,
+      saveEncounter: vi.fn(),
+      updateEncounter: vi.fn(),
       loadEncounterData: h.loadEncounterData,
       deleteEncounterAction: vi.fn(),
       renameEncounterAction: vi.fn(),
@@ -47,6 +55,7 @@ vi.mock('../../hooks/management/useEncounterManagement.js', async () => {
   return { default: useEncounterManagement };
 });
 
+// viewingMonster lives in the runtime store but is never driven by this lane.
 vi.mock('../../hooks/runtime/useSyncedState.js', async () => {
   const React = await import('react');
   return {
@@ -54,13 +63,10 @@ vi.mock('../../hooks/runtime/useSyncedState.js', async () => {
   };
 });
 
-vi.mock('../../services/encounters/encounterGenerator.js', () => ({
-  calculateXPThreshold: vi.fn(() => 100),
-  calculateDifficultyMultiplier: vi.fn(() => 1),
-}));
-
+// Heavy stat-block modal never opens here.
 vi.mock('./MonsterCardModal.jsx', () => ({ default: () => null }));
 
+// Sever network seams (never invoked by this lane).
 vi.mock('../../services/encounters/encounterToInitiative.js', () => ({
   addMonstersToInitiative: vi.fn(async () => {}),
 }));
@@ -95,7 +101,6 @@ function mountBuilder() {
 /** Exact-name + decorativity contract for one toolbar button. */
 function expectCleanLabel(name) {
   const btn = screen.getByRole('button', { name, exact: true });
-  expect(btn).toBeInTheDocument();
   // No aria-label overriding the visible words any more.
   expect(btn).not.toHaveAttribute('aria-label');
   // textContent is EXACTLY the label — no icon-leading/trailing space.
@@ -112,7 +117,7 @@ beforeEach(() => {
 });
 
 describe('EncounterBuilder — toolbar exact accessible names', () => {
-  it('create-mode toolbar resolves getByRole exact for Save, Load and Generate (no Reset)', () => {
+  it('create mode: Save/Load/Generate are clean exact-name buttons, Reset absent, the old "Save encounter" name misses, and a drafted Join joins the clean family', () => {
     mountBuilder();
     expectCleanLabel('Save');
     expectCleanLabel('Load');
@@ -120,34 +125,13 @@ describe('EncounterBuilder — toolbar exact accessible names', () => {
     expect(screen.queryByRole('button', { name: 'Reset', exact: true })).toBeNull();
     // The old overriding aria-labels are gone: name 'Save encounter' must miss.
     expect(screen.queryByRole('button', { name: 'Save encounter' })).toBeNull();
-  });
-
-  it('empty-gate leg unregressed: exact-name Save click on an empty draft shows inline .encounter-modal-error, no modal, no save call', () => {
-    mountBuilder();
-    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
-    expect(document.querySelector('.encounter-modal-error')).toHaveTextContent(
-      'Encounter has no monsters to save'
-    );
-    expect(h.openSaveModal).not.toHaveBeenCalled();
-    expect(h.saveEncounter).not.toHaveBeenCalled();
-  });
-
-  it('Load opens the pool modal and Join Encounter keeps its exact name once a monster is drafted', () => {
-    mountBuilder();
-    // Pre-draft: Join absent.
+    // Join is drafted-only (selection gate: remaining.test.jsx); its LABEL contract lives here.
     expect(screen.queryByRole('button', { name: 'Join Encounter', exact: true })).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Load', exact: true }));
-    expect(screen.getByRole('heading', { name: 'Load Encounter' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Goblin' }));
-    const join = screen.getByRole('button', { name: 'Join Encounter', exact: true });
-    expect(join.textContent).toBe('Join Encounter');
-    expect(join.querySelector('i')).toHaveAttribute('aria-hidden', 'true');
+    expectCleanLabel('Join Encounter');
   });
 
-  it('loaded encounter flips the toolbar to exact Update + Reset, and Reset detaches back to exact Save', async () => {
+  it('bound mode: loading an encounter flips Save to exact Update and arms exact Reset — both clean, create-mode Save name retired', async () => {
     h.loadEncounterData.mockResolvedValue({
       selectedMonsters: [{ index: 'goblin', qty: 1 }],
       description: '',
@@ -157,16 +141,10 @@ describe('EncounterBuilder — toolbar exact accessible names', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load', exact: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Load "test-encounter"' }));
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Update', exact: true })).toBeInTheDocument();
+      expectCleanLabel('Update');
+      expectCleanLabel('Reset');
     });
-    expectCleanLabel('Update');
-    expectCleanLabel('Reset');
     // The create-mode Save name is fully replaced while an encounter is bound.
     expect(screen.queryByRole('button', { name: 'Save', exact: true })).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reset', exact: true }));
-    expect(screen.queryByRole('button', { name: 'Reset', exact: true })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Update', exact: true })).toBeNull();
-    expectCleanLabel('Save');
   });
 });

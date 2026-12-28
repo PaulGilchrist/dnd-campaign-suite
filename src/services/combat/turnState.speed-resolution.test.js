@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:31:00
 // Lane: movement-budget speed resolution (bug-movement-budget-caps-all-movers-at-30).
 //
 // Regression pin: the drag/card budget read the token-only `speedFeet` field
@@ -29,7 +29,7 @@ describe('resolveSpeedFeet — movement-budget ceiling resolution', () => {
         expect(resolveSpeedFeet({ name: 'Wolf', speed: 40 }, [])).toBe(40);
     });
 
-    it('resolves the sheet speed the header strip shows — computedStats.speed wins over authored speed', () => {
+    it('resolves the sheet speed the header strip shows — computedStats.speed wins over authored speed; sheet row found by name or id', () => {
         expect(resolveSpeedFeet({ name: 'EvasiveFighter' }, sheet)).toBe(40);
         expect(resolveSpeedFeet(
             { name: 'PlainGuy' },
@@ -39,9 +39,7 @@ describe('resolveSpeedFeet — movement-budget ceiling resolution', () => {
             { name: 'AuthoredOnly' },
             [{ name: 'AuthoredOnly', speed: 35 }]
         )).toBe(35);
-    });
-
-    it('falls back to the mover id when the token carries no name', () => {
+        // map tokens may carry {id,...} without a name — the sheet row is still found (name || id identity law)
         expect(resolveSpeedFeet({ id: 'EvasiveFighter' }, sheet)).toBe(40);
     });
 
@@ -54,19 +52,16 @@ describe('resolveSpeedFeet — movement-budget ceiling resolution', () => {
 });
 
 describe('monsterSpeedToFeet — bestiary walk speed → movement budget', () => {
-    it('parses the monsters.json modes dict (walk is the budget mode)', () => {
+    it('parses authored feet from any shape — modes dict (walk is the budget mode), plain string, number', () => {
         expect(monsterSpeedToFeet({ speed: { walk: '40 ft.' } })).toBe(40);
         expect(monsterSpeedToFeet({ speed: { fly: '60 ft.', walk: '40 ft.' } })).toBe(40);
+        expect(monsterSpeedToFeet({ speed: '30 ft.' })).toBe(30);
+        expect(monsterSpeedToFeet({ speed: 35 })).toBe(35);
     });
 
     it('falls back to other authored modes when no walk exists (fliers/burrowers stay honest)', () => {
         expect(monsterSpeedToFeet({ speed: { fly: '60 ft.', walk: '' } })).toBe(60);
         expect(monsterSpeedToFeet({ speed: { burrow: '15 ft.' } })).toBe(15);
-    });
-
-    it('accepts plain string and number shapes', () => {
-        expect(monsterSpeedToFeet({ speed: '30 ft.' })).toBe(30);
-        expect(monsterSpeedToFeet({ speed: 35 })).toBe(35);
     });
 
     it('returns null (never a fabricated 0 or 30) when the block authors no usable speed', () => {

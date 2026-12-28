@@ -1,14 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:32:10
 // Marker lifecycle (create/consume/drop buckets) for the pending opportunity-
 // attack registry (bug-monster-oa-resolution-auto-missed-by-melee-range-gate).
 // Storage doctrine mirrors pendingSavePrompts: campaign-level object keyed by
 // DEFENDER, spread-clone writes, drain-to-evict (the last row DELETEs the key
-// so no `pendingOAs:{}` dust replays on SSE reconnect). Trigger-seam arming is
-// pinned in opportunityTrigger.test.js; card/sheet press lanes are pinned in
-// their component siblings. This file owns: arm merge/shape, clear + evict,
-// clearAll, mover-liveness matrix (away/dead/off-board), prune, and the melee
-// attack-row picker.
+// so no `pendingOAs:{}` dust replays on SSE reconnect). Ownership boundaries:
+// the trigger-seam FLOW is pinned in opportunityTrigger.test.js (which defers
+// marker shape/merge to this file), the card/sheet press lanes in their
+// component siblings (the byte-exact Speedy copy lives THERE by design), and
+// the drop-at-producer lanes in their own *.pending-oa-drop tests. This file
+// owns: arm merge/shape/guards, clear + evict, clearAll, the mover-liveness
+// matrix, prune, the melee attack-row picker, and the resolution provenance row.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -65,15 +67,17 @@ describe('armPendingOas (trigger seam write)', () => {
         const written = bucketWrites()[0][2];
         expect(written.Hobgoblin).toBe(prior.Hobgoblin);
         expect(written.Goblin.mover).toBe('Y');
-        expect(prior.Goblin).toBeUndefined(); // stored reference untouched
+        expect(prior.Goblin).toBeUndefined(); // stored reference untouched — no in-place mutation
     });
 
     it.each([
-        ['no defenders', []],
-        ['non-array defenders', 'Goblin'],
-    ])('%s ⇒ zero writes', (_desc, defenders) => {
+        ['no campaign', '', ['Goblin'], 'Mover'],
+        ['no defenders', CAMPAIGN, [], 'Mover'],
+        ['non-array defenders', CAMPAIGN, 'Goblin', 'Mover'],
+        ['no mover', CAMPAIGN, ['Goblin'], ''],
+    ])('%s ⇒ zero writes (the whole guard chain)', (_desc, campaign, defenders, mover) => {
         primeBucket(null);
-        armPendingOas(CAMPAIGN, defenders, 'Mover');
+        armPendingOas(campaign, defenders, mover);
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
@@ -85,17 +89,14 @@ describe('armPendingOas (trigger seam write)', () => {
 });
 
 describe('getPendingOa (read lane)', () => {
-    it('returns the defender\'s marker, or null for other defenders / empty store', () => {
+    it('hit / miss / absent store / junk shape all read honestly (null, never a throw)', () => {
         const map = { Goblin: { defender: 'Goblin', mover: 'M', promptId: 'p' } };
         primeBucket(map);
         expect(getPendingOa(CAMPAIGN, 'Goblin')).toBe(map.Goblin);
         expect(getPendingOa(CAMPAIGN, 'Nobody')).toBeNull();
-        getRuntimeValue.mockReturnValue(null);
+        getRuntimeValue.mockReturnValue(null); // absent store
         expect(getPendingOa(CAMPAIGN, 'Goblin')).toBeNull();
-    });
-
-    it('a junk stored array is read as empty (shape-trust guard)', () => {
-        primeBucket([{ bogus: true }]);
+        primeBucket([{ bogus: true }]); // junk shape ⇒ empty bucket (shape-trust guard)
         expect(getPendingOa(CAMPAIGN, 'bogus')).toBeNull();
     });
 });
@@ -206,31 +207,27 @@ describe('prunePendingOas (mover-left-encounter eviction)', () => {
 });
 
 describe('findMeleeAttackRow (monster OA attack picker)', () => {
-    const goblinActions = [
-        { name: 'Scimitar', attack_bonus: 4, reach: '5 ft.', description: 'Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) slashing damage.' },
-        { name: 'Shortbow', attack_bonus: 4, description: 'Ranged Weapon Attack: +4 to hit, range 80/320 ft., one target.' },
-    ];
+    const scimitar = { name: 'Scimitar', attack_bonus: 4, reach: '5 ft.', description: 'Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) slashing damage.' };
+    const shortbow = { name: 'Shortbow', attack_bonus: 4, description: 'Ranged Weapon Attack: +4 to hit, range 80/320 ft., one target.' };
+    const rock = { name: 'Rock', save_dc: 12, save_type: 'dex', description: 'Recharge 6.' };
 
-    it('picks the first authored melee attack row', () => {
-        expect(findMeleeAttackRow(goblinActions).name).toBe('Scimitar');
+    it('picks the FIRST qualifying attack — save and ranged rows never shadow it', () => {
+        expect(findMeleeAttackRow([rock, shortbow, scimitar])).toBe(scimitar);
     });
 
-    it('a ranged row listed first does not shadow the melee row', () => {
-        expect(findMeleeAttackRow([goblinActions[1], goblinActions[0]]).name).toBe('Scimitar');
-    });
-
-    it('rows without an attack_bonus (save/trait rows) and long-reach clauses are handled honestly', () => {
-        expect(findMeleeAttackRow([
-            { name: 'Rock', save_dc: 12, save_type: 'dex', description: 'Recharge 6.' },
-            { name: 'Long Reach', attack_bonus: 9, reach: '15 ft.', description: 'Melee Weapon Attack.' },
-        ]).name).toBe('Long Reach');
+    it.each([
+        ['a reach clause qualifies even with no melee text', { name: 'Troop', attack_bonus: 3, reach: '10 ft.', description: 'The troop stamps a target.' }],
+        ['melee text qualifies even with no reach field', { name: 'Long Reach', attack_bonus: 9, description: 'Melee Weapon Attack: +9 to hit, reach 15 ft.' }],
+    ])('%s', (_desc, action) => {
+        expect(findMeleeAttackRow([action])).toBe(action);
     });
 
     it.each([
         ['no actions', undefined],
         ['empty actions', []],
-        ['only ranged attacks', [{ name: 'Shortbow', attack_bonus: 4, description: 'Ranged Weapon Attack.' }]],
-        ['only save rows', [{ name: 'Breath', save_dc: 15 }]],
+        ['only ranged attacks', [shortbow]],
+        ['only save rows', [rock]],
+        ['melee text but no attack_bonus (nothing to roll)', [{ name: 'Grab', description: 'Melee Weapon Attack: no bonus authored.' }]],
     ])('%s ⇒ null (affordance degrades to the manual-adjudication note)', (_desc, actions) => {
         expect(findMeleeAttackRow(actions)).toBeNull();
     });

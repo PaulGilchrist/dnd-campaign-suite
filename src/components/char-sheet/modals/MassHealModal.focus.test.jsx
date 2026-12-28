@@ -1,14 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
-// Entrance/restore focus tier lock for MassHealModal (backlog 2026-11-17
-// sp-overlay census adoption — the named representative of the mass-heal/
-// Prayer-of-Healing chooser family). Live rides proved the shared
-// CreatureSelectionModal lane (Bolstering Treats chooser) and the sibling
-// shapes; this file pins the MassHealModal face itself: opening pulls the
-// first focusable (target checkbox) INSIDE the .sp-overlay — never BODY —
-// and the Skip dismissal restores focus out of BODY onto the pre-open anchor.
+// @maintained-by-ai 2026-12-28 13:02:06
+// Component-face adoption pin for MassHealModal's useOverlayEntranceFocus
+// wiring (backlog 2026-11-17 sp-overlay census adoption — the named
+// representative of the mass-heal/Prayer-of-Healing chooser family): opening
+// pulls the first focusable (the first target checkbox) INSIDE the
+// .sp-overlay — never BODY — and the Skip dismissal restores focus out of
+// BODY onto the pre-open anchor. The hook mechanics themselves (never-fight,
+// fallback-anchor, ready gating, deferred restore) are unit-pinned in
+// src/hooks/ui/useOverlayEntranceFocus.test.jsx — do not duplicate them
+// here; call-presence on this component is census-pinned in
+// common/sp-overlay-entrance-focus-census.test.js.
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
 import MassHealModal from './MassHealModal.jsx';
 
@@ -45,14 +48,12 @@ function Host({ onSkip }) {
   );
 }
 
+// Settle past the close-restore microtask + React 19's deferred unmount tick
+// (benign test-only timer; same settle bound as the hook unit file).
 const flush = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 
 describe('MassHealModal entrance focus tier', () => {
-  beforeEach(() => {
-    document.activeElement?.blur();
-  });
-
-  it('opens with focus INSIDE the overlay and Skip-close restores the anchor', async () => {
+  it('opens with focus on the first target checkbox and Skip-close restores the opener anchor', async () => {
     const onSkip = vi.fn();
     render(<Host onSkip={onSkip} />);
     const opener = screen.getByText('Mass Heal:');
@@ -61,27 +62,15 @@ describe('MassHealModal entrance focus tier', () => {
 
     const overlay = document.querySelector('.sp-overlay');
     expect(overlay).toBeTruthy();
-    // Entrance pull: first focusable, non-disabled element inside the overlay.
-    expect(overlay.contains(document.activeElement)).toBe(true);
-    expect(document.activeElement).not.toBe(document.body);
+    // Entrance pull lands on the first focusable in DOM order — the first
+    // target checkbox (header/body chrome carries none) — never BODY.
+    expect(document.activeElement).toBe(overlay.querySelector('input[type="checkbox"]'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     expect(onSkip).toHaveBeenCalledTimes(1);
     expect(document.querySelector('.sp-overlay')).toBeNull();
     await flush();
-    // Stranded-close: focus is back on the anchor, never BODY.
+    // Stranded-close: focus is back on the pre-open anchor, never BODY.
     expect(document.activeElement).toBe(opener);
-  });
-
-  it('never fights a surface that claimed focus after open', async () => {
-    render(<Host onSkip={vi.fn()} />);
-    fireEvent.click(screen.getByText('Mass Heal:'));
-    const overlay = document.querySelector('.sp-overlay');
-    expect(overlay.contains(document.activeElement)).toBe(true);
-    const outside = screen.getByText('Mass Heal:');
-    outside.focus();
-    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-    await flush();
-    expect(document.activeElement).toBe(outside);
   });
 });

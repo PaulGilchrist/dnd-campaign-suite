@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:38:14
 // Roadmap Item 5 (TV shared dice) unit lanes: the panel projects ONLY rolls
 // that land after the log lane initializes (baseline), decodes them through
 // the log's own RollEntry (HIT/MISS vs AC, dice faces, NAT 20/FUMBLE/
@@ -127,11 +127,17 @@ describe('TvRollPanel', () => {
         expect(document.querySelectorAll('.tv-roll-slot')).toHaveLength(1);
     });
 
-    it('emptying the log (clear event) empties the panel', () => {
+    it('log clear empties the panel, and rolls landing after the clear project (baseline id is gone)', () => {
         setLog(view, []);
         setLog(view, [roll('r1')]);
         expect(document.querySelectorAll('.tv-roll-slot')).toHaveLength(1);
         setLog(view, []);
         expect(document.querySelector('.tv-roll-panel')).toBeNull();
+        // After a clear the baseline entry is absent: post-clear rolls are
+        // projected even though they are "older" than the vanished baseline.
+        setLog(view, [roll('r2', { characterName: 'PostClear' })]);
+        const slots = document.querySelectorAll('.tv-roll-slot');
+        expect(slots).toHaveLength(1);
+        expect(slots[0]).toHaveTextContent('PostClear');
     });
 });

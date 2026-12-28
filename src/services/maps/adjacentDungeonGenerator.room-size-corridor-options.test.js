@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:10:45
 import { describe, it, expect } from 'vitest';
 import { generateAdjacentDungeon } from './adjacentDungeonGenerator.js';
 
@@ -8,7 +8,11 @@ import { generateAdjacentDungeon } from './adjacentDungeonGenerator.js';
 // opts.minRoom/opts.maxRoom/opts.corridorLength, so the modal's Room Size and Corridor Length
 // controls were inert: Cramped vs Spacious vs +Sprawling at the same seed produced byte-identical
 // maps. These pins lock that the passed options now drive the layout. General generator lanes
-// (flagship bytes, layouts, census, sweep) live in adjacentDungeonGenerator.test.js — not re-tested here.
+// (flagship bytes, layouts, census, sweep) live in adjacentDungeonGenerator.test.js; seed
+// determinism lives in adjacentDungeonGenerator.seeded-shuffle.test.js — neither re-tested here.
+// Shape: room-size trio differs · floor-equal opts are an honest no-op · minRoom overshoot clamps
+// in bounds · corridor trio differs + compact-is-legacy + door census direction · sprawling stays
+// connected. Same-opts replay / different-seeds-differ pins are banned here (#1160/#1076).
 
 // Same normalize as the live repro: walls + item positions/types only.
 const ascii = (map) => {
@@ -52,6 +56,7 @@ describe('generateAdjacentDungeon room-size / corridor-length options', () => {
     expect(ascii(cram)).not.toEqual(ascii(std));
     expect(ascii(std)).not.toEqual(ascii(spc));
     expect(ascii(cram)).not.toEqual(ascii(spc));
+    expect(itemBytes(cram)).not.toEqual(itemBytes(std));
     expect(itemBytes(cram)).not.toEqual(itemBytes(spc));
   });
 
@@ -68,16 +73,10 @@ describe('generateAdjacentDungeon room-size / corridor-length options', () => {
     const defaultMap = generateAdjacentDungeon({ gridSize: 20, seed: 42 });
     expect(ascii(clamped)).not.toEqual(ascii(defaultMap));
     // Room spans saturate at roomMaxSpan (gridSize-2): the map is one huge
-    // carve but walls and floors still account for every cell exactly once.
+    // carve, but the floors are still real and every wall cell is in bounds.
     const walls = new Set(clamped.walls);
-    let floors = 0;
-    for (let y = 0; y < 20; y++) {
-      for (let x = 0; x < 20; x++) {
-        if (!walls.has(`${x},${y}`)) floors++;
-      }
-    }
+    const floors = 400 - walls.size;
     expect(floors).toBeGreaterThan(0);
-    expect(walls.size).toBe(400 - floors);
     for (const wall of clamped.walls) {
       const [x, y] = wall.split(',').map(Number);
       expect(x >= 0 && x < 20 && y >= 0 && y < 20).toBe(true);
@@ -121,13 +120,5 @@ describe('generateAdjacentDungeon room-size / corridor-length options', () => {
       for (let x = 0; x < map.gridSize; x++) if (!walls.has(`${x},${y}`)) open++;
     }
     expect(seen.size).toBe(open);
-  });
-
-  it('options keep the seed contract: same opts twice replay byte-identical, different seeds differ', () => {
-    const opts = modalOpts(42, ROOM_SIZE.spacious, 'sprawling');
-    expect(ascii(generateAdjacentDungeon(opts))).toEqual(ascii(generateAdjacentDungeon(opts)));
-    expect(ascii(generateAdjacentDungeon(opts))).not.toEqual(
-      ascii(generateAdjacentDungeon(modalOpts(1337, ROOM_SIZE.spacious, 'sprawling'))),
-    );
   });
 });

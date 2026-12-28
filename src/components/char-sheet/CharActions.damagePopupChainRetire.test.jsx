@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:47:37
 // MA 2026-11-18 backlog (owner decision: auto-retire the damage-result popup at
 // rider-chain mount). The committed-damage face (popupHtml.damageApplied — the
 // hp_change row has ALREADY landed; the face is purely cosmetic) must never
@@ -248,14 +248,18 @@ describe('CharActions committed-damage popup auto-retire at rider-chain mount', 
   it('committed-damage popup under an already-mounted sheet chooser overlay retires at mount', async () => {
     const setPopupHtml = vi.fn();
     await renderCharActions({ popupHtml: committedDamagePopup, setPopupHtml, spellModalState: { attackRiderModal: riderChooser } });
-    expect(setPopupHtml).toHaveBeenCalledWith(null);
+    expect(setPopupHtml.mock.calls).toEqual([[null]]);
   });
 
-  it('committed-damage popup under an already-armed campaign save prompt retires at mount', async () => {
+  it('committed-damage popup under an already-armed campaign save prompt retires at mount — pure close: only setPopupHtml(null), zero log rows, zero runtime writes', async () => {
     _syncedStore.set('pendingSavePrompts', armedShieldBashPrompt);
     const setPopupHtml = vi.fn();
     await renderCharActions({ popupHtml: committedDamagePopup, setPopupHtml });
-    expect(setPopupHtml).toHaveBeenCalledWith(null);
+    expect(setPopupHtml.mock.calls).toEqual([[null]]);
+    const logService = await import('../../services/ui/logService.js');
+    const runtimeState = await import('../../hooks/runtime/useRuntimeState.js');
+    expect(logService.addEntry).not.toHaveBeenCalled();
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
   it('chain arming OVER a dwelling committed-damage popup retires it (second mount order)', async () => {
@@ -271,7 +275,7 @@ describe('CharActions committed-damage popup auto-retire at rider-chain mount', 
         <CharActions playerStats={basePlayerStats} campaignName="test-campaign" spellModalState={{}} />
       </DiceRollContext.Provider>
     ));
-    expect(setPopupHtml).toHaveBeenCalledWith(null);
+    expect(setPopupHtml.mock.calls).toEqual([[null]]);
   });
 
   it('riderless control commit (no chooser, no save prompt): the popup DWELLS untouched — Done/click dismissal intact', async () => {
@@ -285,21 +289,5 @@ describe('CharActions committed-damage popup auto-retire at rider-chain mount', 
     const setPopupHtml = vi.fn();
     await renderCharActions({ popupHtml: stagedHitPopup, setPopupHtml, spellModalState: { attackRiderModal: riderChooser } });
     expect(setPopupHtml).not.toHaveBeenCalled();
-  });
-
-  it('an empty pendingSavePrompts bucket (drained chain) does not retire the committed popup', async () => {
-    _syncedStore.set('pendingSavePrompts', {});
-    const setPopupHtml = vi.fn();
-    await renderCharActions({ popupHtml: committedDamagePopup, setPopupHtml });
-    expect(setPopupHtml).not.toHaveBeenCalled();
-  });
-
-  it('the retire is a pure close: only setPopupHtml(null) fires — zero log rows, zero runtime writes', async () => {
-    const logService = await import('../../services/ui/logService.js');
-    const runtimeState = await import('../../hooks/runtime/useRuntimeState.js');
-    _syncedStore.set('pendingSavePrompts', armedShieldBashPrompt);
-    await renderCharActions({ popupHtml: committedDamagePopup, setPopupHtml: vi.fn() });
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 });

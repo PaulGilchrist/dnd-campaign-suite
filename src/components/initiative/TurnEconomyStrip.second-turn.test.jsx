@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:41:06
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { getStore } from '../../hooks/runtime/useRuntimeState.js';
@@ -12,37 +12,32 @@ import TurnEconomyStrip from './TurnEconomyStrip.jsx';
 // though every charge writer and the gate key turnState on the HOLDER
 // (economyNameFor law, navigationHandlers.js — mirrors c076dfdf1/4dc24883b).
 //
-// Owned here: the strip's economyName read-remap — holder-keyed spend shows on
-// the twin row, display name keeps twin provenance, normal rows (economyName
-// absent or === creatureName) stay byte-identical, an absent holder entry
-// still defaults to a fresh face.
+// Owned here: the strip's economyName read-remap — the twin row reads ONLY the
+// holder's bucket (a charged holder mirrors onto the twin row; a phantom
+// synthetic-keyed charge never leaks in), and the normal-row production shape
+// (both callers pass economyName === creatureName) stays byte-unchanged.
 // NOT owned (cited, covered elsewhere):
+//   normal rows WITHOUT economyName (the || fallback) → TurnEconomyStrip.test.jsx oracle matrix
 //   seam resolution of the name itself → navigationHandlers.second-turn.test.js
 //   mount wiring (which name reaches the strip) → CreatureCard / Initiative lanes
 //   full render contract/gate matrix → TurnEconomyStrip.test.jsx
+//   GM-movement advisory lane → TurnEconomyStrip.gm-advisory.test.jsx
 
 const HOLDER = 'EvasiveFighter';
 const ST_ROW = 'EvasiveFighter (Second Turn)';
 
-// The exact live-witness charge: twin-active, holder key actionsUsed 1 / movement 15.
-const HOLDER_CHARGED = {
-    [HOLDER]: {
-        actionsUsed: 1,
-        bonusActionsUsed: 0,
-        reactionsUsed: 0,
-        movementUsedFeet: 15,
-        hasMoved: true,
-        turnActive: true,
-        reactionCap: 1,
-        companionOf: null,
-    },
-};
+// Live-witness charge (the filed face): holder key actionsUsed 1 / movement 15.
+// Uncharged legs are omitted on purpose — turnState.js normalization shows them
+// fresh, which the expected bytes below pin.
+const HOLDER_CHARGED = { [HOLDER]: { actionsUsed: 1, movementUsedFeet: 15 } };
+
+// Phantom: a synthetic-keyed charge that must never feed the twin strip.
+const SYNTHETIC_CHARGED = { [ST_ROW]: { actionsUsed: 1, movementUsedFeet: 15 } };
 
 beforeEach(() => {
     const store = getStore('campaign');
     store.clear();
-    store.set('enforcement', { mode: 'on', turnLock: true, actionEconomy: true, movementBudget: true });
-    store.set('turnState', HOLDER_CHARGED);
+    store.set('enforcement', { mode: 'on' });
 });
 
 function badgeTexts() {
@@ -50,28 +45,21 @@ function badgeTexts() {
 }
 
 describe('TurnEconomyStrip — (Second Turn) holder remap', () => {
-    it('reads the holder key while displaying the twin row name', () => {
+    it.each`
+        turnState           | expected                                                    | reason
+        ${HOLDER_CHARGED}   | ${['Action used', 'Bonus', 'Reaction', '15/30 ft']}         | ${'the charged holder bucket mirrors onto the twin row (the filed stale-fresh face)'}
+        ${SYNTHETIC_CHARGED}| ${['Action', 'Bonus', 'Reaction', '0/30 ft']}               | ${'a phantom synthetic-keyed charge never leaks into the twin strip'}
+    `('twin row reads only the holder bucket, display keeps the twin name — $reason', ({ turnState, expected }) => {
+        getStore('campaign').set('turnState', turnState);
         render(<TurnEconomyStrip creatureName={ST_ROW} economyName={HOLDER} speedFeet={30} />);
-        // The filed face: ['Action', 'Bonus', 'Reaction', '0/30 ft'] — stale fresh
-        // face while the holder bucket drained. Must now mirror the holder.
-        expect(badgeTexts()).toEqual(['Action used', 'Bonus', 'Reaction', '15/30 ft']);
-        // Display name keeps twin provenance (strip is a per-row readout).
+        expect(badgeTexts()).toEqual(expected);
+        // Display name keeps twin provenance (the strip is a per-row readout).
         expect(screen.getByText(ST_ROW)).toBeInTheDocument();
     });
 
-    it('normal rows are byte-unchanged: no economyName, and economyName === creatureName', () => {
-        const { rerender } = render(<TurnEconomyStrip creatureName={HOLDER} speedFeet={30} />);
+    it('normal rows (economyName === creatureName — the shape both production callers pass) are byte-unchanged', () => {
+        getStore('campaign').set('turnState', HOLDER_CHARGED);
+        render(<TurnEconomyStrip creatureName={HOLDER} economyName={HOLDER} speedFeet={30} />);
         expect(badgeTexts()).toEqual(['Action used', 'Bonus', 'Reaction', '15/30 ft']);
-        rerender(<TurnEconomyStrip creatureName={HOLDER} economyName={HOLDER} speedFeet={30} />);
-        expect(badgeTexts()).toEqual(['Action used', 'Bonus', 'Reaction', '15/30 ft']);
-    });
-
-    it('reads the holder key even when only the synthetic bucket were charged — the holder entry is truth', () => {
-        // A phantom synthetic-keyed record must never feed the twin strip: the
-        // remap reads the holder's entry, which is fresh here.
-        const store = getStore('campaign');
-        store.set('turnState', { [ST_ROW]: { actionsUsed: 1, movementUsedFeet: 15 } });
-        render(<TurnEconomyStrip creatureName={ST_ROW} economyName={HOLDER} speedFeet={30} />);
-        expect(badgeTexts()).toEqual(['Action', 'Bonus', 'Reaction', '0/30 ft']);
     });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-15
+// @maintained-by-ai 2026-12-28 13:38:46
 //
 // PX 2026-11-15 improve (gate-revive refusal asymmetry) — gate-precedence face:
 // gateMetamagic's material gate runs BEFORE tryGateSpell → gateRevivify, so a
@@ -17,7 +17,6 @@ import { gateMetamagic } from './useSpellMetamagicGates.js';
 import { hasMaterial, consumeMaterial } from '../../services/rules/spells/materialComponents.js';
 import { prepareSpellCast } from '../../services/rules/spells/spellPreparationService.js';
 import { addEntry } from '../../services/ui/logService.js';
-import { assertCanAct } from '../../services/combat/assertCanAct.js';
 import { tryGateSpell } from './spellGates.js';
 
 vi.mock('../../services/ui/logService.js', () => ({
@@ -71,13 +70,15 @@ vi.mock('./useSpellMetamagicHelpers.js', () => ({
 
 const CAMPAIGN = 'test-campaign';
 const CASTER = 'War_Cleric';
+// Fixture matches the disk Revivify row (public/data/spells.json — level 3, Touch,
+// '1 action', NO automation field: the spell gate routes by spell NAME through
+// tryGateSpell, so nothing here needs a fabricated automation.type).
 const revivify = {
   name: 'Revivify',
   level: 3,
-  casting_time: 'Action',
+  casting_time: '1 action',
   range: 'Touch',
   concentration: false,
-  automation: { type: 'revivify' },
 };
 
 function makeCleric(backpack = []) {
@@ -109,19 +110,22 @@ async function gate({ backpack = [], setPopupHtml = vi.fn() } = {}) {
 
 describe('Revivify gate precedence — material gate first, revivify_refused row never doubles', () => {
   beforeEach(() => {
+    // Required: test 1's material_refused row must not leak into test 2's
+    // zero-row census. Mock implementations (assertCanAct → allowed, etc.) come
+    // from the vi.mock factories above and survive clearAllMocks.
     vi.clearAllMocks();
-    assertCanAct.mockReturnValue({ allowed: true, reason: null });
   });
 
   it('caster lacking Diamond (300 gp): ONE material_refused row only — the revive gate is never reached', async () => {
     const { setPopupHtml, onExecute } = await gate();
 
-    // Exactly one audit row, and it is the material one.
+    // Exactly one audit row, and it is the material one for THIS Revivify cast.
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
       automationType: 'material_refused',
       reason: 'material_missing',
       material: 'Diamond (300 gp)',
+      spellName: 'Revivify',
     }));
     // Popup keeps the material refusal framing with the "Nothing spent." tail.
     expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
@@ -136,15 +140,17 @@ describe('Revivify gate precedence — material gate first, revivify_refused row
     expect(onExecute).not.toHaveBeenCalled();
   });
 
-  it('control: diamond carried — no material_refused row; the revive gate consumes the cast', async () => {
+  it('control: diamond carried — the material gate passes; the revive gate handles the cast (no material row, no paid lane)', async () => {
     const { onExecute } = await gate({ backpack: ['Diamond (300 gp)'] });
 
+    // The revive gate is reached with this spell + caster — the material gate let it through.
     expect(tryGateSpell).toHaveBeenCalledWith('Revivify', CAMPAIGN, expect.any(Function), expect.objectContaining({
       playerStats: expect.objectContaining({ name: CASTER }),
     }));
-    const refusalRows = addEntry.mock.calls.filter(([, e]) => e.automationType === 'material_refused');
-    expect(refusalRows).toHaveLength(0);
-    // The gate handled it: the generic paid lane (slot spend / material consumption) never runs.
+    // The gate handled the cast, so gateMetamagic returns before any payment or logging:
+    // NO row of any kind lands (in particular no material_refused row) and the generic
+    // paid lane (slot spend / material consumption / execute) never runs.
+    expect(addEntry).not.toHaveBeenCalled();
     expect(prepareSpellCast).not.toHaveBeenCalled();
     expect(consumeMaterial).not.toHaveBeenCalled();
     expect(onExecute).not.toHaveBeenCalled();

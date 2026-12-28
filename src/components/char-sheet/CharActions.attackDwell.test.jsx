@@ -1,13 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:55:25
 // IJ 2026-11-18 improve: attack-chain dwell affordance. While this sheet's popup
 // host is staged (popupHtml → `.popup-overlay > .popup-modal`) or a merged modal
 // is open (e.g. the `.sp-overlay` rider chooser via attackRiderModal), the overlay
 // intercepts every weapon-row press — the rows must render a dedicated dim/disabled
 // class + aria-disabled, and must return to normal on every close path (the flag is
 // derived from the existing sheet-local state, so unmount = restore).
+// Scope note: the press→rollAttack click contract itself is pinned in
+// CharActions.rendering.test.jsx — this file covers only the dwell styling state
+// machine (idle baseline, each dwell source, close-path restoration).
 // Harness follows the CharActions.simpleDamageRoll.test.jsx conventions.
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharActions from './CharActions.jsx';
 import { DiceRollContext } from '../../hooks/combat/DiceRollContext.js';
@@ -277,13 +280,5 @@ describe('CharActions attack-chain dwell affordance', () => {
       </DiceRollContext.Provider>
     );
     expectDwell(false);
-  });
-
-  it('the dwell is presentation-only: with no dwell, a row press still reaches the attack handler', async () => {
-    await renderCharActions();
-    // handleAttackClick path bottoms out in rollAttack (mocked); a plain press
-    // must not be short-circuited by the dwell styling machinery.
-    await act(async () => { fireEvent.click(screen.getByText('Dagger')); });
-    expect(screen.getByText('Dagger')).toBeTruthy();
   });
 });

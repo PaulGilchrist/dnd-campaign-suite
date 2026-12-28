@@ -1,12 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-15
+// @maintained-by-ai 2026-12-28 13:34:07
 //
 // PX 2026-11-15 improve (gate-revive refusal asymmetry): gateRevivify's zero-corpse
 // clean denial must write EXACTLY ONE revivify_refused audit row to the campaign log,
 // mirroring the material_refused / maze_refused / warding_bond_refused row family
 // (type:'automation', reason, characterName, abilityName/spellName, description
 // ending "Nothing spent.") — while keeping the verbatim refusal popup copy and
-// remaining a zero-cost denial (no picker queue, so no slot/diamond/HP lane is reached).
+// remaining a zero-cost denial (no picker, so no slot/diamond/HP lane is reached).
+// Ownership: picker payload matrix → spellGates.revivify.test.js; confirm-stage
+// refund/cast-row seam → useSpellMetamagicFlow.revivifyRefusal.test.js; gate
+// precedence → useSpellMetamagicGates.revivify-material-precedence.test.js.
+// This file owns the refusal row bytes + popup bytes + sink independence.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/encounters/combatData.js', () => ({
@@ -56,7 +60,7 @@ describe('gateRevivify zero-corpse denial — revivify_refused audit row (refuse
     });
   });
 
-  it('writes exactly ONE revivify_refused row naming spell + caster, mirroring the material_refused family shape', () => {
+  it('writes exactly ONE revivify_refused row naming spell + caster, with the family shape', () => {
     gate();
 
     expect(addEntry).toHaveBeenCalledTimes(1);
@@ -74,8 +78,8 @@ describe('gateRevivify zero-corpse denial — revivify_refused audit row (refuse
     });
   });
 
-  it('popup keeps the verbatim refusal copy and the row always accompanies it (never either alone)', () => {
-    const { handled, setPopupHtml } = gate();
+  it('denial face: verbatim popup, one row, and the picker never arms (zero-cost)', () => {
+    const { handled, cfSetPending, setPopupHtml } = gate();
 
     expect(handled).toBe(true);
     expect(setPopupHtml).toHaveBeenCalledTimes(1);
@@ -86,6 +90,8 @@ describe('gateRevivify zero-corpse denial — revivify_refused audit row (refuse
       description: 'No creature has died within the last minute. Revivify can only target a creature that has died.',
     });
     expect(addEntry).toHaveBeenCalledTimes(1);
+    // Zero-cost denial: no picker queue, so no slot/diamond/HP lane is reached.
+    expect(cfSetPending).not.toHaveBeenCalled();
   });
 
   it('writes the refusal row even when the popup sink is absent (denial does not depend on the UI sink)', () => {
@@ -98,12 +104,7 @@ describe('gateRevivify zero-corpse denial — revivify_refused audit row (refuse
     }));
   });
 
-  it('zero-cost denial: the picker never opens (no path to slot spend, diamond consumption, or HP write)', () => {
-    const { cfSetPending } = gate();
-    expect(cfSetPending).not.toHaveBeenCalled();
-  });
-
-  it('control: a corpse on the board opens the picker and writes NO refusal row', () => {
+  it('control: a corpse on the board arms the picker and writes NO refusal row', () => {
     getCombatSummary.mockReturnValue({
       creatures: [
         { name: CASTER, type: 'player' },
@@ -113,7 +114,10 @@ describe('gateRevivify zero-corpse denial — revivify_refused audit row (refuse
     const { handled, cfSetPending } = gate();
 
     expect(handled).toBe(true);
-    expect(cfSetPending).toHaveBeenCalledWith('revivify', expect.objectContaining({ creatureTargets: ['Thug 1'] }));
+    // Picker payload matrix is owned by spellGates.revivify.test.js — here the
+    // control claim is the ZERO-ROW side: the armed face never writes a
+    // revivify_refused row (the refusal branch is conditional, not always-on).
+    expect(cfSetPending).toHaveBeenCalledTimes(1);
     expect(addEntry).not.toHaveBeenCalled();
   });
 });

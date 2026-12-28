@@ -1,12 +1,25 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-10
+// @maintained-by-ai 2026-12-28 14:25:25
 // Owner ruling 2026-11-10 (bug-turnlock-spell-denial-pays-slot-and-material):
 // an enforcement turn-lock DENIAL on the sheet spell-cast lane must cost
 // NOTHING — the gateMetamagic entry gate (mirroring the attack lane's
 // runAttackClick placement) runs BEFORE every payment lane below it:
 // prepareSpellCast slot spend, consumeMaterial backpack write, and the
 // chooser/metamagic queues that pay on confirm. Denial faces write ONLY the
-// enforcement_denied row (FV2 clean-denial witness law, extended to all lanes).
+// enforcement_denied row (FV2 clean-denial witness law, extended to all
+// lanes; the row itself is pinned in assertCanAct.test.js).
+//
+// Seam map — this file owns the DENIAL law only; the allowed-path controls
+// live in stronger siblings and are deliberately NOT re-added here:
+//   • allowed cast pays slot + material → material-refused.test.js
+//     ("control: carried reagent" — REAL MATERIAL_REGISTRY) + the sp079
+//     control (ordinary non-sorcerer paid lane);
+//   • missing-material refusal precedes the enforcement gate →
+//     material-refused.test.js ("costs nothing … preempts the enforcement
+//     gate" + the exact material_refused popup pin);
+//   • allowed sorcerer queues the metamagic chooser → sp079 control
+//     (cfSetPending('metamagic', …) through this same direct lane) +
+//     useSpellMetamagicFlow.gate-sorcerer.test.js (pendingMetamagic payload).
 // Harness mirrors the shared no-spend family (sp079-mass-suggestion /
 // sp080-maze / sp125-warding-bond): module-mocked siblings, one gate() helper,
 // assertCanAct mocked at the seam (its own matrix lives in assertCanAct.test.js).
@@ -69,30 +82,26 @@ function makeWizard() {
     name: 'DivinationWizard',
     class: { name: 'Wizard' },
     level: 20,
-    spellAbilities: { spell_slots_level_3: 3, saveDc: 19 },
   };
 }
 
-// Fixture mirrors the live repro rows: Animate Dead (lv3 Action, consumed
-// material reagent) and Dispel Magic (lv3 Action, V/S — no material).
+// Fixture mirrors the live repro row: Animate Dead — a lv3 Action spell whose
+// consumed material arms the consumeMaterial disk-write lane below the gate.
 function makeAnimateDead() {
   return {
     name: 'Animate Dead',
     level: 3,
     casting_time: 'Action',
-    range: '60 feet',
-    concentration: false,
     automation: { type: 'animate_dead' },
   };
 }
 
+// Fixture: Dispel Magic — lv3 Action, V/S (no consumed material).
 function makeDispelMagic() {
   return {
     name: 'Dispel Magic',
     level: 3,
     casting_time: 'Action',
-    range: '120 feet',
-    concentration: false,
     automation: { type: 'dispel_magic' },
   };
 }
@@ -115,25 +124,17 @@ async function gate(spell, { isSorcerer = false, setPopupHtml = vi.fn() } = {}) 
   return { onExecute, cfSetPending, setPopupHtml };
 }
 
-function mockDenial(reason) {
-  assertCanAct.mockReturnValue({ allowed: false, reason });
-}
-
 const TURN_LOCK_REASON = "It is Goblin's turn — DivinationWizard cannot act now.";
 
 describe('enforcement denial on the sheet spell lane pays nothing (owner ruling 2026-11-10)', () => {
+  // EVERY test in this file is a denial run — the denial is the file's law.
   beforeEach(() => {
     vi.clearAllMocks();
-    assertCanAct.mockReturnValue({ allowed: true, reason: null });
     getConsumedMaterial.mockReturnValue(null);
-    prepareSpellCast.mockImplementation(async (spell, passedCtx) => ({
-      modifiedSpell: { ...spell },
-      metaCtx: { ...passedCtx, slotConsumed: true },
-      slotConsumed: true,
-    }));
+    assertCanAct.mockReturnValue({ allowed: false, reason: TURN_LOCK_REASON });
   });
 
-  it('gates at the entry with the spell-classified bucket before any payment lane', async () => {
+  it('gates at the entry with the spell-classified bucket — and taps NO economy at this site', async () => {
     await gate(makeDispelMagic());
 
     expect(assertCanAct).toHaveBeenCalledTimes(1);
@@ -143,85 +144,34 @@ describe('enforcement denial on the sheet spell lane pays nothing (owner ruling 
       bucket: 'action',
       source: 'useSpellMetamagicGates',
     }));
-    // charge stays false at this site — the executor chokepoint owns the economy tap.
+    // charge stays unset at this site — the executor chokepoint owns the
+    // economy tap; charging here would double-charge actionEconomy.
     expect(assertCanAct.mock.calls[0][0].charge).toBeUndefined();
   });
 
-  it('denied lv3 Action cast (no material): zero slot spend, zero execution, zero log rows', async () => {
-    mockDenial(TURN_LOCK_REASON);
-    const { onExecute, cfSetPending } = await gate(makeDispelMagic());
-
-    expect(prepareSpellCast).not.toHaveBeenCalled();
-    expect(consumeMaterial).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(onExecute).not.toHaveBeenCalled();
-    // No chooser/metamagic queue either — the denial never opens a paying modal.
-    expect(cfSetPending).not.toHaveBeenCalled();
-    expect(tryGateSpell).not.toHaveBeenCalled();
-  });
-
-  it('denied cast WITH consumed material present: component NOT consumed, disk write skipped', async () => {
-    mockDenial(TURN_LOCK_REASON);
-    getConsumedMaterial.mockReturnValue({ itemName: 'Drop of Blood, Piece of Flesh, Pinch of Bone Dust', required: 'a drop of blood…' });
-    const { onExecute } = await gate(makeAnimateDead());
-
-    expect(prepareSpellCast).not.toHaveBeenCalled();
-    expect(consumeMaterial).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(onExecute).not.toHaveBeenCalled();
-  });
-
-  it('denied sorcerer cast queues NO metamagic chooser (SP payment seam stays untouched)', async () => {
-    mockDenial(TURN_LOCK_REASON);
-    const { onExecute, cfSetPending } = await gate(makeDispelMagic(), { isSorcerer: true });
-
-    expect(cfSetPending).not.toHaveBeenCalled();
-    expect(onExecute).not.toHaveBeenCalled();
-    expect(prepareSpellCast).not.toHaveBeenCalled();
-  });
-
-  it('control: allowed cast still pays slot + consumes material exactly as before', async () => {
-    getConsumedMaterial.mockReturnValue({ itemName: 'Drop of Blood, Piece of Flesh, Pinch of Bone Dust', required: 'a drop of blood…' });
-    const { onExecute } = await gate(makeAnimateDead());
-
-    expect(prepareSpellCast).toHaveBeenCalledTimes(1);
-    expect(consumeMaterial).toHaveBeenCalledTimes(1);
-    expect(consumeMaterial).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'DivinationWizard' }),
-      'Drop of Blood, Piece of Flesh, Pinch of Bone Dust',
-      CAMPAIGN,
-    );
-    expect(onExecute).toHaveBeenCalledTimes(1);
-  });
-
-  it('control: missing-material refusal keeps its precedence — no assertCanAct call, no spend', async () => {
-    getConsumedMaterial.mockReturnValue({ itemName: 'Black Onyx (150 gp)', required: 'one 150+ GP black onyx stone' });
-    const playerStats = makeWizard();
-    const onExecute = vi.fn();
-    const setPopupHtml = vi.fn();
-    await gateMetamagic({ name: 'Create Undead', level: 3, casting_time: 'Action', range: 'Touch' }, {}, {
-      hasMaterial: () => false,
-      setPopupHtml,
-      isSorcerer: false,
-      playerStats,
-      campaignName: CAMPAIGN,
-      cfSetPending: vi.fn(),
-      setSecondaryTargetModal: vi.fn(),
-      characters: [],
-      onExecute,
+  it('a denied cast pays NOTHING: slot, material write, chooser queue, execution and log rows all untouched', async () => {
+    // Arm BOTH payment lanes: the cast carries a consumed material, so the
+    // consumeMaterial disk-write lane is live below the gate.
+    getConsumedMaterial.mockReturnValue({
+      itemName: 'Drop of Blood, Piece of Flesh, Pinch of Bone Dust',
+      required: 'a drop of blood…',
     });
+    const { onExecute, cfSetPending, setPopupHtml } = await gate(makeAnimateDead());
 
-    expect(assertCanAct).not.toHaveBeenCalled();
-    expect(prepareSpellCast).not.toHaveBeenCalled();
-    expect(consumeMaterial).not.toHaveBeenCalled();
-    expect(onExecute).not.toHaveBeenCalled();
-    expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ automationType: 'material_refused' }));
+    expect(prepareSpellCast).not.toHaveBeenCalled(); // slot spend
+    expect(consumeMaterial).not.toHaveBeenCalled(); // material disk write
+    expect(cfSetPending).not.toHaveBeenCalled(); // chooser/metamagic queues
+    expect(onExecute).not.toHaveBeenCalled(); // cast execution
+    expect(tryGateSpell).not.toHaveBeenCalled(); // denial precedes the spell gates
+    expect(addEntry).not.toHaveBeenCalled(); // zero rows from this lane — the enforcement_denied row belongs to assertCanAct
+    expect(setPopupHtml).not.toHaveBeenCalled(); // zero popups from this lane
   });
 
-  it('control: sorcerer allowed cast still queues the metamagic chooser', async () => {
+  it('a denied sorcerer cast queues NO metamagic chooser — the SP payment seam stays behind the gate', async () => {
     const { onExecute, cfSetPending } = await gate(makeDispelMagic(), { isSorcerer: true });
 
-    expect(cfSetPending).toHaveBeenCalledWith('metamagic', expect.objectContaining({ spellName: 'Dispel Magic', spellLevel: 3 }));
+    expect(cfSetPending).not.toHaveBeenCalled();
     expect(onExecute).not.toHaveBeenCalled();
+    expect(prepareSpellCast).not.toHaveBeenCalled();
   });
 });

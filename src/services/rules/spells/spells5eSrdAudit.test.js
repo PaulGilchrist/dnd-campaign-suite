@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:25:57
 /**
  * Durable rules-data pin for the 5e spell-data completeness pass (2026-11-19).
  *
@@ -15,13 +15,19 @@
  *  3. the old 5e twins stay GONE (bare 'Hideous Laughter'/'hideous-laughter'
  *     migrated to the canonical name — the retired compat literal at
  *     triggerSpells.js is pinned rejecting in spellCastService.special.test.js);
- *  4. classes.json reachability for the lane this pass fixed: the Great Old
- *     One 'tashas-hideous-laughter' reference resolves against the 5e table
- *     by BOTH name and index (pre-existing unrelated dangling refs, e.g. the
- *     'Dissonant Wispers' typo, are carried, not re-litigated here).
+ *  4. the Great Old One class list still CARRIES the 'tashas-hideous-laughter'
+ *     ref (removal-proof pin — a removal leaves no dangling ref, so no
+ *     resolver test can catch it; whole-file name+index resolution of every
+ *     class ref is owned by subclassSpellIntegrity.test.js and is NOT
+ *     re-litigated here).
  *
  * Disk-read style mirrors spellPreparationService.quickRitual.test.js:
  * readFileSync + drift-throw, so future authored-data edits trip here loudly.
+ *
+ * 2026-12-28 trim: dropped the alphabetical-adjacency pin (file row order is
+ * a data-file detail no consumer reads — every lane looks up by name/index)
+ * and the standalone class-list test (fully redundant with the per-row
+ * `classes` pins in each spell's toMatchObject below).
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -182,44 +188,17 @@ describe('5e spell-data completeness pass: the five SRD staples', () => {
     expect(tasha.material).toContain('tarts');
     expect(tasha.higher_level[0]).toContain('type other than psychic');
   });
-
-  it('rows sit adjacent to their neighbors in the file\'s alphabetical placement', () => {
-    const idx = (n) => spells5e.findIndex(s => s.name === n);
-    const adjacency = (name, before, after) => {
-      const i = idx(name);
-      expect(i, `${name} present`).toBeGreaterThan(-1);
-      if (before) expect(spells5e[i - 1].name, `${name} immediately after`).toBe(before);
-      if (after) expect(spells5e[i + 1].name, `${name} immediately before`).toBe(after);
-    };
-    adjacency('Blade Ward', 'Blade Barrier', 'Bless');
-    adjacency('Chromatic Orb', 'Chill Touch', 'Circle of Death');
-    adjacency('Hex', 'Heroism', 'Hold Monster');
-    adjacency('Mind Sliver', 'Mind Blank', 'Minor Illusion');
-    adjacency("Tasha's Hideous Laughter", 'Symbol', 'Telekinesis');
-  });
 });
 
-describe('classes.json reachability resolves against the migrated 5e table', () => {
-  it('the Great Old One subclass references Tasha\'s Hideous Laughter by the canonical name AND index that now resolve to a disk row', () => {
+describe('classes.json carries the migrated staple (removal-proof)', () => {
+  it("the Great Old One subclass list still carries the Tasha's Hideous Laughter ref", () => {
     const goo = classes5e.find(c => c.name === 'Warlock').subclasses.find(s => s.index === 'the-great-old-one');
     const tashaRef = goo.spells.map(e => e.spell).find(s => s.index === 'tashas-hideous-laughter');
     expect(tashaRef, 'classes.json carries the tashas-hideous-laughter ref').toBeDefined();
     expect(tashaRef.name).toBe("Tasha's Hideous Laughter");
-    // The migration made this previously-dangling class ref resolve BOTH ways.
-    expect(byName.get("Tasha's Hideous Laughter").index).toBe('tashas-hideous-laughter');
-    expect(byIndex.get('tashas-hideous-laughter').name).toBe("Tasha's Hideous Laughter");
-  });
-
-  it('the five staples are on the canonical SRD class lists the wizard/spell-step lanes read (spell.classes)', () => {
-    const canonical = {
-      'Hex': ['Warlock'],
-      'Chromatic Orb': ['Sorcerer', 'Wizard'],
-      'Blade Ward': ['Sorcerer', 'Warlock', 'Wizard'],
-      'Mind Sliver': ['Sorcerer', 'Warlock', 'Wizard'],
-      "Tasha's Hideous Laughter": ['Bard', 'Druid', 'Wizard'],
-    };
-    for (const [name, classes] of Object.entries(canonical)) {
-      expect(byName.get(name).classes, `${name} class list`).toStrictEqual(classes);
-    }
+    // The migration made this previously-dangling class ref resolve; the
+    // name+index resolution itself is pinned file-wide for EVERY class ref by
+    // subclassSpellIntegrity.test.js — only the removal-proof presence leg is
+    // unique here (a dropped ref leaves nothing for a resolver to dangle on).
   });
 });

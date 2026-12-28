@@ -1,9 +1,9 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:41:08
 // Canon for the shared badge/tone DISPLAY helpers (roadmap Item 6): the
 // label capitalization contract (moved from gm-screen/partyRowData.js), the
-// invisible-as-buff condition tone law, the registry-cls semantic fold
-// (moved from ConditionEffectBadges.jsx) and the map chip glyph rule.
+// invisible-as-buff condition tone law and the registry-cls semantic fold
+// (moved from ConditionEffectBadges.jsx).
 // Consumers (ConditionEffectBadges, StatusBadges, CharConditions,
 // tokenStatus) pin their own usage in their own lanes.
 import { describe, it, expect } from 'vitest';
@@ -22,15 +22,14 @@ describe('resolveEffectTone', () => {
     expect(resolveEffectTone('effect-cannot-act')).toBe('effect-debuff');
   });
 
-  it('passes every other cls through untouched (CreatureBadge.css styles the aliases)', () => {
+  it('passes every other value through untouched — including undefined (no fabricated tone)', () => {
+    // CreatureBadge.css styles the alias classes directly, so an unmapped
+    // cls must survive untouched rather than fold to a semantic tone.
     for (const cls of ['effect-buff', 'effect-debuff', 'effect-neutral', 'effect-condition',
       'effect-disadvantage', 'effect-target-adv', 'effect-bless', 'effect-auto-crit',
       'effect-summoned', 'effect-charm']) {
       expect(resolveEffectTone(cls)).toBe(cls);
     }
-  });
-
-  it('is honest about undefined (no fabricated tone)', () => {
     expect(resolveEffectTone(undefined)).toBe(undefined);
   });
 });

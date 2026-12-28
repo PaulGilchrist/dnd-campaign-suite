@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:21:08
 // Lane: useLastKnownPositions = the per-client position-memory oracle behind
 // last-known-position mode (roadmap Item 7). It decides WHO ghosts: recording
 // happens only while a creature token is unfogged on this client, ghosts are
@@ -33,9 +33,20 @@ function renderPositions(items, fog, enabled = true, isLocalhost = false) {
 }
 
 describe('useLastKnownPositions', () => {
-    it('is a total no-op (null) while disabled and on the GM lane', () => {
-        expect(renderPositions([token()], new Set(), false).result.current).toBeNull();
+    it('GM lane and toggle OFF are null lanes that drop the cache: a later re-arm ghosts nothing stale', () => {
+        // GM client: truth always — the lane is dead (null) from the start.
         expect(renderPositions([token()], new Set(), true, true).result.current).toBeNull();
+
+        // Toggle OFF mid-session: the lane goes null AND the ON-stretch memory
+        // is dropped with it...
+        const { result, rerender } = renderPositions([token()], new Set());
+        rerender({ items: [token()], fog: new Set(), enabled: false, isLocalhost: false });
+        expect(result.current).toBeNull();
+
+        // ...so re-arm ghosts only from positions genuinely seen from now on —
+        // never from stale pre-toggle knowledge of the (2,2) sighting.
+        rerender({ items: [token({ gridX: 7, gridY: 7 })], fog: fogOf('7,7'), enabled: true, isLocalhost: false });
+        expect(result.current.size).toBe(0);
     });
 
     it('records only while visible: live token = no ghost; fogged move ghosts at the LAST-SEEN cell; further fog hops do not move the ghost', () => {
@@ -87,15 +98,6 @@ describe('useLastKnownPositions', () => {
         rerenderTo(drop, [], new Set());
         rerenderTo(drop, [token({ gridX: 7, gridY: 7 })], fogOf('7,7'));
         expect(drop.result.current.size).toBe(0); // removed → memory gone
-    });
-
-    it('toggle OFF drops the cache: an OFF stretch renders null and the later re-arm ghosts nothing stale', () => {
-        const { result, rerender } = renderPositions([token()], new Set());
-        rerender({ items: [token()], fog: new Set(), enabled: false, isLocalhost: false });
-        expect(result.current).toBeNull();
-
-        rerender({ items: [token({ gridX: 7, gridY: 7 })], fog: fogOf('7,7'), enabled: true, isLocalhost: false });
-        expect(result.current.size).toBe(0); // (2,2) memory belonged to the ON stretch
     });
 
     it('missing/undefined item lists and fog inputs are inert', () => {

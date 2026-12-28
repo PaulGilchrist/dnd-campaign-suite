@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:56:18
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HealingPoolModal from './HealingPoolModal.jsx';
@@ -9,25 +9,50 @@ import HealingPoolModal from './HealingPoolModal.jsx';
 // (bug-amount-heal-lane-charges-pool-on-full-hp-target): a press that can
 // restore zero HP refuses with an inline .healing-restriction-note and ZERO
 // pool spend / ZERO target write / ZERO audit row — both at render (disabled
-// Apply Heal button, dice-lane parity) and at COMMIT (live re-read; the modal
-// dwells across external bucket writes). Partial-capacity presses charge and
-// log exactly the HP that restores, and a damaged-target control heals
-// honestly (pool delta == HP gained). Both target lanes are pinned (board via
-// the engine's actualHeal, off-board/self via the clamped write) — the same
-// guard covers the 5e and 2024 Lay On Hands twins (healingPoolHandler emits
-// this HP-pool payload for both rulesets) and every other non-dice pool.
+// Apply Heal button) and at COMMIT (live re-read; the modal dwells across
+// external bucket writes; the engine's own actualHeal-0 race is the third
+// face). Partial-capacity presses charge and log exactly the HP that
+// restores. Both target lanes are pinned (board via the engine's actualHeal,
+// off-board/self via the clamped write) — the same guard covers the 5e and
+// 2024 Lay On Hands twins (healingPoolHandler emits this HP-pool payload for
+// both rulesets) and every other non-dice pool.
 // Deferred to owners: HealingPoolModal.healing.test.jsx (applyHeal plumbing,
-// deduction order, log payload shapes, gating matrix);
+// deduction order, log payload shapes, gating matrix — and the honest
+// damaged-target control heal: every assertion it carried is pinned harder
+// elsewhere, see the pass note below);
 // HealingPoolModal.overheal.test.jsx (dice-lane over-heal honesty);
 // HealingPoolModal.dice.test.jsx; HealingPoolModal.curing.test.jsx;
 // HealingPoolModal.bloodied.test.jsx; HealingPoolModal.channel-divinity.test.jsx.
+//
+// Maintenance-pass notes (2026-12-28):
+// - The damaged-target honest-control test was REMOVED as redundant: its
+//   exact-args engine dispatch / pool delta / payload / log-row pins live in
+//   healing.test.jsx (:255 engine-lane + :276 picker-face), its no-full-HP-
+//   note assertion in pool-clamp-hints.test.jsx (:201), and the healthy
+//   commit face is witnessed by this file's two partial-capacity tests.
+// - Forced-click-on-disabled lines dropped from both render-gate tests:
+//   React suppresses onClick through disabled buttons in jsdom (probe-
+//   verified #1920/#1921, the healing lane's purge) AND the commit-time
+//   capacity guard refuses even if a click ever fired — they pinned nothing
+//   beyond the disabled-attribute assertion.
+// - Phantom mock keys purged (render-graph audited: HealingPoolModal.jsx,
+//   SecondaryTargetModal.jsx, healingPoolHandler.js and their transitive
+//   imports use neither): useRuntimeState.addStorageChangeListener and
+//   damageUtils.getTargetFromAttacker. The conditionUtils CONDITIONS:[]
+//   mirror fixture is retired too — the real catalog is pure data (its only
+//   import, abilityLookup.js, has zero imports) and alsoCures is empty here,
+//   so the fixture could never influence behavior (same discipline as the
+//   healing lane's 2026-11-27 purge).
+// - The engine actualHeal-0 race mock now returns the REAL full result shape
+//   (applyHealing.js:86 — { actualHeal, oldHp, newHp, maxHp }) and pins the
+//   capacity-clamped engine args, matching the healing lane's byte-distinct
+//   fidelity bar.
 
 // ── Mocked modules ──
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
-  addStorageChangeListener: vi.fn(() => () => {}),
   useRuntimeValue: vi.fn(() => null), // display-echo subscription seam (return value unused by the heal modals)
 }));
 
@@ -40,7 +65,6 @@ vi.mock('../../../../services/ui/logService.js', () => ({
 }));
 
 vi.mock('../../../../services/rules/combat/damageUtils.js', () => ({
-  getTargetFromAttacker: vi.fn(() => null),
   getCombatContext: vi.fn(() => Promise.resolve(null)),
 }));
 
@@ -50,10 +74,6 @@ vi.mock('../../../../services/rules/combat/applyHealing.js', () => ({
 
 vi.mock('../../../../services/ui/utils.js', () => ({
   default: { getName: vi.fn((n) => n?.toLowerCase().trim()) },
-}));
-
-vi.mock('../../../../services/combat/conditions/conditionUtils.js', () => ({
-  CONDITIONS: [],
 }));
 
 // ── Re-import mocked modules ──
@@ -194,14 +214,13 @@ describe('HealingPoolModal - amount-lane heal capacity', () => {
     useRuntimeState.setRuntimeValue.mockReset();
     useTrackedResource.mockReset();
     damageUtils.getCombatContext.mockReset();
-    damageUtils.getTargetFromAttacker.mockReset();
     applyHealingService.applyHealingToTarget.mockReset();
     logService.addEntry.mockReset();
   });
 
   // ── Board-target face (engine branch) ──
 
-  it('full-HP board target: Apply Heal disabled with the inline note, force-click spends nothing', async () => {
+  it('full-HP board target: Apply Heal disabled with the inline restriction note, render writes nothing', async () => {
     await renderModal({ creatureTargets: [
       { name: 'Paladin1', type: 'player' },
       { name: 'Ally', type: 'player' },
@@ -212,9 +231,7 @@ describe('HealingPoolModal - amount-lane heal capacity', () => {
     expect(screen.getByRole('heading', { level: 4, name: 'Heal — Ally (50 / 50 HP)' })).toBeInTheDocument();
     expect(healBtn()).toBeDisabled();
     expect(refusalNote('Ally')).toHaveClass('healing-restriction-note');
-
-    fireEvent.click(healBtn()); // disabled — click must be inert
-    expectZeroCommit();
+    // Render-side purity: the gate itself never spends or writes.
     expect(hpStore.Ally.currentHitPoints).toBe(50);
     expect(poolStore.current).toBe(100);
   });
@@ -255,16 +272,22 @@ describe('HealingPoolModal - amount-lane heal capacity', () => {
     await selectTarget('Ally');
     setHealAmount(10);
     // Between the modal's commit re-read and the engine's own read, another
-    // healer fills the bucket to max; the engine returns actualHeal 0.
+    // healer fills the bucket to max; the engine returns actualHeal 0. The
+    // stand-in carries the REAL full result shape (applyHealing.js:86) so a
+    // mutant reading newHp/maxHp off the race face cannot hide.
     applyHealingService.applyHealingToTarget.mockImplementation((cs, name) => {
       const old = hpStore[name].currentHitPoints;
-      return { actualHeal: 0, oldHp: old, newHp: old };
+      return { actualHeal: 0, oldHp: old, newHp: old, maxHp: hpStore[name].hitPoints };
     });
 
     fireEvent.click(healBtn());
 
+    // The capacity clamp still reaches the engine (5 of the 10 requested) —
+    // the race is lost AFTER the clamp, not instead of it.
+    expect(applyHealingService.applyHealingToTarget).toHaveBeenCalledWith(summary, 'Ally', 5, CAMPAIGN);
     expect(refusalNote('Ally')).toHaveClass('healing-restriction-note');
     expect(poolUpdate).not.toHaveBeenCalled();
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled(); // engine lane never self-writes
     expect(logService.addEntry).not.toHaveBeenCalled();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(poolStore.current).toBe(100);
@@ -303,10 +326,10 @@ describe('HealingPoolModal - amount-lane heal capacity', () => {
 
   // ── Off-board / self face (runtime-store branch) ──
 
-  it('full-HP self (no board row): press is refused — zero pool spend, NO fabricated row, inline note', async () => {
-    // Mirrors the live repro: source off the board, self at max. Pre-fix this
-    // face charged the pool AND logged a row ASSERTING a heal that never
-    // happened.
+  it('full-HP self (no board row): render gate disables Apply Heal with the inline note, render writes nothing', async () => {
+    // The self-lane face of the same render gate: HP truth resolves through
+    // playerStats/the self bucket instead of a board creature row. The commit
+    // face of this lane (dwell refusal) is pinned below.
     damageUtils.getCombatContext.mockResolvedValue(null);
 
     await renderModal({});
@@ -315,9 +338,6 @@ describe('HealingPoolModal - amount-lane heal capacity', () => {
     expect(screen.getByRole('heading', { level: 4, name: 'Heal — Paladin1 (40 / 40 HP)' })).toBeInTheDocument();
     expect(healBtn()).toBeDisabled();
     expect(refusalNote('Paladin1')).toHaveClass('healing-restriction-note');
-
-    fireEvent.click(healBtn()); // disabled — click must be inert
-    expectZeroCommit();
     expect(hpStore.Paladin1.currentHitPoints).toBe(40);
     expect(poolStore.current).toBe(100);
   });
@@ -335,10 +355,7 @@ describe('HealingPoolModal - amount-lane heal capacity', () => {
     fireEvent.click(healBtn());
 
     expect(refusalNote('Paladin1')).toHaveClass('healing-restriction-note');
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(poolUpdate).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled(); // never a row claiming a heal that did not occur
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expectZeroCommit(); // never a row claiming a heal that did not occur
     expect(hpStore.Paladin1.currentHitPoints).toBe(40);
     expect(poolStore.current).toBe(100);
   });
@@ -366,35 +383,5 @@ describe('HealingPoolModal - amount-lane heal capacity', () => {
       }],
     ]);
     expect(screen.getByRole('table').querySelectorAll('tbody tr')[0].textContent).toBe('HealPaladin1298');
-  });
-
-  // ── Honest control ──
-
-  it('damaged-target control heals honestly: pool delta equals HP gained with a matching row', async () => {
-    hpStore.Ally.currentHitPoints = 30;
-
-    await renderModal({ creatureTargets: [
-      { name: 'Paladin1', type: 'player' },
-      { name: 'Ally', type: 'player' },
-    ] });
-    await selectTarget('Ally');
-    setHealAmount(10);
-    fireEvent.click(healBtn());
-
-    expect(hpStore.Ally.currentHitPoints).toBe(40); // +10
-    expect(poolUpdate.mock.calls).toEqual([[90]]); // −10 — pool delta == HP gained
-    expect(poolStore.current).toBe(90);
-    expect(logService.addEntry.mock.calls).toEqual([
-      [CAMPAIGN, {
-        type: 'healing_pool',
-        sourceName: 'Paladin1',
-        featureName: 'Lay On Hands',
-        targetName: 'Ally',
-        amount: 10,
-        poolAfter: 90,
-      }],
-    ]);
-    expect(screen.getByRole('table').querySelectorAll('tbody tr')[0].textContent).toBe('HealAlly1090');
-    expect(screen.queryByText(/already at full HP/)).not.toBeInTheDocument();
   });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:51:37
 // Lane: useTvPresentation VICTORY-BANNER gating (backlog 2026-11-18).
 // Law: trackerHasFoes counts REAL foes only — a bare "+NPC" placeholder row is
 // bookkeeping, never a combatant, so it must not keep the gate truthy and
@@ -7,10 +7,15 @@
 // banner-less while the placeholder held the board). Real foes keep gating
 // honestly: an EB-joined monster, an index-less species-named NPC, or a
 // renamed custom NPC on the board outranks the old result (a new fight beats
-// the old banner). celebrated:false and the per-client dismissal pref keep
-// their outrank faces unchanged.
+// the old banner). The gate's suppression faces — no stamp at all,
+// celebrated:false (IMP-1), and the mount-time per-client dismissal pref —
+// pin the negative side. Scope notes: the dismiss-ACTION leg (dismissVictory
+// stamps + hides) is pinned end-to-end through the real VictoryBanner wiring
+// in Initiative.tv.test.jsx ("victory banner shows the stamped result, dismiss
+// persists..."); sibling-tab retirement via storage events lives in
+// useTvPresentation.cross-tab-dismiss.test.js; the celebrated:false WRITE side
+// lives in createCreatureHandlers.test.jsx.
 import { renderHook } from '@testing-library/react';
-import { act } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useTvPresentation } from './useTvPresentation.js';
 
@@ -35,7 +40,7 @@ beforeEach(() => {
     lastCombatResult = STAMP;
 });
 
-describe('useTvPresentation — victory banner gate vs bare placeholders', () => {
+describe('useTvPresentation — victory banner gate', () => {
     it('a bare +NPC placeholder on the board does NOT gate the celebrated banner', () => {
         // Real foes all wiped/removed at the Clear seam; only the bookkeeping
         // slot remains. Pre-fix: trackerHasFoes truthy ⇒ silent victory.
@@ -54,25 +59,20 @@ describe('useTvPresentation — victory banner gate vs bare placeholders', () =>
         expect(visibleWith([player, { name: 'Steve', type: 'npc', currentHp: 9, maxHp: 9 }])).toBe(false);
     });
 
-    it('IMP-1 celebrated:false and the per-client dismissal pref still suppress', () => {
+    it('suppression faces — no stamp, celebrated:false, and the mount-time dismissal pref all hide the banner', () => {
+        // No combat result at all: the banner never appears and the gate must
+        // not crash reading fields off null.
+        lastCombatResult = null;
+        expect(visibleWith([player])).toBe(false);
+
+        // IMP-1: a prep-time board clear with zero attacks stamps
+        // celebrated:false — a tracker tidy never masquerades as a victory.
         lastCombatResult = { ...STAMP, celebrated: false };
         expect(visibleWith([player])).toBe(false);
 
+        // Per-client dismissal pref already stamped for THIS result at mount time.
         lastCombatResult = STAMP;
         localStorage.setItem('initiative-victory-dismissed', '7');
         expect(visibleWith([player])).toBe(false);
-    });
-
-    it('dismissVictory stamps the pref and hides the banner', () => {
-        const { result } = renderHook(() => useTvPresentation({
-            campaignName: 'test-campaign',
-            displayCreatures: [player],
-            activeCreatureName: 'Alice',
-            showToast: vi.fn(),
-        }));
-        expect(result.current.victoryVisible).toBe(true);
-        act(() => result.current.dismissVictory());
-        expect(localStorage.getItem('initiative-victory-dismissed')).toBe('7');
-        expect(result.current.victoryVisible).toBe(false);
     });
 });

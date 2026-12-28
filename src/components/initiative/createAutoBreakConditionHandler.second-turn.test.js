@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:38:58
 // LANE: createAutoBreakConditionHandler.second-turn — locks the phantom-bucket
 // removal fix (bug-secondturn-badge-removal-synthetic-name). The (Second Turn)
 // row card DISPLAYS the holder's conditions (CLA-360 buildDisplayCreature
@@ -9,6 +9,10 @@
 // {activeConditions:[]} change-data bucket while the holder stayed poisoned.
 // Same holder-remap law as openEffectAdder (Initiative.effectAdder-second-turn)
 // and openAllyEditor (useAllyEditor) — the third ST-row chokepoint.
+// 2026-12-28 trim: the removal-lane/audit test and the combatSummary-mutation
+// test shared one handle(ST_ROW) execution path — consolidated into a single
+// test with grouped assertions; the fallback test gained its missing state-strip
+// assertion.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createAutoBreakConditionHandler } from './createAutoBreakConditionHandler.js';
 import { removeCondition } from '../../services/combat/conditions/conditionSaveService.js';
@@ -59,17 +63,23 @@ beforeEach(() => {
 });
 
 describe('handleAutoBreakCondition (Second Turn) holder remap', () => {
-    it('breaking a condition via the (Second Turn) row name targets the HOLDER — state removal and audit never carry the synthetic name', () => {
+    it('breaking a condition via the (Second Turn) row breaks the HOLDER everywhere — removal lane, local state and audit all target the holder, never the synthetic name', () => {
         const combatSummary = makeSummary();
-        const { handle } = mount(combatSummary);
+        const { handle, setCombatSummary } = mount(combatSummary);
 
         handle(ST_ROW, POISONED);
 
-        // The state-write lane (reads/filters/writes activeConditions by name)
-        // must receive the holder, not the doomed synthetic key.
+        // State-write lane (reads/filters/writes activeConditions by name) must
+        // receive the holder, not the doomed synthetic key (a single call shaped
+        // this way excludes any synthetic-name call by construction).
         expect(removeCondition).toHaveBeenCalledTimes(1);
         expect(removeCondition.mock.calls[0][0]).toMatchObject({ creatureName: HOLDER, campaignName: CAMPAIGN });
-        expect(removeCondition.mock.calls.some(([arg]) => arg.creatureName === ST_ROW)).toBe(false);
+        // Local state: the holder's row loses the condition (the silent-survival
+        // half of the phantom-bucket bug); the synthetic row is a transport
+        // mirror, not state authority, and is left untouched.
+        expect(combatSummary.creatures.find(c => c.name === HOLDER).conditions).toEqual([]);
+        expect(combatSummary.creatures.find(c => c.name === ST_ROW).conditions).toEqual([{ key: 'POISONED', label: 'Poisoned' }]);
+        expect(setCombatSummary).toHaveBeenCalledTimes(1);
         // Audit truth: the 'broken' row names the real creature with a character file.
         expect(logConditionEvent).toHaveBeenCalledWith({
             campaignName: CAMPAIGN,
@@ -77,19 +87,6 @@ describe('handleAutoBreakCondition (Second Turn) holder remap', () => {
             creatureName: HOLDER,
             conditionLabel: 'Poisoned',
         });
-    });
-
-    it('the holder combatSummary row loses the condition while the synthetic row is left untouched', () => {
-        const combatSummary = makeSummary();
-        const { handle, setCombatSummary } = mount(combatSummary);
-
-        handle(ST_ROW, POISONED);
-
-        const holder = combatSummary.creatures.find(c => c.name === HOLDER);
-        const stRow = combatSummary.creatures.find(c => c.name === ST_ROW);
-        expect(holder.conditions).toEqual([]);
-        expect(stRow.conditions).toEqual([{ key: 'POISONED', label: 'Poisoned' }]);
-        expect(setCombatSummary).toHaveBeenCalledTimes(1);
     });
 
     it('control: breaking a condition via the holder row keeps its own name (no remap for real creatures)', () => {
@@ -115,5 +112,7 @@ describe('handleAutoBreakCondition (Second Turn) holder remap', () => {
 
         expect(removeCondition.mock.calls[0][0]).toMatchObject({ creatureName: 'Ghost (Second Turn)' });
         expect(logConditionEvent).toHaveBeenCalledWith(expect.objectContaining({ creatureName: 'Ghost (Second Turn)' }));
+        // The fallback row IS the state subject: its own condition is stripped.
+        expect(combatSummary.creatures.find(c => c.name === 'Ghost (Second Turn)').conditions).toEqual([]);
     });
 });

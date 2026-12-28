@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:52:45
 //
 // improve cure-conditions-echo (backlog 2026-11-14 HZ) — the Cure Conditions
 // sections (both tiers) previously snapshotted the target's activeConditions
@@ -129,19 +129,23 @@ describe('HealingPoolModal - mid-dwell activeConditions echo adoption (cure sect
   });
 
   describe('SINGLE tier (alsoCures, no Restoring Touch)', () => {
-    it('externally APPLIED condition appears as a live button.char-btn entry — no reopen, no writes', async () => {
+    it('externally APPLIED curable condition appears live while a non-curable one stays invisible — no reopen, no writes', async () => {
       await renderModal();
 
-      expect(cureBtn('Blinded')).toHaveClass('char-btn');
+      expect(cureBtn('Blinded')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Poisoned' })).not.toBeInTheDocument();
 
-      // External tab applies Poisoned to the target mid-dwell (full-bucket echo).
-      seedBucket(HEALER, { currentHitPoints: 224, hitPoints: 224, activeConditions: ['blinded', 'poisoned'] });
+      // External tab applies Poisoned (curable) AND Charmed (NOT in alsoCures)
+      // mid-dwell (full-bucket echo).
+      seedBucket(HEALER, { currentHitPoints: 224, hitPoints: 224, activeConditions: ['blinded', 'poisoned', 'charmed'] });
 
       await waitFor(() => {
-        expect(cureBtn('Poisoned')).toHaveClass('char-btn');
+        expect(cureBtn('Poisoned')).toBeInTheDocument();
       });
       expect(cureBtn('Blinded')).toBeInTheDocument();
+      // The echo re-runs the curable filter (buildCurableEntries) — a condition
+      // outside alsoCures/restoringTouchConditions never renders as a button.
+      expect(screen.queryByRole('button', { name: 'Charmed' })).not.toBeInTheDocument();
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -155,9 +159,9 @@ describe('HealingPoolModal - mid-dwell activeConditions echo adoption (cure sect
       await waitFor(() => {
         expect(screen.queryByRole('button', { name: 'Blinded' })).not.toBeInTheDocument();
       });
-      // No stale section, heading, or buttons survive the last entry leaving.
+      // The whole section retires with its heading once the last entry leaves
+      // (the single tier renders no "Select conditions" prompt to begin with).
       expect(screen.queryByText(/Cure Conditions/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/Select conditions affecting/)).not.toBeInTheDocument();
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });

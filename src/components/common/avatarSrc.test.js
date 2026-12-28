@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:08:15
 // Canonical avatar-src contract shared by AvatarImage, AvatarModal and the
 // monster-avatar lanes (MonsterCardModal header + CreatureCard visitor popup).
 // Pins the no-double-prefix rule that makes getMonsterImageUrl's already-
@@ -19,7 +19,7 @@ describe('resolveAvatarSrc', () => {
     it.each([
         ['https URL', 'https://example.com/avatar.png'],
         ['http URL', 'http://example.com/avatar.png'],
-    ])('%s stays untouched even with a campaign', (_label, imagePath) => {
+    ])('%s stays untouched with or without a campaign', (_label, imagePath) => {
         expect(resolveAvatarSrc(imagePath, 'my-campaign')).toBe(imagePath);
         expect(resolveAvatarSrc(imagePath)).toBe(imagePath);
     });

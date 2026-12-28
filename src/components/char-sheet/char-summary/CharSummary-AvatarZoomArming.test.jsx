@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:05:54
 //
 // Coverage ownership (CharSummary family delegation):
 //   OWNED HERE (bug: imageless avatar armed a hidden showAvatarModal flag that
@@ -11,7 +11,12 @@
 //     armed zoom never survives a sidebar character switch.
 //   NOT owned here (delegated — do not re-add):
 //   - Avatar modal open/close happy path + the render-guard face →
-//     CharSummary-Prerequisites.test.jsx
+//     CharSummary-Prerequisites.test.jsx (its click→open also proves the
+//     image-bearing face wires the handler; the switch-reset test below
+//     re-uses that same click as setup, so a broken gate fails here too).
+//   - AvatarImage's real activation tier (role/tabIndex derived from onClick)
+//     → AvatarImage.test.jsx; the stand-in below only mirrors it so the
+//     gated-face pin can prove CharSummary WITHHELD the handler.
 
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -148,17 +153,6 @@ describe('CharSummary - avatar zoom arming (imageless gate + switch reset)', () 
 
         fireEvent.click(avatar);
         expect(screen.queryByTestId('avatar-modal')).not.toBeInTheDocument();
-    });
-
-    it('image-bearing avatar keeps the button tier and opens the zoom', () => {
-        renderSheet({ imagePath: '/images/thorin.png' });
-
-        const avatar = screen.getByTestId('avatar');
-        expect(avatar).toHaveAttribute('role', 'button');
-        expect(avatar).toHaveAttribute('tabindex', '0');
-
-        fireEvent.click(avatar);
-        expect(screen.getByTestId('avatar-modal')).toBeInTheDocument();
     });
 
     it('an open zoom never survives a character switch to the next image-bearing sheet', () => {

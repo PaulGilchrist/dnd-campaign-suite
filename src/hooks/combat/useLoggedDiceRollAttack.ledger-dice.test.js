@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-10
+// @maintained-by-ai 2026-12-28 14:27:54
 // Regression pin for bug-monster-attacks-log-phantom-second-die: the §82 ledger
 // law says `mode` is the ONLY adv/dis truth and `rolls:[a,b]` means a real
 // 2d20 pool — a `mode:'normal'` roll row must therefore carry EXACTLY ONE d20.
@@ -203,38 +203,26 @@ describe('roll-ledger dice shape (§82 law: mode is the only adv/dis truth)', ()
         }));
     });
 
-    it('advantage press keeps the honest 2d20 pool + mode', async () => {
-        rollD20.mockReturnValueOnce(3).mockReturnValueOnce(17);
-        await fn('Bite', 4, 'attack', { targetName: 'ElderPaladin', forcedMode: 'advantage' });
+    // Three faces of the same ledger law: however the adv/dis mode is resolved
+    // (forced press or a roll-time Lucky flip), the row keeps a real 2d20 pool.
+    // The Lucky flip's flag consumption + mode resolution are pinned in
+    // misc-effects.test.js — this face pins ONLY the dice shape.
+    it.each([
+        { face: 'forced advantage press', context: { forcedMode: 'advantage' }, queue: [3, 17], mode: 'advantage', total: 17 },
+        { face: 'forced disadvantage press', context: { forcedMode: 'disadvantage' }, queue: [14, 1], mode: 'disadvantage', total: 1 },
+        { face: 'roll-time target-Lucky flip', context: {}, luckyFlip: 'luckyDisadvantageActive', queue: [9, 4], mode: 'disadvantage', total: 4 },
+    ])('a $face keeps the honest 2d20 pool under mode "$mode"', async ({ context, luckyFlip, queue, mode, total }) => {
+        if (luckyFlip) {
+            getRuntimeValue.mockImplementation((name, prop) =>
+                name === 'ElderPaladin' && prop === luckyFlip ? true : null);
+        }
+        rollD20.mockReturnValueOnce(queue[0]).mockReturnValueOnce(queue[1]);
+        await fn('Bite', 4, 'attack', { targetName: 'ElderPaladin', ...context });
 
         expect(rollRow()).toEqual(expect.objectContaining({
-            rolls: [3, 17],
-            mode: 'advantage',
-            total: 17,
-        }));
-    });
-
-    it('disadvantage press (Speedy face) keeps the honest 2d20 pool + mode', async () => {
-        rollD20.mockReturnValueOnce(14).mockReturnValueOnce(1);
-        await fn('Bite', 4, 'attack', { targetName: 'ElderPaladin', forcedMode: 'disadvantage' });
-
-        expect(rollRow()).toEqual(expect.objectContaining({
-            rolls: [14, 1],
-            mode: 'disadvantage',
-            total: 1,
-        }));
-    });
-
-    it('a roll-time target-Lucky flip from normal keeps a 2d20 pool under the flipped mode', async () => {
-        getRuntimeValue.mockImplementation((name, prop) =>
-            name === 'ElderPaladin' && prop === 'luckyDisadvantageActive' ? true : null);
-        rollD20.mockReturnValueOnce(9).mockReturnValueOnce(4);
-        await fn('Bite', 4, 'attack', { targetName: 'ElderPaladin' });
-
-        expect(rollRow()).toEqual(expect.objectContaining({
-            rolls: [9, 4],
-            mode: 'disadvantage',
-            total: 4,
+            rolls: queue,
+            mode,
+            total,
         }));
     });
 

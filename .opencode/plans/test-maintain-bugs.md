@@ -3952,3 +3952,94 @@ Addendum (post-reboot lanes — protective flush at the orchestrator model switc
 ### 📌 TIDY / informational
 - LogSinks.sanitize.test.jsx — its `SINKS` array is a STATIC list of the 4 known sinks: if a future lane switches any sink to HTML injection, no existing test catches it (the per-lane escaping test removed from LogEnforcementDenied in #491 was the only guard for that one lane, and its removal was sound — React escaping is a framework guarantee). A lane-wide "no fifth sink" guard would belong in the LogSinks lane IF the owner wants it. (LogEnforcementDenied lane.)
 - OPERATIONAL STATE (not a bug — recorded for the resume block): the dual-range file (src/services/rules/combat/rangeValidation.dual-range.test.js) carries a dead LOCAL lane's PARTIAL EDIT (+37/−54) with a literal `__STAMP__` placeholder marker; scoped 21/21 GREEN; queued as `undated-marker:1`; the completion lane (audit + real date+time stamp) is the SECOND resume dispatch after the map-gate reconciliation. The map-gate Lesson #3 collision (MonsterCardModal.first-press-map-gate face/glyph pins possibly pinned in NO file after the concurrent trim + deletion) is the FIRST resume dispatch — verify-first, restore-only-if-provably-lost.
+
+## Batch #492 follow-ons (2026-12-28) — filed from the resume batch (2 resume lanes + lines 8-22, the sixth pure force-list wave; 17 gate-passes); report-only, dispatch at their turn
+
+### SOURCE BUGS: ZERO this batch — all 17 lanes reported none (a rare all-zero batch).
+
+### 📌 TIDY / informational
+- Lesson #3 collision record (RESOLVED-verify): the ghost-no-chips chip pin PING-PONGED between PlacedItems.last-known ↔ PlacedItems.token-status in #492 — last-known removed its copy citing token-status:40-56, token-status removed its copy citing last-known:108-122; the TokenStatusLayer lane GREP-VERIFIED the test exists in NEITHER file. The TokenStatusLayer lane claims the law now lives SOLELY in its own kept ghost-law test — VERIFY at that file's next touch that the law is pinned in EXACTLY ONE file (Lesson #3 reconciliation discipline). Stale references riding the same seam: PlacedItems.token-status.test.jsx:9-11 (header cites the now-nonexistent last-known test), Map.ghost-flip.test.jsx delegation comment (cites last-known's now-removed chip-zero test). (TokenStatusLayer/last-known/token-status lanes.)
+- TokenStatusLayer.condition-ring.test.jsx:10-12 — header claims "live SSE repaint … chip tones … proven once in TokenStatusLayer.test.jsx"; both now live in TokenStatusIndicators.test.jsx / tokenStatus.test.js (the TokenStatusIndicators #492 pass owns them). Comment fix at that file's next maintenance turn. (TokenStatusLayer lane.)
+- subclassSpellIntegrity.test.js:160-161 — comment says Tasha's is "pinned name+index both-ways in spells5eSrdAudit.test.js"; after #492's narrow that file owns only the removal-proof presence leg (name+index resolution owned by subclassSpellIntegrity's own resolve test). One-line touch-up at its next maintenance turn (the file was session-fenced in #492). (spells5eSrdAudit lane.)
+- PlacedItems.hit-area-classes.test.jsx:11-13 — delegation note lists PlacedItems.last-known among creature hit-area owners; after #492's trim that file no longer carries the assertion (the law still lives in Map-context-menus/tokens/token-stacking). Drop the stale mention at that file's next turn. (PlacedItems.last-known lane.)
+- MusicSfxControls.jsx:1 — legacy DATELESS `// @maintained-by-ai` marker without guard comment on a SOURCE file. FOURTH instance of the owner-call class (#463 rulesetSwitchPreview.js:1 dateless @maintained-by-ai; #489 useSmallScreen.js:1 dateless @maintained-by-ai; #490 CampaignEnterFailed.jsx:1 legacy @improved-by-ai). Per the 2026-12-26 ruling no lane may touch markers — recorded so the owner can rule COLLECTIVELY (a cleanup lane is an owner decision). (MusicSfxControls lane.)
+- partyRowData.js:21 — `Number(bonus) || 0` silently folds non-numbers to +0: the reporting lane's own observation that it is an INTENTIONAL display-formatter contract, pinned honestly by partyRowData.test.js — NOT a defect; a future lane may want validate-first treatment under the Class A charter. Recorded so future lanes do not re-file. (partyRowData lane.)
+
+### RESOLVED in #492 (record only — no dispatch needed):
+- The map-gate Lesson #3 collision: the busy-face/settled-face glyph contract was PROVABLY LOST after the concurrent #491 trim + deletion and RESTORED into MonsterCardModal.first-press-map-gate.test.jsx criterion 1 (:219-227) + criterion 2 (:253-256); payload/default-prop legs verified owned by the ma0294 sibling; the dangling citation fixed; the deleted file NOT resurrected. CLOSED.
+- The dual-range __STAMP__ dead-lane artifact: the partial edit audited SOUND (every deletion verified an owner); ONE wrongly-delegated gap restored (the dual+ignoresLongRangeDisadvantage cap assertions — the sibling's single-value ignores rows cannot distinguish the authored-long cap 320 from a normal×2 mutant 160); real date+time stamp landed; undated-marker:1 category cleared. CLOSED.
+
+## Batch #493 follow-ons (2026-12-28) — filed from lines 7-23 (the seventh pure force-list wave; 17 gate-passes); report-only, dispatch at their turn
+
+### 🔴/🗑 Class E candidate (adjudicated FIX — auto-dispatch direction, charter Class E)
+- conditionDisplay.js:24 — DEAD fold entry: `'effect-stealth-attack': 'effect-neutral'` has NO producer anywhere in src/ or public/ (the Stealth Attack badge builder at ConditionEffectBadges.jsx:339 hardcodes `cls: 'effect-neutral'` directly), and CreatureBadge.css has no `.effect-stealth-attack` rule. conditionDisplay.test.js pins the dead entry (its no-fabrication pin). FIX: delete the entry + update the paired test pin (verify-trace at the 100%-sure bar per the Class E charter). (conditionDisplay lane, #493.)
+
+### 📌 TIDY / informational (CLOSED-as-by-design — recorded so future lanes do not re-file)
+- conditionDisplay.js:32 — `EFFECT_TO_SEMANTIC[cls] || cls` does a prototype-chain lookup, so an adversarial cls like 'constructor' would return the inherited Object function. NOT production-reachable (cls values are a finite registry/builder-controlled set) — adjudicated CLOSED-as-by-design/informational per the #490 precedent (unreachable defensive faces recorded, not dispatched). (conditionDisplay lane, #493.)
+- createCreatureHandlers.test.jsx handleClear fail-closed test — could optionally gain a `clearCombatLatches` not-called assertion; NO action needed (clearCombatLatches.test.js test 2 already covers that lane non-vacuously). Recorded per the reporting lane's own note. (clearCombatLatches lane, #493.)
+
+### SOURCE BUGS: ZERO live behavioral bugs from any of the 17 lanes (second consecutive all-zero batch).
+
+## Batch #494 follow-ons (2026-12-28) — filed from lines 7-24 (the eighth pure force-list wave; 18 gate-passes); report-only, dispatch at their turn
+
+### 🔴/🗑 Class E candidate (adjudicated FIX — auto-dispatch direction, charter Class E)
+- useOverlayEntranceFocus.js:99 — DEAD DEFAULT EXPORT: `export default useOverlayEntranceFocus;` has ZERO importers (every consumer, including the hook's own test, uses the named import; grep-verified). FIX: delete the default export (verify-trace at the 100%-sure bar). (MassHealModal.focus lane, #494.)
+- server/routes/npcs.js:55 — the POST bulk lane passes the UNTRIMMED `npc.name` to `bestiaryNameError(npc.name)`, so a bulk-save 400 can quote a whitespace-padded name while the PUT lane (:112 trims before :125) and the client hint always quote trimmed. Cosmetic mirror drift, bulk lane only; clear direction — mirror the PUT lane's trim (existing-pattern reuse). FIX for test-bugs-fix. (bestiaryNameGuard lane, #494.)
+
+### COVERAGE GAP (queue at the owning file's turn — NOT a source bug)
+- DeleteConfirmModal.test.jsx — add ONE maps-manager style-bleed absence guard (`.maps-manager*` classes must never appear in the confirm-modal subtree): the guard existed ONLY in NpcUnarmedConfirmModal.test.jsx and was removed there per the family convention — but FriendlyFireConfirmModal.test.jsx's header claim that the shared shell owns it is FALSE (grep-verified absent). One guard in DeleteConfirmModal.test.jsx would cover the entire family at once (strictly stronger than per-consumer copies) and make the FriendlyFire comment honest. (NpcUnarmedConfirmModal lane, #494.)
+
+### 📌 TIDY / cross-file stale references (fix at each file's own maintenance turn)
+- applyDamage.relentlessEndurance.test.js:27-29 + :21-22 — cite the relentlessRage "threaded default never shadows" test (DELETED in #494 — the RE file's own happy path is the actual lock) as RE-registration coverage; re-point. (relentlessRage lane, #494.)
+- EncounterBuilder.reset-encounter.test.jsx:2 + EncounterBuilder.remaining.test.jsx:2 — date-only markers (`// @maintained-by-ai 2026-11-28`, no time component) despite having the guard comment; normalize to date+time at their turns. (toolbar-labels lane, #494.)
+- popup.guarded-close-restore.test.jsx:16-17 — the coverage-split comment claims this file owns "the guarded open anchor-retention" for popup.close-restore.test.jsx; stale (the retention lane lives solely in the sibling's own preFocus=true case). (popup.close-restore lane, #494.)
+- CharSummary-Prerequisites.test.jsx:336-342 — the "does not open the modal when the character has no image" test is strictly weaker than CharSummary-AvatarZoomArming's kept gated-face pin (its AvatarImage mock always renders role="button" — cannot distinguish handler-withheld from render-guard-hidden; fails only if BOTH the :832 onClick gate and the :904 render guard are removed); subsumed — queue for removal at Prerequisites' turn. (AvatarZoomArming lane, #494.)
+
+### OWNER-CALL CLASS (collective ruling — no lane may touch markers)
+- bestiaryNameGuard.js:1 — stray dateless `// @maintained-by-ai` marker on a SOURCE file. FIFTH instance of the class (#463 rulesetSwitchPreview.js:1; #489 useSmallScreen.js:1; #490 CampaignEnterFailed.jsx:1; #493 MusicSfxControls.jsx:1; this one). Recorded so the owner can rule COLLECTIVELY (a cleanup lane is an owner decision). (bestiaryNameGuard lane, #494.)
+
+### CLOSED-AS-BY-DESIGN / informational (recorded so future lanes do not re-file)
+- MonsterCardModal.jsx:1043-1046 — the attack-chip no-target refusal is the ONLY refusal lane writing zero campaign-log rows (popup only), while every sibling refusal lane writes a `<slug>_refused` row (modal save :471-473, Eye Rays :569-571, spell-cast :2136-2138, noTargetRefusal.js:78, useLoggedDiceRollAttack.js). ADJUDICATED (C) close-as-by-design/informational: the TA-1116 header (:1022-1031) explicitly documents "ZERO log rows" as the lane contract and the test pins it honestly; aligning to the family would be a behavior change not derivable from any existing ruling (book silent on log semantics — app UX semantics), same shape as the #490 AiDesignerSection.jsx:344 precedent. (unarmed-attack-refusal lane, #494.)
+
+## Batch #495 follow-ons (2026-12-28) — filed from lines 7-24 (the ninth pure force-list wave; 18 gate-passes); report-only, dispatch at their turn
+
+### SOURCE BUGS: ZERO this batch — all 18 lanes reported none (the third all-zero batch since #492's adjudications).
+
+### 📌 TIDY / cross-file notes (fix at each file's own maintenance turn)
+- hpModifier.test.js:225-229 — the 'hitPoints 0 survives ??' row is now DUAL-DUTY: the ??-vs-|| STRUCT probe AND the heal-never-drains floor's `maxHp > 0` exemption (the floor's only coverage). Any future maintenance pass on hpModifier.test.js MUST preserve it (or the floor's 0-max exemption loses its only pin) — add a header note when that file is next queued. (heal-never-drains lane, #495.)
+- CharBonusActions.fleet-step.test.jsx:185 — its cannotAct phase pins zero-consume + zero-dispatch but never asserts the popup reason (the harness mocks setPopupHtml as a bare vi.fn()); OPTIONAL: add popup-copy capture to complete the RB-1115 family (the cannotActPopup lane judged it optional — same gate shape as the pinned lanes). (cannotActPopup lane, #495.)
+- CharBonusActions.edgeCases.test.jsx:286 — comment references CharBonusActions.cannotActPopup.test.jsx:168; the line hint is stale after the #495 consolidation (comment-only fix). (cannotActPopup lane, #495.)
+
+### OPERATIONAL NOTE (not a bug — recorded for the resume block)
+- OWNER COMMIT MID-SESSION: 5bb4d2046 "Start AI voice with app" (2026-12-28, between the #494 and #495 boundaries) — the TTS/voice feature work. It added 1 server-side test file (+1 vitest file / ~+7 tests; outside the src/ builder scope — queue total stayed 3897, unmarked stayed 6, no re-queue churn: commits never touch mtime). The #495 boundary suite ran GREEN over the owner's new code (4124 files / 38124 tests, exit 0). Future boundary deltas should account for owner commits landing mid-session.
+
+## Batch #496 follow-ons (2026-12-28) — filed from lines 7-32 (the tenth pure force-list wave — first at the new 25-file batch size; 26 gate-passes); report-only, dispatch at their turn
+
+### 🔴/🗑 Class E candidates (adjudicated FIX — auto-dispatch direction, charter Class E)
+- backToMapLabel.js:19 — DEAD EXPORT: `BACK_TO_MAPS` has ZERO production importers (both toolbars import only `backToMapLabel`; the sole other consumer is its own test). FIX: make it module-local or delete + honest pin handling (verify-trace at the 100%-sure bar). (backToMapLabel lane, #496.)
+- pendingOpportunityAttacks.js:117 — DEAD EXPORT: `getPendingOa` has zero production consumers (repo-wide grep src/ + server/, excluding tests and the module itself); the reactive sibling `findPendingOaFor` is what CharReactions.jsx:757 + useMonsterPendingOa.js:27 actually use. FIX: delete the export + the file's read-lane test TOGETHER, handling the shared `readPendingOas` shape-guard logic honestly (the read-lane test was kept during #496 because its shape-guard coverage is shared with live lanes — the fix lane must preserve that coverage via the live lanes or migrate it). (pendingOpportunityAttacks lane, #496.)
+
+### ⚠ OWNER SHORT-LIST (true no-precedent semantics call — the book/drop law is silent)
+- navigationHandlers.js:477 — `createPreviousCreatureHandler` (the rewind seam) never calls `dropPendingOasAtTurnSeam`; the documented drop law ("turn TAKEN or ENDED") doesn't clearly speak to rewinds — should a rewind drop pending OAs? Design-silent; the lane flagged it as an owner semantics question, not a fixable error. (navigationHandlers.pendingOas lane, #496.)
+
+### OWNER-CALL CLASS (collective ruling — no lane may touch markers)
+- backToMapLabel.js:1 — stray dateless `// @maintained-by-ai` marker on a SOURCE file. SIXTH instance of the class (#463 rulesetSwitchPreview.js:1; #489 useSmallScreen.js:1; #490 CampaignEnterFailed.jsx:1; #493 MusicSfxControls.jsx:1; #494 bestiaryNameGuard.js:1; this one). Recorded so the owner can rule COLLECTIVELY (a cleanup lane is an owner decision). (backToMapLabel lane, #496.)
+
+### 📌 TIDY / cross-file notes (fix at each file's own maintenance turn)
+- HexMapToolbar.test.jsx:190 — references backToMapLabel.test.js:26 BY LINE NUMBER; line-ref pins go stale on any edit — change to a file-level reference at that file's turn. (backToMapLabel lane, #496.)
+- PlacedItems-fog.test.jsx:2 + PlacedItems-localhost-rendering-2.test.jsx:2 — date-only markers (2026-11-26, no time); normalize when/if they queue. (hidden-vs-fog lane, #496.)
+- adjacentDungeonGenerator.test.js:392-395 — the sweep self-replay leg uses the same-seed self-comparison pattern the flagship lane header bans (#1160/#1076); the reporting lane itself recommends LEAVING it (cheap + incidental to the crash/bounds sweep, not a standalone self-compare test). Recorded so future lanes do not re-file. (adjacentDungeonGenerator.seeded-shuffle lane, #496.)
+- HealingPoolModal.stale-closure.test.jsx:83 + HealingPoolModal.amount-capacity.test.jsx:95 — still carry the retired object-form `abilities: { CHA: 14 }` fixture (harmless there — `maxDicePerUse` is unset — but align to the canonical array shape at their turns). (HealingPoolModal.overheal lane, #496.)
+
+### OPERATIONAL NOTE (recorded for the resume block)
+- OWNER RULING 2026-12-28 (persisted in the command file + state file): batch size 15 → 25 — the boundary's full-suite vitest cost (~170s) amortizes over more files. Batch #496 was the first at the new size (26 gate-passes).
+
+## Batch #497 follow-ons (2026-12-28) — filed from lines 7-11 (5 gate-passes; stopped per the owner directive for feature development); report-only, dispatch at their turn
+
+### SOURCE BUGS: ZERO this batch — all 5 lanes reported none.
+
+### 📌 TIDY / informational (recorded so future lanes do not re-file)
+- useTvPresentation.js:125-127 — the `anchorRow.secondTurn ? min(4, list.length) : min(4, list.length - 1)` ternary is ALWAYS equal to the loop's natural eligible bound (only the constant 4 ever binds) — defensive redundancy, correct as written, not worth a change on its own. (useTvPresentation lane, #497.)
+
+### SESSION-END operational notes (not bugs)
+- OWNER DIRECTIVE 2026-12-28: "stop after this batch, cleanup and prepare for a git commit and new session. I will switch over to feature development for a while then return to test-maintain." Tree ready for the owner commit — 107 modified files (101 maintained test files + plan/command files), ZERO untracked, ZERO production source files. Session-end boundary suite GREEN (4124 files / 38091 tests, exit 0). Session-end sweep = NO-OP (all lanes stamped cleanly). Resume = the queue head (line 7+); bug-ledger follow-ons #480-#497 await the test-bugs-fix stream.

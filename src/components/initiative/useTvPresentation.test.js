@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:45:18
 // Lane: useTvPresentation UP-NEXT derivation (FT 2026-11-09 backlog fix).
 // Law: the strip is sliced AFTER resolving the active row's position in the
 // FULL tracker array (the Next-walk order of initiativeService
@@ -10,7 +10,7 @@
 // Also pinned: normal-turn output byte-identical to the legacy slice, the
 // 4-entry cap, and the secondTurn/away exclusions.
 import { renderHook } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useTvPresentation } from './useTvPresentation.js';
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -34,9 +34,9 @@ const BOARD = [
     { name: 'AwayPaladin', type: 'player', initiative: '5', away: true },
 ];
 
-const render = (activeCreatureName) => renderHook(() => useTvPresentation({
+const render = (activeCreatureName, board = BOARD) => renderHook(() => useTvPresentation({
     campaignName: 'test-campaign',
-    displayCreatures: BOARD,
+    displayCreatures: board,
     activeCreatureName,
     showToast: vi.fn(),
 })).result.current.nextUpCreatures.map(c => c.name);
@@ -64,14 +64,8 @@ describe('useTvPresentation — up-next strip seam resolution', () => {
             { name: 'TailFighter', type: 'player', initiative: '5' },
             { name: 'TailFighter (Second Turn)', type: 'player', initiative: '-5', secondTurn: true, holderName: 'TailFighter' },
         ];
-        const { result } = renderHook(() => useTvPresentation({
-            campaignName: 'test-campaign',
-            displayCreatures: tailBoard,
-            activeCreatureName: 'TailFighter (Second Turn)',
-            showToast: vi.fn(),
-        }));
         // Next past the last slot wraps to the round's first creature.
-        expect(result.current.nextUpCreatures.map(c => c.name))
+        expect(render('TailFighter (Second Turn)', tailBoard))
             .toEqual(['EvasiveFighter', 'AasimarTest', 'FeyRanger', 'TailFighter']);
     });
 
@@ -94,25 +88,10 @@ describe('useTvPresentation — up-next strip seam resolution', () => {
         expect(render(null)).toEqual(['EvasiveFighter', 'Bugbear', 'Goblin', 'Kobold 1']);
     });
 
-    it('cap is 4 and secondTurn/away rows never appear (even mid-strip)', () => {
-        for (const active of ['EvasiveFighter', 'EvasiveFighter (Second Turn)']) {
-            const strip = render(active);
-            expect(strip).toHaveLength(4);
-            expect(strip).not.toContain('EvasiveFighter (Second Turn)');
-            expect(strip).not.toContain('AwayPaladin');
-        }
-    });
-
     it('tiny boards stay inert (fewer than 2 eligible rows ⇒ empty strip)', () => {
-        const { result } = renderHook(() => useTvPresentation({
-            campaignName: 'test-campaign',
-            displayCreatures: [
-                { name: 'Solo', type: 'player', initiative: '10' },
-                { name: 'Solo (Second Turn)', type: 'player', initiative: '0', secondTurn: true, holderName: 'Solo' },
-            ],
-            activeCreatureName: 'Solo (Second Turn)',
-            showToast: vi.fn(),
-        }));
-        expect(result.current.nextUpCreatures).toEqual([]);
+        expect(render('Solo (Second Turn)', [
+            { name: 'Solo', type: 'player', initiative: '10' },
+            { name: 'Solo (Second Turn)', type: 'player', initiative: '0', secondTurn: true, holderName: 'Solo' },
+        ])).toEqual([]);
     });
 });

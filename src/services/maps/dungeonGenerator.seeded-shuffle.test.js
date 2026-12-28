@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:08:41
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { generateDungeon } from './dungeonGenerator.js';
 
@@ -15,6 +15,15 @@ import { generateDungeon } from './dungeonGenerator.js';
 // Byte fixtures for the streams live in dungeonGenerator.test.js; the shuffle
 // primitive is pinned in rng.shuffle.test.js — this file owns the "no random
 // comparators remain + stable across repeats/fresh module instances" law.
+//
+// 2026-12-28 re-audit (4 its → 2 its): the census pin was a strict subset of
+//   dungeonGenerator.test.js's flagship byte pin — density 0.5 IS the default
+//   (dungeonGenerator.js), so that test pins the same map byte-exactly
+//   (name, description, 256 walls, full ASCII map, full 34-item roster, seed).
+//   The repeat-stability and fresh-module legs merged into one determinism
+//   test: the loop catches per-call instability (the mid-session flip repro),
+//   the fresh import catches import-boundary state — the union of both former
+//   detection surfaces, no weaker.
 
 // Exact options the bug report fed through node and the Generate Dungeon
 // modal (BSP Dungeon, Grid 20, Seed 42, Density 50%).
@@ -34,7 +43,6 @@ describe('generateDungeon (BSP) furniture-lane seeded-shuffle reproducibility', 
   const originalSort = Array.prototype.sort;
   afterEach(() => {
     Array.prototype.sort = originalSort;
-    vi.resetModules();
   });
 
   it('never shuffles through a non-constant (rng-driven) sort comparator', () => {
@@ -63,30 +71,18 @@ describe('generateDungeon (BSP) furniture-lane seeded-shuffle reproducibility', 
     expect(seen).toEqual([]);
   });
 
-  it('is stable across repeated calls in one session (the cross-engine proxy)', () => {
+  it('replays byte-identical across repeated calls and a fresh module instance', async () => {
     // A random comparator lets V8's sort internals (and even JIT tier) move
-    // the output mid-session; with Fisher-Yates warm-up cannot change a byte.
+    // the output mid-session, and module-level state would move it across
+    // imports; a pure seeded Fisher-Yates stream cannot budge a byte. 20
+    // back-to-back calls reproduce the browser's mid-session flip; the fresh
+    // module instance is the cross-environment anchor (node vs Chromium).
     const bytes = mapBytes(generateDungeon(BUG_OPTS));
     for (let i = 0; i < 20; i++) {
       expect(mapBytes(generateDungeon(BUG_OPTS))).toBe(bytes);
     }
-  });
-
-  it('replays byte-identical through a fresh module instance (cross-environment anchor)', async () => {
-    const warm = mapBytes(generateDungeon(BUG_OPTS));
     vi.resetModules();
     const freshModule = await import('./dungeonGenerator.js');
-    expect(mapBytes(freshModule.generateDungeon(BUG_OPTS))).toBe(warm);
-  });
-
-  it('pins the post-fix engine-independent census for the bug-report options', () => {
-    // node and Chromium previously answered 32 vs 28 items for these options;
-    // Fisher-Yates collapses every environment onto these bytes (browser
-    // re-verification must read the same values back).
-    const map = generateDungeon(BUG_OPTS);
-    expect(map.walls.length).toBe(256);
-    expect(map.placedItems.length).toBe(34);
-    expect(map.name).toBe('The Crystal Caverns of the Dark Lord');
-    expect(map.seed).toBe(42);
+    expect(mapBytes(freshModule.generateDungeon(BUG_OPTS))).toBe(bytes);
   });
 });

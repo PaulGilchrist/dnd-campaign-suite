@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:23:33
 // LANE — applyDamage damage-triggered condition strip (removeCombatConditionsOnDamage,
 // applyDamage.js) owns the activeConditionMeta hygiene leg: every stripped condition
 // must purge its matching activeConditionMeta row in the SAME merged write
@@ -9,9 +9,12 @@
 // stripConditionsMerged merged-write idiom (clearExpirationEffects.js — §5 MA-0809
 // same-endpoint law: two un-awaited per-key POSTs to the full-store replace route
 // can reorder network-side and RESURRECT the purged row, so the strip must be ONE
-// setRuntimeObject call whenever meta rows exist).
+// setRuntimeObject call whenever the purge changes meta; no meta rows → the legacy
+// single-key write stays byte-identical).
 // Canon consulted (#967), NEVER re-driven here:
 //   strip reason bytes / dominate routing → applyDamage.dominateRepeat.test.js T4
+//   frightened+charmed coexist strip / bystander CONDITION retention / per-condition
+//     removal LOG facts → applyDamage.test.js #1207
 //   hypno trio ordering → applyDamage.hypnotic-break.test.js
 //   grant-side meta stamping → saveProcessing (stampConditionMetaAndLogClauses)
 // Store-faithful keyed runtime stub: every get/set is `${name}.${key}` and set
@@ -86,46 +89,58 @@ beforeEach(() => {
 });
 
 describe('damage strip purges activeConditionMeta (no orphan rows)', () => {
-  it('PC charmed strip with a meta row lands ONE merged write: filtered list + purged meta, legacy single-key write NOT used', async () => {
-    store[rstore('Wild_Sage_Druid', 'currentHitPoints')] = 200;
-    store[rstore('Wild_Sage_Druid', 'activeConditions')] = ['cursed', 'poisoned', 'charmed'];
-    store[rstore('Wild_Sage_Druid', 'activeConditionMeta')] = {
-      charmed: { dc: 15, ability: 'wis', source: 'Performer Maestro' },
-    };
-    const cs = { round: 1, creatures: [creature('Wild_Sage_Druid', 'player', 200)] };
+  // Both arms: the strip lands ONE setRuntimeObject carrying the filtered list AND
+  // the purged meta (never two racing per-key writes), and the purge is KEY-SELECTIVE
+  // — only stripped conditions' meta rows go; every other meta row survives verbatim.
+  it.each([
+    ['PC charmed strip with a meta row lands ONE merged write: filtered list + purged meta, legacy single-key write NOT used', {
+      target: 'Wild_Sage_Druid',
+      type: 'player',
+      hp: 200,
+      damage: 18,
+      types: ['Psychic'],
+      seedCurrentHp: true,
+      attackerName: 'Performer Maestro',
+      conditions: ['cursed', 'poisoned', 'charmed'],
+      meta: { charmed: { dc: 15, ability: 'wis', source: 'Performer Maestro' } },
+      expectedConditions: ['cursed', 'poisoned'],
+      expectedMeta: {},
+    }],
+    ['NPC frightened strip purges ONLY its own meta row — a bystander condition meta survives untouched', {
+      target: 'Bandit 1',
+      type: 'npc',
+      hp: 11,
+      damage: 6,
+      types: ['Slashing'],
+      seedCurrentHp: false,
+      attackerName: undefined,
+      conditions: ['frightened', 'poisoned'],
+      meta: {
+        frightened: { dc: 12, ability: 'wis', source: 'Lamia' },
+        poisoned: { dc: 13, ability: 'con', source: 'Wyvern' },
+      },
+      expectedConditions: ['poisoned'],
+      expectedMeta: { poisoned: { dc: 13, ability: 'con', source: 'Wyvern' } },
+    }],
+  ])('%s', async (_label, arm) => {
+    if (arm.seedCurrentHp) store[rstore(arm.target, 'currentHitPoints')] = arm.hp;
+    store[rstore(arm.target, 'activeConditions')] = arm.conditions;
+    store[rstore(arm.target, 'activeConditionMeta')] = arm.meta;
+    const cs = { round: 1, creatures: [creature(arm.target, arm.type, arm.hp)] };
 
-    await applyDamageToTarget(cs, 'Wild_Sage_Druid', 18, ['Psychic'], { campaignName: CAMPAIGN, characters: [], attackerName: 'Performer Maestro' });
+    await applyDamageToTarget(cs, arm.target, arm.damage, arm.types, { campaignName: CAMPAIGN, characters: [], attackerName: arm.attackerName });
 
-    // Store-truth: charmed gone, siblings untouched, NO orphan charmed meta.
-    expect(store[rstore('Wild_Sage_Druid', 'activeConditions')]).toEqual(['cursed', 'poisoned']);
-    expect(store[rstore('Wild_Sage_Druid', 'activeConditionMeta')]).toEqual({});
+    // Store-truth: stripped condition gone, siblings untouched, meta purge KEY-SELECTIVE.
+    expect(store[rstore(arm.target, 'activeConditions')]).toEqual(arm.expectedConditions);
+    expect(store[rstore(arm.target, 'activeConditionMeta')]).toEqual(arm.expectedMeta);
     // ONE merged write carrying both keys (never two racing per-key writes).
-    const merged = setRuntimeObject.mock.calls.filter((c) => c[0] === 'Wild_Sage_Druid');
+    const merged = setRuntimeObject.mock.calls.filter((c) => c[0] === arm.target);
     expect(merged).toHaveLength(1);
     expect(merged[0][1]).toEqual({
-      activeConditions: ['cursed', 'poisoned'],
-      activeConditionMeta: {},
+      activeConditions: arm.expectedConditions,
+      activeConditionMeta: arm.expectedMeta,
     });
     expect(conditionWrites()).toHaveLength(0);
-    expect(removalLogs('Wild_Sage_Druid').map((e) => [e.condition, e.reason])).toEqual([['Charmed', 'took damage (Friends)']]);
-  });
-
-  it('NPC frightened strip purges its meta row too, preserving a bystander condition meta', async () => {
-    store[rstore('Bandit 1', 'activeConditions')] = ['frightened', 'poisoned'];
-    store[rstore('Bandit 1', 'activeConditionMeta')] = {
-      frightened: { dc: 12, ability: 'wis', source: 'Lamia' },
-      poisoned: { dc: 13, ability: 'con', source: 'Wyvern' },
-    };
-    const cs = { round: 1, creatures: [creature('Bandit 1', 'npc', 11)] };
-
-    await applyDamageToTarget(cs, 'Bandit 1', 6, ['Slashing'], { campaignName: CAMPAIGN, characters: [] });
-
-    expect(store[rstore('Bandit 1', 'activeConditions')]).toEqual(['poisoned']);
-    // Only the STRIPPED key's meta is purged — poisoned meta survives untouched.
-    expect(store[rstore('Bandit 1', 'activeConditionMeta')]).toEqual({
-      poisoned: { dc: 13, ability: 'con', source: 'Wyvern' },
-    });
-    expect(removalLogs('Bandit 1').map((e) => [e.condition, e.reason])).toEqual([['Frightened', 'took damage']]);
   });
 
   it('byte-inert legacy face: strip WITHOUT any meta rows keeps the single setRuntimeValue write and writes no meta', async () => {

@@ -1,13 +1,25 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:16:43
 // TA-1116 (2026-11-16): an attack chip pressed on a monster card with NO armed
 // target used to roll real dice, log a dangling `roll attack` row missing
-// targetName/hit, and pop a verdict-less panel (isAutoMiss:false). The press
-// now refuses LOUD through the MA-0049 no-target popup lane (the same string-
-// popup lane the sheet cannotAct gate went through in 1326072e1) with ZERO
-// roll dispatch, ZERO campaign-log rows and ZERO runtime writes. An armed
-// press must stay byte-identical: one rollAttack dispatch carrying the armed
-// targetName/attackerName and no refusal popup.
+// targetName/hit, and pop a verdict-less panel. The press now refuses LOUD
+// through the MA-0049 no-target popup lane with ZERO roll dispatch, ZERO
+// campaign-log rows and ZERO runtime writes.
+// Ownership (2026-12-28 trim): this file owns the modal ATTACK-CHIP unarmed
+// refusal WIRING — the popup lands as a plain string (the sheet lane's
+// { html, armTargetName} deep-link face belongs to refuseUnarmedAttackPress),
+// names the attacker's BOARD row + the pressed action, carries the modal-header
+// DEFAULT hint (not the sheet override) and the attack-noun copy, and nothing
+// else fires. The refusal COPY bytes are byte-pinned in
+// services/combat/noTargetRefusal.test.js; the sheet-seam wiring (refusal
+// before hostile-action ends, <slug>_refused log row, gate-inert paths) by
+// hooks/combat/useLoggedDiceRollAttack.no-target-refusal.test.js; the modal
+// spell-cast refusal lane by ma1150-merfolk-wavebender-spellcasting.test.jsx;
+// the map-pending silent refusal by first-press-map-gate.test.jsx. The ARMED
+// press dispatch (one rollAttack with targetName/attackerName/autoDamageFormula,
+// no refusal popup) is owned by attack-logic.test.jsx + auto-damage-roll.test.jsx
+// — the armed leg formerly living here was removed as redundant: every armed
+// sibling press fails if the gate ever misfires (rollAttack never fires).
 // Harness mirrors MonsterCardModal.ma1569-swarm-of-stirges-proboscises.test.jsx
 // (same mock family; the useLoggedDiceRoll stub exposes _rollAttack/_setPopupHtml).
 import { render, fireEvent } from '@testing-library/react';
@@ -83,25 +95,25 @@ import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 const { _rollAttack: rollAttack, _setPopupHtml } = useLoggedDiceRoll;
 
 const monsters = JSON.parse(readFileSync('public/data/monsters.json', 'utf8'));
-const SCIMITAR = monsters.find((m) => m.index === 'goblin').actions.find((a) => a.name === 'Scimitar');
 
+// Live-board fixture: the attacker's initiative row carries NO targetName and a
+// valid target (Bandit 1) sits on the board — the refusal names the missing
+// ARM, not a missing roster. The gate reads the attacker row through the
+// findCreatureByName mock (set in renderGoblin), never this array directly.
 const CREATURES = [
-  { name: 'Goblin 1', targetName: 'Bandit 1' },
+  { name: 'Goblin 1' },
   { name: 'Bandit 1', type: 'player', size: 'Medium' },
 ];
 
-// armed=false ⇒ the attacker's initiative row carries NO targetName — the
-// card's armed lane (getTarget → findCreatureByName) resolves null.
-function renderGoblin({ armed }) {
+function renderGoblin() {
   const m = makeMonster({ name: 'Goblin', actions: monsters.find((mo) => mo.index === 'goblin').actions });
-  damageUtils.__setFindCreatureReturn(armed
-    ? { name: 'Goblin 1', targetName: 'Bandit 1', conditions: [] }
-    : { name: 'Goblin 1', conditions: [] });
+  damageUtils.__setFindCreatureReturn({ name: 'Goblin 1', conditions: [] });
   return render(<MonsterCardModal {...makeProps(m, { creatures: CREATURES, creatureName: 'Goblin 1' })} />);
 }
 
 function pressScimitarChip() {
   const row = Array.from(document.querySelectorAll('.mc-action')).find((a) => /^Scimitar/.test(a.textContent.trim()));
+  expect(row, 'Expected a Scimitar action row').toBeTruthy();
   const chip = Array.from(row.querySelectorAll('.mc-dice-link')).find((el) => el.textContent.trim() === '+4');
   expect(chip, 'Expected Scimitar +4 dice link').toBeTruthy();
   fireEvent.click(chip);
@@ -116,40 +128,29 @@ beforeEach(() => {
 });
 
 describe('TA-1116 unarmed monster-card attack chip refuses loudly', () => {
-  it('unarmed press → MA-0049-lane refusal popup, zero roll dispatch, zero log rows, zero runtime writes', () => {
-    renderGoblin({ armed: false });
+  it('unarmed press → one string popup on the shared refusal lane (board-row name, pressed action, modal-header hint, attack copy), zero roll, zero log rows, zero runtime writes', () => {
+    renderGoblin();
     pressScimitarChip();
 
-    // Loud refusal in the shared popup lane (string → Popup [data-testid=popup-overlay] + Done).
+    // Loud refusal in the shared popup lane — the modal attack lane keeps the
+    // plain-STRING face (the sheet lane's { html, armTargetName} deep-link
+    // object belongs to refuseUnarmedAttackPress, not here).
     expect(_setPopupHtml).toHaveBeenCalledTimes(1);
     const html = _setPopupHtml.mock.calls[0][0];
     expect(typeof html).toBe('string');
     expect(html).toContain('mc-no-target-refusal');
+    // Wiring args, not copy (the bytes are byte-pinned in noTargetRefusal.test.js):
+    // the attacker's BOARD row ('Goblin 1', not the bare 'Goblin') + the pressed
+    // action; the modal-header DEFAULT hint (the full attack flow completes
+    // inside the modal — XD-1116); the attack-noun copy ('No attack rolled' —
+    // the save lane's AoE parenthetical never rides an attack chip).
     expect(html).toContain('Goblin 1 cannot use Scimitar');
-    // 2026-11-16 modal-arm improve: the refusal now names the modal header's own
-    // Target select first (the full attack flow completes inside the modal).
     expect(html).toContain('Arm a target with the Target select at the top of this card');
     expect(html).toContain('No attack rolled, nothing spent.');
-    // Attack-lane copy: the save-lane AoE parenthetical never rides an attack chip.
-    expect(html).not.toContain('AoE rows');
 
     // Zero dice, zero ledger rows, zero game-state writes.
     expect(rollAttack).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
-  });
-
-  it('armed press → unchanged: one rollAttack dispatch carrying targetName/attackerName, no refusal popup', () => {
-    renderGoblin({ armed: true });
-    pressScimitarChip();
-
-    expect(rollAttack).toHaveBeenCalledTimes(1);
-    expect(rollAttack.mock.calls[0][0]).toBe('Scimitar');
-    expect(rollAttack.mock.calls[0][1]).toBe(SCIMITAR.attack_bonus);
-    const ctx = rollAttack.mock.calls[0][2];
-    expect(ctx.targetName).toBe('Bandit 1');
-    expect(ctx.attackerName).toBe('Goblin 1');
-    expect(ctx.autoDamageFormula).toBe(SCIMITAR.damage_dice_primary);
-    expect(_setPopupHtml).not.toHaveBeenCalled();
   });
 });

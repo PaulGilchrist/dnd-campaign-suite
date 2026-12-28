@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:02:37
 // Close-restore regression (backlog 2026-11-17 sp-overlay adoption, second
 // half): the open-pull (28e103710) parks focus on the panel, but every close
 // path used to leave activeElement stranded on BODY — FI re-witnessed exactly
@@ -8,6 +8,13 @@
 // microtask+macrotask idiom as useOverlayEntranceFocus / useMenuRoving: an
 // anchor-less open falls back to the stamped parent host, and a surface that
 // claimed focus itself after the popup opened is never fought.
+//
+// Coverage split — do NOT duplicate here:
+//   • popup.test.jsx — open-time focus pull and each dismissal path's wiring
+//     (handler fires exactly once per path).
+//   • popup.focus-retention.test.jsx — the focus trap while open.
+//   • popup.guarded-close-restore.test.jsx — guarded (staged-damage) faces:
+//     no-pull-on-open (incl. anchor retention) and close-side host landing.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import { useState } from 'react';
@@ -19,7 +26,7 @@ const panel = () => screen.getByTestId('popup-overlay').querySelector('.popup-mo
 // click focuses before the roll commits, and (b) flips the state that mounts
 // the Popup — mirroring the live chip→result sequence. Every dismissal path
 // then funnels through the host's state flip, like the real close lanes.
-function Harness({ dismissable = true }) {
+function Harness() {
     const [open, setOpen] = useState(false);
     return (
         <>
@@ -30,7 +37,6 @@ function Harness({ dismissable = true }) {
             {open && (
                 <Popup
                     html="<b>✗ MISS (6 vs AC 12)</b>"
-                    dismissable={dismissable}
                     onClickOrKeyDown={() => setOpen(false)}
                 />
             )}
@@ -55,33 +61,25 @@ const settle = async () => {
 };
 
 describe('Popup close-restore', () => {
-    it('Escape-close restores the pre-open anchor instead of stranding on BODY', async () => {
+    it.each([
+        { path: 'Escape', dismiss: () => fireEvent.keyDown(panel(), { key: 'Escape' }) },
+        { path: 'Done button', dismiss: () => fireEvent.click(screen.getByRole('button', { name: 'Done' })) },
+        {
+            path: 'pure backdrop click',
+            dismiss: () => {
+                const overlay = screen.getByTestId('popup-overlay');
+                fireEvent.mouseDown(overlay);
+                fireEvent.click(overlay);
+            },
+        },
+    ])('$path close restores the pre-open anchor instead of stranding on BODY', async ({ dismiss }) => {
         render(<Harness />);
         const anchor = openFromAnchor();
-        // Open-pull owns the panel (existing law).
+        // The open-pull owns the panel — without this precondition the restore
+        // assertion could pass vacuously (focus never left the anchor).
         expect(document.activeElement).toBe(panel());
 
-        fireEvent.keyDown(document.activeElement, { key: 'Escape' });
-        await settle();
-        expect(document.activeElement).toBe(anchor);
-    });
-
-    it('Done-button close restores the anchor', async () => {
-        render(<Harness />);
-        const anchor = openFromAnchor();
-
-        fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-        await settle();
-        expect(document.activeElement).toBe(anchor);
-    });
-
-    it('pure backdrop close restores the anchor', async () => {
-        render(<Harness />);
-        const anchor = openFromAnchor();
-
-        const overlay = screen.getByTestId('popup-overlay');
-        fireEvent.mouseDown(overlay);
-        fireEvent.click(overlay);
+        dismiss();
         await settle();
         expect(document.activeElement).toBe(anchor);
     });
@@ -109,15 +107,7 @@ describe('Popup close-restore', () => {
         // microtask runs — the stranded-only check must then stand down.
         other.focus();
         await settle();
+        expect(screen.queryByTestId('popup-overlay')).toBeNull();
         expect(document.activeElement).toBe(other);
-    });
-
-    it('guarded (staged-damage) faces never capture or restore focus', () => {
-        render(<Harness dismissable={false} />);
-        const anchor = openFromAnchor();
-        // Guarded chrome never pulls (existing law) — the anchor keeps the
-        // focus it already had, so the close tier has nothing to move.
-        expect(document.activeElement).toBe(anchor);
-        expect(screen.getByTestId('popup-overlay')).toBeInTheDocument();
     });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:12:18
 /**
  * useMapHistory.test.js — history-source pin (backlog 2026-11-11 JV):
  * the stack stays a ref (synchronous push/pop, navigation semantics of the
@@ -12,14 +12,11 @@ import { renderHook, act } from '@testing-library/react';
 import useMapHistory from './useMapHistory.js';
 
 describe('useMapHistory (dynamic Back-label mirror)', () => {
-  it('starts unarmed with a null top', () => {
+  it('starts unarmed with a null top; push arms the stack and mirrors the new top reactively', () => {
     const { result } = renderHook(() => useMapHistory());
     expect(result.current.top).toBeNull();
     expect(result.current.armed()).toBe(false);
-  });
 
-  it('push arms the stack and mirrors the new top reactively', () => {
-    const { result } = renderHook(() => useMapHistory());
     const entry = { mapName: 'dungeon-1', mapDisplayName: 'Dungeon 1' };
     act(() => result.current.push(entry));
     expect(result.current.armed()).toBe(true);

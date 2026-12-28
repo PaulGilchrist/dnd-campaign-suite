@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:49:59
 // Lane: isBareNpcPlaceholder — the bare "+NPC" placeholder classifier
 // (services/combat/npcPlaceholder.js, doctrine twin of creaturePresence.js:
 // component tests factory-mock initiativeService, so the predicate lives on
@@ -16,24 +16,25 @@ import { isBareNpcPlaceholder } from './npcPlaceholder.js';
 describe('isBareNpcPlaceholder', () => {
     it('matches untouched +NPC placeholder rows', () => {
         expect(isBareNpcPlaceholder({ name: 'NPC 1', type: 'npc', ac: 10, maxHp: 10, currentHp: 10 })).toBe(true);
-        expect(isBareNpcPlaceholder({ name: 'NPC 12', type: 'npc' })).toBe(true);
+        expect(isBareNpcPlaceholder({ name: 'NPC 12', type: 'npc' })).toBe(true); // multi-digit number
     });
 
-    it('rejects EB-joined monsters, summons, renamed placeholders, players, and nameless rows', () => {
-        expect(isBareNpcPlaceholder({ name: 'Goblin', type: 'npc', monsterIndex: 'goblin' })).toBe(false);
-        expect(isBareNpcPlaceholder({ name: 'Goblin 2', type: 'npc', monsterIndex: 'goblin' })).toBe(false);
-        expect(isBareNpcPlaceholder({ name: 'Bear', type: 'npc', monsterIndex: 'bear', summonedBy: 'Wild_Sage_Druid' })).toBe(false);
-        expect(isBareNpcPlaceholder({ name: 'Goblin', type: 'npc' })).toBe(false); // renamed NPC / index-less monster
-        expect(isBareNpcPlaceholder({ name: 'npc 1', type: 'npc' })).toBe(false); // case-exact name shape
-        expect(isBareNpcPlaceholder({ name: 'NPC 1', type: 'elemental' })).toBe(false);
-        expect(isBareNpcPlaceholder({ name: 'Alice', type: 'player' })).toBe(false);
-        expect(isBareNpcPlaceholder({ type: 'npc' })).toBe(false); // nameless row never matches
-    });
-
-    it('custom-named NPCs are REAL foes (renaming leaves the auto-name class)', () => {
+    it('rejects bestiary-bound rows, renames, wrong types, and nameless rows', () => {
+        // A bestiary binding is decisive even when the auto-name still matches —
+        // EB-joined monsters and summons both carry monsterIndex (stamped
+        // upstream by encounterToInitiative), so they are never bare slots.
+        expect(isBareNpcPlaceholder({ name: 'NPC 1', type: 'npc', monsterIndex: 'goblin' })).toBe(false);
+        expect(isBareNpcPlaceholder({ name: 'Bear', type: 'npc', monsterIndex: 'bear', summonedBy: 'Wild_Sage_Druid' })).toBe(false); // summon
+        // A rename leaves the auto-name class — the row is a REAL foe.
         expect(isBareNpcPlaceholder({ name: 'Steve', type: 'npc' })).toBe(false);
         expect(isBareNpcPlaceholder({ name: 'NPC 1 Guard', type: 'npc' })).toBe(false); // suffixed rename
-        expect(isBareNpcPlaceholder({ name: 'NPC ', type: 'npc' })).toBe(false); // no number
+        expect(isBareNpcPlaceholder({ name: 'NPC ', type: 'npc' })).toBe(false); // prefix, no number
+        // The auto-name shape is case-exact, and nameless rows never match.
+        expect(isBareNpcPlaceholder({ name: 'npc 1', type: 'npc' })).toBe(false);
+        expect(isBareNpcPlaceholder({ type: 'npc' })).toBe(false);
+        // Only npc rows can be placeholders.
+        expect(isBareNpcPlaceholder({ name: 'NPC 1', type: 'elemental' })).toBe(false);
+        expect(isBareNpcPlaceholder({ name: 'Alice', type: 'player' })).toBe(false);
     });
 
     it('classification is by row shape only — combat history never un-bares a slot', () => {
@@ -43,7 +44,5 @@ describe('isBareNpcPlaceholder', () => {
         // GM override, not a bestiary combat).
         expect(isBareNpcPlaceholder({ name: 'NPC 1', type: 'npc', currentHp: 0, maxHp: 10 })).toBe(true);
         expect(isBareNpcPlaceholder({ name: 'NPC 1', type: 'npc', initiative: '14', targetName: 'Alice' })).toBe(true);
-        // But a bestiary binding (monsterIndex) is decisive even on an auto-shaped name.
-        expect(isBareNpcPlaceholder({ name: 'NPC 1', type: 'npc', monsterIndex: 'goblin' })).toBe(false);
     });
 });

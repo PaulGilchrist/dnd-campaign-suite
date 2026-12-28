@@ -1,12 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:16:47
 // Backlog 2026-11-16 WK: Activate/Deactivate was feedback-silent — the only
 // confirmation was the row button flipping label. The toggle now rides the
 // shared ephemeral-toast lane (useEphemeralToast + a null-when-idle
-// role="status" sink): the notice names the map, reflects the SERVER response
-// (fires only after the awaited PUT), auto-hides on the benign display-only
-// timer, and a failure keeps the honest .maps-manager-error banner instead of
-// silence. Label-flip behavior itself stays pinned in MapsManager.test.jsx.
+// role="status" sink): the notice names the map and fires ONLY after the
+// awaited PUT (never optimistic), a failure keeps the honest
+// .maps-manager-error banner with the server's verbatim copy, and the notice
+// auto-hides via the benign display-only timer. Division of labor: the
+// hook's own timer contract (exact-duration boundary, sticky, reset) is
+// pinned in useEphemeralToast.test.js; the service-call/reload and
+// label-flip lanes live in MapsManager.test.jsx — this file owns the
+// NOTICE semantics (content, non-optimism, failure-vs-success routing).
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MapsManager from './MapsManager.jsx';
@@ -45,7 +49,6 @@ describe('MapsManager activate/deactivate notice', () => {
     beforeEach(() => {
         vi.resetAllMocks();
         mapsService.loadMaps.mockResolvedValue({ maps: [] });
-        mapsService.loadMapData.mockResolvedValue({ description: '' });
         mapsService.activateMap.mockResolvedValue({ message: 'Map activated successfully' });
         mapsService.deactivateMap.mockResolvedValue({ message: 'Map deactivated successfully', activeMap: null });
     });
@@ -54,29 +57,16 @@ describe('MapsManager activate/deactivate notice', () => {
         vi.useRealTimers();
     });
 
-    it('renders no notice on a fresh load (nothing lingers before any toggle)', () => {
-        render(<MapsManager campaignName="test-campaign" onOpenMap={vi.fn()} onMapDeleted={vi.fn()} />);
-        expect(document.querySelector('.maps-manager-notice')).not.toBeInTheDocument();
-    });
-
-    it('naming the map in a role="status" notice after a successful activate', async () => {
-        await renderWithMaps(forest);
-        fireEvent.click(screen.getByRole('button', { name: 'Activate "Forest"' }));
+    it.each([
+        { map: forest, button: 'Activate "Forest"', notice: 'Map "Forest" activated' },
+        { map: cave, button: 'Deactivate "Cave"', notice: 'Map "Cave" deactivated' },
+    ])('names the map in a role="status" notice after a successful toggle — $notice', async ({ map, button, notice }) => {
+        await renderWithMaps(map);
+        fireEvent.click(screen.getByRole('button', { name: button }));
 
         await waitFor(() => {
-            expect(screen.getByRole('status')).toHaveTextContent('Map "Forest" activated');
+            expect(screen.getByRole('status')).toHaveTextContent(notice);
         });
-        expect(mapsService.activateMap).toHaveBeenCalledWith('test-campaign', 'forest.json');
-    });
-
-    it('shows "deactivated" copy on the same notice lane after a successful deactivate', async () => {
-        await renderWithMaps(cave);
-        fireEvent.click(screen.getByRole('button', { name: 'Deactivate "Cave"' }));
-
-        await waitFor(() => {
-            expect(screen.getByRole('status')).toHaveTextContent('Map "Cave" deactivated');
-        });
-        expect(mapsService.deactivateMap).toHaveBeenCalledWith('test-campaign', 'cave.json');
     });
 
     it('is not optimistic: no success notice while the PUT is pending, and none on failure — the error banner shows the server copy instead', async () => {
@@ -92,7 +82,7 @@ describe('MapsManager activate/deactivate notice', () => {
 
         await act(async () => { rejectActivate(new Error('Map "forest" not found')); });
 
-        // Honest refusal (criterion 4), and NEVER the success notice family.
+        // Honest refusal, and NEVER the success notice family.
         await waitFor(() => {
             expect(screen.getByText('Map "forest" not found')).toBeInTheDocument();
         });
@@ -100,7 +90,7 @@ describe('MapsManager activate/deactivate notice', () => {
         expect(document.querySelector('.maps-manager-error')).toHaveAttribute('role', 'status');
     });
 
-    it('auto-hides the notice on the benign display-only timer (4000ms)', async () => {
+    it('the notice rides the non-sticky ephemeral lane and auto-hides (benign display-only timer)', async () => {
         vi.useFakeTimers();
         mapsService.loadMaps.mockResolvedValue({ maps: [forest] });
         render(<MapsManager campaignName="test-campaign" onOpenMap={vi.fn()} onMapDeleted={vi.fn()} />);
@@ -111,9 +101,10 @@ describe('MapsManager activate/deactivate notice', () => {
 
         expect(document.querySelector('.maps-manager-notice')).toHaveTextContent('Map "Forest" activated');
 
-        await act(async () => { await vi.advanceTimersByTimeAsync(3999); });
-        expect(document.querySelector('.maps-manager-notice')).toBeInTheDocument();
-        await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+        // The exact-duration boundary itself is pinned by useEphemeralToast.test.js;
+        // here the component-level contract is simply that the notice is NOT
+        // sticky — the configured 4000ms window clears it.
+        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
         expect(document.querySelector('.maps-manager-notice')).not.toBeInTheDocument();
     });
 });

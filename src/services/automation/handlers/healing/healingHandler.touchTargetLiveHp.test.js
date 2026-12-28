@@ -1,18 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:01:56
 //
-// ── EH 2026-11-13 cs-row-staleness fix — chooser HP source + unchanged gates ──
-// SUBJECT: collectTouchTargets (healingHandler.js) as reached through the
-// CLA-163 picker branch of handleMonkHealing. Locks:
+// ── EH 2026-11-13 cs-row-staleness fix — chooser HP source + gating ──
+// SUBJECT: the CLA-163 picker branch of handleMonkHealing (healingHandler.js).
+// Locks, at the handler level only:
 //   - picker rows DISPLAY bucket currentHitPoints/hitPoints when available,
-//     cs row values ONLY as fallback (bucket wins / row when bucket missing)
-//   - eligibility gating UNCHANGED: isWithinRange 5 ft filter + self always
-//     offered (short-circuit, no range call for self)
-//   - write lane UNCHANGED: confirmHeal still applies through the CLA-092
-//     applyHealingToTarget choke on the combatSummary, independent of the
-//     displayed bucket numbers
-// Lane map in healingHandler.handOfHealing.cla159.test.js (armed target,
-// picker seam, canonical formula, focus spend) — do NOT duplicate those.
+//     and the third-party confirmHeal still commits through the CLA-092
+//     applyHealingToTarget choke, reporting the choke's post-heal numbers
+//   - eligibility gating: isWithinRange 5 ft filter excludes out-of-range
+//     candidates; self is always offered (short-circuit, no range call)
+// Unit-level bucket/row precedence lives in liveTargetHp.test.js; the
+// picker shape, row fallback and self-confirm lane live in
+// healingHandler.handOfHealing.cla159.test.js — do NOT duplicate those.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -106,7 +105,7 @@ const hohAction = {
 const monkCsRow = { name: 'Disciplined_Monk', type: 'player', currentHp: 183, maxHp: 183 };
 const fighterCsRow = { name: 'Fighting_Rogue', type: 'player', currentHp: 100, maxHp: 100 };
 
-describe('collectTouchTargets — bucket-first displayed HP', () => {
+describe('HoH picker — live bucket HP display + confirm commit + gating', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     classFeatures.getClassFeatures.mockReturnValue({ martialArtsDie: 12 });
@@ -120,49 +119,9 @@ describe('collectTouchTargets — bucket-first displayed HP', () => {
     getRuntimeValue.mockReturnValue(null);
   });
 
-  it('picker offers the live bucket HP when the bucket has healed above the stale row', async () => {
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [monkCsRow, fighterCsRow] });
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (name !== 'Fighting_Rogue') return null;
-      if (key === 'currentHitPoints') return 134;
-      if (key === 'hitPoints') return 143;
-      return null;
-    });
-
-    const result = await handle(hohAction, monkStats, campaignName, null, []);
-
-    expect(result.payload.pending).toBe(true);
-    const fighter = result.payload.creatureTargets.find(t => t.name === 'Fighting_Rogue');
-    // Bucket wins over the 100/100 row — the exact number the modal resolves
-    // to one click later (no chooser-vs-modal contradiction).
-    expect(fighter).toEqual({ name: 'Fighting_Rogue', type: 'player', currentHp: 134, maxHp: 143 });
-  });
-
-  it('falls back to the combatSummary row when the candidate has no bucket data', async () => {
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [monkCsRow, fighterCsRow] });
-    getRuntimeValue.mockReturnValue(null);
-
-    const result = await handle(hohAction, monkStats, campaignName, null, []);
-
-    const fighter = result.payload.creatureTargets.find(t => t.name === 'Fighting_Rogue');
-    expect(fighter).toEqual({ name: 'Fighting_Rogue', type: 'player', currentHp: 100, maxHp: 100 });
-  });
-
-  it('eligibility gating unchanged: 5 ft isWithinRange filter keeps excluding, self always offered', async () => {
-    const farRogue = { name: 'Bandit 2', type: 'monster', currentHp: 9, maxHp: 11 };
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [monkCsRow, fighterCsRow, farRogue] });
-    rangeCheck.isWithinRange.mockImplementation(async (_source, targetName) => targetName !== 'Bandit 2');
-
-    const result = await handle(hohAction, monkStats, campaignName, null, []);
-
-    expect(result.payload.creatureTargets.map(t => t.name)).toEqual(['Disciplined_Monk', 'Fighting_Rogue']);
-    expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('Disciplined_Monk', 'Bandit 2', 5);
-    // self short-circuits the range gate (picker self-entry needs no token)
-    expect(rangeCheck.isWithinRange).not.toHaveBeenCalledWith('Disciplined_Monk', 'Disciplined_Monk', 5);
-  });
-
-  it('write lane unchanged: picker confirm still applies via the CLA-092 cs choke', async () => {
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [monkCsRow, fighterCsRow] });
+  it('picker displays the live bucket HP over the stale row, and a third-party confirm commits through the CLA-092 choke with post-heal numbers', async () => {
+    const cs = { creatures: [monkCsRow, fighterCsRow] };
+    damageUtils.getCombatContext.mockResolvedValue(cs);
     // focusPoints readable: the CONFIRM lane (performMonkHeal) is the sole Focus
     // writer and refuses a zero/unresolvable pool before healing.
     getRuntimeValue.mockImplementation((name, key) => {
@@ -174,12 +133,30 @@ describe('collectTouchTargets — bucket-first displayed HP', () => {
     });
 
     const result = await handle(hohAction, monkStats, campaignName, null, []);
-    const cs = await damageUtils.getCombatContext.mock.results[0].value;
+
+    // Bucket wins over the stale 100/100 row — the exact number the modal
+    // resolves to one click later (no chooser-vs-modal contradiction).
+    const fighter = result.payload.creatureTargets.find(t => t.name === 'Fighting_Rogue');
+    expect(fighter).toEqual({ name: 'Fighting_Rogue', type: 'player', currentHp: 134, maxHp: 143 });
+
     const payload = await result.payload.confirmHeal('Fighting_Rogue');
 
     expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(cs, 'Fighting_Rogue', 12, campaignName);
     // The result modal reports the choke's post-heal numbers, not the chooser's.
     expect(payload.targetCurrentHp).toBe(105);
     expect(payload.targetMaxHp).toBe(143);
+  });
+
+  it('eligibility gating: 5 ft isWithinRange filter keeps excluding, self always offered without a range call', async () => {
+    const farRogue = { name: 'Bandit 2', type: 'monster', currentHp: 9, maxHp: 11 };
+    damageUtils.getCombatContext.mockResolvedValue({ creatures: [monkCsRow, fighterCsRow, farRogue] });
+    rangeCheck.isWithinRange.mockImplementation(async (_source, targetName) => targetName !== 'Bandit 2');
+
+    const result = await handle(hohAction, monkStats, campaignName, null, []);
+
+    expect(result.payload.creatureTargets.map(t => t.name)).toEqual(['Disciplined_Monk', 'Fighting_Rogue']);
+    expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('Disciplined_Monk', 'Bandit 2', 5);
+    // self short-circuits the range gate (picker self-entry needs no token)
+    expect(rangeCheck.isWithinRange).not.toHaveBeenCalledWith('Disciplined_Monk', 'Disciplined_Monk', 5);
   });
 });

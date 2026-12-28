@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:53:58
 // Regression pins for bug-sheet-attack-shield-bash-rider-drops-weapon-damage:
 // the Shield Bash rider mounts on the POST-damage seam 'shieldBashRider'
 // (subscribe 'damage:applied', emit 'bash:resolved'), so a staged-HIT `Done`
@@ -9,10 +9,13 @@
 // commit, and a Dismiss (which never resolves per the savePrompt dismiss
 // doctrine) stranded the committed hit forever.
 //
-// Lane map (owned elsewhere, not duplicated): step-chain wiring bytes →
-// attackRollDamageSteps.test.js golden table · module prompt/dismiss logic →
-// features/shieldBash.test.js · chooser pause resume →
-// useAttackDamageResolution.shieldBashResume.test.js · modal close →
+// Lane map (owned elsewhere, NOT restated here): wiring bytes (name/
+// subscribe/emit of shieldBashRider + stalkersFlurryPostDamage) →
+// attackRollDamageSteps.test.js golden census · module prompt/dismiss/
+// chooser internals incl. the FT-103 condition gate → features/shieldBash.
+// test.js · hook-level chooser pause/resume + allow-list →
+// useAttackDamageResolution.shieldBashResume.test.js · runner pause/resume
+// mechanics → actionPipeline.test.js · modal close →
 // CharActionModals.shieldBash-resume.test.jsx.
 //
 // The real step builders + the real single-path runner are the subject, so
@@ -20,7 +23,7 @@
 // contract is what this file pins, not the prompt internals) and the runtime
 // store (proceedToDamage's poisoned-weapon prelude + stalkersFlurry's pending
 // reads must not touch the live store).
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('./features/shieldBash.js', () => ({
   shieldBash: {
@@ -28,7 +31,6 @@ vi.mock('./features/shieldBash.js', () => ({
     condition: vi.fn(() => true),
     handler: vi.fn(),
   },
-  restoreBaseAttackAfterBash: vi.fn(),
 }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -76,31 +78,11 @@ function buildLane() {
   return { pipeline, tailRan };
 }
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  shieldBash.condition.mockReturnValue(true);
-});
-
-describe('buildShieldBashRiderStep — wiring contract', () => {
-  it('rides the post-damage seam: subscribes damage:applied, emits bash:resolved', () => {
-    const step = buildShieldBashRiderStep();
-    expect(step.name).toBe('shieldBashRider');
-    expect(step.subscribe).toBe('damage:applied');
-    expect(step.emit).toBe('bash:resolved');
-  });
-
-  it('stalkersFlurryPostDamage now rides bash:resolved (the bash step owns damage:applied)', () => {
-    expect(buildStalkersFlurryPostDamageStep().subscribe).toBe('bash:resolved');
-  });
-});
-
 describe('buildShieldBashRiderStep — damage commits BEFORE the rider arms', () => {
-  it('resolved rider lane: exactly ONE damage commit, then the module is consulted, then the tail flows', async () => {
+  it('resolved rider lane: exactly ONE damage commit at the seam, the module consulted with the damage triplet, then the tail flows', async () => {
     const order = [];
-    shieldBash.handler.mockImplementation(async (ctx, data) => {
+    shieldBash.handler.mockImplementation(async () => {
       order.push('rider');
-      expect(ctx.proceedWithDamage).toHaveBeenCalledTimes(1); // damage already committed at the seam entry
-      expect(data).toEqual({ formula: '1d10+3', total: 8, rolls: [5] });
       return { data: { formula: '1d10+3', total: 8, rolls: [5] } };
     });
     const ctx = makeCtx();
@@ -109,9 +91,11 @@ describe('buildShieldBashRiderStep — damage commits BEFORE the rider arms', ()
 
     await pipeline.run('damage:ready', ctx, { current: null });
 
-    // The regression itself: commit happens FIRST, once; the rider rides behind.
+    // The regression itself: commit happens FIRST, once; the rider rides behind
+    // it with the damage data, and the chain reaches the tail.
     expect(order).toEqual(['damage', 'rider']);
     expect(ctx.proceedWithDamage).toHaveBeenCalledTimes(1);
+    expect(shieldBash.handler).toHaveBeenCalledWith(ctx, { formula: '1d10+3', total: 8, rolls: [5] });
     expect(tailRan.current).toBe(true);
   });
 
@@ -120,23 +104,30 @@ describe('buildShieldBashRiderStep — damage commits BEFORE the rider arms', ()
     // seam the failure shape is a handler whose promise never settles. The
     // damage was already pushed synchronously at proceedToDamage, so a
     // parked chain loses nothing.
-    shieldBash.handler.mockReturnValue(new Promise(() => {}));
+    let riderArmed;
+    const armed = new Promise((resolve) => { riderArmed = resolve; });
+    shieldBash.handler.mockImplementation(() => {
+      riderArmed();
+      return new Promise(() => {}); // never settles — the Dismiss shape
+    });
     const ctx = makeCtx();
     const { pipeline } = buildLane();
 
     const run = pipeline.run('damage:ready', ctx, { current: null });
 
-    // Damage truth is checked BEFORE awaiting the (never-settling) run —
-    // this is the exact "target stays 7/7 with two hits parked" face killed.
-    await Promise.resolve();
+    // Deterministic gate: the rider is subscribed to 'damage:applied', so it
+    // only runs once proceedToDamage has finished — awaiting `armed` proves
+    // the commit already landed, no microtask counting. This is the exact
+    // "target stays 7/7 with two hits parked" face killed.
+    await armed;
     expect(ctx.proceedWithDamage).toHaveBeenCalledTimes(1);
     expect(ctx.proceedWithDamage.mock.calls[0][0]).toEqual({
-      attack: ctx.attack, formula: '1d10+3', total: 8, rolls: [5], modifier: 3, critLabels: undefined, pipelineCtx: ctx,
+      attack: ctx.attack, formula: '1d10+3', total: 8, rolls: [5], modifier: 3, pipelineCtx: ctx,
     });
     void run;
   });
 
-  it('chooser pause lanes through the runner: damage already landed, _pausedStep is shieldBashRider with the shieldBash modal', async () => {
+  it('chooser pause lanes through the runner: damage already landed, _pausedStep is shieldBashRider with the shieldBash modal; resume flows the tail without re-committing', async () => {
     const modal = { type: 'shieldBash', props: { name: 'Shield Bash', targetName: 'Goblin', saveDc: 17 } };
     shieldBash.handler.mockResolvedValue({ modal, data: { formula: '1d10+3', total: 8, rolls: [5] } });
     const ctx = makeCtx();
@@ -164,13 +155,5 @@ describe('buildShieldBashRiderStep — damage commits BEFORE the rider arms', ()
 
     expect(ctx.proceedWithDamage).toHaveBeenCalledTimes(1);
     expect(tailRan.current).toBe(true);
-  });
-
-  it('FT-103: condition is the module gate — an opportunity attack never mounts the rider', () => {
-    const step = buildShieldBashRiderStep();
-    const ctx = { ...makeCtx(), isOpportunityAttack: true };
-    shieldBash.condition.mockImplementation((c) => !!c.playerStats.automation?.passives && !c.isOpportunityAttack);
-    expect(step.condition(ctx)).toBe(false);
-    expect(step.condition(makeCtx())).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:15:49
 // Improve JT 2026-11-11 — travel-tool/panel PARITY state machine at the hook
 // seam. The desynced faces (pressed=true + panel absent, panel mounted +
 // pressed=false) rode on the two-channel split: the toolbar button read the
@@ -14,16 +14,21 @@
 // never through a ref), fed by HexMap to BOTH the toolbar .active/aria-pressed
 // AND the TravelPanel mount. Panel open ⇔ aria-pressed=true is then true BY
 // CONSTRUCTION in every commit. Pinned here:
-//   • the returned face always equals the synced value, never the tool byte;
+//   • the returned face always equals the synced value, never the tool byte
+//     (the source branches only on tool === TOOL_TRAVEL, so the face matrix
+//     pins the pressed/unpressed axis once per synced state);
 //   • a press whose activation has not landed shows the coherent CLOSED face
-//     (the absorbed-press law is now aria-honest);
-//   • the landing echo opens BOTH faces in the same value;
+//     (the absorbed-press law is now aria-honest), and the landing echo opens
+//     BOTH faces in the same value;
 //   • arrival auto-unpress clears the face AND force-toggles the tool off
 //     (so the next press toggles toward TOOL_TRAVEL — single-press re-entry).
+// Sibling owners (do not duplicate here): useTravelToolSync.test.js — the
+// no-lane activation/weather/cancel/mirror seam; .shared-trip.test.js — wired
+// foreign-trip adopt/hold; .mount-window.test.js — UNKNOWN-authority sightings.
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useTravelToolSync from './useTravelToolSync.js';
-import { TOOL_TRAVEL, TOOL_NONE, TOOL_PAINT } from '../../../config/outdoorConfig.js';
+import { TOOL_TRAVEL, TOOL_NONE } from '../../../config/outdoorConfig.js';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => undefined),
@@ -35,6 +40,9 @@ vi.mock('../../../services/maps/travelSession.js', () => ({
 }));
 
 describe('useTravelToolSync — committed parity face (travelPanelOpen)', () => {
+    // Mirrors useTravelManagement: isTravelActive is DERIVED from travelMode
+    // (travelMode !== 'inactive') — the fixture derives it so contradictory
+    // combinations are unrepresentable.
     const createTravelMgmt = (travelMode = 'inactive') => ({
         travelMode,
         isTravelActive: travelMode !== 'inactive',
@@ -52,30 +60,15 @@ describe('useTravelToolSync — committed parity face (travelPanelOpen)', () => 
         return { ...utils, rerender };
     };
 
-    it('face tracks the SYNCED value across every tool identity — never the tool byte', () => {
-        // Tool pressed while travel is idle reads CLOSED (pending/absorbed
-        // press — the pre-fix ghost .active face); tool NONE while the trip
-        // is live (adoption pre-mirror) reads OPEN.
-        const cases = [
-            { tool: TOOL_NONE, mode: 'inactive', open: false },
-            { tool: TOOL_TRAVEL, mode: 'inactive', open: false },
-            { tool: TOOL_PAINT, mode: 'inactive', open: false },
-            { tool: TOOL_NONE, mode: 'planning', open: true },
-            { tool: TOOL_PAINT, mode: 'traveling', open: true },
-            { tool: TOOL_TRAVEL, mode: 'paused', open: true },
-        ];
-        for (const { tool, mode, open } of cases) {
-            const { result, unmount } = renderSync({ tool, travelMgmt: createTravelMgmt(mode) });
-            expect(result.current.travelPanelOpen).toBe(open); // mode
-            unmount();
-        }
-    });
-
-    it('an adopted live trip shows the OPEN face on the MOUNT pass — no mirror-window to sample', () => {
-        // File-trip adoption/reopen-resume: the panel mounts on the mount
-        // commit; the button must not lag it until the mirror churn lands.
-        const { result } = renderSync({ tool: TOOL_NONE, travelMgmt: createTravelMgmt('traveling'), hasLoadedTrip: true });
-        expect(result.current.travelPanelOpen).toBe(true);
+    it.each`
+        scenario                                              | tool        | mode        | open
+        ${'tool unpressed while travel is idle reads CLOSED'}  | ${TOOL_NONE}   | ${'inactive'}   | ${false}
+        ${'tool pressed while activation has not landed reads CLOSED (absorbed-press: no ghost .active face)'} | ${TOOL_TRAVEL} | ${'inactive'}   | ${false}
+        ${'unpressed live trip (adopted/resumed at mount) reads OPEN'} | ${TOOL_NONE}   | ${'traveling'}  | ${true}
+        ${'pressed live trip reads OPEN'}                      | ${TOOL_TRAVEL} | ${'paused'}     | ${true}
+    `('face equals the SYNCED value, never the tool byte — $scenario', ({ tool, mode, open }) => {
+        const { result } = renderSync({ tool, travelMgmt: createTravelMgmt(mode) });
+        expect(result.current.travelPanelOpen).toBe(open);
     });
 
     it('press → unlanded activation stays CLOSED coherently, then the landing echo OPENS in one value', () => {
@@ -116,19 +109,5 @@ describe('useTravelToolSync — committed parity face (travelPanelOpen)', () => 
         rerender({ tool: TOOL_NONE, travelMgmt: arrived });
         rerender({ tool: TOOL_TRAVEL, travelMgmt: arrived });
         expect(arrived.startPlanning).toHaveBeenCalledTimes(1);
-    });
-
-    it('the mount-window CLOSED-echo law never flips the face while holding a live press', () => {
-        // Press claims the trip; an UNKNOWN authority churn (travel-mode key
-        // momentarily absent) must HOLD open (never cancel) and the face
-        // keeps mirroring the synced LOCAL value — no desynced sample.
-        const idle = createTravelMgmt('inactive');
-        const { result, rerender } = renderSync({ tool: TOOL_NONE, travelMgmt: idle });
-        rerender({ tool: TOOL_TRAVEL, travelMgmt: idle });
-        expect(idle.startPlanning).toHaveBeenCalledTimes(1);
-        const live = createTravelMgmt('planning');
-        rerender({ tool: TOOL_TRAVEL, travelMgmt: live });
-        expect(result.current.travelPanelOpen).toBe(true);
-        expect(live.cancelTravel).not.toHaveBeenCalled();
     });
 });

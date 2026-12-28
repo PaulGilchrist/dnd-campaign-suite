@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 11:44:36
+// @maintained-by-ai 2026-12-28 12:12:31
 // Lock for the 2026-11-20 CCC backlog improvement "Modal first-press mapData
 // race": MonsterCardModal fetches the active map async on mount and the attack
 // chip's commit path (handleAttack → resolvePressSpatialState →
@@ -17,9 +17,11 @@
 //   • fetch REJECT settles to enabled (no permanently-dead modal);
 //   • a pending-OA press stays trigger-lenient while the fetch is pending
 //     (OA_TRIGGER_SPATIAL_STATE law — the gate is scoped to spatial MEASURE).
-// The chip's busy/settled FACE (spent styling, spinner/dice glyph swap) is
-// pinned byte-exact in the unit lane MonsterAction.first-press-map-gate.test.jsx;
-// this integration file owns the fetch-lifecycle wiring, not the face details.
+// The chip's busy/settled FACE pins (spent styling, "+4" label, dice→spinner
+// glyph swap and glyph restore) formerly lived in the unit lane
+// MonsterAction.first-press-map-gate.test.jsx, deleted as vacuous in batch #491;
+// the 2026-12-28 reconciliation folds them into criteria 1-2 below — this file
+// is now the SOLE owner of both the face contract and the fetch-lifecycle wiring.
 // Harness mirrors MonsterCardModal.opportunityAttack.test.jsx.
 
 import { render, fireEvent, waitFor, act } from '@testing-library/react';
@@ -207,7 +209,7 @@ beforeEach(() => {
 // ── Criterion 1: pending fetch ⇒ disabled busy chip, press commits nothing ──
 
 describe('MonsterCardModal — first-press map-measure gate', () => {
-  it('mounts with mapName: fetch tracked pending from the first render — chip aria-busy/disabled and a press rolls/logs/writes NOTHING', () => {
+  it('mounts with mapName: fetch tracked pending from the first render — chip shows the inert busy face (aria-busy/disabled, spent class, spinner glyph) and a press rolls/logs/writes NOTHING', () => {
     const map = deferred();
     loadMapData.mockReturnValue(map.promise);
 
@@ -218,6 +220,14 @@ describe('MonsterCardModal — first-press map-measure gate', () => {
     expect(chip, 'attack chip stays present while the map fetch is pending').toBeTruthy();
     expect(chip.getAttribute('aria-busy')).toBe('true');
     expect(chip.getAttribute('aria-disabled')).toBe('true');
+    // Busy-face pins (reconciled from the deleted MonsterAction unit lane —
+    // this file is now the sole owner): the spent styling and the bonus label
+    // stay, and the dice glyph swaps to the app-wide spinner idiom so the
+    // pending window is visible, not just muted (2026-11-21 DDD backlog).
+    expect(chip.className).toBe('mc-dice-link mc-dice-link-spell-spent');
+    expect(chip.textContent).toContain('+4');
+    expect(chip.querySelector('i.fa-dice-d20'), 'dice glyph is replaced while pending').toBeNull();
+    expect(chip.querySelector('i.fa-spinner.fa-spin'), 'spinner face explains the inert press').toBeTruthy();
 
     fireEvent.click(chip);
     expect(rollAttack).not.toHaveBeenCalled();
@@ -244,6 +254,11 @@ describe('MonsterCardModal — first-press map-measure gate', () => {
     const chip = attackChip();
     expect(chip.hasAttribute('aria-busy')).toBe(false);
     expect(chip.className).toBe('mc-dice-link');
+    // Settled-face glyph pins (reconciled from the deleted MonsterAction unit
+    // lane): the spinner retires and the dice glyph restores byte-exact —
+    // the chip is identical to its pre-fix shape once the fetch settles.
+    expect(chip.querySelector('i.fa-spinner'), 'spinner face is gone once settled').toBeNull();
+    expect(chip.querySelector('i.fa-dice-d20'), 'dice glyph restores once settled').toBeTruthy();
 
     fireEvent.click(chip);
     await waitFor(() => expect(rollAttack).toHaveBeenCalled());

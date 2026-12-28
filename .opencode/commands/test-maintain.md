@@ -71,7 +71,8 @@ Queue recovery never depends on these writes: the mtime-vs-marker recount on dis
 	3. Pass the implementation prompt to that subagent
 	4. Process each subagent return as it arrives
 	5. Run the marker gate (grep only) and summarize the outcome
-	6. At every 15-file batch boundary: flush ledger + bugs + cursor in one burst, run the
+	6. At every 25-file batch boundary (owner ruling 2026-12-28 — batch size 15 → 25: the boundary's
+	   full-suite vitest cost amortizes over more files): flush ledger + bugs + cursor in one burst, run the
 	   lint + full-suite check and the PROGRESS REPORT
 	7. Move to the next test file
 - Every test file MUST be handled in a fresh isolated subagent context.
@@ -273,7 +274,7 @@ Primary agent workflow rules:
   file the orchestrator may touch, together with the ledger/state/queue files named in the
   persistence order. Never fix source yourself.
 - Durability: ledger + state + queue live under `.opencode/plans/` and are written at every batch
-  boundary (every 15 files), not per-file. `/tmp/ai_maintain_progress.md` is a working mirror; at
+  boundary (every 25 files — owner ruling 2026-12-28), not per-file. `/tmp/ai_maintain_progress.md` is a working mirror; at
   every batch boundary also copy it over `.opencode/plans/test-maintain-ledger.md`. If the two
   disagree, the newest ledger entry wins. Mid-batch loss is recoverable: subagent date stamps are the
   completion truth and the Numbers command rebuilds the queue from them.

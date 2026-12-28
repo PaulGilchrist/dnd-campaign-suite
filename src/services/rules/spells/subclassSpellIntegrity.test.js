@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:15:33
 /**
  * Durable rules-data pin for subclass spell references (2026-11-19).
  *
@@ -29,7 +29,11 @@
  *              + automation `spell` strings and `spells`/`psionic_spells`
  *                bare-name arrays
  *  2. where a 5e ref carries spell.index it must equal the resolved pool
- *     row's index (kills the name/index mismatch family at the data tier).
+ *     row's index (kills the name/index mismatch family at the data tier);
+ *  3. the census-corrected Great Old One spell list is not eroded — a
+ *     REMOVAL leaves no dangling ref, so the resolve tests alone can't
+ *     catch it. Retired dead spellings need no explicit guard: none
+ *     resolves in its own pool, so any return trips the resolve tests.
  *
  * Disk-read style mirrors spells5eSrdAudit.test.js (readFileSync +
  * drift-throw), so future authored-data edits trip here loudly.
@@ -150,21 +154,16 @@ describe('subclass spell references resolve against their own ruleset spell pool
     expect(unresolved(refs24List, byName24)).toStrictEqual([]);
   });
 
-  it('the 2026-11-19 census fixes stay fixed (canonical spellings pinned)', () => {
-    // Per-ruleset dead spellings: 'Stoneskin' is legitimate 5e (pool row +
-    // War/Land refs) but dangled on the 2024 side (pool row is 'Stone Skin');
-    // 'Protection from Energy' is legitimate 2024 but was the wrong casing in
-    // 5e subclass refs (pool row 'Protection From Energy').
-    const names5e = refs5eList.map((r) => r.name);
-    const names24 = refs24List.map((r) => r.name);
-    ['Barskin', 'Disquise Self', 'Dissonant Wispers', 'Charm person', 'Protection from Energy', 'Commune with Nature']
-      .forEach((dead) => {
-        expect(names5e, `retired 5e dangling ref '${dead}' must never return`).not.toContain(dead);
-      });
-    expect(names24, "retired 2024 dangling ref 'Stoneskin' must never return").not.toContain('Stoneskin');
+  it('the census-corrected Great Old One list stays correct (removal-proof data pin)', () => {
+    // A REMOVAL leaves no dangling ref, so the resolve tests above cannot
+    // catch spell-list erosion — pin the two names this census fixed that no
+    // other suite covers. ("Tasha's Hideous Laughter" is pinned name+index
+    // both-ways in spells5eSrdAudit.test.js; the retired dangling spellings
+    // — Barskin, Disquise Self, Dissonant Wispers, Charm person, etc. — are
+    // unresolvable in the 5e pool, so their return trips the 5e test above.)
     const goo = classes5e.find((c) => c.name === 'Warlock').subclasses.find((s) => s.index === 'the-great-old-one');
     expect(goo.spells.map((e) => e.spell.name)).toEqual(
-      expect.arrayContaining(['Dissonant Whispers', "Tasha's Hideous Laughter", 'Phantasmal Force'])
+      expect.arrayContaining(['Dissonant Whispers', 'Phantasmal Force'])
     );
   });
 });

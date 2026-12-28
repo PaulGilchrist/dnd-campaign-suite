@@ -1,12 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:25:55
 // Roadmap Item 10 (sensory cues) — the per-client SFX settings widget on the
 // Music control row. Runs against the REAL audioCues service + the global
-// Audio mock (setup.js): the widget's contract is the localStorage pref bytes
-// it writes, its pressed/icon face, and the honest preview law (flipping ON
-// after the user's own gesture audibly plays the hit cue; a locked browser
-// stays silent by the service's unlock gate — tested there).
-import { render, screen, fireEvent } from '@testing-library/react';
+// Audio mock (setup.js): the widget's contract is the face it MOUNTS from
+// saved prefs, the localStorage pref bytes it writes, its pressed/icon state,
+// and the honest preview law (flipping ON after the user's own gesture
+// audibly plays the hit cue; a locked browser stays silent by the service's
+// unlock gate — tested there).
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MusicSfxControls from './MusicSfxControls.jsx';
 import { DEFAULT_SFX_VOLUME, resetAudioCues } from '../../services/ui/audioCues.js';
@@ -31,6 +32,16 @@ describe('MusicSfxControls', () => {
         expect(slider()).toHaveValue(String(Math.round(DEFAULT_SFX_VOLUME * 100)));
     });
 
+    it('mounts the face from SAVED prefs — a stored mute + 35% volume, not the defaults', () => {
+        cleanup(); // drop the empty-prefs mount from beforeEach
+        localStorage.setItem('sfx-enabled', '0');
+        localStorage.setItem('sfx-volume', '0.35');
+        render(<MusicSfxControls />);
+        expect(toggleBtn()).toHaveAttribute('aria-pressed', 'false');
+        expect(toggleBtn().querySelector('i')).toHaveClass('fa-volume-xmark');
+        expect(slider()).toHaveValue('35');
+    });
+
     it('muting persists sfx-enabled=0 and drops to the crossed-out icon', () => {
         fireEvent.click(toggleBtn());
         expect(localStorage.getItem('sfx-enabled')).toBe('0');
@@ -53,10 +64,13 @@ describe('MusicSfxControls', () => {
 
     it('the slider writes the per-client volume pref (and never the shared store)', () => {
         const fetchSpy = vi.spyOn(globalThis, 'fetch');
-        fireEvent.change(slider(), { target: { value: '35' } });
-        expect(localStorage.getItem('sfx-volume')).toBe('0.35');
-        expect(slider()).toHaveValue('35');
-        expect(fetchSpy).not.toHaveBeenCalled();
-        fetchSpy.mockRestore();
+        try {
+            fireEvent.change(slider(), { target: { value: '35' } });
+            expect(localStorage.getItem('sfx-volume')).toBe('0.35');
+            expect(slider()).toHaveValue('35');
+            expect(fetchSpy).not.toHaveBeenCalled(); // pref lane, NOT the runtime store
+        } finally {
+            fetchSpy.mockRestore();
+        }
     });
 });

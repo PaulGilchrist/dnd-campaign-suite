@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:06:41
 // Backlog (2026-11-12 WY) ai-dress-hides-vocabulary — the dress lane is
 // ITEM-ops-only (validateLiveDressPlan rejects structural targets, pinned
 // server entitySchemas.test.js:164). These pure predicates drive the modal's
@@ -31,6 +31,7 @@ describe('instructionImpliesStructure', () => {
         expect(instructionImpliesStructure('add a trapped chest guarding the throne room, then line the gallery with banners')).toBe(false);
         expect(instructionImpliesStructure('add a door at 5,5')).toBe(false); // door is an advertised item TYPE
         expect(instructionImpliesStructure('add a chest beside the window')).toBe(false); // window names a prop too
+        expect(instructionImpliesStructure('hang a wallpaper mural behind the throne')).toBe(false); // "wall" inside a prop noun must not fire
     });
 
     it('tolerates junk input', () => {
@@ -82,10 +83,12 @@ describe('proposalIncludesStructuralOps', () => {
         ])).toBe(true);
     });
 
-    it('plain props and POI labels never read as structural ops', () => {
+    it('plain props and landmark POI labels never read as structural ops', () => {
         expect(proposalIncludesStructuralOps([
             { op: 'add', target: 'item', item: { type: 'chest', name: 'treasure chest' }, gridX: 5, gridY: 6 },
-            { op: 'add', target: 'poi', poi: { name: 'Ruined Gateway' }, gridX: 1, gridY: 2 },
+            // A POI name is a landmark label, not a preview row — even a
+            // wall-SOUNDING one never trips the gate (only item nouns scan).
+            { op: 'add', target: 'poi', poi: { name: 'Ruined Wall' }, gridX: 1, gridY: 2 },
         ])).toBe(false);
     });
 });

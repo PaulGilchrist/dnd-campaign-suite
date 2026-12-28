@@ -1,13 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:24:30
 /**
  * CappedRows overflow disclosure (backlog RG 2026-11-19): the "+N more" fold
  * used to be a dead <span> — with a spell-heavy draft a REMOVED spell name
  * (Chromatic Orb) and its drop reason were never disclosed. Pinned here:
- * the fold is a real <button> with aria-expanded, activation reveals every
- * folded row's name AND its drop reason, re-activation restores the capped
- * face, group counts are untouched, and at-or-under-cap groups render no
- * affordance at all.
+ * the fold is a real <button> with aria-expanded, keyboard/click activation
+ * reveals every folded row's name AND its drop reason, re-activation restores
+ * the capped face, group counts are untouched, and at-or-under-cap groups
+ * render no affordance at all.
  *
  * The keep/drop CLASSIFICATION is pinned in rulesetSwitchPreview.test.js and
  * the wizard seam in CharacterCreationWizard.ruleset-switch.test.jsx — this
@@ -62,7 +62,7 @@ const rowNames = (group) =>
   Array.from(group.querySelectorAll('.ruleset-switch-name')).map(el => el.textContent);
 
 describe('RulesetSwitchConfirmModal — CappedRows overflow disclosure', () => {
-  it('default face is capped: cap rows visible, folded row absent, fold is an aria-expanded=false BUTTON', () => {
+  it('default face is capped: cap rows visible, folded row absent, fold is a collapsed aria-expanded BUTTON', () => {
     renderModal();
     const group = spellGroup();
     expect(rowNames(group)).toHaveLength(NAME_LIST_VISIBLE_CAP);
@@ -76,48 +76,34 @@ describe('RulesetSwitchConfirmModal — CappedRows overflow disclosure', () => {
     expect(group.textContent).toContain('5 kept, 2 removed');
   });
 
-  it('activating the fold reveals the hidden spell name AND its drop reason; counts unchanged', () => {
+  it('fold toggles: Enter expands and discloses the folded name AND its drop reason; click collapses back to the exact capped face', async () => {
+    const user = userEvent.setup();
     renderModal();
     const group = spellGroup();
-    fireEvent.click(within(group).getByRole('button', { name: '+1 more spell' }));
+    const fold = within(group).getByRole('button', { name: '+1 more spell' });
+
+    // Keyboard activation — the regression this file exists for: a dead span
+    // would swallow the Enter and never disclose Chromatic Orb.
+    fold.focus();
+    await user.keyboard('{Enter}');
 
     expect(rowNames(group)).toContain('Chromatic Orb');
     // The revealed row carries name AND the classifier's honest reason.
     const orbRow = Array.from(group.querySelectorAll('.ruleset-switch-row'))
       .find(el => el.textContent.includes('Chromatic Orb'));
-    expect(orbRow).toBeTruthy();
     expect(orbRow.textContent).toContain('not in the 5th Edition (5e) spell data');
     // aria-expanded reflects the open state; label flips to the collapse idiom.
-    expect(within(group).getByRole('button', { name: 'Show less' }))
-      .toHaveAttribute('aria-expanded', 'true');
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
+    expect(within(group).getByRole('button', { name: 'Show less' })).toBeInTheDocument();
     // Group arithmetic never moved.
     expect(group.textContent).toContain('5 kept, 2 removed');
-  });
 
-  it('re-activating collapses back to the exact capped face (folded name hidden again)', () => {
-    renderModal();
-    const group = spellGroup();
-    fireEvent.click(within(group).getByRole('button', { name: '+1 more spell' }));
-    expect(rowNames(group)).toContain('Chromatic Orb');
-
+    // Collapse restores the exact capped face — folded name hidden again.
     fireEvent.click(within(group).getByRole('button', { name: 'Show less' }));
     expect(rowNames(group)).toHaveLength(NAME_LIST_VISIBLE_CAP);
     expect(rowNames(group)).not.toContain('Chromatic Orb');
     expect(within(group).getByRole('button', { name: '+1 more spell' }))
       .toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it('keyboard activation (focus + Enter) expands the fold without a mouse click', async () => {
-    const user = userEvent.setup();
-    renderModal();
-    const group = spellGroup();
-    const fold = within(group).getByRole('button', { name: '+1 more spell' });
-    // The fold is the body's first control, so the modal's initial-focus lane
-    // lands a keyboard user straight on it — no mouse needed.
-    expect(document.activeElement).toBe(fold);
-    await user.keyboard('{Enter}');
-    expect(rowNames(group)).toContain('Chromatic Orb');
-    expect(fold).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('groups at or under the cap render no overflow affordance at all', () => {

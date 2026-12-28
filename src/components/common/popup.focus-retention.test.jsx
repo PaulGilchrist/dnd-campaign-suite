@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:08:47
 // Focus-retention regression (bug-roll-result-popup-escape-inert-when-opened-over-stat-modal):
 // a roll-RESULT face opens over the monster stat modal; the roll commit's SSE
 // echo bumps runtimeStateTick, the initiative card re-keys (key
@@ -9,6 +9,12 @@
 // 28e103710 Escape dismissal silently inert on that face (backdrop unaffected;
 // manual panel.focus()+Escape closed). The dismissable close now KEEPS the
 // panel while it is open; guarded (staged-damage) faces still never move focus.
+//
+// Coverage split — do NOT duplicate here:
+//   • popup.test.jsx — open-time focus pull, each dismissal path's wiring, and
+//     the guarded faces' fully-inert law (Escape/backdrop never fire).
+//   • popup.close-restore.test.jsx — the close-side anchor restore.
+//   • popup.guarded-close-restore.test.jsx — guarded close-side host landing.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import Popup from './popup.jsx';
@@ -45,23 +51,41 @@ describe('Popup focus retention while open', () => {
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
 
-  it('guarded (staged-damage) faces never pull focus back — no-focus-steal law kept', () => {
-    const handleClose = vi.fn();
+  it('focus on a focusable child inside the panel keeps the caret — the trap never yanks it', () => {
+    render(
+      <>
+        <Popup onClickOrKeyDown={vi.fn()}>
+          <input aria-label="Popup field" />
+        </Popup>
+        <input className="monster-autocomplete-input" aria-label="Goblin name" />
+      </>
+    );
+
+    // The open-pull already parked focus on the panel; a focusin landing on a
+    // focusable INSIDE the panel (an input, a button) must not bounce focus
+    // back to the panel container — the caret survives.
+    const field = screen.getByLabelText('Popup field');
+    field.focus();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('guarded (staged-damage) faces never attach the trap — a post-open steal stays outside', () => {
     const { container } = render(
       <>
-        <Popup html="<b>HIT</b>" onClickOrKeyDown={handleClose} dismissable={false} />
+        <Popup html="<b>HIT</b>" onClickOrKeyDown={vi.fn()} dismissable={false} />
         <input className="monster-autocomplete-input" aria-label="Goblin name" />
       </>
     );
 
     stealToCardNameInput(container);
+    // No-focus-steal law: guarded chrome never pulls AND never traps, so the
+    // stolen focus stays exactly where the steal left it. (The guarded faces'
+    // inert-Escape close law is pinned in popup.test.jsx — not re-asserted
+    // here; an Escape aimed at the outside input could not reach the panel
+    // lane anyway, so re-testing it here proved nothing about guarding.)
     expect(document.activeElement).toBe(
       container.querySelector('.monster-autocomplete-input')
     );
-
-    // Escape with focus outside the panel stays inert on guarded faces too.
-    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
-    expect(handleClose).not.toHaveBeenCalled();
   });
 
   it('never strands focus outside the popup layer when a second popup mounts above', () => {

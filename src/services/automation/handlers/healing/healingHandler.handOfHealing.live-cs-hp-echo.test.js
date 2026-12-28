@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:48:48
 //
 // ── LC 2026-11-14 improve (picker-stage echo) — GATE leg ──
 // SUBJECT: monkHealTargetAtFullHp (healingHandler.js, reached through the
@@ -12,10 +12,24 @@
 // the result-stage wake order (App.jsx syncCombatSummaryCache refreshes the
 // cache before the store notify, so the cache is fresh by confirm time).
 //
-// Bucket-first precedence is UNCHANGED: currentHitPoints stays canonical, this
-// file proves only the row-FALLBACK source is now live. No-cache and
-// bucket-side faces are pinned in healingHandler.handOfHealing.full-hp-refusal
-// .test.js (unchanged) — do NOT duplicate those.
+// Bucket-first precedence is UNCHANGED: currentHitPoints stays canonical —
+// this file proves only the row-FALLBACK source is now live, in both refusal
+// directions (stale full → the heal lands; stale damaged → refuse) plus the
+// no-cache-adopted fallback the picker lane keeps.
+//
+// Lane map (do NOT duplicate): bucket-side refusal faces (full bucket under a
+// damaged row, incl. the render→commit race) →
+// healingHandler.handOfHealing.full-hp-refusal.test.js; the bucket-first leaf
+// precedence itself → liveTargetHp.test.js; the APPLICATION leg's clamp-row
+// choice (resolveMonkHealGateRow reuse + its own no-cache fallback) →
+// healingHandler.handOfHealing.stale-snapshot-apply-leg.test.js; picker row
+// DISPLAY → healingHandler.touchTargetLiveHp.test.js.
+//
+// 2026-12-28 trim (test-maintain): removed the "full bucket under a live
+// damaged row still refuses" face — it rides the SAME gate branch as
+// full-hp-refusal's render→commit race (resolveLiveTargetHp lets the bucket
+// win whichever row source supplied the row), and this file's lane map puts
+// bucket-side faces in the sibling.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -48,7 +62,6 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
 // The live combatData cache — the SSE-adoption lane the picker tab wakes on.
 vi.mock('../../../encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(() => null),
-  getCombatContext: vi.fn(),
 }));
 
 vi.mock('../../../rules/combat/rangeCheck.js', () => ({
@@ -171,24 +184,6 @@ describe('HoH confirm-time full-HP gate — live combatSummary cache adoption', 
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
     expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
-  });
-
-  it('bucket stays canonical: a full bucket under a live damaged row still refuses (no stale-enable hole)', async () => {
-    const fullRogueRow = { name: 'Fighting_Rogue', type: 'player', currentHp: 143, maxHp: 143 };
-    const payload = await openPicker({ creatures: [monkCsRow, fullRogueRow] });
-    midDwellEcho({ creatures: [monkCsRow, { ...fullRogueRow, currentHp: 40 }] });
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (key === 'focusPoints') return 3;
-      if (name === 'Fighting_Rogue' && key === 'currentHitPoints') return 143;
-      if (name === 'Fighting_Rogue' && key === 'hitPoints') return 143;
-      return null;
-    });
-
-    const result = await payload.confirmHeal('Fighting_Rogue');
-
-    expect(result).toEqual({ refusal: 'Fighting_Rogue is already at full HP. No focus spent.' });
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
   });
 
   it('no cache adopted (never-loaded / out-of-combat lane): the gate keeps its captured-cs bytes', async () => {

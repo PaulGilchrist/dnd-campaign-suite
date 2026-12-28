@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:24:47
 // Lane: the hoisted token status chip layer (backlog RG 2026-11-19 occlusion
 // fix). Renders the SAME component trio Map.jsx paints — Players, PlacedItems
 // and TokenStatusLayer as siblings in one <svg> — so the DOM proves the real
@@ -7,7 +7,13 @@
 // disc in the cell below can no longer bury the row), while each row stays
 // bound to its OWN token's cell (position + buried-stack transform) and the
 // token lanes' visibility/ghost laws cull rows exactly like they cull art.
-import { render, screen, act } from '@testing-library/react';
+// OWNED here: the layer's row laws only. Chip CONTENT (tones, tooltips,
+// overflow, conditions-then-effects order, live store flow, memoization) is
+// pinned in TokenStatusIndicators.test.jsx + the tokenStatus service tests;
+// the ring element in TokenStatusLayer.condition-ring.test.jsx; the zero-chip
+// DOM inside the token lanes in Players/PlacedItems.token-status.test.jsx.
+// Nothing here re-proves those, and they are not re-proven here.
+import { render, screen } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import Players from './Players.jsx';
 import PlacedItems from './PlacedItems.jsx';
@@ -31,7 +37,7 @@ const goblin = (over) => ({
 });
 
 // One <svg> tree, exactly the Map.jsx sibling order (rerender-friendly for
-// the live-SSE/ghost legs — same element type per position, props only move).
+// the ghost leg — same element type per position, props only move).
 const sceneTree = ({
   players = [],
   placedItems = [],
@@ -78,22 +84,25 @@ const rows = () => screen.queryAllByTestId('token-status-indicators');
 const rowFor = (creatureName) => rows().find(r => r.getAttribute('data-creature') === creatureName) || null;
 const chipBg = (row) => row.querySelector('circle.token-status-bg');
 
-describe('TokenStatusLayer — hoisted chip paint order', () => {
+describe('TokenStatusLayer — hoisted chip row laws', () => {
   beforeEach(() => {
     getStore('Thorin').clear();
     getStore('Goblin 2').clear();
-    getStore('campaign').clear();
   });
 
-  it('every chip row documents after EVERY token group (occlusion fix)', () => {
-    setRuntimeObject('Thorin', { activeConditions: ['prone', 'poisoned', 'blinded', 'restrained'] }, CAMPAIGN, true);
+  it('every chip row paints after EVERY token group and stays bound to its own cell', () => {
+    // One condition each ⇒ one chip per row, so the chip disc's cx IS the
+    // token column centre (multi-chip rows fan out around it).
+    setRuntimeObject('Thorin', { activeConditions: ['prone'] }, CAMPAIGN, true);
     setRuntimeObject('Goblin 2', { activeConditions: ['poisoned'] }, CAMPAIGN, true);
     const { container } = renderScene({ players: [thorin], placedItems: [goblin()] });
+    // A row renders only when its token carries chips: two chipped tokens of
+    // BOTH classes ⇒ two rows, each a direct child of the single hoisted
+    // layer (never inside a token <g>).
     const tokens = container.querySelectorAll('svg > g.creature-group, svg > g.npc-group');
     expect(tokens).toHaveLength(2);
-    expect(rows()).toHaveLength(2); // one row per chipped token
+    expect(rows()).toHaveLength(2);
     for (const row of rows()) {
-      expect(row.parentElement).toHaveClass('token-status-layer');
       expect(container.querySelector('svg > g.token-status-layer')).toBe(row.parentElement);
       for (const token of tokens) {
         // token precedes the row in document order ⇒ the row paints above.
@@ -101,13 +110,8 @@ describe('TokenStatusLayer — hoisted chip paint order', () => {
           .toBeTruthy();
       }
     }
-  });
-
-  it('rows stay bound to their own token: cell-centred position under the disc', () => {
-    setRuntimeObject('Thorin', { activeConditions: ['prone'] }, CAMPAIGN, true);
-    setRuntimeObject('Goblin 2', { activeConditions: ['poisoned'] }, CAMPAIGN, true);
-    renderScene({ players: [thorin], placedItems: [goblin()] });
-    // Chip row: token column centre, just below the disc (CY + CELL/2 + 8).
+    // Binding law: each row's chip disc sits at its OWN token's cell centre,
+    // just below the disc (CY + CELL/2 + 8) — Thorin (2,2), Goblin (2,3).
     expect(Number(chipBg(rowFor('Thorin')).getAttribute('cx'))).toBe(gridCenterX(2));
     expect(Number(chipBg(rowFor('Thorin')).getAttribute('cy'))).toBe(gridCenterY(2) + CELL_SIZE / 2 + 8);
     expect(Number(chipBg(rowFor('Goblin 2')).getAttribute('cx'))).toBe(gridCenterX(2));
@@ -125,37 +129,6 @@ describe('TokenStatusLayer — hoisted chip paint order', () => {
     expect(rowFor('Thorin')).toHaveAttribute('transform', 'translate(-10, -10)');
     expect(rowFor('Goblin 2')).not.toHaveAttribute('transform');
   });
-});
-
-describe('TokenStatusLayer — chip laws reach BOTH token classes', () => {
-  beforeEach(() => {
-    getStore('Thorin').clear();
-    getStore('Goblin 2').clear();
-    getStore('campaign').clear();
-  });
-
-  it('conditions then targetEffects, tones and tooltips intact through the layer', () => {
-    setRuntimeObject('Thorin', { activeConditions: ['blinded'] }, CAMPAIGN, true);
-    setRuntimeObject('Goblin 2', { activeConditions: ['prone', 'poisoned', 'blinded', 'restrained'] }, CAMPAIGN, true);
-    setRuntimeObject('campaign', {
-      targetEffects: [{ target: 'Thorin', effect: 'sanctuary', source: 'Cleric' }],
-    }, CAMPAIGN, true);
-    renderScene({ players: [thorin], placedItems: [goblin()] });
-    const playerChips = [...rowFor('Thorin').querySelectorAll('g.token-status-chip')];
-    expect(playerChips).toHaveLength(2);
-    expect(playerChips[0]).toHaveAttribute('data-label', 'Blinded');
-    expect(playerChips[0]).toHaveClass('effect-condition');
-    expect(playerChips[1]).toHaveAttribute('data-label', 'Sanctuary');
-    expect(playerChips[1]).toHaveClass('effect-buff');
-    expect(playerChips[1].querySelector('title').textContent).toContain('from Cleric');
-    const monsterChips = [...rowFor('Goblin 2').querySelectorAll('g.token-status-chip')];
-    expect(monsterChips).toHaveLength(4); // 3 visible + overflow
-    expect(monsterChips.slice(0, 3).map(c => c.getAttribute('data-label')))
-      .toEqual(['Prone', 'Poisoned', 'Blinded']);
-    expect(monsterChips[3]).toHaveClass('token-status-overflow');
-    expect(monsterChips[3].querySelector('text.token-status-glyph').textContent).toBe('+1');
-    expect(monsterChips[3].querySelector('title').textContent).toBe('1 more: Restrained');
-  });
 
   it('clear-status tokens and non-creature props get no row (row per chipped token)', () => {
     setRuntimeObject('Goblin 2', { activeConditions: ['poisoned'] }, CAMPAIGN, true);
@@ -167,39 +140,24 @@ describe('TokenStatusLayer — chip laws reach BOTH token classes', () => {
     expect(rowFor('Goblin 2')).toBeInTheDocument();
   });
 
-  it('live store updates repaint the hoisted rows (SSE lane unchanged)', () => {
-    renderScene({ players: [thorin], placedItems: [goblin()] });
-    expect(rows()).toHaveLength(0);
-    act(() => setRuntimeObject('Thorin', { activeConditions: ['poisoned'] }, CAMPAIGN, true));
-    expect(rows()).toHaveLength(1);
-    act(() => setRuntimeObject('Thorin', { activeConditions: [] }, CAMPAIGN, true));
-    expect(rows()).toHaveLength(0);
-  });
-});
-
-describe('TokenStatusLayer — visibility and ghost laws cull rows with the art', () => {
-  beforeEach(() => {
-    getStore('Thorin').clear();
-    getStore('Goblin 2').clear();
-    getStore('campaign').clear();
-  });
-
-  it('a LAN client fogged away from a player token paints no row for it', () => {
+  it('LAN clients paint no row for tokens they cannot see; the GM keeps the truth row', () => {
     setRuntimeObject('Thorin', { activeConditions: ['poisoned'] }, CAMPAIGN, true);
-    renderScene({ players: [thorin], isLocalhost: false, fog: new Set(['2,2']) });
-    expect(rows()).toHaveLength(0);
-  });
-
-  it('hidden/fogged creature rows paint no chips for LAN clients; the GM keeps the truth row', () => {
     setRuntimeObject('Goblin 2', { activeConditions: ['poisoned'] }, CAMPAIGN, true);
-    const lan = renderScene({ placedItems: [goblin({ visible: false })], isLocalhost: false });
+    // Player fogged away from a LAN client: art and row culled together.
+    const foggedPlayer = renderScene({ players: [thorin], isLocalhost: false, fog: new Set(['2,2']) });
     expect(rows()).toHaveLength(0);
-    lan.unmount();
-    const fogged = renderScene({ placedItems: [goblin()], isLocalhost: false, fog: new Set(['2,3']) });
+    foggedPlayer.unmount();
+    // Creature hidden (visible:false): no art for LAN ⇒ no row.
+    const hidden = renderScene({ placedItems: [goblin({ visible: false })], isLocalhost: false });
     expect(rows()).toHaveLength(0);
-    fogged.unmount();
+    hidden.unmount();
+    // Creature on a fogged truth cell: same law.
+    const foggedItem = renderScene({ placedItems: [goblin()], isLocalhost: false, fog: new Set(['2,3']) });
+    expect(rows()).toHaveLength(0);
+    foggedItem.unmount();
+    // GM keeps the truth face unchanged (chips ride the dim art).
     renderScene({ placedItems: [goblin({ visible: false })], isLocalhost: true });
-    expect(rows()).toHaveLength(1); // GM truth face unchanged (chips ride the dim art)
+    expect(rows()).toHaveLength(1);
   });
 
   it('ghost law: a token frozen as .token-ghost leaks zero chip rows', () => {

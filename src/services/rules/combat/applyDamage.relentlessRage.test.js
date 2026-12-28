@@ -1,6 +1,6 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
-// Lane: Relentless Rage (Barbarian lv11) zero-HP interception through applyDamageToTarget.
+// @maintained-by-ai 2026-12-28 13:18:33
+// Lane: Relentless Rage (Barbarian) zero-HP interception through applyDamageToTarget.
 // Owns the interception RETURN CONTRACT at the dispatcher (interceptZeroHitPoints): every
 // intercepted drop-to-0 must carry an honest numeric newHp so consumer rows (fall_damage
 // ledger text, popups, targetCurrentHp feeds) never render "undefined". Relentless Rage's
@@ -8,14 +8,19 @@
 // this lane locks: it used to spread NO newHp, printing "(5 → undefined HP)" in the
 // fall_damage row while the bucket truth (currentHitPoints 0) sat correctly written.
 // The fix threads the stored damage-leg newHp in as the default UNDER the spread, so
-// synchronous interceptors (Relentless Endurance below, Undying Sentinel/Boon of
-// Recovery/Death Ward in their own lanes) keep their own post-interception bytes unchanged.
+// synchronous interceptors (Relentless Endurance, Undying Sentinel/Boon of Recovery/
+// Death Ward in their own lanes) keep their own post-interception bytes unchanged.
+// Audit 2026-12-28: the former second test ("threaded default never shadows a synchronous
+// interceptor" via Relentless Endurance) was REMOVED as redundant — the sibling
+// applyDamage.relentlessEndurance.test.js happy path drives the SAME dispatcher and
+// asserts interceptedFeature 'Relentless Endurance' + newHp 1, which breaks on
+// registration removal/rename or on a default that shadows the synchronous result.
 //
 // Owners cited, NOT re-driven here:
 // - checkRelentlessRage predicate/prompt bytes → features/relentlessRageService.checkRelentlessRage.test.js
 // - save-result resolution / uses bump / death-save slot machine → saveResults / deathSaves lanes
 // - fall_damage row interpolation → services/combat/fallDamage.test.js (exact bytes)
-// - RE write-set / sequence latch → applyDamage.relentlessEndurance.test.js
+// - RE write-set / sequence latch / no-shadow of sync interceptors → applyDamage.relentlessEndurance.test.js
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -171,7 +176,6 @@ describe('applyDamageToTarget — Relentless Rage interception return contract',
       damageDealt: 200,
     });
     expect(result.newHp).toBe(0);
-    expect(`${result.oldHp} → ${result.newHp} HP`).toBe('5 → 0 HP');
 
     // Prompt requested at the canon DC-10 ladder base, trigger logged, and the
     // intercepted drop short-circuits death handling with zero hp_change row.
@@ -187,38 +191,5 @@ describe('applyDamageToTarget — Relentless Rage interception return contract',
     }));
     expect(sendDeathSavePrompt).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({ type: 'hp_change' }));
-  });
-
-  it('threaded default never shadows a synchronous interceptor — Relentless Endurance still returns its own newHp 1', async () => {
-    getRuntimeValue.mockImplementation(store({
-      'Grushnak.currentHitPoints': 10,
-      'Grushnak.hitPoints': 78,
-    }));
-
-    const characters = [{
-      name: 'Grushnak',
-      computedStats: {
-        name: 'Grushnak',
-        level: 1,
-        hitPoints: { max: 78 },
-        class: { name: 'Rogue', class_levels: [{ level: 1 }] },
-        allFeatures: [{ name: 'Relentless Endurance' }],
-        equipment: [],
-      },
-    }];
-
-    const result = await applyDamageToTarget(makeSummary('Grushnak'), 'Grushnak', 10, ['Slashing'], {
-      campaignName,
-      characters,
-    });
-
-    expect(result).toMatchObject({
-      intercepted: true,
-      interceptedFeature: 'Relentless Endurance',
-      oldHp: 10,
-      damageDealt: 10,
-    });
-    // Its own post-interception value wins over the stored 0 default.
-    expect(result.newHp).toBe(1);
   });
 });

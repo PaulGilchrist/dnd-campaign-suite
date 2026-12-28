@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:17:17
 /**
  * Campaign-select seam — wizard open-state reset (2026-11-20 reattach bug).
  *
@@ -10,13 +10,16 @@
  * aimed at AasimarTest's file. The create wizard resurrected empty (6b face).
  *
  * Pins (harness mirrors App.level-up-celebration.test.jsx):
- *  - open Edit for the SECOND roster character → Campaigns → re-select →
- *    NO wizard mounts at all (both resurrection classes dead);
- *  - the same seam on a freshly-opened CREATE wizard → NO resurrection;
- *  - while a wizard is open, switching the ACTIVE character (sidebar click)
- *    never re-targets the mounted edit session (captured editingCharacter);
- *  - adjacent behavior intact: normal Edit still seeds the clicked
- *    character; Cancel closes; re-select re-arms the sheet view.
+ *  - an open wizard — EDIT seeded with the SECOND roster character, or a
+ *    freshly-opened CREATE (6b face) → Campaigns → re-select → NO wizard
+ *    mounts at all (both resurrection classes dead);
+ *  - while a wizard is open, switching the ACTIVE character (sidebar click,
+ *    proven by the sheet flip) never re-targets the mounted edit session
+ *    (captured editingCharacter).
+ *
+ * NOT pinned here (sibling coverage): Cancel-closes and open-seeded-by-active
+ * live in App.runtime-events.test.jsx; edit-wizard seeding via the level-up
+ * banner in App.level-up-celebration.test.jsx.
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -238,15 +241,32 @@ describe('App - campaign-select seam closes wizard sessions', () => {
     vi.restoreAllMocks();
   });
 
-  it('an open EDIT wizard does NOT resurrect across leave + re-select (was: silent reattach to the first roster char)', async () => {
+  it.each([
+    {
+      face: 'EDIT',
+      // War_Cleric is NOT the first roster entry — the reattach bait: a
+      // pre-fix live-activeCharacter binding would seed AasimarTest instead.
+      open: () => openEditWizard('War_Cleric'),
+      seededName: 'War_Cleric',
+    },
+    {
+      face: 'CREATE',
+      open: () => fireEvent.click(screen.getByTestId('add-character-btn')),
+      seededName: null,
+    },
+  ])('an open $face wizard does NOT resurrect across leave + re-select', async ({ open, seededName }) => {
     await renderInCampaign();
-    // Sanity: normal Edit seeds the CLICKED character, not the active one.
-    openEditWizard('War_Cleric');
+    open();
     await waitFor(() => {
       expect(screen.getByTestId('character-wizard')).toBeInTheDocument();
     });
-    expect(screen.getByTestId('editing-mode')).toBeInTheDocument();
-    expect(screen.getByTestId('editing-character')).toHaveTextContent('War_Cleric');
+    if (seededName) {
+      // Sanity: normal Edit seeds the CLICKED character, not the active one.
+      expect(screen.getByTestId('editing-mode')).toBeInTheDocument();
+      expect(screen.getByTestId('editing-character')).toHaveTextContent(seededName);
+    } else {
+      expect(screen.queryByTestId('editing-mode')).not.toBeInTheDocument();
+    }
 
     leaveCampaign();
     await waitFor(() => {
@@ -257,24 +277,8 @@ describe('App - campaign-select seam closes wizard sessions', () => {
     // Re-select re-arms the sheet view (adjacent behavior)…
     expect(screen.getByTestId('char-sheet')).toBeInTheDocument();
     // …but no wizard remounts: pre-fix `.character-creation-wizard` came back
-    // bound to AasimarTest (the new activeCharacter).
-    expect(screen.queryByTestId('character-wizard')).not.toBeInTheDocument();
-  });
-
-  it('an open CREATE wizard does NOT resurrect across leave + re-select (6b face)', async () => {
-    await renderInCampaign();
-    fireEvent.click(screen.getByTestId('add-character-btn'));
-    await waitFor(() => {
-      expect(screen.getByTestId('character-wizard')).toBeInTheDocument();
-    });
-    expect(screen.queryByTestId('editing-mode')).not.toBeInTheDocument();
-
-    leaveCampaign();
-    await waitFor(() => {
-      expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();
-    });
-    await selectCampaign();
-
+    // bound to AasimarTest (the new activeCharacter) — or empty on the create
+    // face (6b).
     expect(screen.queryByTestId('character-wizard')).not.toBeInTheDocument();
   });
 
@@ -289,29 +293,14 @@ describe('App - campaign-select seam closes wizard sessions', () => {
     // the wizard is mounted. Pre-fix the live binding repainted the session
     // seed to AasimarTest mid-edit (mixed draft, wrong-file save lane).
     fireEvent.click(screen.getByTestId('char-btn-AasimarTest'));
-    await settle();
 
+    // Proof the click was processed: the sheet now shows the NEW active
+    // character — so the unchanged wizard seed below is a real capture, not
+    // an unprocessed click.
+    await waitFor(() => {
+      expect(screen.getByTestId('character-name')).toHaveTextContent('AasimarTest');
+    });
     expect(screen.getByTestId('character-wizard')).toBeInTheDocument();
     expect(screen.getByTestId('editing-character')).toHaveTextContent('War_Cleric');
-  });
-
-  it('adjacent sanity: opening and cancelling the edit wizard works both ways', async () => {
-    await renderInCampaign();
-    openEditWizard('AasimarTest');
-    await waitFor(() => {
-      expect(screen.getByTestId('editing-character')).toHaveTextContent('AasimarTest');
-    });
-    fireEvent.click(screen.getByTestId('wizard-cancel-btn'));
-    await waitFor(() => {
-      expect(screen.queryByTestId('character-wizard')).not.toBeInTheDocument();
-    });
-
-    // Re-open for the other character: seed follows the clicked sheet.
-    openEditWizard('War_Cleric');
-    await waitFor(() => {
-      expect(screen.getByTestId('editing-character')).toHaveTextContent('War_Cleric');
-    });
-    fireEvent.click(screen.getByTestId('wizard-cancel-btn'));
-    expect(screen.queryByTestId('character-wizard')).not.toBeInTheDocument();
   });
 });

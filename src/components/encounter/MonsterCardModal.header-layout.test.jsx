@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:08:30
 /**
  * Layout contract for the monster stat-modal header (bug 2026-11-16).
  *
@@ -14,7 +14,9 @@
  * jsdom performs no layout, so — mirroring the sibling CSS-pinning tests
  * (CreatureBadge.test.jsx, VictoryBanner.no-capture.test.jsx) — we parse the
  * co-located stylesheet and pin the exact normalized declarations the layout
- * depends on.
+ * depends on. Header MARKUP structure (avatar zoom lane, arm placement) is
+ * covered behaviorally by MonsterCardModal.avatar.test.jsx and
+ * MonsterCardModal.target-arm.test.jsx; this file owns the CSS only.
  */
 
 import { readFileSync } from 'node:fs';
@@ -43,35 +45,32 @@ function parseRule(selector) {
 }
 
 describe('mc-header layout (avatar/name hug left, arm/close stay right)', () => {
-  it('header is a space-between flex row', () => {
-    expect(parseRule('.mc-header')).toMatchObject({
+  it('space-between flex row whose info block absorbs the leftover width (no spread into the avatar gutter)', () => {
+    expect(parseRule('.mc-header'), '.mc-header rule should exist').toMatchObject({
       display: 'flex',
       'justify-content': 'space-between',
     });
-  });
-
-  it('info block grows to absorb the leftover width (no spread into the avatar gutter)', () => {
+    // The absorb mechanism itself: `flex: 1` normalizes grow to 1. A regressed
+    // `flex: 0 ...`/missing declaration re-breaks the space-between spread.
     const info = parseRule('.mc-header-info');
     expect(info, '.mc-header-info rule should exist').not.toBeNull();
-    // Exact value pin: `flex: 1` normalizes grow to 1. A regressed
-    // `flex: 0 ...`/missing declaration re-breaks the space-between spread.
     expect(info.flex).toBe('1');
-    // Long monster names must still wrap/shrink inside the grown box.
+    // Long monster names must still wrap/shrink inside the grown box, and the
+    // right gutter keeps the arm/close group off the text.
     expect(info['min-width']).toBe('0');
+    expect(info['margin-right']).toBe('14px');
   });
 
-  it('info keeps a right gutter so the arm/close group never sits flush on the text', () => {
-    expect(parseRule('.mc-header-info')).toMatchObject({ 'margin-right': '14px' });
-  });
-
-  it('avatar is fixed-size with the designed 14 px name gutter', () => {
-    expect(parseRule('.mc-overlay .mc-header-avatar')).toMatchObject({
+  it('avatar keeps the designed 14 px name gutter and never shrinks', () => {
+    expect(parseRule('.mc-overlay .mc-header-avatar'), 'avatar rule should exist').toMatchObject({
       'flex-shrink': '0',
       'margin-right': '14px',
     });
   });
 
   it('close button never shrinks away at the right edge', () => {
-    expect(parseRule('.mc-close')).toMatchObject({ 'flex-shrink': '0' });
+    expect(parseRule('.mc-close'), '.mc-close rule should exist').toMatchObject({
+      'flex-shrink': '0',
+    });
   });
 });

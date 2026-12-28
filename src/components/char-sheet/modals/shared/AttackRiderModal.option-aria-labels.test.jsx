@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:43:16
 // MA 2026-11-18 backlog: the Charge chooser radios rendered aria-label=null
 // while the sibling ShieldBashChoiceModal radios carry `aria-label="<Option>
 // <target>"` (7357a6689 tier) — cross-chooser role/accessible-name probes could
@@ -56,13 +56,9 @@ describe('AttackRiderModal option aria-labels (ShieldBashChoiceModal parity)', (
     render(<AttackRiderModal {...makeProps({ action: chargerAction, targetName: 'Goblin' })} />);
 
     expect(screen.getAllByRole('radio')).toHaveLength(2);
+    // The role locators resolve via the aria-label tier itself.
     expect(screen.getByRole('radio', { name: 'Damage Bonus Goblin' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Push 10 ft Goblin' })).toBeInTheDocument();
-    // Same names resolvable via raw attribute selectors (automation parity,
-    // mirrors the ShieldBashChoiceModal.test.jsx "Goblin 2" pin).
-    expect(document.querySelector('input[aria-label="Push 10 ft Goblin"]')).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'Push 10 ft Goblin' }).getAttribute('aria-label'))
-      .toBe('Push 10 ft Goblin');
     // The aria-label overrides the mashed label text: no effect-copy bleed.
     expect(screen.getByRole('radio', { name: 'Damage Bonus Goblin' }).closest('label').textContent)
       .toBe('Damage Bonus— 1d8 damage');
@@ -94,23 +90,6 @@ describe('AttackRiderModal option aria-labels (ShieldBashChoiceModal parity)', (
     for (const input of allOptionInputs()) {
       expect(input.getAttribute('aria-label')).not.toMatch(/undefined|null/);
       expect(input.getAttribute('aria-label')).toBe(input.getAttribute('aria-label').trim());
-    }
-  });
-
-  it('zero option inputs remain without an explicit aria-label (single, multi)', () => {
-    const { unmount } = render(<AttackRiderModal {...makeProps()} />);
-    const radios = allOptionInputs();
-    expect(radios.length).toBeGreaterThan(0);
-    for (const input of radios) {
-      expect(input.getAttribute('aria-label')).toBeTruthy();
-    }
-    unmount();
-
-    render(<AttackRiderModal {...makeProps({ action: makeMultiSelectAction() })} />);
-    const checkboxes = allOptionInputs();
-    expect(checkboxes.length).toBeGreaterThan(0);
-    for (const input of checkboxes) {
-      expect(input.getAttribute('aria-label')).toBeTruthy();
     }
   });
 });

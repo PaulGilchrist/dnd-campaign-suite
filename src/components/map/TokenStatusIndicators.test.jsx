@@ -1,10 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
-// Lane: TokenStatusIndicators (roadmap Item 6 — token status rings). Rides
-// the REAL runtime store (seeded like the GM-Screen lane) so the live-SSE
-// subscription behavior is proven, with the tokenStatus service wrapped in a
-// counting spy (memoization oracle: unaffected tokens must not recompute
-// during a position storm or an unrelated creature's store write).
+// @maintained-by-ai 2026-12-28 12:29:44
+// Lane: TokenStatusIndicators (roadmap Item 6 — token status chip row).
+// OWNED here: the component's own DOM laws — conditions AND campaign
+// targetEffects lanes surface as tone-classed chips with tracker tooltips,
+// the +N overflow fold, the empty/nameless guards, the live store flow, and
+// memoization. Rides the REAL runtime store (seeded like the GM-Screen lane)
+// so the live-SSE subscription behavior is proven, with the tokenStatus
+// service wrapped in a counting spy (memoization oracle: unaffected tokens
+// must not recompute during a position storm or an unrelated creature's
+// store write). NOT re-proven here (owned elsewhere): derivation semantics
+// in the tokenStatus service tests; row laws (paint order, stacking, fog/
+// ghost cull) in TokenStatusLayer.test.jsx; the ring element in
+// TokenStatusLayer.condition-ring.test.jsx; zero-chip DOM inside the token
+// lanes in Players.token-status.test.jsx.
 import { render, screen, act } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
@@ -54,29 +62,22 @@ describe('TokenStatusIndicators', () => {
     expect(screen.queryByTestId('token-status-indicators')).toBeNull();
   });
 
-  it('renders a tone-classed chip per condition with the tracker tooltip', () => {
-    seedConditions('Thorin', ['prone', 'poisoned']);
-    renderOne();
-    const all = chips();
-    expect(all).toHaveLength(2);
-    expect(all[0]).toHaveAttribute('data-label', 'Prone');
-    expect(all[0]).toHaveClass('effect-condition');
-    expect(all[0].querySelector('title').textContent).toContain('crawl');
-    expect(all[0].querySelector('text.token-status-glyph').textContent).toBe('P');
-    expect(all[1]).toHaveAttribute('data-label', 'Poisoned');
-  });
-
-  it('renders campaign targetEffects aimed at the creature with registry tone', () => {
+  it('conditions and campaign targetEffects both surface as tone-classed chips with tracker tooltips (targeting filter holds at the DOM)', () => {
+    seedConditions('Thorin', ['prone']);
     seedTargetEffects([
       { target: 'Thorin', effect: 'bless_bonus', source: 'Wizard' },
       { target: 'Gimli', effect: 'bane_penalty', source: 'Hag' },
     ]);
     renderOne();
     const all = chips();
-    expect(all).toHaveLength(1); // Gimli's row never paints on Thorin
-    expect(all[0]).toHaveAttribute('data-label', 'Bless (+1d4)');
-    expect(all[0]).toHaveClass('effect-bless'); // registry cls — green, like the badge
-    expect(all[0].querySelector('title').textContent).toContain('from Wizard');
+    expect(all).toHaveLength(2); // conditions lead; Gimli's effect row never paints on Thorin
+    expect(all[0]).toHaveAttribute('data-label', 'Prone');
+    expect(all[0]).toHaveClass('effect-condition');
+    expect(all[0].querySelector('title').textContent).toContain('crawl');
+    expect(all[0].querySelector('text.token-status-glyph').textContent).toBe('P');
+    expect(all[1]).toHaveAttribute('data-label', 'Bless (+1d4)');
+    expect(all[1]).toHaveClass('effect-bless'); // registry cls — green, like the badge
+    expect(all[1].querySelector('title').textContent).toContain('from Wizard');
   });
 
   it('caps at 3 chips and folds the rest into a "+N" overflow naming the hidden labels', () => {
@@ -105,9 +106,10 @@ describe('TokenStatusIndicators', () => {
     expect(chips()).toHaveLength(0);
   });
 
-  it('renders nothing for a nameless token (never reads a bogus store)', () => {
+  it('renders nothing for a nameless token (the empty-name guard derives no indicators)', () => {
     renderOne({ creatureName: '' });
     expect(chips()).toHaveLength(0);
+    expect(screen.queryByTestId('token-status-indicators')).toBeNull();
   });
 
   it('memoizes per creature: a position storm and an unrelated store write never recompute a still token', () => {

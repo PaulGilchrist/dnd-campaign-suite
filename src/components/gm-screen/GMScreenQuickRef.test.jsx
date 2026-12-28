@@ -1,10 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:39:49
 // Quick-reference section contract: renders condition mechanical effects from
 // /data/conditions.json (sanitized) and the base actions from
-// /data/actions.json with the shared tooltip vocabulary; the dataLoader lane
-// must fetch each file exactly once per app session (cache, not re-fetch);
-// the section is pure presentation over static rules data.
+// /data/actions.json with the shared tooltip vocabulary; the section is pure
+// presentation over static rules data and rides the cached dataLoader lane —
+// one busy placeholder → resolved render, and a re-mount re-fetches nothing.
+// (Sanitizer unit law lives in services/ui/sanitize.test.js; the loader's
+// cache/in-flight laws live in services/ui/dataLoader.test.js — here we only
+// prove this component wires through those lanes.)
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import GMScreenQuickRef from './GMScreenQuickRef.jsx';
@@ -36,10 +39,18 @@ afterEach(() => {
 });
 
 describe('GMScreenQuickRef', () => {
-    it('shows a busy placeholder until the cached data lane resolves', async () => {
-        render(<GMScreenQuickRef />);
+    it('shows the busy placeholder, resolves through the cached lane, and re-mounts without re-fetching', async () => {
+        const first = render(<GMScreenQuickRef />);
         expect(screen.getByText('Loading rules reference…')).toBeInTheDocument();
         await waitFor(() => expect(screen.getByText('Blinded')).toBeInTheDocument());
+        first.unmount();
+        render(<GMScreenQuickRef />);
+        await waitFor(() => expect(screen.getByText('Blinded')).toBeInTheDocument());
+        // Cached dataLoader lane: each reference file fetched exactly once
+        // across BOTH mounts (a raw-fetch refactor would double the counts).
+        const urls = fetchSpy.mock.calls.map(call => String(call[0]));
+        expect(urls.filter(u => u === '/data/conditions.json')).toHaveLength(1);
+        expect(urls.filter(u => u === '/data/actions.json')).toHaveLength(1);
     });
 
     it('renders condition mechanical effects with sanitized HTML (script leg dropped)', async () => {
@@ -57,17 +68,9 @@ describe('GMScreenQuickRef', () => {
         const dodgeLine = screen.getByText('Dodge').closest('li');
         expect(dodgeLine.textContent).toContain('advantage on Dexterity saving throws');
         expect(dodgeLine.textContent).toContain('2024:');
-        expect(screen.getByText('Attack')).toBeInTheDocument();
-    });
-
-    it('fetches each reference file exactly once across repeated mounts (dataLoader cache lane)', async () => {
-        const first = render(<GMScreenQuickRef />);
-        await waitFor(() => expect(screen.getByText('Blinded')).toBeInTheDocument());
-        first.unmount();
-        render(<GMScreenQuickRef />);
-        await waitFor(() => expect(screen.getByText('Blinded')).toBeInTheDocument());
-        const urls = fetchSpy.mock.calls.map(call => String(call[0]));
-        expect(urls.filter(u => u === '/data/conditions.json')).toHaveLength(1);
-        expect(urls.filter(u => u === '/data/actions.json')).toHaveLength(1);
+        // The name→description lookup must actually wire: Attack's line
+        // carries its own tooltip text, not just the name.
+        const attackLine = screen.getByText('Attack').closest('li');
+        expect(attackLine.textContent).toContain('melee or ranged attack');
     });
 });

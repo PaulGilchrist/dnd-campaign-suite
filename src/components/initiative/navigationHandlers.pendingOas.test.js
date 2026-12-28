@@ -1,11 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:33:20
 // Pending-OA marker drop law at the initiative turn seam (bug-monster-oa-
 // resolution-auto-missed-by-melee-range-gate, criterion 4). A marker lives
 // only until its defender's next turn is TAKEN (new active creature) or ENDED
 // (outgoing creature) — passing the turn without resolving spends the reaction
-// the trigger already charged (NO refund lane is touched here). The mover-
-// presence prune shares the seam (away/dead movers evict). The guard is bucket
+// the trigger already charged (NO refund lane is touched here; the closeTurn
+// never-refund canon lives in turnState.test.js). The mover-presence prune
+// shares the seam (away/dead movers evict; the predicate branches themselves
+// are pinned in pendingOpportunityAttacks.test.js). The guard is bucket
 // CONTENT, not enforcement flags, so markers armed earlier still drop when
 // the flags change mid-combat; an empty bucket writes NOTHING (byte-parity).
 // Lifecycle math → pendingOpportunityAttacks.test.js; new-initiative/Clear
@@ -118,14 +120,26 @@ beforeEach(() => {
 });
 
 describe('navigationHandlers pending-OA turn-seam drop', () => {
-    it('outgoing defender turn END drops its marker; an untouched defender keeps its own', async () => {
-        mountRuntime({ pendingOAs: { [ALICE]: MARKER_MOVER_BOB, [CAROL]: { defender: CAROL, mover: BOB, promptId: 'p-c' } } });
+    it('outgoing defender turn END drops its marker and grants NO reaction refund; an untouched defender keeps its own', async () => {
+        // Bob provoked Alice; Alice's reaction is spent at the trigger. Alice's
+        // turn ENDS here (steps to Bob) — marker drops, reactionsUsed stays 1.
+        mountRuntime({
+            turnState: { [ALICE]: { actionsUsed: 0, bonusActionsUsed: 0, reactionsUsed: 1, movementUsedFeet: 0, hasMoved: false, turnActive: true, reactionCap: 1, companionOf: null } },
+            pendingOAs: { [ALICE]: MARKER_MOVER_BOB, [CAROL]: { defender: CAROL, mover: BOB, promptId: 'p-c' } },
+        });
         await stepNext(ALICE, BOB);
 
-        expect(oaWrites()).toHaveLength(1); // one merged broadcast write
+        // One merged broadcast write carries the survivor; Alice's marker is gone.
+        expect(oaWrites()).toHaveLength(1);
         expect(oaWrites()[0][2]).toEqual({ [CAROL]: { defender: CAROL, mover: BOB, promptId: 'p-c' } });
         expect(oaWrites()[0][3]).toBe(CAMPAIGN);
         expect(oaEvicts()).toHaveLength(0);
+
+        // The seam's only turnState write is the normal economy transition —
+        // the drop leg adds no churn, and the drop grants no refund.
+        const tsWrites = runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'turnState');
+        expect(tsWrites).toHaveLength(1);
+        expect(tsWrites[0][2][ALICE].reactionsUsed).toBe(1); // stay spent — the drop grants no refund
     });
 
     it('defender turn TAKEN drops its marker — the last row evicts the key (drain-to-evict)', async () => {
@@ -136,26 +150,18 @@ describe('navigationHandlers pending-OA turn-seam drop', () => {
         expect(oaWrites()).toHaveLength(0);
     });
 
-    it('mover went AWAY at the seam ⇒ that defender\u2019s marker prunes even though it was not the turn boundary', async () => {
+    it.each([
+        ['mover went AWAY', BOB, (s) => { s.creatures.find(c => c.name === BOB).away = true; }],
+        ['mover died (0 hp)', 'Fallen', (s) => { s.creatures.push({ name: 'Fallen', type: 'npc', initiative: '5', currentHp: 0 }); }],
+    ])('%s ⇒ that defender\u2019s marker prunes at the seam even though its turn neither began nor ended', async (_desc, mover, mutate) => {
         const summary = makeSummary();
-        summary.creatures.find(c => c.name === BOB).away = true;
+        mutate(summary);
         initiativeService.getNextCreatureName.mockReturnValue({ newActiveName: BOB, roundIncrement: false });
-        mountRuntime({ pendingOAs: { [CAROL]: { defender: CAROL, mover: BOB, promptId: 'p-c' } } });
+        mountRuntime({ pendingOAs: { [CAROL]: { defender: CAROL, mover, promptId: 'p-c' } } });
         await createNextCreatureHandler({ ...nextArgs(ALICE), combatSummaryRef: { current: summary } })();
 
-        // Carol's turn neither ended nor began — the prune leg is what evicts.
-        expect(oaEvicts()).toEqual([['campaign', 'pendingOAs', CAMPAIGN]]);
-    });
-
-    it('dead mover (0 hp) prunes at the seam for a defender whose turn neither began nor ended', async () => {
-        const summary = makeSummary();
-        summary.creatures.push({ name: 'Fallen', type: 'npc', initiative: '5', currentHp: 0 });
-        initiativeService.getNextCreatureName.mockReturnValue({ newActiveName: BOB, roundIncrement: false });
-        mountRuntime({ pendingOAs: { [CAROL]: { defender: CAROL, mover: 'Fallen', promptId: 'p-c' } } });
-        await createNextCreatureHandler({ ...nextArgs(ALICE), combatSummaryRef: { current: summary } })();
-
-        // Carol's boundary did not move — the prune leg is what evicts, and
-        // it never touches the turnState refund lanes.
+        // Carol's boundary did not move — the prune leg is what evicts:
+        // drain-to-evict, no bucket write, no turnState refund churn.
         expect(oaEvicts()).toEqual([['campaign', 'pendingOAs', CAMPAIGN]]);
         expect(oaWrites()).toHaveLength(0);
     });
@@ -178,19 +184,5 @@ describe('navigationHandlers pending-OA turn-seam drop', () => {
         await stepNext(ALICE, BOB);
         expect(oaWrites()).toHaveLength(0);
         expect(oaEvicts()).toHaveLength(0);
-    });
-
-    it('a spent reaction is NOT refunded at the drop seam (no refundSlot/turnState churn beyond the normal transition)', async () => {
-        // Bob provoked Alice; Alice's reaction is spent at the trigger. Alice's
-        // turn ENDS here (steps to Bob) — marker drops, reactionsUsed stays 1.
-        mountRuntime({
-            turnState: { [ALICE]: { actionsUsed: 0, bonusActionsUsed: 0, reactionsUsed: 1, movementUsedFeet: 0, hasMoved: false, turnActive: true, reactionCap: 1, companionOf: null } },
-            pendingOAs: { [ALICE]: MARKER_MOVER_BOB },
-        });
-        await stepNext(ALICE, BOB);
-
-        const ts = runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'turnState').at(-1)[2];
-        expect(ts[ALICE].reactionsUsed).toBe(1); // stay spent — the drop grants no refund
-        expect(oaEvicts()).toEqual([['campaign', 'pendingOAs', CAMPAIGN]]);
     });
 });

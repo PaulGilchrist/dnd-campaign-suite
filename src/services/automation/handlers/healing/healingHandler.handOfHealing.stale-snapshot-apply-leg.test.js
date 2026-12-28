@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 13:43:51
 //
 // ── MM 2026-11-14 fix (bug-hoh-negative-heal-stale-snapshot-clamp) ──
 // SUBJECT: applyMonkHeal (healingHandler.js, reached through the CLA-163 picker
@@ -17,8 +17,8 @@
 // The GATE-leg faces (stale-full refusal, raised-max allow, no-cache gate
 // fallback) are pinned in healingHandler.handOfHealing.live-cs-hp-echo.test.js
 // and .full-hp-refusal.test.js — do NOT duplicate those here; this file pins
-// only the row the APPLICATION clamps on, the spend it buys, and the audit
-// honesty.
+// only the APPLICATION leg: the row it clamps on (grouped with the spend and
+// audit honesty the same commit buys) and the no-cache captured-cs fallback.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -155,48 +155,48 @@ describe('HoH application leg — clamps on the live row the gate resolved', () 
     applyHealing.applyHealingToTarget.mockReturnValue({ actualHeal: 18, oldHp: 60, newHp: 78, maxHp: 112 });
   });
 
-  it('divergent dwell (snapshot max 1 < bucket 60 < live max 112): the clamp reads the LIVE row, never the stale snapshot', async () => {
+  it('divergent dwell (snapshot max 1 < bucket 60 < live max 112): the application clamps on the LIVE row — and the heal it buys spends, logs, and audits honestly', async () => {
     const capturedCs = { creatures: [monkCsRow, victimRow(1, 1)] };
     const payload = await openPicker(capturedCs);
     midDwellEcho({ creatures: [monkCsRow, victimRow(60, 112)] });
 
     const result = await payload.confirmHeal('EvasiveFighter');
+    expect(result).not.toBeNull();
 
+    // ── ROW CHOICE (THE regression pin): the board handed to the CLA-092
+    // choke carries the live cache row (max 112 ≥ bucket 60) — clamping on
+    // the stale snapshot max 1 is what drained the target 60→1 in the filed
+    // run (min(bucket + roll, staleMax) = 1 → a −59 "heal").
     expect(result.refusal).toBeUndefined();
     expect(applyHealing.applyHealingToTarget).toHaveBeenCalledTimes(1);
     const [board, target, healAmount] = applyHealing.applyHealingToTarget.mock.calls[0];
     expect(target).toBe('EvasiveFighter');
     expect(healAmount).toBe(18); // 1d12(9) + WIS 7 + bonus 2 — roll math unchanged by the fix
     const appliedRow = board.creatures.find(c => c.name === 'EvasiveFighter');
-    // THE regression pin: the row handed to the CLA-092 choke is the live cache
-    // row (max 112 ≥ bucket 60) — clamping on the stale max 1 is what drained
-    // the target 60→1 in the filed run.
     expect(appliedRow.maxHp).toBe(112);
     expect(appliedRow.currentHp).toBe(60);
     // Non-target rows keep the dispatch board.
     expect(board.creatures.find(c => c.name === 'Disciplined_Monk')).toBe(monkCsRow);
-  });
 
-  it('the divergent-dwell heal spends honestly: 1 Focus, positive audit, no "(Already at full HP)" contradiction', async () => {
-    const payload = await openPicker({ creatures: [monkCsRow, victimRow(1, 1)] });
-    midDwellEcho({ creatures: [monkCsRow, victimRow(60, 112)] });
-
-    const result = await payload.confirmHeal('EvasiveFighter');
-
-    // Focus: 20 → 19 — spent FOR a real heal (the filed run spent it on a −59 drain).
+    // ── SPEND HONESTY: 1 Focus (20 → 19) spent FOR a real heal — the filed
+    // run spent it on the −59 drain.
     expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', 19, campaignName);
-    // hp_change flows through logHealingToSSE with the clamped positive heal.
+
+    // ── AUDIT HONESTY: hp_change flows through logHealingToSSE with the
+    // clamped positive heal, and the ability_use row never contradicts the
+    // spend with "(Already at full HP)" (the filed run's audit lie).
     expect(healingRoll.logHealingToSSE).toHaveBeenCalledWith(campaignName, expect.objectContaining({
       targetName: 'EvasiveFighter',
       actualHeal: 18,
       newHp: 78,
       maxHp: 112,
     }));
-    // ability_use audit: "Regained 18 HP", never "(Already at full HP)" beside a spend.
     const abilityUse = addEntry.mock.calls.find(([, entry]) => entry.type === 'ability_use');
+    expect(abilityUse).toBeDefined();
     expect(abilityUse[1].description).toContain('1d12 + 7 + 2 = 18 (Regained 18 HP)');
     expect(abilityUse[1].description).not.toContain('Already at full HP');
-    // Result-stage payload face: (78 / 112 HP), +18 restored.
+
+    // ── RESULT-STAGE payload face: (78 / 112 HP), +18 restored.
     expect(result).toMatchObject({ targetName: 'EvasiveFighter', actualHeal: 18, targetCurrentHp: 78, targetMaxHp: 112 });
   });
 
@@ -210,6 +210,7 @@ describe('HoH application leg — clamps on the live row the gate resolved', () 
 
     const result = await payload.confirmHeal('Bandit 1');
 
+    expect(result).not.toBeNull();
     expect(result.refusal).toBeUndefined();
     expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(capturedCs, 'Bandit 1', 18, campaignName);
   });

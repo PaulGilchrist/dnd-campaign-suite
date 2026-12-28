@@ -1,20 +1,28 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:31:02
 /**
  * Roadmap Item 8 — App-shell contract for the LEVEL UP celebration.
  *
- * Rides the App.runtime-events.test.jsx harness with the REAL runtime-state
- * module (importActual), so the celebration's detection seam is exercised
- * through the production echo-adoption lanes:
- *  - `change-<campaign>-<Char>` full-bucket echo (another client awarded XP
- *    through the runtime 'xp' key) → celebration on THIS client;
- *  - `character-update-*` echo (milestone level grant saved through the
- *    wizard's level field) → celebration on THIS client;
- *  - the per-row "Open wizard" button routes the EXISTING edit-wizard entry
+ * Owns the two App-level seams no sibling pins, riding the
+ * App.runtime-events.test.jsx harness with the REAL runtime-state module
+ * (importActual) so the celebration is proven on the production
+ * echo-adoption lanes:
+ *  - the `change-<campaign>-<Char>` full-bucket echo (another client awarded
+ *    XP through the runtime 'xp' key) CELEBRATES on THIS client — and the
+ *    banner's "Open wizard" button routes the EXISTING edit-wizard entry
  *    (handleEditCharacter + the wizard's activeCharacter seed) for the
- *    crossing character — pinned via the shared MockWizard doubles;
- *  - milestone-mode XP echoes stay silent (XP is not the advancement canon
- *    there); dismissal is by click only.
+ *    crossing character, pinned via the shared MockWizard doubles;
+ *  - the `character-update-*` echo (milestone level grant saved through the
+ *    wizard's level field) mirrors into the roster and CELEBRATES on THIS
+ *    client — the milestone lane's App-side detection seam.
+ *
+ * Deliberately NOT re-pinned here (sibling homes):
+ *  - raw echo mechanics (roster-entry replace, replace-object adoption,
+ *    never-re-POST) → App.runtime-events.test.jsx;
+ *  - detection gating (milestone-XP silence, sub-threshold, past-max, cold
+ *    baseline, unarmed seed moves), merged crossings, dismissal (× /
+ *    Continue), per-row handoff semantics, roster-floor clamp and origin
+ *    doors → components/level-up/LevelUpCelebration*.test.jsx.
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -251,7 +259,6 @@ describe('App - LEVEL UP celebration (roadmap Item 8)', () => {
     global.fetch = vi.fn(() => Promise.resolve(jsonResponse({})));
 
     campaignService.updateCharacter.mockImplementation(async () => {});
-    getCharacterFoldersReset();
     loadMaps.mockResolvedValue({ maps: [] });
   });
 
@@ -281,7 +288,7 @@ describe('App - LEVEL UP celebration (roadmap Item 8)', () => {
     expect(banner).not.toBeInTheDocument();
   });
 
-  it('celebrates a milestone level grant landing through the character-update echo, then opens that character in the wizard', async () => {
+  it('celebrates a milestone level grant landing through the character-update echo (roster mirror lane)', async () => {
     await renderInCampaign();
 
     await dispatch({
@@ -292,37 +299,5 @@ describe('App - LEVEL UP celebration (roadmap Item 8)', () => {
     const banner = screen.getByText('LEVEL UP!').closest('.level-up-banner');
     expect(banner).toHaveTextContent('Legolas');
     expect(banner).toHaveTextContent('Level 4 → 5');
-
-    fireEvent.click(screen.getByText('Open wizard'));
-    await waitFor(() => {
-      expect(screen.getByTestId('character-wizard')).toBeInTheDocument();
-    });
-    expect(screen.getByTestId('editing-character')).toHaveTextContent('Legolas');
-  });
-
-  it('a milestone-mode XP echo never celebrates (XP is not the advancement canon there)', async () => {
-    await renderInCampaign();
-    await dispatch({ key: 'change-test-campaign-Legolas', data: { xp: 3000 } });
-    expect(screen.queryByText('LEVEL UP!')).not.toBeInTheDocument();
-  });
-
-  it('dismisses by click without opening the wizard', async () => {
-    await renderInCampaign();
-    await dispatch({ key: 'change-test-campaign-Aragorn', data: { xp: 350 } });
-    expect(screen.getByText('LEVEL UP!')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByText('Continue'));
-    await waitFor(() => {
-      expect(screen.queryByText('LEVEL UP!')).not.toBeInTheDocument();
-    });
-    expect(screen.queryByTestId('character-wizard')).not.toBeInTheDocument();
   });
 });
-
-function getCharacterFoldersReset() {
-  // Re-arm hoisted service doubles that tests may have spent.
-  campaignService.createCharacter.mockImplementation(
-    async (_campaign, characterData) => ({ character: characterData }),
-  );
-  campaignService.deleteCharacter.mockImplementation(async () => {});
-}

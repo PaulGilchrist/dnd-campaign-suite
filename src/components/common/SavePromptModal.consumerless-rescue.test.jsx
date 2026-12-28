@@ -1,16 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:51:48
 // SavePromptModal — consumerless-replay rescue wiring
 // (bug-shieldbash-save-resolved-after-reload-is-a-dead-end). The row-writing
 // + FT-082 restore contract lives in savePrompt.js
 // (.consumerless-resolution.test.js); this file pins only the MODAL seam:
-//  • Done on a rolled result calls resolveConsumerlessSavePrompt BEFORE the
-//    queue advances, carrying the front prompt + the rolled outcome fields
-//    (the lane decides orphan-vs-live by the page-local registry/bucket);
+//  • Done on a rolled result calls resolveConsumerlessSavePrompt ONCE with
+//    the front prompt + the rolled outcome fields, BEFORE the queue advance
+//    (dropPendingSavePrompt) — the lane decides orphan-vs-live by the
+//    page-local registry/bucket; a rolled result alone never trips the lane;
 //  • an un-rolled Dismiss calls it with a null detail (lapse-without-roll
-//    copy, never a fabricated save_result);
-//  • the local save-result / save-dismissed dispatches stay byte-unchanged
-//    (live-chain consumers must keep receiving them).
+//    copy, never a fabricated save_result).
+// Owned elsewhere, not re-pinned here: the local save-result / save-dismissed
+// dispatch contracts (.save-dismissed), arrival-key hygiene (.dismiss-hygiene),
+// the snapshot-adopted prompt's Dismiss rescue (.reload-replay).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -20,7 +22,7 @@ import { rollD20 } from '../../services/dice/diceRoller.js';
 import { computeAuraBonus } from '../../services/combat/auras/auraOfProtection.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { setupDefaults, cleanupDefaults, createCharacter } from './SavePromptModal.test-utils.jsx';
-import { resolveConsumerlessSavePrompt } from '../../services/automation/common/savePrompt.js';
+import { resolveConsumerlessSavePrompt, dropPendingSavePrompt } from '../../services/automation/common/savePrompt.js';
 
 // ── Mocks ──
 
@@ -124,7 +126,7 @@ afterEach(() => {
 });
 
 describe('SavePromptModal — consumerless-replay rescue seam', () => {
-  it('Done on a rolled result hands the lane the front prompt + outcome detail', async () => {
+  it('Done on a rolled result hands the lane the front prompt + outcome detail, before the queue advance', async () => {
     renderModal();
     await openPrompt();
 
@@ -132,10 +134,9 @@ describe('SavePromptModal — consumerless-replay rescue seam', () => {
     await waitFor(() => {
       expect(screen.getByText(/SAVE FAILURE/)).toBeInTheDocument();
     });
+    // Rolling alone never trips the rescue lane — only the Done submit does.
     expect(resolveConsumerlessSavePrompt).not.toHaveBeenCalled();
 
-    let dispatched = null;
-    window.addEventListener('save-result', (e) => { dispatched = e.detail; });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
     expect(resolveConsumerlessSavePrompt).toHaveBeenCalledTimes(1);
@@ -158,24 +159,23 @@ describe('SavePromptModal — consumerless-replay rescue seam', () => {
       total: 6,
       saveBonus: -1,
     });
-    // Live-chain dispatch contract unchanged: the local save-result event still
-    // rides the adjudication (the rescue lane never replaces it).
-    expect(dispatched).toMatchObject({ promptId: 'orphan-prompt-1', success: false });
+    // The rescue must run BEFORE the queue advance (dropPendingSavePrompt)
+    // so the lane never sees its row already dropped — the documented
+    // ordering contract in submitResultAndClear (SavePromptModal.jsx).
+    expect(resolveConsumerlessSavePrompt.mock.invocationCallOrder[0])
+      .toBeLessThan(dropPendingSavePrompt.mock.invocationCallOrder[0]);
   });
 
   it('un-rolled Dismiss calls the lane with a null detail (no fabricated roll)', async () => {
     renderModal();
     await openPrompt();
 
-    let dismissed = null;
-    window.addEventListener('save-dismissed', (e) => { dismissed = e.detail; });
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 
     expect(resolveConsumerlessSavePrompt).toHaveBeenCalledTimes(1);
     const [campaign, prompt, detail] = resolveConsumerlessSavePrompt.mock.calls[0];
     expect(campaign).toBe('test-campaign');
-    expect(prompt).toMatchObject({ promptId: 'orphan-prompt-1', sourceName: 'Shield Bash' });
+    expect(prompt).toMatchObject({ promptId: 'orphan-prompt-1', targetName: 'Goblin' });
     expect(detail).toBeNull();
-    expect(dismissed).toMatchObject({ promptId: 'orphan-prompt-1' });
   });
 });

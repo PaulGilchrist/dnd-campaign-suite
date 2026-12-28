@@ -1,11 +1,11 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:21:26
 // Dialog-semantics pin for ShortRestModal (backlog 2026-11-10 HD): the shell that
 // historically sat OUTSIDE the shared role="dialog" tier now carries
 // role="dialog" + aria-modal="true" + aria-labelledby → visible <h3> heading,
 // mirroring the DeleteConfirmModal-class pattern (aria-modal + heading-
-// labelled-by). Also pins that the semantics migration left button behavior
-// untouched (Cancel → onClose only, zero writes/log rows).
+// labelled-by). Also owns the Cancel-click contract (onClose only, zero
+// writes/log rows) that ShortRestModal.test.jsx's 'closing' lane delegates here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import ShortRestModal from './ShortRestModal.jsx';
@@ -100,21 +100,16 @@ describe('ShortRestModal dialog semantics', () => {
     getRuntimeValueMock.mockImplementation(() => null);
   });
 
-  it('the existing shell is the live [role="dialog"] element', () => {
+  it('the shell is the single live role="dialog" element — aria-modal, labelled by its visible "Short Rest" heading', () => {
     renderModal();
     const dialogs = document.querySelectorAll('[role="dialog"]');
     expect(dialogs).toHaveLength(1);
     const shell = dialogs[0];
-    expect(shell.classList.contains('short-rest-modal')).toBe(true);
+    // The dialog role sits on the shell itself — the pre-migration shell sat
+    // OUTSIDE the dialog tier, so this is the regression this lane exists for.
+    expect(shell).toHaveClass('short-rest-modal');
     expect(shell.getAttribute('aria-modal')).toBe('true');
-  });
-
-  it('is labelled by its visible "Short Rest" heading', () => {
-    renderModal();
-    const shell = document.querySelector('[role="dialog"]');
-    const labelledBy = shell.getAttribute('aria-labelledby');
-    expect(labelledBy).toBeTruthy();
-    const heading = document.getElementById(labelledBy);
+    const heading = document.getElementById(shell.getAttribute('aria-labelledby'));
     expect(heading).not.toBeNull();
     expect(heading.tagName).toBe('H3');
     expect(heading.textContent).toContain('Short Rest');
@@ -122,7 +117,7 @@ describe('ShortRestModal dialog semantics', () => {
     expect(screen.getByRole('dialog', { name: /Short Rest/ })).toBe(shell);
   });
 
-  it('button behavior is unchanged by the semantics migration', () => {
+  it('Cancel closes via onClose only — zero writes, zero log rows', () => {
     const { onClose, onComplete } = renderModal();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledTimes(1);

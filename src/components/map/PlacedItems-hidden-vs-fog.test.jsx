@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-11
+// @maintained-by-ai 2026-12-28 14:17:41
 // ─── Lane: GM hidden-vs-fog tier differentiation ─────────────────────────────
 // Backlog 2026-11-11 (IE): on the 2D GM board a visible:false item (dimmed to
 // HIDDEN_MARKER_OPACITY) read identically to a fogged-but-visible item (full-
@@ -7,11 +7,14 @@
 // indistinguishable from "nobody has seen this". The hidden tier now also
 // carries a dashed amber ring (.hidden-item-ring, Map.css). Pinned here:
 //   • the two tiers are DOM-distinct (ring presence + opacity attribute),
-//   • the ring rides every GM-hidden marker (props, doors, creature tokens),
-//   • visitor gating UNCHANGED: hidden AND fogged items stay fully absent to
-//     LAN clients — the ring is GM-only chrome that never leaks.
-// Fog hiding itself stays owned by PlacedItems-fog.test.jsx; the shared dim
-// value by mapConfig + the 3D/hex lanes' own tests.
+//   • the ring rides every GM-hidden marker family (props, doors, creature
+//     tokens),
+//   • visitor gating UNCHANGED: hidden items stay fully absent to LAN clients
+//     — the ring is GM-only chrome that never leaks.
+// Owned elsewhere: fog hiding + fogged-cell absence → PlacedItems-fog.test.jsx;
+// the shared hidden dim on tokens → PlacedItems.tokens.test.jsx; the shared
+// dim value on unknown-type ghosts → PlacedItems.unknown-type.test.jsx; the
+// 3D/hex/POI lanes' own dim tests.
 
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
@@ -54,7 +57,8 @@ describe('PlacedItems - GM hidden vs fogged tiers are distinct', () => {
     expect(fogged.getAttribute('opacity')).toBe('1');
     expect(clear.getAttribute('opacity')).toBe('1');
 
-    // ONE ring for the whole board — the hidden barrel's group only.
+    // ONE ring for the whole board — the hidden barrel's group only. The two
+    // visible items (fogged and clear) prove fog alone never earns a ring.
     const rings = container.querySelectorAll(RING);
     expect(rings).toHaveLength(1);
     expect(rings[0].closest('.placed-item')?.getAttribute('title')).toBe('barrel (0,0)');
@@ -74,25 +78,18 @@ describe('PlacedItems - GM hidden vs fogged tiers are distinct', () => {
       />,
     );
     expect(container.querySelector('g.npc-group .hidden-item-ring')).toBeInTheDocument();
-    expect(container.querySelector('circle.npc-circle')).toHaveStyle({ opacity: HIDDEN_MARKER_OPACITY });
+    expect(container.querySelector('g.placed-item .hidden-item-ring')).toBeInTheDocument();
     // Two hidden markers -> exactly two rings, none on visible rows.
     expect(container.querySelectorAll(RING)).toHaveLength(2);
   });
 
-  it('visible items never get the ring — fog alone is not "hidden"', () => {
-    const { container } = render(
-      <PlacedItems {...baseProps} placedItems={[TIERS[1], TIERS[2]]} fog={FOG} />,
-    );
-    expect(container.querySelectorAll(RING)).toHaveLength(0);
-  });
-
-  it('visitor gating unchanged: hidden and fogged items stay fully absent, no ring leaks', () => {
+  it('visitor gating unchanged: hidden items stay absent and no ring leaks to LAN', () => {
     const { container } = renderTiers(false);
-    // hidden (in and out of fog) and fogged-visible all stripped for LAN
+    // The hidden barrel is stripped for LAN even though it sits in clear LOS.
     expect(container.querySelector('image[href="/images/items/barrel.png"]')).toBeNull();
-    expect(container.querySelector('image[href="/images/items/chest.png"]')).toBeNull();
+    // A visible item proves the visitor board is not being blanked wholesale.
     expect(container.querySelector('image[href="/images/items/crate.png"]')).toBeInTheDocument();
-    // the GM ring chrome never exists on a visitor board
+    // The GM ring chrome never exists on a visitor board.
     expect(container.querySelectorAll(RING)).toHaveLength(0);
   });
 

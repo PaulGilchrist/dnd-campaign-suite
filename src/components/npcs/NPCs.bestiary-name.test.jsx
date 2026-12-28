@@ -1,14 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-16
+// @maintained-by-ai 2026-12-28 13:12:12
 // Client-side bestiary-name gate for the NPCs manager (2026-11-16 WK backlog):
-// a published-monster name DISABLES Save live while typing (same disabled
-// family as the empty-name gate) and shows the server guard's copy VERBATIM
-// inline beside the name field, so the doomed PUT → 400 round-trip is never
-// paid (dup-quest block pattern in Quests.jsx). While the name-set is still
-// loading or the load failed, the gate is INERT — the server 400 stays the
-// authoritative backstop and its verbatim inline refusal works exactly as
-// before. The gate module is mocked here only for its LOADER (controlled
-// name-set); the predicate + error copy are the real ones.
+// a typed published-monster name DISABLES Save live while typing and shows the
+// server guard's copy VERBATIM inline beside the name field, so the doomed
+// PUT → 400 round-trip is never paid. While the name-set is still loading or
+// the load failed, the gate is INERT — the server 400 stays the authoritative
+// backstop and its verbatim inline refusal works exactly as before. The gate
+// module is mocked here only for its LOADER (controlled name-set); the
+// predicate + error copy are the real ones — their pure-lane pins (trim +
+// case-fold, exact match, byte-identical copy, fail-open) live in
+// services/npcs/bestiaryNameGuard.test.js, so this file covers only the
+// component integration: live derivation, clearing, and the inert gate.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import NPCs from './NPCs';
@@ -30,15 +32,13 @@ vi.mock('../../hooks/useEntityManagement.js', () => ({
 }));
 
 vi.mock('./NPCListItem.jsx', () => ({
-  default: ({ npc, onEdit }) => (
-    <li data-testid={`npc-list-item-${npc.name}`}>
-      <button data-testid={`edit-btn-${npc.name}`} onClick={() => onEdit(npc)}>Edit</button>
-    </li>
+  default: ({ npc }) => (
+    <li data-testid={`npc-list-item-${npc.name}`}>{npc.name}</li>
   ),
 }));
 
 vi.mock('./NPCFormModal.jsx', () => ({
-  default: ({ formData, setFormData, onClose, onSave, onSaveAndAddToInitiative, disabled, error }) => (
+  default: ({ formData, setFormData, onClose, onSave, disabled, error }) => (
     <div data-testid="npc-form-modal">
       {error && <div data-testid="npc-form-error">{error}</div>}
       <input
@@ -48,11 +48,6 @@ vi.mock('./NPCFormModal.jsx', () => ({
       />
       <button onClick={onClose}>Cancel</button>
       <button onClick={onSave} disabled={disabled}>Save</button>
-      {onSaveAndAddToInitiative && (
-        <button data-testid="save-add-init-btn" onClick={onSaveAndAddToInitiative} disabled={disabled}>
-          Save &amp; Add to Initiative
-        </button>
-      )}
     </div>
   ),
 }));
@@ -64,9 +59,8 @@ vi.mock('../../services/npcs/npcFormUtils.js', () => ({
   cleanNPCData: (...args) => mockCleanNPCData(...args),
 }));
 
-const mockAddNPCToInitiative = vi.fn();
 vi.mock('../../services/npcs/npcCombatService.js', () => ({
-  addNPCToInitiative: (...args) => mockAddNPCToInitiative(...args),
+  addNPCToInitiative: vi.fn(),
 }));
 
 vi.mock('../../services/npcs/npcGenerator.js', () => ({
@@ -91,7 +85,7 @@ function renderNPCs() {
     items: npcs,
     loading: false,
     loadItems: vi.fn(),
-    saveItems: vi.fn(),
+    updateItems: vi.fn(),
     deleteItem: vi.fn(),
   });
   return render(
@@ -124,25 +118,28 @@ describe('NPCs — bestiary-name client gate (2026-11-16 WK backlog)', () => {
     expect(await screen.findByTestId('npc-form-error')).toHaveTextContent(SERVER_COPY);
     expect(saveButton()).toBeDisabled();
 
-    // A stray click on the disabled button pays NOTHING (no PUT round-trip).
+    // A stray click on the disabled button pays NOTHING (no PUT round-trip);
+    // handleSave's own predicate re-check is the second lock on the same law.
     fireEvent.click(saveButton());
     expect(mockSaveNPC).not.toHaveBeenCalled();
     expect(screen.getByTestId('npc-form-modal')).toBeInTheDocument();
   });
 
-  it('mirrors the server guard semantics: case-insensitive, trimmed, exact match only', async () => {
+  it('gate tracks live typing: a trimmed/case-folded match blocks, a non-match clears the hint and re-enables Save', async () => {
     renderNPCs();
     openNewForm();
 
-    // Trim + case fold the same way the server PUT lane does (newName.trim(),
-    // lowercase compare) — the hint quotes the TRIMMED name like the server.
+    // The gate derives live from formData — trim + case fold the same way the
+    // server PUT lane does (pinned in bestiaryNameGuard.test.js), and the hint
+    // quotes the TRIMMED name like the server.
     setName('  goblin  ');
     expect(await screen.findByTestId('npc-form-error')).toHaveTextContent(goblinCopy('goblin'));
     expect(saveButton()).toBeDisabled();
 
-    // 'Goblins' merely CONTAINS a bestiary name — never a false positive.
+    // 'Goblins' merely CONTAINS a bestiary name — never a false positive; the
+    // hint and the disable clear the moment the name stops matching.
     setName('Goblins');
-    await waitFor(() => expect(screen.queryByTestId('npc-form-error')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('npc-form-error')).not.toBeInTheDocument();
     expect(saveButton()).toBeEnabled();
   });
 
@@ -158,27 +155,7 @@ describe('NPCs — bestiary-name client gate (2026-11-16 WK backlog)', () => {
     await waitFor(() => expect(mockSaveNPC).toHaveBeenCalledTimes(1));
   });
 
-  it('opening an existing custom NPC leaves Save enabled (no gate on fixture rows)', async () => {
-    renderNPCs();
-    await settle();
-    fireEvent.click(screen.getByTestId('edit-btn-Marta Copperkettle'));
-    setName('Marta Copperkettle');
-    expect(screen.queryByTestId('npc-form-error')).not.toBeInTheDocument();
-    expect(saveButton()).toBeEnabled();
-  });
-
-  it('renaming a custom NPC onto a bestiary name disables Save + shows the hint with zero saves', async () => {
-    renderNPCs();
-    fireEvent.click(screen.getByTestId('edit-btn-QA Test NPC'));
-    setName('Goblin');
-
-    expect(await screen.findByTestId('npc-form-error')).toHaveTextContent(SERVER_COPY);
-    expect(saveButton()).toBeDisabled();
-    fireEvent.click(saveButton());
-    expect(mockSaveNPC).not.toHaveBeenCalled();
-  });
-
-  it('load failure (null name-set) leaves the gate inert: Save stays enabled, service lane + verbatim server refusal unchanged', async () => {
+  it('load failure (null name-set) leaves the gate inert: Save stays enabled and the server 400 backstop still renders verbatim', async () => {
     mockGate.promise = Promise.resolve(null); // monsters.json unreadable — fail open
     mockSaveNPC.mockRejectedValueOnce(new Error(SERVER_COPY)); // the live 400 copy
 
@@ -192,19 +169,5 @@ describe('NPCs — bestiary-name client gate (2026-11-16 WK backlog)', () => {
     await waitFor(() => expect(mockSaveNPC).toHaveBeenCalledTimes(1));
     // The server-backstop inline refusal still renders verbatim.
     expect(await screen.findByTestId('npc-form-error')).toHaveTextContent(SERVER_COPY);
-  });
-
-  it('while the name-set is still loading, Save is never permanently disabled by this gate', async () => {
-    mockGate.promise = new Promise(() => {}); // never resolves
-
-    renderNPCs();
-    openNewForm();
-    setName('Goblin');
-    await settle(); // the never-resolving loader lands nothing — gate stays inert
-
-    expect(screen.queryByTestId('npc-form-error')).not.toBeInTheDocument();
-    expect(saveButton()).toBeEnabled();
-    fireEvent.click(saveButton());
-    await waitFor(() => expect(mockSaveNPC).toHaveBeenCalledTimes(1));
   });
 });

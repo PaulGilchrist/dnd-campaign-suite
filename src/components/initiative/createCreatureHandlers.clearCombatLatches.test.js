@@ -1,16 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 12:48:52
 // Regression wiring (bug-round-reuse-after-clear-drops-once-per-turn-riders):
 // Initiative "Clear" is the board-wide new-combat seam (CLA-100) — the ONLY
 // lane that resets combatSummary.round to 1 — so it must evict the closing
 // board's once-per-turn latch stamps exactly where it already resets the Dread
-// Ambush once-per-combat latch. This pins the seam call (closing roster,
+// Ambush once-per-combat latch. OWNED here: the seam call (closing roster,
 // monsters INCLUDED: an EB re-join lands the same bare name and re-collides on
-// its stale `_<Feat>_usedRound`); the eviction semantics live in
-// oncePerTurn.clearCombatLatches.test.js. Declined/Closed faces stay inert.
+// its stale `_<Feat>_usedRound`) and the eviction-BEFORE-Dread-ambush-nulls
+// ordering law. The eviction semantics live in oncePerTurn.clearCombatLatches
+// .test.js; the confirmClear body (board wipe, phase, rewards) in
+// createCreatureHandlers.test.jsx; the audit row in
+// createCreatureHandlers.board-eviction-row.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createCreatureHandlers } from './createCreatureHandlers.js';
-import { clearCombat } from '../../services/encounters/initiativeService.js';
 import { clearCombatLatches } from '../../services/automation/common/oncePerTurn.js';
 import * as runtimeState from '../../hooks/runtime/useRuntimeState.js';
 
@@ -54,6 +56,7 @@ function makeHandlers() {
             { name: 'Goblin', type: 'npc', currentHp: 0 },
         ],
     };
+    const requestClearConfirm = vi.fn();
     const handlers = createCreatureHandlers({
         combatSummary,
         campaignName,
@@ -64,10 +67,10 @@ function makeHandlers() {
         setActiveCreatureName: vi.fn(),
         characters: [{ name: 'Alice' }, { name: 'Bob' }],
         isLocalhost: true,
-        requestClearConfirm: vi.fn(),
+        requestClearConfirm,
         showToast: vi.fn(),
     });
-    return { handlers, combatSummary };
+    return { handlers, requestClearConfirm };
 }
 
 beforeEach(() => {
@@ -75,17 +78,16 @@ beforeEach(() => {
 });
 
 describe('confirmClear — new-combat latch eviction seam', () => {
-    it('evicts the CLOSING roster\'s latches (players AND joined monsters) after the board wipe', () => {
+    it('evicts the CLOSING roster\'s latches (players AND joined monsters) before the Dread Ambush nulls', () => {
         const { handlers } = makeHandlers();
 
         handlers.confirmClear();
 
-        // CLA-100 order held: board wiped to round 1 first, then the old
-        // combat's latches go — the closing roster (round 4, Goblin included),
-        // never the re-baked players-only summary.
+        // CLA-100: the eviction carries the CLOSING roster (round-4 board,
+        // Goblin included) captured BEFORE the wipe — never the re-baked
+        // players-only summary the mock clearCombat returns.
         expect(clearCombatLatches).toHaveBeenCalledTimes(1);
         expect(clearCombatLatches).toHaveBeenCalledWith(campaignName, ['Alice', 'Bob', 'Goblin']);
-        expect(clearCombat).toHaveBeenCalledTimes(1);
 
         // ORDERING LAW (bug-clear-latch-eviction-resurrects-stamps): the latch
         // eviction is dispatched BEFORE the Dread Ambush nulls. Both lanes POST
@@ -93,31 +95,20 @@ describe('confirmClear — new-combat latch eviction seam', () => {
         // body already carries the nulls, so no same-bucket arrival order can
         // resurrect a stamp.
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Alice', 'dreadAmbushSpeedActive', null, campaignName);
-        const latchCallOrder = clearCombatLatches.mock.invocationCallOrder[0];
-        const dreadCallOrder = Math.min(...runtimeState.setRuntimeValue.mock.calls
-            .map((call, i) => call[1] === 'dreadAmbushSpeedActive' ? runtimeState.setRuntimeValue.mock.invocationCallOrder[i] : Infinity));
-        expect(latchCallOrder).toBeLessThan(dreadCallOrder);
+        const setCalls = runtimeState.setRuntimeValue.mock.calls;
+        const dreadIndex = setCalls.findIndex((call) => call[1] === 'dreadAmbushSpeedActive');
+        expect(dreadIndex).toBeGreaterThanOrEqual(0); // anchor: the null lane actually ran
+        expect(clearCombatLatches.mock.invocationCallOrder[0])
+            .toBeLessThan(runtimeState.setRuntimeValue.mock.invocationCallOrder[dreadIndex]);
     });
 
     it('handleClear alone (prompt merely armed, never confirmed) evicts nothing', () => {
-        const requestClearConfirm = vi.fn();
-        const combatSummary = { round: 2, creatures: [{ name: 'Alice', type: 'player', currentHp: 20 }] };
-        const handlers = createCreatureHandlers({
-            combatSummary,
-            campaignName,
-            campaignNpcs: [],
-            setNpcImages: vi.fn(),
-            overlays: [],
-            setCombatSummary: vi.fn(),
-            setActiveCreatureName: vi.fn(),
-            characters: [{ name: 'Alice' }],
-            isLocalhost: true,
-            requestClearConfirm,
-            showToast: vi.fn(),
-        });
+        const { handlers, requestClearConfirm } = makeHandlers();
 
         handlers.handleClear();
 
+        // Arming the host prompt is the ONLY effect — the latch seam waits for
+        // the host's confirmClear resume.
         expect(requestClearConfirm).toHaveBeenCalledWith(true);
         expect(clearCombatLatches).not.toHaveBeenCalled();
     });

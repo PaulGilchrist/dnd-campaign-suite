@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 14:27:09
 // Regression: bug-new-initiative-roll-pendingoa-drop-never-fires — the pendingOAs
 // drop law ("a new initiative roll retires every pending trigger marker") lived
 // ONLY in Initiative.jsx's `initiative-rolled` listener, while addNPCToInitiative
@@ -13,8 +13,13 @@
 // Mock setup mirrors sibling npcCombatService.test.js (the transport stubs only);
 // the pendingOAs module rides the REAL implementation, per the
 // pendingOpportunityAttacks.test.js doctrine, so the eviction WRITE bytes are
-// pinned here. No `initiative-rolled` listener is registered in this file — that
-// absence is the regression condition: the assertions measure the producer.
+// pinned here. No `initiative-rolled` listener is registered in the drop test —
+// that absence is the regression condition: the assertions measure the producer.
+// Scope notes (not re-pinned here): the empty-bucket zero-write guard is
+// unit-pinned in services/combat/pendingOpportunityAttacks.test.js — the
+// producer calls clearAllPendingOas unconditionally, so "nothing pending"
+// adds no producer-side branch; the refusal zero-write censuses (storage/
+// fetch/roll) are pinned in sibling npcCombatService.test.js.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -62,11 +67,10 @@ beforeEach(() => {
   loadCombatSummary.mockResolvedValue(null);
   primeBucket(armedBucket());
   global.fetch = vi.fn(() => Promise.resolve({ ok: true }));
-  vi.spyOn(window, 'confirm').mockReturnValue(false);
 });
 
 describe('addNPCToInitiative — pendingOAs drop law at the PRODUCER (Initiative unmounted)', () => {
-  it('an accepted add evicts the bucket with one key DELETE, drain-to-evict style', async () => {
+  it('an accepted add evicts the armed bucket with one key DELETE, drain-to-evict style', async () => {
     const result = await addNPCToInitiative(CAMPAIGN, npc());
 
     expect(result).toBe('added');
@@ -75,25 +79,23 @@ describe('addNPCToInitiative — pendingOAs drop law at the PRODUCER (Initiative
     expect(oaWrites()).toHaveLength(0); // never a `pendingOAs:{}` POST
   });
 
-  it('nothing pending ⇒ zero writes (no honest-404 DELETE churn)', async () => {
-    primeBucket(null);
-
-    await expect(addNPCToInitiative(CAMPAIGN, npc())).resolves.toBe('added');
-
-    expect(deleteRuntimeKey).not.toHaveBeenCalled();
-    expect(oaWrites()).toHaveLength(0);
-  });
-
   it('a refused add (name already on the board) drops NOTHING and dispatches no roll', async () => {
     loadCombatSummary.mockResolvedValue({
       round: 2,
       creatures: [{ name: 'Grixxa', type: 'npc', initiative: '9' }],
     });
+    const rolledListener = vi.fn();
+    window.addEventListener('initiative-rolled', rolledListener);
+    try {
+      const result = await addNPCToInitiative(CAMPAIGN, npc());
 
-    const result = await addNPCToInitiative(CAMPAIGN, npc());
-
-    expect(result).toBe('already');
-    expect(deleteRuntimeKey).not.toHaveBeenCalled();
-    expect(oaWrites()).toHaveLength(0);
+      expect(result).toBe('already');
+      // The dup check must WIN over the seam: no eviction, no event.
+      expect(deleteRuntimeKey).not.toHaveBeenCalled();
+      expect(oaWrites()).toHaveLength(0);
+      expect(rolledListener).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('initiative-rolled', rolledListener);
+    }
   });
 });
