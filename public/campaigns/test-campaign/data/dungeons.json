@@ -1,0 +1,17 @@
+[
+  {
+    "name": "Undermountain",
+    "description": "",
+    "atmosphere": "",
+    "tags": "",
+    "notes": "",
+    "rooms": [
+      {
+        "id": "14ecac92-7435-4879-9af8-caf08ca39bda",
+        "name": "Guard Room",
+        "description": "Two goblin sentries eye the party from behind a barred door."
+      }
+    ],
+    "updatedAt": 1798319532068
+  }
+]

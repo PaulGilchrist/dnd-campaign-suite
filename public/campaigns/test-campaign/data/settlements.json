@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Ironhaven",
+    "size": "town",
+    "description": "A bustling mining town built into the side of a cliff",
+    "playerDescription": "Forge-light and coal smoke rise from a town carved into the cliff — the Ironforge clan's halls lie beneath the streets.",
+    "atmosphere": "Gritty but friendly, with a strong sense of community",
+    "government": "Merchant council led by Mayor Thorn",
+    "population": "5,000 souls",
+    "services": [
+      {
+        "type": "tavern",
+        "name": "The Rusty Anchor",
+        "description": "Rooms above the taproom; the common room hosts the clan's news."
+      }
+    ],
+    "notableNPCs": [],
+    "rumors": [
+      "Caravans avoid the old road after dusk — something in the mines answers with picking sounds that are not picking."
+    ],
+    "tags": "mining, cliffside, dwarven-influenced",
+    "notes": "Home to the Ironforge clan",
+    "threat": "The town's protective wards require a sacrifice that the current generation is unwilling to make.",
+    "updatedAt": 1796922338897
+  },
+  {
+    "name": "Neverwinter",
+    "size": "village",
+    "description": "",
+    "playerDescription": "",
+    "atmosphere": "",
+    "government": "",
+    "population": "",
+    "services": [],
+    "notableNPCs": [],
+    "rumors": [],
+    "tags": "",
+    "notes": "",
+    "threat": "",
+    "updatedAt": 1797452312789
+  }
+]

@@ -1,0 +1,154 @@
+{
+  "name": "Disciplined_Monk",
+  "level": 20,
+  "alignment": "Neutral Good",
+  "abilities": [
+    {
+      "name": "Strength",
+      "baseScore": 8,
+      "featIncrease": 11,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Dexterity",
+      "baseScore": 14,
+      "featIncrease": 1,
+      "backgroundIncrease": 0,
+      "miscIncrease": 2
+    },
+    {
+      "name": "Constitution",
+      "baseScore": 12,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 2
+    },
+    {
+      "name": "Intelligence",
+      "baseScore": 10,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Wisdom",
+      "baseScore": 16,
+      "featIncrease": 1,
+      "backgroundIncrease": 1,
+      "miscIncrease": 2
+    },
+    {
+      "name": "Charisma",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    }
+  ],
+  "class": {
+    "name": "Monk",
+    "subclass": {
+      "name": "Warrior of the Open Hand"
+    },
+    "divineOrder": "",
+    "primalOrder": ""
+  },
+  "expertSkills": [
+    "Arcana"
+  ],
+  "feats": [
+    "Boon Of Combat Prowess",
+    "Boon Of Fate",
+    "Boon Of Fortitude",
+    "Boon Of Recovery",
+    "Boon Of Skill",
+    "Boon Of Speed",
+    "Magic Initiate"
+  ],
+  "fightingStyles": [],
+  "race": {
+    "name": "Human",
+    "subrace": {
+      "name": "Human"
+    }
+  },
+  "immunities": [],
+  "inventory": {
+    "backpack": [
+      "Ration",
+      "Hempen Rope",
+      "Bedroll",
+      "Leather",
+      "Shield",
+      "Quarterstaff"
+    ],
+    "equipped": [
+      "Quarterstaff",
+      "Leather",
+      "Shield"
+    ],
+    "gold": 10,
+    "magicItems": []
+  },
+  "languages": [
+    "Common",
+    "Dwarvish"
+  ],
+  "resistances": [],
+  "skillProficiencies": [
+    "Athletics",
+    "History",
+    "Insight",
+    "Perception",
+    "Religion",
+    "Acrobatics",
+    "Animal Handling",
+    "Arcana",
+    "Deception",
+    "Intimidation",
+    "Investigation",
+    "Medicine",
+    "Nature",
+    "Performance",
+    "Persuasion",
+    "Sleight of Hand",
+    "Stealth",
+    "Survival"
+  ],
+  "toolProficiencies": [
+    "Calligrapher's Supplies"
+  ],
+  "specialActions": [],
+  "spells": [],
+  "magicInitiateInstances": [],
+  "rules": "2024",
+  "xp": 0,
+  "xpMode": "milestone",
+  "background": "Acolyte",
+  "focusPoints": 20,
+  "maxFocusPoints": 17,
+  "fanaticalFocusUsed": false,
+  "imagePath": "",
+  "currentHitPoints": null,
+  "featAbilityChoices": {
+    "Boon Of Combat Prowess-0": {
+      "assignment": "Wisdom"
+    },
+    "Boon Of Fate-3": {
+      "assignment": "Strength"
+    },
+    "Boon Of Fortitude-4": {
+      "assignment": "Strength"
+    },
+    "Boon Of Recovery-6": {
+      "assignment": "Strength"
+    },
+    "Boon Of Skill-7": {
+      "assignment": "Strength"
+    },
+    "Boon Of Speed-8": {
+      "assignment": "Strength"
+    }
+  }
+}

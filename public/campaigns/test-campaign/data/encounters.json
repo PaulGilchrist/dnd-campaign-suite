@@ -1,0 +1,42 @@
+{
+  "encounters": [
+    {
+      "name": "test-encounter",
+      "savedAt": "2026-08-21T13:30:56.500Z",
+      "selectedMonsters": [
+        {
+          "index": "goblin",
+          "name": "Goblin",
+          "qty": 2
+        }
+      ],
+      "effectiveXP": 100
+    },
+    {
+      "name": "Ogre Drill",
+      "savedAt": "2026-08-29T10:09:29.903Z",
+      "selectedMonsters": [
+        {
+          "index": "ogre",
+          "name": "Ogre",
+          "qty": 1
+        }
+      ],
+      "description": "",
+      "effectiveXP": 450
+    },
+    {
+      "name": "MA-0035 Acid Breath Test",
+      "savedAt": "2026-09-13T06:25:36.334Z",
+      "selectedMonsters": [
+        {
+          "index": "adult-black-dragon",
+          "name": "Adult Black Dragon",
+          "qty": 1
+        }
+      ],
+      "description": "",
+      "effectiveXP": 11500
+    }
+  ]
+}

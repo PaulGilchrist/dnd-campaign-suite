@@ -1,0 +1,146 @@
+{
+  "name": "HeroesFeastBard",
+  "level": 20,
+  "alignment": "Neutral Good",
+  "abilities": [
+    {
+      "name": "Strength",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Dexterity",
+      "baseScore": 14,
+      "featIncrease": 1,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Constitution",
+      "baseScore": 16,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Intelligence",
+      "baseScore": 10,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Wisdom",
+      "baseScore": 10,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Charisma",
+      "baseScore": 20,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    }
+  ],
+  "class": {
+    "name": "Bard",
+    "subclass": {
+      "name": "College of Dance"
+    },
+    "divineOrder": "",
+    "primalOrder": ""
+  },
+  "expertSkills": [],
+  "feats": [
+    "Inspiring Leader",
+    "Skulker",
+    "Musician"
+  ],
+  "fightingStyles": [],
+  "race": {
+    "name": "Human",
+    "subrace": {
+      "name": ""
+    }
+  },
+  "immunities": [],
+  "inventory": {
+    "backpack": [],
+    "equipped": [
+      "Rapier"
+    ],
+    "gold": 10,
+    "magicItems": []
+  },
+  "languages": [
+    "Common"
+  ],
+  "resistances": [],
+  "skillProficiencies": [
+    "Performance",
+    "Persuasion",
+    "Acrobatics",
+    "Choose any 3 (see chapter 1)"
+  ],
+  "toolProficiencies": [
+    "Victor"
+  ],
+  "specialActions": [
+    {
+      "name": "Cutting Words",
+      "description": "When a creature that you can see within 60 feet of yourself makes a damage roll or succeeds on an ability check or attack roll, you can take a Reaction to expend one use of your Bardic Inspiration; roll your Bardic Inspiration die, and subtract the number rolled from the creature's roll.",
+      "type": "reaction",
+      "automation": {
+        "type": "reaction_debuff",
+        "trigger": "damage_ability_check_or_attack_roll_within_60ft",
+        "debuffExpression": "bardic_inspiration_die",
+        "subtractive": true,
+        "range": "60_ft",
+        "effect": "",
+        "recharge": "long_rest",
+        "casting_time": "1 reaction"
+      }
+    }
+  ],
+  "spells": [
+    "Heroes' Feast",
+    "Spirit Guardians",
+    "Hold Person",
+    "Vicious Mockery",
+    "Power Word Kill",
+    "Heroism",
+    "Otto's Irresistible Dance",
+    "Power Word Fortify",
+    "Power Word Heal",
+    "Power Word Stun",
+    "Summon Fey"
+  ],
+  "magicInitiateInstances": [],
+  "rules": "2024",
+  "xp": 0,
+  "xpMode": "milestone",
+  "background": "Entertainer",
+  "features": [],
+  "hitPoints": 85,
+  "tempHitPoints": 0,
+  "spellAbilities": {
+    "spell_slots_level_1": 4,
+    "spell_slots_level_2": 3,
+    "spell_slots_level_3": 3,
+    "spell_slots_level_4": 3,
+    "spell_slots_level_5": 2,
+    "spell_slots_level_6": 1,
+    "spell_slots_level_7": 1,
+    "spell_slots_level_8": 1,
+    "spell_slots_level_9": 1
+  },
+  "featAbilityChoices": {
+    "Inspiring Leader-0": {
+      "assignment": "Wisdom"
+    }
+  }
+}

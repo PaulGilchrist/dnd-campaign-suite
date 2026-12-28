@@ -1,0 +1,200 @@
+{
+  "type": "outdoor",
+  "displayName": "POI Showcase",
+  "gridSize": 8,
+  "hexCols": 7,
+  "miPerHex": 6,
+  "terrain": {
+    "0,0": "water",
+    "1,0": "water",
+    "2,0": "water",
+    "3,0": "water",
+    "4,0": "water",
+    "5,0": "water",
+    "6,0": "water",
+    "0,1": "beach",
+    "1,1": "beach",
+    "2,1": "beach",
+    "3,1": "beach",
+    "4,1": "beach",
+    "5,1": "beach",
+    "6,1": "beach",
+    "0,2": "hills",
+    "1,2": "plains",
+    "2,2": "water",
+    "3,2": "water",
+    "4,2": "hills",
+    "5,2": "hills",
+    "6,2": "hills",
+    "0,3": "plains",
+    "1,3": "plains",
+    "2,3": "water",
+    "3,3": "plains",
+    "4,3": "hills",
+    "5,3": "mountains",
+    "6,3": "hills",
+    "0,4": "water",
+    "1,4": "water",
+    "2,4": "water",
+    "3,4": "plains",
+    "4,4": "plains",
+    "5,4": "plains",
+    "6,4": "mountains",
+    "0,5": "water",
+    "1,5": "water",
+    "2,5": "water",
+    "3,5": "plains",
+    "4,5": "plains",
+    "5,5": "plains",
+    "6,5": "hills",
+    "0,6": "beach",
+    "1,6": "water",
+    "2,6": "beach",
+    "3,6": "beach",
+    "4,6": "beach",
+    "5,6": "beach",
+    "6,6": "beach",
+    "0,7": "water",
+    "1,7": "water",
+    "2,7": "water",
+    "3,7": "water",
+    "4,7": "water",
+    "5,7": "water",
+    "6,7": "water"
+  },
+  "rivers": [
+    "0,2",
+    "0,1",
+    "0,0",
+    "5,2",
+    "4,1",
+    "4,0",
+    "6,2",
+    "5,1",
+    "5,0",
+    "4,3",
+    "3,3",
+    "2,3"
+  ],
+  "roads": [],
+  "pois": [
+    {
+      "id": "poi-0",
+      "type": "camp",
+      "label": "Wanderer's Rest",
+      "visible": true,
+      "linkedMap": null,
+      "col": 0,
+      "row": 1,
+      "questIds": [
+        "39ee4cc0-3472-47b9-ba28-2da57384a801"
+      ]
+    },
+    {
+      "id": "poi-1",
+      "type": "city",
+      "label": "Thornhold",
+      "visible": true,
+      "linkedMap": null,
+      "col": 5,
+      "row": 1,
+      "settlementId": "Ironhaven",
+      "questIds": [
+        "39ee4cc0-3472-47b9-ba28-2da57384a801"
+      ],
+      "npcIds": [
+        "Marta Copperkettle"
+      ],
+      "factionTags": [
+        "qa-dup"
+      ]
+    },
+    {
+      "id": "poi-3",
+      "type": "hazard",
+      "label": "The Seeping Mire",
+      "visible": true,
+      "linkedMap": null,
+      "col": 0,
+      "row": 3
+    },
+    {
+      "id": "poi-4",
+      "type": "landmark",
+      "label": "The Watcher Stone",
+      "visible": true,
+      "linkedMap": null,
+      "col": 5,
+      "row": 3
+    },
+    {
+      "id": "poi-6",
+      "type": "naturalWonder",
+      "label": "Silverveil Falls",
+      "visible": true,
+      "linkedMap": null,
+      "col": 0,
+      "row": 6
+    },
+    {
+      "id": "poi-7",
+      "type": "settlement",
+      "label": "Oakhaven",
+      "visible": true,
+      "linkedMap": null,
+      "col": 5,
+      "row": 6
+    },
+    {
+      "id": "poi-1798392606212-31dl04",
+      "type": "hermit",
+      "col": 0,
+      "row": 4,
+      "visible": true,
+      "label": "Hermit"
+    },
+    {
+      "id": "poi-1798392607494-l7a3ku",
+      "type": "lair",
+      "col": 1,
+      "row": 5,
+      "visible": true,
+      "label": "Lair"
+    }
+  ],
+  "placedEncounters": [],
+  "zoom": 1.0263082932325627,
+  "panX": -15.990934798554008,
+  "panY": -30,
+  "marchingOrder": [
+    "AasimarTest",
+    "AberrantSorcerer",
+    "CelestialWarlock",
+    "Disciplined_Monk",
+    "DivinationWizard",
+    "DraconicDragon",
+    "ElderPaladin",
+    "EvasiveFighter",
+    "FeyRanger",
+    "HeroesFeastBard",
+    "HexWarlock",
+    "War_Cleric",
+    "Wild_Sage_Druid"
+  ],
+  "partyPosition": {
+    "col": 4,
+    "row": 1
+  },
+  "weather": {
+    "condition": "clear",
+    "label": "Clear",
+    "icon": "sun",
+    "moveCostMod": 1,
+    "budgetMod": 1,
+    "encounterMod": 0,
+    "description": "Clear skies — no effect on travel"
+  },
+  "travelState": null,
+  "fitVersion": 2,
+  "name": "poi-showcase"
+}

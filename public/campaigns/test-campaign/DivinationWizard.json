@@ -1,0 +1,193 @@
+{
+  "name": "DivinationWizard",
+  "level": 20,
+  "alignment": "True Neutral",
+  "abilities": [
+    {
+      "name": "Strength",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Dexterity",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Constitution",
+      "baseScore": 10,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Intelligence",
+      "baseScore": 16,
+      "featIncrease": 4,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Wisdom",
+      "baseScore": 10,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Charisma",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    }
+  ],
+  "class": {
+    "name": "Wizard",
+    "subclass": {
+      "name": "Evoker"
+    },
+    "divineOrder": "",
+    "primalOrder": ""
+  },
+  "expertSkills": [
+    "Arcana"
+  ],
+  "feats": [
+    "Spell Sniper",
+    "Telepathy",
+    "War Caster",
+    "Keen Mind",
+    "Magic Initiate"
+  ],
+  "fightingStyles": [],
+  "race": {
+    "name": "Human",
+    "subrace": {
+      "name": ""
+    }
+  },
+  "immunities": [],
+  "inventory": {
+    "backpack": [],
+    "equipped": [],
+    "gold": 10,
+    "magicItems": [],
+    "itemMeta": {
+      "Ruby Dust (1,500 gp)": {
+        "quantity": 0
+      }
+    }
+  },
+  "languages": [
+    "Common"
+  ],
+  "resistances": [],
+  "skillProficiencies": [
+    "Arcana",
+    "History",
+    "Sleight of Hand"
+  ],
+  "toolProficiencies": [
+    "Calligrapher's Supplies"
+  ],
+  "specialActions": [],
+  "spells": [
+    "Guidance",
+    "Light",
+    "Mage Hand",
+    "Arcane Eye",
+    "Identify",
+    "Augury",
+    "Divination",
+    "Magic Missile",
+    "Fiendish Spirit",
+    "Hold Monster",
+    "Eyebite",
+    "Imprisonment",
+    "Invisibility",
+    "Maze",
+    "Otiluke's Freezing Sphere",
+    "Otiluke's Resilient Sphere",
+    "Burning Hands",
+    "Chain Lightning",
+    "Mind Spike",
+    "Poison Spray",
+    "Fire Bolt",
+    "Mind Sliver",
+    "Power Word Kill",
+    "Power Word Stun",
+    "Prismatic Spray",
+    "Mage Armor",
+    "Circle of Power",
+    "Dispel Magic",
+    "Protection from Energy",
+    "Dominate Person",
+    "Fear",
+    "Ray of Enfeeblement",
+    "See Invisibility",
+    "Sleep",
+    "Fireball",
+    "Slow",
+    "Stinking Cloud",
+    "Suggestion",
+    "Summon Aberration",
+    "Summon Construct",
+    "Summon Undead",
+    "Summon Fiend",
+    "Tasha's Hideous Laughter",
+    "Web",
+    "Animate Objects",
+    "Animate Dead",
+    "Antimagic Field",
+    "Arcane Vigor",
+    "Blade Ward",
+    "Blur",
+    "Dominate Monster",
+    "Draconic Spirit",
+    "Forcecage",
+    "Foresight",
+    "Friends",
+    "Globe of Invulnerability",
+    "Grease",
+    "Greater Invisibility",
+    "Haste",
+    "Hypnotic Pattern",
+    "Mass Suggestion",
+    "Ray of Sickness",
+    "Remove Curse",
+    "True Polymorph"
+  ],
+  "magicInitiateInstances": [],
+  "rules": "2024",
+  "xp": 0,
+  "xpMode": "milestone",
+  "background": "Sage",
+  "features": [
+    {
+      "name": "Expert Divination",
+      "description": "When you cast a divination spell of 2nd level or higher using a spell slot, you can regain one expended wizard spell slot.",
+      "level": 6,
+      "automation": {
+        "type": "passive_rule",
+        "effect": "expert_divination",
+        "casting_time": "passive"
+      }
+    }
+  ],
+  "featAbilityChoices": {
+    "Spell Sniper-0": {
+      "assignment": "Intelligence"
+    },
+    "Telepathy-1": {
+      "assignment": "Intelligence"
+    },
+    "War Caster-2": {
+      "assignment": "Intelligence"
+    }
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "name": "AberrantSorcerer",
+  "level": 20,
+  "alignment": "True Neutral",
+  "abilities": [
+    {
+      "name": "Strength",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Dexterity",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Constitution",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Intelligence",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Wisdom",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Charisma",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    }
+  ],
+  "class": {
+    "name": "Sorcerer",
+    "subclass": {
+      "name": "Aberrant Sorcery"
+    },
+    "divineOrder": "",
+    "primalOrder": ""
+  },
+  "expertSkills": [],
+  "feats": [
+    "Skilled",
+    "Magic Initiate"
+  ],
+  "fightingStyles": [],
+  "race": {
+    "name": "Orc",
+    "subrace": {
+      "name": ""
+    }
+  },
+  "immunities": [],
+  "inventory": {
+    "backpack": [],
+    "equipped": [],
+    "gold": 10,
+    "magicItems": []
+  },
+  "languages": [
+    "Common",
+    "Orc"
+  ],
+  "resistances": [],
+  "skillProficiencies": [
+    "Insight",
+    "Religion",
+    "Acrobatics",
+    "Sleight of Hand",
+    "Stealth"
+  ],
+  "toolProficiencies": [
+    "Calligrapher's Supplies"
+  ],
+  "specialActions": [],
+  "spells": [
+    "Fire Bolt",
+    "Ray of Frost",
+    "Shocking Grasp",
+    "Light",
+    "Chill Touch",
+    "Chromatic Orb",
+    "Burning Hands",
+    "Shield",
+    "Mage Armor",
+    "Magic Missile",
+    "Expeditious Retreat",
+    "Feather Fall",
+    "Prismatic Spray",
+    "Summon Fiend"
+  ],
+  "magicInitiateInstances": [],
+  "rules": "2024",
+  "xp": 0,
+  "xpMode": "milestone",
+  "background": "Acolyte"
+}

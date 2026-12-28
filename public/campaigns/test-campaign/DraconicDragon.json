@@ -1,0 +1,117 @@
+{
+  "name": "DraconicDragon",
+  "level": 20,
+  "alignment": "Neutral Good",
+  "abilities": [
+    {
+      "name": "Strength",
+      "baseScore": 16,
+      "featIncrease": 1,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Dexterity",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Constitution",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Intelligence",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Wisdom",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Charisma",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    }
+  ],
+  "class": {
+    "name": "Barbarian",
+    "subclass": {
+      "name": "Path of the Berserker"
+    },
+    "divineOrder": "",
+    "primalOrder": "",
+    "fightingStyles": [
+      "Great Weapon Fighting"
+    ]
+  },
+  "expertSkills": [],
+  "feats": [
+    "Healer",
+    "Great Weapon Master",
+    "Magic Initiate"
+  ],
+  "race": {
+    "name": "Dragonborn",
+    "subrace": {
+      "name": "Red Dragonborn"
+    }
+  },
+  "immunities": [],
+  "inventory": {
+    "backpack": [
+      "Healer's Kit"
+    ],
+    "equipped": [
+      "Warhammer",
+      "Whip"
+    ],
+    "gold": 10,
+    "magicItems": [],
+    "itemMeta": {
+      "Healer's Kit": {
+        "quantity": 1
+      }
+    }
+  },
+  "languages": [
+    "Common",
+    "Draconic"
+  ],
+  "resistances": [
+    "Poison"
+  ],
+  "skillProficiencies": [
+    "Insight",
+    "Religion",
+    "Choose any 2 from Animal Handling",
+    "Athletics",
+    "Intimidation",
+    "Nature",
+    "Perception",
+    "Survival"
+  ],
+  "toolProficiencies": [
+    "Calligrapher's Supplies"
+  ],
+  "specialActions": [],
+  "spells": [],
+  "magicInitiateInstances": [],
+  "rules": "2024",
+  "xp": 0,
+  "xpMode": "milestone",
+  "background": "Acolyte",
+  "featAbilityChoices": {}
+}

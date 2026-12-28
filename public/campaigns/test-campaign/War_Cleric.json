@@ -1,0 +1,120 @@
+{
+  "name": "War_Cleric",
+  "level": 8,
+  "alignment": "Neutral Good",
+  "abilities": [
+    {
+      "name": "Strength",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Dexterity",
+      "baseScore": 14,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Constitution",
+      "baseScore": 14,
+      "featIncrease": 1,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Intelligence",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Wisdom",
+      "baseScore": 18,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Charisma",
+      "baseScore": 16,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    }
+  ],
+  "class": {
+    "name": "Cleric",
+    "subclass": {
+      "name": "Light Domain"
+    },
+    "divineOrder": "",
+    "primalOrder": ""
+  },
+  "expertSkills": [],
+  "feats": [
+    "Chef",
+    "Magic Initiate"
+  ],
+  "fightingStyles": [],
+  "race": {
+    "name": "Aasimar",
+    "subrace": {
+      "name": "Aasimar"
+    }
+  },
+  "immunities": [],
+  "inventory": {
+    "backpack": [],
+    "equipped": [
+      "Mace"
+    ],
+    "gold": 10,
+    "magicItems": []
+  },
+  "languages": [
+    "Common"
+  ],
+  "resistances": [
+    "Necrotic",
+    "Radiant"
+  ],
+  "skillProficiencies": [
+    "Insight",
+    "Religion"
+  ],
+  "toolProficiencies": [
+    "Calligrapher's Supplies",
+    "Cook's Utensils",
+    "Herbalism Kit"
+  ],
+  "specialActions": [],
+  "spells": [
+    "Lesser Restoration",
+    "Sacred Flame",
+    "Prayer of Healing",
+    "Protection from Evil and Good",
+    "Protection from Poison",
+    "Resistance",
+    "Revivify",
+    "Sanctuary",
+    "Shield of Faith",
+    "Spare the Dying",
+    "Spiritual Weapon",
+    "Warding Bond"
+  ],
+  "magicInitiateInstances": [],
+  "rules": "2024",
+  "xp": 0,
+  "xpMode": "milestone",
+  "background": "Acolyte",
+  "features": null,
+  "featAbilityChoices": {
+    "Chef-0": {
+      "assignment": "Constitution"
+    }
+  }
+}

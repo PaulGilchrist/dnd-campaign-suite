@@ -1,0 +1,148 @@
+{
+  "name": "HexWarlock",
+  "level": 20,
+  "alignment": "True Neutral",
+  "abilities": [
+    {
+      "name": "Strength",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Dexterity",
+      "baseScore": 8,
+      "featIncrease": 1,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Constitution",
+      "baseScore": 10,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Intelligence",
+      "baseScore": 8,
+      "featIncrease": 1,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Wisdom",
+      "baseScore": 10,
+      "featIncrease": 1,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Charisma",
+      "baseScore": 15,
+      "featIncrease": 1,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    }
+  ],
+  "class": {
+    "name": "Warlock",
+    "subclass": {
+      "name": "Archfey Patron"
+    },
+    "divineOrder": "",
+    "primalOrder": ""
+  },
+  "expertSkills": [],
+  "feats": [
+    "Poisoner",
+    "Resilient",
+    "Ritual Master",
+    "Shadow Touched",
+    "Magic Initiate"
+  ],
+  "fightingStyles": [],
+  "race": {
+    "name": "Human",
+    "subrace": {
+      "name": ""
+    }
+  },
+  "immunities": [],
+  "inventory": {
+    "backpack": [],
+    "equipped": [],
+    "gold": 10,
+    "magicItems": [],
+    "currency": {
+      "pp": 0,
+      "gp": 10,
+      "sp": 0,
+      "cp": 0
+    }
+  },
+  "languages": [
+    "Common"
+  ],
+  "resistances": [],
+  "skillProficiencies": [
+    "Insight",
+    "Religion"
+  ],
+  "toolProficiencies": [
+    "Calligrapher's Supplies"
+  ],
+  "specialActions": [],
+  "spells": [
+    "Eldritch Blast",
+    "Prestidigitation",
+    "Minor Illusion",
+    "Mind Sliver",
+    "Charm Person",
+    "Hex",
+    "Poison Spray",
+    "Fire Bolt",
+    "Ray of Frost",
+    "Burning Hands",
+    "False Life",
+    "Ray of Enfeeblement",
+    "Summon Undead"
+  ],
+  "magicInitiateInstances": [
+    {
+      "class": "Wizard",
+      "cantrips": [
+        "Fire Bolt",
+        "Ray of Frost"
+      ],
+      "level1Spell": "Burning Hands"
+    }
+  ],
+  "rules": "2024",
+  "xp": 0,
+  "xpMode": "milestone",
+  "background": "Acolyte",
+  "featAbilityChoices": {
+    "Poisoner-0": {
+      "assignment": "Dexterity"
+    },
+    "Resilient-1": {
+      "assignment": "Intelligence"
+    },
+    "Ritual Master-2": {
+      "assignment": "Charisma"
+    },
+    "Shadow Touched-3": {
+      "assignment": "Wisdom"
+    }
+  },
+  "shadowTouchedSpell": "False Life",
+  "ritualMasterSpells": [
+    "Alarm",
+    "Comprehend Languages",
+    "Detect Magic",
+    "Identify",
+    "Purify Food and Drink"
+  ]
+}

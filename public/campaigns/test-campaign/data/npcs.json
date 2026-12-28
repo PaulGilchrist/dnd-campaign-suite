@@ -1,0 +1,91 @@
+[
+  {
+    "name": "Marta Copperkettle",
+    "race": "",
+    "classRole": "",
+    "appearance": "",
+    "personality": "",
+    "goals": "",
+    "secrets": "",
+    "notes": "",
+    "tags": "",
+    "attitude": "neutral",
+    "image": "",
+    "imageName": "",
+    "imagePath": "images/Marta Copperkettle.png",
+    "armorClass": null,
+    "hitPoints": null,
+    "hitDice": "",
+    "initiativeBonus": "",
+    "speed": {
+      "walk": "30 ft."
+    },
+    "abilityScores": {
+      "str": 10,
+      "dex": 10,
+      "con": 10,
+      "int": 10,
+      "wis": 10,
+      "cha": 10
+    },
+    "savingThrowBonuses": {},
+    "skillBonuses": {},
+    "damageResistances": [],
+    "damageImmunities": [],
+    "conditionImmunities": [],
+    "actions": [],
+    "traits": "",
+    "reactions": "",
+    "updatedAt": 1793124887756
+  },
+  {
+    "name": "Cap Drill Sergeant",
+    "race": "Human",
+    "classRole": "Drill Sergeant",
+    "appearance": "",
+    "personality": "Barking-strict",
+    "goals": "",
+    "secrets": "",
+    "notes": "Sandbox-experiment custom NPC (Magic Jar drill face 4).",
+    "tags": "sandbox-experiment",
+    "attitude": "neutral",
+    "image": "",
+    "imageName": "",
+    "imagePath": "",
+    "armorClass": 14,
+    "hitPoints": 18,
+    "hitDice": "4d8",
+    "initiativeBonus": "+1",
+    "speed": {
+      "walk": "30 ft."
+    },
+    "abilityScores": {
+      "str": 12,
+      "dex": 14,
+      "con": 12,
+      "int": 10,
+      "wis": 11,
+      "cha": 10
+    },
+    "savingThrowBonuses": {},
+    "skillBonuses": {},
+    "damageResistances": [],
+    "damageImmunities": [],
+    "conditionImmunities": [],
+    "actions": [
+      {
+        "name": "Needler Bolt",
+        "description": "Ranged Weapon Attack: +5 to hit, range 60/120 ft., one target. Hit: 4 (1d6 + 2) piercing damage.",
+        "attack_bonus": 5,
+        "range": "60/120 ft.",
+        "damage_dice_primary": "1d6 + 2",
+        "damage_type_primary": "Piercing",
+        "damage_dice_secondary": "",
+        "damage_type_secondary": ""
+      }
+    ],
+    "traits": "",
+    "reactions": "",
+    "updatedAt": 1795484660245
+  }
+]

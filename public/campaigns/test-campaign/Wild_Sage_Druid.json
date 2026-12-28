@@ -1,0 +1,134 @@
+{
+  "name": "Wild_Sage_Druid",
+  "level": 20,
+  "alignment": "True Neutral",
+  "abilities": [
+    {
+      "name": "Strength",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Dexterity",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Constitution",
+      "baseScore": 14,
+      "featIncrease": 0,
+      "backgroundIncrease": 0,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Intelligence",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Wisdom",
+      "baseScore": 15,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    },
+    {
+      "name": "Charisma",
+      "baseScore": 8,
+      "featIncrease": 0,
+      "backgroundIncrease": 1,
+      "miscIncrease": 0
+    }
+  ],
+  "class": {
+    "name": "Druid",
+    "subclass": {
+      "name": "Circle of the Stars"
+    },
+    "divineOrder": "",
+    "primalOrder": ""
+  },
+  "expertSkills": [],
+  "feats": [
+    "Magic Initiate"
+  ],
+  "fightingStyles": [],
+  "race": {
+    "name": "Human",
+    "subrace": {
+      "name": ""
+    }
+  },
+  "immunities": [],
+  "inventory": {
+    "backpack": [],
+    "equipped": [
+      "Quarterstaff"
+    ],
+    "gold": 10,
+    "magicItems": []
+  },
+  "languages": [
+    "Common",
+    "Druidic"
+  ],
+  "resistances": [],
+  "skillProficiencies": [
+    "Insight",
+    "Religion"
+  ],
+  "toolProficiencies": [
+    "Calligrapher's Supplies",
+    "Herbalism Kit"
+  ],
+  "specialActions": [],
+  "spells": [
+    "Guidance",
+    "Light",
+    "Bless",
+    "Dominate Beast",
+    "Entangle",
+    "Feign Death",
+    "Fey Spirit",
+    "Giant Insect",
+    "Longstrider",
+    "Polymorph",
+    "Shapechange",
+    "Sleet Storm",
+    "Cure Wounds",
+    "Summon Beast",
+    "Summon Elemental",
+    "Animal Shapes",
+    "Animal Friendship",
+    "Barkskin",
+    "Bestial Spirit",
+    "Charm Monster",
+    "Charm Person",
+    "Thorn Whip",
+    "Call Lightning",
+    "Flesh to Stone",
+    "Mass Cure Wounds",
+    "Pass Without Trace",
+    "Regenerate"
+  ],
+  "magicInitiateInstances": [
+    {
+      "class": "Cleric",
+      "cantrips": [
+        "Guidance",
+        "Light"
+      ],
+      "level1Spell": "Bless"
+    }
+  ],
+  "rules": "2024",
+  "xp": 0,
+  "xpMode": "milestone",
+  "background": "Acolyte"
+}

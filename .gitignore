@@ -12,6 +12,8 @@ public/campaigns/Frostfall/*
 !public/campaigns/Testing\ G2/**
 !public/campaigns/Testing\ G3/**
 !public/campaigns/Frostfall/**
+!public/campaigns/test-campaign
+!public/campaigns/test-campaign/**
 
 tests/e2e/screenshots
 tests/e2e/screensets
