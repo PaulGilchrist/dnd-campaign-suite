@@ -20,14 +20,28 @@ agent: dnd-campaign-writer
   echo the campaign's world (a one-shot set in the same region may reference real places —
   but never contradict canon).
 
-### 2. Story bible lite
+### 2. GM story interview (before writing anything)
+- Hold a SHORT dialog with the GM before the spine exists — the one-shot should carry
+  THEIR idea, not only yours. One focused round of open questions in plain conversation
+  (or the question tool); "surprise me" / "you decide" is a full answer — then proceed on
+  the Assumptions below and your own story judgment.
+- Ask: a concept they already have in mind (premise, setting, monster, scenario hook,
+  tone); what the party should FEEL by the end (dread, triumph, grief, wonder); any
+  tie-in to the campaign's world they want — or pointedly not; anything to include or
+  avoid.
+- Everything the GM offers is canon input: their concept shapes the spine, the
+  feel-by-the-end shapes the emotional beat it lands on, their avoids are hard exclusions.
+  Reflect the shape you heard back in ONE short paragraph and take the cheap nod before
+  writing files.
+
+### 3. Story bible lite
 - A `notes.json` row (`isPrivate: true`) carrying the one-shot's spine: premise, the
   single big reveal, the emotional beat it lands on, and the hooks that make it personal
   to the party. One session = one arc: a clear goal, a rising middle, a satisfying end.
 - Do NOT overwrite `design-notes.json` `storySummary` — that file belongs to the
   campaign's main arc; a one-shot's spine lives in its note row.
 
-### 3. Build the adventure (the agent's top-down build order, compressed)
+### 4. Build the adventure (the agent's top-down build order, compressed)
 One self-contained location-beat, no leveling:
 1. A focused outdoor map (or skip it for a fully indoor story — the app supports both; an
    outdoor map earns its place when travel itself is part of the story)
@@ -49,7 +63,7 @@ One self-contained location-beat, no leveling:
    covering the main decision points, the complete auto-checklist, `status: "planned"`,
    `playedAt: null`
 
-### 4. Report
+### 5. Report
 Summarize the adventure: the spine, the beats, the centerpiece treasure, and the single
 session entry the GM runs.
 

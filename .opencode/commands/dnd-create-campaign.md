@@ -19,7 +19,25 @@ agent: dnd-campaign-writer
   `design-notes.json`). If content exists, build on it — never overwrite or contradict it
   (Standing Law 6).
 
-### 2. Write the story bible (Step 1 of the build order)
+### 2. GM story interview (before writing anything)
+- Hold a SHORT dialog with the GM before any file exists — the campaign should carry THEIR
+  ideas, not only yours. One focused round of open questions in plain conversation (or the
+  question tool); at most one follow-up round to sharpen a vague answer. Never a
+  questionnaire, and never block on a GM who waves it off.
+- Cover the high level: any premise, plot, or scene they already want in the campaign;
+  where it starts (region, city, frontier) and its tone; the big bad — a villain, faction,
+  or force they have in mind, or should you choose; hooks that make it personal (a PC's
+  home, a past deed, a returning face); anything they definitely want included AND
+  anything they definitely want avoided.
+- "Surprise me" / "you decide" is a full answer: proceed on the Assumptions below and
+  your own story judgment. Otherwise everything the GM offers is canon input — their
+  premise shapes `storySummary`, their hooks shape the personal stakes and the first
+  chunk, their avoids are hard exclusions.
+- Reflect the shape you heard back in ONE short paragraph ("here's what I'll build
+  toward — …") and take the cheap nod before writing files, so a misread is caught while
+  it is still free to correct.
+
+### 3. Write the story bible (Step 1 of the build order)
 - `data/design-notes.json` `storySummary`: the campaign spine in ≤400 words — premise, the
   TRUE antagonist and their want, the reveal ladder, the faction cast, the thematic
   question, the endgame, and the first chunk's goal. This file is canon the in-app AI
@@ -29,12 +47,12 @@ agent: dnd-campaign-writer
   WHERE each one lands, and the open geographic threads the maps leave for
   /dnd-update-campaign to grow into.
 
-### 3. Bootstrap the campaign folder (new campaigns only)
+### 4. Bootstrap the campaign folder (new campaigns only)
 - Create the folder layout and canonical empty lane shapes exactly as the agent file's
   Campaign folder bootstrap specifies (`campaign-meta.json`, empty lanes,
   `design-notes.json`, `maps/`, `images/`).
 
-### 4. Build the first chunk (Steps 2–11 of the build order)
+### 5. Build the first chunk (Steps 2–11 of the build order)
 Build ONE CHUNK — enough for roughly 3–5 sessions at the party's tier band (Incremental
 Law). For every location-beat in the chunk, run the full top-down pipeline in order:
 
@@ -57,7 +75,7 @@ Law). For every location-beat in the chunk, run the full top-down pipeline in or
 Then write the chunk's sessions (`sessions.json`, Step 12): one entry per session with
 links by exact name, 2–3 contingencies, and the complete auto-checklist.
 
-### 5. Report
+### 6. Report
 Summarize: the arc spine written, the chunk's beats (maps, settlements, NPCs, quests,
 dungeons, encounters, treasure centerpieces), the foreshadowing planted, and the open
 threads / next beats / suggested expansion points for /dnd-update-campaign.
